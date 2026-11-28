@@ -384,7 +384,7 @@ _ts_put /tmp/sel.json inputs.json || true
 : > /tmp/ts-mark; : > /tmp/intake.log
 ( cd "$WORK" && timeout "${AUTHOR_TIMEOUT_S:-3600}" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 120 </dev/null 2>&1 ) \
   | tee /tmp/intake.log \
-  || echo "WARN: the intake session failed — whatever it printed is still harvested" | tee -a /tmp/intake.log
+  || { AUTHOR_FAILED=1; echo "WARN: the intake session failed — whatever it printed is still harvested" | tee -a /tmp/intake.log; }
 gw_release
 
 # ── 3. RULINGS (shell-owned: only ids of THIS run's inputs, only known outcomes) ────
@@ -804,4 +804,9 @@ elif [ "$MODE" = apply ] && [ "$NQ" -gt 0 ]; then
     || echo "island-intake: coordinate bell failed (non-fatal — the scan's cron catches it)"
 fi
 _push 1 "$NIN" 1 "$NR" "$NQ"
+# A session that died (an upstream 429 mid-session, the timeout) and ruled nothing is a failure, not
+# a quiet day: exit 1 so the retry wrapper sits again — the gateway's cooled cell admits the next model.
+if [ "${AUTHOR_FAILED:-0}" = 1 ] && [ "$NR" -eq 0 ]; then
+  echo "island-intake: $ISLAND — the author session failed and ruled nothing — exit 1, Argo retries"; exit 1
+fi
 exit 0
