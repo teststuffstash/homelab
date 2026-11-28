@@ -18,8 +18,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 - **⚑ PICKUP (2026-11-28 — Python 3.15 platform catch-up; TICK-LOG 11-27 late).** Merged: allure#36, openrouter-operator#123
   + #124 (pin guard admits a whole-set Python move), homelab#3833 (root devbox + pods + `python-set.py` check). NEXT:
-  - agent-runtime#196 (agent-base → 3.15): if merged — `build-image` publishes, the agent-base deploy pin lands in homelab,
-    then read the first worker ride's `agent-finalize` on the new image (bookkeeping lines, no traceback).
+  - agent-runtime#196 (agent-base → 3.15) merged 11-28 16:05Z, image built, deploy pin homelab#3844 merged 16:20Z
+    (`2026.11.28-gdc5b3f403519`). NEXT: read the first worker ride's `agent-finalize` on it (bookkeeping lines, no traceback).
   - Operator items done 11-28: #195 closed (transient nix fetch), agent-runtime#197 pins `devbox-version` (unit red
     → green unblocks #196's review — the reflex reads ANY red check as not-green), `ci.yaml` comment fixed,
     `flash-irrigation` venv guard now rebuilds a stale-python venv (esphome 2026.11.1 validates on 3.15).
