@@ -32,7 +32,7 @@
         },
         "actions": {
           "level": "write",
-          "why": "coordinator `gh run watch`/rerun on agent repos (loop-git gens); WRITE since FU-148 (2026-08-08) — the ci-red play's retry terminal is `gh run rerun`"
+          "why": "coordinator `gh run watch`/rerun on agent repos (loop-git gens); WRITE since FU-148 (2026-08-08) — the ci-red play's retry terminal is `gh run rerun`; the worker gens (agent-git-<repo>) mint it READ so a ride reads its own PR's CI (homelab#1898)"
         },
         "workflows": {
           "level": "write",
