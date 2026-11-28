@@ -142,6 +142,10 @@ configMapGenerator:
       # gateway can say how old the prices it compares on are (gateway_tier_evidence_age_seconds →
       # TierEvidenceStale); a re-cut rolls the pod like a policy edit.
       - benchmarks.json
+      # GW-WIRE-PROBE: the wire declarations (GATEWAY_WIRE) — probes + the account class's key allowlist,
+      # the operator's read (wire.json is a CODEOWNERS path, Goal #3300). The gateway reads it once at
+      # start, so riding this generator makes an edit roll the pod like a policy edit.
+      - wire.json
   # The gateway's own Grafana dashboard (shipped as code; the Grafana sidecar picks up the label).
   - name: grafana-dashboard-agent-gateway
     namespace: agent-egress
