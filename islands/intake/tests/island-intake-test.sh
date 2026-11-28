@@ -960,6 +960,7 @@ echo "claude $*" | cut -c1-80 >> "$H/claude.calls"
 for a in "$@"; do case "$a" in --model) m=1;; *) [ -n "${m:-}" ] && { echo "model $a" >> "$H/claude.calls"; m=""; };; esac; done
 echo "env ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-} ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}" >> "$H/claude.calls"
 cat "$H/claude.out"
+[ ! -f "$H/claude.rc" ] || exit "$(cat "$H/claude.rc")"
 EOF
 chmod +x "$GBIN"/*
 printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
@@ -994,6 +995,14 @@ grep -qF -- "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/
   && ok "…and the EXIT trap releases the session" || bad "gw release" "$(grep sessions "$TMP/curl.calls")"
 [ "$rc" = 0 ] && jq -e '.rail == "gateway:anthropic" and .model == "gw-intake-model"' "$TMP/up/receipt.json" >/dev/null 2>&1 \
   && ok "…and the receipt records the gateway's rail and model" || bad "gw receipt" "rc=$rc $(jq -c '{rail,model}' "$TMP/up/receipt.json" 2>/dev/null)"
+
+cp "$TMP/claude.out" "$TMP/claude.out.keep"; : > "$TMP/claude.out"; echo 1 > "$TMP/claude.rc"
+rm -rf "$TS/homelab/intake-gateway-2026-10-26/intake-r1-e"
+gw_intake_run dispatch; rc=$?
+{ [ "$rc" = 1 ] && grep -qF "the author session failed and ruled nothing — exit 1, Argo retries" "$TMP/run.log"; } \
+  && ok "an author session that fails (a mid-session 429) and rules nothing → exit 1 → the retry wrapper" \
+  || bad "author failed, nothing ruled" "rc=$rc $(tail -3 "$TMP/run.log")"
+rm -f "$TMP/claude.rc"; mv "$TMP/claude.out.keep" "$TMP/claude.out"
 
 gw_intake_run defer; rc=$?
 { [ "$rc" = 1 ] && ! grep -q '^claude' "$TMP/claude.calls" && grep -qF "the gateway deferred [subscription-sessions-full]" "$TMP/run.log"; } \
