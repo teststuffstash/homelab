@@ -133,6 +133,10 @@ instructions: |
     and `devbox run hygiene-ratchet -- --write-baseline` in `gateway/` and commit the lowered lines in
     the same PR — the final `pr-open` then gates that commit. A raised line or a new identity is a
     RED you do not get to edit around.
+    A vendor's wire shape is READ, never assumed: `devbox run wire-quarry -- show <source>` in
+    `gateway/` (a fixture via `cut`), and the PR body quotes its provenance line
+    (`gateway/specs/endpoints/wire.md` §GW-WIRE-QUARRY). Exit 3 (the door is silent) or 4 (the source
+    is not recorded) is `AGENT_INFEASIBLE: <the door URL | the source>` — never a guessed shape.
   - Branch `fix/issue-{{ issue }}-<slug>`; push after the first meaningful commit and after each
     green step. A run that dies must leave a resumable branch.
   - The PR body must CLOSE the issue: write `Fixes #{{ issue }}` — a GitHub closing keyword, not a
