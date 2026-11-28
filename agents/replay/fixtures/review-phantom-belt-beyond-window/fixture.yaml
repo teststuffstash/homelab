@@ -1,0 +1,36 @@
+# homelab#3826 — beyond-window: the agent/review phantom belt searches merged PRs for the ONE number
+# it is deciding, so a merged PR that cites #81 holds the belt however far down the repo's merged list
+# it sits. #81's only citing PR is entry 60 of a 60-deep recorded `pr-list-merged.json`, behind 59
+# merged PRs that cite other numbers; the bridge's `gh` models the server (`--search`, then `--limit`),
+# so an unscoped `--limit 40` read misses it and re-queues merged work, while the per-number search
+# HOLDS the issue with no label write.
+pins:
+  - IL-T27
+name: review-phantom-belt-beyond-window
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - file:bridge.sh
+  - block:strong-link-count
+  - block:review-phantom-belt
+  - file:post.sh
+scrub:
+  - 's/`[0-9T:Z-]\{20\}`/`TIMESTAMP`/g'
+  - 's/ [0-9]\{1,\}m / Nm /g'
+# TEST ROWS MATRIX (one row per axis combination: open-PR? × armed × verdict-at-head × ci × mergeStateStatus × age)
+#
+# Existing phantom rows (no open PR):
+#   #80 — no open PR, no merged PR, persisted past C4C5_PERSIST_S → RECONCILES
+#   #81 — no open PR, mentioned by merged PR → HELD
+#
+# New frozen-open-PR rows:
+#   #83 — open PR ∧ armed ∧ approved ∧ ci green ∧ behind ∧ unmoved past guard → DETECTED
+#
+# Negative rows (should NOT fire):
+#   #82 — open PR #101 but unarmed → SKIPPED
+#   #84 — open PR #102, armed, but not approved (REVIEW_REQUIRED) → SKIPPED
+#   #85 — open PR #103, armed, approved, CI green, but CLEAN (not BEHIND) → SKIPPED
+#   #86 — open PR #104, armed, approved, behind, but CI red (FAILURE) → SKIPPED
+#   #87 — agent/review + agent/blocked, NO open PR, no merged PR, persisted → NO OUTPUT
+#         (human-gate exclusion: without it the phantom belt would re-queue a human-held issue)
+#   #88 — open PR, armed, approved, behind, CI green, but recently updated (age < guard) → HELD
