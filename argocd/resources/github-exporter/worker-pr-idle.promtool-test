@@ -1,0 +1,77 @@
+# Behaviour fixture for WorkerPrNoActorStalled (homelab#3845): the 2026-11-28 world, #3841 idle
+# since its last event, beside one PR of every shape the rule must stay quiet on.
+#   devbox run -- promtool test rules argocd/resources/github-exporter/worker-pr-idle.promtool-test
+# CLOCK: promtool starts at 0, so "last updated at t" is the value t in seconds.
+rule_files:
+  - worker-pr-idle.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "homelab 2026-11-28 — #3841 idle past 3h fires; parked, drafted, non-worker and fresh PRs stay quiet"
+    input_series:
+      # #3841: last event at t=0, DIRTY x changes-requested, labelled merge-conflict — nobody acts.
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3841",base="master",head="fix/issue-3807-session-row-bind",ci_state="success",draft="false",review_decision="changes_requested"}'
+        values: "0+0x260"
+      - series: 'github_pull_request_label{owner="teststuffstash",repo="homelab",number="3841",label="merge-conflict"}'
+        values: "1+0x260"
+      # #3731: idle just as long, but its ISSUE #3699 carries agent/blocked (escalated to the operator).
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3731",base="master",head="fix/issue-3699-codex-dashboard-uid",ci_state="success",draft="false",review_decision="changes_requested"}'
+        values: "0+0x260"
+      - series: 'github_agent_issue{owner="teststuffstash",repo="homelab",number="3699",label="agent/blocked"}'
+        values: "1+0x260"
+      # #3337: idle, the PR itself carries agent/arbitrate.
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3337",base="master",head="fix/issue-3302-wire-probe",ci_state="success",draft="false",review_decision="approved"}'
+        values: "0+0x260"
+      - series: 'github_pull_request_label{owner="teststuffstash",repo="homelab",number="3337",label="agent/arbitrate"}'
+        values: "1+0x260"
+      # #3500: idle, codeowner-parked for the ADR-110 read.
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3500",base="master",head="fix/issue-3499-parked",ci_state="success",draft="false",review_decision="review_required"}'
+        values: "0+0x260"
+      - series: 'github_pull_request_codeowner_park{owner="teststuffstash",repo="homelab",number="3500"}'
+        values: "1+0x260"
+      # #3501: idle but a draft.
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3501",base="master",head="fix/issue-3498-draft",ci_state="failure",draft="true",review_decision="review_required"}'
+        values: "0+0x260"
+      # #3147: idle, not a worker branch.
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3147",base="master",head="spike/agent-loop-subcut",ci_state="success",draft="false",review_decision="none"}'
+        values: "0+0x260"
+      # #3600: a worker PR that keeps moving — touched at 120m (value 7200).
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3600",base="master",head="fix/issue-3599-moving",ci_state="success",draft="false",review_decision="review_required"}'
+        values: "0+0x119 7200+0x140"
+    alert_rule_test:
+      - eval_time: 170m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts: []
+      # Idle crosses 3h at 181m; `for: 10m` holds it pending.
+      - eval_time: 190m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts: []
+      - eval_time: 191m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3841"
+              issue: "3807"
+            exp_annotations:
+              summary: "Worker PR homelab#3841 has had no event from any actor for 3h+"
+              description: "PR homelab#3841 (issue #3807) is an open, undrafted worker PR that nothing has touched for 3h 11m 0s: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3841"
+      # 250m: #3600 was touched at 120m, so it is 130m idle — still quiet; only #3841 rings.
+      - eval_time: 250m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3841"
+              issue: "3807"
+            exp_annotations:
+              summary: "Worker PR homelab#3841 has had no event from any actor for 3h+"
+              description: "PR homelab#3841 (issue #3807) is an open, undrafted worker PR that nothing has touched for 4h 10m 0s: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3841"
