@@ -1549,6 +1549,9 @@ case "\$p" in
 esac
 echo "\$s cwd=\$PWD gh_token=\${GH_TOKEN:+set} allow=\$allow writer=\${AGENT_TS_ACCESS_KEY_ID:+a}\${AGENT_TS_SECRET_ACCESS_KEY:+b}\${STACK_TS_ACCESS_KEY_ID:+c}\${STACK_TS_SECRET_ACCESS_KEY:+d} read_token=\${INTAKE_READ_GH_TOKEN:+set}" >> "\$T/r.calls"
 printf '%s' "\$p" > "\$T/prompt-\$s.txt"
+echo "\$s \${GH_TOKEN:-}" >> "\$T/s.tokens"   # the session's env token VALUE (homelab#3812 row)
+# homelab#3812 row: a token re-mint DURING a session — kubelet rewrites the mounted Secret file mid-run
+[ -f "\$T/rotate-\$s" ] && cp "\$T/rotate-\$s" "\$GH_TOKEN_FILE" && [ "\$s" = repair ] && gh api repair-probe >/dev/null
 out="\$(printf '%s' "\$p" | grep -oE '/[^ ]*/review/out/[a-z]+-[0-9]+\.md' | head -1)"
 case "\$s" in
   author) mkdir -p "\$T/run/review/issues"; cp "\$T/body-9.md" "\$T/run/review/issues/9.md"; cat "\$T/r-author.out";;
@@ -1563,6 +1566,7 @@ EOF
 cat > "$RBIN/gh" <<EOF
 #!/bin/bash
 echo "gh \$*" >> "$TMP/gh.calls"
+echo "\${GH_TOKEN:-} gh \$*" >> "$TMP/gh.tokens"
 case "\$1 \$2" in
   "issue view") case "\$*" in *labels,comments*) cat "$TMP/gh-view.json" 2>/dev/null;; *title,body*) cat "$TMP/body-9.md";; esac;;
   "issue comment") prev=""; for a in "\$@"; do [ "\$prev" = --body-file ] && cat "\$a" >> "$TMP/gh.comments"; prev="\$a"; done;;
@@ -1631,7 +1635,7 @@ INTAKE-REPAIR: unit#0:U1 changed fixed the acceptance
 INTAKE-REPAIR: rows#1:R10/9/r1.1 declined the row is right
 EOF
 review_run() { # <mode> [env…]
-  rm -f "$TMP/r.calls" "$TMP/gh.calls" "$TMP/gh.comments" "$TMP"/prompt-*.txt
+  rm -f "$TMP/r.calls" "$TMP/gh.calls" "$TMP/gh.comments" "$TMP"/prompt-*.txt "$TMP/s.tokens" "$TMP/gh.tokens"
   RUN_PATH="$RBIN:$BIN" RUN_ENV="INTAKE_SNIPPETS_DIR=$TMP/snip ${*:2}" run_script "$1"
 }
 rm -rf "$TS/homelab/intake-gateway-2026-10-27"
@@ -1702,6 +1706,21 @@ review_run apply
   && ok "a repair that posted its review comment and died: the belt adds labels + the ruling, never a second review comment" \
   || bad "belt partial" "$(cat "$TMP/gh.comments" 2>/dev/null)"
 rm -f "$TMP/repair-fail"
+
+# homelab#3812: the pod's GH_TOKEN is a pod-start snapshot of a ~1h token; the Secret is also mounted
+# (GH_TOKEN_FILE) and re-minted under the sitting. The token rotates during the author (tok-1) and again
+# inside the repair (tok-2): every session starts on the file's token, a gh inside a session reads the file
+# per call, the belt's label write carries the newest, and no lens gets any token (env -i).
+printf 'tok-0' > "$TMP/tokfile"; printf 'tok-1' > "$TMP/rotate-author"; printf 'tok-2' > "$TMP/rotate-repair"
+gview '[]' "intake: review — 3 findings: 1 changed, 1 declined" "intake: queue — one ride"
+review_run apply "GH_TOKEN_FILE=$TMP/tokfile"; rc=$?
+{ [ "$rc" = 0 ] && grep -qx 'author tok-0' "$TMP/s.tokens" && grep -qx 'repair tok-1' "$TMP/s.tokens" \
+    && grep -qx 'tok-2 gh api repair-probe' "$TMP/gh.tokens" \
+    && grep -qE "^tok-2 gh api -X POST repos/$H/issues/9/labels " "$TMP/gh.tokens" \
+    && [ -z "$(grep -vE '^(author|repair) ' "$TMP/s.tokens" | grep -v ' $')" ] && ! grep -q '^x ' "$TMP/gh.tokens"; } \
+  && ok "a token re-minted mid-sitting (GH_TOKEN_FILE): each session starts on the live file, a session's gh and the belt's labels use the newest, no lens holds one" \
+  || bad "live token (homelab#3812)" "rc=$rc sessions=[$(tr '\n' ';' < "$TMP/s.tokens" 2>/dev/null)] gh=[$(tr '\n' ';' < "$TMP/gh.tokens" 2>/dev/null)]"
+rm -f "$TMP/rotate-author" "$TMP/rotate-repair" "$TMP/tokfile"
 
 # a queue ruling in place (refs \`-\`): its INPUT is the held issue (the contract allows refs \`-\`)
 sed -i "s|^INTAKE-RULED: dig-2026-10-26/$R2/finding-2 queue $H#9\$|INTAKE-RULED: $H#9 queue -|" "$TMP/r-author.out"
