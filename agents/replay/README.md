@@ -304,7 +304,7 @@ is stale, so it cannot drift the way the prose register did.
 | `docker-paths/not-reached` | actions | - | `agents/agent-session.sh` | - |
 | `docker-paths/reached` | actions | - | `agents/agent-session.sh` | - |
 | `docker-paths/undeclared` | actions | - | `agents/agent-session.sh` | - |
-| `done-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | - |
+| `done-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `done-phantom-belt` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `doorbell/collapse` | actions | - | `agents/coordinator-scan.sh` | - |
 | `doorbell/fanout-wiring` | table | - | `agents/coordinator-scan.sh` | - |
@@ -406,7 +406,7 @@ is stale, so it cannot drift the way the prose register did.
 | `merge-conflict/null-author` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |
 | `merge-conflict/source-issue-blocked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `merged-closeout-default-branch` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
-| `merged-closeout-ilg06-detect-beyond-window` | actions | - | `agents/coordinator-scan.sh` | - |
+| `merged-closeout-ilg06-detect-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
 | `merged-closeout-ilg06-detect` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
 | `merged-closeout-label-free` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
 | `model-id-carrier` | table | - | `agents/agent-session.sh` | - |
@@ -527,7 +527,7 @@ is stale, so it cannot drift the way the prose register did.
 | `review-flip-belt/probe-fail` | actions | - | `agents/coordinator-scan.sh` | MP-T14 |
 | `review-flip-belt/review-flip-belt` | actions | - | `agents/coordinator-scan.sh` | MP-T14 |
 | `review-only-label-combinations` | table | - | `agents/coordinator-scan.sh` | IL-T27 |
-| `review-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | - |
+| `review-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T27 |
 | `review-phantom-belt-goal-child` | actions | - | `agents/coordinator-scan.sh` | - |
 | `review-phantom-belt` | actions | - | `agents/coordinator-scan.sh` | IL-T27 |
 | `review-pick/behind-cr-no-content-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
