@@ -731,7 +731,7 @@ jobs:
         if: steps.diff.outputs.shim-self-test != 'false'
         run: devbox run shim-self-test
       # The gateway island (gateway/ — ADR-139, context-and-autonomy.md P2): one entrypoint,
-      # gateway/scripts/ci.sh, run through the island's OWN devbox (python 3.13 + uv, its own
+      # gateway/scripts/ci.sh, run through the island's OWN devbox (python 3.15 + uv, its own
       # lock) — uv sync, ruff, pytest + evidence, the spec gate. Scoped to gateway/** by the map.
       - name: Gateway island CI (devbox run gateway-ci)
         if: steps.diff.outputs.gateway-ci != 'false'

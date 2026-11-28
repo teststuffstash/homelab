@@ -453,7 +453,7 @@
       ],
       "flash-irrigation": [
         "export PLATFORMIO_CORE_DIR=$PWD/esphome/.platformio",
-        "test -x esphome/.flash-venv/bin/esphome || python3 -m venv esphome/.flash-venv",
+        "esphome/.flash-venv/bin/python -c 'import esphome' 2>/dev/null || python3 -m venv --clear esphome/.flash-venv",
         "esphome/.flash-venv/bin/pip install -q --upgrade esphome",
         "esphome/.flash-venv/bin/esphome run esphome/config/office-plants-irrigation.yaml --device 192.168.2.245 --no-logs",
         "chown -R $(stat -c %u:%g devbox.json) esphome/.flash-venv esphome/.platformio esphome/config/.esphome 2>/dev/null || true"
