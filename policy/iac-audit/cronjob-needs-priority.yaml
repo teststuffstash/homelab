@@ -1,0 +1,41 @@
+# The AUDIT (warning-only) sibling of policy/iac/pinned-pods-priority.yaml — read that header for
+# the event. Its own directory because the kyverno CLI counts an Audit ValidatingPolicy's result as
+# `fail:` like a Deny one (`--audit-warn` has no effect, kyverno 1.20 / kyverno/kyverno#16485):
+# scripts/iac-sentinel.sh runs THIS directory as a separate pass and reports its fails as
+# warnings — logged, never counted as violations, never a red status. Everything in here is
+# warn-only BY LOCATION; an Enforce rule belongs in policy/iac/.
+#
+#   iac-cronjob-needs-priority — every Job/CronJob carries a `priorityClassName`. Scheduled work
+#     that loses to a full node simply does not run; most CronJobs in the tree lack one today, so
+#     this reports and never reds.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: iac-cronjob-needs-priority
+  annotations:
+    policies.kyverno.io/description: "every Job/CronJob carries a priorityClassName (audit — warns, never reds)"
+spec:
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+  matchConditions:
+    - name: job-or-cronjob
+      expression: "object.kind in ['Job', 'CronJob']"
+  variables:
+    - name: podSpec
+      expression: >-
+        object.kind == 'CronJob' ? object.spec.jobTemplate.spec.template.spec
+                                 : object.spec.template.spec
+  validations:
+    - expression: "has(variables.podSpec.priorityClassName)"
+      message: >-
+        Job/CronJob without priorityClassName — on a node whose CPU requests are full it
+        waits (or, if pinned, is rejected) instead of preempting lower-priority work.
+        Audit only: pick a PriorityClass when the job must run on schedule.

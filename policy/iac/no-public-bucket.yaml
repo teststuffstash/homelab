@@ -2,30 +2,36 @@
 # KPI" class: a public bucket is invisible to every post-merge health signal). Garage's public
 # surface is website_access on a bucket; a hostile/mistaken Workspace module flips it in one
 # line of tf text, so the rule greps the module blob itself.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Shape (homelab#3704 — kyverno 1.20 stopped loading kyverno.io ClusterPolicy/PolicyException): a
+# policies.kyverno.io/v1 ValidatingPolicy, Deny, no background scan. The match is by KIND in any
+# API group, as the ClusterPolicy it replaces was: wildcard resourceRules (the CLI has no
+# discovery for CRD kinds) + a matchCondition on object.kind. Loads on kyverno 1.19.2 and 1.20.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: iac-no-public-bucket
   annotations:
     policies.kyverno.io/description: "Garage buckets stay private — no website_access in Workspace modules"
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: no-website-access-in-module
-      match:
-        any:
-          - resources:
-              kinds: [Workspace]
-      celPreconditions:
-        - name: has-module
-          expression: "has(object.spec) && has(object.spec.forProvider) && has(object.spec.forProvider.module)"
-      validate:
-        cel:
-          expressions:
-            - expression: >-
-                !object.spec.forProvider.module.contains('website_access')
-              message: >-
-                Workspace module configures Garage website_access — public bucket exposure is
-                forbidden (ADR-076); a public surface never degrades a KPI, so nothing
-                post-merge would ever catch it.
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+  matchConditions:
+    - name: workspace-with-module
+      expression: >-
+        object.kind == 'Workspace' && has(object.spec) && has(object.spec.forProvider)
+        && has(object.spec.forProvider.module)
+  validations:
+    - expression: >-
+        !object.spec.forProvider.module.contains('website_access')
+      message: >-
+        Workspace module configures Garage website_access — public bucket exposure is
+        forbidden (ADR-076); a public surface never degrades a KPI, so nothing
+        post-merge would ever catch it.

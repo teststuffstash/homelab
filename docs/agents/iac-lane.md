@@ -439,7 +439,10 @@ claim diff, never a silent flip. ⚠ **The first live dispatch is what exposed I
   and availability dominate. Tracked with its first use case as FU-191):** `policy/iac/*.yaml` (the v1 five Kyverno policies:
   raw-Secret, public-bucket, explicit-Delete deletionPolicy, VIP∈192.168.32.0/19,
   cluster-scoped power kinds — all synthetically verified firing; a sixth file joined 2026-10-09,
-  `pinned-pods-priority.yaml` — a `nodeName`-pinned pod must carry a PriorityClass, #2405), gitleaks (secret values,
+  `pinned-pods-priority.yaml` — a `nodeName`-pinned pod must carry a PriorityClass, #2405; its warn-only
+  sibling lives in `policy/iac-audit/`, run as a separate pass whose fails are warnings, because the CLI
+  cannot tell Audit from Deny for a `policies.kyverno.io` ValidatingPolicy — the type every rule moved to
+  when kyverno 1.20 stopped loading `kyverno.io` ClusterPolicy, #3704), gitleaks (secret values,
   fleet-standard), and a bash path-rule (worker-authored PRs must not touch
   `.github/workflows/**` — the sleep-iac#28 hole; a GitHub **push ruleset** with restricted
   file paths is the enforcement-grade native version, to verify+tofu at the flip).
