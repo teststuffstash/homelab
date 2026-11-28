@@ -436,8 +436,8 @@ six OVERSIZE items pointer-ized into
       `ENV DEVBOX_USE_VERSION` (6f90815). **Broken 2026-10-02, wider 2026-11-23:** the ARC ARG rides the
       regex-pin automerge lane alone and reads 0.21.0 (jail 0.18.3). **Next:** a Renovate rule grouping/excluding devbox
       (upgrades = ONE change: ARC ARG + jail ENV + host + lock); the box closure overrides `devbox`, then drop
-      the exclusion; agent-base's base tag. **Since ~11-23** agent-runtime's `unit` job is red: `devbox-install-action`
-      resolves `latest` (0.23.0) beside a cached 0.22.0, two binaries → `mv` fails; pin `devbox-version:` (operator path). ADR-129, FU-237.
+      the exclusion; agent-base's base tag. agent-runtime `unit` (red ~11-23: `latest` 0.23.0 beside a 0.22.0 already
+      in the runner's `~/.cache/devbox/bin` → two binaries, `mv` fails) pinned `devbox-version: 0.22.0` (#197); that 0.22.0's origin is open (arc ARG = 0.21.0). ADR-129, FU-237.
 - [ ] **FU-070** — **Main-repo bootstrap: MIDDLE GROUND BUILT 2026-08-03 (operator ruling —
       template repo REJECTED: unexercised templates stale by construction).** `new-stack --from
       <donor>` mechanically copies the shared surfaces from the LIVING donor checkout (content
