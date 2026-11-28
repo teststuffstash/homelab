@@ -2241,7 +2241,6 @@ the line is written, whatever the call site passed — the precedent is the old 
 Legend: `path` = the request path that writes the lines; `log_line_contains?` = a fragment some log
 line of that path holds (a containment check — `…` stands for the session id the row's own admission
 returned); `never_logged?` = fragments separated by `, `, none of which appears on any log line. For the `upstream-401` row, the upstream fake's 401 body is `invalid x-api-key sk-ant-oat-LEAK` (gateway/tests/conftest.py), so `LEAK`, `sk-ant-oat` and `invalid x-api-key` are fragments of the upstream body's text and none may appear on any log line.
-`upstream-401 on openrouter` = an openrouter session's chat call that the `upstream-401` fake answers 401 with the body `{"error": {"type": "authentication_error", "message": "invalid x-api-key sk-ant-oat-LEAK"}}`.
 
 | description | world | path | log_line_contains? | never_logged? |
 |---|---|---|---|---|
