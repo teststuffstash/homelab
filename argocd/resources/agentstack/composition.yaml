@@ -1534,6 +1534,7 @@ spec:
                 pull_requests: write
                 issues: write # fixer reads the issue; agent-finalize posts strike/stats IN-POD (FU-064/043)
                 workflows: write # fleet#134: track/chassis issues may edit .github/workflows/ci.yaml (App grant 2026-07-26, github-apps.yaml)
+                actions: read # the ride reads its own PR's CI via `gh run list` (agents/ground-rules.md, homelab#1898) — no checks/statuses on this token
               repositories:
                 - {{ $r.name }}
             ---
