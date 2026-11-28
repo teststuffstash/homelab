@@ -27,6 +27,7 @@ SENTINEL_REPOS="${SENTINEL_REPOS:-sleep-iac oracle-iac circles-iac homelab}"  # 
 WORKER_AUTHOR="${WORKER_AUTHOR:-app/homelab-agents-1234}"
 PUSHGATEWAY="${PUSHGATEWAY:-}"   # e.g. http://prometheus-pushgateway.monitoring.svc:9091 — empty = log-only
 POLICY_DIR="${POLICY_DIR:-${HERE}/../policy/iac}"
+AUDIT_POLICY_DIR="${AUDIT_POLICY_DIR:-${HERE}/../policy/iac-audit}"  # warn-only BY LOCATION (homelab#3704)
 STATUS_TOKEN="${SENTINEL_STATUS_TOKEN:-}"  # reviewer-App token; empty = shadow (no GitHub writes)
 SENTINEL_WAKE="${SENTINEL_WAKE:-cron}"     # cron|edge — who woke this run (homelab#650; stated per run)
 WORK="$(mktemp -d)"
@@ -364,23 +365,30 @@ evaluate() {
     # sentinel's OWN master clone, never the scanned tree: a hostile PR editing its copy of
     # the exception list changes nothing here.
     exc="$POLICY_DIR/exceptions/${repo}.yaml"
-    # --audit-warn: a `validationFailureAction: Audit` policy (iac-cronjob-needs-priority,
-    # 2026-10-09) reports as `warn: N` and leaves `fail:`/the exit code alone — a warning in the
-    # log, never a red status. Without it the CLI counts Audit results as fails. Enforce policies
-    # are unaffected. (Per-POLICY: a per-rule failureAction defeats it — see pinned-pods-priority.yaml.)
+    # No --audit-warn (homelab#3704): the policies are ValidatingPolicies, for which the flag has
+    # no effect on 1.20 and on 1.19.2 only relabels every fail "as audit warning" (still counted).
+    # Audit-only rules live in $AUDIT_POLICY_DIR and run as their own pass below.
     if [ -f "$exc" ]; then
-      kout="$(kyverno apply "$POLICY_DIR" --audit-warn --resource "$tree/.sentinel-resources.yaml" --exceptions "$exc" 2>&1)"
+      kout="$(kyverno apply "$POLICY_DIR" --resource "$tree/.sentinel-resources.yaml" --exceptions "$exc" 2>&1)"
     else
       # Say it. A missing exceptions file is not an error (a repo may legitimately need no
       # waivers) but it CHANGES THE VERDICT, and saying nothing is what made the worktree
       # defect above cost a debugging session: the run looked like it worked and returned 35
       # authentic-looking violations.
       log "[$repo] no exceptions file at $exc — kyverno running with NO exceptions"
-      kout="$(kyverno apply "$POLICY_DIR" --audit-warn --resource "$tree/.sentinel-resources.yaml" 2>&1)"
+      kout="$(kyverno apply "$POLICY_DIR" --resource "$tree/.sentinel-resources.yaml" 2>&1)"
     fi
     krc=$?
+    # An all-zero summary over a non-empty resource file is the engine having loaded NO policy:
+    # the CLI skips a whole policy dir it cannot parse one file of, says so only at -v 3, and
+    # exits 0 (kyverno 1.19.2 on a policies.kyverno.io/v1 PolicyException, homelab#3704) — a
+    # silent vacuous pass. Same class as the no-summary error below: a probe failure.
+    if grep -qE 'pass: 0, fail: 0, warn: 0, error: 0, skip: 0' <<< "$kout"; then
+      krc=3; kout="$(printf 'kyverno evaluated nothing (all-zero summary over %s docs) — no policy loaded from %s\n%s' "$n_docs" "$POLICY_DIR" "$kout")"
+    fi
     if [ $krc -ne 0 ]; then
       nfail="$(printf '%s' "$kout" | grep -oE 'fail: [0-9]+' | grep -oE '[0-9]+' | sed -n 1p)"
+      [ $krc -eq 3 ] && nfail=""
       if [ -z "$nfail" ]; then
         # homelab#1134 — the gitleaks discrimination, ported: kyverno exiting non-zero WITHOUT a
         # `fail: N` summary is the ENGINE erroring (a broken binary, a flag change, a loader
@@ -397,12 +405,26 @@ evaluate() {
       else
         VIOLATIONS=$((VIOLATIONS + nfail))
         log "[$repo#$pr@$ref] VIOLATION kyverno (${nfail} failing):"
-        printf '%s\n' "$kout" | grep -E "fail|→|message" | grep -v "as audit warning" | sed -n 1,20p | sed 's/^/    /'
+        printf '%s\n' "$kout" | grep -E "fail|→|message" | sed -n 1,20p | sed 's/^/    /'
         metric "iac_sentinel_violations{repo=\"$repo\",pr=\"$pr\",rule=\"kyverno\"} ${nfail}"
       fi
     fi
-    nwarn="$(printf '%s' "$kout" | grep -oE 'warn: [0-9]+' | grep -oE '[0-9]+' | sed -n 1p)"
-    [ "${nwarn:-0}" -gt 0 ] 2>/dev/null && log "[$repo#$pr@$ref] kyverno AUDIT warnings: ${nwarn} (Audit policies — reported, not counted as violations)"
+    # The audit pass: every fail here is a WARNING (logged, never a violation, never red). A tool
+    # error here is still a probe failure — a broken audit dir must not read as "no warnings".
+    if [ -d "$AUDIT_POLICY_DIR" ]; then
+      aout="$(kyverno apply "$AUDIT_POLICY_DIR" --resource "$tree/.sentinel-resources.yaml" 2>&1)"
+      arc=$?
+      nwarn="$(printf '%s' "$aout" | grep -oE 'fail: [0-9]+' | grep -oE '[0-9]+' | sed -n 1p)"
+      if { [ $arc -ne 0 ] && [ -z "$nwarn" ]; } || grep -qE 'pass: 0, fail: 0, warn: 0, error: 0, skip: 0' <<< "$aout"; then
+        log "[$repo#$pr@$ref] kyverno TOOL ERROR in the audit pass (rc=$arc) — probe failed, not a finding:"
+        grep -v ' is deprecated and will be removed ' <<< "$aout" | head -8 | sed 's/^/    /'
+        # one series per {repo,pr}: a duplicate label set 400s the whole push (#682)
+        [ "${KYVERNO_TOOL_ERROR:-0}" -eq 1 ] || metric "iac_sentinel_probe_failed{repo=\"$repo\",pr=\"$pr\"} 1"
+        KYVERNO_TOOL_ERROR=1
+      elif [ "${nwarn:-0}" -gt 0 ] 2>/dev/null; then
+        log "[$repo#$pr@$ref] kyverno AUDIT warnings: ${nwarn} (policy/iac-audit — reported, not counted as violations)"
+      fi
+    fi
   fi
   t_kyverno=$(( $(now_ms) - t0 ))
 

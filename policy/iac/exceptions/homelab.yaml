@@ -7,115 +7,106 @@
 # under /policy/, a tier-3 CODEOWNERS path, so widening the baseline always crosses the operator.
 # The sentinel passes this file per-repo (--exceptions, matched on the repo it evaluates); the
 # scanned PR tree's own copy is never read — rules and exceptions come from homelab master only.
-apiVersion: kyverno.io/v2
+# Shape (homelab#3704): kyverno 1.20 stopped loading the kyverno.io/v2 PolicyException, so this is a
+# policies.kyverno.io/v1beta1 one referencing the iac-no-cluster-scoped ValidatingPolicy (v1beta1,
+# not v1: the 1.19.2 CLI cannot parse a v1 exception and then silently skips the WHOLE policy dir).
+# The by-name list is ONE CEL matchCondition — a (kind, names) clause per kind group, `//` CEL line
+# comments carry the reasons. Loads on kyverno 1.19.2 and 1.20.
+apiVersion: policies.kyverno.io/v1beta1
 kind: PolicyException
 metadata:
   name: homelab-platform-baseline
 spec:
-  exceptions:
-    - policyName: iac-no-cluster-scoped
-      ruleNames:
-        - no-cluster-scoped-power-kinds
-  match:
-    any:
-      - resources:
-          kinds:
-            - Namespace
-          names:
-            - agent-coordinator
-            - agent-egress
-            - agent-runtime
-            - arc-runners
-            - cf-api-proxy
-            - circles
-            - circles-iac
-            - dummy-apps # tests/kind-kargo/fixtures/apps.yaml — the kind e2e's target namespace, never synced to prod
-            - homelab
-            - jail-clusters # ADR-167: the throwaway kata+dind pods a jail session starts (argocd/resources/jail-clusters/)
-            - node-maintenance
-            - oracle-fleet
-            - oracle-iac
-            - oracle-kargo # the Kargo Project namespace (argocd/platform/kargo.yaml) — platform-precreated so the kargo SAs hold no namespace create
-            - secrets-demo
-            - sleep-iac
-            - sleep-tracking
-            - snore-recorder
-      - resources:
-          kinds:
-            - ClusterRole
-          names:
-            - agent-coordinator
-            - agent-gateway-tokenreview # FU-270: the agent-gateway's GW-SESSIONS-PULL TokenReview (create only — validates, cannot read or mint)
-            - agent-read-app
-            - agent-read-infra
-            - agentstack-claims-read
-            - alloy-logs-reader
-            - crossplane-agentstack-composed
-            - eso-transcripts-reader-ssrr
-            - island-intake-read # Goal #3574 pin 6 (homelab#3577): the intake sitting's own read-only identity — resourcequotas, prometheusrules, cronworkflows, workflowtemplates get/list (agents/coordinator/rbac.yaml)
-            - kps-lease-crds # ADR-150: the kube-prometheus-stack PostSync hook reads the monitoring.coreos.com CRDs' operator version (get/list only)
-            - loki-rbac-proxy-authn
-            - loki-tenant-reader
-            - openrouter-proxy-semaphore
-            - openrouter-proxy-tokenreview
-            - pg-backup
-            - specs-review-claims-read # ADR-156: the specs-review tick's ONE cluster read — agentstacks get/list, so pack_roots reads repos[].specs (agents/coordinator/rbac.yaml, homelab#3025)
-            # Kargo (argocd/resources/kargo/rbac-cluster.yaml): the hand-written cluster grants that
-            # REPLACE the chart's ClusterRoleBindings (kargo.yaml) — reads + per-Project writes,
-            # admission-guarded by kargo-write-guard.
-            - platform-kargo-api
-            - platform-kargo-controller
-            - platform-kargo-garbage-collector
-            - platform-kargo-management-controller
-            - platform-kargo-webhooks-server
-      - resources:
-          kinds:
-            - ClusterRoleBinding
-          names:
-            - agent-coordinator
-            - agent-coordinator-read-infra
-            - agent-gateway-tokenreview # FU-270 (see the ClusterRole above)
-            - agentstack-loop-read-infra
-            - alloy-logs-reader
-            - eso-retro-git-reader-ssrr
-            - eso-kargo-git-reader-ssrr # kargo git-token mirror (argocd/resources/kargo-prod/git-token.yaml) → the eso-transcripts-reader-ssrr role
-            - eso-transcripts-reader-ssrr
-            - island-intake-read # homelab#3577 (see the ClusterRole above)
-            - island-intake-read-app # homelab#3577: the same SA on agent-read-app
-            - island-intake-read-infra # homelab#3577: the same SA on agent-read-infra
-            - responder-read-infra # homelab#3628: the responder's own SA (off agent-coordinator) on agent-read-infra (agents/coordinator/rbac.yaml)
-            - kps-lease-crds # ADR-150 (see the ClusterRole above)
-            - loki-rbac-proxy-authn
-            - openrouter-proxy-semaphore
-            - openrouter-proxy-tokenreview
-            - pg-backup
-            - platform-kargo-api # Kargo (see the ClusterRoles above)
-            - platform-kargo-controller
-            - platform-kargo-garbage-collector
-            - platform-kargo-management-controller
-            - platform-kargo-webhooks-server
-            - specs-review-claims-read # ADR-156 (see the ClusterRole above)
-      - resources:
-          kinds:
-            - MutatingAdmissionPolicy
-            - MutatingAdmissionPolicyBinding
-          names:
-            - pg-backup-default # ADR-147: CNPG Clusters wired to their namespace's backup store
-            - pg-archive-timeout-default # CNPG archive_timeout 5min → 1h on every Cluster (incident 2026-11-20-nx-02-boot-disk, #3625)
-      - resources:
-          kinds:
-            - ValidatingAdmissionPolicy
-            - ValidatingAdmissionPolicyBinding
-          names:
-            - eso-clusterstore-scoped # ADR-168 (argocd/resources/extras/eso-guard.yaml): every ClusterSecretStore but two names its namespaces
-            - eso-infisical-guard # ADR-168 (argocd/resources/extras/eso-guard.yaml): stack namespaces read only allowlisted Infisical keys
-            - jail-clusters-pod-guard # ADR-167 (argocd/resources/jail-clusters/admission-policy.yaml): every pod in jail-clusters is kata on nx-01 with the pinned dind, no host access
-            - kargo-write-guard # argocd/resources/kargo/admission-policy.yaml: the belt over every kargo-SA write
-            - kargo-stage-reverify-guard # argocd/resources/kargo/admission-policy.yaml: the prod-diagnose SA may change only the reverify annotation of a Stage
-            - workflow-template-start-guard # homelab#3629 (agents/coordinator/kargo-prod-diagnose-argo.yaml): a guarded starter may create only a bare workflowTemplateRef to an allowed template
-      - resources:
-          kinds:
-            - PriorityClass
-          names:
-            - jail-clusters # ADR-167: below every workload, preemptionPolicy Never — jail pods lose to rides and CI
-            - node-maintenance # the node-pinned maintenance CronJobs (node-fstrim) — preempt instead of OutOfcpu at kubelet admission (2026-10-09)
+  policyRefs:
+    - name: iac-no-cluster-scoped
+      kind: ValidatingPolicy
+  matchConditions:
+    - name: platform-owned-by-name
+      expression: |
+        (object.kind == 'Namespace' && object.metadata.name in [
+          'agent-coordinator',
+          'agent-egress',
+          'agent-runtime',
+          'arc-runners',
+          'cf-api-proxy',
+          'circles',
+          'circles-iac',
+          'dummy-apps', // tests/kind-kargo/fixtures/apps.yaml — the kind e2e's target namespace, never synced to prod
+          'homelab',
+          'jail-clusters', // ADR-167: the throwaway kata+dind pods a jail session starts (argocd/resources/jail-clusters/)
+          'node-maintenance',
+          'oracle-fleet',
+          'oracle-iac',
+          'oracle-kargo', // the Kargo Project namespace (argocd/platform/kargo.yaml) — platform-precreated so the kargo SAs hold no namespace create
+          'secrets-demo',
+          'sleep-iac',
+          'sleep-tracking',
+          'snore-recorder',
+        ])
+        || (object.kind == 'ClusterRole' && object.metadata.name in [
+          'agent-coordinator',
+          'agent-gateway-tokenreview', // FU-270: the agent-gateway's GW-SESSIONS-PULL TokenReview (create only — validates, cannot read or mint)
+          'agent-read-app',
+          'agent-read-infra',
+          'agentstack-claims-read',
+          'alloy-logs-reader',
+          'crossplane-agentstack-composed',
+          'eso-transcripts-reader-ssrr',
+          'island-intake-read', // Goal #3574 pin 6 (homelab#3577): the intake sitting's own read-only identity — resourcequotas, prometheusrules, cronworkflows, workflowtemplates get/list (agents/coordinator/rbac.yaml)
+          'kps-lease-crds', // ADR-150: the kube-prometheus-stack PostSync hook reads the monitoring.coreos.com CRDs' operator version (get/list only)
+          'loki-rbac-proxy-authn',
+          'loki-tenant-reader',
+          'openrouter-proxy-semaphore',
+          'openrouter-proxy-tokenreview',
+          'pg-backup',
+          'specs-review-claims-read', // ADR-156: the specs-review tick's ONE cluster read — agentstacks get/list, so pack_roots reads repos[].specs (agents/coordinator/rbac.yaml, homelab#3025)
+          // Kargo (argocd/resources/kargo/rbac-cluster.yaml): the hand-written cluster grants that
+          // REPLACE the chart's ClusterRoleBindings (kargo.yaml) — reads + per-Project writes,
+          // admission-guarded by kargo-write-guard.
+          'platform-kargo-api',
+          'platform-kargo-controller',
+          'platform-kargo-garbage-collector',
+          'platform-kargo-management-controller',
+          'platform-kargo-webhooks-server',
+        ])
+        || (object.kind == 'ClusterRoleBinding' && object.metadata.name in [
+          'agent-coordinator',
+          'agent-coordinator-read-infra',
+          'agent-gateway-tokenreview', // FU-270 (see the ClusterRole above)
+          'agentstack-loop-read-infra',
+          'alloy-logs-reader',
+          'eso-retro-git-reader-ssrr',
+          'eso-kargo-git-reader-ssrr', // kargo git-token mirror (argocd/resources/kargo-prod/git-token.yaml) → the eso-transcripts-reader-ssrr role
+          'eso-transcripts-reader-ssrr',
+          'island-intake-read', // homelab#3577 (see the ClusterRole above)
+          'island-intake-read-app', // homelab#3577: the same SA on agent-read-app
+          'island-intake-read-infra', // homelab#3577: the same SA on agent-read-infra
+          'responder-read-infra', // homelab#3628: the responder's own SA (off agent-coordinator) on agent-read-infra (agents/coordinator/rbac.yaml)
+          'kps-lease-crds', // ADR-150 (see the ClusterRole above)
+          'loki-rbac-proxy-authn',
+          'openrouter-proxy-semaphore',
+          'openrouter-proxy-tokenreview',
+          'pg-backup',
+          'platform-kargo-api', // Kargo (see the ClusterRoles above)
+          'platform-kargo-controller',
+          'platform-kargo-garbage-collector',
+          'platform-kargo-management-controller',
+          'platform-kargo-webhooks-server',
+          'specs-review-claims-read', // ADR-156 (see the ClusterRole above)
+        ])
+        || (object.kind in ['MutatingAdmissionPolicy', 'MutatingAdmissionPolicyBinding'] && object.metadata.name in [
+          'pg-backup-default', // ADR-147: CNPG Clusters wired to their namespace's backup store
+          'pg-archive-timeout-default', // CNPG archive_timeout 5min → 1h on every Cluster (incident 2026-11-20-nx-02-boot-disk, #3625)
+        ])
+        || (object.kind in ['ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding'] && object.metadata.name in [
+          'eso-clusterstore-scoped', // ADR-168 (argocd/resources/extras/eso-guard.yaml): every ClusterSecretStore but two names its namespaces
+          'eso-infisical-guard', // ADR-168 (argocd/resources/extras/eso-guard.yaml): stack namespaces read only allowlisted Infisical keys
+          'jail-clusters-pod-guard', // ADR-167 (argocd/resources/jail-clusters/admission-policy.yaml): every pod in jail-clusters is kata on nx-01 with the pinned dind, no host access
+          'kargo-write-guard', // argocd/resources/kargo/admission-policy.yaml: the belt over every kargo-SA write
+          'kargo-stage-reverify-guard', // argocd/resources/kargo/admission-policy.yaml: the prod-diagnose SA may change only the reverify annotation of a Stage
+          'workflow-template-start-guard', // homelab#3629 (agents/coordinator/kargo-prod-diagnose-argo.yaml): a guarded starter may create only a bare workflowTemplateRef to an allowed template
+        ])
+        || (object.kind == 'PriorityClass' && object.metadata.name in [
+          'jail-clusters', // ADR-167: below every workload, preemptionPolicy Never — jail pods lose to rides and CI
+          'node-maintenance', // the node-pinned maintenance CronJobs (node-fstrim) — preempt instead of OutOfcpu at kubelet admission (2026-10-09)
+        ])
