@@ -792,6 +792,26 @@ spec:
             summary: "Armed+BEHIND PR {{ $labels.repo }}#{{ $labels.number }} stranded on a no-approval repo"
             description: "PR {{ $labels.repo }}#{{ $labels.number }} is armed and BEHIND on a repo whose ruleset requires no approval, and is over an hour old — the updater should have brought it current within a pass (the */15 cron plus the /update-pr edge). This is never a legitimate steady state. Check: (1) the updater's last pass for this repo (agents/update-pr-branch.sh, the updater-git token); (2) whether the PR carries the `automerge` label (the review reflex's skip class) or a bot approval at head — the two merge-ready arms; (3) the /update-pr edge (github-exporter UPDATE_PR_WEBHOOK_URL). https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}"
 
+        # homelab#3845: a worker PR nobody touches. `github_pull_request_updated_timestamp` moves on
+        # every push, review, comment and label, so an idle one means no lane acted: #3841 sat DIRTY x
+        # CHANGES_REQUESTED for 10 h with a round already pushed. The head pattern stands in for
+        # "armed, on a loop lane" (the exporter publishes no armed label on this series). Quiet on
+        # human parks: the codeowner park, agent/blocked|error|arbitrate on the PR, agent/blocked on
+        # the issue the head names. `max_over_time` bridges an exporter roll, as on the rule above.
+        - alert: WorkerPrNoActorStalled
+          expr: >-
+            (time() - max by (owner, repo, number, issue) (label_replace(max_over_time(github_pull_request_updated_timestamp{head=~"fix/issue-[0-9]+-.+",draft="false"}[5m]), "issue", "$1", "head", "fix/issue-([0-9]+)-.+")) > 10800)
+            unless on (owner, repo, number) max_over_time(github_pull_request_codeowner_park[10m])
+            unless on (owner, repo, number) max_over_time(github_pull_request_label{label=~"agent/blocked|agent/error|agent/arbitrate"}[10m])
+            unless on (owner, repo, issue) label_replace(max_over_time(github_agent_issue{label="agent/blocked"}[10m]), "issue", "$1", "number", "(.+)")
+          for: 10m
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: "Worker PR {{ $labels.repo }}#{{ $labels.number }} has had no event from any actor for 3h+"
+            description: "PR {{ $labels.repo }}#{{ $labels.number }} (issue #{{ $labels.issue }}) is an open, undrafted worker PR that nothing has touched for {{ $value | humanizeDuration }}: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}"
+
     # ── ADR-107 flip-acceptance 1: the requested≠served model drift belt (homelab#515) ──────────
     # PR#407's class — every claude/haiku worker ride silently running the CLI default
     # (opus-5[1m]) for 23 days — was visible in data already collected, and nothing joined the two
