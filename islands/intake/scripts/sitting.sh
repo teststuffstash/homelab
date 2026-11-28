@@ -30,6 +30,9 @@ case "$ISLAND" in
   *) PGW_ISLAND="island/$ISLAND";;
 esac
 _push() { # <probe_ok> <inputs> <session_ran> <ruled> <queued>
+  # island_intake_queued = issues that CARRY agent/queued after this run's writes (QL, step 5 — homelab#3812:
+  # five queue rulings once counted while none landed);
+  # island_intake_queue_rulings = the queue-class rulings (queue|goal|requeue) the session made, landed or not
   [ -n "$PGW" ] || return 0
   printf '%s\n' \
     "# TYPE island_intake_last_run_timestamp_seconds gauge" "island_intake_last_run_timestamp_seconds $(date -u +%s)" \
@@ -42,6 +45,7 @@ _push() { # <probe_ok> <inputs> <session_ran> <ruled> <queued>
     "# TYPE island_intake_session_ran gauge" "island_intake_session_ran $3" \
     "# TYPE island_intake_ruled gauge" "island_intake_ruled $4" \
     "# TYPE island_intake_queued gauge" "island_intake_queued $5" \
+    "# TYPE island_intake_queue_rulings gauge" "island_intake_queue_rulings ${NQ:-0}" \
     "# TYPE island_intake_review_ran gauge" "island_intake_review_ran $REVIEW_RAN" \
     "# TYPE island_intake_wait_records gauge" "island_intake_wait_records{class=\"H\"} $WC_H" \
     "island_intake_wait_records{class=\"R\"} $WC_R" "island_intake_wait_records{class=\"O\"} $WC_O" \
@@ -433,7 +437,8 @@ grep -oE '^ *INTAKE-RULED: [^ ]+ [a-z-]+( [^ ]+)?' /tmp/intake.log | sed 's/^ *I
           | select(.input as $i | ($filed | index($i)) and ($ins | index($i) | not))
           | select(.outcome | IN("queue","goal","seat","standing","close")) ] | unique_by(.input)' > /tmp/ruled-filed.json 2>/dev/null || echo '[]' > /tmp/ruled-filed.json
 jq -s '.[0] + .[1]' /tmp/ruled.json /tmp/ruled-filed.json > /tmp/ruled-q.json 2>/dev/null || cp /tmp/ruled.json /tmp/ruled-q.json
-# queued = queue-class rulings of inputs + of filed issues no input's queue-class ruling already names (no double count)
+# NQ = queue-class rulings of inputs + of filed issues no input's queue-class ruling already names (no double
+# count) — island_intake_queue_rulings; island_intake_queued is what LANDED (QL, step 5)
 NQ="$(jq -n --slurpfile r /tmp/ruled.json --slurpfile f /tmp/ruled-filed.json '
       def q: select(.outcome == "queue" or .outcome == "goal" or .outcome == "requeue");
       ([$r[0][] | q]) as $rq | ([$rq[] | .refs[]]) as $named
@@ -769,6 +774,23 @@ while IFS=$'\t' read -r ref key add outcome; do
     gh issue comment "$key" --repo "$REPO_SLUG" --body-file "/tmp/review/rule-$key.md" >/dev/null || echo "⚠ island-intake: the ruling comment on $ref FAILED"
   fi
 done < <(jq -r '.[] | [.ref, .key, (.add | join(",")), .outcome] | @tsv' /tmp/holds.json)
+# QL = issues that carry agent/queued after this run's writes (homelab#3812: five queue rulings once counted while
+# none landed) — island_intake_queued. The belt's count (NL: read back, or its own label write succeeded) plus a
+# read-back of every other issue a queue-class ruling names (no INTAKE-HOLD line: a requeue, a label the author
+# wrote itself) — counted only when agent/queued is on it. A Goal never carries it, so a goal ruling counts its
+# children. Dry-run writes nothing, so nothing landed: 0. The receipt's review.labelled stays the belt's NL.
+QL=0
+if [ "$MODE" = apply ]; then
+  QL="$NL"
+  while read -r key; do
+    [ -n "$key" ] || continue
+    if gh issue view "$key" --repo "$REPO_SLUG" --json labels 2>/dev/null | jq -e '[.labels[].name] | index("agent/queued") != null' >/dev/null 2>&1; then
+      QL=$((QL + 1))
+    fi
+  done < <(jq -r --arg re "^${_re_repo}#[0-9]+\$" --slurpfile h /tmp/holds.json '
+      [ .[] | select(.outcome | IN("queue","goal","requeue")) | ([.input] + .refs)[] | select(test($re)) ]
+      | unique - [$h[0][].ref] | .[] | sub(".*#"; "")' /tmp/ruled-q.json 2>/dev/null)
+fi
 # a queue/goal ruling none of whose refs is held: nothing labels it (review-repair only)
 UNHELD="$(jq -c --slurpfile h /tmp/holds.json '[ .[] | select(.outcome | IN("queue","goal"))
     | select(([.input] + .refs) as $r | [$h[0][].ref] | any(. as $x | $r | index($x)) | not) | .input ]' /tmp/ruled-q.json 2>/dev/null)" || UNHELD='[]'
@@ -801,7 +823,7 @@ jq -n --arg island "$ISLAND" --arg mode "$MODE" --arg ts "$(date -u +%Y-%m-%dT%H
         waits: $waits[0], wait_records: $waitmd, wait_lines_dropped: $wdrop[0],
         wait_ledger: ($wl[0] | {bar, records, classes, false_waits, other_writers, at_bar, invalid, unparseable}),
         wait_proposals: ($wl[0].proposals // []), wait_proposals_dropped: ($wl[0].dropped // [])}' > /tmp/receipt.json
-echo "island-intake: $NR of $NIN input(s) ruled ($NQ queued) — review: $(jq -r '[.review.lenses[] | "\(.lens)#\(.unit) \(.status)"] | join(" · ") | if . == "" then "no lens" else . end' /tmp/receipt.json) · repair $P_STATUS — receipt:"
+echo "island-intake: $NR of $NIN input(s) ruled ($NQ queue-class, $QL carrying agent/queued) — review: $(jq -r '[.review.lenses[] | "\(.lens)#\(.unit) \(.status)"] | join(" · ") | if . == "" then "no lens" else . end' /tmp/receipt.json) · repair $P_STATUS — receipt:"
 jq -c '.ruled[]' /tmp/receipt.json; jq -c '.findings[]' /tmp/receipt.json
 _ts_put /tmp/receipt.json receipt.json \
   || echo "⚠ island-intake: the RECEIPT did not upload — tomorrow's sitting re-reads these inputs (its own step 2 finds what this one filed)"
@@ -819,18 +841,19 @@ _ts_put /tmp/ts-manifest.json manifest.json || true
 { find "$HOME/.claude/projects" /tmp/review -name '*.jsonl' -newer /tmp/ts-mark 2>/dev/null || true; } | while read -r f; do _ts_put "$f" "$(basename "$f")" || true; done
 
 # ── 7. RING once, so queued work dispatches now rather than on the scan's cron ──────
-if [ "$MODE" = apply ] && [ "$NQ" -gt 0 ] && [ "$ISLAND_KIND" = stack ]; then
+QB="$QL"   # the ring follows what LANDED: a queue ruling nothing labelled dispatches nothing
+if [ "$MODE" = apply ] && [ "$QB" -gt 0 ] && [ "$ISLAND_KIND" = stack ]; then
   # the queued issues are in the stack's repo: its own loop's scan finds them on its cron. The bell's
   # payload names a stack's loop namespace, which no claim field this script reads carries.
-  echo "island-intake: $NQ queued in $REPO_SLUG — no /coordinate ring for a stack island (its loop's scan dispatches)"
-elif [ "$MODE" = apply ] && [ "$NQ" -gt 0 ]; then
+  echo "island-intake: $QB queued in $REPO_SLUG — no /coordinate ring for a stack island (its loop's scan dispatches)"
+elif [ "$MODE" = apply ] && [ "$QB" -gt 0 ]; then
   curl -m 5 -fsS -X POST -H "Content-Type: application/json" \
     -d '{"stack":"platform","loop_ns":"platform-agents","unit":"-"}' \
     http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/coordinate >/dev/null 2>&1 \
     && echo "island-intake: rang /coordinate for platform" \
     || echo "island-intake: coordinate bell failed (non-fatal — the scan's cron catches it)"
 fi
-_push 1 "$NIN" 1 "$NR" "$NQ"
+_push 1 "$NIN" 1 "$NR" "$QL"
 # A session that died (an upstream 429 mid-session, the timeout) and ruled nothing is a failure, not
 # a quiet day: exit 1 so the retry wrapper sits again — the gateway's cooled cell admits the next model.
 if [ "${AUTHOR_FAILED:-0}" = 1 ] && [ "$NR" -eq 0 ]; then
