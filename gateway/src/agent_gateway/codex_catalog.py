@@ -16,7 +16,6 @@ from starlette.responses import JSONResponse
 
 from .store import Store, iso
 
-
 SOURCE = "codex-models"  # the wire source read AND the store's catalog_snapshots row
 KEYS = ("slug", "visibility", "minimal_client_version")
 
