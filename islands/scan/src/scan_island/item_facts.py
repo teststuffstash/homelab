@@ -54,9 +54,12 @@ def main(slug: str, n: str) -> int:
         return unreadable(f"the issue read answered {missing}")
     body = data["body"] or ""
 
+    parser = _parser()
+    if not parser.is_file():  # CPython exits 2 on a script it cannot open — never let that read as a hold
+        return unreadable(f"the body parser {parser} is absent")
     try:
         parsed = subprocess.run(
-            [sys.executable, str(_parser()), "json", "--ref", item], input=body, capture_output=True, text=True, check=False
+            [sys.executable, str(parser), "json", "--ref", item], input=body, capture_output=True, text=True, check=False
         )
     except OSError as e:
         return unreadable(f"the body parser could not run: {e}")

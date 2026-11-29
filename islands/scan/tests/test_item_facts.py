@@ -106,3 +106,14 @@ def test_item_facts(world, labels_added, body, fault, expected_admission, expect
         first = {"3": "HELD", "4": "UNREADABLE"}[expected_exit]
         assert lines[0].startswith(f"{first}: {REPO}#{ISSUE} "), lines[0]
         assert expected_admission == "—"
+
+
+@rule("SCAN-GH-ONE-BLOCK")
+def test_absent_parser_is_unreadable_not_held(tmp_path):
+    w = World(WORLD)
+    run = w.run([*COMPONENT, REPO, str(ISSUE)], env={"SCAN_ISSUE_BODY": str(tmp_path / "missing.py")})
+    assert run.rc == 4
+    lines = run.stdout.splitlines()
+    assert len(lines) == 1 and lines[0].startswith(f"UNREADABLE: {REPO}#{ISSUE} "), run.stdout
+    assert "HELD" not in run.stdout
+    assert run.argvs == [["api", f"repos/{REPO}/issues/{ISSUE}"]]
