@@ -16,6 +16,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-11-29 night — the scan island drive).** The next session is `/island-drive scan`
+  (skill PR #3866; brief `.claude/skills/island-drive/scan.md`; its log goes to
+  `.claude/skills/island-drive/logs/`). Operator ruling 11-29: switch-over first, rough is fine. Before the first wake:
+  - **PR #3866** (the skill) must be merged and pulled — if it is still open, read its review and fix it first.
+  - **PR #3865** (caps: `REPO_MAX_WIP` 10, gateway Claude sessions 15, Argo semaphore 15, homelab scratch 240Gi) — CI
+    was re-run after adding `Render-change:`; confirm merged + the gateway pod rolled before sizing the width.
+  - **PR #3854** (old scan, merged-PR lookups) codeowner-approved 11-29 on the operator's instruction; was BEHIND —
+    confirm it merged. Watch for `PROBE_FAILED (merged PRs citing #<n>)` lines (search-API rate).
+  - Stack scratch quotas (oracle-fleet, circles, sleep-tracking: 100Gi = 5 docker rides) were NOT raised with the
+    global `REPO_MAX_WIP` 10 — their claims are in their repos; a 6th docker ride there fails at volume creation.
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).
