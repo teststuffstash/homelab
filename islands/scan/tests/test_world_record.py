@@ -244,6 +244,85 @@ def test_add_pull_commits_failing_second_read_leaves_the_world_byte_identical(tm
     assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
 
 
+def _add_src(tmp_path, rw, reads, items):
+    """A fake `gh` world holding the visibility read and the given (argv, body) reads, and a recorded pr-board to add to."""
+    src = tmp_path / "add-src"
+    src.mkdir()
+    lines = ["reads:", f"  - argv: {json.dumps(['api', f'repos/{REPO}'])}", '    file: "r0.json"']
+    (src / "r0.json").write_text(json.dumps({"private": False, "visibility": "public"}))
+    for i, (argv, body) in enumerate(reads, 1):
+        (src / f"r{i}.json").write_text(json.dumps(body))
+        lines += [f"  - argv: {json.dumps(argv)}", f'    file: "r{i}.json"']
+    (src / "provenance.yaml").write_text("\n".join([*lines, "writes:"]) + "\n")
+    recorded = tmp_path / "out" / "pr-board"
+    recorded.mkdir(parents=True)
+    head = (
+        '# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).\n'
+        f'world: "pr-board"\nitems: {json.dumps(items)}\nrecorded_at: "2026-11-19T22:18:15Z"\nrecorder_commit: "' + "d" * 40 + '"\nreads:\n'
+        f'  - argv: ["pr", "list", "--repo", "{REPO}"]\n    file: "pr-list.json"\n    auth: "token"\nwrites:\n'
+    )
+    (recorded / "pr-list.json").write_text("[]")
+    (recorded / "provenance.yaml").write_text(head)
+    return recorded, head, src
+
+
+def test_add_branch_rules_issues_the_visibility_read_then_the_one_rules_read(tmp_path):
+    rw = _recorder_module()
+    recorded, head, src = _add_src(tmp_path, rw, [(rw.branch_rules_read(), [{"type": "deletion"}])], [7])
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "branch-rules", "--out", str(tmp_path / "out")])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], ["api", f"repos/{REPO}/rules/branches/master"]]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")
+    [added] = parse_provenance(text)["reads"][1:]
+    assert added["file"] == "api.rules.branches.master.json" and "recorded_at" in added and added["auth"] == "token"
+    assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?", added["recorder_commit"])
+    assert (recorded / added["file"]).read_bytes() == (src / "r1.json").read_bytes()
+
+
+def test_add_issue_comments_issues_the_visibility_read_then_one_read_per_item(tmp_path):
+    rw = _recorder_module()
+    reads = [(rw.issue_comments_read("7"), []), (rw.issue_comments_read("8"), [{"id": 1}])]
+    recorded, head, src = _add_src(tmp_path, rw, reads, [7, 8])
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "issue-comments", "--out", str(tmp_path / "out")])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], *(argv for argv, _ in reads)]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")
+    added = parse_provenance(text)["reads"][1:]
+    assert [r["file"] for r in added] == ["api.issues.7.comments@per_page=100.json", "api.issues.8.comments@per_page=100.json"]
+    assert all("recorded_at" in r and re.fullmatch(r"[0-9a-f]{40}(-dirty)?", r["recorder_commit"]) for r in added)
+    assert (recorded / added[1]["file"]).read_bytes() == (src / "r2.json").read_bytes()
+
+
+def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_lacks(tmp_path):
+    rw = _recorder_module()
+    recorded = tmp_path / "out" / "pr-board"
+    (recorded / "schemas").mkdir(parents=True)
+    commit = "c" * 40
+    head = (
+        'world: "pr-board"\nitems: [7]\n'
+        f'rest_description: {{"repo": "github/rest-api-description", "commit": "{commit}", "file": "x.json"}}\n'
+        'reads:\nwrites:\n  - op: "add-labels"\n    method: "POST"\n    path: "p"\n    operation_id: "issues/add-labels"\n    statuses: ["200"]\n'
+    )
+    (recorded / "provenance.yaml").write_text(head)
+    ok = {"content": {"application/json": {"schema": {"type": "object"}}}}
+    desc = {"paths": {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}}}, "components": {"schemas": {}, "responses": {}}}
+    (tmp_path / "desc.json").write_text(json.dumps(desc))
+    import argparse
+
+    args = argparse.Namespace(prs=[], world="pr-board", out=str(tmp_path / "out"), add="writes", description_file=str(tmp_path / "desc.json"))
+    assert rw.add_writes(args) == 0  # no gh is on this process's PATH to call: a read would fail
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head)  # nothing existing changes or moves
+    ops = [w["op"] for w in parse_provenance(text)["writes"]]
+    assert ops == ["add-labels", "create-comment", "pr-merge-auto"]
+    assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json"]
+    assert commit in json.loads((recorded / "schemas" / "create-comment.201.json").read_text())["$comment"]
+    with pytest.raises(SystemExit, match="already declares"):  # a second run adds nothing
+        rw.add_writes(args)
+
+
 def test_add_base_ci_issues_the_visibility_read_then_the_one_base_read(tmp_path):
     rw = _recorder_module()
     src = tmp_path / "add-src"

@@ -28,6 +28,23 @@ each answer file and appends one entry per read to `provenance.yaml`'s `reads`, 
 one entry to `provenance.yaml`'s `reads`, with its own `recorded_at` and `recorder_commit`, as
 `--add pull-commits` does; no recorded read is performed again.
 
+    uv run --frozen python scripts/record_world.py <world> --add branch-rules
+
+`--add branch-rules` adds the read of the default branch's rules (`gh api repos/<repo>/rules/branches/master`), and
+
+    uv run --frozen python scripts/record_world.py <world> --add issue-comments
+
+`--add issue-comments` adds, for each recorded item, the read `gh api repos/<repo>/issues/<n>/comments?per_page=100`;
+both are added as `--add base-ci` is: the answer file written, one entry per read appended to `provenance.yaml`'s
+`reads` with its own `recorded_at` and `recorder_commit`, no recorded read performed again.
+
+    uv run --frozen python scripts/record_world.py pr-board --add writes
+
+`--add writes` performs no read. It appends to `provenance.yaml`'s `writes` the declarations the world lacks
+(`ADDED_WRITES[<world>]`) and extracts each one's response schemas into `schemas/`, from the REST description at
+the commit `provenance.yaml` already names (`--description-file` is a local copy of it). It is the one way a write
+declaration reaches a world that is already recorded; the answers in `writes/` stay hand-written.
+
 The repo's visibility is read first: a repo GitHub reports as private is refused before any other
 read. A read the token may not make (HTTP 403) is recorded unauthenticated over the public REST API
 and marked `auth: none`.
@@ -49,6 +66,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -174,6 +192,24 @@ def plan_pr_merges(prs: list[str]) -> Plan:
 def base_ci_read() -> list[str]:
     """The read of the check runs at the head of the base branch `master` (`heads/<branch>` is a ref the REST read takes)."""
     return ["api", f"repos/{REPO}/commits/heads/master/check-runs?per_page=100"]
+
+
+def branch_rules_read() -> list[str]:
+    """The read of the rules that apply to the default branch `master` (answers 200 without a token)."""
+    return ["api", f"repos/{REPO}/rules/branches/master"]
+
+
+def issue_comments_read(n: str) -> list[str]:
+    return ["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"]
+
+
+# The write declarations `--add writes` appends to an already recorded world (same declarations as goal-checkpoint / pr-handoff).
+ADDED_WRITES = {
+    "pr-board": [
+        Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
+        Write("pr-merge-auto", "gh", f"pr merge {{pull_number}} --repo {REPO} --auto --squash", exit=0),
+    ],
+}
 
 
 def board_per_pr(n: str, oid: str) -> list[list[str]]:
@@ -355,16 +391,21 @@ def provenance_text(meta: dict, reads: list[Read], writes: list[Write]) -> str:
         out += read_lines(r)
     out.append("writes:")
     for w in writes:
-        out += [f"  - op: {_y(w.op)}", f"    method: {_y(w.method)}", f"    path: {_y(w.path)}"]
-        if w.operation_id:
-            out.append(f"    operation_id: {_y(w.operation_id)}")
-        if w.statuses:
-            out.append(f"    statuses: {_y(list(w.statuses))}")
-        if w.after:
-            out.append(f"    after: {_y(w.after)}")
-        if w.exit is not None:
-            out.append(f"    exit: {_y(w.exit)}")
+        out += write_lines(w)
     return "\n".join(out) + "\n"
+
+
+def write_lines(w: Write) -> list[str]:
+    out = [f"  - op: {_y(w.op)}", f"    method: {_y(w.method)}", f"    path: {_y(w.path)}"]
+    if w.operation_id:
+        out.append(f"    operation_id: {_y(w.operation_id)}")
+    if w.statuses:
+        out.append(f"    statuses: {_y(list(w.statuses))}")
+    if w.after:
+        out.append(f"    after: {_y(w.after)}")
+    if w.exit is not None:
+        out.append(f"    exit: {_y(w.exit)}")
+    return out
 
 
 def recorder_commit() -> str:
@@ -407,10 +448,8 @@ def add_pull_commits(args: argparse.Namespace) -> int:
     return 0
 
 
-def add_base_ci(args: argparse.Namespace) -> int:
-    """`--add base-ci`: the one read of `master`'s head check runs; nothing already recorded is read again."""
-    if args.prs:
-        raise SystemExit("record_world: --add base-ci takes no pull request: it reads master's head")
+def _add_reads(args: argparse.Namespace, label: str, make: Callable) -> int:
+    """Add reads to a recorded world: the visibility read first, then each new read once; nothing recorded is read again."""
     world = Path(args.out) / args.world
     prov_path = world / "provenance.yaml"
     if not prov_path.is_file():
@@ -418,18 +457,80 @@ def add_base_ci(args: argparse.Namespace) -> int:
     text = prov_path.read_text("utf-8")
     refuse_private(REPO)  # before any other read
     commit = recorder_commit()
-    read = Read(base_ci_read(), "")
-    read.file = file_for(read.argv)
-    if (world / read.file).exists() or f"file: {_y(read.file)}" in text:
-        raise SystemExit(f"record_world: {args.world} already holds {read.file}")
-    body = perform(read)
-    read.recorded_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    read.recorder_commit = commit
-    (world / read.file).write_bytes(body)
+    reads = [Read(argv, "") for argv in make(_recorded_items(text))]
+    for r in reads:
+        r.file = file_for(r.argv)
+        if (world / r.file).exists() or f"file: {_y(r.file)}" in text:
+            raise SystemExit(f"record_world: {args.world} already holds {r.file}")
+    answers: list[bytes] = []  # every read first: a failing read leaves the world untouched
+    for r in reads:
+        answers.append(perform(r))
+        r.recorded_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        r.recorder_commit = commit
+    for r, body in zip(reads, answers, strict=True):
+        (world / r.file).write_bytes(body)
     lines = text.split("\n")
     at = lines.index("writes:")
-    prov_path.write_text("\n".join([*lines[:at], *read_lines(read), *lines[at:]]), "utf-8")
-    print(f"record_world: {args.world} — 1 read added → {world}")
+    prov_path.write_text("\n".join([*lines[:at], *[line for r in reads for line in read_lines(r)], *lines[at:]]), "utf-8")
+    print(f"record_world: {args.world} — {len(reads)} read(s) added ({label}) → {world}")
+    return 0
+
+
+def add_base_ci(args: argparse.Namespace) -> int:
+    """`--add base-ci`: the one read of `master`'s head check runs; nothing already recorded is read again."""
+    if args.prs:
+        raise SystemExit("record_world: --add base-ci takes no pull request: it reads master's head")
+    return _add_reads(args, "base-ci", lambda items: [base_ci_read()])
+
+
+def add_branch_rules(args: argparse.Namespace) -> int:
+    """`--add branch-rules`: the one read of the default branch's rules."""
+    if args.prs:
+        raise SystemExit("record_world: --add branch-rules takes no pull request: it reads master's rules")
+    return _add_reads(args, "branch-rules", lambda items: [branch_rules_read()])
+
+
+def add_issue_comments(args: argparse.Namespace) -> int:
+    """`--add issue-comments`: the comments read for each recorded item."""
+    if args.prs:
+        raise SystemExit("record_world: --add issue-comments takes no pull request: it reads the world's recorded items")
+    return _add_reads(args, "issue-comments", lambda items: [issue_comments_read(str(n)) for n in items])
+
+
+def add_writes(args: argparse.Namespace) -> int:
+    """`--add writes`: no read; declare the writes the world lacks and extract their schemas at the named description commit."""
+    if args.prs:
+        raise SystemExit("record_world: --add writes takes no pull request")
+    world = Path(args.out) / args.world
+    prov_path = world / "provenance.yaml"
+    if not prov_path.is_file():
+        raise SystemExit(f"record_world: {args.world} is not recorded — nothing to add to")
+    if args.world not in ADDED_WRITES:
+        raise SystemExit(f"record_world: no write declarations to add to {args.world}")
+    text = prov_path.read_text("utf-8")
+    m = re.search(r'^rest_description: (\{.*\})$', text, re.M)
+    if not m:
+        raise SystemExit(f"record_world: {args.world} names no rest_description — nothing to extract schemas from")
+    desc_commit = json.loads(m.group(1))["commit"]
+    have = set(re.findall(r'^  - op: "([^"]+)"$', text, re.M))
+    new = [w for w in ADDED_WRITES[args.world] if w.op not in have]
+    if not new:
+        raise SystemExit(f"record_world: {args.world} already declares every write of this addition")
+    if args.description_file:
+        desc = json.loads(Path(args.description_file).read_text("utf-8"))
+    else:
+        desc = description(desc_commit)
+    schemas = {}
+    for w in new:
+        for status in w.statuses:
+            schema = schema_for(desc, w.operation_id, status)
+            schema["$comment"] = schema["$comment"].replace("{commit}", desc_commit)
+            schemas[f"{w.op}.{status}.json"] = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
+    for name, body in schemas.items():
+        (world / "schemas" / name).write_text(body)
+    body = text if text.endswith("\n") else text + "\n"
+    prov_path.write_text(body + "\n".join(line for w in new for line in write_lines(w)) + "\n", "utf-8")
+    print(f"record_world: {args.world} — {len(new)} write(s) declared, {len(schemas)} schema(s) → {world}")
     return 0
 
 
@@ -444,13 +545,14 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "writes"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    if args.add == "base-ci":
-        return add_base_ci(args)
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "writes": add_writes}
+    if args.add in adders:
+        return adders[args.add](args)
     if args.add:
         return add_pull_commits(args)
     if not args.prs:
