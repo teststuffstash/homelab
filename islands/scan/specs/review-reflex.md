@@ -163,8 +163,8 @@ Legend — `outcome?`, the writes in the order issued:
 | error-approved-at-head | pr-board | 1, APPROVED | 1 | — | error-trip |
 | error-two-at-head | pr-board | 2, CHANGES_REQUESTED | 2 | — | error-trip |
 | error-label-refused | pr-board | 1, APPROVED | 1 | the `add-labels` call fails | error-refused |
-| arbitrate-at-cap | pr-board | 12, CHANGES_REQUESTED | 0 | — | arbitrate-trip |
-| arbitrate-label-refused | pr-board | 12, CHANGES_REQUESTED | 0 | the `add-labels` call fails | arbitrate-refused |
+| arbitrate-at-cap ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | — | arbitrate-trip |
+| arbitrate-label-refused ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | the `add-labels` call fails | arbitrate-refused |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
