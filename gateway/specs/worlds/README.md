@@ -50,6 +50,12 @@ has recorded is not written: a missing record is the finding (the tool exits `4`
 gateway to record it. The fixtures cut by hand before the tool have no sidecar (the gap in the
 [index](../README.md#index)); they are not re-cut here.
 
+Recorded fixtures cut with the tool: `tests/fixtures/codex-catalog/models.json` is the `models` list of the
+`codex-models` record (wire source `codex-models`, class `account`: the sanitised structure the door serves, the
+three kept strings `slug`, `visibility` and `minimal_client_version` verbatim), with its sidecar
+`tests/fixtures/codex-catalog/models.provenance.json` beside it — the input of the
+[GW-CATALOG-CODEX](../endpoints/catalog-codex.md#gw-catalog-codex) parser row that reads the whole recorded answer.
+
 ## Upstream behaviours (fake upstreams)
 
 Each rail's upstream is an in-process fake mounted per test — offline, deterministic, no network.

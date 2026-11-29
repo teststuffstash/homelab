@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/agent-gateway/specs/endpoints/catalog-codex.schema.json",
+  "$comment": "MACHINE half of GET /catalog/codex and of the parsed snapshot the leg keeps in its store; the HUMAN half is catalog-codex.md. The leg parses the `codex-models` wire record (wire.schema.json / GW-WIRE-RECORD) and makes no read of its own.",
+  "x-endpoint": "catalog-codex",
+  "x-use-cases": ["UC-1"],
+  "$defs": {
+    "timestamp": { "type": ["string", "null"], "format": "date-time" },
+    "outcome": { "enum": ["ok", "parse-failed", "not-recorded"], "x-requirements": ["GW-CATALOG-CODEX"] },
+    "model_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "visibility", "minimal_client_version"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "the record entry's `slug`, verbatim" },
+        "visibility": { "type": "string", "minLength": 1, "description": "verbatim; not an enumeration" },
+        "minimal_client_version": { "type": "string", "minLength": 1 }
+      },
+      "x-requirements": ["GW-CATALOG-CODEX"]
+    },
+    "source_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "fetched_at", "age_s", "models", "last_outcome"],
+      "properties": {
+        "source": { "const": "codex-models" },
+        "fetched_at": { "$ref": "#/$defs/timestamp", "description": "the `fetched_at` of the record the snapshot was parsed from; null = no snapshot" },
+        "age_s": { "type": ["integer", "null"], "minimum": 0 },
+        "models": { "type": "integer", "minimum": 0, "description": "the snapshot's row count" },
+        "last_outcome": { "$ref": "#/$defs/outcome" }
+      },
+      "x-requirements": ["GW-CATALOG-CODEX"]
+    }
+  },
+  "output": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["models", "source"],
+    "properties": {
+      "models": { "type": "array", "items": { "$ref": "#/$defs/model_row" }, "description": "the snapshot's rows in the record's order; empty with no snapshot" },
+      "source": { "$ref": "#/$defs/source_state" }
+    },
+    "x-requirements": ["GW-CATALOG-CODEX"]
+  }
+}

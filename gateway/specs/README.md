@@ -116,6 +116,7 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 [endpoints/openai-responses.md](endpoints/openai-responses.md) (the data plane; the last is the codex rail, lit 2026-10-22) →
 [endpoints/metrics.md](endpoints/metrics.md) · [endpoints/health.md](endpoints/health.md) ·
 [endpoints/catalog.md](endpoints/catalog.md) (the two rails' vendor facts; the entry canary; the tier evidence and the rail choice) ·
+[endpoints/catalog-codex.md](endpoints/catalog-codex.md) (the codex account's model list) ·
 [endpoints/wire.md](endpoints/wire.md) (what the vendors actually answered — the recorded wire) ·
 [access.md](access.md) (the role × stack × service inventory) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
@@ -151,6 +152,7 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 | [GW-CATALOG-GO-PARSE](endpoints/catalog.md#gw-catalog-go-parse) | catalog | what the Go catalog's two reads say — the model's dialect, the page's limits, fees, peak hours and shares, the cost rows, the view's shape — and the policy's plan (no vendor fact in the policy) |
 | [GW-CATALOG-OR](endpoints/catalog.md#gw-catalog-or) | catalog | the OpenRouter rail's registry — the weekly ranking ∩ AA-benched, each candidate's endpoints, the persisted snapshot, the view's `pinnable` / `floor` verdict per harness |
 | [GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) | catalog | the entry canary: a cell enters the order only after a clean, budget-capped canary ride pinned to it; a 429'd canary is no verdict (the cell backs off); the launcher's walk |
+| [GW-CATALOG-CODEX](endpoints/catalog-codex.md#gw-catalog-codex) | catalog-codex | the codex account's model list as the `codex-models` wire record holds it — id, visibility and minimal client version per model; a refused record keeps the last good; no upstream read of its own · `⚑ gap`: no metric family |
 | [GW-WIRE-RECORD](endpoints/wire.md#gw-wire-record) | wire | the recorder — each vendor read's latest answer per source, kept before its parser: `public` verbatim, `account` structure-only; a failed read, the bound, a restart; no credential in a record |
 | [GW-WIRE-VIEW](endpoints/wire.md#gw-wire-view) | wire | the read-only door — `GET /wire` (provenance only) and `GET /wire/<source>` (the stored bytes, provenance in headers) |
 | [GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe) | wire | the declared probe — a GET of a vendor endpoint the gateway does not call yet, read through the rail's credential lifecycle and recorded as an `account` source; the declarations file (`GATEWAY_WIRE`) is its one home, and the account class's key allowlist |
