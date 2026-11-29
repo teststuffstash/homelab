@@ -2334,7 +2334,7 @@ EOF_GOALBASED
 $(ib_rows "$(printf '%s' "$goalcand" | jq '[.[] | (.labels|map(.name)) as $L | select(($L|index("agent/error"))|not) | select(($L|index("agent/blocked"))|not)]' 2>/dev/null || echo '[]')")
 EOF_DBCAND
     if [ -n "$dbcand" ]; then
-      dbmerged="$(gh pr list --repo "$slug" --state merged --limit 40 --json number,body,baseRefName,mergedAt 2>/dev/null)" || dbmerged='X'
+      dbmerged="$(gh pr list --repo "$slug" --state merged --base "$default_branch" --limit 200 --json number,body,baseRefName,mergedAt 2>/dev/null)" || dbmerged='X'
       dbopen="$(gh pr list --repo "$slug" --state open --limit "$ISSUE_LIST_LIMIT" --json body --jq '[.[].body // ""]' 2>/dev/null)" || dbopen='X'
       if jq -e . >/dev/null 2>&1 <<<"${dbmerged:-null}" && jq -e . >/dev/null 2>&1 <<<"${dbopen:-null}"; then
         for dn in $dbcand; do
@@ -3623,7 +3623,7 @@ EOF_GOVERNANCE
           # distinguish the PR that ASSEMBLES a goal from one that merely cites it, and here a false
           # match would announce a launch that never happened. No trailer, no transition — and a
           # merged goal/** PR that only MENTIONS the goal is reported rather than silently dropped.
-          gmergedpr="$(gh pr list --repo "$slug" --state merged --limit 30 --json number,headRefName,body,mergedAt 2>/dev/null || echo '[]')"
+          gmergedpr="$(gh pr list --repo "$slug" --state merged --search "\"#${g}\" in:body" --limit 100 --json number,headRefName,body,mergedAt 2>/dev/null || echo '[]')"
           jq -e . >/dev/null 2>&1 <<<"${gmergedpr:-null}" || gmergedpr='[]'
           gasm="$(printf '%s' "$gmergedpr" | jq -r --argjson n "$g" \
             '[.[] | select((.headRefName // "") | startswith("goal/"))
@@ -5211,9 +5211,8 @@ EOF_GTHEMES_OPEN
               # predicate and stays byte-for-byte what it was. This one wants the TERMINAL pods it
               # filters out, with their finish times. Both probes failing is the same story — hold.
               TPODS="$("$KUBECTL" $KUBE -n "$repo" get pods -l app=agent-session,project="$repo" -o json 2>/dev/null)" || TPODS=""
-              c4c5_merged="$(gh pr list --repo "$slug" --state merged --limit 40 --json body --jq '[.[].body // ""]' 2>/dev/null)" || c4c5_merged=""
-              if ! jq -e . >/dev/null 2>&1 <<<"${TPODS:-null}" || ! jq -e . >/dev/null 2>&1 <<<"${c4c5_merged:-null}"; then
-                orphans="${orphans}[$repo] ⚠ PROBE_FAILED (terminal pods / merged PRs) — the phantom-label belt held every candidate this tick; the C4/C5 report + unit below are unaffected (rule #6)\n"
+              if ! jq -e . >/dev/null 2>&1 <<<"${TPODS:-null}"; then
+                orphans="${orphans}[$repo] ⚠ PROBE_FAILED (terminal pods) — the phantom-label belt held every candidate this tick; the C4/C5 report + unit below are unaffected (rule #6)\n"
               else
                 for cand in $c4c5_cands; do
                   cn="${cand%%|*}"; cupd="${cand#*|}"
@@ -5237,6 +5236,11 @@ EOF_GTHEMES_OPEN
                   case "$ctage" in ''|*[!0-9-]*) ctage=0;; esac
                   if [ "$ctage" -lt "$C4C5_PERSIST_S" ]; then
                     orphans="${orphans}[$repo] ⏳ phantom-label belt HELD — issue #${cn}: a worker pod for it went terminal $(( ctage / 60 ))m ago (< the ${C4C5_PERSIST_S}s guard — finalize may still be landing its PR)\n"
+                    continue
+                  fi
+                  c4c5_merged="$(gh pr list --repo "$slug" --state merged --search "\"#${cn}\" in:body" --limit 100 --json body --jq '[.[].body // ""]' 2>/dev/null)" || c4c5_merged=""
+                  if ! jq -e . >/dev/null 2>&1 <<<"${c4c5_merged:-null}"; then
+                    orphans="${orphans}[$repo] ⚠ PROBE_FAILED (merged PRs citing #${cn}) — the phantom-label belt held this candidate this tick (rule #6)\n"
                     continue
                   fi
                   if [ "$(jq -r --argjson nn "$cn" '[.[] | select(test("#\($nn)\\b"))] | length' <<<"$c4c5_merged" 2>/dev/null || echo 1)" -gt 0 ]; then
@@ -5335,61 +5339,59 @@ EOF_GTHEMES_OPEN
                        | "\($n)|\(.updatedAt // "")"] | .[]')"
             if [ -n "$review_phantom_cands" ]; then
               [ -z "${now_s:-}" ] && now_s="$(date -u +%s)"
-              if [ -z "${review_merged:-}" ]; then
-                review_merged="$(gh pr list --repo "$slug" --state merged --limit 40 --json body --jq '[.[].body // ""]' 2>/dev/null)" || review_merged=""
-              fi
-              if ! jq -e . >/dev/null 2>&1 <<<"${review_merged:-null}"; then
-                orphans="${orphans}[$repo] ⚠ PROBE_FAILED (merged PRs) — the agent/review phantom-label belt held every candidate this tick (rule #6)\n"
-              else
-                for cand in $review_phantom_cands; do
-                  rcn="${cand%%|*}"; rcupd="${cand#*|}"
-                  # jq parses the timestamps — same reader the pod janitor uses. An UNPARSEABLE
-                  # stamp yields -1, which is < the window, so it holds.
-                  rcage="$(jq -rn --arg t "$rcupd" --argjson now "$now_s" \
-                    '($t | fromdateiso8601? // null) as $s | if $s == null then -1 else ($now - $s) end' 2>/dev/null || echo -1)"
-                  case "$rcage" in ''|*[!0-9-]*) rcage=-1;; esac
-                  if [ "$rcage" -lt "$C4C5_PERSIST_S" ]; then
-                    orphans="${orphans}[$repo] ⏳ agent/review phantom-label belt HELD — issue #${rcn} was touched $(( rcage < 0 ? 0 : rcage / 60 ))m ago (< the ${C4C5_PERSIST_S}s transition-race guard, or an unreadable timestamp); re-checked next scan\n"
-                    continue
-                  fi
-                  if [ "$(jq -r --argjson nn "$rcn" '[.[] | select(test("#\($nn)\\b"))] | length' <<<"$review_merged" 2>/dev/null || echo 1)" -gt 0 ]; then
-                    orphans="${orphans}[$repo] ⛔ agent/review phantom-label belt HELD — issue #${rcn} is mentioned by a MERGED PR: this may be finished work whose reference did not close it, not an abandoned review. Re-queueing it would re-ride merged work — verify by hand.\n"
-                    continue
-                  fi
-                  # ⚠ ORDER IS LOAD-BEARING, and `gh issue edit --add-label X --remove-label Y` is
-                  # NOT atomic: if the add fails while the remove lands, the issue holds no lifecycle
-                  # label at all and goes invisible to EVERY clause. Add `agent/queued` FIRST,
-                  # remove `agent/review` SECOND, then RE-READ and prove the end state.
-                  # ⚠ `set -euo pipefail` is on: a bare `A && B` whose result is non-zero is NOT in a
-                  # condition context and would ABORT THE WHOLE SCAN mid-write. The `if` and the
-                  # `|| true` are what keep a refused write a REPORTED write.
-                  rok=""
-                  if gh_label_add "$slug" "$rcn" agent/queued; then
-                    gh_label_rm "$slug" "$rcn" agent/review || true
-                  fi
-                  rend="$(gh issue view "$rcn" --repo "$slug" --json labels --jq '[.labels[].name]|join(",")' 2>/dev/null || echo "PROBE_FAILED")"
-                  case ",${rend}," in
-                    *",agent/queued,"*) case ",${rend}," in *",agent/review,"*) : ;; *) rok=1;; esac;;
-                  esac
-                  if [ -n "$rok" ]; then
-                    gh issue comment "$rcn" --repo "$slug" --body "$(printf '%s\n' \
-                      "🤖 **Phantom \`agent/review\` cleared — re-queued \`agent/queued\`** (deterministic scan belt, homelab#928)." \
-                      "" \
-                      "Audit, as of \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`:" \
-                      "" \
-                      "- **No open PR** references \`#${rcn}\` (every open PR body in \`${slug}\` was checked), and no merged PR mentions it either." \
-                      "- **The state persisted.** The issue had been untouched for $(( rcage / 60 ))m — past the $(( C4C5_PERSIST_S / 60 ))m guard, which is one full scan interval plus margin, so this is not a review-flip race." \
-                      "" \
-                      "The label was a terminal sink invisible to every scan class: the issue held \`agent/review\` but no open PR existed to review. Re-queueing it as \`agent/queued\` makes it visible to dispatch again." \
-                      "" \
-                      "If a PR really is open, its body is what proves it — the clause holds as soon as one references the issue. Re-applying \`agent/review\` by hand with no PR behind it will simply be cleared again after the guard window." )" >/dev/null 2>&1 || true
-                    review_phantom_cleared="${review_phantom_cleared}${rcn} "
-                    orphans="${orphans}[$repo] ⚠ phantom \`agent/review\` RECONCILED → \`agent/queued\`: issue #${rcn} (no open PR, state persisted $(( rcage / 60 ))m — audit commented; homelab#928). Frees its ADR-097 footprint; dispatch resumes on the next pass.\n"
-                  else
-                    orphans="${orphans}[$repo] ⛔ agent/review phantom-label reconcile FAILED or landed HALF-APPLIED on issue #${rcn} — labels are now [${rend}]. Check by hand: with NEITHER label the issue is invisible to every clause; with BOTH it still holds its footprint.\n"
-                  fi
-                done
-              fi
+              for cand in $review_phantom_cands; do
+                rcn="${cand%%|*}"; rcupd="${cand#*|}"
+                # jq parses the timestamps — same reader the pod janitor uses. An UNPARSEABLE
+                # stamp yields -1, which is < the window, so it holds.
+                rcage="$(jq -rn --arg t "$rcupd" --argjson now "$now_s" \
+                  '($t | fromdateiso8601? // null) as $s | if $s == null then -1 else ($now - $s) end' 2>/dev/null || echo -1)"
+                case "$rcage" in ''|*[!0-9-]*) rcage=-1;; esac
+                if [ "$rcage" -lt "$C4C5_PERSIST_S" ]; then
+                  orphans="${orphans}[$repo] ⏳ agent/review phantom-label belt HELD — issue #${rcn} was touched $(( rcage < 0 ? 0 : rcage / 60 ))m ago (< the ${C4C5_PERSIST_S}s transition-race guard, or an unreadable timestamp); re-checked next scan\n"
+                  continue
+                fi
+                review_merged="$(gh pr list --repo "$slug" --state merged --search "\"#${rcn}\" in:body" --limit 100 --json body --jq '[.[].body // ""]' 2>/dev/null)" || review_merged=""
+                if ! jq -e . >/dev/null 2>&1 <<<"${review_merged:-null}"; then
+                  orphans="${orphans}[$repo] ⚠ PROBE_FAILED (merged PRs citing #${rcn}) — the agent/review phantom-label belt held this candidate this tick (rule #6)\n"
+                  continue
+                fi
+                if [ "$(jq -r --argjson nn "$rcn" '[.[] | select(test("#\($nn)\\b"))] | length' <<<"$review_merged" 2>/dev/null || echo 1)" -gt 0 ]; then
+                  orphans="${orphans}[$repo] ⛔ agent/review phantom-label belt HELD — issue #${rcn} is mentioned by a MERGED PR: this may be finished work whose reference did not close it, not an abandoned review. Re-queueing it would re-ride merged work — verify by hand.\n"
+                  continue
+                fi
+                # ⚠ ORDER IS LOAD-BEARING, and `gh issue edit --add-label X --remove-label Y` is
+                # NOT atomic: if the add fails while the remove lands, the issue holds no lifecycle
+                # label at all and goes invisible to EVERY clause. Add `agent/queued` FIRST,
+                # remove `agent/review` SECOND, then RE-READ and prove the end state.
+                # ⚠ `set -euo pipefail` is on: a bare `A && B` whose result is non-zero is NOT in a
+                # condition context and would ABORT THE WHOLE SCAN mid-write. The `if` and the
+                # `|| true` are what keep a refused write a REPORTED write.
+                rok=""
+                if gh_label_add "$slug" "$rcn" agent/queued; then
+                  gh_label_rm "$slug" "$rcn" agent/review || true
+                fi
+                rend="$(gh issue view "$rcn" --repo "$slug" --json labels --jq '[.labels[].name]|join(",")' 2>/dev/null || echo "PROBE_FAILED")"
+                case ",${rend}," in
+                  *",agent/queued,"*) case ",${rend}," in *",agent/review,"*) : ;; *) rok=1;; esac;;
+                esac
+                if [ -n "$rok" ]; then
+                  gh issue comment "$rcn" --repo "$slug" --body "$(printf '%s\n' \
+                    "🤖 **Phantom \`agent/review\` cleared — re-queued \`agent/queued\`** (deterministic scan belt, homelab#928)." \
+                    "" \
+                    "Audit, as of \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`:" \
+                    "" \
+                    "- **No open PR** references \`#${rcn}\` (every open PR body in \`${slug}\` was checked), and no merged PR mentions it either." \
+                    "- **The state persisted.** The issue had been untouched for $(( rcage / 60 ))m — past the $(( C4C5_PERSIST_S / 60 ))m guard, which is one full scan interval plus margin, so this is not a review-flip race." \
+                    "" \
+                    "The label was a terminal sink invisible to every scan class: the issue held \`agent/review\` but no open PR existed to review. Re-queueing it as \`agent/queued\` makes it visible to dispatch again." \
+                    "" \
+                    "If a PR really is open, its body is what proves it — the clause holds as soon as one references the issue. Re-applying \`agent/review\` by hand with no PR behind it will simply be cleared again after the guard window." )" >/dev/null 2>&1 || true
+                  review_phantom_cleared="${review_phantom_cleared}${rcn} "
+                  orphans="${orphans}[$repo] ⚠ phantom \`agent/review\` RECONCILED → \`agent/queued\`: issue #${rcn} (no open PR, state persisted $(( rcage / 60 ))m — audit commented; homelab#928). Frees its ADR-097 footprint; dispatch resumes on the next pass.\n"
+                else
+                  orphans="${orphans}[$repo] ⛔ agent/review phantom-label reconcile FAILED or landed HALF-APPLIED on issue #${rcn} — labels are now [${rend}]. Check by hand: with NEITHER label the issue is invisible to every clause; with BOTH it still holds its footprint.\n"
+                fi
+              done
             fi
             # >>>REPLAY:review-phantom-frozen-open-pr>>>
             # ── THE BELT (homelab#2281): DETECT frozen OPEN PRs with agent/review label ──────────
@@ -5751,105 +5753,105 @@ EOF_GTHEMES_OPEN
       # `mergedAt` is REQUIRED: the closure-by-merge fast path compares it to the issue's
       # `closedAt`. A selector field added without adding it to --json is the silent-null failure
       # mode (see the mergeStateStatus note above) — the fast path would never fire.
-      done_merged="$(gh pr list --repo "$slug" --state merged --limit 40 --json body,mergedAt 2>/dev/null)" || done_merged=""
-      if ! jq -e . >/dev/null 2>&1 <<<"${done_merged:-null}"; then
-        orphans="${orphans}[$repo] ⚠ PROBE_FAILED (merged PRs) — the agent/done phantom-label belt held every candidate this tick (rule #6)\n"
-      else
-        for cand in $done_phantom_cands; do
-          dcn="${cand%%|*}"; dcrest="${cand#*|}"; dcupd="${dcrest%%|*}"; dcclosed="${dcrest#*|}"
-          # STRONG LINK REQUIRED (the C6 grammar), never a bare mention: a `#<n>` alone cannot
-          # tell "the PR that IMPLEMENTS the issue" from "a PR that NAMES it as a sibling seam"
-          # (the circles#36 asymmetry). Same predicate the merged-closeout clause uses.
-          dlink_n="$(jq -r --argjson nn "$dcn" \
-            '[.[] | select((.body // "") | test("(^|[^a-z])(implements|closes|close[ds]?|fixe[ds]?|fix|resolve[ds]?)[ \\t]+#\($nn)\\b"; "i"))] | length' <<<"$done_merged" 2>/dev/null || echo 0)"
-          if [ "${dlink_n:-0}" -eq 0 ]; then
-            # No strong link. Distinguish "mentioned but not linked" (the circles#36 asymmetry)
-            # from "not mentioned at all" — both HOLD, but the report says which.
-            if [ "$(jq -r --argjson nn "$dcn" '[.[] | select((.body // "") | test("#\($nn)\\b"))] | length' <<<"$done_merged" 2>/dev/null || echo 0)" -gt 0 ]; then
-              orphans="${orphans}[$repo] ⏳ agent/done phantom-label belt HELD — issue #${dcn} is MENTIONED by a merged PR but NOT strongly linked (implements/closes/fixes/resolves): a sibling-seam citation, not a closeout. Holding beats guessing (the circles#36 asymmetry).\n"
-            else
-              orphans="${orphans}[$repo] ⏳ agent/done phantom-label belt HELD — issue #${dcn} is NOT mentioned by any merged PR: the close may be unrelated to agent work. Holding beats guessing.\n"
-            fi
-            continue
-          fi
-          # jq parses the timestamps — same reader the pod janitor uses. An UNPARSEABLE
-          # stamp yields -1, which is < the window, so it holds.
-          dcage="$(jq -rn --arg t "$dcupd" --argjson now "$now_s" \
-            '($t | fromdateiso8601? // null) as $s | if $s == null then -1 else ($now - $s) end' 2>/dev/null || echo -1)"
-          case "$dcage" in ''|*[!0-9-]*) dcage=-1;; esac
-          # CLOSURE-BY-MERGE (Goal #1906 acceptance 1): the newest strong-link PR's `mergedAt`
-          # vs the issue's `closedAt`. Within ~60s ⇒ finished work; a merge proves no worker is
-          # racing, so the persist guard does not apply. Unparseable stamps ⇒ -1 ⇒ persist path.
-          dlink_at="$(jq -r --argjson nn "$dcn" \
-            '[.[] | select((.body // "") | test("(^|[^a-z])(implements|closes|close[ds]?|fixe[ds]?|fix|resolve[ds]?)[ \\t]+#\($nn)\\b"; "i")) | .mergedAt // empty] | sort | last // ""' <<<"$done_merged" 2>/dev/null || echo "")"
-          dmerge_age="$(jq -rn --arg c "$dcclosed" --arg m "$dlink_at" \
-            '($c | fromdateiso8601? // null) as $cs | ($m | fromdateiso8601? // null) as $ms
-             | if $cs == null or $ms == null then -1 else (($cs - $ms) | if . < 0 then -. else . end) end' 2>/dev/null || echo -1)"
-          case "$dmerge_age" in ''|*[!0-9-]*) dmerge_age=-1;; esac
-          dpath=""
-          if [ "$dmerge_age" -ge 0 ] && [ "$dmerge_age" -le 60 ]; then
-            dpath="merge"
-          elif [ "$dcage" -ge "$C4C5_PERSIST_S" ]; then
-            dpath="persist"
+      for cand in $done_phantom_cands; do
+        dcn="${cand%%|*}"; dcrest="${cand#*|}"; dcupd="${dcrest%%|*}"; dcclosed="${dcrest#*|}"
+        done_merged="$(gh pr list --repo "$slug" --state merged --search "\"#${dcn}\" in:body" --limit 100 --json body,mergedAt 2>/dev/null)" || done_merged=""
+        if ! jq -e . >/dev/null 2>&1 <<<"${done_merged:-null}"; then
+          orphans="${orphans}[$repo] ⚠ PROBE_FAILED (merged PRs citing #${dcn}) — the agent/done phantom-label belt held this candidate this tick (rule #6)\n"
+          continue
+        fi
+        # STRONG LINK REQUIRED (the C6 grammar), never a bare mention: a `#<n>` alone cannot
+        # tell "the PR that IMPLEMENTS the issue" from "a PR that NAMES it as a sibling seam"
+        # (the circles#36 asymmetry). Same predicate the merged-closeout clause uses.
+        dlink_n="$(jq -r --argjson nn "$dcn" \
+          '[.[] | select((.body // "") | test("(^|[^a-z])(implements|closes|close[ds]?|fixe[ds]?|fix|resolve[ds]?)[ \\t]+#\($nn)\\b"; "i"))] | length' <<<"$done_merged" 2>/dev/null || echo 0)"
+        if [ "${dlink_n:-0}" -eq 0 ]; then
+          # No strong link. Distinguish "mentioned but not linked" (the circles#36 asymmetry)
+          # from "not mentioned at all" — both HOLD, but the report says which.
+          if [ "$(jq -r --argjson nn "$dcn" '[.[] | select((.body // "") | test("#\($nn)\\b"))] | length' <<<"$done_merged" 2>/dev/null || echo 0)" -gt 0 ]; then
+            orphans="${orphans}[$repo] ⏳ agent/done phantom-label belt HELD — issue #${dcn} is MENTIONED by a merged PR but NOT strongly linked (implements/closes/fixes/resolves): a sibling-seam citation, not a closeout. Holding beats guessing (the circles#36 asymmetry).\n"
           else
-            orphans="${orphans}[$repo] ⏳ agent/done phantom-label belt HELD — issue #${dcn} was touched $(( dcage < 0 ? 0 : dcage / 60 ))m ago (< the ${C4C5_PERSIST_S}s transition-race guard, or an unreadable timestamp); re-checked next scan\n"
-            continue
+            orphans="${orphans}[$repo] ⏳ agent/done phantom-label belt HELD — issue #${dcn} is NOT mentioned by any merged PR: the close may be unrelated to agent work. Holding beats guessing.\n"
           fi
-          # ⚠ ORDER IS LOAD-BEARING, and `gh issue edit --add-label X --remove-label Y` is
-          # NOT atomic: if the add fails while the remove lands, the issue holds no lifecycle
-          # label at all and goes invisible to EVERY clause. Add `agent/done` FIRST,
-          # remove the stale label SECOND, then RE-READ and prove the end state.
-          # ⚠ `set -euo pipefail` is on: a bare `A && B` whose result is non-zero is NOT in a
-          # condition context and would ABORT THE WHOLE SCAN mid-write. The `if` and the
-          # `|| true` are what keep a refused write a REPORTED write.
-          # The jq filter already selected for agent/blocked, agent/review or agent/in-progress,
-          # so we know one of them is present. Try removing all three; the ones that don't exist
-          # fail harmlessly under `|| true`.
-          dok=""
-          if gh_label_add "$slug" "$dcn" agent/done; then
-            gh_label_rm "$slug" "$dcn" agent/blocked || true
-            gh_label_rm "$slug" "$dcn" agent/review || true
-            gh_label_rm "$slug" "$dcn" agent/in-progress || true
-          fi
-          dend="$(gh issue view "$dcn" --repo "$slug" --json labels --jq '[.labels[].name]|join(",")' 2>/dev/null || echo "PROBE_FAILED")"
-          case ",${dend}," in
-            *",agent/done,"*) case ",${dend}," in *",agent/blocked,"*|*",agent/review,"*|*",agent/in-progress,"*) : ;; *) dok=1;; esac;;
-          esac
-          if [ -n "$dok" ]; then
-            if [ "$dpath" = merge ]; then
-              gh issue comment "$dcn" --repo "$slug" --body "$(printf '%s\n' \
-                "🤖 **Stale label reconciled → \`agent/done\`** (deterministic scan belt, homelab#1106)." \
-                "" \
-                "Audit, as of \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`:" \
-                "" \
-                "- **Issue is CLOSED** and a merged PR strongly links \`#${dcn}\` (\`implements\`/\`closes\`/\`fixes\`/\`resolves\`)." \
-                "- **Closure-by-merge.** The issue was closed within ${dmerge_age}s of the merge — a merge proves no worker is racing, so the ${C4C5_PERSIST_S}s persist guard does not apply." \
-                "" \
-                "The merged-closeout clause (C6) is the primary path for this transition; this belt catches cases where C6 was skipped. The issue is already closed, so this is bookkeeping on dead state — the label now reflects the merged terminal." \
-                "" \
-                "If the issue is genuinely not done (e.g. the merged PR was a partial fix), reopen it and re-apply the appropriate lifecycle label. Re-applying a stale label by hand on a closed issue will simply be cleared again after the guard window." )" >/dev/null 2>&1 || true
-              done_phantom_cleared="${done_phantom_cleared}${dcn} "
-              orphans="${orphans}[$repo] ⚠ stale label RECONCILED → \`agent/done\`: issue #${dcn} (closed, merged PR strongly links it, closure-by-merge ${dmerge_age}s — audit commented; homelab#1908).\n"
-            else
-              gh issue comment "$dcn" --repo "$slug" --body "$(printf '%s\n' \
-                "🤖 **Stale label reconciled → \`agent/done\`** (deterministic scan belt, homelab#1106)." \
-                "" \
-                "Audit, as of \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`:" \
-                "" \
-                "- **Issue is CLOSED** and a merged PR mentions \`#${dcn}\`." \
-                "- **The stale label persisted.** The issue had been untouched for $(( dcage / 60 ))m — past the $(( C4C5_PERSIST_S / 60 ))m guard." \
-                "" \
-                "The merged-closeout clause (C6) is the primary path for this transition; this belt catches cases where C6 was skipped. The issue is already closed, so this is bookkeeping on dead state — the label now reflects the merged terminal." \
-                "" \
-                "If the issue is genuinely not done (e.g. the merged PR was a partial fix), reopen it and re-apply the appropriate lifecycle label. Re-applying a stale label by hand on a closed issue will simply be cleared again after the guard window." )" >/dev/null 2>&1 || true
-              done_phantom_cleared="${done_phantom_cleared}${dcn} "
-              orphans="${orphans}[$repo] ⚠ stale label RECONCILED → \`agent/done\`: issue #${dcn} (closed, merged PR mentions it, state persisted $(( dcage / 60 ))m — audit commented; homelab#1106).\n"
-            fi
+          continue
+        fi
+        # jq parses the timestamps — same reader the pod janitor uses. An UNPARSEABLE
+        # stamp yields -1, which is < the window, so it holds.
+        dcage="$(jq -rn --arg t "$dcupd" --argjson now "$now_s" \
+          '($t | fromdateiso8601? // null) as $s | if $s == null then -1 else ($now - $s) end' 2>/dev/null || echo -1)"
+        case "$dcage" in ''|*[!0-9-]*) dcage=-1;; esac
+        # CLOSURE-BY-MERGE (Goal #1906 acceptance 1): the newest strong-link PR's `mergedAt`
+        # vs the issue's `closedAt`. Within ~60s ⇒ finished work; a merge proves no worker is
+        # racing, so the persist guard does not apply. Unparseable stamps ⇒ -1 ⇒ persist path.
+        dlink_at="$(jq -r --argjson nn "$dcn" \
+          '[.[] | select((.body // "") | test("(^|[^a-z])(implements|closes|close[ds]?|fixe[ds]?|fix|resolve[ds]?)[ \\t]+#\($nn)\\b"; "i")) | .mergedAt // empty] | sort | last // ""' <<<"$done_merged" 2>/dev/null || echo "")"
+        dmerge_age="$(jq -rn --arg c "$dcclosed" --arg m "$dlink_at" \
+          '($c | fromdateiso8601? // null) as $cs | ($m | fromdateiso8601? // null) as $ms
+           | if $cs == null or $ms == null then -1 else (($cs - $ms) | if . < 0 then -. else . end) end' 2>/dev/null || echo -1)"
+        case "$dmerge_age" in ''|*[!0-9-]*) dmerge_age=-1;; esac
+        dpath=""
+        if [ "$dmerge_age" -ge 0 ] && [ "$dmerge_age" -le 60 ]; then
+          dpath="merge"
+        elif [ "$dcage" -ge "$C4C5_PERSIST_S" ]; then
+          dpath="persist"
+        else
+          orphans="${orphans}[$repo] ⏳ agent/done phantom-label belt HELD — issue #${dcn} was touched $(( dcage < 0 ? 0 : dcage / 60 ))m ago (< the ${C4C5_PERSIST_S}s transition-race guard, or an unreadable timestamp); re-checked next scan\n"
+          continue
+        fi
+        # ⚠ ORDER IS LOAD-BEARING, and `gh issue edit --add-label X --remove-label Y` is
+        # NOT atomic: if the add fails while the remove lands, the issue holds no lifecycle
+        # label at all and goes invisible to EVERY clause. Add `agent/done` FIRST,
+        # remove the stale label SECOND, then RE-READ and prove the end state.
+        # ⚠ `set -euo pipefail` is on: a bare `A && B` whose result is non-zero is NOT in a
+        # condition context and would ABORT THE WHOLE SCAN mid-write. The `if` and the
+        # `|| true` are what keep a refused write a REPORTED write.
+        # The jq filter already selected for agent/blocked, agent/review or agent/in-progress,
+        # so we know one of them is present. Try removing all three; the ones that don't exist
+        # fail harmlessly under `|| true`.
+        dok=""
+        if gh_label_add "$slug" "$dcn" agent/done; then
+          gh_label_rm "$slug" "$dcn" agent/blocked || true
+          gh_label_rm "$slug" "$dcn" agent/review || true
+          gh_label_rm "$slug" "$dcn" agent/in-progress || true
+        fi
+        dend="$(gh issue view "$dcn" --repo "$slug" --json labels --jq '[.labels[].name]|join(",")' 2>/dev/null || echo "PROBE_FAILED")"
+        case ",${dend}," in
+          *",agent/done,"*) case ",${dend}," in *",agent/blocked,"*|*",agent/review,"*|*",agent/in-progress,"*) : ;; *) dok=1;; esac;;
+        esac
+        if [ -n "$dok" ]; then
+          if [ "$dpath" = merge ]; then
+            gh issue comment "$dcn" --repo "$slug" --body "$(printf '%s\n' \
+              "🤖 **Stale label reconciled → \`agent/done\`** (deterministic scan belt, homelab#1106)." \
+              "" \
+              "Audit, as of \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`:" \
+              "" \
+              "- **Issue is CLOSED** and a merged PR strongly links \`#${dcn}\` (\`implements\`/\`closes\`/\`fixes\`/\`resolves\`)." \
+              "- **Closure-by-merge.** The issue was closed within ${dmerge_age}s of the merge — a merge proves no worker is racing, so the ${C4C5_PERSIST_S}s persist guard does not apply." \
+              "" \
+              "The merged-closeout clause (C6) is the primary path for this transition; this belt catches cases where C6 was skipped. The issue is already closed, so this is bookkeeping on dead state — the label now reflects the merged terminal." \
+              "" \
+              "If the issue is genuinely not done (e.g. the merged PR was a partial fix), reopen it and re-apply the appropriate lifecycle label. Re-applying a stale label by hand on a closed issue will simply be cleared again after the guard window." )" >/dev/null 2>&1 || true
+            done_phantom_cleared="${done_phantom_cleared}${dcn} "
+            orphans="${orphans}[$repo] ⚠ stale label RECONCILED → \`agent/done\`: issue #${dcn} (closed, merged PR strongly links it, closure-by-merge ${dmerge_age}s — audit commented; homelab#1908).\n"
           else
-            orphans="${orphans}[$repo] ⛔ agent/done phantom-label reconcile FAILED or landed HALF-APPLIED on issue #${dcn} — labels are now [${dend}]. Check by hand.\n"
+            gh issue comment "$dcn" --repo "$slug" --body "$(printf '%s\n' \
+              "🤖 **Stale label reconciled → \`agent/done\`** (deterministic scan belt, homelab#1106)." \
+              "" \
+              "Audit, as of \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`:" \
+              "" \
+              "- **Issue is CLOSED** and a merged PR mentions \`#${dcn}\`." \
+              "- **The stale label persisted.** The issue had been untouched for $(( dcage / 60 ))m — past the $(( C4C5_PERSIST_S / 60 ))m guard." \
+              "" \
+              "The merged-closeout clause (C6) is the primary path for this transition; this belt catches cases where C6 was skipped. The issue is already closed, so this is bookkeeping on dead state — the label now reflects the merged terminal." \
+              "" \
+              "If the issue is genuinely not done (e.g. the merged PR was a partial fix), reopen it and re-apply the appropriate lifecycle label. Re-applying a stale label by hand on a closed issue will simply be cleared again after the guard window." )" >/dev/null 2>&1 || true
+            done_phantom_cleared="${done_phantom_cleared}${dcn} "
+            orphans="${orphans}[$repo] ⚠ stale label RECONCILED → \`agent/done\`: issue #${dcn} (closed, merged PR mentions it, state persisted $(( dcage / 60 ))m — audit commented; homelab#1106).\n"
           fi
-        done
-      fi
+        else
+          orphans="${orphans}[$repo] ⛔ agent/done phantom-label reconcile FAILED or landed HALF-APPLIED on issue #${dcn} — labels are now [${dend}]. Check by hand.\n"
+        fi
+      done
     fi
     # <<<REPLAY:done-phantom-belt<<<
     # ── FLEET-STRIKE READER (FU-200 re-keyed, Goal #1640 acceptance 5) ─────────────────────────

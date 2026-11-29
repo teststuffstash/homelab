@@ -1,4 +1,4 @@
-CALL gh pr list --repo teststuffstash/homelab --state merged --limit 40 --json number,body,baseRefName,mergedAt
+CALL gh pr list --repo teststuffstash/homelab --state merged --base master --limit 200 --json number,body,baseRefName,mergedAt
 CALL gh pr list --repo teststuffstash/homelab --state open --limit 200 --json body --jq [.[].body // ""]
 CALL gh api repos/teststuffstash/homelab/issues/91/events --paginate
 CALL gh api repos/teststuffstash/homelab/issues/93/events --paginate
