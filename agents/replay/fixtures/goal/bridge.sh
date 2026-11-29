@@ -69,3 +69,25 @@ fi
 # ── seam (ADR-122 (3), homelab#1431) ── the ONE issue-body parser. The scan resolves it beside
 # itself; a composition sees config-defaults BEFORE this bridge, so the path is set here.
 IB_PY="$REPLAY_ROOT/agents/issue_body.py"
+
+# ── beyond-window ── active only for rows that set MODEL_MERGED_LIST=1 (the recorded merged list of
+# every other row is served whatever the flags, as before). GitHub's own LIST semantics for `gh pr list --state merged` (homelab#3826), the
+# server side the recorded stub cannot model: `--base <b>` keeps entries whose `baseRefName` is <b>,
+# `--search "\"#<n>\" in:body"` keeps entries whose body contains `#<n>`, then `--limit <l>` keeps the
+# first <l> of the recorded order (newest-CREATED first). Same shape as the fu143-goal-child-closeout
+# bridge's wrapper, plus --search and a `--jq` that the stub evaluates before this filter sees the
+# result (a bodies array is filtered as strings). The recorded file is 60 deep: an unscoped
+# `--limit 40|30` read never reaches the one PR that cites the issue (entry 60).
+gh() {
+  [ "${MODEL_MERGED_LIST:-}" = 1 ] || { command gh "$@"; return; }
+  case " $* " in *" pr list "*" --state merged "*) ;; *) command gh "$@"; return ;; esac
+  local _b="" _l="30" _s="" _p="" _a _n=""
+  for _a in "$@"; do
+    case "$_p" in --base) _b="$_a" ;; --limit) _l="$_a" ;; --search) _s="$_a" ;; esac
+    _p="$_a"
+  done
+  _n="$(printf '%s' "$_s" | sed -n 's/^"#\([0-9][0-9]*\)" in:body$/\1/p')"
+  command gh "$@" | jq -c --arg b "$_b" --arg n "$_n" --argjson l "$_l" \
+    '[.[] | select($b == "" or (type == "object" and .baseRefName == $b))
+          | select($n == "" or ((if type == "object" then (.body // "") else . end) | contains("#" + $n)))] | .[0:$l]'
+}

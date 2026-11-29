@@ -12,3 +12,7 @@ both-issues | both-issues |       |     | both-issues
 #              to repo-wide `if [ -z "$PODS" ]` gate, so failure is invisible.
 #              After fix: selector skipped but hold branch reached and failure reported.
 probe-fail | probe-fail | | STUB_KUBECTL=fail | probe-fail
+# beyond-window = #101 (in-progress, no pod, persisted) whose one merged citing PR (`Fixes #101`) is
+#               entry 60 of a 60-deep merged list (homelab#3826). The belt searches merged PRs by the
+#               candidate's number, so it finds the PR however old its open date: HELD, no label write.
+beyond-window | beyond-window | | MODEL_MERGED_LIST=1 | beyond-window

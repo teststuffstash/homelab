@@ -1,0 +1,18 @@
+# homelab#3826 — beyond-window: the agent/done phantom belt searches merged PRs for the ONE number it
+# is deciding, so a strong-link merged PR is found however far down the repo's merged list it sits.
+# Closed #81 (`agent/review`)'s one citing PR (`Implements #81`) is entry 60 of a 60-deep recorded
+# `pr-list-merged.json`, behind 59 merged PRs that cite other numbers; the bridge's `gh` models the
+# server (`--search`, then `--limit`), so an unscoped `--limit 40` read misses it and the belt holds
+# the issue as not mentioned, while the per-number search relabels it `agent/done`.
+pins:
+  - IL-T28
+name: done-phantom-belt-beyond-window
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - file:bridge.sh
+  - block:done-phantom-belt
+  - file:post.sh
+scrub:
+  - 's/`[0-9T:Z-]\{20\}`/`TIMESTAMP`/g'
+  - 's/ [0-9]\{1,\}m / Nm /g'

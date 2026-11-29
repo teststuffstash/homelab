@@ -1,0 +1,24 @@
+# homelab#3826 — beyond-window: the default-branch closeout reads merged PRs by BASE, so a PR opened
+# long before it merged is found however many PRs opened after it. #91's one merged strong-link PR
+# (#201, `Implements #91`) is entry 60 of a 60-deep recorded `pr-list-merged.json`, behind 59 merged
+# PRs that cite other numbers; the bridge's `gh` models the server (`--base`, then `--limit`), so an
+# unscoped `--limit 40` read misses it and the issue is not detected, while `--base master --limit 200`
+# detects it for merged-closeout.
+pins:
+  - IL-T09
+name: merged-closeout-ilg06-detect-beyond-window
+mode: actions
+source: agents/coordinator-scan.sh
+# Its composition reaches `agents/issue_body.py` — the ONE body parser is Python (ADR-113),
+# so the interpreter is DECLARED rather than discovered as a mystery red (homelab#1460 leg 6;
+# the hermeticity contract, agents/replay/README.md cleanup-contract move 6).
+requires:
+  - python3
+parts:
+  - file:bridge.sh
+  - block:il-g06-detect
+  - block:merged-closeout
+  - file:post.sh
+scrub:
+  - 's/`[0-9T:Z-]\{20\}`/`TIMESTAMP`/g'
+  - 's/ [0-9]\{1,\}m / Nm /g'
