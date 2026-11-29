@@ -30,7 +30,7 @@ launcher-owned).
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP — no evidence pipeline yet (fixture: `argv-max-turns`) |
-| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP — no evidence pipeline yet; no fixture holds the whole vocabulary (each family pins its own `RC`) · ⚖ the two defer conventions |
+| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3480 (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `preflight-malformed-block`, `base-arm-authoring`) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `base-arm-*`, `major-arm-guard-*`) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
@@ -106,7 +106,7 @@ Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `po
 | description | world | verdict | rc? | pod? |
 |---|---|---|---|---|
 | the ride ran | launcher-vars | headless ride followed to its end | 0 | yes (self-terminating) |
-| the (task, round) is already riding ⚖ | stack-platform | a pod of the ride's name is `Running` before the admission request | 0 | the holder's only (none created) |
+| the (task, round) is already riding ⚖ | stack-platform | `--task issue-42 --round 1`: the pod `agent-<repo>-issue-42-r1` is `Running` before the admission request | 0 | the holder's only (none created) |
 | an unreadable directive defers ⚖ | launcher-vars | `gh api …/issues/<n>/comments` fails | 0 | no |
 | a gateway defer ⚖ | stack-platform · gw-defer | `decision: defer` | 1 | no |
 | a malformed machine block | launcher-vars | the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |

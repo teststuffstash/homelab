@@ -234,8 +234,6 @@ Legend: every row launches repo `homelab` with `--task issue-42 --round 1`, a re
 | a list answered 503 is no holder ⚖ | stack-platform · gw-error · gw-dispatch-bound | — | none | 503 | yes | sent | 0 | — |
 | a list read that gets no answer is no holder, and the request's own answer decides ⚖ | stack-platform | — | none | no answer | yes | sent, no answer | 1 | — |
 
-The rows are new; no existing row on the page says any of this. The row "another pod's session of the same task is no holder ⚖" is the case that kept this issue waiting on #3807: the launcher sends `task: issue-<N>` under `stack: platform`, and that stack has four repos (`islands/launch/specs/worlds/stacks/stack-platform.json`), so an active `issue-42` session may be another repo's.
-
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "LAUNCH-ADMIT-LAUNCHER.md"
