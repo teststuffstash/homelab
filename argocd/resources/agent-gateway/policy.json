@@ -40,7 +40,7 @@
         "latch_429_hold_s": 900,
         "latch_scope": "model"
       },
-      "max_sessions": 5,
+      "max_sessions": 15,
       "side_models": ["claude/haiku"],
       "models": {
         "light":    ["claude/haiku", "claude/sonnet", "claude/opus"],

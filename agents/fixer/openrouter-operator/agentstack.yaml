@@ -142,7 +142,7 @@ spec:
         standard: "5Gi"
         bulk: "0"
         fast: "0"
-        scratch: "100Gi" # 20Gi × 5: three live docker rides (the scan's REPO_MAX_WIP) + two finished pods inside the janitor's grace — the stacks' number (homelab#1321, homelab#3563)
+        scratch: "240Gi" # 20Gi × 12: ten live docker rides (the scan's REPO_MAX_WIP) + two finished pods inside the janitor's grace; was 100Gi, the stacks' number (homelab#1321, homelab#3563)
       # FIXER BLOCK 2026-08-04 — homelab becomes a dispatch target. The gate it lands behind is
       # PATH-based, not repo-based (docs/agents/iac-lane.md §The platform lane): CODEOWNERS owns
       # the governance tiers, and tier 1 (argocd/resources/) is owned as a temporary scaffold until

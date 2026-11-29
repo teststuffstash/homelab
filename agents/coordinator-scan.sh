@@ -51,7 +51,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # `set -u` clause never hits an unbound variable whose default lives outside the block.
 # Add new defaults here when a replayed block references them.
 ORG="${ORG:-teststuffstash}"
-REPO_MAX_WIP="${REPO_MAX_WIP:-3}"   # ADR-097 hard ceiling: concurrent workers per repo. TRACKS rule 1 counts armed PRs per base; was binary WIP=1 until meta-8 proved two dispatchers race inside one scan window (2026-07-21 #55). 3 allows slack for a second worker without unbounded concurrency.
+REPO_MAX_WIP="${REPO_MAX_WIP:-10}"   # ADR-097 hard ceiling: concurrent workers per repo (10 since the operator's 2026-11-29 ruling: a monorepo with islands carries many disjoint footprints, and the subscription no longer bounds parallel sessions; the footprint holds and REPO_PR_CAP stay the collision guards). TRACKS rule 1 counts armed PRs per base; was binary WIP=1 until meta-8 proved two dispatchers race inside one scan window (2026-07-21 #55). Was 3 (slack for a second worker) until that ruling.
 SCAN_AGING_N="${SCAN_AGING_N:-3}"   # #829 / ADR-125 (3): a NEW-WORK unit that has lost this many consecutive LANE dispatches escalates to the front of its lane's walk. 3 = the smallest count that is not one unlucky tick: the #818 evening lost ~45 min, which at the measured ride length is four to five recovery rides, so two losses is ordinary contention and three is a pattern.
 ISSUE_LIST_LIMIT="${ISSUE_LIST_LIMIT:-200}"
 # ── the coordinator's rail ladder (homelab#439 leg 3, 2026-09-18) ──────────────────────────────
