@@ -624,6 +624,7 @@ is stale, so it cannot drift the way the prose register did.
 | `strike-comment-post/strike-comment-post` | table | base | `agents/agent-session.sh` | - |
 | `strike-quota-classifier/strike-quota-classifier` | table | - | `agents/agent-session.sh` | - |
 | `strike-retry` | table | - | `agents/agent-session.sh` | - |
+| `subscription-capacity` | actions | - | `agents/coordinator/reflexes-argo.yaml` | - |
 | `summary-comment` | table | - | `-` | - |
 | `tofu-image-revert-candidate-other-deployment` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-image-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
