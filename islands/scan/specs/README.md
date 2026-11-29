@@ -39,7 +39,7 @@ What this island adds, by rule:
   `agents/specs-reviewer-session.sh` `pack_root_pairs`), a rows review with no tests root declared and no
   evidence — an unproven row carries its `🚧 WIP` / `⚑ gap` mark.
 - **Rule 3 (IDs):** the prefix is `SCAN-`; areas `WAKE`, `CLAUSE`, `HOLD`, `LANE`, `DISPATCH`,
-  `GH`, `UPDATER`, `REFLEX`, `HANDOFF`, `SIGNAL`.
+  `GH`, `UPDATER`, `REFLEX`, `HANDOFF`, `SIGNAL`, `SWITCH`.
 - **Rule 5 (evidence):** The tests root is `islands/scan/tests/`, run by
   `islands/scan/scripts/ci.sh` at the worker's `pr-open` through `diff-ci` and in required `ci`
   (#3391).
@@ -115,7 +115,7 @@ Start here: **[use-cases/uc-1-queued-issue.md](use-cases/uc-1-queued-issue.md)**
 [dispatch.md](dispatch.md) (what goes to launch) →
 [github-grammar.md](github-grammar.md) (what is read and written on GitHub) →
 [updater.md](updater.md) · [review-reflex.md](review-reflex.md) · [major-handoff.md](major-handoff.md)
-(the merge-path reflexes) → [signals.md](signals.md) (wedge and class signals) ·
+(the merge-path reflexes) → [signals.md](signals.md) (wedge and class signals) → [switch-over.md](switch-over.md) (which member runs in production) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins | Status |
@@ -155,3 +155,5 @@ Start here: **[use-cases/uc-1-queued-issue.md](use-cases/uc-1-queued-issue.md)**
 | [SCAN-SIGNAL-DISPATCH](signals.md#scan-signal-dispatch) | signals | dispatch latency rows and the edge/cron wake gauges | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`) |
 | [SCAN-SIGNAL-CLASS](signals.md#scan-signal-class) | signals | one `agent_item_class` row per item per pass, its since-timestamp carried | 🚧 WIP — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
 | [SCAN-SIGNAL-REVERT](signals.md#scan-signal-revert) | signals | the island's own detector, revert path and drill (P4 (c)) | ⚑ gap — not built |
+| [SCAN-SWITCH-SELECT](switch-over.md#scan-switch-select) | switch-over | an entry point runs the island's member, or the old script when `SCAN_ISLAND_FALLBACK` selects it; arguments, output and exit code pass through | 🚧 WIP → #3874 — rule-labelled tests in islands/scan/tests/test_switch.py; no evidence publisher for this root · ⚑ gap (2026-11-30, PR #<this pull request> → work #3448): no recorded world — the selected member is a stand-in process |
+| [SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report) | switch-over | each run is pushed to the Pushgateway — which member ran, its exit code, whether it erred; `ScanIslandMemberErred` fires on a new member that errs for 45 minutes | 🚧 WIP → #3874 — rule-labelled tests in islands/scan/tests/test_switch.py; the alert's rows are proven by argocd/resources/pushgateway/scan-island-member.promtool-test; no evidence publisher for this root · ⚑ gap (2026-11-30, PR #<this pull request> → work #3448): no recorded Pushgateway world — its answer is a stand-in status |

@@ -122,4 +122,6 @@ built. The nearest pieces are `AgentCoordinateScanWedged` (liveness, not output)
 wrong unit. ⚖ A candidate detector is a sustained `agent_item_class{class="queued-ready"}` count by
 lane with zero dispatches — unverified.
 
+The first slice is built for the two members that run in production: which member an entry point runs, what each run reports and the alert on a member that errs are [switch-over.md](switch-over.md). Not built: a detector of a scan that dispatches the wrong unit, and a drill.
+
 _Evidence: none yet — unverified._
