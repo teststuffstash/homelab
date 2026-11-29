@@ -29,13 +29,13 @@ launcher-owned).
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP — no evidence pipeline yet (fixture: `argv-max-turns`) |
+| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3480 (no evidence pipeline yet; fixture: `argv-max-turns`) |
 | [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3480 (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
-| [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `preflight-malformed-block`, `base-arm-authoring`) |
-| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `base-arm-*`, `major-arm-guard-*`) |
-| [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
-| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP — no evidence pipeline yet (fixtures: `goal-ancestor`, `goal-budget-gate`, `goal-budget-refusal`) |
-| [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP — no evidence pipeline yet; no fixture (`recipe-lint.sh` has no replay row; the `task/<class>` selection and the splice fallbacks are unpinned) |
+| [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `preflight-malformed-block`, `base-arm-authoring`) |
+| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
+| [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
+| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `goal-ancestor`, `goal-budget-gate`, `goal-budget-refusal`) |
+| [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3480 (no evidence pipeline yet; no fixture: `recipe-lint.sh` has no replay row; the `task/<class>` selection and the splice fallbacks are unpinned) |
 
 ## The call
 
@@ -281,7 +281,7 @@ Legend: `goal_state` = the goal's labels/body patch; `verdict?` = the gate's ver
 | post-launch-open | gate-homelab-278 | post-launch, open | exhausted | 1 |
 | open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable | exhausted (cap-sum) | 1 |
 | colliding-number-exhausted | gate-homelab-278-cross | `Budget: $1`, a cross-repo child number collides | exhausted | 1 |
-| degraded-walk-midtree-fail ⚖ | gate-homelab-278-cross | a descendant fetch fails mid-tree | cap-sum fallback | per the sum |
+| degraded-walk-midtree-fail ⚖ | gate-homelab-278-cross | `Budget: $1`, a descendant fetch fails mid-tree | exhausted (cap-sum) | 1 |
 | subscription-ride-within ⚖ | gate-homelab-278 | `Budget: $1`, subscription-rail ride | within ($0.0) | 0 |
 | subscription-ride-rows | gate-homelab-278-cross | `Budget: $1`, subscription-rail rows | exhausted | 1 |
 
