@@ -103,7 +103,13 @@ class FakeCodexUpstream:
         # of the recorded call (per-turn issuance for the ordering row).
         self.response_headers: dict[str, str] | Callable[[dict], dict[str, str]] = {}
         self.hold_first: asyncio.Event | None = None  # the turn-state ordering row: the FIRST call answers only once set
-        self.app = Starlette(routes=[Route("/responses", self._responses, methods=["POST"])])
+        self.models_requests: list[dict] = []  # `GET /models` — the account's list, which only the declared wire probe reads
+        self.app = Starlette(routes=[Route("/responses", self._responses, methods=["POST"]),
+                                     Route("/models", self._models, methods=["GET"])])
+
+    async def _models(self, request: Request) -> Response:
+        self.models_requests.append({"path": request.url.path, "query": str(request.url.query)})
+        return Response(b'{"models": []}', media_type="application/json")
 
     async def _responses(self, request: Request) -> Response:
         raw = await request.body()

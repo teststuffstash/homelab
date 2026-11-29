@@ -18,6 +18,7 @@ from .capacity import Capacity
 from .capture import Recorder
 from .catalog import GoCatalog
 from .codex import CodexBackend, CodexProxy, CodexRail, get_session_capture, openai_responses
+from .codex_catalog import CodexCatalog, catalog_codex
 from .codex_usage import UsagePoll
 from .config import Policy, Settings, wire_model
 from .credentials import CredentialResolver, CredentialSource, KubeSecrets
@@ -261,6 +262,7 @@ def create_app(
             Route("/metrics", metrics, methods=["GET"]),
             Route("/catalog/opencode", catalog_opencode, methods=["GET"]),
             Route("/catalog/openrouter", catalog_openrouter, methods=["GET"]),
+            Route("/catalog/codex", catalog_codex, methods=["GET"]),
             Route("/catalog/tiers", catalog_tiers, methods=["GET"]),
             Route("/wire", wire_index, methods=["GET"]),
             Route("/wire/{source}", wire_member, methods=["GET"]),
@@ -298,6 +300,7 @@ def create_app(
     app.state.codex_poll = codex_poll
     app.state.catalog = catalog
     app.state.wire = wire
+    app.state.codex_catalog = CodexCatalog(store, clock)
     app.state.wire_probe = wire_probe
     app.state.providers = providers
     app.state.orcatalog = orcatalog

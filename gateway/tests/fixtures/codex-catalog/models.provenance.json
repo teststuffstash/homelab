@@ -1,0 +1,8 @@
+{
+  "source": "codex-models",
+  "class": "account",
+  "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.155.0",
+  "sha256": "c9012c205133006eccf79975acf575dd3dbf7fbef585c6ecb0f696fead21c025",
+  "fetched_at": "2026-11-29T19:35:07Z",
+  "path": "models"
+}
