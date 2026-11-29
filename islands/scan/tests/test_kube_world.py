@@ -138,6 +138,15 @@ def test_one_process_reads_both_worlds():
     assert len(run.calls) == 1 and len(run.gh_run.calls) == 1  # type: ignore[attr-defined]
 
 
+def test_the_kube_environment_is_scrubbed_with_and_without_a_gh_world(monkeypatch):
+    names = ["KUBECONFIG", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"]
+    for n in names:
+        monkeypatch.setenv(n, "leak")
+    script = "import json, os; print(json.dumps([n for n in " + repr(names) + " if n in os.environ]))"
+    assert json.loads(KubeWorld(WORLD).run([sys.executable, "-c", script]).stdout) == []
+    assert json.loads(KubeWorld(WORLD).run([sys.executable, "-c", script], gh=World("pr-handoff")).stdout) == []
+
+
 def test_the_recorded_world_holds_this_recorders_own_pod():
     w = KubeWorld(WORLD)
     doc = json.loads((WORLDS / WORLD / FILE).read_text())

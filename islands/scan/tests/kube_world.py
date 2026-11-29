@@ -52,7 +52,7 @@ class KubeWorld(World):
             full.update(env or {})
             full.update(FAKE_KUBECTL_PLAN=str(tmp / "plan.json"), FAKE_KUBECTL_LOG=str(log), PATH=f"{bin_dir}{os.pathsep}{full.get('PATH', '')}")
             if gh is not None:
-                gh_run = gh.run(argv, env=full, cwd=cwd)  # its shim goes first on this PATH, the kubectl shim after it
+                gh_run = gh.run(argv, env=full, cwd=cwd, scrub=SCRUB_KUBE)  # its shim goes first on this PATH, the kubectl shim after it
                 rc, out, err = gh_run.rc, gh_run.stdout, gh_run.stderr
             else:
                 gh_run = None
