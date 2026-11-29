@@ -414,7 +414,7 @@
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
     {
-      "description": "component-check (homelab#2911): the kyverno/policies vendored set is pinned to the engine's RELEASE BRANCH (`KYVERNO_POLICIES_REF=release-1.19`) at a commit (`KYVERNO_POLICIES_SHA`) in scripts/vendor-kyverno-policies.sh — the git-refs digest of that branch head. A digest bump runs the script via the postUpgradeTasks rule above, so the branch is BORN with the files re-fetched. The REF moves only with the kyverno CLI minor (devbox) — a hand edit in the same commit as that bump.",
+      "description": "component-check (homelab#2911): the kyverno/policies vendored set is pinned to the engine's RELEASE BRANCH (`KYVERNO_POLICIES_REF=release-1.20`) at a commit (`KYVERNO_POLICIES_SHA`) in scripts/vendor-kyverno-policies.sh — the git-refs digest of that branch head. A digest bump runs the script via the postUpgradeTasks rule above, so the branch is BORN with the files re-fetched. The REF moves only with the kyverno CLI minor (devbox) — a hand edit in the same commit as that bump.",
       "customType": "regex",
       "managerFilePatterns": ["/^scripts\\/vendor-kyverno-policies\\.sh$/"],
       "matchStrings": ["KYVERNO_POLICIES_REF=(?<currentValue>[^\\s]+)\\s*\\n\\s*KYVERNO_POLICIES_SHA=(?<currentDigest>[0-9a-f]{40})"],

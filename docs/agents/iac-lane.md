@@ -422,7 +422,7 @@ claim diff, never a silent flip. ⚠ **The first live dispatch is what exposed I
   `argocd/platform/*.yaml` Application (single- and multi-source) is `helm template`d / kustomized
   / concatenated the way ArgoCD applies it, and `kyverno apply` (Audit only: Pod Security
   `restricted` rendered at check time from the `kyverno-policies` chart; the best-practice, RBAC-
-  hardening and Argo rules of kyverno/policies `release-1.19` vendored into `policy/component/` by
+  hardening and Argo rules of kyverno/policies `release-1.20` vendored into `policy/component/` by
   `scripts/vendor-kyverno-policies.sh` — both pins Renovate-moved, class 18; plus local Namespace
   PSA labels and no `Ingress`) reports a table per policy plus the SERVICES.md
   coverage check and its own blind spots (`CreateNamespace` namespaces, foreign-repo paths,
