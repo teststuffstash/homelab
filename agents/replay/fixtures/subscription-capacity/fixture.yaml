@@ -1,0 +1,19 @@
+# subscription-capacity — the Argo semaphore's Claude pool as declared (FU-088 Argo layer; operator
+# ruling 2026-11-29: 5 → 15).
+#
+# CONDITION UNDER REPLAY. Eight workflows hold one slot of `subscription-capacity/claude` for a
+# session's whole duration (the reflex tick, review, fix-debounce, deep dig, island intake, the
+# rules digest, the responder, retro); an over-cap submission queues. The pool was 5, sized for a
+# plan whose 5-hour window every session drew on at once. That window is gone, so the pool now
+# bounds a runaway, and at 5 it was the binding limit on parallel island work.
+#
+# THE CONTRACT (no world — the declared value is the thing under test). The block is the
+# ConfigMap's own data line, read from the manifest: the bridge gives the key a meaning as a shell
+# word so the line itself is what runs, never a transcription of it. Red on the pre-change
+# manifest (which declares 5, and carries no sentinel).
+name: subscription-capacity
+mode: actions
+source: agents/coordinator/reflexes-argo.yaml
+parts:
+  - file:bridge.sh
+  - block:subscription-capacity
