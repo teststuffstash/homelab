@@ -7,6 +7,8 @@ import pytest
 from launch.launcher_admission import LauncherAdmission, Refusal
 from test_launcher_ask_cases import CASES as ASK_CASES
 from test_launcher_cases import CASES, NEVER_BUILT, ROWS, SETUP
+from test_same_key_cases import CASES as SAME_KEY_CASES
+from test_same_key_cases import ROWS as SAME_KEY_ROWS
 from worlds import STACKS, WorldError, load_stack_world
 
 
@@ -17,6 +19,11 @@ def test_every_launcher_row_has_a_case_or_is_listed_and_every_case_a_row() -> No
     assert set(SETUP) - set(ids) == set() and set(ASK_CASES) - set(ids) == set()
     assert not set(CASES) & (set(ASK_CASES) | set(NEVER_BUILT))
     assert not set(ASK_CASES) & set(NEVER_BUILT)
+
+
+def test_every_same_key_row_has_a_case_and_every_case_a_row() -> None:
+    assert len(SAME_KEY_ROWS) == 15
+    assert set(SAME_KEY_CASES) == set(SAME_KEY_ROWS)
 
 
 def test_stack_world_is_a_whole_recorded_row_with_its_commit() -> None:

@@ -79,11 +79,11 @@ The exit code is the caller's whole machine answer; the stderr line is the human
 ride ran (headless: the launcher followed the pod to its end), or it was deferred by a read the
 launcher could not make (the issue, its comments, the newest review, the CI log, `gh pr list`) or,
 on the old path, by a capacity gate (the Go window, both subscription rails latched, the account
-credit floor). **1** — a refusal about the work: a malformed machine block, a goal over budget, a
+credit floor); or the (task, round) is already riding — a live holder of the same key found before the admission request ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher), "A live same-key holder"): one `→ already riding — …` line, no request, no new pod. **1** — a refusal about the work: a malformed machine block, a goal over budget, a
 chainless stack without a routed verdict; and a capacity defer from the gateway or the old router.
 **2** — a usage refusal: argv, a `--recipe` that does not exist or does not parse, `--model` or an
 interactive ride under the gateway, an argv over the 128 KiB element ceiling. **3** — a refusal
-about the cluster: a duplicate PR or pod for this (task, round), the WIP cap, a poisoned
+about the cluster: a duplicate PR for the issue, a pod of this (task, round) that is live at the pod create or wins the create race ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)), the WIP cap, a poisoned
 `devbox.lock`, a session key expiring within 30 minutes, `pr-open.sh` missing
 (`agents/agent-session.sh`: 92, 120, 293–329, 628, 649, 745–755, 1446, 1500, 1631, 1672–1753,
 1772–1984, 2103, 2428, 2842–3016, 3049).
@@ -95,19 +95,21 @@ deferral from a completed ride by the code alone — it reads the stderr line. T
 is one deferral code with the reason on the line (unverified — expected once the old gates retire:
 the gateway defer is then the only capacity deferral, and the read deferrals can take its code).
 
+Every refusal, every deferral and the already-riding report is met before the launcher creates a pod, so none of them creates one; the already-riding report leaves the holder's pod as it is. A ride that ran leaves its pod, which ends by itself (the pod never restarts).
+
 **World:** `launcher-vars`.
 
 #### Which code a verdict carries
 
-Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `pod?` = whether a pod
-exists afterwards.
+Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `pod?` = whether the launcher created a pod, and which pod of the ride's name exists afterwards (`the holder's only` = none created; the holder's pod is left as it is).
 
 | description | world | verdict | rc? | pod? |
 |---|---|---|---|---|
 | the ride ran | launcher-vars | headless ride followed to its end | 0 | yes (self-terminating) |
+| the (task, round) is already riding ⚖ | stack-platform | a pod of the ride's name is `Running` before the admission request | 0 | the holder's only (none created) |
 | an unreadable directive defers ⚖ | launcher-vars | `gh api …/issues/<n>/comments` fails | 0 | no |
 | a gateway defer ⚖ | stack-platform · gw-defer | `decision: defer` | 1 | no |
-| a malformed machine block | launcher-vars | `Base:` block with an unknown key | 1 | no |
+| a malformed machine block | launcher-vars | the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
 | an unknown flag | launcher-vars | `--bogus-flag` | 2 | no |
 | `--model` on a gateway ride | stack-platform | `--model x` with `AGENT_GATEWAY=sessions` | 2 | no |
 | a second open PR for the issue | issue-1175-fix-round | two open PRs closing #N | 3 | no |

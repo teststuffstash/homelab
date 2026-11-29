@@ -25,7 +25,7 @@ place the code still names one is counted under [LAUNCH-ADMIT-NO-MODEL](#launch-
 |---|---|---|---|
 | [LAUNCH-ADMIT-HELPER](#launch-admit-helper) | `gw_admit.args`, `gw_admit.rc`, `gw_admit.outputs`, `gw_admit_lane.rc` | rc 0 · 1 · 2 · 3; lane rc 0 · 1 · 4 | `→ gateway(sessions): dispatch …`, `→ gateway(sessions): defer — [<reason>] retry_after=<s>s …` |
 | [LAUNCH-ADMIT-BOUND](#launch-admit-bound) | `gw_admit.outputs.defer_reason` (`dispatch-unusable: …`) | rc 3 + one DELETE | `… FAIL CLOSED, releasing and not dispatching.` |
-| [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | `launcher.knobs`, `launcher.bind` | exit 1 · 2 · `AGENT_GATEWAY_FALLBACK_EXIT` | `PREFLIGHT REFUSED: --model … under AGENT_GATEWAY=sessions …` |
+| [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | `launcher.knobs`, `launcher.bind` | exit 0 · 1 · 2 · `AGENT_GATEWAY_FALLBACK_EXIT` | `PREFLIGHT REFUSED: --model … under AGENT_GATEWAY=sessions …`, `→ already riding — …` |
 | [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | `launcher.request` (no model field) | — | — |
 
 ## Requirement index
@@ -34,7 +34,7 @@ place the code still names one is counted under [LAUNCH-ADMIT-NO-MODEL](#launch-
 |---|---|---|
 | [LAUNCH-ADMIT-HELPER](#launch-admit-helper) | the helper | 🚧 WIP → #3480 (its 9 rows are cases sourced from this page over the worlds in `worlds/gateway/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/gateway_admit.py`; nothing published); unverified — the jail-canary caller path (a minted token for `AGENT_GATEWAY_CALLER_SA`) has no row; the island component does not implement the lane (`gw_admit_lane`) yet, and it has no replay row — `agents/deep-dig-test.sh` and `agents/island-intake-test.sh` drive `agents/gateway-admit.sh`, not the island file |
 | [LAUNCH-ADMIT-BOUND](#launch-admit-bound) | the helper | 🚧 WIP → #3480 (all 7 rows are cases sourced from this page: 3 against `islands/launch/src/launch/gateway_admit.py`, 4 through `islands/launch/src/launch/launcher_admission.py`; nothing published) |
-| [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | the worker launcher | 🚧 WIP → #3480 (22 of its 24 rows are cases sourced from this page over the worlds in `worlds/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/launcher_admission.py`; nothing published) · ⚑ gap (2026-11-25, PR #3788 → work #3409): rows `off` and `other-stack` are the old path, which the island does not build; the old launcher admits the platform stack only and sends the literal `platform` (FU-270) |
+| [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | the worker launcher | 🚧 WIP → #3480 (22 of the 24 rows of "Admission through the launcher" and every row of "A live same-key holder" are cases sourced from this page over the worlds in `worlds/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/launcher_admission.py` and `islands/launch/src/launch/same_key.py`; nothing published) · ⚑ gap (2026-11-25, PR #3788 → work #3409): rows `off` and `other-stack` are the old path, which the island does not build; the old launcher admits the platform stack only and sends the literal `platform` (FU-270) |
 | [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | the worker launcher | ⚑ gap (2026-11-14, PR #3401 → work #3409): every non-platform ride takes the old path — 1 `/route`, 2 `/router-status`, 1 `/opencode-limit`, 1 `--pick-rail`, 2 `/report` + 1 report URL, 3 `model_id.py` parses, 7 model-literal lines in `agent-session.sh` (fixtures pinning the OLD behaviour: `route-request`, `rail-degrade`, `go-rail-latch`, `fu088-ladder`, `model-id-carrier`, `pick-rail`, `strike-retry`, `router-report-*`) |
 
 ## The helper
@@ -83,7 +83,7 @@ all empty).
 
 | description | world | args | reply | rc? | outputs? |
 |---|---|---|---|---|---|
-| bound-dispatch | gw-dispatch-bound | `--role coordinator --task 'coordinate platform' --round 0 --tier heavy --bind platform-agents/agentstack-loop/coordinator-platform-1` | dispatch `claude/opus` on anthropic | 0 | `GW_WIRE_MODEL=opus`, `GW_ENV_KEYS=ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL`, `GW_PULL_URL=…/sessions/s-coord-1/env`, `GW_PULL_PRELUDE` non-empty |
+| bound-dispatch | gw-dispatch-bound | `--role coordinator --task 'coordinate platform' --round 0 --tier heavy --bind platform-agents/agentstack-loop/coordinator-platform-1` | dispatch `claude/opus` on anthropic: session `s-coord-1`, `env_keys` `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, `pull_url` `…/sessions/s-coord-1/env` | 0 | `GW_WIRE_MODEL=opus`, `GW_ENV_KEYS=ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL`, `GW_PULL_URL=…/sessions/s-coord-1/env`, `GW_PULL_PRELUDE` non-empty |
 | unbound-dispatch | gw-dispatch-unbound | `--role responder --task 'respond homelab#7' --env-file F` | dispatch `claude/sonnet` with a token and env | 0 | env written 0600 to F; no `GW_*` holds the token |
 | defer | gw-defer | `--role coordinator --task t --round 3 --attempt 2 --bind platform-agents/agentstack-loop/p1` | `defer rail-capacity 120` | 1 | `GW_DEFER_REASON=rail-capacity`, `GW_RETRY_AFTER=120` |
 | http-503 | gw-error | `--role responder --task t --env-file F` | 503 `tokenreview-transient` | 3 | `GW_DEFER_REASON=gateway-http 503: {…}` |
@@ -102,7 +102,7 @@ all empty).
 ### LAUNCH-ADMIT-BOUND
 
 A dispatch is checked before anything is built on it; once a session exists, every refusal
-releases it before returning rc 3 with `GW_DEFER_REASON=dispatch-unusable: <what>` (:212–268). A refused dispatch leaves no `GW_*` output set but `GW_DEFER_REASON` and `GW_RETRY_AFTER`: the helper it replaces left the refused answer's rail, harness, model and env keys in `GW_*` on rc 3 (rows harness-not-run, unbound-answer-bound, unbound-env-newline), so a caller reading them would act on an answer it was told not to use. An answer that is neither `dispatch` nor `defer` (an unknown `decision`) creates no session — the helper fails closed with rc 3 before any session id is read, so there is nothing to release and no DELETE is sent. `<what>` names every failed check, not just the first, joined by `, `, in the order the helper runs them: `a credential in a bound answer` (bound only), `env_keys` (bound) or `env` (unbound), `pull_url` (bound only), `model`, `rail` (present and not a string), then either `harness '<h>' (…)` or `env_keys lacks <the harness's model key>`. On an unbound call the model-key check reads the keys of `env` (the answer's `env_keys` is not consulted), so a missing `env` fails that check too. The
+releases it before returning rc 3 with `GW_DEFER_REASON=dispatch-unusable: <what>` (:212–268). A refused dispatch leaves no `GW_*` output set but `GW_DEFER_REASON` and `GW_RETRY_AFTER`: the helper it replaces left the refused answer's rail, harness, model and env keys in `GW_*` on rc 3 (rows harness-not-run, unbound-answer-bound, unbound-env-newline), so a caller reading them would act on an answer it was told not to use. An answer that is neither `dispatch` nor `defer` (an unknown `decision`) creates no session — the helper fails closed with rc 3 before any session id is read, so there is nothing to release and no DELETE is sent. `<what>` names every failed check, not just the first, joined by `, `, in the order the helper runs them: `a credential in a bound answer` (bound only), `env_keys` (bound) or `env` (unbound), `pull_url` (bound only), `model`, `rail` (present and not a string), then either `harness '<h>' (this launcher runs <the --harnesses list, comma-joined>)` or `env_keys lacks <the harness's model key>`. On an unbound call the model-key check reads the keys of `env` (the answer's `env_keys` is not consulted), so a missing `env` fails that check too. The
 session id must match `^[A-Za-z0-9_-]{1,64}$`. **Bound** (`--bind`): the answer carries no
 credential — a `session.token` or an `env` map means the gateway ignored the bind, and the launcher
 refuses rather than hold a token (GW-SESSIONS-PULL); `env_keys` is a non-empty list of shell names
@@ -129,7 +129,7 @@ the entire `GW_DEFER_REASON` with no such prefix; `via` = the entry point the ro
 | bad-pull-url | gw-dispatch-bound | launcher | `pull_url` not this session's env URL | yes | 1 (exit) | `pull_url` |
 | unusable-env | gw-dispatch-bound | launcher | harness `opencode`; `env_keys` is `["BAD KEY"]` (a name that is not a shell name, and not the opencode model key) | yes | 1 (exit) | `env_keys, env_keys lacks OPENCODE_CONFIG_CONTENT` |
 | harness-not-run | gw-dispatch-bound | gw_admit | harness `opencode`, caller runs `claude` only | yes | 3 | `harness 'opencode' (this launcher runs claude)` |
-| unbound-answer-bound ⚖ | gw-dispatch-unbound | gw_admit | an unbound call answered with the bound shape: no `env`; `env_keys` = [`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`]; `pull_url` present | yes | 3 | `env, env_keys lacks ANTHROPIC_MODEL` |
+| unbound-answer-bound ⚖ | gw-dispatch-unbound | gw_admit | harness `claude`; an unbound call answered with the bound shape: no `env`; `env_keys` = [`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`]; `pull_url` present | yes | 3 | `env, env_keys lacks ANTHROPIC_MODEL` |
 | unbound-env-newline | gw-dispatch-unbound | gw_admit | an `env` value with a newline | yes | 3 | `env` |
 | unknown-decision ⚖ | gw-dispatch-unbound | launcher | `decision: maybe` (with a token) | no | 1 (exit) | *(whole)* `gateway-http 200, unknown decision 'maybe'` (body never printed) |
 
@@ -153,7 +153,7 @@ stack row is `platform`; any other stack takes [the old path](glossary.md#the-ol
 refuses (exit 2, no session, no pod): `--model` (the gateway owns the model — a contradiction, not
 an override), an interactive ride with neither `--run` nor `--recipe` (the pod pulls its env in its
 command, and an interactive pod has none), a non-integer round, an attempt < 1, a canary `AGENT_GATEWAY_CALLER_SA` that is not `<ns>/<sa>`
-(whatever the token file holds), and a missing caller token. The bind is the pod it is about to create — namespace = the repo, ServiceAccount
+(whatever the token file holds), and a missing caller token (a canary mint that fails leaves none). The bind is the pod it is about to create — namespace = the repo, ServiceAccount
 `agentstack-worker`, name `agent-<repo>-<task>-r<round>` (the pod-name block reuses it verbatim,
 [LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)). `--harness` reaches the request only when
 explicit (it narrows the walk to that dialect); `AGENT_GATEWAY_RAIL`, `AGENT_GATEWAY_ROLE`,
@@ -175,14 +175,15 @@ decide (unverified — expected once the policy names the other stacks).
 
 `AGENT_GATEWAY_URL` replaces the gateway base the request is sent to.
 
-**World:** `stack-platform` unless the row says otherwise; the gateway seam answers.
+**A launch that finds its own (task, round) already riding reports it and exits 0** (operator ruling, #3713: a wrapped or retried launch is harmless). After the refusals above and before the request (unverified — no row sets a refusal knob over a live pod: the refusal is expected to win), the launcher looks for a [live holder](glossary.md#live-holder) of the name it is about to bind. Only a launch named by its (task, round) is checked — an `issue-<N>` or `pr-<N>` task. Every other launch, an untasked one included, takes its pod name from the clock, so nothing can hold that name before it: no pod read, no list read, and the request goes out (unverified — no row). First the pod: it reads the pod `agent-<repo>-<task>-r<round>` in the repo's namespace, and a pod of that name in any phase other than `Succeeded` or `Failed` is a live holder (`Running` and `Pending` have rows; `Unknown`, the one other phase of the Kubernetes API, is a live holder too: unverified — no row). A `Succeeded` or `Failed` pod is no holder and ends the search — the session list is not read; that pod is reaped at the pod create ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)). When no pod has the name, or the pod read fails, the launcher asks the gateway for the task's sessions — `GET /sessions?task=<task>` with the caller token of this admission ([GW-SESSIONS-AUTH](../../../gateway/specs/endpoints/sessions.md#gw-sessions-auth), route `list`: a caller is shown the sessions it admitted) — and a listed row is a live holder when its `state` is `active`, its `attempt` is this launch's, its `bind` is this launch's bind (namespace, ServiceAccount and pod all equal; unverified — no row changes one member alone) and — when the pod read answered that no pod has the name — its `created_at` is less than 300 s before the read: an earlier launch that was admitted and has not created its pod yet. ⚖ That key is the one a second request would supersede ([GW-SESSIONS-RETRY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-retry): the same attempt for the same bound pod), so the launcher holds back exactly the request that would cut a live launch's session. ⚖ The 300 s bound is there because an active session with no pod is also what a launch that died before its pod create leaves behind until the session's TTL: from 300 s on the request goes out and the gateway supersedes the leak (the old launcher's time from argv to the pod create, `agent_run_phase_seconds{phase="dispatch-gates"}`, was 76 s at most on 2026-11-29). ⚖ When the pod read failed, the age is not asked: whether that session's pod is running is not known, and the launcher does not cut a session that may be a live ride's, whatever its age. On a live holder the launcher sends no request and creates no pod: it prints one stderr line — `→ already riding — pod <namespace>/<name> (<phase>)` or `→ already riding — session <id>` — and exits 0, whatever `AGENT_GATEWAY_FALLBACK_EXIT` says (unverified — no row sets it over a holder: expected to hold under `AGENT_GATEWAY_FALLBACK_EXIT=75`). ⚖ Only a holder that is seen stops a launch: a pod read that fails counts as no pod, and a list read that gets no answer, or an answer that is not a 200 carrying a `sessions` array, counts as an empty list (a 503 and no answer have rows; a 200 without `sessions` is unverified — no row). The request follows and its own answer decides: a dispatch goes on to the pod, and a defer or a fail-closed is exit 1 — or the fallback exit — as above. A holder that turns up after these reads is the pod create's ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity): exit 3).
+
+**World:** `stack-platform` (the `platform` stack row, with `AGENT_GATEWAY=sessions` on the dispatching pod) unless the row says otherwise; the gateway seam answers. No pod has the ride's name and the task's session list is empty unless a row says otherwise; a row whose `reply` is `no answer` gets no answer to the list read either.
 
 #### Admission through the launcher
 
-Legend: `knobs` = the row's `env` column + `vars.sh` flags; `reply` = the seam's answer (world;
+Legend: `knobs` = the environment and the flags the row sets (`—` = none beyond the world); `reply` = the seam's answer (world;
 `—` = no request, so none); `request?` = what the POST body carries beyond `{stack: platform, role,
-task, round}` (→ `<base>` when the request goes to a base other than the default); `harness?` = what the launcher runs; `model?` = the dispatch's `GW_MODEL` (on the old
-path, the launcher's own default).
+task, round}` (→ `<base>` when the request goes to a base other than the default); `harness?` = what the launcher runs; `model?` = the dispatch's `GW_MODEL` (on the old path, the launcher's own default: `openrouter/deepseek/deepseek-v4-flash`, run by opencode). `rc?` = the launcher's exit from the admission (0 = dispatched, and the launch goes on to the pod; `—` = the old path, which has no admission exit); `—` in `harness?` / `model?` = nothing is run.
 
 | description | world | knobs | reply | request? | harness? | model? | rc? |
 |---|---|---|---|---|---|---|---|
@@ -195,13 +196,13 @@ path, the launcher's own default).
 | no-caller-token | stack-platform | token file absent, no canary SA | — | no request | — | — | 2 |
 | caller-sa-malformed | stack-platform | `AGENT_GATEWAY_CALLER_SA=agentstack-loop` | — | no request | — | — | 2 |
 | caller-mint-fails | stack-platform | canary SA, mint fails | — | no request | — | — | 2 |
-| caller-minted | stack-platform · gw-dispatch-bound | canary SA `platform-agents/agentstack-loop`, `AGENT_GATEWAY_RAIL=opencode` | dispatch `opencode-go/deepseek-v4-flash` on opencode | `rail: opencode`, bind, minted bearer | opencode | `opencode-go/deepseek-v4-flash` | 0 |
-| dispatch-opencode | stack-platform · gw-dispatch-bound | `AGENT_GATEWAY_RAIL=opencode` | dispatch `opencode-go/deepseek-v4-flash` on opencode | `rail: opencode`, bind | opencode | `opencode-go/deepseek-v4-flash` | 0 |
+| caller-minted | stack-platform · gw-dispatch-bound | canary SA `platform-agents/agentstack-loop`, `AGENT_GATEWAY_RAIL=opencode` | dispatch `opencode-go/deepseek-v4-flash` on opencode (harness opencode) | `rail: opencode`, bind, minted bearer | opencode | `opencode-go/deepseek-v4-flash` | 0 |
+| dispatch-opencode | stack-platform · gw-dispatch-bound | `AGENT_GATEWAY_RAIL=opencode` | dispatch `opencode-go/deepseek-v4-flash` on opencode (harness opencode) | `rail: opencode`, bind | opencode | `opencode-go/deepseek-v4-flash` | 0 |
 | dispatch-claude-explicit | stack-platform · gw-dispatch-bound | `--harness claude`, `issue-42` r2 | dispatch `opencode-go/deepseek-v4-flash` on opencode (harness claude) | `harness: claude`, bind | claude | `opencode-go/deepseek-v4-flash` | 0 |
 | dispatch-claude-subscription | stack-platform · gw-dispatch-bound | `--harness claude` | dispatch `claude/sonnet` on anthropic (harness claude) | `harness: claude`, bind | claude | `claude/sonnet` | 0 |
 | dispatch-goose | stack-platform · gw-dispatch-bound | `--harness goose`, `AGENT_GATEWAY_URL=http://gateway.override.invalid:9000` | dispatch `deepseek/deepseek-v4-flash` on openrouter (harness goose) | `harness: goose`, bind → `http://gateway.override.invalid:9000` | goose | `deepseek/deepseek-v4-flash` | 0 |
 | dispatch-codex | stack-platform · gw-dispatch-bound | `--harness codex`, `AGENT_GATEWAY_ROLE=prober` | dispatch `codex/gpt-6-astra` on codex (harness codex) | `role: prober`, `harness: codex`, bind | codex | `codex/gpt-6-astra` | 0 |
-| dispatch-attempt-2 | stack-platform · gw-dispatch-bound | `AGENT_GATEWAY_ATTEMPT=2` | dispatch `opencode-go/deepseek-v4-flash` on opencode | `attempt: 2`, bind | opencode | `opencode-go/deepseek-v4-flash` | 0 |
+| dispatch-attempt-2 | stack-platform · gw-dispatch-bound | `AGENT_GATEWAY_ATTEMPT=2` | dispatch `opencode-go/deepseek-v4-flash` on opencode (harness opencode) | `attempt: 2`, bind | opencode | `opencode-go/deepseek-v4-flash` | 0 |
 | dispatch-canary | stack-platform · gw-dispatch-bound | `AGENT_GATEWAY_ROLE=prober`, `AGENT_GATEWAY_CANARY=deepseek/deepseek-v4.1-flash@deepinfra` | dispatch `deepseek/deepseek-v4.1-flash` on openrouter (harness opencode) | `role: prober`, `canary: {model: deepseek/deepseek-v4.1-flash, provider: deepinfra}`, bind | opencode | `deepseek/deepseek-v4.1-flash` | 0 |
 | defer | stack-platform · gw-defer | — | `defer` with a reason and a retry | bind | — | — | 1 |
 | http-503 | stack-platform · gw-error | — | 503 error envelope | bind | — | — | 1 |
@@ -210,6 +211,30 @@ path, the launcher's own default).
 | fallback-no-caller-token ⚖ | stack-platform | `AGENT_GATEWAY_FALLBACK_EXIT=75`, no token | — | no request | — | — | 75 |
 | fallback-defer | stack-platform · gw-defer | `AGENT_GATEWAY_FALLBACK_EXIT=75` | `defer` with a reason and a retry | bind | — | — | 1 |
 | fallback-model-refused | stack-platform | `AGENT_GATEWAY_FALLBACK_EXIT=75`, `--model …` | — | no request | — | — | 2 |
+
+#### A live same-key holder
+
+Legend: every row launches repo `homelab` with `--task issue-42 --round 1`, a recipe and a caller token, at attempt 1 unless `knobs` says otherwise — so the name is `agent-homelab-issue-42-r1` and the bind is `homelab/agentstack-worker/agent-homelab-issue-42-r1`. `knobs` = the environment the row sets beyond the world (`—` = none). `pod` = what the pod read answers for that name: a phase, `none` (no such pod) or `unreadable` (the read fails). `sessions` = what `GET /sessions?task=issue-42` answers: `—` = 200 `{"sessions": []}`; `the gw-list row` = 200 with the one row of world `gw-list` (id `s-list-1`, `state: active`, `attempt: 1`, bound to this launch's bind), changed only as the cell says, its age = the read's instant minus the row's `created_at`; `503` = the `gw-error` answer; `no answer` = the list read gets no answer at all (the transport raises). `list_read?` = whether the list was asked for. `request?` = whether `POST /sessions` was sent (`sent` = sent once and answered by world `gw-dispatch-bound` unchanged, a usable dispatch; `sent, no answer` = sent once and not answered, which is a fail-closed; a cell names what the body carries beyond the stock fields). `rc?` = the launcher's exit from the admission. `holder_line?` = the `→ already riding — …` line on stderr (`—` = no such line; whatever else the admission prints is not this column's).
+
+| description | world | knobs | pod | sessions | list_read? | request? | rc? | holder_line? |
+|---|---|---|---|---|---|---|---|---|
+| a fresh key asks the gateway | stack-platform · gw-dispatch-bound | — | none | — | yes | sent | 0 | — |
+| a running pod of the same key is reported, not launched again ⚖ | stack-platform | — | Running | — | no | no request | 0 | `→ already riding — pod homelab/agent-homelab-issue-42-r1 (Running)` |
+| a pending pod is a live holder | stack-platform | — | Pending | — | no | no request | 0 | `→ already riding — pod homelab/agent-homelab-issue-42-r1 (Pending)` |
+| a succeeded pod is no holder, and the list is not read ⚖ | stack-platform · gw-list · gw-dispatch-bound | — | Succeeded | the gw-list row, 30 s old | no | sent | 0 | — |
+| a failed pod is no holder | stack-platform · gw-dispatch-bound | — | Failed | — | no | sent | 0 | — |
+| a launch admitted and not yet at its pod create is reported ⚖ | stack-platform · gw-list | — | none | the gw-list row, 30 s old | yes | no request | 0 | `→ already riding — session s-list-1` |
+| a session 299 s old with no pod is still a launch in progress | stack-platform · gw-list | — | none | the gw-list row, 299 s old | yes | no request | 0 | `→ already riding — session s-list-1` |
+| at 300 s an active session with no pod is a leak, and the request goes out ⚖ | stack-platform · gw-list · gw-dispatch-bound | — | none | the gw-list row, 300 s old | yes | sent | 0 | — |
+| another pod's session of the same task is no holder ⚖ | stack-platform · gw-list · gw-dispatch-bound | — | none | the gw-list row, 30 s old, bound to `agent-runtime/agentstack-worker/agent-agent-runtime-issue-42-r1` | yes | sent | 0 | — |
+| a released session is no holder | stack-platform · gw-list · gw-dispatch-bound | — | none | the gw-list row, 30 s old, `state: released` | yes | sent | 0 | — |
+| another attempt's session is no holder ⚖ | stack-platform · gw-list · gw-dispatch-bound | `AGENT_GATEWAY_ATTEMPT=2` | none | the gw-list row, 30 s old | yes | sent, `attempt: 2` | 0 | — |
+| a pod read that fails falls through to the list ⚖ | stack-platform · gw-list | — | unreadable | the gw-list row, 30 s old | yes | no request | 0 | `→ already riding — session s-list-1` |
+| with the pod unreadable a session holds whatever its age ⚖ | stack-platform · gw-list | — | unreadable | the gw-list row, 600 s old | yes | no request | 0 | `→ already riding — session s-list-1` |
+| a list answered 503 is no holder ⚖ | stack-platform · gw-error · gw-dispatch-bound | — | none | 503 | yes | sent | 0 | — |
+| a list read that gets no answer is no holder, and the request's own answer decides ⚖ | stack-platform | — | none | no answer | yes | sent, no answer | 1 | — |
+
+The rows are new; no existing row on the page says any of this. The row "another pod's session of the same task is no holder ⚖" is the case that kept this issue waiting on #3807: the launcher sends `task: issue-<N>` under `stack: platform`, and that stack has four repos (`islands/launch/specs/worlds/stacks/stack-platform.json`), so an active `issue-42` session may be another repo's.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
