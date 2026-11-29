@@ -46,7 +46,10 @@
 #   output     = the sitting's GitHub writes (issues, labels, one `intake:` comment per ruling — the
 #                brief's outcomes) + the receipt, inputs, brief, transcript and an A1 manifest in the
 #                bucket; then ONE /coordinate ring for the platform stack when anything was queued.
-#   belts      = island_intake_* gauges (job island_intake; island_intake_source_inputs{source} =
+#   belts      = island_intake_* gauges (job island_intake; island_intake_queued = issues carrying agent/queued
+#                after the run's writes (the belt + a read-back of every issue a queue-class ruling names) and
+#                island_intake_queue_rulings = the queue-class rulings, landed or not, homelab#3812;
+#                island_intake_source_inputs{source} =
 #                the dig / member / reread / gap / escape / wait / stale split — DISJOINT, summing to
 #                island_intake_inputs: `reread` = re-reads with no `stale`, `stale` = every re-read carrying
 #                one (the wait source's own rows and pile rows it or the pile's ledger marked); the wait read's
@@ -486,7 +489,7 @@ spec:
                     for m in probe_ok inputs; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
                     printf '# TYPE island_intake_source_inputs gauge\n'
                     for s in dig member reread gap escape wait stale; do printf 'island_intake_source_inputs{source="%s"} 0\n' "$s"; done
-                    for m in session_ran ruled queued review_ran; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
+                    for m in session_ran ruled queued queue_rulings review_ran; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
                     printf '# TYPE island_intake_wait_records gauge\n'
                     for c in H R O U; do printf 'island_intake_wait_records{class="%s"} 0\n' "$c"; done
                     for m in false_waits false_wait_items; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
