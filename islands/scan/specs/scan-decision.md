@@ -32,7 +32,7 @@ grammar, the hold report line and the clause enum.
 | [SCAN-CLAUSE-QUEUED](#scan-clause-queued) | `unit` (4/5-field) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `queued-derivation`, `queued-classification`, `review-only-label-combinations`) |
 | [SCAN-HOLD-STRUCTURAL](#scan-hold-structural) | `hold.kind = structural` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `scan-guarded`, `scan-governance`, `classify-touches-repo`) |
 | [SCAN-HOLD-TRANSIENT](#scan-hold-transient) | `hold.kind = transient` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `footprint-entry-split`, `footprint-hold-writerless`, `pr-cap-per-base`, `session-belt`, `live-worker-pod`) |
-| [SCAN-CLAUSE-PR](#scan-clause-pr) | `unit` (3-field), `clause` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `changes-requested`, `merge-conflict`, `unarmed-major`) |
+| [SCAN-CLAUSE-PR](#scan-clause-pr) | `unit` (3-field), `clause` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `changes-requested`, `merge-conflict`, `unarmed-major`) · ⚑ gap (2026-11-29, PR #TBD → work #3448): the old scan's `merge-conflict` filter leaves every CHANGES_REQUESTED PR to `changes-requested`, and no replay row holds the four `merge-conflict-cr-*` rows |
 | [SCAN-CLAUSE-DEBOUNCE](#scan-clause-debounce) | (marker — [github-grammar.schema.json](github-grammar.schema.json) `markers.state_fp`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `state-fp`, `merge-conflict/debounced`) |
 | [SCAN-CLAUSE-PHANTOM](#scan-clause-phantom) | `clause` (`c4c5-redispatch`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `c4c5-infeasible`, `c4c5-pod-liveness`, `c4c5-ambig-decidable`, `done-phantom-belt`) |
 | [SCAN-CLAUSE-FLEET](#scan-clause-fleet) | — | 🚧 WIP → #3448 (fixture: `fleet-reader-rekey`) · ⚑ gap (2026-11-15, PR #3450 → work #3448): reads the old proxy's `/router-status` |
@@ -68,7 +68,7 @@ every pending sibling `coordinate*` workflow in its namespace before listing Git
 | collapse | doorbell/collapse | full scan starting with pending sibling `coordinate*` workflows | — | the siblings deleted before the GitHub list |
 | switchboard-capacity | doorbell/switchboard-capacity | `source: capacity` | `circles` graduated, `newborn` not | every graduated stack rung (`circles` only, with `source`, `rail`, `loop_ns`), no board scan, no no-scan-path warning |
 | ⚖ switchboard-fanout | doorbell/switchboard-fanout | repo-dumb full ring | `circles` graduated, `newborn` not | `circles` (the one graduated stack) rung into its namespace; a no-scan-path warning names `newborn` |
-| switchboard-routed | doorbell/switchboard-routed | ring already carrying `loop_ns` | — | exit, nothing rung |
+| switchboard-routed | doorbell/switchboard-routed | a ring already carrying `loop_ns`, reaching a switchboard pass | — | exit, nothing rung |
 | switchboard-unit | doorbell/switchboard-unit | `unit: changes-requested\|<repo>\|pr-N`, no `loop_ns` | — | the repo's stack rung with that unit |
 | fanout | doorbell/fanout | repo-dumb ring from a stack emitter: `{"repo": "all"}`, no `unit`, no `loop_ns`, edge-woken | `circles`, `sleep` graduated | each graduated stack rung with its resolved `{stack, loop_ns}` and `unit: -` |
 
@@ -189,35 +189,34 @@ An unreadable set HOLDS the issue (rule #6 — never fail into a dispatch). The 
 `Touches:`) never matches a guarded set. The operator-lane classification is `classify_touches`'
 tier for the footprint, the highest across its paths: `machine-merge` (CI gate only),
 `codeowner-merge` (a worker may author, a human merges) or `codeowner-author` (only the codeowner
-may author — homelab's ❌ set, applied to a homelab slug only; any other repo is classified by its
-own `CODEOWNERS`).
+may author — homelab's ❌ set, applied to a homelab slug only; a homelab path outside the ❌ set, and every path of any other repo, is classified by the repo's own `CODEOWNERS`: a path whose last matching entry names an owner is `codeowner-merge`, and a path with no matching entry, or whose last matching entry names no owner, is `machine-merge`).
 
 **World:** the `scan-guarded` family; homelab rows read the real `scripts/pin-only-lint.sh` from the checkout.
 
 #### Is this footprint dispatchable?
 
 Legend: `CASE_TOUCHES` = the issue's declared footprint; `guarded set` = whether the repo's
-declaration of its guarded set can be read; `expect?` = held or dispatched, and the report line.
+declaration of its guarded set can be read, what it holds of the row's footprint, and, where it holds none of it, whether a path of the footprint is operator-lane or in the GOVERNANCE set; `expect?` = held or dispatched, and the report line.
 
 | description | world | CASE_REPO | CASE_TOUCHES | guarded set | expect? |
 |---|---|---|---|---|---|
-| homelab-guarded-dir | — | homelab | `agents/coordinator/` | readable | held: `⛔ pin-only GUARDED path`, guarded `agents/coordinator/reflexes-argo.yaml`, `agents/coordinator/sentinel-argo.yaml` |
-| homelab-guarded-file | — | homelab | `argocd/platform/openrouter-operator.yaml` | readable | held: `⛔ pin-only GUARDED path`, guarded `argocd/platform/openrouter-operator.yaml` |
-| homelab-unguarded-self | — | homelab | `agents/coordinator-scan.sh,agents/replay/` | readable | dispatched |
+| homelab-guarded-dir | — | homelab | `agents/coordinator/` | readable; under `agents/coordinator/` it holds `reflexes-argo.yaml` and `sentinel-argo.yaml` | held: `⛔ pin-only GUARDED path`, guarded `agents/coordinator/reflexes-argo.yaml`, `agents/coordinator/sentinel-argo.yaml` |
+| homelab-guarded-file | — | homelab | `argocd/platform/openrouter-operator.yaml` | readable; it holds `argocd/platform/openrouter-operator.yaml` | held: `⛔ pin-only GUARDED path`, guarded `argocd/platform/openrouter-operator.yaml` |
+| homelab-unguarded-self | — | homelab | `agents/coordinator-scan.sh,agents/replay/` | readable; it holds neither path and nothing under `agents/replay/`; neither path is operator-lane or in the GOVERNANCE set | dispatched |
 | homelab-sentinel | — | homelab | `*` | readable | dispatched |
 | homelab-set-unreadable | — | homelab | `argocd/resources/loki/` | unreadable | held: `⛔ GUARDED-SET PROBE-FAILED` |
-| remote-guarded | agent-runtime-guarded | agent-runtime | `agent-base/devbox.json,agent-base/devbox.lock,agent-base/Dockerfile` | readable | held: `⛔ pin-only GUARDED path`, guarded `agent-base/devbox.json`, `agent-base/devbox.lock` |
+| remote-guarded | agent-runtime-guarded | agent-runtime | `agent-base/devbox.json,agent-base/devbox.lock,agent-base/Dockerfile` | readable; it holds `agent-base/devbox.json` and `agent-base/devbox.lock`, not `agent-base/Dockerfile` | held: `⛔ pin-only GUARDED path`, guarded `agent-base/devbox.json`, `agent-base/devbox.lock` |
 | remote-unguarded | oracle-fleet-none | oracle-fleet | `agents/coordinator/` | readable, none declared | dispatched |
 | remote-unreadable | — | agent-runtime | `argocd/resources/loki/` | unreadable | held: `⛔ GUARDED-SET PROBE-FAILED` |
 
 #### Who may author this path? (the operator-lane classification)
 
-| description | world | SLUG | FOOTPRINT | expect? |
-|---|---|---|---|---|
-| homelab-dotagents-author | — | teststuffstash/homelab | `.agents/probe.md` | `codeowner-author` |
-| homelab-scripts-unowned | — | teststuffstash/homelab | `scripts/x.sh` | `machine-merge` |
-| stack-dotagents-codeowner-merge | oracle-fleet | teststuffstash/oracle-fleet | `.agents/probe.md` | `codeowner-merge` |
-| stack-scripts-unowned | oracle-fleet | teststuffstash/oracle-fleet | `scripts/x.sh` | `machine-merge` |
+| description | world | SLUG | FOOTPRINT | ownership | expect? |
+|---|---|---|---|---|---|
+| homelab-dotagents-author | — | teststuffstash/homelab | `.agents/probe.md` | in homelab's ❌ set (`.agents/`) | `codeowner-author` |
+| homelab-scripts-unowned | — | teststuffstash/homelab | `scripts/x.sh` | outside homelab's ❌ set; no entry of homelab's `CODEOWNERS` matches it | `machine-merge` |
+| stack-dotagents-codeowner-merge | oracle-fleet | teststuffstash/oracle-fleet | `.agents/probe.md` | the repo's `CODEOWNERS` owns `.agents/` only | `codeowner-merge` |
+| stack-scripts-unowned | oracle-fleet | teststuffstash/oracle-fleet | `scripts/x.sh` | the repo's `CODEOWNERS` owns `.agents/` only | `machine-merge` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -311,12 +310,16 @@ actionable when it is open ∧ ¬`major/awaiting-human` ∧ (`major` ∨ `merge-
 ¬`major` ∧ red at a settled head)) (`coordinator-scan.sh:7-15`). The `major` clause keys on
 `autoMergeRequest == null` — an armed major is the reflex's, an un-armed one the coordinator's
 (ADR-141). `changes-requested` holds while the PR carries `agent/blocked` or an unresolved
-`blocked-on:` marker, and once the PR is reviewable again — a content commit or a body edit newer
+`blocked-on:` marker, and once the PR is reviewable again and carries no `merge-conflict` label — a content commit or a body edit newer
 than the newest verdict means the worker has answered and re-review is the reviewer's, so no fix
 round is spent (the mirror of the reflex's `reviewable_again`). Which reviewer filed the newest
 CHANGES_REQUESTED does not matter: the code reviewer and the specs reviewer both re-open their own
-verdict on a newer body edit. With nothing newer than the verdict it dispatches a fix round. ⚖ `changes-requested` admits only the worker App's PRs, so an un-armed `major` PR authored by Renovate and carrying CHANGES_REQUESTED is `unarmed-major`'s alone; the lane-walk order ranks clauses only for a PR both admit, which this one is not. `merge-conflict` scopes
-to worker-authored PRs, tolerates a null author, and holds when the source issue is blocked; a
+verdict on a newer body edit. With nothing newer than the verdict it dispatches a fix round.
+
+⚖ A hold never waits on a reviewer that skips the PR's current state; this page applies that rule to one skipped state, the `merge-conflict`-labelled one. The review reflex does not pick a DIRTY PR ([SCAN-REFLEX-PICK](review-reflex.md#scan-reflex-pick)), and the updater labels an armed ∧ DIRTY PR `merge-conflict` ([SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict)). So a CHANGES_REQUESTED PR that is reviewable again and carries `merge-conflict` is not held for a re-review: it is the `merge-conflict` clause's, by a content commit and by a body edit alike, and the re-review follows once the conflict is resolved and the label is gone. A CHANGES_REQUESTED PR that carries `merge-conflict` with nothing newer than the verdict is `changes-requested`'s alone: the fix round is dispatched, and `merge-conflict` emits no unit for it. The alternative leaves every CHANGES_REQUESTED PR to `changes-requested`; it holds a reviewable-again PR for a re-review that cannot start while the PR is DIRTY (homelab PR #3841, 2026-11-28: no lane acted from 07:30Z until master was merged into the branch by hand). A reviewable-again PR without the `merge-conflict` label is still held (re-review pending), also in a state the reflex skips (un-armed, red, or DIRTY before the updater has labelled it): this page does not decide whether the rule reaches those states. ⚖ A PR that itself carries `agent/blocked` or an unresolved `blocked-on:` marker is held whichever of the two clauses would take it: a `merge-conflict` ∧ CHANGES_REQUESTED PR that is reviewable again and blocked emits no unit. The alternative lets `merge-conflict` take it and spends a ride on a PR a human or another item gates.
+
+⚖ `changes-requested` admits only the worker App's PRs, so an un-armed `major` PR authored by Renovate and carrying CHANGES_REQUESTED is `unarmed-major`'s alone; the lane-walk order ranks clauses only for a PR both admit, which this one is not. `merge-conflict` scopes
+to worker-authored PRs that are not CHANGES_REQUESTED, or are CHANGES_REQUESTED and reviewable again; a PR whose author is null is scoped out without a failure; and it holds when the source issue is blocked, or when the PR itself carries `agent/blocked` or an unresolved `blocked-on:` marker; a
 Renovate-authored DIRTY PR is rebased by ticking Renovate's own checkbox instead
 (`renovate-rebase-tick`). `ci-red` (FU-115) and `arbitrate` (rounds exhausted) are
 currency-gated too ([SCAN-CLAUSE-DEBOUNCE](#scan-clause-debounce)); an un-armed PR carrying none of the lane labels is
@@ -325,7 +328,7 @@ an un-armed reviewable bump (`unowned-pr-backstop`). ⚖ The `deps-review` and r
 `unarmed-major` unit, five rides then a human (FU-046, G12b): once five rides are recorded the scan
 emits no unit, adds `agent/arbitrate` to the PR and reports one `RIDES EXHAUSTED` line.
 
-**World:** per-case recorded PR lists.
+**World:** per-case recorded PR lists. A row whose world is — has no replay row: its state is the row's own cell, and no fixture holds it (⚑ gap, the Interface table).
 
 #### Does this PR state emit a unit?
 
@@ -333,12 +336,16 @@ emits no unit, adds `agent/arbitrate` to the PR and reports one `RIDES EXHAUSTED
 |---|---|---|---|
 | ⚖ dispatched | changes-requested/dispatched | CHANGES_REQUESTED, nothing newer than the verdict | `changes-requested` unit |
 | blocked-held | changes-requested/blocked-held | CHANGES_REQUESTED + `agent/blocked` | held |
-| ⚖ reviewable-again-held | changes-requested/reviewable-again-held | CHANGES_REQUESTED, a content commit newer than the verdict | held (re-review pending) |
-| body-edit-held | changes-requested/body-edit-held | only the body edited since the verdict | held (re-review pending) |
-| ⚖ body-edit-specs-reviewer-held | changes-requested/body-edit-specs-reviewer-held | only the body edited since the verdict, which is the specs reviewer's | held (re-review pending) |
-| clause | merge-conflict/clause | worker PR labelled `merge-conflict` | `merge-conflict` unit |
+| ⚖ reviewable-again-held | changes-requested/reviewable-again-held | CHANGES_REQUESTED, a content commit newer than the verdict, no `merge-conflict` label | held (re-review pending) |
+| body-edit-held | changes-requested/body-edit-held | CHANGES_REQUESTED, only the body edited since the verdict, no `merge-conflict` label | held (re-review pending) |
+| ⚖ body-edit-specs-reviewer-held | changes-requested/body-edit-specs-reviewer-held | CHANGES_REQUESTED, only the body edited since the verdict, which is the specs reviewer's, no `merge-conflict` label | held (re-review pending) |
+| clause | merge-conflict/clause | worker PR labelled `merge-conflict`, not CHANGES_REQUESTED | `merge-conflict` unit |
 | null-author | merge-conflict/null-author | `merge-conflict`, `author: null` | no crash, scoped out |
-| source-issue-blocked | merge-conflict/source-issue-blocked | the PR's issue carries `agent/blocked` | held |
+| source-issue-blocked | merge-conflict/source-issue-blocked | worker PR labelled `merge-conflict`, not CHANGES_REQUESTED; the PR's issue carries `agent/blocked` | held |
+| ⚖ merge-conflict-cr-round-pushed | — | worker PR labelled `merge-conflict`, CHANGES_REQUESTED, a content commit newer than the verdict | `merge-conflict` unit |
+| ⚖ merge-conflict-cr-body-edited | — | worker PR labelled `merge-conflict`, CHANGES_REQUESTED, only the body edited since the verdict | `merge-conflict` unit |
+| ⚖ merge-conflict-cr-nothing-newer | — | worker PR labelled `merge-conflict`, CHANGES_REQUESTED, nothing newer than the verdict | `changes-requested` unit; no `merge-conflict` unit |
+| ⚖ merge-conflict-cr-pr-blocked | — | worker PR labelled `merge-conflict`, CHANGES_REQUESTED, a content commit newer than the verdict; the PR carries an unresolved `blocked-on:` marker | held |
 | ⚖ cr-emits | unarmed-major/cr-emits | un-armed `major` authored by Renovate, CHANGES_REQUESTED | `unarmed-major` unit |
 | automerge-red-emits | unarmed-major/automerge-red-emits | `automerge` ∧ armed, red at a settled head | `unarmed-major` unit |
 | automerge-green-skips | unarmed-major/automerge-green-skips | `automerge` ∧ armed ∧ green | no unit (the reflex's) |
@@ -375,9 +382,9 @@ fingerprint the scan reports `DEBOUNCED` and emits no unit.
 |---|---|---|---|
 | state-fp | state-fp | fingerprint equal | report line, no unit |
 | debounced | merge-conflict/debounced | `merge-conflict`, fingerprint equal | report line, no unit |
-| debounced | unarmed-major/debounced | fingerprint equal | report line, no unit |
+| debounced | unarmed-major/debounced | `unarmed-major`, fingerprint equal | report line, no unit |
 | content-push-rearms | unarmed-major/content-push-rearms | a content commit since the marker | unit |
-| ci-red-rerun-wake-dispatch | ci-red-rounds-two-channels/ci-red-rerun-wake-dispatch | same head, a rerun's new `startedAt` | `ci-red` unit |
+| ci-red-rerun-wake-dispatch | ci-red-rounds-two-channels/ci-red-rerun-wake-dispatch | `ci-red`, same head, a rerun's new `startedAt` | `ci-red` unit |
 | assembly-cr-debounced | assembly-cr-debounced | goal assembly PR, CHANGES_REQUESTED, `state-fp:assembly-cr` marker equal | a `DEBOUNCED` report line, no `goal-checkpoint` unit |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
@@ -427,7 +434,7 @@ line names it, and the issue keeps its ordinary `c4c5-redispatch` unit.
 | probe-fail | c4c5-pod-liveness/probe-fail | the pod read fails (`STUB_KUBECTL=fail`) | clause skipped |
 | parks | verdict | `AGENT_INFEASIBLE: <path>` as a comment's first line | `agent/blocked` + park comment |
 | quoted-inert | inert | the same text quoted mid-body | no park |
-| probe-fail | inert | `STUB_GH=fail` | no write; a `PROBE_FAILED` report line, #66 keeps its `c4c5-redispatch` unit |
+| probe-fail | inert | #66 is in-progress with no pod and no PR; the read of its comments fails (`STUB_GH=fail`) | no write; a `PROBE_FAILED` report line, #66 keeps its `c4c5-redispatch` unit |
 | done-phantom-belt | done-phantom-belt | closed issue, stale `agent/review`, merged PR mentions it, persisted | `agent/done` |
 
 #### Is a goal child with no open PR decidable?
@@ -455,7 +462,7 @@ One fleet fault is one latch, not N parks (brief §One fleet fault): the scan co
 `AGENT_STRIKE` `error_class` lines across issues in a 24 h window; the same class on ≥ 2 issues
 attributed to neither a provider nor a model is the "us" case and latches `agent/error` with a
 fleet-fault marker (IL-T30), while a class attributed to a cell (a provider latched, a model
-nominated) writes no label. A latched issue unlatches only when the marker's cause is closed and
+nominated) writes no label. A serving class whose strikes all sit on one (model, provider) pair that the router reports cooled is the provider's (provider-latch); one whose strikes sit on one model across providers nominates the model (model-nomination); one spread over distinct models and providers is attributed to neither. A latched issue unlatches only when the marker's cause is closed and
 the PR's CI is green (an issue with no PR: cause closed and the open-PR list read); an unreadable
 cause, PR or list holds the label (rule #6). On the latch side, a strike whose class is not a
 serving class (`unknown`) is attributed to neither a provider nor a model, so it counts as "us";
@@ -474,14 +481,14 @@ contract the attribution is the gateway's — the strike store behind
 
 #### Whose fault is this strike pattern?
 
-| description | world | ROUTER_STATUS / env | expect? |
-|---|---|---|---|
-| provider-latch | pair | the pair cooled in the router | provider-latch (no label) |
-| model-nomination | across | — | model-nomination (no label) |
-| us-case-labels | spread | — | `agent/error` + fleet-fault marker |
-| us-case-unknown | unknown | — | `agent/error` + fleet-fault marker, on a non-serving class (`unknown`) |
-| router-unreadable | pair | `CURL_RC=1` | no label, no marker; one `⛔` report line |
-| us-case-labels-graphql-drained | spread | `STUB_GH_GRAPHQL=drained` | `agent/error` + fleet-fault marker, written over REST |
+| description | world | strikes | ROUTER_STATUS / env | expect? |
+|---|---|---|---|---|
+| provider-latch | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | the pair cooled in the router | provider-latch (no label) |
+| model-nomination | across | a serving class (`timeout`): 2 strikes on 2 issues, one model on two providers | readable, no pair cooled | model-nomination (no label) |
+| us-case-labels | spread | a serving class (`timeout`): 4 strikes on 4 issues, four distinct models on four distinct providers | readable, no pair cooled | `agent/error` + fleet-fault marker |
+| us-case-unknown | unknown | class `unknown`, not a serving class: 2 strikes on 2 issues, two distinct models on two distinct providers | readable, no pair cooled | `agent/error` + fleet-fault marker, on a non-serving class (`unknown`) |
+| router-unreadable | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | `CURL_RC=1` | no label, no marker; one `⛔` report line |
+| us-case-labels-graphql-drained | spread | a serving class (`timeout`): 4 strikes on 4 issues, four distinct models on four distinct providers | readable, no pair cooled; `STUB_GH_GRAPHQL=drained` | `agent/error` + fleet-fault marker, written over REST |
 
 #### When does a fleet latch release?
 
@@ -541,7 +548,7 @@ lifecycle label, #2808). At dispatch, `merged-closeout`, `goal-checkpoint`, `arb
 (`goal_resolve_ancestor`, `goal-budget.sh`), its `post-launch:` bucket (created and linked by the
 scan when missing, its body written through the parser), and `harvest=store|inert` — findings
 from an open Goal append to the [findings store](../../../docs/glossary.md), from a dead one land
-inert (ADR-102, ADR-106 (3); the `harvest-disposition` block, :7061). ⚖ The goal clauses defer
+inert (ADR-102, ADR-106 (3); the `harvest-disposition` block, :7061). A unit whose item has no Goal ancestor resolves no Goal and carries none of the three fields. ⚖ The goal clauses defer
 rather than take the Go rail ([SCAN-DISPATCH-ADMISSION](dispatch.md#scan-dispatch-admission)).
 
 **World:** `open-pre`, `terminal` (`goal`); `homelab-278-tree`, `circles-constructed-parents` (`goal-ancestor`); `circles-29-tree`, `deep-sprout`, `master-inert` (`harvest`); [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here) (the trigger (b) table).
@@ -620,7 +627,7 @@ the ten markers recorded on #3270 carries it.
 |---|---|---|---|
 | goal-open-funded | circles-29-tree | open Goal, budget left | the resolved Goal is #29 (open, budget left), `harvest=store` |
 | goal-closed | circles-29-tree | closed Goal | the resolved Goal is #29 (closed), `harvest=inert` |
-| ⚖ deep-sprout | deep-sprout | several levels below the Goal | the resolved Goal is #29, `harvest=inert` (that Goal is closed) |
+| ⚖ deep-sprout | deep-sprout | several levels below the Goal, which is closed | the resolved Goal is #29, `harvest=inert` (that Goal is closed) |
 | ⚖ master-inert | master-inert | no Goal ancestor | no Goal resolved; the unit carries no `goal=`, `bucket=` or `harvest=` field (master-lane harvest, inert by breaker #1) |
 | ⚖ bucket-child | homelab-278-tree | under the `post-launch:` bucket | the resolved Goal is #278, the bucket's parent (one hop above the bucket #295; `walked 1 hop(s) up to goal #278`) |
 
