@@ -70,6 +70,11 @@ islands and feeds it the inputs the selector cannot see. Design + evidence:
    one); the inputs; the board-sweep report path as a DRAFT to re-verify, never to replay; the
    report path (scratchpad, island-named). A seat subagent writes under the operator's login (the
    jail token); the scheduled sitting writes as island intake's own App `homelab-intake` (#3682).
+   **A seat-dispatched sitting has no launcher, so the seat runs its §Review and repair**: when the
+   sitting returns its `## Review units`, one fresh subagent per lens line, then the repair pass as
+   a SendMessage to the same sitting agent (the three-step shape in
+   [island-drive](../island-drive/SKILL.md) §Sittings; sighted 2026-11-29 on homelab#3296, where the
+   sitting stopped with the body written and no label).
    An island's pile alone, with no text inputs, is the scheduled run's — submit it by hand as
    `argo -n agent-coordinator submit --from cronworkflow/island-intake -p island=<i>`
    ([`islands/intake/README.md`](../../../islands/intake/README.md) §Schedule).
