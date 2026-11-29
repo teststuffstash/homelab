@@ -29,13 +29,13 @@ launcher-owned).
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3480 (no evidence pipeline yet; fixture: `argv-max-turns`) |
-| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3480 (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
-| [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `preflight-malformed-block`, `base-arm-authoring`) |
-| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
-| [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
-| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3480 (no evidence pipeline yet; fixtures: `goal-ancestor`, `goal-budget-gate`, `goal-budget-refusal`) |
-| [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3480 (no evidence pipeline yet; no fixture: `recipe-lint.sh` has no replay row; the `task/<class>` selection and the splice fallbacks are unpinned) |
+| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixture: `argv-max-turns`) |
+| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
+| [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `preflight-malformed-block`, `base-arm-authoring`) |
+| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
+| [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
+| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `goal-ancestor`, `goal-budget-gate`, `goal-budget-refusal`) |
+| [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; no fixture: `recipe-lint.sh` has no replay row; the `task/<class>` selection and the splice fallbacks are unpinned) |
 
 ## The call
 
