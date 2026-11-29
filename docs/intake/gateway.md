@@ -51,6 +51,7 @@ How a sitting runs a Prometheus query or a kube read: the LIVE READS block of
 | Which build is running | `kubectl -n agent-egress get deploy agent-gateway -o jsonpath='{.spec.template.spec.containers[0].image}'` | an image bump rolls the pod; a claim about behaviour is about this build |
 | The gateway's gauges | Prometheus `{__name__=~"gateway_.*",namespace="agent-egress"}` — e.g. `gateway_db_mode{namespace="agent-egress"}`, `gateway_go_catalog_age_seconds{namespace="agent-egress"}`, `gateway_tier_evidence_age_seconds{namespace="agent-egress"}` | tests a `standing` outcome's own trigger; **experiment** |
 | The gateway's alert rules | [`argocd/resources/agent-gateway/prometheusrule.yaml`](../../argocd/resources/agent-gateway/prometheusrule.yaml) (fixtures: the `*.promtool-test` files beside it); as deployed `kubectl -n agent-egress get prometheusrule agent-gateway -o json` | the selector reads the same file for which dig findings are the island's |
+| What a ride pod reaches on the network | `kubectl -n homelab get cnp agent-worker-egress -o json` (egress rules) + `kubectl -n agent-egress get cnp,netpol` (the ingress side) | reach by policy, not a probe from a pod |
 | Which rulings are still pending | [`follow-ups.md`](../follow-ups.md) FU-270 | entry (e) |
 
 Never: the gateway's `src/` (you judge the contract, not the code).
@@ -74,7 +75,12 @@ Never: the gateway's `src/` (you judge the contract, not the code).
   A ride whose `Touches` reaches `gateway/**` (or declares none) is a docker ride
   (`fixer.dockerPaths`), so the site gate can run; `profile: python` is what lets the uv-locked
   suite install.
-- **Not reachable, so intake reads it and writes it into the body**: the gateway's views and its
-  deployed objects in `agent-egress` (the ride's kube reads end at namespace `homelab`, and the
-  gateway shows a caller only its own sessions), Loki, and a vendor endpoint the catalog reads —
-  a wire answer the item turns on is recorded by intake or is the item's own recorder work.
+- **Reachable**: the gateway's credential-free views — `/wire`, `/wire/<source>`, `/catalog/*`,
+  `/healthz` (`agent-worker-egress` in namespace `homelab` allows every endpoint in
+  `agent-egress`; reach by policy, 2026-11-29). A recorded wire shape is the ride's own
+  `wire-quarry` read (the recipe's line); a route a body adds is mounted in
+  `gateway/src/agent_gateway/app.py`, which its `Touches` names.
+- **Not reachable, so intake reads it and writes it into the body**: the gateway's deployed
+  objects in `agent-egress` and other callers' sessions (the ride's kube reads end at namespace
+  `homelab`, and the gateway shows a caller only its own sessions), Loki, and a vendor endpoint
+  the catalog reads — a wire answer nobody recorded is the item's own recorder work.

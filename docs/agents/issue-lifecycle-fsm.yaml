@@ -365,6 +365,7 @@ transitions:
     status: guarded
     replay:
       - agents/replay/fixtures/review-phantom-belt
+      - agents/replay/fixtures/review-phantom-belt-beyond-window
       - agents/replay/fixtures/review-only-label-combinations
       - agents/replay/fixtures/clause-coverage   # clause-coverage enumeration (Goal #2273, homelab#2280): the review state — with AND without agent-fix (homelab#2164) — is owned by this belt's candidate predicate and by no other; the frozen-open-PR state is owned by the IL-T28/#2281 belt instead, so the two never both claim one issue
     guards:
@@ -388,6 +389,7 @@ transitions:
     status: guarded
     replay:
       - agents/replay/fixtures/done-phantom-belt
+      - agents/replay/fixtures/done-phantom-belt-beyond-window
     guards:
       - desc: "strong-link requirement — a bare mention is a sibling-seam citation, not a closeout (the circles#36 asymmetry); holding beats guessing"
         anchor: { file: agents/coordinator-scan.sh, pattern: "NOT strongly linked" }
@@ -567,6 +569,7 @@ transitions:
     replay:
       - agents/replay/fixtures/merged-closeout-default-branch
       - agents/replay/fixtures/merged-closeout-ilg06-detect
+      - agents/replay/fixtures/merged-closeout-ilg06-detect-beyond-window
       - agents/replay/fixtures/merged-closeout-label-free   # homelab#2808: the closed-issue selector keys on the lifecycle label, never agent-fix
     unreplayed: "LLM play — the play layer is outside the harness by design. The IL-G06 detection semantics (strong-link vs bare-mention, dref exclusion, the claim-after-merge hold) are replayed by merged-closeout-ilg06-detect since homelab#1199/#1472."
     guards:
