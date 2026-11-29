@@ -16,26 +16,22 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-11-29 night — the scan island drive).** The next session is `/island-drive scan`
-  (skill PR #3866; brief `.claude/skills/island-drive/scan.md`; its log goes to
-  `.claude/skills/island-drive/logs/`). Operator ruling 11-29: switch-over first, rough is fine. Before the first wake:
-  - **PR #3866** (the skill) must be merged and pulled — if it is still open, read its review and fix it first.
-  - **PR #3865** (caps: `REPO_MAX_WIP` 10, gateway Claude sessions 15, Argo semaphore 15, homelab scratch 240Gi) — CI
-    was re-run after adding `Render-change:`; confirm merged + the gateway pod rolled before sizing the width.
-  - **PR #3854** (old scan, merged-PR lookups) codeowner-approved 11-29 on the operator's instruction; was BEHIND —
-    confirm it merged. Watch for `PROBE_FAILED (merged PRs citing #<n>)` lines (search-API rate).
-  - Stack scratch quotas (oracle-fleet, circles, sleep-tracking: 100Gi = 5 docker rides) were NOT raised with the
-    global `REPO_MAX_WIP` 10 — their claims are in their repos; a 6th docker ride there fails at volume creation.
+- **⚑ PICKUP (2026-11-29 night — the scan island drive).** This session is `/island-drive scan`, unattended
+  (skill `.claude/skills/island-drive/`, brief `scan.md` there, log under its `logs/`). Operator ruling 11-29:
+  switch-over first, rough is fine; the drive may re-rule the island's own waits by subagent sitting. State at
+  hand-over (22:10Z, all verified live):
+  - Caps LIVE: `REPO_MAX_WIP` 10 (#3865), gateway `rails.anthropic.max_sessions` 15 (pod rolled 22:09Z), Argo
+    `subscription-capacity` 15 (#3869, admin-merged on the operator's word), homelab scratch quota 240Gi.
+    `REPO_PR_CAP` stays 3 per base; the old proxy stays 5.
+  - Scan island: idle — #3448, #3461, #3550 parked, #3775 unruled, no ride, no PR (`pipeline.sh scan`).
+  - #3854 (old scan, merged-PR lookups) merged; watch for `PROBE_FAILED (merged PRs citing #<n>)` (search-API rate).
+  - Not the drive's, for the operator: stack scratch quotas (oracle-fleet, circles, sleep-tracking: 100Gi = 5 docker
+    rides) were not raised with the global WIP; #3310 / #3145 (`blocked-on: issue=3296`, now closed) are due a
+    gateway re-rule; stale "5" prose (`docs/agents/workflow.md`, the proxy deployment comment, the coordinator
+    README, the `ArgoLockPlaneWedged` description — that alert can miss a wedge above 5 until the proxy retires).
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).
-  - **#3831 CLOSED 11-29 (not diagnosed, no longer reproduces):** r3 of oracle-fleet#1150 green in-pod on `nx-01`
-    (e2e 844 s, 777 `guest-kmsg:` lines, none an error); Longhorn lines for the six red rides' volumes match the green
-    one. A recurrence reopens it with the guest line `pr-open` prints; the guest-kernel alert has no signature yet.
-    oracle-fleet#1136 hand-closed (PR #1146 was `Refs`, production check done 11-29).
-  - **#3296 QUEUED 11-29** (gateway sitting + both review lenses + repair; doorbell rung): `/catalog/codex` parses the
-    stored `codex-models` wire record, own page, no metric family. NEXT: its ride; then #3310 / #3145
-    (`blocked-on: issue=3296`) re-rule. Facts-file correction (a ride reaches the wire door) = PR #3864.
   - **Operator read-after:** #3848, #3850, #3851, #3852, #3855, #3856, #3857 merged on bot approval alone.
     #3773 (FU-147) closed by the operator 11-29.
   - **#1898 / #3855:** first worker ride after 23:30Z should read its CI with `gh run list` without a 403.
