@@ -65,6 +65,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       was merged past unread (2026-08-11, operator; resight same day on bot review bodies).
       **promoted→** the review duty reads the body AND every review's full body, no truncation.
 
+## island-drive
+
+- [ ] island-drive-G1 — new skill, written 2026-11-29 from one evening's hand-run sittings and no
+      drive yet: the deadlines in `pipeline.sh` (queued 60m, ride 240m, PR 120m) and the brief's
+      target width are first guesses. The first drive's log is the evidence to re-size them from.
+
 ## onboard-metal-node
 
 - [x] onboard-G1 — post-install registrations that `Ready` does not gate (BGP neighbour 07-28,

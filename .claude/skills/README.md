@@ -12,6 +12,7 @@ treat a skill edit like a doc edit (routing table, one home per fact).
 | [intake](intake/SKILL.md) | Admission pass: one island-intake sitting per island, so nothing that needs no operator input waits on the operator |
 | [fu-sweep](fu-sweep/SKILL.md) | Triage every open FU and act (pipeline: board-sweep → this → docs-cleanup) |
 | [meta-coordinate](meta-coordinate/SKILL.md) | Resume the meta-coordinator role in a fresh session |
+| [island-drive](island-drive/SKILL.md) | Drive ONE island's build unattended: feed island intake, watch every item against a deadline (`pipeline.sh`), re-rule the island's own waits, keep a per-wake log; briefs per island beside it ([scan](island-drive/scan.md)) |
 | [handoff](handoff/SKILL.md) | Process the stack-jail → mono-jail work queue |
 | [maintenance-window](maintenance-window/SKILL.md) | Wrap ANY live change in a [declared window](../../docs/agents/roles.md) + baseline + alert watch — the others run inside it |
 | [onboard-metal-node](onboard-metal-node/SKILL.md) | PXE-onboard a bare-metal Talos worker |
