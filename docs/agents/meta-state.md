@@ -19,9 +19,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).
-  - **#3831:** operator picked the diagnostic first (11-29). PR #3862 = guest kmsg from the dind sidecar to Loki +
-    `pr-open`'s red-gate print. On merge: drop oracle-fleet#1150's blockedBy edge so r3 dispatches; read its
-    `guest-kmsg:` lines (`{container="dind"}`) if it goes red again.
+  - **#3831:** #3862 merged 11-29 18:09Z (guest kmsg from the dind sidecar → Loki `{container="dind"} |= "guest-kmsg:"`
+    + `pr-open`'s red-gate print). oracle-fleet#1150's blockedBy edge removed → r3 dispatches. NEXT: read r3 — red =
+    the guest kernel's line decides the attribution; green = transient, read the Longhorn engine logs. Alert waits on it.
   - **#3296:** #3863 merged 11-29 (allowlist `slug`/`visibility`/`minimal_client_version`, mounted 17:27Z). The next
     probe is due 19:35Z; once the record shows real values, re-rule #3296 against
     `GET /wire/codex-models`.
