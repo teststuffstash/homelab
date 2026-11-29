@@ -60,13 +60,13 @@ precondition (ADR-122 (2), ADR-109).
 
 | description | world | PR / issue state | env | expect? |
 |---|---|---|---|---|
-| conflict-dirty-graphql-drained | board | an armed PR gone DIRTY, no `merge-conflict` label | `STUB_GH_GRAPHQL=drained` | `merge-conflict` created with its colour, then added, over REST |
+| conflict-dirty-graphql-drained | board | an armed PR gone DIRTY, no `merge-conflict` label; `merge-conflict` absent from the repo's labels | `STUB_GH_GRAPHQL=drained` | `merge-conflict` created with its colour, then added, over REST |
 | conflict-clear-graphql-drained | board | a CLEAN PR still carrying `merge-conflict` | `STUB_GH_GRAPHQL=drained` | `merge-conflict` removed, over REST |
 | error-approved-at-head-graphql-drained | — | one bot APPROVED verdict already at the head the reflex picked | `IN_V_HEAD=1 IN_V_HEAD_APPROVED=1 STUB_GH_GRAPHQL=drained` | `agent/error` added, over REST |
-| arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap) | `IN_ROUNDS_TOTAL=12 STUB_GH_GRAPHQL=drained` | `agent/arbitrate` created with its colour, then added, over REST |
+| arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap); `agent/arbitrate` absent from the repo's labels | `IN_ROUNDS_TOTAL=12 STUB_GH_GRAPHQL=drained` | `agent/arbitrate` created with its colour, then added, over REST |
 | handoff-graphql-drained | approved | a `major` PR wearing `agent/in-progress` whose evidence check passes: the bot's APPROVED at head carries the four headings ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)) | `STUB_GH_GRAPHQL=drained` | `major/awaiting-human` added, then `agent/in-progress` removed, then the labels re-read, over REST |
 | parks-graphql-drained | verdict | an issue with an `AGENT_INFEASIBLE:` verdict, wearing `agent/in-progress` and `agent/error` | `STUB_GH_GRAPHQL=drained` | `agent/blocked` added, then `agent/in-progress` and `agent/error` removed, then the labels re-read, over REST |
-| us-case-labels-graphql-drained | spread | four open items the fleet case "us" latches | `STUB_GH_GRAPHQL=drained` | `agent/error` added to each of the four, over REST |
+| us-case-labels-graphql-drained | spread | four open items the fleet case "us" ([scan-decision.md](scan-decision.md)) latches | `STUB_GH_GRAPHQL=drained` | `agent/error` added to each of the four, over REST |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
