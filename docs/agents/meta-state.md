@@ -23,9 +23,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
     (e2e 844 s, 777 `guest-kmsg:` lines, none an error); Longhorn lines for the six red rides' volumes match the green
     one. A recurrence reopens it with the guest line `pr-open` prints; the guest-kernel alert has no signature yet.
     oracle-fleet#1136 hand-closed (PR #1146 was `Refs`, production check done 11-29).
-  - **#3296:** #3863 merged 11-29 (allowlist `slug`/`visibility`/`minimal_client_version`, mounted 17:27Z). The next
-    probe is due 19:35Z; once the record shows real values, re-rule #3296 against
-    `GET /wire/codex-models`.
+  - **#3296 QUEUED 11-29** (gateway sitting + both review lenses + repair; doorbell rung): `/catalog/codex` parses the
+    stored `codex-models` wire record, own page, no metric family. NEXT: its ride; then #3310 / #3145
+    (`blocked-on: issue=3296`) re-rule. Facts-file correction (a ride reaches the wire door) = PR #3864.
   - **Operator read-after:** #3848, #3850, #3851, #3852, #3855, #3856, #3857 merged on bot approval alone.
     #3773 (FU-147) closed by the operator 11-29.
   - **#1898 / #3855:** first worker ride after 23:30Z should read its CI with `gh run list` without a 403.
