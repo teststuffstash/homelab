@@ -229,7 +229,7 @@ declaration of its guarded set can be read, what it holds of the row's footprint
 New work is held, one report line each and no label, while: its footprint overlaps an
 in-progress issue's (`fp_conflict_multi`, ADR-097 — Goal-class units exempt, they write no diff)
 that still has a writer;
-the repo has `REPO_MAX_WIP` (3) live workers; a `coordinator-<repo>-issue-<n>` session pod is
+the repo has `REPO_MAX_WIP` (10) live workers; a `coordinator-<repo>-issue-<n>` session pod is
 Running for it (FU-146); or the repo carries `REPO_PR_CAP` (3) armed PRs on the **same base** as
 the issue's `Base:` (#849 — a master pile never holds a `goal/**` issue; no `Base:` line means the default branch). In-flight recovery
 clauses are exempt from all four (`coordinator-scan.sh:2923-2995`). A footprint entry is split

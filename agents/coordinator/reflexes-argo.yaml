@@ -22,7 +22,7 @@ metadata:
   name: subscription-capacity
   namespace: agent-coordinator
 data:
-  claude: "5" # keep in step with SUBSCRIPTION_MAX_RUNNING — since ADR-096 P2 the authority is the proxy Deployment (explicit 5 since 2026-08-08, Max 5x→20x upgrade); agents/subscription-latch.sh's env is the jail belt
+  claude: "15" # operator ruling 2026-11-29: the plan has no 5-hour cap any more, so the pool bounds a runaway, not a window. In step with the gateway's rails.anthropic.max_sessions (argocd/resources/agent-gateway/policy.json); the old proxy's SUBSCRIPTION_MAX_RUNNING stays 5 until the proxy is retired
 ---
 # Review backstop — level-triggered catch-all for anything the edge-trigger missed (exporter down,
 # lost event). The Sensor path handles the common case near-instantly; this only sweeps.
