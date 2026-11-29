@@ -202,6 +202,21 @@ spec:
           annotations:
             summary: "The weekly island rules digest has not landed in over 7 days — rule-file changes are going unreviewed"
             description: "The Friday 06:00Z island-rules-digest CronWorkflow (ns agent-coordinator) has not delivered a report PR or a no-change record in over 7 days. Changes to the island rules files (the briefs and rules launchers hand sessions) are not reaching the operator's weekly read. Check: argo -n agent-coordinator cron get island-rules-digest and the newest island-rules-digest-* workflow; re-fire via: argo -n agent-coordinator submit --from cronworkflow/island-rules-digest. Brief: docs/agents/retros/ISLAND-RULES-BRIEF.md; change record: agents/island_rules.py changes."
+        # ── the scan island's member report (islands/scan/specs/switch-over.md, SCAN-SWITCH-REPORT) ──
+        # islands/scan/bin/member.sh pushes scan_island_member_erred{impl,member,repo} after every
+        # run of an entry point; impl="new" is the island's member, impl="old" the fallback script.
+        # Only the new member pages: the old script's faults are the fallback's, not the island's.
+        # for: 45m is three */15 updater passes. Fixture: scan-island-member.promtool-test.
+        - alert: ScanIslandMemberErred
+          expr: scan_island_member_erred{impl="new"} == 1
+          for: 45m
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "The scan island's {{ $labels.member }} has erred on {{ $labels.repo }} for 45 minutes"
+            description: "SYMPTOM ONLY — the last run of the scan island's {{ $labels.member }} on {{ $labels.repo }} exited outside its contract (the updater: anything but 0; the major handoff: anything but 0, 3, 4 or 5), and no later run has cleared it for 45 minutes (the updater runs every 15 minutes; the major handoff runs on demand, so one erred handoff holds this alert until that repo's next handoff). The exit code is scan_island_member_last_exit_code with the same labels; the run's log is the newest update-pr workflow (argo -n agent-coordinator list) or the coordinator session's transcript. To run the old script instead: set SCAN_ISLAND_FALLBACK_DEFAULT=1 in islands/scan/bin/member.sh by pull request, or submit one updater run with -p fallback=1. Contract: islands/scan/specs/switch-over.md."
         # A negative cost is a DATA-QUALITY bug, never a discount — the probe-fails-into-a-value
         # class (agent-runtime#12 fixed the known instance; this alert catches regressions and any
         # new path that subtracts against a failed read).
