@@ -39,6 +39,14 @@ the recorder's commit. The recorder is
 | `pr-merges` | the commits of one pull request of `teststuffstash/homelab` (#3615) as the PR view and the pull-commits read list them, recorded whole: hand-titled two-parent merges beside GitHub-titled ones | the [merge commit](../glossary.md#merge-commit) definition's wire fact; no row |
 | `goal-checkpoint` | Goal #3118 of `teststuffstash/homelab` and its assembly pull request #3270 as the checkpoint decision reads them, recorded whole after the pull request merged; a row's open assembly pull request is a derived element of the recorded open list | SCAN-CLAUSE-GOAL, the trigger (b) hold (from child 2 of the Goal) |
 
+## Recorded kube worlds
+
+A recorded kube world holds the whole answer of each `kubectl` read, one file per read, as `kubectl -o json` printed it, recorded by `scripts/record_kube_world.py` from namespace `homelab` (the namespace a ride reads). At recording every container `env[].value`, `args[]` and `command[]` string is blanked, the field kept. A read is the same read when its verb, resource, namespace, selectors and output format are the same, in any flag order. A world is re-recorded, never hand-edited; a row's state is the recorded answer with the row's cells applied as value overrides; reading is strict on both sides, as for a GitHub world.
+
+| world | what it is | used by |
+|---|---|---|
+| `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | no row yet: the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
+
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 
 | world | what it is | used by |
