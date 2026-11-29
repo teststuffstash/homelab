@@ -50,8 +50,10 @@
 #   2. The LIBRARY RULES in policy/component/ are VENDORED from kyverno/policies `release-1.20` by
 #      scripts/vendor-kyverno-policies.sh (its MANIFEST is the list, its header says why that branch
 #      and which upstream bodies carry a LOCAL PATCH; the pin is
-#      KYVERNO_POLICIES_REF/SHA there, Renovate-bumped, re-fetched on the bump). restrict-image-
-#      registries carries the one LOCAL PATCH (our registry allowlist). Every run re-checks the
+#      KYVERNO_POLICIES_REF/SHA there, Renovate-bumped, re-fetched on the bump). Four bodies carry a
+#      LOCAL PATCH (PATCHES in that script): restrict-image-registries (our registry allowlist),
+#      require-probes + check-deprecated-apis (Deny → Audit; require-probes also back to the legacy
+#      controller/container scope), disallow-default-namespace (request.namespace). Every run re-checks the
 #      vendored copy against upstream (`--check`) — drift is a tool error in the report.
 #   3. LOCAL: require-namespace-pss-labels, disallow-ingress (headers say why no library rule fits).
 # Homelab-specific facts (IP plan, exceptions baseline, storage ledger) are the SENTINEL's business
