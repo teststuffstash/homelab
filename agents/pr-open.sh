@@ -88,6 +88,7 @@ main() {
     PR_OPEN_BASE="$base" devbox run pr-gate > "$sdir/gate.log" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
       tail -n 40 "$sdir/gate.log" >&2
+      guest_kmsg >&2
       refuse "the gate is RED (devbox run pr-gate exit ${rc}; the last 40 lines above, the whole log at $sdir/gate.log) — fix it, commit, push, and call pr-open again"
     fi
     [ "$(stamp_key)" = "$key" ] || refuse "the gate changed the working tree (a formatter or a generated file?) — commit what it wrote, push, and call pr-open again"
@@ -102,6 +103,18 @@ main() {
   if [ -n "$check_only" ]; then say "check-only: every check passed — no PR opened"; return 0; fi
   # 6. open it
   gh pr create --base "$base" --head "$branch" --title "$title" --body-file "$body" "${extra[@]}"
+}
+
+# A docker ride's dind sidecar writes the kata guest's kernel log to the shared docker-run volume
+# (agents/agent-session.sh). On a red gate its storage and memory lines are printed with the gate's
+# tail: a mount or a write the guest kernel refused is visible nowhere else. Nothing on any other ride.
+guest_kmsg() {
+  local f="${PR_OPEN_GUEST_KMSG:-/docker-run/guest-kmsg.log}" hits
+  [ -r "$f" ] || return 0
+  hits="$(grep -iE 'overlay|ext4|i/o error|blk_|virtio|nvme|out of memory|oom|segfault|squashfs|erofs' "$f" | tail -n 30)" || true
+  echo "pr-open: guest kernel log, storage and memory lines ($(wc -l < "$f" | tr -d ' ') records in $f; '(none)' below = the guest kernel logged no such line):"
+  printf '%s\n' "${hits:-(none)}" | sed 's/^/  guest-kmsg| /'
+  echo "pr-open: if the gate failed on infrastructure and not on your diff, quote these lines in your report."
 }
 
 # ── self-test: a throwaway repo + a bare origin, devbox and gh stubbed on PATH ─────────────────────
@@ -133,19 +146,23 @@ self_test() {
   touch "$t/red"
   check "red gate → refused"                      1 "$(run --title x --body-file "$t/body.md")"
   check "red gate: no PR"                         0 "$(cat "$t/gh.calls" 2>/dev/null | wc -l | tr -d ' ')"
+  check "red gate, no guest log: nothing printed" 0 "$(grep -c 'guest-kmsg|' "$t/out")"
+  printf '6,1,1,-;EXT4-fs (vdb): mounted filesystem\n3,2,2,-;overlayfs: failed to resolve lowerdir\n6,3,3,-;eth0: link up\n' > "$t/kmsg"
+  check "red gate with a guest log → refused"     1 "$(PR_OPEN_GUEST_KMSG="$t/kmsg" run --title x --body-file "$t/body.md")"
+  check "…its storage lines are printed"          2 "$(grep -c 'guest-kmsg|' "$t/out")"
   rm -f "$t/red"
   check "check-only: green, no PR"                0 "$(run --check-only --body-file "$t/body.md")"
-  check "check-only ran the gate once"            2 "$(gates)"
+  check "check-only ran the gate once"            3 "$(gates)"
   check "green → PR opened"                       0 "$(run --title x --body-file "$t/body.md")"
-  check "…from the stamp: the gate did not re-run" 2 "$(gates)"
+  check "…from the stamp: the gate did not re-run" 3 "$(gates)"
   check "…with explicit base + head"              1 "$(grep -c -- '--base master --head fix/x --title x' "$t/gh.calls")"
   echo c > "$t/repo/untracked"
   check "a new untracked file voids the stamp"    0 "$(run --check-only --body-file "$t/body.md")"
-  check "…so the gate re-ran"                     3 "$(gates)"
+  check "…so the gate re-ran"                     4 "$(gates)"
   rm -f "$t/repo/untracked"
   cp "$t/body.md" "$t/repo/body.md"
   check "a body file inside the repo keeps the stamp" 0 "$(run --check-only --body-file "$t/repo/body.md")"
-  check "…gate not re-run"                        3 "$(gates)"
+  check "…gate not re-run"                        4 "$(gates)"
   rm -f "$t/repo/body.md"
   mkdir -p "$t/repo/scripts"; printf 'echo "acceptance row 2 unverified"; exit 1\n' > "$t/repo/scripts/pr-open-check"
   (cd "$t/repo" && git add scripts && git commit -qm hook && git push -q)

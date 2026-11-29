@@ -67,6 +67,10 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   and stays non-root — the repo brings its own docker/kind CLI via devbox.json. Every sidecar
   accommodation is a spike finding (`docs/spikes/kata-ci-gate.md`): mknod `/dev/kmsg`, cgroup
   nesting via the dind entrypoint, MTU clamp, tmpfs docker-lib.
+  The sidecar also carries the **guest kernel log**: a kata guest's kmsg reaches no host and no log
+  stack on its own, so the sidecar copies every record to its stdout (Loki: `{container="dind"} |=
+  "guest-kmsg:"`) and to `/docker-run/guest-kmsg.log`, and `pr-open` prints that file's storage and
+  memory lines when the gate is red (homelab#3831).
 - **Size class (`fixer.rideSize`, 2026-10-02):** `standard` (default) is the envelope above;
   `large` = agent 10Gi/8-CPU burst + dind 6Gi/6-CPU burst (~16.5Gi with kata overhead; 10Gi
   agent-only without docker), memory request == limit. A ride's gates run at the size of its cap —
