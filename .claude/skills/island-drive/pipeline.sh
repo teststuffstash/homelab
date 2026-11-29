@@ -9,11 +9,15 @@
 # reads (open issues, open PRs, the ride namespace's pods), no writes, no loop — the skill's
 # heartbeat calls it once per wake.
 #
-# Membership (the same two tests as intake-select.sh's `scan|launch|retro` row, restated here because
-# that table is not sourceable): the title matches --title-re (default `<island> island`, case
-# ignored), or EVERY `Touches` entry of the machine block (agents/issue_body.py, the one parser)
-# falls under a --prefix (default `islands/<island>/`). A PR is the island's when its body cites a
-# member issue (`#<n>`) or its files are not read at all — the PR list carries no paths.
+# Membership — intake-select.sh's `scan|launch|retro` row (that table is not sourceable), widened
+# in ONE stated way: the title starts with `<island> island` (the selector's `^<island> island:`,
+# case ignored), optionally behind `Goal: ` / `post-launch: Goal: ` — the selector skips Goals, the
+# drive counts them. Or EVERY `Touches` entry of the machine block (agents/issue_body.py, the one
+# parser) falls under a --prefix (default `islands/<island>/`). A title that merely mentions the
+# island is not a member. --title-re replaces the title test whole (the gateway's row differs).
+# A PR belongs to an issue the way the scan links them: its head branch is `fix/issue-<n>-…`, or
+# its body closes the issue (`Fixes|Closes|Resolves|Implements #<n>`). A bare `#<n>` or `Refs #<n>`
+# links nothing.
 #
 # Output: a header line, one line per item, then verdict lines the skill acts on:
 #   ISLAND <name> queued=N riding=N review=N blocked=N breaker=N unruled=N goals=N
@@ -36,7 +40,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --prefix) PREFIXES+=("$2"); shift 2;; --json) JSON=1; shift;;
   *) echo "pipeline.sh: unknown argument $1" >&2; exit 2;; esac; done
 [ -n "$NS" ] || NS="${REPO##*/}"
-[ -n "$TITLE_RE" ] || TITLE_RE="${ISLAND} island"
+[ -n "$TITLE_RE" ] || TITLE_RE="^((post-launch: )?Goal: )?${ISLAND} island\\b"
 [ "${#PREFIXES[@]}" -gt 0 ] || PREFIXES=("islands/${ISLAND}/")
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -83,7 +87,9 @@ def member(i):
 rows, counts, verdicts = [], dict(queued=0, riding=0, review=0, blocked=0, breaker=0, unruled=0, goals=0), []
 for i in sorted((x for x in issues if member(x)), key=lambda x: x["number"]):
     n, labels, a = i["number"], {l["name"] for l in i["labels"]}, age(i["updatedAt"])
-    pr = next((p for p in prs if re.search(rf"#{n}\b", p.get("body") or "")), None)
+    pr = next((p for p in prs if (p.get("headRefName") or "").startswith(f"fix/issue-{n}-")
+               or re.search(rf"(^|[^a-z])(implements|closes|close[ds]?|fixe[ds]?|fix|resolve[ds]?)[ \t]+#{n}\b",
+                            p.get("body") or "", re.I)), None)
     if "task/goal" in labels or i["title"].startswith("post-launch:"): state = "goal"; counts["goals"] += 1
     elif labels & {"agent/error", "agent/arbitrate"}: state = "breaker"; counts["breaker"] += 1
     elif "agent/blocked" in labels: state = "blocked"; counts["blocked"] += 1
