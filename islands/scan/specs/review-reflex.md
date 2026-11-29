@@ -65,7 +65,7 @@ the review island's `defer`.
 Per lane (`group_by(.baseRefName)`), the oldest PR (`sort_by(.createdAt)`) that is not a draft,
 not `automerge` (the mechanical class — no review), not `agent/error`, not `agent/arbitrate`,
 **armed**, not DIRTY, **green**, not APPROVED, and either not CHANGES_REQUESTED or reviewable again
-(a non-merge commit or a body edit newer than the newest verdict; ⚑ gap (2026-11-30, PR #3896 → work #3878): the body-edit half is not built, no recorded read carries a body's edit time), with no reviewer-bot APPROVED
+(a non-merge commit or a body edit newer than the newest verdict; ⚑ gap (2026-11-30, PR #3897 → work #3878): the body-edit half is not built, no recorded read carries a body's edit time), with no reviewer-bot APPROVED
 newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-398`). Green
 means every check context's newest non-CANCELLED conclusion is SUCCESS/NEUTRAL/SKIPPED and every
 required context of the default branch's ruleset is present (an unreadable ruleset is treated as
@@ -136,7 +136,7 @@ The verdicts counted are the reviewer bot's reviews (a login starting `homelab-r
 CHANGES_REQUESTED; a verdict is at head when its `commit.oid` is the PR's `headRefOid`. The breakers are an entry of their
 own, `python -m scan_island.review_reflex breaker <owner/repo> <pr>`, applied to one PR without the pick; the tick applies
 them to each pick. A PR with the bot's APPROVED at head is one the pick never returns, so the first breaker guards against
-a pick that is wrong. ⚑ gap (2026-11-30, PR #3896 → work #3878): the sum across every PR of one issue is not read;
+a pick that is wrong. ⚑ gap (2026-11-30, PR #3897 → work #3878): the sum across every PR of one issue is not read;
 the count is the PR's own. ⚖ `agent/arbitrate` is created with the colour `d93f0b` before it is added, every time (a 422
 answer means the label exists and is not a fault); `agent/error` is added with no create (the old member:
 `agents/review-reflex.sh:500`). The `arbitrate` event is one `<!-- agent-event kind=arbitrate ts=<iso> -->` line, written as
