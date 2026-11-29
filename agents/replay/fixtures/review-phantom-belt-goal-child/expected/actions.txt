@@ -1,5 +1,5 @@
 CALL gh pr list --repo teststuffstash/homelab --state open --limit 200 --json number,reviewDecision,autoMergeRequest,mergeStateStatus,statusCheckRollup,updatedAt,body
-CALL gh pr list --repo teststuffstash/homelab --state merged --limit 40 --json body --jq [.[].body // ""]
+CALL gh pr list --repo teststuffstash/homelab --state merged --search "#80" in:body --limit 100 --json body --jq [.[].body // ""]
 CALL gh api -X POST repos/teststuffstash/homelab/issues/80/labels -f labels[]=agent/queued
 CALL gh api -X DELETE repos/teststuffstash/homelab/issues/80/labels/agent%2Freview
 CALL gh issue view 80 --repo teststuffstash/homelab --json labels --jq [.labels[].name]|join(",")

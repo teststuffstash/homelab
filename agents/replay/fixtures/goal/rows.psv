@@ -223,6 +223,10 @@ base-master-pass   | open-pre | openall.json @ patches/base-master-pass.jq | IN_
 base-required      | open-pre | openall.json @ patches/base-required.jq    | IN_SLUG=teststuffstash/circles IN_REPO=circles QCLASS=goal QNUM=300 QBASE_RAW=- QPIN=- | base-required
 abandoned          | terminal | openall.json @ patches/verdict-abandoned.jq | IN_SLUG=teststuffstash/circles IN_REPO=circles | abandoned
 assembly-complete  | open-pre |                                            | IN_SLUG=teststuffstash/circles IN_REPO=circles | assembly-complete
+# beyond-window = assembly-complete, but the merged assembly PR is entry 60 of a 60-deep merged list
+#                 (homelab#3826): the lookup searches by the goal's number, so an assembly PR opened
+#                 long before it merged is still found → goal/post-launch (shares the template).
+beyond-window      | open-pre |                                            | IN_SLUG=teststuffstash/circles IN_REPO=circles MODEL_MERGED_LIST=1 | assembly-complete
 checkpoint-due     | open-pre |                                            | IN_SLUG=teststuffstash/circles IN_REPO=circles | checkpoint-due
 child-set-complete | open-pre |                                            | IN_SLUG=teststuffstash/circles IN_REPO=circles | child-set-complete
 goal-checkpoint-b-held | open-pre |                                       | IN_SLUG=teststuffstash/circles IN_REPO=circles | goal-checkpoint-b-held
