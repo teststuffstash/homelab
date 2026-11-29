@@ -66,7 +66,17 @@ def test_a_required_field_removed_fails_the_validation(world, name):
     assert not v.is_valid(control), f"{name} without {removed} still validates — the check cannot fail"
 
 
-def test_the_one_gh_command_write_is_an_exit_status():
-    prov = parse_provenance((WORLDS / "pr-handoff" / "provenance.yaml").read_text("utf-8"))
+@pytest.mark.parametrize("world", ["pr-handoff", "pr-board"])
+def test_the_one_gh_command_write_is_an_exit_status(world):
+    prov = parse_provenance((WORLDS / world / "provenance.yaml").read_text("utf-8"))
     merge = [w for w in prov["writes"] if w["method"] == "gh"]
     assert [(w["op"], w["exit"], w.get("statuses")) for w in merge] == [("pr-merge-auto", 0, None)]
+
+
+def test_pr_board_declares_the_reflexs_two_added_writes_and_add_labels_keeps_its_one_status():
+    prov = parse_provenance((WORLDS / "pr-board" / "provenance.yaml").read_text("utf-8"))
+    by_op = {w["op"]: w for w in prov["writes"]}
+    comment = by_op["create-comment"]
+    assert (comment["method"], comment["path"], comment["operation_id"], comment["statuses"]) == (
+        "POST", "repos/teststuffstash/homelab/issues/{issue_number}/comments", "issues/create-comment", ["201", "403"])
+    assert by_op["add-labels"]["statuses"] == ["200"]  # a refused label write is the fake's `fail` fault, not a declared answer

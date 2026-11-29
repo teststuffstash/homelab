@@ -66,6 +66,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -447,7 +448,7 @@ def add_pull_commits(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_reads(args: argparse.Namespace, label: str, make: "callable") -> int:
+def _add_reads(args: argparse.Namespace, label: str, make: Callable) -> int:
     """Add reads to a recorded world: the visibility read first, then each new read once; nothing recorded is read again."""
     world = Path(args.out) / args.world
     prov_path = world / "provenance.yaml"
