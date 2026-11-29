@@ -16,6 +16,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
+  - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
+    CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).
+  - **#3831 is the seat's:** pick re-dispatch oracle-fleet#1150 (oracle's loop) or a dmesg-on-red diagnostic in
+    the dind sidecar (new ride machinery). The repro was green; finding on the issue.
+  - **#3296:** Goal #3300 acceptance 4's second change — `keep_keys` for the model facts in `wire.json`, read off
+    `GET /wire/codex-models` (live 200).
+  - **Operator read-after:** #3848, #3850, #3851, #3852, #3855, #3856, #3857 merged on bot approval alone. #3773 (FU-147)
+    still waits on the operator's close.
+  - **#1898 / #3855:** first worker ride after 23:30Z should read its CI with `gh run list` without a 403.
 - **⚑ PICKUP (2026-11-28 — Python 3.15 platform catch-up; TICK-LOG 11-27 late).** Merged: allure#36, openrouter-operator#123
   + #124 (pin guard admits a whole-set Python move), homelab#3833 (root devbox + pods + `python-set.py` check). NEXT:
   - agent-runtime#196 (agent-base → 3.15) merged 11-28 16:05Z, image built, deploy pin homelab#3844 merged 16:20Z

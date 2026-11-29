@@ -30,6 +30,9 @@ case "$ISLAND" in
   *) PGW_ISLAND="island/$ISLAND";;
 esac
 _push() { # <probe_ok> <inputs> <session_ran> <ruled> <queued>
+  # island_intake_queued = issues that CARRY agent/queued after this run's writes (QL, step 5 — homelab#3812:
+  # five queue rulings once counted while none landed);
+  # island_intake_queue_rulings = the queue-class rulings (queue|goal|requeue) the session made, landed or not
   [ -n "$PGW" ] || return 0
   printf '%s\n' \
     "# TYPE island_intake_last_run_timestamp_seconds gauge" "island_intake_last_run_timestamp_seconds $(date -u +%s)" \
@@ -42,6 +45,7 @@ _push() { # <probe_ok> <inputs> <session_ran> <ruled> <queued>
     "# TYPE island_intake_session_ran gauge" "island_intake_session_ran $3" \
     "# TYPE island_intake_ruled gauge" "island_intake_ruled $4" \
     "# TYPE island_intake_queued gauge" "island_intake_queued $5" \
+    "# TYPE island_intake_queue_rulings gauge" "island_intake_queue_rulings ${NQ:-0}" \
     "# TYPE island_intake_review_ran gauge" "island_intake_review_ran $REVIEW_RAN" \
     "# TYPE island_intake_wait_records gauge" "island_intake_wait_records{class=\"H\"} $WC_H" \
     "island_intake_wait_records{class=\"R\"} $WC_R" "island_intake_wait_records{class=\"O\"} $WC_O" \
@@ -90,6 +94,8 @@ vals = [(os.environ.get(n, ""), n) for n in names]
 for f in ("/var/run/secrets/kubernetes.io/serviceaccount/token", "/var/run/secrets/agent-gateway/token"):
     try: vals.append((open(f).read().strip(), "SA_TOKEN:" + f.rsplit("/", 2)[-2]))
     except OSError: pass
+try: vals.append((open(os.environ.get("GH_TOKEN_FILE", "/nonexistent")).read().strip(), "GH_TOKEN:file"))
+except OSError: pass
 for n in ("GH_TOKEN", "INTAKE_READ_GH_TOKEN"):
     v = os.environ.get(n, "")
     if v: vals.append((base64.b64encode(("x-access-token:" + v).encode()).decode(), n + ":basic"))
@@ -100,6 +106,8 @@ data = open(sys.argv[1], "rb").read()
 for v, n in sorted(vals, key=lambda x: -len(x[0])):
     if len(v) >= 8: data = data.replace(v.encode(), ("[redacted:" + n + "]").encode())
 data = re.sub(rb"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", b"[redacted:JWT]", data)
+# a GitHub token of any rotation (the live file re-mints during a sitting; an earlier one is in no variable now)
+data = re.sub(rb"\bgh[opsur]_[A-Za-z0-9]{30,}", b"[redacted:GH_TOKEN]", data)
 open(sys.argv[2], "wb").write(data)
 PY
   AWS_ACCESS_KEY_ID="$STACK_TS_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$STACK_TS_SECRET_ACCESS_KEY" \
@@ -110,6 +118,26 @@ PY
 
 # the clone is the bootstrap's (the manifest): this file is read from it, so it cannot make it
 cd /work/homelab || exit 1
+
+# ── THE LIVE TOKEN (homelab#3812) ───────────────────────────────────────────────────────────────
+# GH_TOKEN is the pod's env snapshot of Secret intake-git: a ~1h installation token ESO re-mints every 45 min,
+# so it has 15-60 min left when the pod starts — and a sitting runs up to 4 h with its labels as the LAST
+# writes (2026-11-26: five held issues, every repair write 401, none labelled). The manifest also mounts the
+# Secret at GH_TOKEN_FILE, which kubelet rewrites on each re-mint. The agent-base entrypoint's file branch
+# (agent-runtime agent-base/entrypoint.sh, FU-064b) is the mechanism: a `gh` first on PATH that re-reads the
+# file per call. That entrypoint does not run in this pod (the manifest's `command:`), so its wrapper is
+# installed here, for every gh of the shell, the belt (gh_label_add) and the author and repair sessions. It
+# refreshes only a caller that already holds GH_TOKEN: a lens runs under `env -i` with none and stays
+# tokenless. _gh_live re-exports the env copy before each session and the belt, for a raw $GH_TOKEN reader
+# (git, curl). No file (a pod before this mount, the harness default) = the env token, as before.
+_gh_live() { if [ -n "${GH_TOKEN:-}" ] && [ -n "${GH_TOKEN_FILE:-}" ] && [ -s "$GH_TOKEN_FILE" ]; then GH_TOKEN="$(cat "$GH_TOKEN_FILE")"; export GH_TOKEN; fi; return 0; }
+if [ -n "${GH_TOKEN_FILE:-}" ] && [ -s "$GH_TOKEN_FILE" ] && _real_gh="$(command -v gh)"; then
+  mkdir -p /tmp/intake-bin
+  printf '#!/bin/sh\nif [ -n "${GH_TOKEN:-}" ] && [ -s %s ]; then GH_TOKEN="$(cat %s)"; export GH_TOKEN; fi\nexec %s "$@"\n' \
+    "'$GH_TOKEN_FILE'" "'$GH_TOKEN_FILE'" "'$_real_gh'" > /tmp/intake-bin/gh && chmod +x /tmp/intake-bin/gh \
+    && export PATH="/tmp/intake-bin:$PATH" \
+    || echo "island-intake: could not install the live-token gh wrapper — gh uses the pod-start token"
+fi
 
 # ── 0. THE ISLAND'S REPO AND FACTS FILE (homelab#3580) ──────────────────────────────────────────
 # The selector resolves the name (`--resolve`): a platform island is this repo and docs/intake/<island>.md,
@@ -382,6 +410,7 @@ _ts_put /tmp/brief.md brief.md || true
 _ts_put /tmp/sel.json inputs.json || true
 
 : > /tmp/ts-mark; : > /tmp/intake.log
+_gh_live
 ( cd "$WORK" && timeout "${AUTHOR_TIMEOUT_S:-3600}" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 120 </dev/null 2>&1 ) \
   | tee /tmp/intake.log \
   || { AUTHOR_FAILED=1; echo "WARN: the intake session failed — whatever it printed is still harvested" | tee -a /tmp/intake.log; }
@@ -408,7 +437,8 @@ grep -oE '^ *INTAKE-RULED: [^ ]+ [a-z-]+( [^ ]+)?' /tmp/intake.log | sed 's/^ *I
           | select(.input as $i | ($filed | index($i)) and ($ins | index($i) | not))
           | select(.outcome | IN("queue","goal","seat","standing","close")) ] | unique_by(.input)' > /tmp/ruled-filed.json 2>/dev/null || echo '[]' > /tmp/ruled-filed.json
 jq -s '.[0] + .[1]' /tmp/ruled.json /tmp/ruled-filed.json > /tmp/ruled-q.json 2>/dev/null || cp /tmp/ruled.json /tmp/ruled-q.json
-# queued = queue-class rulings of inputs + of filed issues no input's queue-class ruling already names (no double count)
+# NQ = queue-class rulings of inputs + of filed issues no input's queue-class ruling already names (no double
+# count) — island_intake_queue_rulings; island_intake_queued is what LANDED (QL, step 5)
 NQ="$(jq -n --slurpfile r /tmp/ruled.json --slurpfile f /tmp/ruled-filed.json '
       def q: select(.outcome == "queue" or .outcome == "goal" or .outcome == "requeue");
       ([$r[0][] | q]) as $rq | ([$rq[] | .refs[]]) as $named
@@ -687,6 +717,7 @@ REPAIR
     done
     } > /tmp/review/repair-brief.md
     # on stdin: the first-pass report + every findings file can exceed one argv string (MAX_ARG_STRLEN, 128 KiB)
+    _gh_live
     ( cd "$WORK" && timeout "$REPAIR_TIMEOUT_S" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" claude -p --model "$TS_MODEL" \
         --permission-mode bypassPermissions --max-turns 80 < /tmp/review/repair-brief.md > /tmp/review/repair.log 2>&1 ) \
       && P_STATUS="ran" || P_STATUS="failed: the repair session ended rc≠0 (its lines are still read)"
@@ -716,6 +747,7 @@ _belt_review_comment() { # → stdout: §Review and repair step 4's comment, for
       (.[] | "\(.id) — \(.finding) — unanswered")' /tmp/findings.json
 }
 NL=0
+_gh_live
 # shellcheck source=/dev/null
 . agents/machine-comment.sh   # gh_label_add — the ONE REST label write (FU-290); sourcing defines functions only
 while IFS=$'\t' read -r ref key add outcome; do
@@ -742,6 +774,23 @@ while IFS=$'\t' read -r ref key add outcome; do
     gh issue comment "$key" --repo "$REPO_SLUG" --body-file "/tmp/review/rule-$key.md" >/dev/null || echo "⚠ island-intake: the ruling comment on $ref FAILED"
   fi
 done < <(jq -r '.[] | [.ref, .key, (.add | join(",")), .outcome] | @tsv' /tmp/holds.json)
+# QL = issues that carry agent/queued after this run's writes (homelab#3812: five queue rulings once counted while
+# none landed) — island_intake_queued. The belt's count (NL: read back, or its own label write succeeded) plus a
+# read-back of every other issue a queue-class ruling names (no INTAKE-HOLD line: a requeue, a label the author
+# wrote itself) — counted only when agent/queued is on it. A Goal never carries it, so a goal ruling counts its
+# children. Dry-run writes nothing, so nothing landed: 0. The receipt's review.labelled stays the belt's NL.
+QL=0
+if [ "$MODE" = apply ]; then
+  QL="$NL"
+  while read -r key; do
+    [ -n "$key" ] || continue
+    if gh issue view "$key" --repo "$REPO_SLUG" --json labels 2>/dev/null | jq -e '[.labels[].name] | index("agent/queued") != null' >/dev/null 2>&1; then
+      QL=$((QL + 1))
+    fi
+  done < <(jq -r --arg re "^${_re_repo}#[0-9]+\$" --slurpfile h /tmp/holds.json '
+      [ .[] | select(.outcome | IN("queue","goal","requeue")) | ([.input] + .refs)[] | select(test($re)) ]
+      | unique - [$h[0][].ref] | .[] | sub(".*#"; "")' /tmp/ruled-q.json 2>/dev/null)
+fi
 # a queue/goal ruling none of whose refs is held: nothing labels it (review-repair only)
 UNHELD="$(jq -c --slurpfile h /tmp/holds.json '[ .[] | select(.outcome | IN("queue","goal"))
     | select(([.input] + .refs) as $r | [$h[0][].ref] | any(. as $x | $r | index($x)) | not) | .input ]' /tmp/ruled-q.json 2>/dev/null)" || UNHELD='[]'
@@ -774,7 +823,7 @@ jq -n --arg island "$ISLAND" --arg mode "$MODE" --arg ts "$(date -u +%Y-%m-%dT%H
         waits: $waits[0], wait_records: $waitmd, wait_lines_dropped: $wdrop[0],
         wait_ledger: ($wl[0] | {bar, records, classes, false_waits, other_writers, at_bar, invalid, unparseable}),
         wait_proposals: ($wl[0].proposals // []), wait_proposals_dropped: ($wl[0].dropped // [])}' > /tmp/receipt.json
-echo "island-intake: $NR of $NIN input(s) ruled ($NQ queued) — review: $(jq -r '[.review.lenses[] | "\(.lens)#\(.unit) \(.status)"] | join(" · ") | if . == "" then "no lens" else . end' /tmp/receipt.json) · repair $P_STATUS — receipt:"
+echo "island-intake: $NR of $NIN input(s) ruled ($NQ queue-class, $QL carrying agent/queued) — review: $(jq -r '[.review.lenses[] | "\(.lens)#\(.unit) \(.status)"] | join(" · ") | if . == "" then "no lens" else . end' /tmp/receipt.json) · repair $P_STATUS — receipt:"
 jq -c '.ruled[]' /tmp/receipt.json; jq -c '.findings[]' /tmp/receipt.json
 _ts_put /tmp/receipt.json receipt.json \
   || echo "⚠ island-intake: the RECEIPT did not upload — tomorrow's sitting re-reads these inputs (its own step 2 finds what this one filed)"
@@ -792,18 +841,19 @@ _ts_put /tmp/ts-manifest.json manifest.json || true
 { find "$HOME/.claude/projects" /tmp/review -name '*.jsonl' -newer /tmp/ts-mark 2>/dev/null || true; } | while read -r f; do _ts_put "$f" "$(basename "$f")" || true; done
 
 # ── 7. RING once, so queued work dispatches now rather than on the scan's cron ──────
-if [ "$MODE" = apply ] && [ "$NQ" -gt 0 ] && [ "$ISLAND_KIND" = stack ]; then
+QB="$QL"   # the ring follows what LANDED: a queue ruling nothing labelled dispatches nothing
+if [ "$MODE" = apply ] && [ "$QB" -gt 0 ] && [ "$ISLAND_KIND" = stack ]; then
   # the queued issues are in the stack's repo: its own loop's scan finds them on its cron. The bell's
   # payload names a stack's loop namespace, which no claim field this script reads carries.
-  echo "island-intake: $NQ queued in $REPO_SLUG — no /coordinate ring for a stack island (its loop's scan dispatches)"
-elif [ "$MODE" = apply ] && [ "$NQ" -gt 0 ]; then
+  echo "island-intake: $QB queued in $REPO_SLUG — no /coordinate ring for a stack island (its loop's scan dispatches)"
+elif [ "$MODE" = apply ] && [ "$QB" -gt 0 ]; then
   curl -m 5 -fsS -X POST -H "Content-Type: application/json" \
     -d '{"stack":"platform","loop_ns":"platform-agents","unit":"-"}' \
     http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/coordinate >/dev/null 2>&1 \
     && echo "island-intake: rang /coordinate for platform" \
     || echo "island-intake: coordinate bell failed (non-fatal — the scan's cron catches it)"
 fi
-_push 1 "$NIN" 1 "$NR" "$NQ"
+_push 1 "$NIN" 1 "$NR" "$QL"
 # A session that died (an upstream 429 mid-session, the timeout) and ruled nothing is a failure, not
 # a quiet day: exit 1 so the retry wrapper sits again — the gateway's cooled cell admits the next model.
 if [ "${AUTHOR_FAILED:-0}" = 1 ] && [ "$NR" -eq 0 ]; then

@@ -665,6 +665,14 @@ case "$1" in
 esac
 exit 95
 EOF
+cat > "$BIN/gh" <<'EOF'
+#!/bin/bash
+# the queued read-back (homelab#3812): an issue a queue-class ruling names, read back after the writes — it carries
+# agent/queued unless a row writes $H/gh-labels.json; every other gh call is recorded and answers nothing
+echo "gh $*" >> "$H/bgh.calls"
+case "$*" in "issue view "*"--json labels") cat "$H/gh-labels.json" 2>/dev/null || echo '{"labels":[{"name":"agent/queued"}]}';; esac
+exit 0
+EOF
 cat > "$BIN/kubectl" <<'EOF'
 #!/bin/bash
 # no cluster in the platform rows: the claims read (the list step's, homelab#3580) fails here, as it does when the
@@ -1549,6 +1557,9 @@ case "\$p" in
 esac
 echo "\$s cwd=\$PWD gh_token=\${GH_TOKEN:+set} allow=\$allow writer=\${AGENT_TS_ACCESS_KEY_ID:+a}\${AGENT_TS_SECRET_ACCESS_KEY:+b}\${STACK_TS_ACCESS_KEY_ID:+c}\${STACK_TS_SECRET_ACCESS_KEY:+d} read_token=\${INTAKE_READ_GH_TOKEN:+set}" >> "\$T/r.calls"
 printf '%s' "\$p" > "\$T/prompt-\$s.txt"
+echo "\$s \${GH_TOKEN:-}" >> "\$T/s.tokens"   # the session's env token VALUE (homelab#3812 row)
+# homelab#3812 row: a token re-mint DURING a session — kubelet rewrites the mounted Secret file mid-run
+[ -f "\$T/rotate-\$s" ] && cp "\$T/rotate-\$s" "\$GH_TOKEN_FILE" && [ "\$s" = repair ] && gh api repair-probe >/dev/null
 out="\$(printf '%s' "\$p" | grep -oE '/[^ ]*/review/out/[a-z]+-[0-9]+\.md' | head -1)"
 case "\$s" in
   author) mkdir -p "\$T/run/review/issues"; cp "\$T/body-9.md" "\$T/run/review/issues/9.md"; cat "\$T/r-author.out";;
@@ -1563,6 +1574,9 @@ EOF
 cat > "$RBIN/gh" <<EOF
 #!/bin/bash
 echo "gh \$*" >> "$TMP/gh.calls"
+echo "\${GH_TOKEN:-} gh \$*" >> "$TMP/gh.tokens"
+# a label write GitHub refuses (the 2026-11-26 401 shape): the belt's POST fails when the row asks for it
+case "\$*" in *"-X POST"*/labels*) [ -f "$TMP/label-fail" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; };; esac
 case "\$1 \$2" in
   "issue view") case "\$*" in *labels,comments*) cat "$TMP/gh-view.json" 2>/dev/null;; *title,body*) cat "$TMP/body-9.md";; esac;;
   "issue comment") prev=""; for a in "\$@"; do [ "\$prev" = --body-file ] && cat "\$a" >> "$TMP/gh.comments"; prev="\$a"; done;;
@@ -1631,7 +1645,7 @@ INTAKE-REPAIR: unit#0:U1 changed fixed the acceptance
 INTAKE-REPAIR: rows#1:R10/9/r1.1 declined the row is right
 EOF
 review_run() { # <mode> [env…]
-  rm -f "$TMP/r.calls" "$TMP/gh.calls" "$TMP/gh.comments" "$TMP"/prompt-*.txt
+  rm -f "$TMP/r.calls" "$TMP/gh.calls" "$TMP/gh.comments" "$TMP"/prompt-*.txt "$TMP/s.tokens" "$TMP/gh.tokens"
   RUN_PATH="$RBIN:$BIN" RUN_ENV="INTAKE_SNIPPETS_DIR=$TMP/snip ${*:2}" run_script "$1"
 }
 rm -rf "$TS/homelab/intake-gateway-2026-10-27"
@@ -1703,6 +1717,37 @@ review_run apply
   || bad "belt partial" "$(cat "$TMP/gh.comments" 2>/dev/null)"
 rm -f "$TMP/repair-fail"
 
+# homelab#3812: the pod's GH_TOKEN is a pod-start snapshot of a ~1h token; the Secret is also mounted
+# (GH_TOKEN_FILE) and re-minted under the sitting. The token rotates during the author (tok-1) and again
+# inside the repair (tok-2): every session starts on the file's token, a gh inside a session reads the file
+# per call, the belt's label write carries the newest, and no lens gets any token (env -i).
+printf 'tok-0' > "$TMP/tokfile"; printf 'tok-1' > "$TMP/rotate-author"; printf 'tok-2' > "$TMP/rotate-repair"
+gview '[]' "intake: review — 3 findings: 1 changed, 1 declined" "intake: queue — one ride"
+review_run apply "GH_TOKEN_FILE=$TMP/tokfile"; rc=$?
+{ [ "$rc" = 0 ] && grep -qx 'author tok-0' "$TMP/s.tokens" && grep -qx 'repair tok-1' "$TMP/s.tokens" \
+    && grep -qx 'tok-2 gh api repair-probe' "$TMP/gh.tokens" \
+    && grep -qE "^tok-2 gh api -X POST repos/$H/issues/9/labels " "$TMP/gh.tokens" \
+    && [ -z "$(grep -vE '^(author|repair) ' "$TMP/s.tokens" | grep -v ' $')" ] && ! grep -q '^x ' "$TMP/gh.tokens"; } \
+  && ok "a token re-minted mid-sitting (GH_TOKEN_FILE): each session starts on the live file, a session's gh and the belt's labels use the newest, no lens holds one" \
+  || bad "live token (homelab#3812)" "rc=$rc sessions=[$(tr '\n' ';' < "$TMP/s.tokens" 2>/dev/null)] gh=[$(tr '\n' ';' < "$TMP/gh.tokens" 2>/dev/null)]"
+rm -f "$TMP/rotate-author" "$TMP/rotate-repair" "$TMP/tokfile"
+
+# homelab#3812's second bullet: island_intake_queued counts labels that LANDED, not rulings. #9 is ruled queue and
+# held, the repair left it unlabelled, and the belt's label write is refused: queued 0, queue_rulings 1, no ring.
+# The control: the same run with the write accepted pushes queued 1 and rings.
+gview '[]' "intake: review — x" "intake: queue — y"; touch "$TMP/label-fail"; : > "$TMP/pgw.body"
+review_run apply PUSHGATEWAY=http://pgw; rc=$?
+{ [ "$rc" = 0 ] && grep -qx 'island_intake_queued 0' "$TMP/pgw.body" && grep -qx 'island_intake_queue_rulings 1' "$TMP/pgw.body" \
+    && grep -q 'labelling .*#9 FAILED' "$TMP/run.log" && ! grep -q '/coordinate' "$TMP/curl.calls" \
+    && jq -e '.review.labelled == 0' "$TMP/up/receipt.json" >/dev/null; } \
+  && ok "a queue ruling whose label write fails: island_intake_queued 0 (queue_rulings 1), receipt labelled 0, no /coordinate ring" \
+  || bad "queued counts landed (homelab#3812)" "rc=$rc $(grep -E 'queued|queue_rulings' "$TMP/pgw.body" | tr '\n' ' ') $(grep -c coordinate "$TMP/curl.calls")"
+rm -f "$TMP/label-fail"; : > "$TMP/pgw.body"
+gview '[]' "intake: review — x" "intake: queue — y"; review_run apply PUSHGATEWAY=http://pgw
+{ grep -qx 'island_intake_queued 1' "$TMP/pgw.body" && grep -qx 'island_intake_queue_rulings 1' "$TMP/pgw.body" && grep -q '/coordinate' "$TMP/curl.calls"; } \
+  && ok "…the control: the write accepted, island_intake_queued 1 and the ring" || bad "queued control" "$(grep -E 'queued|queue_rulings' "$TMP/pgw.body" | tr '\n' ' ')"
+: > "$TMP/pgw.body"
+
 # a queue ruling in place (refs \`-\`): its INPUT is the held issue (the contract allows refs \`-\`)
 sed -i "s|^INTAKE-RULED: dig-2026-10-26/$R2/finding-2 queue $H#9\$|INTAKE-RULED: $H#9 queue -|" "$TMP/r-author.out"
 PILE9="$TMP/pile9.json"; jq -n '[{number:9, title:"gateway: in place", body:"x", labels:[], createdAt:"2026-10-20T00:00:00Z", updatedAt:"2026-10-20T00:00:00Z", author:{login:"rsoot"}, comments:[]}]' > "$PILE9"
@@ -1721,7 +1766,7 @@ gview '[]' "intake: review — x" "intake: queue — y"; review_run apply
     && grep -q '^unit ' "$TMP/r.calls" && grep -qF "gh api -X POST repos/$H/issues/9/labels" "$TMP/gh.calls" && grep -q '/coordinate' "$TMP/curl.calls"; } \
   && ok "a parity issue filed and ruled queue in the same sitting: reviewed, labelled, rung (receipt ruled_filed); a forged #77 ignored" \
   || bad "filed queue" "$(jq -c '{ruled, ruled_filed, held: .review.held}' "$TMP/up/receipt.json" 2>/dev/null)"
-grep -q 'ruled (1 queued)' "$TMP/run.log" && ok "…counted once in the queued total" || bad "filed NQ" "$(grep 'ruled (' "$TMP/run.log")"
+grep -q 'ruled (1 queue-class' "$TMP/run.log" && ok "…counted once in the queued total" || bad "filed NQ" "$(grep 'ruled (' "$TMP/run.log")"
 # …and the receipt the launcher just wrote feeds the escape read: #9's later PR is one this island queued
 TSW="$TMP/tsw"; mkdir -p "$TSW/homelab/intake-gateway-$(date -u -d "@$NOW" +%Y-%m-%d)/w"; cp "$TMP/up/receipt.json" "$TSW/homelab/intake-gateway-$(date -u -d "@$NOW" +%Y-%m-%d)/w/receipt.json"
 pr 520 OPEN fix/issue-9-x "x" '[]' '["CHANGES_REQUESTED"]' | jq -s . > "$TMP/prs-w.json"
@@ -1730,7 +1775,7 @@ INTAKE_PRS_JSON="$TMP/prs-w.json" INTAKE_TS_DIR="$TSW" INTAKE_NOW="$NOW" bash "$
   && ok "…and the launcher's own receipt puts #9's PR (#520) in the escape read" || bad "escape from the launcher receipt" "$(jq -c . "$TMP/esel-w.json" 2>/dev/null) $(cat "$TMP/esel-w.err")"
 printf 'INTAKE-RULED: %s queue %s\n' "$H#9" "$H#9" >> "$TMP/r-author.keep"   # the input's queue names #9 AND #9 rules itself queue
 cp "$TMP/r-author.keep" "$TMP/r-author.out"; gview '[]' "intake: review — x" "intake: queue — y"; review_run apply
-grep -q 'ruled (1 queued)' "$TMP/run.log" && ok "an input's queue naming #9 plus #9's own queue line: one queued, not two" || bad "NQ double count" "$(grep 'ruled (' "$TMP/run.log")"
+grep -q 'ruled (1 queue-class' "$TMP/run.log" && ok "an input's queue naming #9 plus #9's own queue line: one queued, not two" || bad "NQ double count" "$(grep 'ruled (' "$TMP/run.log")"
 sed -i '$d' "$TMP/r-author.keep"
 cp "$TMP/r-author.keep" "$TMP/r-author.out"
 

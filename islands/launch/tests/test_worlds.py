@@ -12,11 +12,11 @@ import pytest
 
 from worlds import SCHEMA_PART, World, WorldError, load_world, supplier_schema, world_ids
 
-IDS = ["gw-defer", "gw-dispatch-bound", "gw-dispatch-unbound", "gw-error"]
+IDS = ["gw-defer", "gw-dispatch-bound", "gw-dispatch-unbound", "gw-error", "gw-list"]
 PLACEHOLDER_TOKEN = "gws_" + "A" * 32
 
 
-def test_the_four_worlds_exist() -> None:
+def test_the_five_worlds_exist() -> None:
     assert world_ids() == IDS
 
 
@@ -42,6 +42,7 @@ def test_validation_bites_when_a_required_property_is_removed(world_id) -> None:
         "gw-dispatch-unbound": "env",
         "gw-defer": "reason",
         "gw-error": "error",
+        "gw-list": "sessions",
     }[world_id]
     body = copy.deepcopy(world.get("body"))
     del body[schema_required]

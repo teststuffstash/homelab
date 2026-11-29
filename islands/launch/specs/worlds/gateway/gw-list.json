@@ -1,0 +1,33 @@
+{
+  "provenance": {"kind": "hand-written", "validated_against": "gateway/specs/endpoints/sessions.schema.json", "part": "list.output", "note": "placeholder values only; not recorded from a live gateway"},
+  "status": 200,
+  "body": {
+    "sessions": [
+      {
+        "id": "s-list-1",
+        "stack": "platform",
+        "role": "worker",
+        "task": "issue-42",
+        "round": 1,
+        "attempt": 1,
+        "rail": "opencode",
+        "harness": "opencode",
+        "model": "opencode-go/deepseek-v4-flash",
+        "created_at": "2026-11-01T12:00:00Z",
+        "expires_at": "2026-11-01T16:00:00Z",
+        "released_at": null,
+        "requests": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "tokens_cache_read": 0,
+        "tokens_cache_write": 0,
+        "caller": "system:serviceaccount:platform-agents:agentstack-loop",
+        "requests_incomplete": 0,
+        "outcome": null,
+        "state": "active",
+        "release_reason": null,
+        "bind": {"namespace": "homelab", "serviceaccount": "agentstack-worker", "pod": "agent-homelab-issue-42-r1"}
+      }
+    ]
+  }
+}

@@ -8,6 +8,10 @@
 # sentinel posted last tick, unchanged → no POST; a changed verdict → POST; an unreadable status →
 # POST (fail toward judging); a head at the cap → logged as such, not a POST failure, run exits 0;
 # and exactly ONE status read per head per tick.
+# Also pins the kyverno fail-closed branches (homelab#3704) through a stub kyverno over a one-doc
+# tree: an all-zero summary from the enforce pass (the CLI loaded no policy) and a summary-less
+# error from the audit pass (policy/iac-audit) are each a PROBE failure — `error` status +
+# iac_sentinel_probe_failed — never "0 violations"; audit-pass fails are warnings, never red.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -43,16 +47,29 @@ printf '%s %s\n' "$url" "$data" >>"$WORLD/curl.log"
 printf '%s' "${POST_CODE:-201}"
 STUB
 printf '#!/usr/bin/env bash\nexit "${GITLEAKS_RC:-0}"\n' >"$T/bin/gitleaks"
-printf '#!/usr/bin/env bash\necho "stub: kyverno must not run (the test tree has no k8s docs)" >&2; exit 64\n' >"$T/bin/kyverno"
+# kyverno: the plain worlds' tree has no k8s docs, so it must not run unless the world opts in
+# (KYV=1) — then it prints the scripted output for the pass its policy-dir argument names.
+cat >"$T/bin/kyverno" <<'STUB'
+#!/usr/bin/env bash
+[ "${KYV:-0}" = 1 ] || { echo "stub: kyverno must not run (the test tree has no k8s docs)" >&2; exit 64; }
+case "${2:-}" in
+  *iac-audit*) printf '%b\n' "${KYV_AUDIT_OUT:-pass: 1, fail: 0, warn: 0, error: 0, skip: 0}"; exit "${KYV_AUDIT_RC:-0}" ;;
+  *)           printf '%b\n' "${KYV_MAIN_OUT:-pass: 1, fail: 0, warn: 0, error: 0, skip: 0}"; exit "${KYV_MAIN_RC:-0}" ;;
+esac
+STUB
 chmod +x "$T/bin/"*
 echo hello >"$T/src/README"
 tar -C "$T" -czf "$T/tree.tgz" src
+# the kyverno worlds' tree: one k8s doc, so the collect step hands kyverno a non-empty file
+mkdir -p "$T/k8s/src"
+printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\n  namespace: x\n' >"$T/k8s/src/cm.yaml"
+tar -C "$T/k8s" -czf "$T/tree-k8s.tgz" src
 
 bad=0
 # run <case> — one tick over a one-PR world; leaves $WORLD/{curl.log,gh.log,out}
 run() {
   export WORLD="$T/w-$1"; mkdir -p "$WORLD"; : >"$WORLD/curl.log"; : >"$WORLD/gh.log"
-  cp "$T/tree.tgz" "$WORLD/"
+  cp "${TREE:-$T/tree.tgz}" "$WORLD/tree.tgz"
   printf '[{"number":7,"headRefOid":"%s","author":{"login":"someone"}}]\n' "$SHA" >"$WORLD/pr-list.json"
   echo '{"commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' >"$WORLD/commit.json"
   [ -n "${STATUS_JSON:-}" ] && printf '%s\n' "$STATUS_JSON" >"$WORLD/status.json"
@@ -109,6 +126,32 @@ check "capped head → the run exits 0" [ "$RC" = 0 ]
 # 7. a plain server error still reads as a POST failure (the cap branch is not a catch-all)
 STATUS_JSON="$(status_from_post "$LEAK_POST")" POST_CODE=500 run server-error
 check "server error → STATUS POST FAILED (HTTP 500)" grep -q 'STATUS POST FAILED (success, HTTP 500)' "$WORLD/out"
+
+# 8. kyverno control: both passes summarize normally → success (the stub and tree are live)
+KYV=1 TREE="$T/tree-k8s.tgz" STATUS_JSON="" run kyv-clean
+check "kyverno clean → state success" grep -q '"state":"success"' "$WORLD/curl.log"
+check "kyverno clean → no probe failure logged" bash -c '! grep -q "TOOL ERROR" "$1"' _ "$WORLD/out"
+
+# 9. the enforce pass evaluates NOTHING (all-zero summary, exit 0 — the CLI skipped an unparseable
+#    policy dir) → a probe failure, never "0 violations"
+KYV=1 TREE="$T/tree-k8s.tgz" STATUS_JSON="" KYV_MAIN_OUT='pass: 0, fail: 0, warn: 0, error: 0, skip: 0' run kyv-vacuous
+check "all-zero enforce summary → state error" grep -q '"state":"error"' "$WORLD/curl.log"
+check "all-zero enforce summary → TOOL ERROR logged" grep -q 'kyverno TOOL ERROR' "$WORLD/out"
+check "all-zero enforce summary → never success" bash -c '! grep -q "\"state\":\"success\"" "$1"' _ "$WORLD/curl.log"
+
+# 10. the audit pass errors (non-zero, no summary) → a probe failure, not "no warnings"
+KYV=1 TREE="$T/tree-k8s.tgz" STATUS_JSON="" KYV_AUDIT_OUT='Error: failed to load policy/iac-audit' KYV_AUDIT_RC=1 run kyv-audit-err
+check "audit-pass tool error → state error" grep -q '"state":"error"' "$WORLD/curl.log"
+check "audit-pass tool error → logged as such" grep -q 'kyverno TOOL ERROR in the audit pass' "$WORLD/out"
+
+# 11. the audit pass evaluates nothing (all-zero, exit 0) → a probe failure too
+KYV=1 TREE="$T/tree-k8s.tgz" STATUS_JSON="" KYV_AUDIT_OUT='pass: 0, fail: 0, warn: 0, error: 0, skip: 0' run kyv-audit-vacuous
+check "all-zero audit summary → state error" grep -q '"state":"error"' "$WORLD/curl.log"
+
+# 12. audit-pass fails are WARNINGS: logged, status stays success
+KYV=1 TREE="$T/tree-k8s.tgz" STATUS_JSON="" KYV_AUDIT_OUT='pass: 0, fail: 2, warn: 0, error: 0, skip: 0' KYV_AUDIT_RC=1 run kyv-audit-warn
+check "audit fails → state success" grep -q '"state":"success"' "$WORLD/curl.log"
+check "audit fails → AUDIT warnings logged" grep -q 'kyverno AUDIT warnings: 2' "$WORLD/out"
 
 [ "$bad" -eq 0 ] || { echo "iac-sentinel-test: $bad check(s) failed"; exit 1; }
 echo "iac-sentinel-test: OK"

@@ -55,6 +55,8 @@ class Gateway:
             return Reply(200, {"released_at": "2026-11-01T15:00:00Z"})
         if self.world is None:
             raise TransportError("no world: no request expected")
+        if req.method == "GET":  # the launcher's same-key list read: no session holds the key
+            return Reply(200, {"sessions": []})
         body = self.world.get("body") if self.body is None else self.body
         return Reply(self.world.get("status"), copy.deepcopy(body))
 

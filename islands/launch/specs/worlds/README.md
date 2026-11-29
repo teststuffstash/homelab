@@ -44,10 +44,11 @@ A launcher world has up to three halves, and a row names the halves its case var
 | `gw-dispatch-unbound` | 200 `dispatch` with `session.token` and an `env` map (the unbound lane's shape) |
 | `gw-defer` | 200 `defer` with a `reason` and `retry_after_s` |
 | `gw-error` | a non-200 (503 `tokenreview-transient`), or no answer (unreachable) |
+| `gw-list` | 200 with `sessions`: one whole session row (`GET /sessions?task=`), active and bound — the list a launcher reads before it asks |
 | `gw-outcome-strike` | `POST /sessions/{id}/outcome` answers 200 with `strike: {class, scope}` |
 
 The seam's answers are hand-written, not recorded from a live gateway, and each file's `body` is
 validated in the gate against the supplier's schema
 ([`sessions.schema.json`](../../../../gateway/specs/endpoints/sessions.schema.json)): `post.dispatch_bound`,
-`post.dispatch`, `post.defer`, and the error envelope of `errors.tokenreview-transient`. Requests will be
+`post.dispatch`, `post.defer`, `list.output`, and the error envelope of `errors.tokenreview-transient`. Requests will be
 validated by the cases #3484 builds.

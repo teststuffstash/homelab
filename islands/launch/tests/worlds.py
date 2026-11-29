@@ -24,6 +24,7 @@ SCHEMA_PART = {
     "gw-dispatch-unbound": ("post", "dispatch"),
     "gw-defer": ("post", "defer"),
     "gw-error": ("$defs", "error_envelope"),
+    "gw-list": ("list", "output"),
 }
 
 
@@ -66,13 +67,13 @@ def supplier_schema() -> dict[str, Any]:
 
 
 def part_schema(world_id: str) -> dict[str, Any]:
-    """The schema part for `world_id`, self-contained over the supplier's `$defs`/`post`."""
+    """The schema part for `world_id`, self-contained over the supplier's `$defs`, `post`, `get` and `outcome` (the list's items are `#/get/output`)."""
     schema = supplier_schema()
     node: Any = schema
     for key in SCHEMA_PART[world_id]:
         node = node[key]
     node = json.loads(json.dumps(node))
-    return {**node, "$defs": schema["$defs"], "post": schema["post"]}
+    return {**node, "$defs": schema["$defs"], "post": schema["post"], "get": schema["get"], "outcome": schema["outcome"]}
 
 
 def validate_body(world: World, body: dict[str, Any] | None = None) -> list[str]:

@@ -99,3 +99,12 @@ Everything the launcher does to choose a model itself: the `/route` consult, the
 chainless guard, the model-id parse, the FU-088 subscription/Go gates, the router report and the
 `/router-status` reads. Taken by every ride that the gateway does not admit
 ([LAUNCH-ADMIT-NO-MODEL](admission.md#launch-admit-no-model)).
+
+## live holder
+
+What already holds a (task, round) when a launch for the same key arrives: a pod of the ride's name
+in any phase other than `Succeeded` or `Failed`, or — before the admission request only — the
+gateway session that [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) names (active, of
+this launch's attempt and bind). Found before the request, it is reported and the launch exits 0;
+a pod found at the pod create refuses with exit 3
+([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)).

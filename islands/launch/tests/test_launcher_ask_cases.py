@@ -105,7 +105,7 @@ def _launch(world_id: str, knobs, kwargs, task, rnd, body, answer):
     stack = load_stack_world("stack-platform").get("row")
     world = load_world(world_id)
     gw = Gateway(None if answer == "none" else world, body)
-    adm = LauncherAdmission(gw, lambda _p: OK_TOKEN, lambda _sa: MINTED)
+    adm = LauncherAdmission(gw, lambda _p: OK_TOKEN, lambda _sa: MINTED, read_pod=lambda _ns, _name: None)
     with allure.step(f"given world {world_id}, knobs {knobs}, args {kwargs}, task {task} r{rnd}"):
         result = adm.ask(knobs, stack, "platform-repo", task, round=rnd, run="r", **kwargs)
     for req in gw.posts():
@@ -202,7 +202,7 @@ def test_helper_refusal_takes_the_fallback_exit(fallback, expected) -> None:
         knobs["AGENT_GATEWAY_FALLBACK_EXIT"] = fallback
     stack = load_stack_world("stack-platform").get("row")
     gw = Gateway(None, None)
-    adm = LauncherAdmission(gw, lambda _p: OK_TOKEN, lambda _sa: MINTED)
+    adm = LauncherAdmission(gw, lambda _p: OK_TOKEN, lambda _sa: MINTED, read_pod=lambda _ns, _name: None)
     result = adm.ask(knobs, stack, "platform-repo", "issue-1", round="1", run="r")
     assert result.admission.rc == 2 and gw.posts() == []
     assert result.exit == expected

@@ -46,7 +46,10 @@
 #   output     = the sitting's GitHub writes (issues, labels, one `intake:` comment per ruling — the
 #                brief's outcomes) + the receipt, inputs, brief, transcript and an A1 manifest in the
 #                bucket; then ONE /coordinate ring for the platform stack when anything was queued.
-#   belts      = island_intake_* gauges (job island_intake; island_intake_source_inputs{source} =
+#   belts      = island_intake_* gauges (job island_intake; island_intake_queued = issues carrying agent/queued
+#                after the run's writes (the belt + a read-back of every issue a queue-class ruling names) and
+#                island_intake_queue_rulings = the queue-class rulings, landed or not, homelab#3812;
+#                island_intake_source_inputs{source} =
 #                the dig / member / reread / gap / escape / wait / stale split — DISJOINT, summing to
 #                island_intake_inputs: `reread` = re-reads with no `stale`, `stale` = every re-read carrying
 #                one (the wait source's own rows and pile rows it or the pile's ledger marked); the wait read's
@@ -69,6 +72,9 @@
 #                in every leaf. The Secret ref is `optional` so the pod starts and the bootstrap refuses an
 #                empty token loudly (exit 1; the sitting leaf pushes its metrics first) — never a
 #                CreateContainerConfigError that hangs until the deadline, never another identity.
+#                The sitting leaf also MOUNTS that Secret (GH_TOKEN_FILE): the env copy is a pod-start
+#                snapshot of a ~1h token, a sitting runs up to 4 h, so its gh reads the live file
+#                (scripts/sitting.sh §THE LIVE TOKEN, homelab#3812).
 #                The sitting leaf also carries INTAKE_READ_GH_TOKEN (Secret `intake-read-git`, contents:read on
 #                stacks' source repos only, intake-read-git.yaml) — optional, never a fallback.
 #   toolchain  = the worker base image (agent-base — its tag is the one kustomization.yaml line)
@@ -189,6 +195,11 @@ spec:
         projected:
           sources:
             - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }
+      # homelab#3812: Secret intake-git as a FILE — kubelet rewrites it as ESO re-mints the token (45m), so the
+      # sitting leaf's gh reads a live token however long it runs (coordinator-session.sh's coordinator-git
+      # shape). Optional, like the env ref: an absent Secret is the bootstrap's loud refusal, not a hung pod.
+      - name: intake-git
+        secret: { secretName: intake-git, optional: true }
     templates:
       # THE WALK — the island list first, then one `intake-retry` per name. The expanded steps are one
       # step group: a failed island leaves its siblings running, and the group (so the workflow)
@@ -416,6 +427,10 @@ spec:
             - { name: OTEL_RESOURCE_ATTRIBUTES, value: "service.name=claude-code,role=coordinator,lane=intake,stack=platform" }
             - name: GH_TOKEN
               valueFrom: { secretKeyRef: { name: intake-git, key: GH_TOKEN, optional: true } }
+            # The SAME Secret's live copy (the intake-git volume): GH_TOKEN above is frozen at pod start with
+            # 15-60 min left, and the labels are a sitting's last writes (homelab#3812). sitting.sh puts a gh
+            # wrapper that re-reads this file per call first on PATH; the env stays the bootstrap clone's.
+            - { name: GH_TOKEN_FILE, value: "/var/run/intake-git/GH_TOKEN" }
             # A stack's read-only SOURCE repos (a deployment repo its facts file reads): the same App,
             # a contents:read token (agents/coordinator/intake-read-git.yaml). Only this leaf runs a
             # sitting's reads. Absent is normal — no refusal, and nothing falls back to or from it.
@@ -452,6 +467,7 @@ spec:
           volumeMounts:
             - { name: work, mountPath: /work }
             - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
+            - { name: intake-git, mountPath: /var/run/intake-git, readOnly: true }
           command: [bash, -lc]
           args:
             - |
@@ -473,7 +489,7 @@ spec:
                     for m in probe_ok inputs; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
                     printf '# TYPE island_intake_source_inputs gauge\n'
                     for s in dig member reread gap escape wait stale; do printf 'island_intake_source_inputs{source="%s"} 0\n' "$s"; done
-                    for m in session_ran ruled queued review_ran; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
+                    for m in session_ran ruled queued queue_rulings review_ran; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done
                     printf '# TYPE island_intake_wait_records gauge\n'
                     for c in H R O U; do printf 'island_intake_wait_records{class="%s"} 0\n' "$c"; done
                     for m in false_waits false_wait_items; do printf '# TYPE island_intake_%s gauge\nisland_intake_%s 0\n' "$m" "$m"; done

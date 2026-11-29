@@ -2919,6 +2919,18 @@ if [ -n "$DOCKER" ]; then
             '  http = true' \
             '  insecure = true' \
             > /docker-run/buildkitd.toml
+          # Guest kernel log (homelab#3831): the kata guest's kmsg is on no host and in no log
+          # stack, so a mount the guest kernel refuses left no line anywhere. Every record goes
+          # to this sidecar's stdout (Loki: container="dind", prefix `guest-kmsg:`) and to the
+          # shared /docker-run/guest-kmsg.log, whose tail pr-open prints when the gate is red.
+          # The loop re-opens after a ring overrun (the read fails with EPIPE); the seq check
+          # drops the replay that re-open causes.
+          # >>>REPLAY:guest-kmsg>>>
+          guest_kmsg_reader() {   # stdin: /dev/kmsg records → stdout (prefixed) + the file $1
+            awk -F, -v out="$1" '/^ / { next } ($2 + 0) > last || NR == 1 { last = $2 + 0; print "guest-kmsg: " $0; print $0 >> out; fflush(); fflush(out) }'
+          }
+          # <<<REPLAY:guest-kmsg<<<
+          ( while :; do cat /dev/kmsg 2>/dev/null; sleep 5; done | guest_kmsg_reader /run/guest-kmsg.log ) &
           exec dockerd-entrypoint.sh dockerd --host=unix:///run/docker.sock --group=1000
       volumeMounts:
         - { name: docker-run, mountPath: /run }

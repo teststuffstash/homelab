@@ -1,0 +1,9 @@
+{
+  "_comment": "The gateway's wire declarations (GW-WIRE-PROBE, gateway/specs/endpoints/wire.md), read from GATEWAY_WIRE. A codeowner path: each change is the operator's merge (Goal #3300 acceptance 4). The codex-models probe: rail codex, GET /models, client_version 0.155.0 (the floor #3296 names), every 6 h. Its allowlist keeps the three strings #3296's view reads per model — slug, visibility, minimal_client_version — read off the first record's structure; every other string stays a length.",
+  "probes": {
+    "codex-models": { "rail": "codex", "path": "/models", "query": { "client_version": "0.155.0" }, "interval_s": 21600 }
+  },
+  "keep_keys": {
+    "codex-models": ["slug", "visibility", "minimal_client_version"]
+  }
+}
