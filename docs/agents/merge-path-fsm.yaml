@@ -130,7 +130,7 @@ transitions:
     name: review dispatch
     owner: exporter edge (POST → Sensor → review WorkflowTemplate) + */15 CronWorkflow backstop
     when: "green ∧ ¬conflicted ∧ armed ∧ bot_review_at_head=none ∧ ¬automerge-lane ∧
-      ¬agent_error ∧ reviewer.enabled ∧ capacity — ONE dispatch per (repo, base) LANE per tick
+      ¬agent_error ∧ ¬agent_blocked ∧ reviewer.enabled ∧ capacity — ONE dispatch per (repo, base) LANE per tick
       (ADR-125 (1)). CURRENCY IS NOT A PRECONDITION (homelab#1422, 2026-09-05): a BEHIND-but-green
       PR that has never been reviewed is admitted to its FIRST review. Re-review on a BEHIND branch
       was already allowed — MP-T04. GREEN requires every REQUIRED context of the base branch to have
@@ -150,6 +150,7 @@ transitions:
       - agents/replay/fixtures/review-pick/only-cancelled-held
       - agents/replay/fixtures/review-pick/behind-cr-no-content-held
       - agents/replay/fixtures/review-pick/behind-first-review-admitted
+      - agents/replay/fixtures/review-pick/blocked-cr-rebased-held
       - agents/replay/fixtures/reviewer-currency/behind-proceeds
       - agents/replay/fixtures/reviewer-currency/dirty-skips
     guards:
@@ -382,6 +383,10 @@ transitions:
         anchor: { file: agents/review-reflex.sh, pattern: "ROUNDS EXHAUSTED" }
       - desc: "reflex pick excludes agent/arbitrate (no re-trip loop)"
         anchor: { file: agents/review-reflex.sh, pattern: 'index\("agent/arbitrate"\)' }
+      - desc: "reflex pick excludes agent/blocked (a PR parked for a human is not re-reviewed when its head moves)"
+        anchor: { file: agents/review-reflex.sh, pattern: 'index\("agent/blocked"\)' }
+      - desc: "exporter review edge excludes agent/blocked (the same premise as the reflex pick)"
+        anchor: { file: argocd/resources/github-exporter/github-exporter.py, pattern: '"agent/blocked" not in labels' }
       - desc: "scan emits arbitrate units; sibling clauses exclude the label"
         anchor: { file: agents/coordinator-scan.sh, pattern: 'arbitrate\|' }
       - desc: "the exclusion set is the PR's OWN terminal labels, and agent/blocked is one of them — the coordinator's own arbitrate/ci-red escalate terminal writes it on the PR, and the BLOCKED-SOURCE hold at :2160 answers a different question (is the SOURCE ISSUE gated), so it cannot cover a PR with no Fixes link (homelab#1097; PR #1094 re-dispatched every tick)"
