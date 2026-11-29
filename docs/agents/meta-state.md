@@ -22,8 +22,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   - **#3831:** operator picked the diagnostic first (11-29). PR #3862 = guest kmsg from the dind sidecar to Loki +
     `pr-open`'s red-gate print. On merge: drop oracle-fleet#1150's blockedBy edge so r3 dispatches; read its
     `guest-kmsg:` lines (`{container="dind"}`) if it goes red again.
-  - **#3296:** PR #3863 (operator go 11-29) allowlists `slug`/`visibility`/`minimal_client_version`; after merge the next
-    probe is the old record + 6 h, then re-rule #3296 against
+  - **#3296:** #3863 merged 11-29 (allowlist `slug`/`visibility`/`minimal_client_version`, mounted 17:27Z). The next
+    probe is due 19:35Z; once the record shows real values, re-rule #3296 against
     `GET /wire/codex-models`.
   - **Operator read-after:** #3848, #3850, #3851, #3852, #3855, #3856, #3857 merged on bot approval alone.
     #3773 (FU-147) closed by the operator 11-29.
