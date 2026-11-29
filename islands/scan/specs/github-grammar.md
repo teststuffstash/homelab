@@ -11,8 +11,7 @@ Today the state rides 15 labels (8 `agent/*` states + 7 class/verdict labels) an
 for five facts — admission, class, budget, one lifecycle state, a Goal verdict
 ([§Interfaces are redrawn at the cut](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)).
 ADR-122 (3) already rules the target: **one machine block, one parser**. The parser exists
-(`agents/issue_body.py`, 13 keys); the labels have not moved into it
-([SCAN-GH-ONE-BLOCK](#scan-gh-one-block), unbuilt). The authoritative label table is the brief's
+(`agents/issue_body.py`, 13 keys); admission, the lifecycle state and the Goal verdict stay labels by ruling, and one reader gives the five facts from one read ([SCAN-GH-ONE-BLOCK](#scan-gh-one-block)). The authoritative label table is the brief's
 §State machine ([agents/coordinator/README.md](../../../agents/coordinator/README.md)); labels are
 provisioned by the AgentStack claim (`labels:` → IssueLabels), never ad hoc. Terms:
 [glossary.md](glossary.md), [docs/glossary.md](../../../docs/glossary.md).
@@ -27,7 +26,7 @@ its writers, the machine block keys, and the marker shapes.
 | [SCAN-GH-LABELS](#scan-gh-labels) | `labels` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: the `*-graphql-drained` rows) |
 | [SCAN-GH-BODY](#scan-gh-body) | `machine_block` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `body-block-malformed`, `queued-body-tsv`, `touches-malformed`) |
 | [SCAN-GH-MARKERS](#scan-gh-markers) | `markers` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `blocked-on-anchor`, `c4c5-infeasible`, `state-fp`) |
-| [SCAN-GH-ONE-BLOCK](#scan-gh-one-block) | `machine_block_redrawn` | 🚧 WIP → #3461 — ADR-122 (3) / P3, not built |
+| [SCAN-GH-ONE-BLOCK](#scan-gh-one-block) | `item_facts`, `issue_read` | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_item_facts.py over recorded world `goal-checkpoint`; no evidence publisher for this root (comparison: none — no replay family holds this requirement) |
 
 ### SCAN-GH-LABELS
 
@@ -50,7 +49,7 @@ Every write rides the REST label endpoints through `gh_label_add` / `gh_label_rm
 mutation, and a drained installation GraphQL pool failed it while REST still served (homelab#2476,
 FU-290). A relabel adds the new label before removing the old and re-reads the end state (IL-T16;
 the brief's "Never leave a relabel half-applied"). A refused write is one loud line and never
-becomes a different write. The scan reads `agent-fix` for the board only, never as a dispatch
+becomes a different write. A picked PR that already carries the reviewer bot's APPROVED at its head is the reflex's impossible verdict state ([SCAN-REFLEX-BREAKER](review-reflex.md#scan-reflex-breaker)). The scan reads `agent-fix` for the board only, never as a dispatch
 precondition (ADR-122 (2), ADR-109).
 
 > **External:** MUST — [GitHub REST · Issues › Labels § Add labels to an issue](https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue) (page and anchor not read this session — verify during implementation) — the endpoint auto-creates a missing label grey; the island creates it first with its colour (`gh label create --force`) — verify during implementation.
@@ -65,7 +64,7 @@ precondition (ADR-122 (2), ADR-109).
 | conflict-clear-graphql-drained | board | a CLEAN PR still carrying `merge-conflict` | `STUB_GH_GRAPHQL=drained` | `merge-conflict` removed, over REST |
 | error-approved-at-head-graphql-drained | — | one bot APPROVED verdict already at the head the reflex picked | `IN_V_HEAD=1 IN_V_HEAD_APPROVED=1 STUB_GH_GRAPHQL=drained` | `agent/error` added, over REST |
 | arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap) | `IN_ROUNDS_TOTAL=12 STUB_GH_GRAPHQL=drained` | `agent/arbitrate` created with its colour, then added, over REST |
-| handoff-graphql-drained | approved | an approved `major` PR wearing `agent/in-progress` | `STUB_GH_GRAPHQL=drained` | `major/awaiting-human` added, then `agent/in-progress` removed, then the labels re-read, over REST |
+| handoff-graphql-drained | approved | a `major` PR wearing `agent/in-progress` whose evidence check passes: the bot's APPROVED at head carries the four headings ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)) | `STUB_GH_GRAPHQL=drained` | `major/awaiting-human` added, then `agent/in-progress` removed, then the labels re-read, over REST |
 | parks-graphql-drained | verdict | an issue with an `AGENT_INFEASIBLE:` verdict, wearing `agent/in-progress` and `agent/error` | `STUB_GH_GRAPHQL=drained` | `agent/blocked` added, then `agent/in-progress` and `agent/error` removed, then the labels re-read, over REST |
 | us-case-labels-graphql-drained | spread | four open items the fleet case "us" latches | `STUB_GH_GRAPHQL=drained` | `agent/error` added to each of the four, over REST |
 
@@ -81,9 +80,9 @@ Every body-grammar read in the scan goes through the one parser, `agents/issue_b
 (`ib_get`, `coordinator-scan.sh:100-112`): the machine block between two `---` lines at the top of
 the body, flat `key: value`, the 13 ADR-122 keys case-sensitive. The scan reads `Touches:`
 (footprint holds), `Base:` (the lane), `Class:` (the unit's class), `Revert:` and `Budget:`
-(the latter through `goal-budget.sh`). A key absent from the block falls back to its legacy
-line-anchored form and prints `LEGACY-GRAMMAR <key> <ref>` on stderr — the transition's only
-progress meter. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
+(the latter through `goal-budget.sh`). A key absent from the block is read from its legacy
+line-anchored form when the body has one, and each key read that way prints one `LEGACY-GRAMMAR <key> <ref>` line on stderr — the transition's only
+progress meter; a key found in neither prints nothing. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
 key, unterminated fence: exit 2) **holds** the issue, reported once with the parser's own message
 (rule #6 — every caller treats exit 2 as a hold, never as "absent"). A `Touches:` line written in a
 form the parser cannot read (bold, bulleted) is reported as `TOUCHES-MALFORMED` and the issue
@@ -129,7 +128,7 @@ line, never matched as a substring, so a quote of one is inert:
 redrawn contract is one typed event per ride outcome ([§Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)
 "Observability"), unverified — expected to replace `agent-event` and `ci-cause:` first.
 
-**World:** `line1` (`blocked-on-anchor`), `verdict`/`inert` (`c4c5-infeasible`).
+**World:** `line1` (`blocked-on-anchor`), `verdict`/`inert` (`c4c5-infeasible`). In `line1` the item is a PR the `arbitrate` clause would take, and a marker a row places on its ruling comment is `blocked-on: human`, unresolved. Under `STUB_GH_GRAPHQL=drained` every GraphQL mutation fails while REST serves ([worlds](worlds/README.md#env-conditions-cross-cutting)); the item has no marker, so it is ordinary, and the label write that follows rides REST ([SCAN-GH-LABELS](#scan-gh-labels)) and lands.
 
 #### Where does a `blocked-on:` marker count?
 
@@ -149,16 +148,45 @@ redrawn contract is one typed event per ride outcome ([§Interfaces](../../../do
 
 ### SCAN-GH-ONE-BLOCK
 
-The redrawn grammar: the five facts the labels and keys carry today live in **one machine block**,
-read by the one parser and written by the one writer (ADR-122 (3); P3 of
-[§The plan](../../../docs/spikes/context-and-autonomy.md#the-plan-ordered-each-step-one-session--one-pr--a-settle-number)):
-admission (`agent/queued` today), class (`Class:` — done), budget (`Budget:` — done), the one
-lifecycle state (`agent/in-progress|review|blocked|done|error|arbitrate` today), and a Goal
-verdict. `grep -l 'Touches:'` over `agents/ scripts/ .agents/` returning the library and the
-authoring writer only is P3's settle number. Unbuilt: the state and admission facts are labels;
-the legacy line-anchored reads are still served; the PR side (`merge-conflict`, `major`,
-`automerge`, `deps-review`) has no block at all. ⚖ Whether a lifecycle state belongs in an
-editable body or stays a label (GitHub's label events give the [aging](glossary.md#aging) read a
-free timestamp) is open — the design session's call, not this page's.
+The five facts of an issue — admission, class, budget, the lifecycle state, a Goal verdict — are read once, by one reader, from one read of the issue (`gh api repos/<owner/repo>/issues/<n>`): `python -m scan_island.item_facts <owner/repo> <n>` prints them on standard output as one JSON line, the schema's `item_facts`, with its keys in the order `admission`, `class`, `budget`, `state`, `verdict`, and exits 0. It writes nothing. Where each fact lives:
 
-_Evidence: none yet — unverified._
+| fact | lives in | printed as |
+|---|---|---|
+| admission | the label `agent/queued` | `"queued"` when the issue carries it, else `"inert"` |
+| class | the machine block's `Class:` | the parser's answer for `Class`, verbatim; `null` when it answers none |
+| budget | the machine block's `Budget:`; while the legacy read is served ([SCAN-GH-BODY](#scan-gh-body)), a `Budget:` line outside a block | the parser's answer for `Budget`, verbatim, a string; `null` when it answers none |
+| lifecycle state | the labels `agent/in-progress`, `agent/review`, `agent/blocked`, `agent/done`, `agent/error`, `agent/arbitrate` | the list of those the issue carries, without the `agent/` prefix, in this order; `[]` when it carries none |
+| Goal verdict | the labels `goal/validated`, `goal/reverted`, `goal/abandoned` | the list of those the issue carries, without the `goal/` prefix, in this order; `[]` when it carries none |
+
+Every other label (`task/*`, `agent-fix`, `goal/post-launch`, …) is not read here.
+
+⚖ Admission and the lifecycle state stay labels; the machine block does not carry them (ruled by the island drive, 2026-11-30, #3461). [Aging](glossary.md#aging) counts from the newest `agent/queued` label event ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)), and a key in the body has no event of its own. Every state write is one REST label call, added before the old one is removed ([SCAN-GH-LABELS](#scan-gh-labels)); a state in the body is a rewrite of the whole body by each of its writers, and one rewrite replaces another's. Plan step P3 gives the labels one vocabulary file and the body grammars one library. The alternative is `Admission:` and `State:` keys in the block. ⚖ The Goal verdict stays the label its verdict authority applies; the alternative is a `Verdict:` key, which a human would have to write through the body's writer.
+
+The block is read through the one parser, `agents/issue_body.py json` with the body on its standard input; the island has no parser of its own. ⚖ The reader prints what the parser answers and judges nothing: a `Budget:` line the parser reads in its legacy form is printed as the budget, and the parser's `LEGACY-GRAMMAR <key> <ref>` line passes through to the reader's standard error (`<ref>` is `<owner/repo>#<n>`); the alternative, the block only, would make this reader disagree with every other reader of the same body while the legacy read is served. `Class` has no legacy form. ⚖ The reader runs the file named by the environment variable `SCAN_ISSUE_BODY` when it is set, else `agents/issue_body.py` under the checkout's root (the directory that holds `islands/`), and runs it with the interpreter the reader itself runs under; the alternative is a copy of the parser inside the island, a second parser. A parser the reader cannot run (the file is absent, or it exits with a status other than 0 or 2) makes the issue unreadable, exit 4 (unverified — expected to hold as the failed issue read does: no row runs it). A block the parser refuses (its exit 2: an unknown key such as `State:`, a duplicate key, an unterminated fence) **holds**: the reader prints the one line `HELD: <owner/repo>#<n> <the parser's message>` on standard output, prints no facts line and exits 3. An issue read that fails, answers a body that is not JSON, or lacks a field the schema's `issue_read` requires is **unreadable** ⚖ (the alternative reads an absent field as empty): the reader prints the one line `UNREADABLE: <owner/repo>#<n> <what failed>` on standard output, no facts line, and exits 4; no default is substituted. A `body` that is null is a body with no block.
+
+⚖ An issue that carries two or more state labels, or two or more verdict labels, has them all printed; which one a clause acts on is that clause's ([SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient) has a row on `agent/in-progress` with `agent/error`). The alternative prints one state by a precedence this page would have to invent. ⚖ The class is the block's `Class:`, never the `task/*` label that mirrors it; a value is printed as written, since the parser checks a block's structure and not its values.
+
+Still open on this page: the legacy line-anchored reads are served ([SCAN-GH-BODY](#scan-gh-body)); the PR side (`merge-conflict`, `major`, `automerge`, `deps-review`) is labels only. `grep -l 'Touches:'` over `agents/ scripts/ .agents/` returning the library and the authoring writer only is P3's settle number.
+
+**World:** [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here). The issue is the recorded Goal #3118: it carries the labels `task/goal` and `goal/post-launch`, and its machine block has `Class: goal` and `Budget: 10`. A row's `labels added` cell adds those labels to the recorded ones; its `body` cell says what the body is when it is not the recorded one; its `fault` cell is what the issue read answers when it is not the recording.
+
+#### What does the reader print for an issue?
+
+| description | world | labels added | body | fault | admission? | class? | budget? | state? | verdict? | exit? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| recorded-goal-inert | goal-checkpoint | — | — | — | `"inert"` | `"goal"` | `"10"` | `[]` | `[]` | 0 |
+| queued-label-admits | goal-checkpoint | `agent/queued` | — | — | `"queued"` | `"goal"` | `"10"` | `[]` | `[]` | 0 |
+| two-state-labels-both-printed ⚖ | goal-checkpoint | `agent/error`, `agent/in-progress` | — | — | `"inert"` | `"goal"` | `"10"` | `["in-progress", "error"]` | `[]` | 0 |
+| verdict-label | goal-checkpoint | `goal/validated` | — | — | `"inert"` | `"goal"` | `"10"` | `[]` | `["validated"]` | 0 |
+| no-block | goal-checkpoint | `agent/queued` | the one line `no machine block here` | — | `"queued"` | `null` | `null` | `[]` | `[]` | 0 |
+| legacy-budget-line ⚖ | goal-checkpoint | — | the two lines `no machine block here` and `Budget: 30` | — | `"inert"` | `null` | `"30"` | `[]` | `[]` | 0 |
+| state-key-in-block-holds ⚖ | goal-checkpoint | — | the recorded body with the line `State: review` added inside its block | — | — | — | — | — | — | 3 |
+| issue-read-fails | goal-checkpoint | — | — | the issue read fails | — | — | — | — | — | 4 |
+
+In an input column `—` is the recording unchanged. In an expected facts column `—` means no facts line is printed: with exit 3 the one line on standard output starts `HELD: teststuffstash/homelab#3118 `, with exit 4 it starts `UNREADABLE: teststuffstash/homelab#3118 `.
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "SCAN-GH-ONE-BLOCK.md"
+
+</details>
