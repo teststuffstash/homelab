@@ -47,9 +47,9 @@
 #      `includeOtherPolicies: []`, `background: true` — stay at their defaults): 17 CEL policies, one
 #      row per missed control. Never a hand-written PSS policy here. The chart pull is WAN, like the
 #      chart pins themselves (diff-ci PUSH_HEAVY).
-#   2. The LIBRARY RULES in policy/component/ are VENDORED from kyverno/policies `release-1.19` by
+#   2. The LIBRARY RULES in policy/component/ are VENDORED from kyverno/policies `release-1.20` by
 #      scripts/vendor-kyverno-policies.sh (its MANIFEST is the list, its header says why that branch
-#      and how each CEL-vs-legacy choice was made from the upstream migration audit; the pin is
+#      and which upstream bodies carry a LOCAL PATCH; the pin is
 #      KYVERNO_POLICIES_REF/SHA there, Renovate-bumped, re-fetched on the bump). restrict-image-
 #      registries carries the one LOCAL PATCH (our registry allowlist). Every run re-checks the
 #      vendored copy against upstream (`--check`) — drift is a tool error in the report.
@@ -133,6 +133,11 @@ if ! helm template kyverno-policies kyverno-policies --repo "$KYVERNO_POLICIES_C
 fi
 npss="$(grep -c '^kind: ValidatingPolicy' "$PSS_DIR/kyverno-policies.yaml" || true)"
 [ "$npss" -gt 0 ] || { echo "component-check: FAIL — kyverno-policies chart rendered 0 policies" >&2; exit 2; }
+# what every evaluation must report as loaded (evaluate() checks it): one per ValidatingPolicy document
+NPOLICIES="$(cat "$POLICY_DIR"/*.yaml "$PSS_DIR/kyverno-policies.yaml" | grep -cE '^kind: ValidatingPolicy[[:space:]]*$' || true)"  # [[:space:]]: the chart renders some docs with CRLF
+if grep -qE '^kind: ClusterPolicy[[:space:]]*$' "$POLICY_DIR"/*.yaml "$PSS_DIR/kyverno-policies.yaml"; then
+  echo "component-check: FAIL — a legacy kyverno.io ClusterPolicy is in the set; kyverno 1.20 does not execute them (homelab#3704)" >&2; exit 2
+fi
 # the vendored copy must be what the pin says it is — drift is a tool error, never silently evaluated
 if ! vendor_out="$(bash "$VENDOR" --check 2>&1)"; then
   { echo "== policy/component/ vendored copy out of sync with kyverno/policies $KYVERNO_POLICIES_REF @ ${KYVERNO_POLICIES_SHA:0:12} (run scripts/vendor-kyverno-policies.sh):"; printf '%s\n' "$vendor_out" | sed -n '1,12p'; } >> "$TOOLERR"
@@ -289,6 +294,15 @@ evaluate() {
   kout="$(kyverno apply "$POLICY_DIR" "$PSS_DIR/kyverno-policies.yaml" --audit-warn --resource "$res" "${xargs[@]}" 2>&1)"; krc=$?
   if ! grep -qE '^pass: [0-9]+, fail: [0-9]+' <<<"$kout"; then
     { echo "== $app: kyverno rc=$krc with no summary (tool error, not a finding)"; printf '%s\n' "$kout" | grep -v '^Warning:' | tail -8; } >> "$TOOLERR"
+    nerr=$((nerr+1)); return 0
+  fi
+  # every policy must have LOADED: the CLI skips a whole policy dir it cannot parse one file of, says
+  # so only at -v 3, and exits 0 with a clean-looking summary (homelab#3704 — the kyverno 1.19.2 CLI on
+  # a policies.kyverno.io/v1 PolicyException). Its "Applying N policy rule(s)" line counts one per
+  # ValidatingPolicy, so N must equal the documents handed to it.
+  local nloaded; nloaded="$(sed -n 's/^Applying \([0-9][0-9]*\) policy rule(s).*/\1/p' <<<"$kout" | head -1)"
+  if [ "${nloaded:-x}" != "$NPOLICIES" ]; then
+    echo "== $app: kyverno loaded ${nloaded:-?} of $NPOLICIES policies (a policy file it could not parse drops the whole dir) — tool error, not a result" >> "$TOOLERR"
     nerr=$((nerr+1)); return 0
   fi
   parse_kyverno "$app" "$kout" "$FINDINGS"
