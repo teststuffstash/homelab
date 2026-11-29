@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from launch.gateway_admit import Admission, CallerTokenError, GatewayAdmit, Request
+from launch.same_key import PodRead, PodReadError, SameKeyGate, utc_now
 
 DEFAULT_GATEWAY_URL = "http://agent-gateway.agent-egress.svc.cluster.local:8080"
 DEFAULT_TOKEN_FILE = "/var/run/secrets/agent-gateway/token"
@@ -49,6 +50,19 @@ class Asked:
     admitted: Admitted
 
 
+@dataclass(frozen=True)
+class Riding:
+    """A live holder of the (task, round) was found: exit 0, one stderr line, no request sent."""
+
+    stderr: str
+    admitted: Admitted
+    exit: int = 0
+
+
+def _no_pod_reader(_namespace: str, _name: str) -> str | None:
+    raise PodReadError("no pod read injected")
+
+
 class LauncherAdmission:
     def __init__(
         self,
@@ -56,7 +70,11 @@ class LauncherAdmission:
         read_token_file: Callable[[str], str | None],
         mint: Callable[[str], str],
         clock: Callable[[], str] = lambda: time.strftime("%H%M%S"),
+        read_pod: PodRead = _no_pod_reader,
+        now: Callable[[], str] = utc_now,
     ) -> None:
+        self.read_pod = read_pod
+        self.now = now
         self.clock = clock
         self.transport = transport
         self.read_token_file = read_token_file
@@ -143,14 +161,23 @@ class LauncherAdmission:
         repo: str,
         task: str,
         **kwargs: Any,
-    ) -> Refusal | Asked:
-        """`admit`, then send the request and map the answer: dispatch 0; a defer 1; a fail-closed
+    ) -> Refusal | Riding | Asked:
+        """`admit`, then look for a live holder of the key (a holder: no request, exit 0), send the request and map the answer: dispatch 0; a defer 1; a fail-closed
         1, or `AGENT_GATEWAY_FALLBACK_EXIT` when the wrapper sets one. A session that is not
         handed on (any non-zero exit) is released."""
         admitted = self.admit(knobs, stack_row, repo, task, **kwargs)
         if isinstance(admitted, Refusal):
             return admitted
         body = admitted.body
+        base = knobs.get("AGENT_GATEWAY_URL") or DEFAULT_GATEWAY_URL
+        if _TASKED.match(task):  # a clock-named pod cannot be held before it exists
+            namespace, serviceaccount, pod = admitted.bind.split("/")
+            holder = SameKeyGate(self.read_pod, self.transport, self.now).find(
+                namespace=namespace, pod=pod, task=task, attempt=int(body.get("attempt", 1)),
+                bind={"namespace": namespace, "serviceaccount": serviceaccount, "pod": pod},
+                caller_token=admitted.caller_token, base=base)
+            if holder is not None:
+                return Riding(holder, admitted)
         argv = ["--stack", body["stack"], "--role", body["role"], "--task", body["task"],
                 "--round", str(body["round"]), "--bind", body["bind"]]
         for key in ("harness", "rail", "attempt"):
@@ -160,8 +187,7 @@ class LauncherAdmission:
             argv += ["--canary", f"{body['canary']['model']}@{body['canary']['provider']}"]
         if "harness" in body:
             argv += ["--harnesses", body["harness"]]  # an explicit harness narrows what is run
-        gateway = GatewayAdmit(self.transport, lambda: admitted.caller_token,
-                               knobs.get("AGENT_GATEWAY_URL") or DEFAULT_GATEWAY_URL)
+        gateway = GatewayAdmit(self.transport, lambda: admitted.caller_token, base)
         admission = gateway.admit(argv)
         if admission.rc == 0:
             code = 0
