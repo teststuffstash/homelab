@@ -95,6 +95,7 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 One coordinator pod per `(repo, item)`: before `create`, the launcher reaps a terminal same-key
 pod, refuses a live one, and uses `kubectl create` — never `apply`, which would adopt the live pod
 — as the atomic test-and-set (`session_atomic_gate`, `coordinator-session.sh:600-616`, `:661`).
+When it refuses a live same-key pod the launcher prints one `PREFLIGHT REFUSED` line and exits **3**.
 Exit **3** means a racing dispatcher won the key: the scan marks the unit tried, prints one
 report line and walks to the next unit in the lane; any other non-zero exit flushes the class
 rows and ends the scan with that code (`coordinator-scan.sh:7268-7278`). Exit 0 counts the
@@ -125,6 +126,10 @@ runs claude on the env the gateway returned; a `defer` ends the tick with exit 0
 a refusal before any request or a fail-closed answer falls back, with one loud line, to the old
 proxy path (FU-270 transition fallback). The pod's projected token is pod-bound, so the gateway
 reaps the session when the pod ends ([GW-SESSIONS-LIVENESS](../../../gateway/specs/endpoints/sessions.md#gw-sessions-liveness)).
+The tier follows the unit's clause: `goal-decompose` and `goal-checkpoint` ask `--tier heavy`, every
+other clause passes `""`. A missing caller token is a refusal before any request, so it falls back
+with one loud line like any other refusal. A `--launch` pod ([SCAN-DISPATCH-RERUN](#scan-dispatch-rerun))
+makes no admission: it runs no LLM.
 
 ⚑ gaps (the redrawn contract is not reached):
 - every other stack's coordinator resolves its model via `resolve-model.sh --role coordinator` →
@@ -145,7 +150,7 @@ reaps the session when the pod ends ([GW-SESSIONS-LIVENESS](../../../gateway/spe
 | goal-heavy-tier | — | `dispatch`, clause `goal-decompose` | goal-heavy-tier (asks `tier: heavy`) |
 | defer | — | `defer` | defer (exit 0, no claude) |
 | http-503-fallback | — | 503 | http-503-fallback (old-proxy fallback, one loud line) |
-| no-token-fallback | — | no caller token mounted | no-token-fallback |
+| no-token-fallback | — | no caller token mounted | falls back to the old proxy path, one loud line |
 | oracle-stack | — | stack ≠ platform | oracle-stack (no gateway admission) |
 | launch-pod | — | `--launch` pod | launch-pod (no LLM, no admission) |
 
@@ -174,7 +179,8 @@ launcher itself, never by a coordinator session (IL-T31, homelab#1910): the scan
 argv — verbatim the brief's fix-round line — and no LLM, no model, no rail (`noop-rerun-exec`,
 `coordinator-scan.sh:6661`). Every `--launch` token must be shell-inert or no pod is created
 (exit 2). On success the scan writes a `kind=noop-rerun` event, which spends the directive's one
-re-run; a refusal is a report line, never a second unit.
+re-run; a refusal is a report line, never a second unit. A no-op round whose directive's re-run is
+already spent is not launched a second time: the scan emits the `arbitrate` unit instead.
 
 **World:** the launch-mode bridge; the `arbitrate/no-op-after-directive*` worlds for the emit side.
 
