@@ -420,29 +420,63 @@ spec:
                   {{- end }}
                   {{- if $rum }}
                   # --- consumer profile: RUM/client telemetry (.spec.rum: false renders none) ---
-                  # ⚠ FU-250: no token we hold can create these (403) — a claim rendering them
-                  # stays Workspace Synced=False; the other resources still apply.
-                  # Web Analytics (RUM) for the consumer route. The site is associated with the
-                  # zone (auto_install injects the JS snippet for orange-clouded sites). A
-                  # catch-all rule includes all traffic under the hostname.
-                  # ⚠ Requires account-level API paths in cf-api-proxy allowlist:
-                  #   /client/v4/accounts/{account_id}/rum/site_info  (site CRUD)
-                  #   /client/v4/accounts/{account_id}/rum/v2/        (rules CRUD)
-                  # The zone-scoped web_analytics/rules entry does NOT cover these.
+                  # Web Analytics is ZONE-scoped: one site per zone (a second create is refused with
+                  # 10023 siteInfoForZoneExist), and Cloudflare auto-enrols proxied zones with a site
+                  # plus a catch-all rule (host "*", paths ["*"]) — minutark.ee and eid-demo.com both
+                  # carry one (FU-250). So the claim ADOPTS by construction, no claim field:
+                  #   • the zone already has a site → read it (data source), never write it — its
+                  #     settings (auto_install, lite = the EU-visitor exclusion) stay as they are;
+                  #   • no site → create one (lite = true: Cloudflare's dashboard default, EU
+                  #     visitors not measured).
+                  # The choice is LATCHED at first apply (terraform_data input + ignore_changes): the
+                  # site this Workspace creates appears in the next lookup, and an unlatched predicate
+                  # would destroy it. An import block cannot do this — Terraform 1.5 import ids are
+                  # literals (provider-terraform v1.1.1 embeds 1.5.5; expressions came in 1.6).
+                  # The per-host rule is rendered only when no live catch-all rule covers the zone
+                  # (an auto-enrolled site ships one; adding ours would duplicate it).
+                  # ⚠ Account-level API paths in the cf-api-proxy allowlist: rum/site_info (site
+                  # CRUD + the list lookup) and rum/v2/<ruleset>/rule (rules CRUD).
+                  data "cloudflare_web_analytics_sites" "zone" {
+                    account_id = local.account_id
+                  }
+                  locals {
+                    rum_zone_sites = [for s in data.cloudflare_web_analytics_sites.zone.result : s.site_tag if try(s.ruleset.zone_tag, "") == local.zone_id]
+                  }
+                  resource "terraform_data" "rum_site_mode" {
+                    input = length(local.rum_zone_sites) > 0 ? "adopt" : "create"
+                    lifecycle {
+                      ignore_changes = [input]
+                    }
+                  }
                   resource "cloudflare_web_analytics_site" "rum" {
-                    account_id  = local.account_id
-                    zone_tag    = local.zone_id
+                    count        = terraform_data.rum_site_mode.input == "create" ? 1 : 0
+                    account_id   = local.account_id
+                    zone_tag     = local.zone_id
                     auto_install = true
-                    enabled     = true
-                    host        = "{{ $host }}"
+                    enabled      = true
+                    lite         = true
+                    host         = "{{ $host }}"
+                  }
+                  # Keyed on the lookup, not the latch: a data source depending on a pending resource
+                  # is read at apply, and the rule's count below must be known at plan.
+                  data "cloudflare_web_analytics_site" "rum" {
+                    count      = length(local.rum_zone_sites) > 0 ? 1 : 0
+                    account_id = local.account_id
+                    site_id    = local.rum_zone_sites[0]
+                  }
+                  locals {
+                    rum_ruleset_id = try(cloudflare_web_analytics_site.rum[0].ruleset.id, data.cloudflare_web_analytics_site.rum[0].ruleset.id)
+                    rum_catch_all = length([for r in try(data.cloudflare_web_analytics_site.rum[0].rules, []) : r
+                      if r.host == "*" && contains(coalesce(r.paths, []), "*") && coalesce(r.inclusive, false) && !coalesce(r.is_paused, false)]) > 0
                   }
                   resource "cloudflare_web_analytics_rule" "rum" {
-                    account_id  = local.account_id
-                    ruleset_id  = cloudflare_web_analytics_site.rum.ruleset.id
-                    host        = "{{ $host }}"
-                    inclusive   = true
-                    is_paused   = false
-                    paths       = ["*"]
+                    count      = local.rum_catch_all ? 0 : 1
+                    account_id = local.account_id
+                    ruleset_id = local.rum_ruleset_id
+                    host       = "{{ $host }}"
+                    inclusive  = true
+                    is_paused  = false
+                    paths      = ["*"]
                   }
                   {{- end }}
                   {{- end }}
@@ -571,7 +605,7 @@ spec:
                         matchLabels: { app: {{ $res }}-cloudflared }
                   containers:
                     - name: cloudflared
-                      image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+                      image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
                       args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run", "--token", "$(TUNNEL_TOKEN)"]
                       env:
                         - name: TUNNEL_TOKEN

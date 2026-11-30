@@ -15987,3 +15987,12 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - Drive acts beyond dispatch: codeowner approval of #3914 (twice — its own conflict merges dismissed the first); four conflict merges into goal / PR branches (#3914 ×3, #3908); two seat recordings (`kube-sessions` #3913, `kube-workflows` #3930); the recorder fix for the `last-applied-configuration` annotation (found by the pre-commit read of the first recording); #3895 filed (launcher releases a live ride's session).
 - Drive mistakes, all caught: a stray `/tmp` symlink committed in #3930 (`git add -A`; code reviewer blocked it); #3931 queued for a minute with a deleted `Base:`; an empty Workflow call.
 
+## 2026-11-30 05:48Z → 14:15Z — the second scan island drive (seat + subagents, unattended)
+
+- Log: `.claude/skills/island-drive/logs/scan-2026-11-30.jsonl` (30 wakes; every stall, park, approval and error is a record there).
+- Assembled on master: Goal #3916 (PR #3944, the first clauses) and Goal #3946 (PR #3980, the launcher's atomic gate). Admitted and cut: Goal #3986 (two transient holds) and Goal #3992 (item argv flags + two dispatch comparisons); both have every child merged and their assemblies (#4007, #4008) in review with one loop-minted fix child each.
+- Feed: 6 sittings with 14 lens runs (the rows lens on the launcher's own inputs for the first time — pinned process tree + masked spec section); the lenses stopped 5 blocking findings before a ride (#3987 ×1, #3990 ×3, #3994 ×1).
+- The island gate went red on master for 89 min (07:35Z→09:04Z): the old reflex got a fix (#3873) the island did not mirror — the brief's known trap. Ruled and fixed as #3976 (PR #3981, first round), class fix #3978 (PR #3985: the diff-ci row selects the island gate for old-member scripts and replay families, held by a test).
+- Drive acts beyond dispatch: three conflict merges into Goal bases (#3916 ×1, #3946 ×2) and one fast-forward (#3992), each with the island gate run; two assembly-description repairs (#3944, #4007); one dismissal of a description-only change request (#3944); a re-run of a cancelled CI run that held approved PR #4002 for 50 min; one approval (#4002, on a wrong theory — harmless); two issue-body repairs (#3949, #4013); two seat PRs (#3996 the facts file, three rounds; #4000 the diff-ci row for #3994).
+- Parked for the operator: the reflex and signals switch-overs (#3936, #3991), PR #3974, and the platform findings listed in the meta-state PICKUP.
+

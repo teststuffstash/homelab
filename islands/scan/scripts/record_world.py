@@ -62,6 +62,14 @@ and marked `auth: none`.
 for each named issue, its comments and its events. It declares no write. It fails when the issue list
 answers 200 entries (the `--limit`: the list may have been cut).
 
+    uv run --frozen python scripts/record_world.py issue-board --add issue-reads <issue> [<issue> …]
+
+`--add issue-reads` adds, for each named issue, the issue read (`gh api repos/<repo>/issues/<n>`) and the
+dependency read (`gh api repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100`): one file per read,
+one entry per read in `provenance.yaml`'s `reads` with its own `recorded_at` and `recorder_commit`; no existing
+line changes and no recorded read is performed again. It fails, writing nothing, when a dependency read
+answers an empty list.
+
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
 github/rest-api-description repo, at a named commit) into `schemas/`. The answers in `writes/` are
@@ -599,6 +607,44 @@ def add_writes(args: argparse.Namespace) -> int:
     return 0
 
 
+def issue_reads(n: str) -> list[list[str]]:
+    """The issue read (`parent_issue_url`, `issue_dependencies_summary`) and the dependency read of one issue."""
+    return [["api", f"repos/{REPO}/issues/{n}"], ["api", f"repos/{REPO}/issues/{n}/dependencies/blocked_by?per_page=100"]]
+
+
+def add_issue_reads(args: argparse.Namespace) -> int:
+    """`--add issue-reads <issue> …`: the issue read and the dependency read of each named issue; nothing recorded is read again."""
+    if not args.prs:
+        raise SystemExit("record_world: --add issue-reads names the issues whose reads to record")
+    world = Path(args.out) / args.world
+    prov_path = world / "provenance.yaml"
+    if not prov_path.is_file():
+        raise SystemExit(f"record_world: {args.world} is not recorded — nothing to add to")
+    text = prov_path.read_text("utf-8")
+    refuse_private(REPO)  # before any other read
+    commit = recorder_commit()
+    reads = [Read(argv, "") for n in args.prs for argv in issue_reads(n)]
+    for r in reads:
+        r.file = file_for(r.argv)
+        if (world / r.file).exists() or f"file: {_y(r.file)}" in text:
+            raise SystemExit(f"record_world: {args.world} already holds {r.file}")
+    answers: list[bytes] = []  # every read first: a failing read leaves the world untouched
+    for r in reads:
+        answers.append(perform(r))
+        r.recorded_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        r.recorder_commit = commit
+        if r.argv[1].endswith("/dependencies/blocked_by?per_page=100") and json.loads(answers[-1]) == []:
+            raise SystemExit(f"record_world: {r.argv[1]} answers an empty list — a row has no blocker to copy; nothing recorded")
+    for r, body in zip(reads, answers, strict=True):
+        (world / r.file).write_bytes(body)
+    lines = text.split("\n")
+    at = lines.index("writes:")
+    added = [line for r in reads for line in read_lines(r)]
+    prov_path.write_text("\n".join([*lines[:at], *added, *lines[at:]]), "utf-8")
+    print(f"record_world: {args.world} — {len(reads)} read(s) added → {world}")
+    return 0
+
+
 def _recorded_items(text: str) -> list[int]:
     m = re.search(r"^items: (\[.*\])$", text, re.M)
     if not m:
@@ -610,12 +656,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "writes"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "writes", "issue-reads"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "writes": add_writes}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "writes": add_writes, "issue-reads": add_issue_reads}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:

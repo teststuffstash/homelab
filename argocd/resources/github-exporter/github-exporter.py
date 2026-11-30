@@ -972,6 +972,7 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
         and not draft
         and "automerge" not in labels
         and "agent/error" not in labels
+        and "agent/blocked" not in labels
     )
     if not reviewable or not head_sha:
         return
@@ -4399,6 +4400,31 @@ def self_test():
             "re-extract it (the yq one-liner is in dependency-coverage.promtool-rules)\n"
             + "\n".join(_shipped_cov) + "\n--- fixture ---\n" + "\n".join(_fixture_cov))
 
+    # review edge: a PR parked agent/blocked is not POSTed; the same PR without the label is.
+    _rv_saved, _rv_posts = (REVIEW_WEBHOOK_URL, urllib.request.urlopen), []
+
+    class _RvResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    def _rv_open(req, timeout=None):
+        _rv_posts.append(json.loads(req.data)["number"])
+        return _RvResp()
+
+    globals()["REVIEW_WEBHOOK_URL"], urllib.request.urlopen = "http://review.invalid/review", _rv_open
+    try:
+        for _rv_n, _rv_labels in ((201, {"deps-review", "agent/blocked"}), (202, {"deps-review"})):
+            maybe_dispatch_review(
+                "selftest-review-edge", _rv_n, "a" * 40, ci_state="success",
+                review_decision="changes_requested", armed=True, draft=False, labels=_rv_labels,
+                newest_commit_at="2026-08-19T12:00:00Z", newest_review_at="2026-08-19T10:00:00Z")
+    finally:
+        globals()["REVIEW_WEBHOOK_URL"], urllib.request.urlopen = _rv_saved
+    assert _rv_posts == ["202"], (
+        f"review edge: expected one POST, for the PR without agent/blocked — got {_rv_posts}")
     print("github-exporter self-test: OK (graphql rate-limit pool source (2026-09-25), closing-keyword regex coverage, goal walk, budget parse, verdict, membership, "
           "fallback query, queued-age series + alert wiring, agent-goals record pins + join "
           "shape, conflict edge-trigger, queued label-transition edge-trigger, vendor status "

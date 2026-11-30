@@ -98,6 +98,29 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] island-drive-G8 — 2026-11-30: `log.sh … snapshot -` read nothing (the heredoc was python's stdin);
       fixed in place the first wake. Kept as a sighting: the skill's tooling shipped unrun.
 
+- [ ] island-drive-G9 — 2026-11-30 (second drive, log `island-drive/logs/scan-2026-11-30.jsonl`): G2–G5 re-sighted
+      as written (30-min Monitor expiry used as the heartbeat; 14 false codeowner-gate/park events on island-only
+      PRs; the rows lens needs the mask step — done by hand this time from `islands/intake/scripts/sitting.sh`
+      `_mask` + the pinned wheel, the recipe §Sittings should carry; one ring per repair pass held). G6 re-sighted
+      twice (Goal #3946's assembly conflicted with master on two shared pages).
+- [ ] island-drive-G10 — 2026-11-30: `pipeline.sh` prints an item with an `intake: standing` ruling as
+      `unruled` (#3775 all day), and a queued item's age counts the time it was natively blocked (STALL at 71–101 m
+      for #3988/#3989 the minute their blocker closed). Both read as work for the drive and are not.
+- [ ] island-drive-G11 — 2026-11-30: the stall table has no row for "approved, up to date, green — still
+      BLOCKED". Two causes met: the required `iac-sentinel` status not yet posted (serial, ~15 min per run; read
+      the commit statuses against the ruleset's required contexts), and the latest required `ci` being a CANCELLED
+      duplicate run (read `statusCheckRollup` via GraphQL — `gh pr checks --required` says pass; re-run the
+      cancelled run). The drive approved #4002 on a wrong theory before reading the rollup.
+- [ ] island-drive-G12 — 2026-11-30: an assembly PR needs the drive after every late child: the description must
+      gain the child (coverage line + Spec changes block) or the code reviewer blocks, and a description-only
+      CHANGES_REQUESTED is cleared only by dismissing it (the reviewer stands aside on its own verdict). The skill
+      should list both acts under the review row; a loop-minted fix child may also carry a directory-wide
+      `Touches` that holds it behind an unrelated ride (#4013) — narrow it on sight.
+- [ ] island-drive-G13 — 2026-11-30: a lens subagent's Write to the scratchpad can be refused by the harness
+      ("return findings as text"); the lens prompts should say "write the findings file with a shell heredoc".
+      And the seat's own facts PR (#3996) took three rounds because counts were taken from the index, not the
+      test tree — a facts-file PR states where each count was read.
+
 ## onboard-metal-node
 
 - [x] onboard-G1 — post-install registrations that `Ready` does not gate (BGP neighbour 07-28,

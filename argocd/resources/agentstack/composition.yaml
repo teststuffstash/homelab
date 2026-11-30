@@ -615,7 +615,7 @@ spec:
                         - name: crashnet
                           # The coordinator image (bash + jq + s5cmd), same pin as the loop
                           # CronWorkflows above — the deploy-pin sweep bumps them together.
-                          image: registry.teststuff.net/agent-coordinator:2026.11.25-gcac2dc85aa38
+                          image: registry.teststuff.net/agent-coordinator:2026.11.30-gcac2dc85aa38
                           command: ["bash", "-lc"]
                           args:
                             - |
@@ -828,7 +828,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.11.25-gcac2dc85aa38
+                      image: registry.teststuff.net/agent-coordinator:2026.11.30-gcac2dc85aa38
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -911,7 +911,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.11.25-gcac2dc85aa38
+                      image: registry.teststuff.net/agent-coordinator:2026.11.30-gcac2dc85aa38
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -987,7 +987,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.11.25-gcac2dc85aa38
+                      image: registry.teststuff.net/agent-coordinator:2026.11.30-gcac2dc85aa38
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1231,7 +1231,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-base:2026.11.28-gdc5b3f403519
+                      image: registry.teststuff.net/agent-base:2026.11.30-gdc5b3f403519
                       command: ["bash", "-lc"]
                       args:
                         - |
