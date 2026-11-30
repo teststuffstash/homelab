@@ -357,8 +357,16 @@ owns those). Its footprint leaves the hold set for that pass with one report lin
 own phantom handling ([SCAN-CLAUSE-PHANTOM](#scan-clause-phantom)) is unchanged. ⚖ Releasing is
 the judgment: a writer-less label otherwise holds every overlapping sibling for as long as the
 label stands (two goal children held a master sibling 3.5 days, 2026-11-16), while a wrong release
-costs at worst two concurrent PRs on one path, which the merge path already absorbs. An unreadable
-pod, session-pod or open-PR read keeps every footprint. The footprint is not scoped by `Base:`.
+costs at worst two concurrent PRs on one path, which the merge path already absorbs. In the old member an unreadable
+pod, session-pod or open-PR read keeps every footprint; the island's entry stops instead (below). The footprint is not scoped by `Base:` — unverified, no row: no row's in-progress issue carries a `Base:`.
+
+The footprint hold's entry is `python -m scan_island.scan.holds.footprint <owner/repo> --facts <file>`. It reads `unit <unit> <base>` lines on standard input ([SCAN-CLAUSE-QUEUED](#scan-clause-queued)) and prints each one unchanged, or in its place `hold transient footprint <owner/repo>#<n> overlaps=#<a>[,#<b>…]`, naming in number order every in-progress issue whose footprint holds and overlaps the unit's (the order of several: unverified, no row — every row has one in-progress issue). Only a `queued-dispatch` unit whose class is not `goal` is tested. A unit of an in-flight recovery clause and a `queued-dispatch` unit of class `goal` are printed unchanged, and so is a line that is not a `unit` line — the last unverified, no row. A unit whose issue the open issue list does not hold is printed unchanged — unverified, no row.
+
+A footprint is the `Touches` value the one parser ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)) answers for an issue's `body` as the open issue list holds it; a body with no `Touches` has the footprint `*`. ⚖ Both footprints are read from the list, as the old member reads them (`coordinator-scan.sh:2110-2117`), and the entry makes no issue read; the alternative, one issue read per in-progress issue, costs a read per issue for a body the list already holds. An in-progress issue is an open issue that carries `agent/in-progress` and not `task/goal` (a Goal writes no diff and holds nothing, `:2098-2101`); `agent-fix` is not read, as [SCAN-CLAUSE-OWNERSHIP](#scan-clause-ownership) does not read it (the old member's selector asks for it, `:2081`). Two footprints overlap when an entry of one, normalized, equals a normalized entry of the other (equal entries: unverified, no row) or one of the two lies under the other as a directory; an entry that normalizes to the empty text, as `*` does, overlaps every entry. That is `fp_conflict` of `agents/footprint.sh` (the checkout's file, or the path in `SCAN_FOOTPRINT_SH` — unverified, no row), which the entry calls and does not copy; the entries that function leaves out of the comparison (the replay tree, the test suites, the FSM files) have no row — unverified. A body the parser refuses has the footprint `*` (`:2105-2106`) — unverified, no row.
+
+The facts file is one JSON object with `live_workers` and `session_pods`, each a list of issue numbers: the issues that have a live worker pod, and the issues a Running `coordinator-<repo>-issue-<n>` session pod rides. 🚧 WIP → #3448: what writes the file (the pass's kube reads) is not built. An in-progress issue has a writer when its number is in `live_workers` or in `session_pods`, or an open pull request strongly links it. Its footprint holds when it has a writer, or its `updatedAt` in the open issue list lies less than `C4C5_PERSIST_S` seconds (900 when unset; a value from the environment: unverified, no row) before the wall clock at the call, or it carries `agent/error` or `agent/blocked`. ⚖ For each in-progress issue whose footprint does not hold the entry prints one line `report footprint-released <owner/repo>#<n>` on standard output, in number order (several: unverified, no row) and before every other line; the alternative prints it on standard error, where a pass that reads the lines does not see it. A facts file that is missing, is not JSON or lacks one of the two lists, and an open issue list or open pull request list that cannot be read, print nothing on standard output and one line starting `UNREADABLE: ` on standard error, and exit 4 (the rows hold a file without `session_pods` and a failing pull request list; a missing file, a file that is not JSON, a file without `live_workers` and a failing issue list: unverified, no row). On every exit 4 standard output is empty: the entry prints its first line only after every read and every comparison has succeeded. ⚖ The old member keeps every footprint on an unreadable read and goes on; the entry stops, because a facts file has no way to say that one probe failed. An in-progress entry of the list without `body` or `updatedAt`, a tested unit's entry without `body`, a parser that cannot run and an `fp_conflict` run that exits with neither 0 nor 1 are unreadable in the same way — unverified, no row. Otherwise the exit is 0.
+
+The item-session hold's entry is `python -m scan_island.scan.holds.item_session <owner/repo> --facts <file>`. It reads `unit` lines on standard input and prints each one unchanged, or in its place `hold transient item-session-in-flight <owner/repo>#<n>` when the unit is a `queued-dispatch` unit and `<n>` is in the facts file's `session_pods`. It tests a `queued-dispatch` unit of every class (the old member holds a queued Goal the same way, `coordinator-scan.sh:3185`), prints a unit of an in-flight recovery clause unchanged, and prints a line that is not a `unit` line unchanged — the last unverified, no row. It makes no GitHub read. An unreadable facts file is the case above: nothing on standard output, one `UNREADABLE: ` line, exit 4 (the row holds a file without `session_pods`; the other kinds: unverified, no row).
 
 The per-base PR cap's entry is `python -m scan_island.scan.holds.pr_cap <owner/repo>
 --default-branch <name>`. It reads `unit <unit> <base>` lines on standard input
@@ -372,6 +380,8 @@ exemption of the first paragraph). A line that is not a `unit` line is printed u
 unverified, no row. An open pull request list that cannot be read prints nothing on standard
 output, one line starting `UNREADABLE: ` on standard error, and exits 4.
 
+🚧 WIP → #3448: the WIP ceiling has no entry and no row. It counts the repo's live worker pods, and the facts file holds issue numbers.
+
 🚧 WIP → #3448: a `goal-decompose` unit is printed unchanged for now — unverified, no row; whether
 the cap holds it is ruled with the goal lane.
 
@@ -379,7 +389,45 @@ the cap holds it is ruled with the goal lane.
 work while its base carries `REPO_BLOCKPARK_CAP` (10) armed pull requests that are
 `REVIEW_REQUIRED` and BLOCKED or BEHIND (`coordinator-scan.sh:701`, `:2437`, `:3205`).
 
-**World:** per-row constructed state. The per-base PR cap's rows run on `issue-board`.
+**World:** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)) for the footprint overlap, the item session and the per-base PR cap; a row's state is the recorded answer with the row's cells and its table's legend applied as value overrides. The tables `#### Does the footprint entry hold?` and `#### Is a worker live?` keep per-row constructed state.
+
+#### Does an in-progress issue's footprint hold an overlapping queued issue?
+
+Legend: every row runs `python -m scan_island.scan.holds.footprint teststuffstash/homelab --facts <file>`. The row's state makes #3448 the only open issue carrying `agent/in-progress` (the recorded #3884 and #3886 carry `agent/blocked` instead), `C4C5_PERSIST_S` is unset in every row, and standard input holds the one line `unit <clause>|homelab|issue-3887|<class> goal/x` with the row's clause and class. `#3448 Touches` and `#3887 Touches` are the `Touches:` value of the block of each issue's `body` in the open issue list; `no key` is a block without `Touches:`. `#3448 labels` are the labels of its list entry. `#3448 updated` is how long before the call its `updatedAt` lies. `open PR` is the body of the one open pull request that names #3448 (`Implements #3448` strongly links it), `none` when no open pull request names it. `live_workers` and `session_pods` are the facts file's lists; `absent` is a facts file without that key. `lines?` are the lines of standard output in order, separated by `;`: `the unit` is the input line unchanged, `released` is `report footprint-released teststuffstash/homelab#3448`, `held` is `hold transient footprint teststuffstash/homelab#3887 overlaps=#3448`, and `unreadable` means standard output is empty and standard error holds one line starting `UNREADABLE: `.
+
+| description | world | #3448 `Touches` | #3887 `Touches` | the unit's clause | the unit's class | #3448 labels | #3448 updated | open PR | `live_workers` | `session_pods` | fault | lines? | exit? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| running-worker-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | 3448 | empty | none | held | 0 |
+| open-pr-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | `Implements #3448` | empty | empty | none | held | 0 |
+| session-pod-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | empty | 3448 | none | held | 0 |
+| ⚖ no-writer-releases | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | empty | empty | none | released; the unit | 0 |
+| recent-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 100 s | none | empty | empty | none | held | 0 |
+| ⚖ error-label-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress`, `agent/error` | 2000 s | none | empty | empty | none | held | 0 |
+| ⚖ blocked-label-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress`, `agent/blocked` | 2000 s | none | empty | empty | none | held | 0 |
+| disjoint-passes | issue-board | `docs/intake/scan.md` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | 3448 | empty | none | the unit | 0 |
+| no-touches-overlaps-everything | issue-board | no key | `docs/intake/scan.md` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | 3448 | empty | none | held | 0 |
+| unit-without-touches-overlaps-everything | issue-board | `docs/intake/scan.md` | no key | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | 3448 | empty | none | held | 0 |
+| goal-class-exempt | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `goal` | `agent/in-progress` | 2000 s | none | 3448 | empty | none | the unit | 0 |
+| in-progress-goal-holds-nothing | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress`, `task/goal` | 2000 s | none | 3448 | empty | none | the unit | 0 |
+| recovery-passes-the-footprint | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `c4c5-redispatch` | `build` | `agent/in-progress` | 2000 s | none | 3448 | empty | none | the unit | 0 |
+| ⚖ session-probe-fail-holds | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | empty | absent | none | unreadable | 4 |
+| ⚖ pr-list-unreadable-stops | issue-board | `islands/scan/src/scan_island/scan/` | `islands/scan/specs/glossary.md, islands/scan/src/scan_island/scan/walk.py` | `queued-dispatch` | `build` | `agent/in-progress` | 2000 s | none | 3448 | empty | the open pull request list read fails | unreadable | 4 |
+
+#### Does an item session in flight hold?
+
+Legend: every row runs `python -m scan_island.scan.holds.item_session teststuffstash/homelab --facts <file>`, and standard input holds the one line `unit <clause>|homelab|issue-3887|<class> goal/x` with the row's clause and class. `session_pods` and `live_workers` are the facts file's lists; `absent` is a facts file without that key. `gh calls?` is the number of `gh` calls the entry made. In `line?`, `the unit` is the input line unchanged, `held` is `hold transient item-session-in-flight teststuffstash/homelab#3887`, and `unreadable` means standard output is empty and standard error holds one line starting `UNREADABLE: `.
+
+| description | world | the unit's clause | the unit's class | `session_pods` | `live_workers` | line? | gh calls? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| session-in-flight | issue-board | `queued-dispatch` | `build` | 3887 | empty | held | 0 | 0 |
+| no-session | issue-board | `queued-dispatch` | `build` | empty | empty | the unit | 0 | 0 |
+| another-items-session | issue-board | `queued-dispatch` | `build` | 3448 | empty | the unit | 0 | 0 |
+| worker-is-not-a-session | issue-board | `queued-dispatch` | `build` | empty | 3887 | the unit | 0 | 0 |
+| goal-class-held | issue-board | `queued-dispatch` | `goal` | 3887 | empty | held | 0 | 0 |
+| recovery-passes-the-session | issue-board | `c4c5-redispatch` | `build` | 3887 | empty | the unit | 0 | 0 |
+| ⚖ facts-without-sessions | issue-board | `queued-dispatch` | `build` | absent | empty | unreadable | 0 | 4 |
+
+#### Does the footprint entry hold?` and `#### Is a worker live?` keep per-row constructed state.
 
 #### Does an in-progress issue's footprint hold an overlapping queued issue?
 
