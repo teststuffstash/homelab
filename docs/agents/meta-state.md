@@ -101,7 +101,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
      leg): the operator LIFTED the 11-16 hold on 11-25 — branch cut, five children queued.**
   5. FU-315: RULED 2026-11-30 — keep restarting per refill, a new box is coming (#3695 commented).
   6. FU-297: BACKUP router firmware route. Rec: low-priority gateway via the peer's LAN address.
-  7. FU-250: RULED 2026-11-30 — RUM fully manual (operator turned minutark OFF); claim `rum` declares, drift = Synced=False (#4027). After merge: comment #1334 + oracle-iac#486; oracle sets `rum: "off"` (handoff filed).
+  7. FU-250: RULED 2026-11-30 — RUM fully manual (operator turned minutark OFF); claim `rum` declares, drift = Synced=False (#4027 merged; #1334 + oracle-iac#486 commented). Open: oracle sets `rum: "off"` (handoff filed) → `pr-oracle-fleet-minutark-rum` green → archive FU-250.
   8. FU-311: user rate pool hit 0 on 11-13. Rec: App installation tokens per jail class.
   9. FU-134: DROPPED 2026-11-30 (PR #4022).
   10. Second sweep running (framing signal): FU-298 (file upstream or accept the workaround as permanent), FU-280 (accept),
