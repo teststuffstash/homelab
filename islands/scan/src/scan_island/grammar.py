@@ -1,0 +1,77 @@
+"""The GitHub grammar reader (specs/github-grammar.md §SCAN-GH-BODY, §SCAN-GH-MARKERS).
+
+    python -m scan_island.grammar body <owner/repo> <issue>
+    python -m scan_island.grammar markers <owner/repo> <item>
+
+`body` reads the footprint keys through `item_facts.read_and_parse` (the island's one body reader: same issue read,
+same parser run, same `HELD:` / `UNREADABLE:` lines and exits). `markers` reads the item's comments. Both write nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+
+from . import gh
+from .item_facts import Refusal, read_and_parse
+
+# The old scan's loose probe (agents/coordinator-scan.sh:2853): a Touches-like line, bolded, bulleted, quoted or a heading.
+LOOSE_TOUCHES = re.compile(r"^[ \t]*[*_#>\- ]*touches[*_]*:", re.IGNORECASE)
+BLOCKED_ON = re.compile(r"blocked-on: (human|issue=[0-9]+|pr=[0-9]+)")
+STATE_FP = re.compile(r"🤖 `state-fp:([a-z-]+):([0-9a-f]{6,64})`")
+
+
+def body(slug: str, n: str) -> int:
+    item = f"{slug}#{n}"
+    try:
+        _data, keys, parser_stderr, text = read_and_parse(slug, n)
+    except Refusal as r:
+        print(r.line)
+        return r.code
+    if parser_stderr:
+        sys.stderr.write(parser_stderr)
+    touches = keys.get("Touches")
+    exclusive = False
+    if touches is None:
+        loose = next((line for line in text.split("\n") if LOOSE_TOUCHES.match(line)), None)
+        if loose is not None:
+            exclusive = True
+            sys.stderr.write(f"TOUCHES-MALFORMED {item} {loose}\n")
+    print(json.dumps({"Touches": touches, "Base": keys.get("Base"), "Revert": keys.get("Revert"), "exclusive": exclusive}))
+    return 0
+
+
+def markers(slug: str, n: str) -> int:
+    result = gh.run("api", f"repos/{slug}/issues/{n}/comments?per_page=100")
+    try:
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "gh failed")
+        comments = json.loads(result.stdout)
+        if not isinstance(comments, list):
+            raise ValueError("not a list")
+        bodies = [c.get("body") or "" for c in comments]
+    except (ValueError, AttributeError) as e:
+        print(f"UNREADABLE: {slug}#{n} the comments read failed: {' '.join(str(e).split())[-200:]}")
+        return 4
+    blocked_on = None
+    for text in reversed(bodies):  # the newest comment that has a `blocked-on: ` line
+        lines = [line for line in text.split("\n") if line.startswith("blocked-on: ")]
+        if lines:
+            m = BLOCKED_ON.match(lines[-1])
+            blocked_on = m[1] if m else None
+            break
+    fps = [{"clause": m[1], "hash": m[2]} for text in bodies for line in text.split("\n") if (m := STATE_FP.match(line))]
+    print(json.dumps({"blocked_on": blocked_on, "state_fp": fps}))
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 3 or argv[0] not in ("body", "markers"):
+        print("usage: python -m scan_island.grammar body|markers <owner/repo> <issue>", file=sys.stderr)
+        return 2
+    return {"body": body, "markers": markers}[argv[0]](argv[1], argv[2])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
