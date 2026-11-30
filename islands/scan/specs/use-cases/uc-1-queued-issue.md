@@ -42,7 +42,7 @@ sequenceDiagram
   G-->>C: dispatch (env) — claude runs the brief over #4242
   C->>W: ⑨ the session claims #4242 and launches the fix round (agent-session.sh — the launch island)
   W->>GH: PR #4250 "Fixes #4242", armed at open
-  R->>GH: ⑩ armed ∧ green ∧ unreviewed, lane master oldest → reviewer-session.sh homelab 4250 — SCAN-REFLEX-PICK
+  R->>GH: ⑩ armed ∧ green ∧ unreviewed, lane master oldest → `pick teststuffstash/homelab #4250 base=master`, `dispatch teststuffstash/homelab 4250` — SCAN-REFLEX-PICK
   R->>GH: APPROVE
   U->>GH: ⑪ BEHIND ∧ merge-ready → update-branch (expected_head_sha) — SCAN-UPDATER-PICK
   GH->>GH: ⑫ ci green on the updated head → auto-merge → #4242 closed by Fixes
