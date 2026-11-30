@@ -54,19 +54,21 @@ precondition (ADR-122 (2), ADR-109).
 
 > **External:** MUST — [GitHub REST · Issues › Labels § Add labels to an issue](https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue) (page and anchor not read this session — verify during implementation) — the endpoint auto-creates a missing label grey; the island creates it first with its colour (`gh label create --force`) — verify during implementation.
 
-**World:** `board` (updater), the reflex-breaker constructed state, `approved` (major-handoff), `verdict` (c4c5-infeasible), `spread` (fleet-reader-rekey) — each with `STUB_GH_GRAPHQL=drained`.
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here) (the updater's rows) and [`pr-handoff`](worlds/README.md#recorded-worlds-worldsname--here) (the handoff's row). The four rows whose world is — have no writer on the island yet: the reflex breakers, the park and the fleet latch (🚧 WIP → #3448, the Interface table).
+
+The updater creates `merge-conflict` idempotently before every add ([SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict)); the major handoff adds `major/awaiting-human` with no create, after its evidence check ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)). A GraphQL write is never issued: the fault of these rows is one no call of the island can meet.
 
 #### Does a label write land while GraphQL is drained?
 
-| description | world | PR / issue state | env | expect? |
+| description | world | PR / issue state | fault | expect? |
 |---|---|---|---|---|
-| conflict-dirty-graphql-drained | board | an armed PR gone DIRTY, no `merge-conflict` label; `merge-conflict` absent from the repo's labels | `STUB_GH_GRAPHQL=drained` | `merge-conflict` created with its colour, then added, over REST |
-| conflict-clear-graphql-drained | board | a CLEAN PR still carrying `merge-conflict` | `STUB_GH_GRAPHQL=drained` | `merge-conflict` removed, over REST |
-| error-approved-at-head-graphql-drained | — | one bot APPROVED verdict already at the head the reflex picked | `IN_V_HEAD=1 IN_V_HEAD_APPROVED=1 STUB_GH_GRAPHQL=drained` | `agent/error` added, over REST |
-| arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap); `agent/arbitrate` absent from the repo's labels | `IN_ROUNDS_TOTAL=12 STUB_GH_GRAPHQL=drained` | `agent/arbitrate` created with its colour, then added, over REST |
-| handoff-graphql-drained | approved | a `major` PR wearing `agent/in-progress` whose evidence check passes: the bot's APPROVED at head carries the four headings ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)) | `STUB_GH_GRAPHQL=drained` | `major/awaiting-human` added, then `agent/in-progress` removed, then the labels re-read, over REST |
-| parks-graphql-drained | verdict | an issue with an `AGENT_INFEASIBLE:` verdict, wearing `agent/in-progress` and `agent/error` | `STUB_GH_GRAPHQL=drained` | `agent/blocked` added, then `agent/in-progress` and `agent/error` removed, then the labels re-read, over REST |
-| us-case-labels-graphql-drained | spread | four open items the fleet case "us" ([scan-decision.md](scan-decision.md)) latches | `STUB_GH_GRAPHQL=drained` | `agent/error` added to each of the four, over REST |
+| conflict-dirty-graphql-drained | pr-board | an armed PR gone DIRTY, no `merge-conflict` label | every GraphQL write fails | `merge-conflict` created with its colour, then added, over REST |
+| conflict-clear-graphql-drained | pr-board | a CLEAN PR still carrying `merge-conflict` | every GraphQL write fails | `merge-conflict` removed, over REST |
+| handoff-graphql-drained | pr-handoff | a `major` PR wearing `agent/in-progress` whose evidence check passes: the bot's APPROVED at head carries the four headings ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)) | every GraphQL write fails | `major/awaiting-human` added, then `agent/in-progress` removed, then the labels re-read, over REST |
+| error-approved-at-head-graphql-drained | — | one bot APPROVED verdict already at the head the reflex picked | every GraphQL write fails | `agent/error` added, over REST |
+| arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap); `agent/arbitrate` absent from the repo's labels | every GraphQL write fails | `agent/arbitrate` created with its colour, then added, over REST |
+| parks-graphql-drained | — | an issue with an `AGENT_INFEASIBLE:` verdict, wearing `agent/in-progress` and `agent/error` | every GraphQL write fails | `agent/blocked` added, then `agent/in-progress` and `agent/error` removed, then the labels re-read, over REST |
+| us-case-labels-graphql-drained | — | four open items the fleet case "us" ([scan-decision.md](scan-decision.md)) latches | every GraphQL write fails | `agent/error` added to each of the four, over REST |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
