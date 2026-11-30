@@ -24,16 +24,16 @@ the exit-code contract.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-workers`; no evidence publisher for this root (comparison: `coordinator-pod-manifest`) · ⚑ gap (2026-11-30, PR #3968 → work #3948): `--model` still sent |
+| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-workers`; no evidence publisher for this root (comparison: `coordinator-pod-manifest`) · ⚑ gap (2026-11-30, PR #3968 → work #3890): `--model` still sent |
 | [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-sessions`; no evidence publisher for this root (comparison: `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
-| [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`, `coordinator-adopt-model`) · ⚑ gap (2026-11-30, PR #3968 → work #3948): platform stack only; scan-side rail probe |
+| [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`, `coordinator-adopt-model`) · ⚑ gap (2026-11-30, PR #3968 → work #3890): platform stack only; scan-side rail probe |
 | [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-launch-mode`, `arbitrate/no-op-after-directive*`) |
 
 ### SCAN-DISPATCH-ITEM
 
 The scan sends `--stack <name> --repos "<repos>" --main-repo <repo> [--loop-ns <stack>-agents]
 --wip <N> --detach --item "repo=<r> item=<issue-N|pr-N> clause=<clause> [class=<c>]
-[parent=<goal>] [work-branch=<b>] [goal=<g> bucket=<b> harvest=store|inert] [<themes>]"`. Every
+[parent=<goal>] [work-branch=<b>] [goal=<g>] [bucket=<b>] [harvest=store|inert] [<themes>] [bump-class=<c>]"`. Every
 `--item` field is a whitespace-free `key=value` token, so the session parses it by splitting on
 spaces (`coordinator-session.sh:255-265`; `repo=` and `item=` are required, exit 2 otherwise).
 `--wip` is the ADR-097 `AGENT_WIP_LIMIT` for the item's repo — live workers + 1, ceiling-capped,
@@ -49,17 +49,20 @@ request from the session identity ([GW-MODEL-RESOLVE](../../../gateway/specs/end
 so `--model` leaves this argv; the only routing input the scan keeps is the clause, which maps to
 the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 
-**World:** [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### What reaches the launcher?`; the launcher's row keeps its replay world.
+**World:** [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### What reaches the launcher?` and the three tables that follow it; the launcher's row keeps its replay world.
 
-- The entry `python -m scan_island.dispatch argv` takes the stack arguments, `--unit` and, for a resumable branch, `--work-branch`; the rows hold `--stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab --loop-ns platform-agents` and `REPO_MAX_WIP` unset. On exit 0 it prints the argv as one JSON array: the stack arguments as given (`--loop-ns` only when given), then `--wip <wip?>`, `--detach`, `--item "<item?>"`. The argv never holds `--model`. `exit?` is the entry's own exit (0 = the argv printed, 2 = the unit refused), not the launcher's `exit` of SCAN-DISPATCH-ATOMIC. `stderr?` is the start of the one line on stderr; `—` there means stderr is empty. In the other columns `—` means: no work branch given; no fault; nothing printed on stdout (`wip?`, `item?`); under a fault, no pod answer.
-- A unit is the [glossary's `unit`](glossary.md#unit), `clause|repo|item[|class[|parent]]`. `item?` is its tokens joined by one space, in this order: `repo=`, `item=`, `clause=`, then `class=` and `parent=` when the unit carries them, then `work-branch=` when a work branch is given and passes the check below. An empty fourth field carries no class: the `class=` token is left out and the exit is 0.
-- `wip?` is the number of live workers of the unit's repo plus one, and at most the ceiling. The ceiling is `REPO_MAX_WIP`, 10 when unset. A live worker is what [SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient) defines: a pod whose phase is not `Succeeded`/`Failed`, whose `agent` container has not terminated, and — when it is `Pending` — that is schedulable or younger than 30 s. The pods are those of the read `kubectl -n <repo> get pods -l app=agent-session,project=<repo> --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`; a pod that read lists with a terminal phase is still not live. `as recorded`: the world's two `Running` pods, both live.
+- The entry `python -m scan_island.dispatch argv` takes the stack arguments, `--unit`, for a resumable branch `--work-branch`, and the caller's harvest disposition (`--goal`, `--bucket`, `--harvest`) and bump class (`--bump-class`); the rows hold `--stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab`, and `--loop-ns platform-agents` and `REPO_MAX_WIP` unset unless a table's own column gives them. On exit 0 it prints the argv as one JSON array: the stack arguments as given (`--loop-ns` only when given), then `--wip <wip?>`, `--detach`, `--item "<item?>"`. The argv never holds `--model`. `exit?` is the entry's own exit (0 = the argv printed, 2 = the unit refused), not the launcher's `exit` of SCAN-DISPATCH-ATOMIC. `stderr?` is the start of the one line on stderr; `—` there means stderr is empty. In the other columns `—` means: no work branch given; no fault; nothing printed on stdout (`wip?`, `item?`); under a fault, no pod answer.
+- A unit is the [glossary's `unit`](glossary.md#unit), `clause|repo|item[|class[|parent]]`. `item?` is its tokens joined by one space, in this order: `repo=`, `item=`, `clause=`, then `class=` and `parent=` when the unit carries them, then `work-branch=` when a work branch is given and passes the check below, then `goal=`, `bucket=` and `harvest=`, then `bump-class=`, each when its flag is given (below). An empty fourth field carries no class: the `class=` token is left out and the exit is 0.
+- `wip?` is the number of live workers of the unit's repo plus one, and at most the ceiling. The ceiling is `REPO_MAX_WIP` when that is a whole number of 1 or more, and 10 when it is unset. ⚖ A value that is empty, not a whole number, or less than 1 is read as unset; the alternative refuses the unit on such a knob, and lost because one mistyped knob would then stop every dispatch of the stack. A live worker is what [SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient) defines: a pod whose phase is not `Succeeded`/`Failed`, whose `agent` container has not terminated, and — when it is `Pending` — that is schedulable or younger than 30 s. The pods are those of the read `kubectl -n <repo> get pods -l app=agent-session,project=<repo> --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`; a pod that read lists with a terminal phase is still not live. `as recorded`: the world's two `Running` pods, both live.
 - ⚖ At the ceiling the argv carries the ceiling as `--wip`. New work is held there before it reaches the dispatch ([SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient)); the in-flight recovery clauses are exempt from that hold and do reach it. The alternative sends `--wip 1` at the ceiling, which is what the old member sends.
 - When the pod read fails or its answer is not JSON, `wip?` is 1, one line on stderr starts `scan-island: dispatch: worker-pod probe failed`, and the argv is printed as for any other unit.
 - ⚖ A work branch is carried only when it is one token of the schema's `token` pattern (`^[A-Za-z0-9._/=-]+$`). Any other value — whitespace, a glob character — is left out of `item?`, one line on stderr starts `scan-island: dispatch: work branch refused` and names the value, and the exit stays 0. The alternatives: carry the value as one quoted argument (what the old member's replay row holds for both shapes), or refuse the unit with exit 2.
-- Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum, a non-empty `class` outside the schema's enum, a `parent` that is not digits, or a `repo` that is not one token. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
+- Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum, a non-empty `class` outside the schema's enum, a `parent` that is not digits, a `repo` that is not one token, a `--goal` or `--bucket` that is not digits, a `--harvest` outside `store` and `inert`, a `--bump-class` outside `automerge` and `deps-review`, or `--bucket` or `--harvest` given without `--goal`. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
+- The harvest disposition the scan resolved for the unit ([SCAN-CLAUSE-GOAL](scan-decision.md#scan-clause-goal)) is given as `--goal <n>`, `--bucket <n>` and `--harvest <store|inert>`. Each flag given adds its token (`goal=<n>`, `bucket=<n>`, `harvest=<value>`); a flag not given, or given the empty text, adds none (as an empty `--work-branch` adds none), so a unit with no Goal ancestor carries none of the three and a Goal whose bucket was not resolved carries no `bucket=`. ⚖ They are flags of this entry, beside `--work-branch`; the alternative carries them as further `|` fields of the unit, and lost because the doorbell's `unit` field shares the [glossary's `unit`](glossary.md#unit). ⚖ `--bucket` or `--harvest` without `--goal` is refused; the alternative carries them, and lost because a disposition names its Goal first.
+- `--bump-class <automerge|deps-review>` adds `bump-class=<value>` as the last token of `item?`: the class of an `unarmed-major` unit's pull request, as the brief reads it on the dispatch line (`agents/coordinator/README.md` §Dependency major bumps, ADR-162).
+- ⚖ The entry checks neither a disposition nor a bump class against the unit's clause: which units carry them is the rule of the clause that emits the unit, and a copy of it here would drift. The alternative refuses `--bump-class` on a clause other than `unarmed-major`, and a disposition on a clause other than `merged-closeout`, `goal-checkpoint`, `arbitrate` and `changes-requested`.
 - The launcher renders the item Pod with `serviceAccountName` `agentstack-loop` when `--loop-ns` is given (else `agent-coordinator`), whatever the stack; a projected `gateway-token` volume (`serviceAccountToken`, audience `agent-gateway`, `expirationSeconds` 600, path `token`) mounted read-only at `/var/run/secrets/agent-gateway` on every pod it renders; and, for the platform stack only, the env `AGENT_GATEWAY=sessions` (absent, not empty, for any other stack).
-- 🚧 WIP — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); `REPO_MAX_WIP` set; `--loop-ns` absent; the exit-2 arms for the field count, a `class` outside the enum, a non-digit `parent` and a `repo` that is not one token; an empty class field; the `goal=… bucket=… harvest=…` triple; the theme tokens; the `bump-class=` token of an `unarmed-major` unit; the argv of a `noop-rerun` unit (SCAN-DISPATCH-RERUN's); a work branch on a unit whose clause is not `c4c5-redispatch`.
+- 🚧 WIP → #3890 — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); the theme tokens of a `goal-checkpoint` unit (`themes=`, `theme-complete=`: no page states their grammar, and the entry takes no flag for them); the argv of a `noop-rerun` unit (SCAN-DISPATCH-RERUN's); a work branch on a unit whose clause is not `c4c5-redispatch`; a work branch given together with a disposition (`work-branch=` comes before `goal=`, as the order above states — unproven); a `REPO_MAX_WIP` that is a whole number written with a sign or with spaces around it; a `REPO_MAX_WIP` of exactly `1`; a disposition flag or `--bump-class` given the empty text (read as not given — unproven); a bump class on a unit whose clause is not `unarmed-major` (carried — unproven).
 
 #### What reaches the launcher?
 
@@ -77,6 +80,57 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 | glob ⚖ | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|4100` | `fix/issue-4242-*` | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=c4c5-redispatch class=fix parent=4100` | `scan-island: dispatch: work branch refused` | 0 |
 | item-key-without-a-kind | kube-workers | `queued-dispatch\|homelab\|4242\|fix` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
 | unknown-clause ⚖ | kube-workers | `frobnicate\|homelab\|issue-4242\|fix` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| two-field-unit | kube-workers | `queued-dispatch\|homelab` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| six-field-unit | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix\|4100\|x` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| class-outside-the-enum | kube-workers | `queued-dispatch\|homelab\|issue-4242\|chore` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| parent-not-digits | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|goal-4100` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| repo-not-one-token | kube-workers | `queued-dispatch\|home lab\|issue-4242\|fix` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| empty-class-field | kube-workers | `queued-dispatch\|homelab\|issue-4242\|` | — | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=queued-dispatch` | — | 0 |
+| empty-class-with-a-parent | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|\|4100` | — | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=c4c5-redispatch parent=4100` | — | 0 |
+
+#### Where does the ceiling come from?
+
+Legend: every row calls the entry with the unit `queued-dispatch|homelab|issue-4242|fix`, no work branch and `--loop-ns platform-agents`. `REPO_MAX_WIP` is the variable's value in the entry's environment; `empty` is the variable set to the empty text. `worker pods of the repo` reads as in the table above; "as recorded, and eleven more `Running`" is the two recorded pods and eleven copies of the first, thirteen live workers. Every row exits 0 with an empty stderr, and its argv is that of the row `scan` but for `--wip`.
+
+| description | world | `REPO_MAX_WIP` | worker pods of the repo | wip? |
+|---|---|---|---|---|
+| knob-below-the-count | kube-workers | `2` | as recorded | 2 |
+| knob-above-the-default | kube-workers | `12` | as recorded, and eleven more `Running` | 12 |
+| knob-not-reached | kube-workers | `12` | as recorded | 3 |
+| knob-empty ⚖ | kube-workers | empty | as recorded, and eleven more `Running` | 10 |
+| knob-not-a-number ⚖ | kube-workers | `many` | as recorded, and eleven more `Running` | 10 |
+| knob-zero ⚖ | kube-workers | `0` | as recorded, and eleven more `Running` | 10 |
+
+#### Which stack arguments does the argv carry?
+
+Legend: every row calls the entry with `--stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab`, the unit `queued-dispatch|homelab|issue-4242|fix`, no work branch, `REPO_MAX_WIP` not in the environment and the worker pods as recorded. `--loop-ns` is the flag's value; `—` means the flag is not given. `argv?` is the JSON array on stdout. Every row exits 0 with an empty stderr.
+
+| description | world | `--loop-ns` | argv? |
+|---|---|---|---|
+| loop-ns-given | kube-workers | `platform-agents` | `["--stack", "platform", "--repos", "agent-runtime agent-coordinator homelab openrouter-operator", "--main-repo", "homelab", "--loop-ns", "platform-agents", "--wip", "3", "--detach", "--item", "repo=homelab item=issue-4242 clause=queued-dispatch class=fix"]` |
+| loop-ns-absent | kube-workers | — | `["--stack", "platform", "--repos", "agent-runtime agent-coordinator homelab openrouter-operator", "--main-repo", "homelab", "--wip", "3", "--detach", "--item", "repo=homelab item=issue-4242 clause=queued-dispatch class=fix"]` |
+
+#### What do the caller's disposition and bump class add to the item?
+
+Legend: every row calls the entry with the stack arguments of the row `scan`, no work branch, `REPO_MAX_WIP` not in the environment and the worker pods as recorded. `goal`, `bucket`, `harvest` and `bump class` are the values of `--goal`, `--bucket`, `--harvest` and `--bump-class`; `—` means the flag is not given. `item?` is the argv's `--item` value, and `—` there means nothing is printed on stdout. `stderr?` is the start of the one line on stderr; `—` means stderr is empty. On exit 0 the argv is otherwise that of the row `scan`; on exit 2 no read is made.
+
+| description | world | unit | goal | bucket | harvest | bump class | item? | stderr? | exit? |
+|---|---|---|---|---|---|---|---|---|---|
+| harvest-store | kube-workers | `merged-closeout\|homelab\|issue-4242` | `4100` | `4105` | `store` | — | `repo=homelab item=issue-4242 clause=merged-closeout goal=4100 bucket=4105 harvest=store` | — | 0 |
+| harvest-inert | kube-workers | `merged-closeout\|homelab\|issue-4242` | `4100` | `4105` | `inert` | — | `repo=homelab item=issue-4242 clause=merged-closeout goal=4100 bucket=4105 harvest=inert` | — | 0 |
+| bucket-not-resolved | kube-workers | `merged-closeout\|homelab\|issue-4242` | `4100` | — | `store` | — | `repo=homelab item=issue-4242 clause=merged-closeout goal=4100 harvest=store` | — | 0 |
+| checkpoint-carries-its-goal | kube-workers | `goal-checkpoint\|homelab\|issue-4100` | `4100` | `4105` | — | — | `repo=homelab item=issue-4100 clause=goal-checkpoint goal=4100 bucket=4105` | — | 0 |
+| no-flag-given | kube-workers | `merged-closeout\|homelab\|issue-4242` | — | — | — | — | `repo=homelab item=issue-4242 clause=merged-closeout` | — | 0 |
+| disposition-on-any-clause ⚖ | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|4100` | `4100` | `4105` | — | — | `repo=homelab item=issue-4242 clause=c4c5-redispatch class=fix parent=4100 goal=4100 bucket=4105` | — | 0 |
+| major-armed-by-design | kube-workers | `unarmed-major\|homelab\|pr-4243` | — | — | — | `automerge` | `repo=homelab item=pr-4243 clause=unarmed-major bump-class=automerge` | — | 0 |
+| major-for-deps-review | kube-workers | `unarmed-major\|homelab\|pr-4243` | — | — | — | `deps-review` | `repo=homelab item=pr-4243 clause=unarmed-major bump-class=deps-review` | — | 0 |
+| bump-class-comes-last | kube-workers | `unarmed-major\|homelab\|pr-4243` | `4100` | — | — | `automerge` | `repo=homelab item=pr-4243 clause=unarmed-major goal=4100 bump-class=automerge` | — | 0 |
+| bucket-without-a-goal ⚖ | kube-workers | `merged-closeout\|homelab\|issue-4242` | — | `4105` | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| harvest-without-a-goal ⚖ | kube-workers | `merged-closeout\|homelab\|issue-4242` | — | — | `store` | — | — | `scan-island: dispatch: unit refused` | 2 |
+| goal-not-digits | kube-workers | `merged-closeout\|homelab\|issue-4242` | `#4100` | — | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| bucket-not-digits | kube-workers | `merged-closeout\|homelab\|issue-4242` | `4100` | `post-launch` | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| harvest-outside-the-enum | kube-workers | `merged-closeout\|homelab\|issue-4242` | `4100` | `4105` | `keep` | — | — | `scan-island: dispatch: unit refused` | 2 |
+| bump-class-outside-the-enum | kube-workers | `unarmed-major\|homelab\|pr-4243` | — | — | — | `major` | — | `scan-island: dispatch: unit refused` | 2 |
 
 #### What does the launcher render? (replay world, not re-sourced)
 

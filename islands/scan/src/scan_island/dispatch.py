@@ -2,6 +2,7 @@
 
     python -m scan_island.dispatch argv --stack <name> --repos "<repos>" --main-repo <repo> [--loop-ns <ns>]
         --unit "<clause|repo|item[|class[|parent]]>" [--work-branch <ref>]
+        [--goal <n>] [--bucket <n>] [--harvest store|inert] [--bump-class automerge|deps-review]
     python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file>
 
 Exit 0 prints one JSON array of strings — the argv that follows the launcher's name. Exit 2 refuses the unit
@@ -24,6 +25,8 @@ ITEM = re.compile(r"(issue|pr)-[0-9]+")
 CLAUSES = ("c4c5-redispatch", "arbitrate", "changes-requested", "merge-conflict", "unarmed-major", "infra-enrich", "ci-red",
            "merged-closeout", "goal-checkpoint", "goal-decompose", "queued-dispatch", "noop-rerun")
 CLASSES = ("fix", "build", "goal", "research")
+HARVESTS = ("store", "inert")
+BUMP_CLASSES = ("automerge", "deps-review")
 CEILING = 10
 YOUNG_S = 30
 READ_FAILED = "scan-island: dispatch: session-pod read failed"
@@ -59,6 +62,20 @@ def parse_unit(unit: str) -> tuple[dict[str, str], str | None]:
     if parent:
         tokens["parent"] = parent
     return tokens, None
+
+
+def check_flags(a: argparse.Namespace) -> str | None:
+    """The reason the caller's disposition or bump class is refused, or None. Placed as given, never checked against the clause."""
+    for name, value in (("goal", a.goal), ("bucket", a.bucket)):
+        if value and not re.fullmatch(r"[0-9]+", value):
+            return f"--{name} {value!r} is not digits"
+    if a.harvest and a.harvest not in HARVESTS:
+        return f"--harvest {a.harvest!r} is unknown"
+    if a.bump_class and a.bump_class not in BUMP_CLASSES:
+        return f"--bump-class {a.bump_class!r} is unknown"
+    if (a.bucket or a.harvest) and not a.goal:
+        return "--bucket or --harvest without --goal"
+    return None
 
 
 def _age_s(pod: dict) -> float | None:
@@ -185,9 +202,16 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--loop-ns")
     ap.add_argument("--unit", required=True)
     ap.add_argument("--work-branch")
+    ap.add_argument("--goal")
+    ap.add_argument("--bucket")
+    ap.add_argument("--harvest")
+    ap.add_argument("--bump-class")
     a = ap.parse_args(argv)
 
     tokens, why = parse_unit(a.unit)
+    if why:
+        return refuse(why)
+    why = check_flags(a)
     if why:
         return refuse(why)
     repo = tokens["repo"]
@@ -197,6 +221,10 @@ def main(argv: list[str]) -> int:
             tokens["work-branch"] = a.work_branch
         else:
             print(f"scan-island: dispatch: work branch refused: {a.work_branch!r}", file=sys.stderr)
+
+    for key, value in (("goal", a.goal), ("bucket", a.bucket), ("harvest", a.harvest), ("bump-class", a.bump_class)):
+        if value:
+            tokens[key] = value
 
     count = live_workers(repo)
     if count is None:
