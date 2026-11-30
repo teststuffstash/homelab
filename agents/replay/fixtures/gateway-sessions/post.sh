@@ -7,3 +7,4 @@ echo "GW_POD='${GW_POD}' GW_ENV_KEYS='${GW_ENV_KEYS}' GW_PULL_URL='${GW_PULL_URL
 # every variable holding a `gws_`, minus the lines inherited verbatim from the caller (bridge.sh's
 # baseline): a launcher variable that copies, renames or overwrites a token still counts.
 echo "gws_ in launcher state: $( (set -o posix; set) | grep 'gws_' | grep -cvxFf "$_gw_inherited" || true)"
+GW_POD_SENT="${GW_ROW_POD_SENT:-}"   # stands in for the launcher's line before the pod create (row state)
