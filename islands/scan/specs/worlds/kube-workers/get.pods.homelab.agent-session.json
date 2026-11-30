@@ -1,0 +1,1099 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "annotations": {
+                    "agent.teststuff.net/struck-model": "claude/sonnet"
+                },
+                "creationTimestamp": "2026-11-29T23:18:51Z",
+                "generation": 1,
+                "labels": {
+                    "app": "agent-session",
+                    "homelab.teststuff.net/gateway-session": "ef8acc9379e541868f82071e154fef9f",
+                    "homelab.teststuff.net/subscription-session": "claude",
+                    "project": "homelab",
+                    "ride-size": "standard",
+                    "topology.kubernetes.io/zone": "nx-01"
+                },
+                "name": "agent-homelab-issue-3461-r2",
+                "namespace": "homelab",
+                "resourceVersion": "140494699",
+                "uid": "d4c030ce-932c-48f0-8c25-13a407cf0be6"
+            },
+            "spec": {
+                "activeDeadlineSeconds": 14400,
+                "containers": [
+                    {
+                        "args": [
+                            "",
+                            "",
+                            ""
+                        ],
+                        "env": [
+                            {
+                                "name": "BASH_DEFAULT_TIMEOUT_MS",
+                                "value": ""
+                            },
+                            {
+                                "name": "BASH_MAX_TIMEOUT_MS",
+                                "value": ""
+                            },
+                            {
+                                "name": "DEVBOX_NO_UPDATE_CHECK",
+                                "value": ""
+                            },
+                            {
+                                "name": "DO_NOT_TRACK",
+                                "value": ""
+                            },
+                            {
+                                "name": "DEVBOX_DISABLE_TELEMETRY",
+                                "value": ""
+                            },
+                            {
+                                "name": "OPENCODE_DISABLE_AUTOUPDATE",
+                                "value": ""
+                            },
+                            {
+                                "name": "UV_PYTHON_PREFERENCE",
+                                "value": ""
+                            },
+                            {
+                                "name": "VERSION_CACHE_TTL",
+                                "value": ""
+                            },
+                            {
+                                "name": "DEVBOX_SEARCH_HOST",
+                                "value": ""
+                            },
+                            {
+                                "name": "NIX_CONFIG",
+                                "value": ""
+                            },
+                            {
+                                "name": "NPM_CONFIG_REGISTRY",
+                                "value": ""
+                            },
+                            {
+                                "name": "REPO_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "BASE_REF",
+                                "value": ""
+                            },
+                            {
+                                "name": "HARNESS",
+                                "value": ""
+                            },
+                            {
+                                "name": "PROJECT",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_STACK",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_RAIL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_REPORT_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_SEARCH_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "NODE_NAME",
+                                "valueFrom": {
+                                    "fieldRef": {
+                                        "apiVersion": "v1",
+                                        "fieldPath": "spec.nodeName"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "AGENT_TASK",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_ROUND",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_DISPATCH_EPOCH",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_SESSION_KEY",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_TS_ENDPOINT",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_TS_BUCKET",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_TS_ACCESS_KEY_ID",
+                                "valueFrom": {
+                                    "secretKeyRef": {
+                                        "key": "writer_access_key_id",
+                                        "name": "agent-transcripts-s3",
+                                        "optional": true
+                                    }
+                                }
+                            },
+                            {
+                                "name": "AGENT_TS_SECRET_ACCESS_KEY",
+                                "valueFrom": {
+                                    "secretKeyRef": {
+                                        "key": "writer_secret_access_key",
+                                        "name": "agent-transcripts-s3",
+                                        "optional": true
+                                    }
+                                }
+                            },
+                            {
+                                "name": "AGENT_PUSHGATEWAY_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_GATEWAY_PULL_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_GATEWAY_ENV_KEYS",
+                                "value": ""
+                            },
+                            {
+                                "name": "MODEL",
+                                "value": ""
+                            },
+                            {
+                                "name": "UV_DEFAULT_INDEX",
+                                "value": ""
+                            },
+                            {
+                                "name": "PIP_INDEX_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "PIP_TRUSTED_HOST",
+                                "value": ""
+                            },
+                            {
+                                "name": "UV_FROZEN",
+                                "value": ""
+                            },
+                            {
+                                "name": "GOOSE_MODE",
+                                "value": ""
+                            },
+                            {
+                                "name": "GOOSE_MAX_TURNS",
+                                "value": ""
+                            },
+                            {
+                                "name": "GIT_CRED_BROKER_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "OPENROUTER_KEY_HASH",
+                                "valueFrom": {
+                                    "secretKeyRef": {
+                                        "key": "KEY_HASH",
+                                        "name": "homelab-openrouter",
+                                        "optional": true
+                                    }
+                                }
+                            },
+                            {
+                                "name": "WORK_BRANCH",
+                                "value": ""
+                            },
+                            {
+                                "name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                                "value": ""
+                            },
+                            {
+                                "name": "CLAUDE_CODE_ENABLE_TELEMETRY",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_METRICS_EXPORTER",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_LOGS_EXPORTER",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_RESOURCE_ATTRIBUTES",
+                                "value": ""
+                            }
+                        ],
+                        "image": "registry.teststuff.net/agent-base:2026.11.28-gdc5b3f403519",
+                        "imagePullPolicy": "IfNotPresent",
+                        "name": "agent",
+                        "resources": {
+                            "limits": {
+                                "cpu": "6",
+                                "memory": "4Gi"
+                            },
+                            "requests": {
+                                "cpu": "500m",
+                                "memory": "4Gi"
+                            }
+                        },
+                        "securityContext": {
+                            "allowPrivilegeEscalation": false,
+                            "capabilities": {
+                                "drop": [
+                                    "ALL"
+                                ]
+                            },
+                            "runAsGroup": 1000,
+                            "runAsNonRoot": true,
+                            "runAsUser": 1000,
+                            "seccompProfile": {
+                                "type": "RuntimeDefault"
+                            }
+                        },
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File",
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/mnt/snippets",
+                                "name": "iv-process",
+                                "readOnly": true
+                            },
+                            {
+                                "mountPath": "/work/context",
+                                "name": "context-bundle"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/agent-gateway",
+                                "name": "gateway-token",
+                                "readOnly": true
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-67zb8",
+                                "readOnly": true
+                            }
+                        ]
+                    }
+                ],
+                "dnsPolicy": "ClusterFirst",
+                "enableServiceLinks": true,
+                "hostAliases": [
+                    {
+                        "hostnames": [
+                            "registry.npmjs.org"
+                        ],
+                        "ip": "127.0.0.1"
+                    }
+                ],
+                "nodeName": "nx-01",
+                "preemptionPolicy": "PreemptLowerPriority",
+                "priority": 0,
+                "restartPolicy": "Never",
+                "schedulerName": "default-scheduler",
+                "securityContext": {
+                    "fsGroup": 1000
+                },
+                "serviceAccount": "agentstack-worker",
+                "serviceAccountName": "agentstack-worker",
+                "terminationGracePeriodSeconds": 5,
+                "tolerations": [
+                    {
+                        "effect": "NoSchedule",
+                        "key": "homelab.io/ephemeral",
+                        "operator": "Equal",
+                        "value": "true"
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/not-ready",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/unreachable",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    }
+                ],
+                "volumes": [
+                    {
+                        "image": {
+                            "pullPolicy": "IfNotPresent",
+                            "reference": "ghcr.io/teststuffstash/allure-behavior-snippets-process@sha256:f366ba9e154db34f2880b12bc0eebe1d4cf489d38cd69153702bdbdc3dfbb2f2"
+                        },
+                        "name": "iv-process"
+                    },
+                    {
+                        "configMap": {
+                            "defaultMode": 420,
+                            "name": "agent-homelab-issue-3461-r2-context"
+                        },
+                        "name": "context-bundle"
+                    },
+                    {
+                        "name": "gateway-token",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "audience": "agent-gateway",
+                                        "expirationSeconds": 600,
+                                        "path": "token"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "name": "kube-api-access-67zb8",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "expirationSeconds": 3607,
+                                        "path": "token"
+                                    }
+                                },
+                                {
+                                    "configMap": {
+                                        "items": [
+                                            {
+                                                "key": "ca.crt",
+                                                "path": "ca.crt"
+                                            }
+                                        ],
+                                        "name": "kube-root-ca.crt"
+                                    }
+                                },
+                                {
+                                    "downwardAPI": {
+                                        "items": [
+                                            {
+                                                "fieldRef": {
+                                                    "apiVersion": "v1",
+                                                    "fieldPath": "metadata.namespace"
+                                                },
+                                                "path": "namespace"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "status": {
+                "allocatedResources": {
+                    "cpu": "500m",
+                    "memory": "4Gi"
+                },
+                "conditions": [
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:18:53Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodReadyToStartContainers"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:18:51Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Initialized"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:18:53Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Ready"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:18:53Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "ContainersReady"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:18:51Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodScheduled"
+                    }
+                ],
+                "containerStatuses": [
+                    {
+                        "allocatedResources": {
+                            "cpu": "500m",
+                            "memory": "4Gi"
+                        },
+                        "containerID": "containerd://e9ac4c4c6af38997af15c4d6e17fa1435c3679be6610c0471a180baf7107036c",
+                        "image": "registry.teststuff.net/agent-base:2026.11.28-gdc5b3f403519",
+                        "imageID": "registry.teststuff.net/agent-base@sha256:3a6e8c473d475d3f526aeaf5e54b87aa3f5c2e8f9c683cab0323fda83cd2819f",
+                        "lastState": {},
+                        "name": "agent",
+                        "ready": true,
+                        "resources": {
+                            "limits": {
+                                "cpu": "6",
+                                "memory": "4Gi"
+                            },
+                            "requests": {
+                                "cpu": "500m",
+                                "memory": "4Gi"
+                            }
+                        },
+                        "restartCount": 0,
+                        "started": true,
+                        "state": {
+                            "running": {
+                                "startedAt": "2026-11-29T23:18:53Z"
+                            }
+                        },
+                        "user": {
+                            "linux": {
+                                "gid": 1000,
+                                "supplementalGroups": [
+                                    27,
+                                    100,
+                                    1000
+                                ],
+                                "uid": 1000
+                            }
+                        },
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/mnt/snippets",
+                                "name": "iv-process",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            },
+                            {
+                                "mountPath": "/work/context",
+                                "name": "context-bundle"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/agent-gateway",
+                                "name": "gateway-token",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-67zb8",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            }
+                        ]
+                    }
+                ],
+                "hostIP": "192.168.2.58",
+                "hostIPs": [
+                    {
+                        "ip": "192.168.2.58"
+                    }
+                ],
+                "observedGeneration": 1,
+                "phase": "Running",
+                "podIP": "10.244.4.155",
+                "podIPs": [
+                    {
+                        "ip": "10.244.4.155"
+                    }
+                ],
+                "qosClass": "Burstable",
+                "resources": {
+                    "limits": {
+                        "cpu": "6",
+                        "memory": "4Gi"
+                    },
+                    "requests": {
+                        "cpu": "489m",
+                        "memory": "4Gi"
+                    }
+                },
+                "startTime": "2026-11-29T23:18:51Z"
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "annotations": {
+                    "agent.teststuff.net/struck-model": "claude/sonnet"
+                },
+                "creationTimestamp": "2026-11-29T23:26:32Z",
+                "generation": 1,
+                "labels": {
+                    "app": "agent-session",
+                    "homelab.teststuff.net/gateway-session": "c75a38ef1c6f42dfa4ed8798449cd970",
+                    "homelab.teststuff.net/subscription-session": "claude",
+                    "project": "homelab",
+                    "ride-size": "standard",
+                    "topology.kubernetes.io/zone": "nx-01"
+                },
+                "name": "agent-homelab-issue-3888-r1",
+                "namespace": "homelab",
+                "resourceVersion": "140500836",
+                "uid": "ec24968a-690b-4663-b63d-a144309f1f99"
+            },
+            "spec": {
+                "activeDeadlineSeconds": 14400,
+                "containers": [
+                    {
+                        "args": [
+                            "",
+                            "",
+                            ""
+                        ],
+                        "env": [
+                            {
+                                "name": "BASH_DEFAULT_TIMEOUT_MS",
+                                "value": ""
+                            },
+                            {
+                                "name": "BASH_MAX_TIMEOUT_MS",
+                                "value": ""
+                            },
+                            {
+                                "name": "DEVBOX_NO_UPDATE_CHECK",
+                                "value": ""
+                            },
+                            {
+                                "name": "DO_NOT_TRACK",
+                                "value": ""
+                            },
+                            {
+                                "name": "DEVBOX_DISABLE_TELEMETRY",
+                                "value": ""
+                            },
+                            {
+                                "name": "OPENCODE_DISABLE_AUTOUPDATE",
+                                "value": ""
+                            },
+                            {
+                                "name": "UV_PYTHON_PREFERENCE",
+                                "value": ""
+                            },
+                            {
+                                "name": "VERSION_CACHE_TTL",
+                                "value": ""
+                            },
+                            {
+                                "name": "DEVBOX_SEARCH_HOST",
+                                "value": ""
+                            },
+                            {
+                                "name": "NIX_CONFIG",
+                                "value": ""
+                            },
+                            {
+                                "name": "NPM_CONFIG_REGISTRY",
+                                "value": ""
+                            },
+                            {
+                                "name": "REPO_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "BASE_REF",
+                                "value": ""
+                            },
+                            {
+                                "name": "HARNESS",
+                                "value": ""
+                            },
+                            {
+                                "name": "PROJECT",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_STACK",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_RAIL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_REPORT_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_SEARCH_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "NODE_NAME",
+                                "valueFrom": {
+                                    "fieldRef": {
+                                        "apiVersion": "v1",
+                                        "fieldPath": "spec.nodeName"
+                                    }
+                                }
+                            },
+                            {
+                                "name": "AGENT_TASK",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_ROUND",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_DISPATCH_EPOCH",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_SESSION_KEY",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_TS_ENDPOINT",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_TS_BUCKET",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_TS_ACCESS_KEY_ID",
+                                "valueFrom": {
+                                    "secretKeyRef": {
+                                        "key": "writer_access_key_id",
+                                        "name": "agent-transcripts-s3",
+                                        "optional": true
+                                    }
+                                }
+                            },
+                            {
+                                "name": "AGENT_TS_SECRET_ACCESS_KEY",
+                                "valueFrom": {
+                                    "secretKeyRef": {
+                                        "key": "writer_secret_access_key",
+                                        "name": "agent-transcripts-s3",
+                                        "optional": true
+                                    }
+                                }
+                            },
+                            {
+                                "name": "AGENT_PUSHGATEWAY_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_GATEWAY_PULL_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "AGENT_GATEWAY_ENV_KEYS",
+                                "value": ""
+                            },
+                            {
+                                "name": "MODEL",
+                                "value": ""
+                            },
+                            {
+                                "name": "UV_DEFAULT_INDEX",
+                                "value": ""
+                            },
+                            {
+                                "name": "PIP_INDEX_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "PIP_TRUSTED_HOST",
+                                "value": ""
+                            },
+                            {
+                                "name": "UV_FROZEN",
+                                "value": ""
+                            },
+                            {
+                                "name": "GOOSE_MODE",
+                                "value": ""
+                            },
+                            {
+                                "name": "GOOSE_MAX_TURNS",
+                                "value": ""
+                            },
+                            {
+                                "name": "GIT_CRED_BROKER_URL",
+                                "value": ""
+                            },
+                            {
+                                "name": "OPENROUTER_KEY_HASH",
+                                "valueFrom": {
+                                    "secretKeyRef": {
+                                        "key": "KEY_HASH",
+                                        "name": "homelab-openrouter",
+                                        "optional": true
+                                    }
+                                }
+                            },
+                            {
+                                "name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                                "value": ""
+                            },
+                            {
+                                "name": "CLAUDE_CODE_ENABLE_TELEMETRY",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_METRICS_EXPORTER",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_LOGS_EXPORTER",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+                                "value": ""
+                            },
+                            {
+                                "name": "OTEL_RESOURCE_ATTRIBUTES",
+                                "value": ""
+                            }
+                        ],
+                        "image": "registry.teststuff.net/agent-base:2026.11.28-gdc5b3f403519",
+                        "imagePullPolicy": "IfNotPresent",
+                        "name": "agent",
+                        "resources": {
+                            "limits": {
+                                "cpu": "6",
+                                "memory": "4Gi"
+                            },
+                            "requests": {
+                                "cpu": "500m",
+                                "memory": "4Gi"
+                            }
+                        },
+                        "securityContext": {
+                            "allowPrivilegeEscalation": false,
+                            "capabilities": {
+                                "drop": [
+                                    "ALL"
+                                ]
+                            },
+                            "runAsGroup": 1000,
+                            "runAsNonRoot": true,
+                            "runAsUser": 1000,
+                            "seccompProfile": {
+                                "type": "RuntimeDefault"
+                            }
+                        },
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File",
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/mnt/snippets",
+                                "name": "iv-process",
+                                "readOnly": true
+                            },
+                            {
+                                "mountPath": "/work/context",
+                                "name": "context-bundle"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/agent-gateway",
+                                "name": "gateway-token",
+                                "readOnly": true
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-qj5w4",
+                                "readOnly": true
+                            }
+                        ]
+                    }
+                ],
+                "dnsPolicy": "ClusterFirst",
+                "enableServiceLinks": true,
+                "hostAliases": [
+                    {
+                        "hostnames": [
+                            "registry.npmjs.org"
+                        ],
+                        "ip": "127.0.0.1"
+                    }
+                ],
+                "nodeName": "nx-01",
+                "preemptionPolicy": "PreemptLowerPriority",
+                "priority": 0,
+                "restartPolicy": "Never",
+                "schedulerName": "default-scheduler",
+                "securityContext": {
+                    "fsGroup": 1000
+                },
+                "serviceAccount": "agentstack-worker",
+                "serviceAccountName": "agentstack-worker",
+                "terminationGracePeriodSeconds": 5,
+                "tolerations": [
+                    {
+                        "effect": "NoSchedule",
+                        "key": "homelab.io/ephemeral",
+                        "operator": "Equal",
+                        "value": "true"
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/not-ready",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/unreachable",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    }
+                ],
+                "volumes": [
+                    {
+                        "image": {
+                            "pullPolicy": "IfNotPresent",
+                            "reference": "ghcr.io/teststuffstash/allure-behavior-snippets-process@sha256:f366ba9e154db34f2880b12bc0eebe1d4cf489d38cd69153702bdbdc3dfbb2f2"
+                        },
+                        "name": "iv-process"
+                    },
+                    {
+                        "configMap": {
+                            "defaultMode": 420,
+                            "name": "agent-homelab-issue-3888-r1-context"
+                        },
+                        "name": "context-bundle"
+                    },
+                    {
+                        "name": "gateway-token",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "audience": "agent-gateway",
+                                        "expirationSeconds": 600,
+                                        "path": "token"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "name": "kube-api-access-qj5w4",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "expirationSeconds": 3607,
+                                        "path": "token"
+                                    }
+                                },
+                                {
+                                    "configMap": {
+                                        "items": [
+                                            {
+                                                "key": "ca.crt",
+                                                "path": "ca.crt"
+                                            }
+                                        ],
+                                        "name": "kube-root-ca.crt"
+                                    }
+                                },
+                                {
+                                    "downwardAPI": {
+                                        "items": [
+                                            {
+                                                "fieldRef": {
+                                                    "apiVersion": "v1",
+                                                    "fieldPath": "metadata.namespace"
+                                                },
+                                                "path": "namespace"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "status": {
+                "allocatedResources": {
+                    "cpu": "500m",
+                    "memory": "4Gi"
+                },
+                "conditions": [
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:26:33Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodReadyToStartContainers"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:26:32Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Initialized"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:26:33Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Ready"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:26:33Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "ContainersReady"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-11-29T23:26:32Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodScheduled"
+                    }
+                ],
+                "containerStatuses": [
+                    {
+                        "allocatedResources": {
+                            "cpu": "500m",
+                            "memory": "4Gi"
+                        },
+                        "containerID": "containerd://9eb64da4dba3f05404e8bd3077699043903627a3894d4164aaefc1ae5c6ff612",
+                        "image": "registry.teststuff.net/agent-base:2026.11.28-gdc5b3f403519",
+                        "imageID": "registry.teststuff.net/agent-base@sha256:3a6e8c473d475d3f526aeaf5e54b87aa3f5c2e8f9c683cab0323fda83cd2819f",
+                        "lastState": {},
+                        "name": "agent",
+                        "ready": true,
+                        "resources": {
+                            "limits": {
+                                "cpu": "6",
+                                "memory": "4Gi"
+                            },
+                            "requests": {
+                                "cpu": "500m",
+                                "memory": "4Gi"
+                            }
+                        },
+                        "restartCount": 0,
+                        "started": true,
+                        "state": {
+                            "running": {
+                                "startedAt": "2026-11-29T23:26:33Z"
+                            }
+                        },
+                        "user": {
+                            "linux": {
+                                "gid": 1000,
+                                "supplementalGroups": [
+                                    27,
+                                    100,
+                                    1000
+                                ],
+                                "uid": 1000
+                            }
+                        },
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/mnt/snippets",
+                                "name": "iv-process",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            },
+                            {
+                                "mountPath": "/work/context",
+                                "name": "context-bundle"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/agent-gateway",
+                                "name": "gateway-token",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-qj5w4",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            }
+                        ]
+                    }
+                ],
+                "hostIP": "192.168.2.58",
+                "hostIPs": [
+                    {
+                        "ip": "192.168.2.58"
+                    }
+                ],
+                "observedGeneration": 1,
+                "phase": "Running",
+                "podIP": "10.244.4.102",
+                "podIPs": [
+                    {
+                        "ip": "10.244.4.102"
+                    }
+                ],
+                "qosClass": "Burstable",
+                "resources": {
+                    "limits": {
+                        "cpu": "6",
+                        "memory": "4Gi"
+                    },
+                    "requests": {
+                        "cpu": "489m",
+                        "memory": "4Gi"
+                    }
+                },
+                "startTime": "2026-11-29T23:26:32Z"
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}
