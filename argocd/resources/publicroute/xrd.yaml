@@ -235,8 +235,10 @@ spec:
                   type: boolean
                   description: >-
                     consumer profile only. Absent or true: render Web Analytics (RUM) for the
-                    route — which no token we hold can create today (FU-250: the Workspace stays
-                    Synced=False). false: render none (no JS beacon injected into the app's HTML).
+                    route: the zone's existing site (Cloudflare auto-enrols proxied zones) is read,
+                    never written, or one is created if the zone has none; the per-host rule only
+                    when no catch-all rule covers the zone (FU-250). false: render none (no JS beacon
+                    injected into the app's HTML).
                 imports:
                   type: object
                   description: >-

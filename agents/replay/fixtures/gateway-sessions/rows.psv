@@ -29,3 +29,9 @@ fallback-unreachable           |       |       | AGENT_GATEWAY=sessions AGENT_GA
 fallback-no-caller-token       |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | fallback-no-caller-token |
 fallback-defer                 |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 | defer                        |
 fallback-model-refused         |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 | model-refused                |
+exit-pod-running               |       |       | AGENT_GATEWAY=sessions                    | exit-pod-running |
+exit-pod-pending               |       |       | AGENT_GATEWAY=sessions                    | exit-pod-pending |
+exit-pod-succeeded             |       |       | AGENT_GATEWAY=sessions                    | exit-pod-succeeded |
+exit-pod-failed                |       |       | AGENT_GATEWAY=sessions                    | exit-pod-failed |
+exit-pod-gone                  |       |       | AGENT_GATEWAY=sessions                    | exit-pod-gone |
+exit-pod-unreadable            |       |       | AGENT_GATEWAY=sessions                    | exit-pod-unreadable |

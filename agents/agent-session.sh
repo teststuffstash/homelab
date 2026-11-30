@@ -276,7 +276,7 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # --model / interactive refusals, the bind (its pod), and the harness invocation model.
 # A replay composition has no $HERE — $REPLAY_ROOT/agents covers it (coordinator-scan.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
-GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""
+GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""
 if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   _gw_stack="$(printf '%s' "$_srow" | jq -r '.name // ""' 2>/dev/null)" || _gw_stack=""
   if [ "$_gw_stack" = "platform" ]; then
@@ -327,9 +327,30 @@ if [ -n "${GW_SESSIONS:-}" ]; then
       --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness "${HARNESS_SET:+$HARNESS}" --rail "${AGENT_GATEWAY_RAIL:-}" \
       --canary "${AGENT_GATEWAY_CANARY:-}" --bind "${PROJECT}/agentstack-worker/${GW_POD}" || _gw_rc=$?
   case "$_gw_rc" in 0) ;; 2) _gw_fallback 2; exit 2;; 3) _gw_fallback 3; exit 1;; *) exit 1;; esac
-  # Released on ANY exit from here (pre-pod refusals included); the context-prefetch trap below
-  # chains this hook, because a later `trap … EXIT` replaces an earlier one.
-  GW_TRAP_HOOK="gw_release"; trap 'gw_release' EXIT
+  # An exit releases the session unless this launch's pod may still be riding (operator ruling,
+  # homelab#3895). Before the pod create is sent (GW_POD_SENT empty): release, no pod read — no
+  # pod of this launch can be using it. After: read the pod the bind names. Succeeded, Failed or
+  # no such pod → release. Any other phase, or a read that fails → nothing is released here.
+  # A session left this way ends at the gateway (GW-SESSIONS-LIVENESS): its reaper releases it
+  # once the pod that pulled it is terminal or gone; a session no pod has pulled is not checked
+  # there and holds its rail slot until the session TTL. The pod is read by NAME: after a create
+  # that another launch's pod refused, the pod read is that launch's.
+  # The context-prefetch trap below chains this hook, because a later `trap … EXIT` replaces an
+  # earlier one.
+  gw_release_on_exit() {
+    [ -n "${GW_SESSION_ID:-}" ] || return 0
+    if [ -z "${GW_POD_SENT:-}" ]; then gw_release; return 0; fi
+    local _ph
+    # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
+    _ph="$("$KUBECTL" $KUBE -n "$PROJECT" get pod "$GW_POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _ph="unreadable"
+    case "$_ph" in
+      Succeeded|Failed|"") gw_release;;
+      unreadable) echo "→ session ${GW_SESSION_ID} left to its ride — pod ${PROJECT}/${GW_POD} unreadable" >&2;;
+      *) echo "→ session ${GW_SESSION_ID} left to its ride — pod ${PROJECT}/${GW_POD} (${_ph})" >&2;;
+    esac
+    return 0
+  }
+  GW_TRAP_HOOK="gw_release_on_exit"; trap 'gw_release_on_exit' EXIT
   HARNESS="$GW_HARNESS"; MODEL="$GW_MODEL"
   # The harness invocation's model: the gateway's, rail prefix stripped (GW-MODEL-RESOLVE), and for
   # opencode under the `gateway` provider GW-SESSIONS-ENV names.
@@ -2180,7 +2201,7 @@ $(printf '%s' "$PF_CI_FAILURE_MD" | sed 's/^/    /')"
         # refusal — and each one would otherwise leak this ConfigMap. Past pod-create the pod's
         # ownerReference owns it (patch below), so this fires ONLY while no pod of ours exists:
         # deleting a bundle a live pod has mounted is the failure mode this must not have.
-        # FU-270: `${GW_TRAP_HOOK:-}` chains the gateway session's release (set only after a /sessions
+        # FU-270: `${GW_TRAP_HOOK:-}` chains the gateway session's exit hook (gw_release_on_exit) (set only after a /sessions
         # dispatch) — this trap REPLACES the one the gateway-sessions block installed. Empty = no-op.
         trap '[ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
         # Record the ConfigMap mount for the pod manifest
@@ -3186,6 +3207,7 @@ fi
 # <<<REPLAY:gateway-env-pull<<<
 # because past this point a pod exists and the cost stops being ours.
 run_phase dispatch-gates
+GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
 cat <<EOF | "$KUBECTL" $KUBE -n "$NS" create -f - \
   || { PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
        [ -z "$PF_POD_RACE" ] || PF_POD_CREATED="1"; \
@@ -3463,7 +3485,7 @@ if [ -n "$RUN_CMD" ]; then
   echo "→ run finished. delete with: kubectl -n ${NS} delete pod ${POD}"
   # FU-270 (GW-SESSIONS-RELEASE): the ride is over. The release waits for the ride's OUTCOME
   # (GW-SESSIONS-OUTCOME: reported before the DELETE — the gateway-outcome block below, after the
-  # strike classifier); the EXIT trap still releases on every other way out.
+  # strike classifier); on every other way out the exit hook decides (gw_release_on_exit: released unless this launch's pod may still be riding).
   # Clean up the context-prefetch ConfigMap (homelab#1205)
   if [ -n "${PF_CM_CREATED}" ]; then
     "$KUBECTL" $KUBE -n "$NS" delete configmap "${POD}-context" --ignore-not-found >/dev/null 2>&1 || true
@@ -4200,7 +4222,7 @@ if [ -n "$RUN_CMD" ]; then
 else
   ATTACH="kubectl --kubeconfig tofu/kubeconfig -n ${NS} exec -it ${POD} -- bash -c 'cd /work/repo; exec bash -l'"
   # FU-270: an interactive pod outlives this launcher, so its session must too — disarm the release
-  # (the EXIT trap would otherwise refuse the token under a live shell). The session TTL ends it; the
+  # (a belt: the exit hook, gw_release_on_exit, already leaves the session of a Running pod). The session TTL ends it; the
   # env Secret goes with the pod (ownerReference).
   if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
     echo "→ gateway(sessions): interactive — session ${GW_SESSION_ID} is NOT released by this launcher; it expires at ${GW_EXPIRES_AT} (session TTL)"
