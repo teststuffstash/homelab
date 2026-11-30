@@ -1,11 +1,12 @@
-"""The item argv of the launcher, from a unit and the repo's worker pods (specs/dispatch.md §SCAN-DISPATCH-ITEM).
+"""The launcher's two entries: the item argv (specs/dispatch.md §SCAN-DISPATCH-ITEM) and the atomic gate (§SCAN-DISPATCH-ATOMIC).
 
     python -m scan_island.dispatch argv --stack <name> --repos "<repos>" --main-repo <repo> [--loop-ns <ns>]
         --unit "<clause|repo|item[|class[|parent]]>" [--work-branch <ref>]
+    python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file>
 
 Exit 0 prints one JSON array of strings — the argv that follows the launcher's name. Exit 2 refuses the unit
-(one line on stderr, nothing on stdout, no read). The one read is the repo's worker pods; nothing is written
-and no launcher is started.
+(one line on stderr, nothing on stdout, no read). `argv` reads the repo's worker pods and writes nothing.
+`create` reads the namespace's session pods and issues the gate's delete and create.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ CLAUSES = ("c4c5-redispatch", "arbitrate", "changes-requested", "merge-conflict"
 CLASSES = ("fix", "build", "goal", "research")
 CEILING = 10
 YOUNG_S = 30
+READ_FAILED = "scan-island: dispatch: session-pod read failed"
 PROBE_FAILED = "scan-island: dispatch: worker-pod probe failed"
 
 
@@ -112,7 +114,69 @@ def ceiling() -> int:
     return n if n >= 1 else CEILING
 
 
+def pod_name(item: str) -> str | None:
+    """`coordinator-<repo>-<item key>` from the item's repo= and item= tokens, or None when either is missing."""
+    kv = dict(t.split("=", 1) for t in item.split() if "=" in t)
+    if not kv.get("repo") or not kv.get("item"):
+        return None
+    clean = lambda v: re.sub(r"[^a-z0-9-]", "-", v)  # noqa: E731
+    return f"coordinator-{clean(kv['repo'])}-{clean(kv['item'])}"
+
+
+def create(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="scan_island.dispatch create")
+    ap.add_argument("--item", required=True)
+    ap.add_argument("--loop-ns", default="agent-coordinator")
+    ap.add_argument("--manifest", required=True)
+    a = ap.parse_args(argv)
+    ns = a.loop_ns
+
+    pod = pod_name(a.item)
+    if pod is None:
+        print("scan-island: dispatch: item refused: no repo= or item= token", file=sys.stderr)
+        return 2
+    try:
+        with open(a.manifest, encoding="utf-8") as f:
+            manifest = json.load(f)
+        if not isinstance(manifest, dict):
+            raise ValueError("not an object")
+    except (OSError, ValueError) as e:
+        print(f"scan-island: dispatch: manifest refused: {e}", file=sys.stderr)
+        return 2
+
+    read = ["kubectl", "-n", ns, "get", "pods", "-l", "app=agent-coordinator", "-o", "json"]
+    try:
+        p = subprocess.run(read, capture_output=True, text=True, check=False)
+        if p.returncode:
+            raise ValueError("read failed")
+        items = json.loads(p.stdout)["items"]
+        if not isinstance(items, list):
+            raise ValueError("items is not a list")
+    except (OSError, ValueError, KeyError, TypeError):
+        print(READ_FAILED, file=sys.stderr)
+        return 4
+    holder = next((i for i in items if isinstance(i, dict) and i.get("metadata", {}).get("name") == pod), None)
+    if holder is not None:
+        phase = holder.get("status", {}).get("phase")
+        if phase not in ("Succeeded", "Failed"):
+            print(f"PREFLIGHT REFUSED: pod {pod} is live (phase {phase})", file=sys.stderr)
+            return 3
+        subprocess.run(["kubectl", "-n", ns, "delete", "pod", pod, "--ignore-not-found"],
+                       capture_output=True, text=True, check=False)
+
+    manifest.setdefault("metadata", {})["name"] = pod
+    c = subprocess.run(["kubectl", "-n", ns, "create", "-f", "-"], input=json.dumps(manifest),
+                       capture_output=True, text=True, check=False)
+    if c.returncode:
+        print(f"PREFLIGHT REFUSED (atomic): {c.stderr.strip()}", file=sys.stderr)
+        return 3
+    print(f"created {ns}/{pod}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["create"]:
+        return create(argv[1:])
     ap = argparse.ArgumentParser(prog="scan_island.dispatch")
     ap.add_argument("mode", choices=["argv"])
     ap.add_argument("--stack", required=True)
