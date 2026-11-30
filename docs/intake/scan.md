@@ -36,9 +36,10 @@ Body shape: spec
   assertion changed is a red flag, `agents/jail-subagent-card.md`). The brief clauses the pages cite (`agents/coordinator/README.md`) stay the decision text.
 - **Evidence first**: no requirement is proven. Of the 37 in the spec index
   ([`islands/scan/specs/README.md`](../../islands/scan/specs/README.md)), 36 carry
-  `🚧 WIP → #<issue>` and every mark names an issue (#3448, #3490, #3874, #3890, #3891); 12 of them
-  have `rule("SCAN-…")`-labelled tests in `islands/scan/tests/` over recorded worlds (the index row
-  says so), the rest have none yet; `SCAN-SIGNAL-REVERT` carries a dated `⚑ gap` alone (counted
+  `🚧 WIP → #<issue>` and every mark names an issue (the index holds which); 12 of them have
+  `rule("SCAN-…")`-labelled tests in `islands/scan/tests/` (the index row says so): 10 run over
+  recorded worlds — `SCAN-CLAUSE-GOAL` only for its trigger (b) hold — and the two `SCAN-SWITCH-*`
+  rows run over stand-ins (no recorded world yet); the rest have none; `SCAN-SIGNAL-REVERT` carries a dated `⚑ gap` alone (counted
   2026-11-30; the index is the count, this line is its summary). A component row is queue-ready only once the evidence it would turn green
   can exist. Rows are COPIED from the page into the issue (`## Spec changes`), never re-authored.
 - **Gate / deploy**: CI + the code reviewer, then the specs reviewer: homelab's claim lists
