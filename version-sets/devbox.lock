@@ -2,50 +2,50 @@
   "lockfile_version": "1",
   "packages": {
     "claude-code@latest": {
-      "last_modified": "2026-11-13T07:26:56Z",
-      "resolved": "github:NixOS/nixpkgs/e126e9e73c335158ff8279ac14d5f4afec153716#claude-code",
+      "last_modified": "2026-11-28T20:25:06Z",
+      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#claude-code",
       "source": "devbox-search",
-      "version": "2.1.322",
+      "version": "2.1.332",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/pmg405cp6ykczkqvyv2spqm905zhkpg6-claude-code-2.1.322",
+              "path": "/nix/store/aw67in2lm5ik067142pifrlkqqzvq3d7-claude-code-2.1.332",
               "default": true
             }
           ],
-          "store_path": "/nix/store/pmg405cp6ykczkqvyv2spqm905zhkpg6-claude-code-2.1.322"
+          "store_path": "/nix/store/aw67in2lm5ik067142pifrlkqqzvq3d7-claude-code-2.1.332"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/6kljj784nl1y0x7qcbhc75wjr9vcha3f-claude-code-2.1.322",
+              "path": "/nix/store/jjh30806pw19g02fz9qqgynj8h57rs3g-claude-code-2.1.332",
               "default": true
             }
           ],
-          "store_path": "/nix/store/6kljj784nl1y0x7qcbhc75wjr9vcha3f-claude-code-2.1.322"
+          "store_path": "/nix/store/jjh30806pw19g02fz9qqgynj8h57rs3g-claude-code-2.1.332"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/1k0q3n9djm1dsbqbvbxfaqvnnskgbd4a-claude-code-2.1.322",
+              "path": "/nix/store/pf3k881ck3v1r2sbk270yw1x4n0b7fir-claude-code-2.1.332",
               "default": true
             }
           ],
-          "store_path": "/nix/store/1k0q3n9djm1dsbqbvbxfaqvnnskgbd4a-claude-code-2.1.322"
+          "store_path": "/nix/store/pf3k881ck3v1r2sbk270yw1x4n0b7fir-claude-code-2.1.332"
         }
       }
     },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
-      "last_modified": "2026-11-14T08:26:23Z",
-      "resolved": "github:NixOS/nixpkgs/5d2b81a7a3be3e2f832879028e4d60abbf58e9a0?lastModified=1794644783&narHash=sha256-3GnIGIy15bMduoS9RnWqKTmsJLWThla42UFtm0S7%2Bus%3D"
+      "last_modified": "2026-11-29T13:33:18Z",
+      "resolved": "github:NixOS/nixpkgs/d9479961b0aad699cf4ab2f6b5b4d8751dabeaea?lastModified=1795959198&narHash=sha256-HunDlGCH5bjca3BHwRWYAEysLtHazGhqteeKXWH04Pk%3D"
     },
     "kind@latest": {
-      "last_modified": "2026-11-13T07:26:56Z",
-      "resolved": "github:NixOS/nixpkgs/e126e9e73c335158ff8279ac14d5f4afec153716#kind",
+      "last_modified": "2026-11-28T20:25:06Z",
+      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#kind",
       "source": "devbox-search",
       "version": "0.33.0",
       "systems": {
@@ -53,31 +53,31 @@
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/jfppm6jbi9khz2fvkzylglx07kpb200d-kind-0.33.0",
+              "path": "/nix/store/797qwgqpmwnmdavwzr6lbdjfqs90225k-kind-0.33.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/jfppm6jbi9khz2fvkzylglx07kpb200d-kind-0.33.0"
+          "store_path": "/nix/store/797qwgqpmwnmdavwzr6lbdjfqs90225k-kind-0.33.0"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/gsl37l0zg777bgvqpsbql2if18n31acy-kind-0.33.0",
+              "path": "/nix/store/j8c1kcnssa3p0gxm75pyd07rxgsr5dmk-kind-0.33.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/gsl37l0zg777bgvqpsbql2if18n31acy-kind-0.33.0"
+          "store_path": "/nix/store/j8c1kcnssa3p0gxm75pyd07rxgsr5dmk-kind-0.33.0"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/4vypvrzp83fzdp232mknm1mlp43x9nzb-kind-0.33.0",
+              "path": "/nix/store/ih1z38z1f49d6cfnbjni0d28sijxv8ml-kind-0.33.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/4vypvrzp83fzdp232mknm1mlp43x9nzb-kind-0.33.0"
+          "store_path": "/nix/store/ih1z38z1f49d6cfnbjni0d28sijxv8ml-kind-0.33.0"
         }
       }
     },
