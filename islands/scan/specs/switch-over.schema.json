@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teststuffstash/homelab/islands/scan/specs/switch-over.schema.json",
+  "title": "The switch-over — the entry points, the flag, the test seams and the scan_island_member family",
+  "type": "object",
+  "x-requirements": {
+    "/properties/entry": ["SCAN-SWITCH-SELECT"],
+    "/properties/flag": ["SCAN-SWITCH-SELECT"],
+    "/properties/scan_island_member": ["SCAN-SWITCH-REPORT"],
+    "/properties/test_seams": ["SCAN-SWITCH-REPORT"]
+  },
+  "$defs": {
+    "family": {
+      "type": "object",
+      "required": ["grouping", "metrics"],
+      "properties": {
+        "grouping": {"type": "string"},
+        "metrics": {"type": "object", "additionalProperties": {"type": "object", "properties": {"type": {"const": "gauge"}, "labels": {"type": "array", "items": {"type": "string"}}, "value": {"type": "string"}}}}
+      }
+    }
+  },
+  "properties": {
+    "entry": {
+      "description": "The two entry points under islands/scan/bin/, each with the arguments of the old script it replaces",
+      "type": "object",
+      "properties": {
+        "update-pr-branch.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo>"}, "member": {"const": "python3 -m scan_island.updater"}, "old": {"const": "bash agents/update-pr-branch.sh"}}},
+        "major-handoff.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo> <pr>"}, "member": {"const": "python3 -m scan_island.major_handoff"}, "old": {"const": "bash agents/major-handoff.sh"}}}
+      }
+    },
+    "flag": {
+      "type": "object",
+      "properties": {
+        "SCAN_ISLAND_FALLBACK": {"description": "unset or empty takes the default (islands/scan/bin/member.sh: SCAN_ISLAND_FALLBACK_DEFAULT=0); 0 runs the island's member, any other value the old script", "type": "string"}
+      }
+    },
+    "scan_island_member": {
+      "$ref": "#/$defs/family",
+      "examples": [{
+        "grouping": "/metrics/job/scan_island_member/member/<updater|major-handoff>/repo/<repo name>",
+        "metrics": {
+          "scan_island_member_last_run_timestamp_seconds": {"type": "gauge", "labels": ["impl"], "value": "unix time of the push"},
+          "scan_island_member_last_exit_code": {"type": "gauge", "labels": ["impl"], "value": "the member's exit code"},
+          "scan_island_member_erred": {"type": "gauge", "labels": ["impl"], "value": "1 | 0"}
+        }
+      }],
+      "properties": {
+        "impl_enum": {"enum": ["new", "old"]}
+      }
+    },
+    "test_seams": {
+      "type": "object",
+      "properties": {
+        "AGENT_PUSHGATEWAY_URL": {"description": "the gateway; set and empty turns the push off; unset: the default gateway in a pod, nothing outside one", "type": "string"},
+        "SCAN_ISLAND_PUSHGATEWAY_DEFAULT": {"description": "the default gateway", "type": "string", "default": "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"},
+        "SCAN_ISLAND_POD_NAMESPACE_FILE": {"description": "the file whose existence means 'in a pod'", "type": "string", "default": "/var/run/secrets/kubernetes.io/serviceaccount/namespace"}
+      }
+    }
+  }
+}

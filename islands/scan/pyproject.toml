@@ -1,7 +1,7 @@
 [project]
 name = "scan-island"
 version = "0.1.0"
-description = "The scan island (homelab islands/scan, goal #3389): built fresh against its specs, beside the old scripts. Provisional — nothing live reads it."
+description = "The scan island (homelab islands/scan, goal #3389): built fresh against its specs, beside the old scripts. The updater and the major handoff run from it in production (Goal #3874)."
 requires-python = ">=3.15"
 license = "MIT"
 dependencies = []
@@ -34,7 +34,7 @@ markers = [
 
 [tool.ruff]
 line-length = 110
-target-version = "py315"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
