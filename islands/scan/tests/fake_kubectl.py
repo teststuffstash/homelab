@@ -9,7 +9,16 @@ JSON line per call to `$FAKE_KUBECTL_LOG`.
   or after the verb, do not matter; `--kubeconfig` and `--context` are ignored.
 - A call whose key equals a recorded read's is answered with that read's file bytes.
 - Any other call exits 2 and names the read; the helper fails the case.
-- Any write verb exits 2: the world declares no write.
+- A write verb (`WRITE_VERBS`) is answered only when the world declares it (`writes` of the plan: an `op`, the
+  `kubectl` argv with `{name}` for the object's name, an `exit`). A call is the declared write whose argv has the
+  same first positional word, the same `-n` value and the same number of further positional words, each equal
+  to the call's or written `{name}`; `-f` and `--filename` take a value, and a declaration holding `-f -` is
+  matched only by a call holding `-f -`. No other flag is compared.
+- A declared write prints nothing on stdout and exits with the declaration's `exit` (for `-f -` it first reads
+  standard input to the end). It is recorded as `{"argv", "kind": "write", "op"}` plus `name` (a `{name}`) and
+  `stdin` (a `-f -`). A `fail` fault naming the op replaces its `occurrence`-th answer: stderr text, exit 1.
+- A write nothing declares exits 2, is recorded with `"unrecorded": true` and named on stderr, in any world.
+- Nothing is applied: a read after a write is answered with the recorded bytes.
 - A fault the case injected replaces the answer: a failing call, a non-JSON body, or the answer with one
   named field absent.
 """
@@ -57,6 +66,57 @@ def read_key(argv: list[str]) -> tuple[str, ...]:
     return (verb, resource, vals["namespace"], vals["selector"], vals["field_selector"], vals["output"])
 
 
+VALUE_FLAGS = ("-n", "--namespace", "-l", "--selector", "-o", "--output", "--kubeconfig", "--context", "-f", "--filename",
+               "--field-selector")
+
+
+def write_shape(argv: list[str]) -> tuple[list[str], str, bool]:
+    """(positional words, the -n value, whether the call holds `-f -`) of one call."""
+    positional: list[str] = []
+    ns = ""
+    stdin = False
+    it = iter(argv)
+    for a in it:
+        if a in VALUE_FLAGS:
+            v = next(it, "")
+            if a in ("-n", "--namespace"):
+                ns = v
+            elif a in ("-f", "--filename") and v == "-":
+                stdin = True
+        elif a.startswith("--"):
+            name, eq, v = a.partition("=")
+            if eq and name == "--namespace":
+                ns = v
+            elif eq and name == "--filename" and v == "-":
+                stdin = True
+        elif a.startswith("-n") and len(a) > 2:
+            ns = a[2:]
+        elif a == "-f-":
+            stdin = True
+        elif not a.startswith("-"):
+            positional.append(a)
+    return positional, ns, stdin
+
+
+def match_write(plan: dict, argv: list[str]) -> tuple[dict, str | None] | None:
+    """The declared write this call is, with the word that matched `{name}`, or None."""
+    pos, ns, stdin = write_shape(argv)
+    for w in plan.get("writes", []):
+        dpos, dns, dstdin = write_shape(w["argv"][1:])
+        if dpos[:1] != pos[:1] or dns != ns or len(dpos) != len(pos) or (dstdin and not stdin):
+            continue
+        name = None
+        ok = True
+        for d, c in zip(dpos[1:], pos[1:], strict=True):
+            if d == "{name}":
+                name = c
+            elif d != c:
+                ok = False
+        if ok:
+            return w, name
+    return None
+
+
 def log(path: str, entry: dict) -> None:
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
@@ -67,10 +127,27 @@ def main(argv: list[str]) -> int:
     logfile = os.environ["FAKE_KUBECTL_LOG"]
     key = read_key(argv)
     entry: dict = {"argv": argv}
-    if key[0] in WRITE_VERBS:
-        log(logfile, {**entry, "unrecorded": True})
-        print(f"fake kubectl: `kubectl {' '.join(argv)}` is a write; the world declares no write", file=sys.stderr)
-        return UNRECORDED
+    if write_shape(argv)[0][:1] and write_shape(argv)[0][0] in WRITE_VERBS:
+        hit = match_write(plan, argv)
+        if hit is None:
+            log(logfile, {**entry, "kind": "write", "unrecorded": True})
+            print(f"fake kubectl: `kubectl {' '.join(argv)}` is a write; the world declares no such write", file=sys.stderr)
+            return UNRECORDED
+        decl, name = hit
+        rec = {**entry, "kind": "write", "op": decl["op"]}
+        if name is not None:
+            rec["name"] = name
+        if write_shape(decl["argv"][1:])[2]:
+            rec["stdin"] = sys.stdin.read()
+        seen_w = 1
+        if Path(logfile).exists():
+            seen_w += sum(1 for line in Path(logfile).read_text().splitlines() if json.loads(line).get("op") == decl["op"])
+        log(logfile, rec)
+        for f in plan["faults"]:
+            if f["target"] == decl["op"] and f["kind"] == "fail" and f["occurrence"] in (None, seen_w):
+                sys.stderr.write(f["stderr"] if f.get("stderr") is not None else FAIL_STDERR)
+                return 1
+        return int(decl["exit"])
     read = next((r for r in plan["reads"] if read_key(r["argv"][1:]) == key), None)
     if read is None:
         log(logfile, {**entry, "unrecorded": True})
