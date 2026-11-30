@@ -49,15 +49,38 @@ request from the session identity ([GW-MODEL-RESOLVE](../../../gateway/specs/end
 so `--model` leaves this argv; the only routing input the scan keeps is the clause, which maps to
 the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 
-**World:** recorded dispatch loops; the rendered Pod is captured from the kubectl stub's stdin.
+**World:** [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### What reaches the launcher?`; the launcher's row keeps its replay world.
+
+- The entry `python -m scan_island.dispatch argv` takes the stack arguments, `--unit` and, for a resumable branch, `--work-branch`; the rows hold `--stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab --loop-ns platform-agents` and `REPO_MAX_WIP` unset. On exit 0 it prints the argv as one JSON array: the stack arguments as given (`--loop-ns` only when given), then `--wip <wip?>`, `--detach`, `--item "<item?>"`. The argv never holds `--model`. `exit?` is the entry's own exit (0 = the argv printed, 2 = the unit refused), not the launcher's `exit` of SCAN-DISPATCH-ATOMIC. `stderr?` is the start of the one line on stderr; `—` there means stderr is empty. In the other columns `—` means: no work branch given; no fault; nothing printed on stdout (`wip?`, `item?`); under a fault, no pod answer.
+- A unit is `clause|repo|item[|class[|parent]]`. `item?` is its tokens joined by one space, in this order: `repo=`, `item=`, `clause=`, then `class=` and `parent=` when the unit carries them, then `work-branch=` when a work branch is given and passes the check below. An empty fourth field carries no class: the `class=` token is left out and the exit is 0.
+- `wip?` is the number of live workers of the unit's repo plus one, and at most the ceiling. The ceiling is `REPO_MAX_WIP`, 10 when unset. A live worker is what [SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient) defines: a pod whose phase is not `Succeeded`/`Failed`, whose `agent` container has not terminated, and — when it is `Pending` — that is schedulable or younger than 30 s. The pods are those of the read `kubectl -n <repo> get pods -l app=agent-session,project=<repo> --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`; a pod that read lists with a terminal phase is still not live. `as recorded`: the world's two `Running` pods, both live.
+- ⚖ At the ceiling the argv carries the ceiling as `--wip`. New work is held there before it reaches the dispatch ([SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient)); the in-flight recovery clauses are exempt from that hold and do reach it. The alternative sends `--wip 1` at the ceiling, which is what the old member sends.
+- When the pod read fails or its answer is not JSON, `wip?` is 1, one line on stderr starts `scan-island: dispatch: worker-pod probe failed`, and the argv is printed as for any other unit.
+- ⚖ A work branch is carried only when it is one token of the schema's `token` pattern (`^[A-Za-z0-9._/=-]+$`). Any other value — whitespace, a glob character — is left out of `item?`, one line on stderr starts `scan-island: dispatch: work branch refused` and names the value, and the exit stays 0. The alternatives: carry the value as one quoted argument (what the old member's replay row holds for both shapes), or refuse the unit with exit 2.
+- Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum, a non-empty `class` outside the schema's enum, a `parent` that is not digits, or a `repo` that is not one token. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
+- 🚧 WIP — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); `REPO_MAX_WIP` set; `--loop-ns` absent; the exit-2 arms for the field count, a `class` outside the enum, a non-digit `parent` and a `repo` that is not one token; an empty class field; the `goal=… bucket=… harvest=…` triple; the theme tokens; the `bump-class=` token of an `unarmed-major` unit; the argv of a `noop-rerun` unit (SCAN-DISPATCH-RERUN's); a work branch on a unit whose clause is not `c4c5-redispatch`.
 
 #### What reaches the launcher?
 
+| description | world | unit | work branch | worker pods of the repo | fault | wip? | item? | stderr? | exit? |
+|---|---|---|---|---|---|---|---|---|---|
+| scan | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix` | — | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | — | 0 |
+| wip-counts-an-added-worker | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix` | — | as recorded, and one more `Running` | — | 4 | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | — | 0 |
+| wip-terminal-pod-is-not-live | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix` | — | as recorded, one of them `Succeeded` | — | 2 | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | — | 0 |
+| wip-at-the-ceiling ⚖ | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix` | — | as recorded, and eight more `Running` | — | 10 | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | — | 0 |
+| wip-probe-fails | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix` | — | — | the pod read fails | 1 | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | `scan-island: dispatch: worker-pod probe failed` | 0 |
+| wip-probe-not-json | kube-workers | `queued-dispatch\|homelab\|issue-4242\|fix` | — | — | the pod read answers a body that is not JSON | 1 | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | `scan-island: dispatch: worker-pod probe failed` | 0 |
+| three-field-unit | kube-workers | `changes-requested\|homelab\|pr-4243` | — | as recorded | — | 3 | `repo=homelab item=pr-4243 clause=changes-requested` | — | 0 |
+| goal-child-resumes-its-branch | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|4100` | `fix/issue-4242-x` | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=c4c5-redispatch class=fix parent=4100 work-branch=fix/issue-4242-x` | — | 0 |
+| whitespace ⚖ | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|4100` | `fix/issue-4242-a b` | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=c4c5-redispatch class=fix parent=4100` | `scan-island: dispatch: work branch refused` | 0 |
+| glob ⚖ | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|4100` | `fix/issue-4242-*` | as recorded | — | 3 | `repo=homelab item=issue-4242 clause=c4c5-redispatch class=fix parent=4100` | `scan-island: dispatch: work branch refused` | 0 |
+| item-key-without-a-kind | kube-workers | `queued-dispatch\|homelab\|4242\|fix` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+| unknown-clause ⚖ | kube-workers | `frobnicate\|homelab\|issue-4242\|fix` | — | not read | — | — | — | `scan-island: dispatch: unit refused` | 2 |
+
+#### What does the launcher render? (replay world, not re-sourced)
+
 | description | world | unit | expect? |
 |---|---|---|---|
-| scan | dispatch-phase/scan | a `queued-dispatch` unit with class `fix` | one `coordinator-session.sh … --item "repo=… item=issue-N clause=queued-dispatch class=fix"` call + the scan-side phase rows |
-| whitespace | — (`RB_SHAPE=whitespace`) | `c4c5-redispatch` with a resumable branch containing whitespace | whitespace (no `work-branch=` token) |
-| glob | — (`RB_SHAPE=glob`) | a resumable branch that is a glob | glob (no expansion) |
 | coordinator-pod-manifest | coordinator-pod-manifest | platform-stack item session | the Pod as rendered: SA, gateway-token volume, `AGENT_GATEWAY=sessions` env |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
