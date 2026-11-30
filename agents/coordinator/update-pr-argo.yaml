@@ -55,6 +55,8 @@ spec:
       - { name: wake, value: "cron" }
       # one repo short name (edge) or "" = the whole stacks.json universe (cron).
       - { name: repo, value: "" }
+      # "" = the scan island's default member; any value but "" or "0" runs agents/update-pr-branch.sh for this run (islands/scan/specs/switch-over.md).
+      - { name: fallback, value: "" }
   volumes:
     - { name: work, emptyDir: {} }
   templates:
@@ -63,6 +65,7 @@ spec:
         parameters:
           - { name: wake, value: "{{workflow.parameters.wake}}" }
           - { name: repo, value: "{{workflow.parameters.repo}}" }
+          - { name: fallback, value: "{{workflow.parameters.fallback}}" }
       metadata:
         labels: { app: update-pr-workflow }
       container:
@@ -96,7 +99,7 @@ spec:
             fi
             rc=0
             for r in $REPOS; do
-              out="$(bash agents/update-pr-branch.sh "teststuffstash/${r}" 2>&1)" || rc=1
+              out="$(bash islands/scan/bin/update-pr-branch.sh "teststuffstash/${r}" 2>&1)" || rc=1
               printf '%s\n' "$out"
               # The CRON-SERVICED detector (#702, from day one): an UPDATE the cron performed is
               # an update the behind edge missed — a dead-edge finding with a name, not coverage
@@ -111,6 +114,8 @@ spec:
         env:
           - { name: HOME, value: "/home/node" }
           - { name: ORG, value: "teststuffstash" }
+          # The scan island's one switch (SCAN-SWITCH-SELECT): empty = the default in islands/scan/bin/member.sh.
+          - { name: SCAN_ISLAND_FALLBACK, value: "{{inputs.parameters.fallback}}" }
           # The homelab-merge App token (updater-git.yaml). NOT optional: no token = no updater —
           # the pod parks in CreateContainerConfigError until ESO materialises the Secret, which
           # is louder and safer than a pass that 401s per repo.
