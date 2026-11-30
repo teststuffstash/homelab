@@ -17,6 +17,7 @@ from .compare_reflex_breaker import (
     compare,
     floor_verdict,
     load_rulings,
+    new_literal,
     rows,
     verdict,
 )
@@ -103,3 +104,38 @@ def test_a_ruling_without_a_difference_fails():
 def test_rulings_grammar_refuses(line, match):
     with pytest.raises(RulingError, match=match):
         parse_rulings(line + "\n", IDS, "probe.rulings")
+
+
+def _w(path, **f):
+    return ["api", "-X", "POST", f"repos/o/r/{path}", *[x for k, v in f.items() for x in ("-f", f"{k}={v}")]]
+
+
+_ERR = _w("issues/1/comments", body="AGENT_ERROR: tripped")
+_ARB = _w("issues/1/comments", body="<!-- agent-summary -->\n<!-- agent-event kind=arbitrate ts=2026-01-01T00:00:00Z -->")
+
+
+@pytest.mark.parametrize(
+    ("ops", "args", "want"),
+    [
+        (["add-labels", "create-comment"], [_w("issues/1/labels", **{"labels[]": "agent/error"}), _ERR], "error-trip"),
+        (["add-labels"], [_w("issues/1/labels", **{"labels[]": "agent/error"})], "error-refused"),
+        (["create-label", "add-labels", "create-comment"],
+         [_w("labels", name="agent/arbitrate"), _w("issues/1/labels", **{"labels[]": "agent/arbitrate"}), _ARB], "arbitrate-trip"),
+        (["create-label", "add-labels"],
+         [_w("labels", name="agent/arbitrate"), _w("issues/1/labels", **{"labels[]": "agent/arbitrate"})], "arbitrate-refused"),
+        # control: a wrong label or a wrong body is unclassified
+        (["add-labels", "create-comment"], [_w("issues/1/labels", **{"labels[]": "agent/arbitrate"}), _ERR], "unclassified"),
+        (["add-labels"], [_w("issues/1/labels", **{"labels[]": "agent/arbitrate"})], "unclassified"),
+        (["add-labels", "create-comment"], [_w("issues/1/labels", **{"labels[]": "agent/error"}), _ARB], "unclassified"),
+        (["add-labels", "create-comment"],
+         [_w("issues/1/labels", **{"labels[]": "agent/error"}), _w("issues/1/comments", body="hello")], "unclassified"),
+        (["create-label", "add-labels", "create-comment"],
+         [_w("labels", name="agent/arbitrate"), _w("issues/1/labels", **{"labels[]": "agent/error"}), _ARB], "unclassified"),
+        (["create-label", "add-labels"],
+         [_w("labels", name="agent/error"), _w("issues/1/labels", **{"labels[]": "agent/arbitrate"})], "unclassified"),
+        (["create-label", "add-labels", "create-comment"],
+         [_w("labels", name="agent/arbitrate"), _w("issues/1/labels", **{"labels[]": "agent/arbitrate"}), _ERR], "unclassified"),
+    ],
+)
+def test_the_new_literal_reads_the_label_and_the_body(ops, args, want):
+    assert new_literal(ops, args, "") == want

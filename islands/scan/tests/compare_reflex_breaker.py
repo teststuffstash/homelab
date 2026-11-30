@@ -38,7 +38,6 @@ FAMILY_DIR = FIXTURES / "reflex-breaker"
 RULINGS_FILE = Path(__file__).resolve().parent / "comparison" / "reflex-breaker.rulings"
 FLOOR = 8
 DIFFERS = "decision differs:"
-LITERALS = ("dispatch", "error-trip", "error-refused", "arbitrate-trip", "arbitrate-refused")
 MINUTE = dt.timedelta(minutes=1)
 LABELS_FAULT = re.compile(r"STUB_GH_api_repos_[a-z0-9_]+_issues_\d+_labels")
 KNOWN_IN = {"IN_V_TOTAL", "IN_V_HEAD", "IN_V_HEAD_APPROVED", "IN_ROUNDS_TOTAL"}
@@ -106,19 +105,36 @@ def old_literal(row: Row) -> str:
     return row.expect.removesuffix("-drained")
 
 
-def old_text(row: Row) -> str:
-    return f"{old_literal(row)} with its comment write failed" if row.expect.endswith("-drained") else old_literal(row)
+def _field(argv: list[str], key: str) -> str | None:
+    """The value of the `-f key=value` field of a write argv (None when absent)."""
+    for i, a in enumerate(argv[:-1]):
+        if a == "-f" and argv[i + 1].startswith(key + "="):
+            return argv[i + 1].partition("=")[2]
+    return None
 
 
 def new_literal(ops: list[str], args: list[list[str]], stdout: str) -> str:
-    """By the page's legend, from the writes issued (`op`, argv) and whether a `dispatch` line was printed."""
+    """By the page's legend, from the writes issued (`op`, argv) and whether a `dispatch` line was printed. The label
+    written and the comment body are read from the argv: a wrong label or body is `unclassified`."""
     dispatched = any(line.startswith("dispatch") for line in stdout.splitlines())
     if dispatched:
         return "dispatch" if not ops else "unclassified"
+    by = dict(zip(ops, args, strict=True)) if len(set(ops)) == len(ops) else {}
+    if not by:
+        return "unclassified"
+    body = _field(by["create-comment"], "body") if "create-comment" in by else None
     if ops in (["add-labels"], ["add-labels", "create-comment"]):
-        return "error-trip" if ops[-1] == "create-comment" else "error-refused"
+        if _field(by["add-labels"], "labels[]") != "agent/error":
+            return "unclassified"
+        if body is None:
+            return "error-refused"
+        return "error-trip" if body.startswith("AGENT_ERROR:") else "unclassified"
     if ops in (["create-label", "add-labels"], ["create-label", "add-labels", "create-comment"]):
-        return "arbitrate-trip" if ops[-1] == "create-comment" else "arbitrate-refused"
+        if _field(by["create-label"], "name") != "agent/arbitrate" or _field(by["add-labels"], "labels[]") != "agent/arbitrate":
+            return "unclassified"
+        if body is None:
+            return "arbitrate-refused"
+        return "arbitrate-trip" if "<!-- agent-event kind=arbitrate " in body and not body.startswith("AGENT_ERROR:") else "unclassified"
     return "unclassified"
 
 
@@ -201,4 +217,4 @@ def floor_verdict(results: list[Result]) -> str | None:
     return None if n >= FLOOR else f"only {n} of the family's rows were decided on both sides; the floor is {FLOOR}"
 
 
-__all__ = ["compare", "rows", "verdict", "floor_verdict", "load_rulings", "Result", "RulingError", "FLOOR", "DIFFERS", "LITERALS"]
+__all__ = ["compare", "rows", "verdict", "floor_verdict", "load_rulings", "Result", "RulingError", "FLOOR", "DIFFERS", "new_literal"]
