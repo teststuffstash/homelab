@@ -107,6 +107,9 @@
     "terraform-providers.cloudflare_cloudflare": {
       "version": "5.23.0"
     },
+    "terraform-providers.hashicorp_http": {
+      "version": "3.6.2"
+    },
     "deno": {
       "version": "latest"
     },

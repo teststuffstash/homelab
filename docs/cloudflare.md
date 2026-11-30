@@ -67,12 +67,11 @@ deliberately does not carry — they are done once in `tofu/cloudflare/mtls.tf`,
 association the edge never asks for a certificate, so the rule blocks every request. Like the api
 Skip it takes the zone's custom phase: **one such claim per zone** until aggregation (FU-039).
 
-**Consumer-profile opt-outs (`.spec.cacheRule: false`, `.spec.rum: false`, 2026-10-26):** for an
-app rather than a page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's
-zone default (static file extensions only, origin `Cache-Control` honoured) and does not take the
-zone's `http_request_cache_settings` entry point; `rum: false` renders no Web Analytics (no beacon
-injected into the app's HTML). Absent = on, so the
-existing claims render unchanged.
+**Consumer-profile opt-outs (`.spec.cacheRule: false`, 2026-10-26):** for an app rather than a
+page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's zone default (static
+file extensions only, origin `Cache-Control` honoured) and does not take the zone's
+`http_request_cache_settings` entry point. Absent = on, so the existing claims render unchanged.
+`.spec.rum` (2026-11-30) only DECLARES the zone's Web Analytics mode — §Web Analytics below.
 
 **Adoption (`.spec.imports`, 2026-10-26):** `{dnsRecordId, ruleset: {id, name}}` renders Terraform
 `import` blocks (Terraform 1.5, which provider-terraform v1.1.1 embeds; a no-op once the resource
@@ -122,7 +121,7 @@ The quick-start wizard's zone-wide knobs (Bot Fight Mode, client-side security, 
 | Armed — `CLOUDFLARE_INGRESS_WRITE` minted+stored, ESO synced, provider pod carries it in-process | ✅ (verified by exec) |
 | Profile field (`consumer` \| `api`) on XRD v1alpha2 — REQUIRED, no default | ✅ (#1303, merged) |
 | Api profile: per-IP rate limit + structured 429 + edge CORS + never-challenge Skip | ✅ (#1304, merged) |
-| Consumer profile: edge caching + RUM/client telemetry | ✅ (#1305, merged) |
+| Consumer profile: edge caching + RUM/client telemetry | ✅ (#1305, merged; RUM since 2026-11-30 = declared + drift-checked, set by hand — FU-250) |
 | Edge observability export: DIY GraphQL poller (per-route series) | ✅ (#1306, merged) |
 | cf-api-proxy allowlist extended for RUM account-scoped paths | ✅ (#1322/#1324, merged) |
 | First consumers — the apex `consumer` claim (oracle-iac, 2026-08-12 → v1alpha2 #531; static site behind it 2026-09-03) and the `mcp.minutark.ee` `api` claim (oracle-iac#532, public 21:28Z 2026-09-03). The live checks (homelab#1334): 1 api 429 ✅ observed 21:30Z (97×429, JSON body, `Retry-After: 10`, no interstitial in 300 responses), 2 consumer cache ✅ observed 12:35Z, 3 RUM ✗ 403 — the ingress token lacked Account Settings Write, the group `rum/site_info` accepts (re-read 2026-11-30; v3 of `tofu/cloudflare-token/ingress-write.tf` adds it) — and it holds the consumer claim's Workspace `Synced=False` forever, which masked a week-old state lock: FU-250 | ✅ 1+2 / ✗ 3 |
@@ -425,23 +424,30 @@ on public endpoints, not analytics. Per-request logs (Logpush/Logpull) are Enter
 queryable on free, and at our traffic volumes sampling ≈ 100%: that's the incident-forensics
 "log", fetched on demand from the jail.
 
-**Web Analytics (RUM), free, built for consumer-profile routes** (built #1305, merged 2026-09-02):
-a Web Analytics site is ZONE-scoped (one per zone; a second create is refused, 10023
-`siteInfoForZoneExist`) and Cloudflare auto-enrols proxied zones with a site plus a catch-all rule
-(host `*`) — minutark.ee and eid-demo.com both carry one. So the consumer profile ADOPTS by
-construction (FU-250): it looks the zone's site up (`cloudflare_web_analytics_sites`) and only
-reads it — its `lite` (EU visitors excluded) and `auto_install` stay as Cloudflare set them; a
-zone with no site gets `cloudflare_web_analytics_site` created (auto_install, `lite = true`, the
-dashboard default). The adopt/create choice is latched at the Workspace's first apply
-(`terraform_data` + `ignore_changes`), because an `import` block cannot take a looked-up id on
-Terraform 1.5. `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) renders only when
-no catch-all rule covers the zone. A known edge: the claim that CREATED a zone's site destroys it
-on deletion, and a sibling claim that adopted it then fails its lookup until re-created.
-The JS beacon auto-installs on orange-clouded pages under the route hostname. Requires
-account-scoped API paths in the cf-api-proxy allowlist (added by #1322/#1324). Not wanted for
-`ha.teststuff.net` (an app behind mTLS, not a page we optimize): its claim sets `rum: false`. The IdP OIDC login flow
-and oracle's public "sales" page are the first real browser-facing surfaces that will exercise
-this.
+**Web Analytics (RUM) — set by hand, declared and drift-checked by the claim** (operator ruling
+2026-11-30, FU-250; the #1305 build that created sites/rules is gone). A Web Analytics site is
+ZONE-scoped (one per zone) and Cloudflare auto-enrols proxied zones with a site plus a catch-all
+rule (minutark.ee and eid-demo.com both carry one). **No claim or root writes a site or rule:** the
+operator flips the mode in the Cloudflare dashboard. A consumer claim's `.spec.rum` declares the
+mode, and a READ-ONLY drift Workspace per consumer claim (`<claim Workspace>-rum`) reads the zone's
+site through cf-api-proxy and fails while live ≠ declared — `Synced=False`, so
+`CrossplaneManagedResourceNotSynced` fires, and the error reads "operator: set Web Analytics for
+<zone> to <mode> in the Cloudflare dashboard". That alert is the operator's cue to click.
+
+| `rum` | Cloudflare dashboard | live API shape read |
+|---|---|---|
+| `auto` | Enable | site, `auto_install`, `ruleset.enabled`, `ruleset.lite = false` |
+| `auto-excluding-eu` (**default when absent**) | Enable, excluding visitor data in the EU (the dashboard default) — EU visitors are not measured | `ruleset.lite = true` |
+| `"off"` (quoted — a bare `off` is a YAML boolean) | Disable | no site, or `ruleset.enabled = false` (Disable keeps the site, its rules and `auto_install`; read live on minutark.ee 2026-11-30) |
+
+Manual snippet installation (`auto_install = false`) is not offered until a stack asks for it; a
+site in that mode reads as `manual` and drifts against every declared mode. Why a separate
+Workspace: a failed `precondition` fails the whole Terraform plan, so in the route's Workspace a
+drift would hold back every DNS/tunnel/ruleset change of the claim — the drift Workspace blocks
+nothing but itself. Why `hashicorp/http` (pinned 3.6.2 in the ProviderConfig, devbox.json the
+same): the cloudflare provider's Web Analytics data sources drop `ruleset.lite`. The read needs
+the ingress token's Account Settings Read (#4025); an errored read fails loudly instead of reading
+as `off`. `ha.teststuff.net` declares `rum: "off"` — teststuff.net has no site, so it is in sync.
 
 ## Remote access to Home Assistant (the original leg, LIVE 2026-06-06)
 
@@ -452,7 +458,7 @@ the phone on mobile data. The phone `.p12` is at `~/.claude/cloudflare/ha-client
 
 **Since 2026-10-26 it is a PublicRoute claim** — `home-assistant/ha`
 (`argocd/resources/ha-publicroute/publicroute.yaml`, app `argocd/platform/ha-publicroute.yaml`):
-consumer profile, `mtls.enforce`, `cacheRule: false`, `rum: false`, 2 connectors beside HA. **Why
+consumer profile, `mtls.enforce`, `cacheRule: false`, `rum: "off"`, 2 connectors beside HA. **Why
 then:** Cloudflare emailed an upgrade notice (cloudflared ≥ 2026.10.2); Renovate had merged
 2026.10.2/.3/.4 into the composition AND the tofu variable (one version-set PR each time), the two
 oracle claims took every bump on merge, and the ha connector sat on 2026.10.1 for 11 days —

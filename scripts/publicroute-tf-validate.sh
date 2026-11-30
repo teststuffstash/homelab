@@ -52,24 +52,29 @@ work="$(mktemp -d)"; trap 'xr_stop; rm -rf "$work"' EXIT
 # engine + functions: argocd/platform/crossplane.yaml + argocd/resources/crossplane/functions.yaml,
 # read and digest-fetched by xr_start (scripts/xr-render-lib.sh) — the same bytes the cluster runs.
 xr_start "$ROOT" "$work/xr" || exit 1
-cf_pin="$(yq -r '.spec.configuration' "$PROVIDERCONFIG" | awk '/cloudflare = \{/,/\}/' | sed -n 's/.*version *= *"\([^"]*\)".*/\1/p')"
-[ -n "$cf_pin" ] || { echo "publicroute-tf-validate: FAIL — no cloudflare provider version pin in $PROVIDERCONFIG (required_providers.cloudflare.version)" >&2; exit 1; }
-# the nix-packaged provider (devbox profile) — must be the SAME version the cluster pins, or the
-# gate validates against something the reconciler will not run
-prov_dir="$(ls -d "${DEVBOX_PACKAGES_DIR:?run via devbox}"/libexec/terraform-providers/registry.terraform.io/cloudflare/cloudflare/* 2>/dev/null | head -1 || true)"
-[ -n "$prov_dir" ] || { echo "publicroute-tf-validate: FAIL — terraform-providers.cloudflare_cloudflare not in the devbox profile" >&2; exit 1; }
-nix_ver="$(basename "$prov_dir")"
-[ "$nix_ver" = "$cf_pin" ] || { echo "publicroute-tf-validate: FAIL — ProviderConfig pins cloudflare $cf_pin but devbox.json ships $nix_ver; bump both together (one is what the cluster applies, the other is what this gate validates)" >&2; exit 1; }
-
-# ── tofu: provider from the nix filesystem mirror, no registry access ────────────────────────
-# OpenTofu resolves `cloudflare/cloudflare` to registry.opentofu.org; the nix layout is keyed by
-# registry.terraform.io (same binaries). Real directories down to <os_arch> with the provider
-# FILE symlinked in — tofu's mirror walker does not descend into symlinked directories (a
-# symlinked host dir "was not found in any of the search locations", run 33725934501).
-for arch_dir in "$prov_dir"/*/; do
-  m="$work/mirror/registry.opentofu.org/cloudflare/cloudflare/$nix_ver/$(basename "$arch_dir")"
-  mkdir -p "$m"; ln -s "$arch_dir"* "$m/"
-done
+# pin_check <provider> <namespace> — the ProviderConfig pin must equal the nix-packaged provider
+# (devbox profile): one is what the cluster applies, the other what this gate validates. Each
+# provider is mirrored for tofu below. cloudflare (every claim) + http (the RUM drift read, FU-250).
+pin_check() {
+  local pin dir ver arch_dir m
+  pin="$(yq -r '.spec.configuration' "$PROVIDERCONFIG" | awk "/$1 = \\{/,/\\}/" | sed -n 's/.*version *= *"\([^"]*\)".*/\1/p')"
+  [ -n "$pin" ] || { echo "publicroute-tf-validate: FAIL — no $1 provider version pin in $PROVIDERCONFIG (required_providers.$1.version)" >&2; exit 1; }
+  dir="$(ls -d "${DEVBOX_PACKAGES_DIR:?run via devbox}/libexec/terraform-providers/registry.terraform.io/$2/$1/"* 2>/dev/null | head -1 || true)"
+  [ -n "$dir" ] || { echo "publicroute-tf-validate: FAIL — terraform-providers.$2_$1 not in the devbox profile" >&2; exit 1; }
+  ver="$(basename "$dir")"
+  [ "$ver" = "$pin" ] || { echo "publicroute-tf-validate: FAIL — ProviderConfig pins $1 $pin but devbox.json ships $ver; bump both together (one is what the cluster applies, the other is what this gate validates)" >&2; exit 1; }
+  # tofu: provider from the nix filesystem mirror, no registry access. OpenTofu resolves
+  # `<ns>/<name>` to registry.opentofu.org; the nix layout is keyed by registry.terraform.io (same
+  # binaries). Real directories down to <os_arch> with the provider FILE symlinked in — tofu's
+  # mirror walker does not descend into symlinked directories (run 33725934501).
+  for arch_dir in "$dir"/*/; do
+    m="$work/mirror/registry.opentofu.org/$2/$1/$ver/$(basename "$arch_dir")"
+    mkdir -p "$m"; ln -s "$arch_dir"* "$m/"
+  done
+  printf '%s' "$pin"
+}
+cf_pin="$(pin_check cloudflare cloudflare)" || exit 1
+http_pin="$(pin_check http hashicorp)" || exit 1
 cat > "$work/tofu.rc" <<EOF
 provider_installation {
   filesystem_mirror { path = "$work/mirror" }
@@ -86,7 +91,7 @@ render() { xr_render "$1" "$COMPOSITION" "$XRD" "$2"; }   # <xr-file> <out-file>
 xr_version="$(yq -r '.spec.compositeTypeRef.apiVersion' "$COMPOSITION")"
 matches() { [ "$(yq -r '.apiVersion' "$1")" = "$xr_version" ]; }
 
-echo "publicroute-tf-validate: crossplane ${XR_ENGINE_VERSION} + functions (digest-pinned binaries, docker-free), cloudflare provider ${cf_pin} (nix), XR ${xr_version}"
+echo "publicroute-tf-validate: crossplane ${XR_ENGINE_VERSION} + functions (digest-pinned binaries, docker-free), cloudflare ${cf_pin} + http ${http_pin} providers (nix), XR ${xr_version}"
 validated=0
 for xr in "$FIXTURES"/*-xr.yaml; do
   name="$(basename "$xr" -xr.yaml)"
@@ -94,27 +99,33 @@ for xr in "$FIXTURES"/*-xr.yaml; do
   if ! render "$xr" "$work/$name.rendered.yaml"; then
     echo "publicroute-tf-validate: FAIL — render of fixture '$name' errored:" >&2; cat "$work/$name.rendered.yaml.err" >&2; exit 1
   fi
-  modules="$(yq 'select(.kind == "Workspace") | .spec.forProvider.module' "$work/$name.rendered.yaml")"
-  [ -n "$modules" ] && [ "$modules" != null ] || { echo "publicroute-tf-validate: FAIL — fixture '$name' rendered no Workspace module" >&2; exit 1; }
-  d="$work/tf-$name"; mkdir -p "$d"
-  printf '%s\n' "$modules" > "$d/main.tf"
-  cat > "$d/versions.tf" <<EOF
+  # one tofu root per Workspace (the route's, and a consumer claim's RUM drift Workspace)
+  nws="$(yq ea '[select(.kind == "Workspace")] | length' "$work/$name.rendered.yaml")"
+  [ "$nws" -gt 0 ] || { echo "publicroute-tf-validate: FAIL — fixture '$name' rendered no Workspace module" >&2; exit 1; }
+  n=0
+  for i in $(seq 0 $((nws - 1))); do
+    ws="$(yq ea "[select(.kind == \"Workspace\")] | .[$i] | .metadata.name" "$work/$name.rendered.yaml" | sed -n 1p)"
+    d="$work/tf-$name-$i"; mkdir -p "$d"
+    yq ea "[select(.kind == \"Workspace\")] | .[$i] | .spec.forProvider.module" "$work/$name.rendered.yaml" > "$d/main.tf"
+    cat > "$d/versions.tf" <<EOF
 terraform {
   required_providers {
     cloudflare = { source = "cloudflare/cloudflare", version = "${cf_pin}" }
+    http       = { source = "hashicorp/http", version = "${http_pin}" }
   }
 }
 EOF
-  tofu -chdir="$d" init -backend=false -input=false -no-color >/dev/null 2> "$d/init.err" \
-    || { echo "publicroute-tf-validate: FAIL — tofu init for fixture '$name':" >&2; cat "$d/init.err" >&2; exit 1; }
-  if ! out="$(tofu -chdir="$d" validate -no-color 2>&1)"; then
-    echo "publicroute-tf-validate: FAIL — fixture '$name': the Composition renders Terraform the cloudflare ${cf_pin} provider rejects:" >&2
-    echo "$out" >&2
-    echo "--- rendered module ($name) ---" >&2; nl -ba "$d/main.tf" >&2
-    exit 1
-  fi
-  n="$(grep -c '^resource "' "$d/main.tf" || true)"
-  echo "  ok  $name ($n resource(s) validated)"
+    tofu -chdir="$d" init -backend=false -input=false -no-color >/dev/null 2> "$d/init.err" \
+      || { echo "publicroute-tf-validate: FAIL — tofu init for fixture '$name' Workspace $ws:" >&2; cat "$d/init.err" >&2; exit 1; }
+    if ! out="$(tofu -chdir="$d" validate -no-color 2>&1)"; then
+      echo "publicroute-tf-validate: FAIL — fixture '$name' Workspace $ws: the Composition renders Terraform the pinned providers (cloudflare ${cf_pin}, http ${http_pin}) reject:" >&2
+      echo "$out" >&2
+      echo "--- rendered module ($name, $ws) ---" >&2; nl -ba "$d/main.tf" >&2
+      exit 1
+    fi
+    n=$((n + $(grep -c '^resource "' "$d/main.tf" || true)))
+  done
+  echo "  ok  $name ($nws Workspace(s), $n resource(s) validated)"
   validated=$((validated + 1))
 done
 [ "$validated" -gt 0 ] || { echo "publicroute-tf-validate: FAIL — no *-xr.yaml fixtures under $FIXTURES" >&2; exit 1; }

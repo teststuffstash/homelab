@@ -7,8 +7,8 @@
 #   • dns_records CRUD on the two product zones
 #   • cfd_tunnel CRUD/config/token under the account
 #   • rulesets CRUD on the two product zones (rate-limit rules, cache rules, skip rules)
-#   • rum/site_info CRUD under the account (cloudflare_web_analytics_site)
-#   • rum/v2/{ruleset_id}/rule CRUD under the account (cloudflare_web_analytics_rule)
+#   • rum/site_info + rum/v2 READS under the account (the PublicRoute RUM drift read — Web
+#     Analytics is set by hand, FU-250 ruling 2026-11-30: no RUM write transits this proxy)
 #   • read-only zone lookups + token verify
 # Everything else — argo/*, settings writes, billing, other zones — 403s with a body that names
 # this file. The JAIL's write-key deliberately does NOT route through here (operator ruling:
@@ -68,13 +68,13 @@ data:
         proxy_pass $cf_upstream;
       }
 
-      # rum/site_info CRUD under the account — cloudflare_web_analytics_site (consumer profile RUM).
-      location ~ ^/client/v4/accounts/07b08646b26bb43cd3073826f43b73da/rum/site_info {
-        proxy_pass $cf_upstream;
-      }
-
-      # rum/v2/{ruleset_id}/rule CRUD under the account — cloudflare_web_analytics_rule (consumer profile RUM).
-      location ~ ^/client/v4/accounts/07b08646b26bb43cd3073826f43b73da/rum/v2/[^/]+/rule {
+      # rum READS under the account — the PublicRoute RUM drift Workspace (site list/get, rules).
+      # GET only: Web Analytics is set by hand in the dashboard (FU-250 ruling 2026-11-30).
+      location ~ ^/client/v4/accounts/07b08646b26bb43cd3073826f43b73da/rum/(site_info|v2/[^/]+/rule) {
+        if ($cf_ro_allowed = 0) {
+          return 403 '{"success":false,"errors":[{"code":10403,"message":"cf-api-proxy: RUM is read-only here — Web Analytics is set by hand (FU-250) — argocd/resources/cf-api-proxy/configmap.yaml"}],"messages":[],"result":null}';
+        }
+        default_type application/json;
         proxy_pass $cf_upstream;
       }
 
