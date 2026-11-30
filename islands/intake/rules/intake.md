@@ -447,7 +447,8 @@ body; every other bullet binds both — "never fence the touched requirement" in
 puts the `rule(…)` test file into the `Touches` of an `edit` body on a spec page. "Read every row
 the body touches" also binds an `edit` body whose `Touches` holds a spec page or a spec schema: it
 gives reading (c), and a row left undecided becomes an acceptance line (the exact replacement) with
-that row's test file in `Touches`.
+that row's test file in `Touches` — in the one body that names the row, when two bodies of the
+sitting share its requirement (the bullet "Read every row the body touches").
 
 - The machine block goes through `python3 agents/issue_body.py set … < body > final` and the
   gate `python3 agents/issue_body.py json < final` (exit 2 ⇒ fix, never post) — README §Authoring
@@ -500,12 +501,26 @@ that row's test file in `Touches`.
   Status cell or `⚑ gap` flag, the interface table, the intro; every requirement a `*.schema.json`
   lists under `x-requirements` when the body edits that file; every requirement whose section links
   a glossary term the body edits. When that is more than one requirement, the reading is a
-  subagent's (§What you read — gathering), briefed with the sections and this reading, returning
-  the rows it leaves undecided. The requirement prose is the text of the requirement's own section
+  subagent's (§What you read — gathering), briefed with the sections, the island's worlds
+  page and this reading, returning the rows it leaves undecided. The requirement prose is the text of the requirement's own section
   on the page, nothing the section points at: a value only another file holds (a world file, a
-  fixture) decides nothing until the body writes it. For (a) and (b), a deciding input that is in
+  fixture) decides nothing until the body writes it — except, in reading (c), an input the island's worlds
+  page describes for the world the row names: the specs reviewer reads a named world as supplying
+  the inputs the worlds page describes for it, and no others. The worlds page is the README of the
+  worlds directory the facts file names (e.g. `gateway/specs/worlds/README.md`); an island whose
+  facts file names none has no such input. A world named in halves is read half by half, each by
+  its own entry on that page, and a world a test module declares once for all its rows is named by
+  each of those rows. For (a) and (b), a deciding input that is in
   neither is written into the body: the missing input column or prose clause. For (c), a row left
-  undecided is named in the body with the same edit, and that row's file is in `Touches`. A body
+  undecided is named in the body with the same edit, and that row's file is in `Touches`. The result of
+  reading (c) is carried whole: every row it leaves undecided is in a body of the sitting with its
+  edit, however many, and no body hands a row to the fix round — no line saying that a finding on a
+  row the change does not edit is fixed there. When two bodies of one sitting bring the same
+  requirement into the review, one body names that requirement's undecided rows, and this is the
+  one case where a body leaves out a row its own reading (c) left undecided: the other body says
+  which issue lands them, repeats none of them, puts no file into `Touches` for them (what "Never
+  fence the touched requirement" asks of it stands), and waits on that issue by a native
+  `blockedBy` edge. A body
   that asks for none of those edits on a page reads nothing more of it. Reading (c) is a read the
   sitting makes in addition to what the facts file's `## Sources` row for the spec page names: a
   row that bounds that read ("the requirement section + the page's index row, nothing more")
