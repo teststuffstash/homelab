@@ -1008,15 +1008,14 @@ the block needs pruning, not more headings.
       **Next:** the fleet is on 1.14.x, which carries both upstream fixes (Option A overtaken) — count Talos
       `OOMController` triggers fleet-wide over a 7-day Loki kmsg window: none/rare → archive as accepted; recurring →
       spike §5 options D/E. Relates FU-139/FU-112, ADR-044.
-- [ ] **FU-250** — **The apex consumer claim's Workspace is permanently red: RUM is undeliverable.**
-      `pr-oracle-fleet-minutark` fails `POST …/rum/site_info → 403` because no RUM write group exists to
-      grant (the #1311 residual). The claim's other resources DO apply, but `Synced=False` is then
-      permanent: a state lock stale since 09-09 sat unseen underneath it for a week. A red that is
-      always red detects nothing. **Next (operator):** drop `cloudflare_web_analytics_site`/`_rule`
-      from the composition (it has never once applied), or gate it on a claim field that defaults off.
-      Either way the Workspace must be able to go green. Link: [`docs/cloudflare.md`](cloudflare.md)
-      §PublicRoute completion table (RUM row, #1311). Fires as `CrossplaneManagedResourceNotSynced`
-      (gvk Workspace; subject `pr-oracle-fleet-minutark`) since the #3650 belt — this item explains it.
+- [ ] **FU-250** — **The apex consumer claim's Workspace is red: RUM could not apply.**
+      `pr-oracle-fleet-minutark`: the 403 is gone (Account Settings Write, #4021); the create then hit
+      400 10023 `siteInfoForZoneExist` — Cloudflare had auto-enrolled the zone (site + catch-all rule).
+      The composition now ADOPTS by construction (lookup + read, latched create for a site-less zone,
+      rule only without a catch-all; no claim change) — design in [`docs/cloudflare.md`](cloudflare.md)
+      §Web Analytics. **Next:** after the merge's sync, re-reconcile the Workspace → `Synced=True`, no
+      new site/rule in the account; then archive. Fires as `CrossplaneManagedResourceNotSynced` (gvk
+      Workspace; subject `pr-oracle-fleet-minutark`) since the #3650 belt — this item explains it.
 
 - [ ] **FU-249** — **The ADR-148 lanes (`now` responder + grouped deep dig) are LIVE since 2026-10-04 (PR#2212); the
       old per-blip lane is gone: POINTER.** Steps (1)–(4) done (labels PR#2193; subject residuals, `now` routing,

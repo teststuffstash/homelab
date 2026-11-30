@@ -16,30 +16,33 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-11-30 05:20Z — after the first scan island drive).** `/island-drive scan` ran 22:10Z→05:20Z
-  (log: `.claude/skills/island-drive/logs/scan-2026-11-29.jsonl`, 20 wakes). Re-run `/island-drive scan` to continue;
+- **⚑ PICKUP (2026-11-30 14:15Z — after the second scan island drive).** `/island-drive scan` ran 05:48Z→14:15Z
+  (log: `.claude/skills/island-drive/logs/scan-2026-11-30.jsonl`, 30 wakes). Re-run `/island-drive scan` to continue;
   everything below was read live at wind-down.
-  - **Switch-over is LIVE** (Goal #3874, PR #3914 merged 05:12Z): the updater and the major handoff run from
-    `islands/scan/bin/` behind `SCAN_ISLAND_FALLBACK`. Live evidence is the drive's comment on #3874. Open on it:
-    the `updater/homelab` group reads `impl="old"` from the 05:16Z fallback drill until the next cron pass — confirm it
-    is back to `new`; the first real `major` handoff is not observed (a pre-merge test push sits in the Pushgateway
-    group `member="major-handoff"`); the update-pr pod's memory limit reads 128Mi (peak 114Mi), not the Goal's 256Mi.
-  - On master tonight: the review reflex (Goal #3878), the grammar reader + scan pass skeleton + lane walk (Goal
-    #3879), `item_facts`, the dispatch item argv (#3902), signals PHASE + CLASS (#3921), four recorded worlds
-    (`kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`).
-  - In flight: Goal #3916 (first clauses) — children merged, its base carries master since the drive's 05:13Z push,
-    assembly PR not open yet (`DispatchClauseStorm` on its lane should clear with it); PR #3939 (#3935, approved,
-    BEHIND) gates #3933 / #3934; queued #3940, #3931; in review #3941.
-  - Due a sitting: #3890 (dispatch track — both blockers closed; add the launcher-half `session` row);
-    #3891 waits on #3933 + #3940; #3936 (the reflex switch-over draft) waits on #3933–#3935 — its live call site is
-    `argocd/resources/agentstack/composition.yaml:927`, the agent-loop island's path: confirm the cross-island edit
-    before it is cut; #3448 waits on Goal #3916; #3775 stays unruled (FU-221's condition unmet).
-  - For the operator, not the drive's: #3895 (launch island — a coordinator's `timeout 590` kills a live ride's
-    gateway session; one ride lost tonight, strike classed `unknown`); the specs reviewer blocked the switch-over
-    assembly on rows it only re-pointed in the index (three fix rounds; the tally is in the log's `error` records);
-    `AgentWorkerEgressDropped` flaps on every ride start (homelab workers denied `prometheus-community.github.io`,
-    `kyverno.github.io`); #3873 still codeowner-parked; the items carried from 11-29 (stack scratch quotas, #3310 /
-    #3145 re-rule, the stale "5" prose).
+  - **On master since the first drive**: Goal #3916 (first clauses, PR #3944) and Goal #3946 (the launcher's atomic
+    gate, PR #3980) assembled; the reflex comparison complete (#3955, #3973, #3939, #3981); the signals comparison
+    (#3975) and the Status sweeps of `signals.md` (#3995, #4002) and `review-reflex.md` (#4014); `docs/intake/scan.md`
+    corrected (#3996). The switch-over residue of Goal #3874 read clean (updater `impl="new"` on 12 repos, the first
+    real major handoff seen, exit 3 / erred 0).
+  - **In flight**: assembly PR #4007 (Goal #3986, holds — its fix child #4011 is merged and in the description;
+    awaits re-review) and assembly PR #4008 (Goal #3992, dispatch — fix child #4013 = PR #4016 in review on the Goal
+    base; when it merges ADD it to #4008's description, or the code reviewer blocks as on #3944). Then re-rule #3448
+    (`blocked-on: issue=3986`: the next clause Goal) and #3890 (`blocked-on: issue=3992`).
+  - **For the operator — two switch-overs wait on one yes/no each**: #3936 (reflex: may the caller child edit
+    `argocd/resources/agentstack/composition.yaml`, the agent-loop island's path) and #3991 (signals: may a caller
+    child carry `agents/coordinator-scan.sh` + `agents/replay/fixtures/**`). #3891 waits on #3991.
+  - **For the operator — platform findings of the drive** (each a `park` or `error` record in the log):
+    PR #3974 (the launcher's exit-hook fix for the 401 session-release bug, codeowner path — a second ride was lost
+    to it today, #4011 r1); the master merge lane lands ~1 PR per serial `iac-sentinel` run (~15 min) and four
+    approved PRs fill the per-base cap of 3; an approved PR sits BLOCKED forever when CI's `cancel-in-progress`
+    cancels the NEWER of two runs for one head (PR #4002, 50 min, fixed by re-running the cancelled run — no
+    detector); a description-only CHANGES_REQUESTED deadlocks (body-edit leg re-dispatches, the reviewer stands
+    aside on its own verdict — dismissed by the drive on #3944); `BlockingCodeownerParkWaiting` fires on island-only
+    PRs and on merged ones; the scheduled `devbox-update` failed 12:41Z (#4012).
+  - **Island loose ends**: the specs index's evidence column lags the test tree for the pages not yet swept
+    (`scan-decision.md`, `github-grammar.md` — annotated on #3448); no page states the dispatch pod and its
+    container command (kept on #3890); a comparison item must add its replay family to the scan row of
+    `scripts/diff-ci.sh` (outside the island) or its ride stops at `test_gate_selection` (#3994 → PR #4000).
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).

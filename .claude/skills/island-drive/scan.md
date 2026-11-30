@@ -16,22 +16,24 @@ its replay families goes live behind a fallback flag before its last row is prov
 remainder keeps its `🚧 WIP` mark and is finished against production data. Every `text:` input
 below carries `source: operator` and this ruling — a sitting does not re-ask it.
 
-## Where it stands (read 2026-11-30 05:20Z at the first drive's wind-down; re-read before trusting)
+## Where it stands (read 2026-11-30 14:15Z at the second drive's wind-down; re-read before trusting)
 
 - **Live**: the updater and the major handoff run from `islands/scan/bin/` behind `SCAN_ISLAND_FALLBACK`
-  (Goal #3874, PR #3914). Evidence and the open residue: the drive's comment on #3874.
-- **On master, not live**: the review reflex (pick, breakers, re-arm; `c9-rearm` compared), the GitHub
-  grammar reader and `item_facts`, the scan pass skeleton (snapshot, clause registry and ownership, the
-  lane walk), the dispatch item argv and `--wip`, signals PHASE + CLASS, the checkpoint (b) hold; the
-  recorded worlds `pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`,
-  `kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`.
-- **In flight**: Goal #3916 (the queued clause + the per-base PR cap; assembly pending); the reflex's
-  road to switch-over (#3935 → #3933, #3934 → the draft #3936); signals DISPATCH (#3940) and the
-  wedge-alert rows (#3941); #3931.
-- **Not cut**: the other 8 scan-decision requirements (#3448's remainder), dispatch ATOMIC / ADMISSION /
-  RERUN (#3890), the signal families' comparison (#3891), the scan proper's switch-over.
-- Caps as read at the drive's start: `REPO_MAX_WIP` 10, `REPO_PR_CAP` 3 per base (it counts armed ∧
-  APPROVED PRs), gateway Claude sessions 15, Argo semaphore 15.
+  (Goal #3874); the residue read clean on 2026-11-30 (comment trail in the second drive's log).
+- **On master, not live**: the review reflex with its comparison complete (pick, assembly-review-dispatch,
+  c9-rearm, breaker; the `agent/blocked` exclusion mirrored) and its page swept; the signals PHASE / DISPATCH /
+  CLASS with their comparison (30 cases) and page swept; the grammar reader, `item_facts`, the scan pass
+  skeleton, the queued clause's unit and dependency holds, the per-base PR cap; the dispatch item argv and the
+  launcher's atomic gate; nine recorded worlds.
+- **In flight**: assembly PR #4007 (Goal #3986 — the footprint and item-session holds) and assembly PR #4008
+  (Goal #3992 — the item argv's disposition flags and two dispatch comparisons).
+- **Waiting on the operator**: the reflex switch-over (#3936) and the signals switch-over (#3991) — one yes/no
+  each on a cross-island caller edit.
+- **Not cut**: the rest of the scan-decision requirements (#3448, after Goal #3986), the dispatch remainder
+  (#3890, after Goal #3992; the rendered pod needs a page that states the pod and its command), the
+  `SCAN-SIGNAL-REVERT` remainder (#3891, with #3991), the scan proper's switch-over.
+- Caps as read at the second drive's start: `REPO_MAX_WIP` 10, `REPO_PR_CAP` 3 per base, gateway Claude sessions 15.
+  The master base lands about one PR per serial `iac-sentinel` run (~15 min): cut work onto Goal bases.
 
 ## Target for a night
 
@@ -41,11 +43,15 @@ green). Done-when, in order — stop at the first that needs the operator:
 1. ~~The updater and the major handoff run from `islands/scan/` in production~~ — done 2026-11-30.
 2. ~~#3448 cut into per-track children; reflex and grammar tracks with a merged first PR~~ — done.
 3. ~~The scan pass skeleton merged~~ — done, and on master.
-4. The review reflex runs from `islands/scan/` in production (#3936, once #3933–#3935 close; its
-   caller is `argocd/resources/agentstack/composition.yaml:927`, the agent-loop island's path — the
-   operator confirms that cross-island edit first).
-5. Goal #3916 assembled, and the next clause Goal cut from #3448 on its own base.
-6. #3890 and #3891 re-ruled so the dispatch and signals tracks keep riding.
+4. The review reflex runs from `islands/scan/` in production (#3936 — its comparison is complete; it
+   waits only on the operator's confirmation of the caller edit in
+   `argocd/resources/agentstack/composition.yaml`, the agent-loop island's path).
+5. ~~Goal #3916 assembled, and the next clause Goal cut from #3448 on its own base~~ — done 2026-11-30
+   (Goal #3986).
+6. ~~#3890 and #3891 re-ruled so the dispatch and signals tracks keep riding~~ — done 2026-11-30
+   (Goal #3992; #3990, #3999; the signals switch-over draft #3991 waits on the operator).
+7. Goals #3986 and #3992 assembled; the next clause Goal cut from #3448 and the next dispatch slice
+   from #3890, each on its own base.
 
 ## Feed, in this order
 
@@ -96,6 +102,13 @@ they finish; the scan proper is last.
   at head; only a PR with a codeowner path (`agents/**`, the brief) parks for the drive.
 - A seat recording for this public repo is read before commit (strings over ~120 characters, kept
   parameter values, other stacks' names) and staged by path.
+
+- A comparison item adds its replay family to the scan row of `scripts/diff-ci.sh` (a file outside the
+  island): put the row edit in a seat PR on master first, or the ride stops at `tests/test_gate_selection.py`.
+- A late child on an assembly (minted from a review) must be added to the assembly PR's description, and a
+  minted child's `Touches` is narrowed to files when it names a directory.
+- An approved, up-to-date PR that does not merge: read the commit statuses against the required contexts
+  (`iac-sentinel` is serial) and the GraphQL `statusCheckRollup` (a cancelled duplicate `ci` run is re-run).
 
 - `islands/scan/**` has no codeowner; `agents/**`, the coordinator brief and `.claude/**` do.
 - A ride on this island is not a docker ride — it does not draw scratch, and its gate is

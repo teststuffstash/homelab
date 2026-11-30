@@ -69,6 +69,14 @@ data "cloudflare_api_token_permission_groups_list" "tunnel_write" {
   scope = "com.cloudflare.api.account"
 }
 
+# The ingress token's RUM leg (FU-250): Cloudflare names no Web Analytics/RUM group, but the API
+# reference lists Account Settings Write as the accepted permission for POST /rum/site_info. Broad
+# on its own — the cf-api-proxy allowlist narrows it to the RUM paths (the second layer).
+data "cloudflare_api_token_permission_groups_list" "account_settings_write" {
+  name  = "Account%20Settings%20Write"
+  scope = "com.cloudflare.api.account"
+}
+
 locals {
   zone_resource = { "com.cloudflare.api.account.zone.${var.zone_id}" = "*" }
   # tofu_apply edits every product zone (the cloudflare roots' applier — teststuff.net remote

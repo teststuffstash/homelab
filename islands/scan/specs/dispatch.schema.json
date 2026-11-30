@@ -50,6 +50,7 @@
         "goal": {"type": "string", "pattern": "^[0-9]+$"},
         "bucket": {"type": "string", "pattern": "^[0-9]+$"},
         "harvest": {"enum": ["store", "inert"]},
+        "bump-class": {"enum": ["automerge", "deps-review"]},
         "themes": {"type": "array", "items": {"$ref": "#/$defs/token"}}
       }
     },

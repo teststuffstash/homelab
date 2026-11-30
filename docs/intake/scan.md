@@ -11,7 +11,7 @@ Body shape: spec
 - **Repo** `teststuffstash/homelab`; island root `islands/scan/` (provisional location — the
   operator picks the final home); specs `islands/scan/specs/` (`SCAN-` ids, contract pages +
   sibling `*.schema.json`, worlds under `specs/worlds/`, the spine use case under
-  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and three recorded worlds (`pr-handoff`, `pr-board`, `pr-merges`) exist since Goals #3389 and #3490; no deploy surface exists.
+  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and nine recorded worlds (`pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`, `kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`) exist. Two members run in production from `islands/scan/bin/` (the updater and the major handoff, behind `SCAN_ISLAND_FALLBACK`, since Goal #3874); no other member is deployed.
 - **Membership** — every `Touches` entry under `islands/scan/`, or a title starting
   `scan island:`. An item on the OLD scan (`coordinator-scan.sh`) — its `Touches` under
   `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one.
@@ -34,12 +34,16 @@ Body shape: spec
   and the new component, and every difference gets a ruling (`spec` / `old` / `new`); equality is not
   required and is not the acceptance. A build item never edits a fixture (an existing
   assertion changed is a red flag, `agents/jail-subagent-card.md`). The brief clauses the pages cite (`agents/coordinator/README.md`) stay the decision text.
-- **Evidence first**: no requirement is proven. Of the 35 in the spec index
-  ([`islands/scan/specs/README.md`](../../islands/scan/specs/README.md)), 6 (`SCAN-UPDATER-*`,
-  `SCAN-HANDOFF-*`) carry `🚧 WIP → #3490` with `rule("SCAN-…")`-labelled tests in
-  `islands/scan/tests/` over recorded worlds; 21 carry `🚧 WIP → #3448` or `→ #3461` with no tests;
-  7 (`SCAN-DISPATCH-*`, `SCAN-SIGNAL-PHASE`/`-DISPATCH`/`-CLASS`) carry `🚧 WIP` naming no issue;
-  and `SCAN-SIGNAL-REVERT` carries `⚑ gap` alone (counted 2026-11-23). A component row is queue-ready only once the evidence it would turn green
+- **Evidence first**: no requirement is proven. Of the 37 in the spec index
+  ([`islands/scan/specs/README.md`](../../islands/scan/specs/README.md)), 36 carry
+  `🚧 WIP → #<issue>` and every mark names an issue (the index holds which). The index row records
+  `rule("SCAN-…")`-labelled tests in `islands/scan/tests/` for 12 of them: 10 run over recorded
+  worlds — `SCAN-CLAUSE-GOAL` only for its trigger (b) hold — and the two `SCAN-SWITCH-*` rows run
+  over stand-ins (no recorded world yet). The index lags the test tree: 13 more requirements have
+  labelled tests their row does not record yet (25 ids in all — read
+  `grep -rhoE '@rule\("SCAN-[A-Z0-9-]+' islands/scan/tests | sort -u`, never this line, to tell
+  whether a requirement has tests); `SCAN-SIGNAL-REVERT` carries a dated `⚑ gap` alone (counted
+  2026-11-30; the index is the count, this line is its summary). A component row is queue-ready only once the evidence it would turn green
   can exist. Rows are COPIED from the page into the issue (`## Spec changes`), never re-authored.
 - **Gate / deploy**: CI + the code reviewer, then the specs reviewer: homelab's claim lists
   `islands/scan/specs` under `extraSpecs` (#3379), so a PR touching it gets a rows review over
