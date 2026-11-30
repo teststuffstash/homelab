@@ -27,6 +27,7 @@ A launcher world has up to three halves, and a row names the halves its case var
 | `gate-homelab-278-no-ledger` | `agents/replay/fixtures/goal-budget-gate/worlds/` | `gate-homelab-278` with the ledger unreachable (the cap-sum fallback) |
 | `issue-1175-fix-round` | `agents/replay/fixtures/context-prefetch/*/world/` | issue #1175 on `test-project` with comments, PR #42 (`fix/issue-1175-test`), its reviews, inline comments, check runs; each `context-prefetch/<case>` carries its own copy with its case's delta (the fixture dir name says which) |
 | `ci-red-base` | `agents/replay/fixtures/ci-failure-run-select/ci-failure-run-select/worlds/base/` | a fix branch with one run concluded `failure` and a newer skipped run (constructed — its `provenance.yaml` says so) |
+| `fu042-guard-a` | `agents/replay/fixtures/fu042-guard-a/fu042-guard-a/world/` | one open-PR list (#366, #400, #401, #402) read for issues #344, #351, #352 and #353: a prose mention, a closing link, a mid-word mention, two closing links |
 
 ## Launcher-variable worlds
 
