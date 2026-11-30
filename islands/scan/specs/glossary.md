@@ -13,7 +13,7 @@ doorbell, phantom, armed track, state fingerprint, aging, item class).
 One dispatchable decision: a line `clause|repo|item[|class[|parent]]` the scan's clauses emit
 (`agents/coordinator-scan.sh`, the `fu146-dispatch-loop` block). `item` is `issue-N` or `pr-N`.
 Four- and five-field units (`queued-dispatch`, `c4c5-redispatch`) carry the issue's class and,
-for a Goal child, the parent Goal; three-field units (the PR clauses) carry neither. A unit is
+for a child with a native parent, the parent's number, a Goal or not; three-field units (the PR clauses) carry neither. A unit is
 what crosses into [dispatch.md](dispatch.md); the same string shape is what a doorbell's `unit`
 field carries.
 

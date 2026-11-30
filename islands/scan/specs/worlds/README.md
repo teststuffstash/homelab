@@ -38,7 +38,7 @@ the recorder's commit. The recorder is
 | `pr-board` | the open pull requests of `teststuffstash/homelab` as the updater reads them, with the per-PR reads and the check runs of `master`'s head, recorded whole | SCAN-UPDATER-PICK, -UNSTRAND, -CONFLICT, -RENOVATE (from child 4 of the Goal) |
 | `pr-merges` | the commits of one pull request of `teststuffstash/homelab` (#3615) as the PR view and the pull-commits read list them, recorded whole: hand-titled two-parent merges beside GitHub-titled ones | the [merge commit](../glossary.md#merge-commit) definition's wire fact; no row |
 | `goal-checkpoint` | Goal #3118 of `teststuffstash/homelab` and its assembly pull request #3270 as the checkpoint decision reads them, recorded whole after the pull request merged; a row's open assembly pull request is a derived element of the recorded open list | SCAN-CLAUSE-GOAL, the trigger (b) hold (from child 2 of the Goal), SCAN-GH-ONE-BLOCK (the issue read) |
-| `issue-board` | the open issues and open pull requests of `teststuffstash/homelab` as the scan pass reads them, with the comments and events of issues #3448 and #3461, recorded whole | SCAN-CLAUSE-OWNERSHIP, SCAN-LANE-WALK |
+| `issue-board` | the open issues and open pull requests of `teststuffstash/homelab` as the scan pass reads them, with the comments and events of issues #3448 and #3461, recorded whole, and the issue read and the dependency read of #3887 | SCAN-CLAUSE-OWNERSHIP, SCAN-CLAUSE-QUEUED, SCAN-LANE-WALK |
 
 ## Recorded kube worlds
 
