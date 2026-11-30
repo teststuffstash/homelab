@@ -565,30 +565,12 @@ is the closing paragraph of this section):
   capability — claude rides have server-side WebSearch, unaffected by pod egress; goose rides had
   no web tool at all. Capability truth belongs in the env card; recipes assert none of it.
 
-**⚖ Ruling 2026-08-04 — advertising the difference is not enough; remove it.** A harness-conditional
-env-card line makes the platform HONEST about capability, and honest is where we stopped. But it
-leaves "can this ride check whether the bug is already known upstream?" answered by which harness
-happened to be picked — and opencode, hermes and whatever comes next are unknowns we would discover
-the same way, one wrong ride at a time. If one harness has web research, every harness should: it
-belongs to the platform (an egress-allowlisted docs/search endpoint, or an MCP tool the launcher
-wires) rather than to the harness. Nothing that decides whether a fixer can SEE something should be
-a property of the binary we happened to spawn. Tracked as FU-134.
-
-**DELIVERED 2026-08-05 — `POST /search` on the egress proxy.** An ordinary completion carrying
-OpenRouter's `openrouter:web_search` server tool (the `plugins:[{id:"web"}]` form is deprecated),
-returning `{answer, citations:[{url,title}]}` to any harness that can curl. What made this the
-shape rather than a self-hosted SearXNG or a per-stack egress allowlist: it rides **the caller's own
-key ref**, so budget, guardrail, cost ledger and per-session attribution all keep working, there is
-no new credential to leak and no new egress hole — the ride already reaches that VIP for its
-completions. Cost is the ride's (~$0.005/search + prompt tokens), which the env card states so the
-model can act on it ("ask few, real questions"). Two boundaries worth remembering: an
-anthropic-tier ref is refused (those rides have WebSearch in-harness, one hop less and no spend),
-and under `guardrail: only-free` the search model must be a `:free` id or it 403s like any other
-completion — that is the guardrail working, not a defect in the endpoint. The env card now states a
-GUARANTEE per harness and passes the address as `AGENT_SEARCH_URL`, never a literal: a kata guest
-cannot reach a ClusterIP (FU-072), so the card must print the address *this* pod can use.
-Acceptance: from a ride-shaped pod in ns `circles`, a question no model can answer from training
-data came back with 10 citations.
+**Web research is a harness property, stated honestly — not a platform capability.** The env card
+names it per harness: claude rides have server-side WebSearch; every other harness gets "Web
+research: NO", and a claim that needs the web is marked unverified. A platform floor was tried
+(FU-134: a `POST /search` endpoint on the old egress proxy, 2026-08-05) and **dropped 2026-11-30**
+by operator ruling — zero calls in 7 days, never ported to the gateway, and gateway rides hold no
+key that could reach it.
 
 **The refactor (executed as designed, S4 #763):** the role × context × source map at the top of
 this section — dynamic per-ride facts (env card) / universal ground rules (authored once in

@@ -31,14 +31,14 @@ GraphQL (the App installation's GraphQL pool is the one that ran dry on homelab#
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-BUNDLE-DIRECTIVE](#launch-bundle-directive) | the bundle | 🚧 WIP — no evidence pipeline yet (fixtures: `context-prefetch`, `context-prefetch-nolabels`) |
-| [LAUNCH-BUNDLE-TRUST](#launch-bundle-trust) | the bundle | 🚧 WIP — no evidence pipeline yet (fixture: `context-prefetch/untrusted-comments`) · ⚖ the newest-verdict readability check reads every review, trusted or not; only issue comments are counted as withheld |
-| [LAUNCH-BUNDLE-FIX-ROUND](#launch-bundle-fix-round) | the bundle | 🚧 WIP — no evidence pipeline yet (fixtures: `context-prefetch/fix-round`, `-with-arbitration`, `-unreadable`, `agent-session-paginated-reviews`) |
-| [LAUNCH-BUNDLE-CI-RED](#launch-bundle-ci-red) | the bundle | 🚧 WIP — no evidence pipeline yet (fixtures: `ci-failure-run-select`, `context-prefetch/ci-red`, `-ci-red-unreadable`) |
-| [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | 🚧 WIP — no evidence pipeline yet (fixtures: `context-prefetch/fix-round-cm-refused`, `pf-cm-init/*`) |
-| [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | 🚧 WIP — no evidence pipeline yet (fixtures: `env-card-ground-rules/{missing,empty,unreadable}`) |
-| [LAUNCH-CARD-FACTS](#launch-card-facts) | the card | 🚧 WIP — no evidence pipeline yet (fixtures: `env-card-docker-buildkit`, `env-card-context-repos`, `env-card-mcp-present{,/opencode}`, `env-card-issue-context-gate`, `env-card-machine-markers`, `goal-ancestor`) |
-| [LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process) | the card | 🚧 WIP — no evidence pipeline yet (fixtures: `specs-process/{reached,not-reached,field-absent,pin-missing,pin-unpublished}`) · ⚑ gap: one `specs` root pair per repo |
+| [LAUNCH-BUNDLE-DIRECTIVE](#launch-bundle-directive) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch`, `context-prefetch-nolabels`) |
+| [LAUNCH-BUNDLE-TRUST](#launch-bundle-trust) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixture: `context-prefetch/untrusted-comments`) · ⚖ the newest-verdict readability check reads every review, trusted or not; only issue comments are counted as withheld |
+| [LAUNCH-BUNDLE-FIX-ROUND](#launch-bundle-fix-round) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch/fix-round`, `-with-arbitration`, `-unreadable`, `agent-session-paginated-reviews`) |
+| [LAUNCH-BUNDLE-CI-RED](#launch-bundle-ci-red) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `ci-failure-run-select`, `context-prefetch/ci-red`, `-ci-red-unreadable`) |
+| [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch/fix-round-cm-refused`, `pf-cm-init/*`) |
+| [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `env-card-ground-rules/{missing,empty,unreadable}`) |
+| [LAUNCH-CARD-FACTS](#launch-card-facts) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `env-card-docker-buildkit`, `env-card-context-repos`, `env-card-mcp-present{,/opencode}`, `env-card-issue-context-gate`, `env-card-machine-markers`, `goal-ancestor`) |
+| [LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `specs-process/{reached,not-reached,field-absent,pin-missing,pin-unpublished}`) · ⚑ gap (2026-11-30, PR #4022 → work #4024): one `specs` root pair per repo |
 
 ## The bundle
 
@@ -128,8 +128,8 @@ A fix round (`--work-branch` set and the issue's open PR known) adds three items
 title and body and its commits (`compare/<base>...<head>`, one `<sha8> <subject>` line each);
 unreadable → `MISSING`. `reviews.md`: trusted reviews newest first (`### <login> — <state>
 (<submitted_at>)` + body), then trusted inline comments as `**<login>** at <path>:<line>`. The
-newest review verdict is **required**: an unreadable reviews list, or a newest review whose state
-cannot be parsed, defers with exit 0 — a fix round without its verdict is a round on nothing.
+newest review verdict is **required**: an unreadable reviews list (the call fails or its answer is
+empty), or a newest review whose state cannot be parsed, defers with exit 0 — a fix round without its verdict is a round on nothing.
 `arbitration.md`: the newest trusted comment whose body starts with `ARBITRATE` (word boundary) on
 the issue, else on the PR conversation, as `## Coordinator Ruling (<login>, <created_at>)`; none →
 `MISSING`. The newest verdict is the newest across every page of the paginated reviews answer, not
@@ -206,15 +206,15 @@ shapes.
 
 #### How the bundle arrives
 
-Legend: `cm_create` = the ConfigMap create's result; `mount?` = the pod's `/work/context` source;
+Legend: `ride` = the ride's shape; `cm_create` = the ConfigMap create's result; `mount?` = the pod's `/work/context` source;
 `index?` = how optional items read in `index.txt`.
 
-| description | world | cm_create | mount? | index? |
-|---|---|---|---|---|
-| context-prefetch/fix-round | issue-1175-fix-round | created | the ConfigMap | as fetched |
-| context-prefetch/fix-round-cm-refused ⚖ | issue-1175-fix-round | refused | none — argv writes `index.txt` + `issue.md` | `pr.md  MISSING  argv fallback (ConfigMap create refused)` (and the other optional items) |
-| pf-cm-init/interactive | launcher-vars | not attempted | none (empty) | — |
-| pf-cm-init/preflight-off | launcher-vars | not attempted | none (empty) | — |
+| description | world | ride | cm_create | mount? | index? |
+|---|---|---|---|---|---|
+| context-prefetch/fix-round | issue-1175-fix-round | fix round | created | the ConfigMap | as fetched |
+| context-prefetch/fix-round-cm-refused ⚖ | issue-1175-fix-round | fix round | refused | none — argv writes `index.txt` + `issue.md` | `pr.md  MISSING  argv fallback (ConfigMap create refused)` (and the other optional items) |
+| pf-cm-init/interactive | launcher-vars | interactive | not attempted | none (empty) | — |
+| pf-cm-init/preflight-off | launcher-vars | `AGENT_PREFLIGHT=0` | not attempted | none (empty) | — |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -262,7 +262,7 @@ and the value the worker needs to act — no issue links, ids or dates (those st
 comments). In order: the package proxies (with the enforcement state's consequence); context repos
 (when `--context-repo` was passed); **Docker: YES** with the mirror recipe, or **Docker: NO**;
 **Egress: ENFORCED (profile)** or **monitored, not blocked**; web research — claude's WebSearch, or
-the platform search endpoint for the other harnesses; **Round r of N**; the write scope (`research/`
+**Web research: NO** for the other harnesses; **Round r of N**; the write scope (`research/`
 for a research recipe, else `fix/`); the base branch and "human-gated" when it is not master; the
 parent Goal's `Goal` and `Acceptance` sections, quoted, for a goal child
 ([LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget)); the issue-context line
@@ -284,7 +284,7 @@ Legend: `knob` = the varied input; `card_line?` = the line it produces (abridged
 | env-card-mcp-present | launcher-vars | `spec.mcp.endpoint` set, claude | `**Feedback tool: available** (harness: claude, model: …)` + `**Version skew:** …` |
 | env-card-mcp-present/opencode | launcher-vars | `spec.mcp.endpoint` set, opencode | the same two lines, harness opencode |
 | env-card-issue-context-gate | launcher-vars | `TASK=issue-1175` vs `TASK=research-…` | the issue-context line for the issue task only |
-| env-card-machine-markers/env-card-machine-markers-capture | launcher-vars | — | no machine marker in the card's text |
+| env-card-machine-markers/env-card-machine-markers-capture | launcher-vars | the default claim (claude, egress enforced, no Docker) | no issue link, id or date in any fact line after the ground rules |
 | direct-child | homelab-278-tree | a goal child | `**This issue is one child of a GOAL.** …` + the quoted Goal + Acceptance |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
@@ -323,8 +323,8 @@ Legend: `specs_field` = the claim's field; `touches` = whether the footprint rea
 | specs-process/reached | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | reaches | v0.6.5, image published | mounted |
 | specs-process/not-reached | launcher-vars | the same | does not reach | — | "" (no line) |
 | specs-process/field-absent | launcher-vars | absent | — | — | "" (no line) |
-| specs-process/pin-missing ⚖ | launcher-vars | the same | reaches | no readable `SNIPPETS_WHEEL=` | unmounted |
-| specs-process/pin-unpublished ⚖ | launcher-vars | the same | reaches | a version with no published image | unmounted |
+| specs-process/pin-missing ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | reaches | no readable `SNIPPETS_WHEEL=` | unmounted |
+| specs-process/pin-unpublished ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | reaches | a version with no published image | unmounted |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
