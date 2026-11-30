@@ -124,7 +124,7 @@ Legend: every row calls the entry with the stack arguments of the row `scan`, no
 | disposition-on-any-clause ⚖ | kube-workers | `c4c5-redispatch\|homelab\|issue-4242\|fix\|4100` | `4100` | `4105` | — | — | `repo=homelab item=issue-4242 clause=c4c5-redispatch class=fix parent=4100 goal=4100 bucket=4105` | — | 0 |
 | major-armed-by-design | kube-workers | `unarmed-major\|homelab\|pr-4243` | — | — | — | `automerge` | `repo=homelab item=pr-4243 clause=unarmed-major bump-class=automerge` | — | 0 |
 | major-for-deps-review | kube-workers | `unarmed-major\|homelab\|pr-4243` | — | — | — | `deps-review` | `repo=homelab item=pr-4243 clause=unarmed-major bump-class=deps-review` | — | 0 |
-| bump-class-comes-last | kube-workers | `unarmed-major\|homelab\|pr-4243` | `4100` | — | — | `automerge` | `repo=homelab item=pr-4243 clause=unarmed-major goal=4100 bump-class=automerge` | — | 0 |
+| bump-class-comes-last ⚖ | kube-workers | `unarmed-major\|homelab\|pr-4243` | `4100` | — | — | `automerge` | `repo=homelab item=pr-4243 clause=unarmed-major goal=4100 bump-class=automerge` | — | 0 |
 | bucket-without-a-goal ⚖ | kube-workers | `merged-closeout\|homelab\|issue-4242` | — | `4105` | — | — | — | `scan-island: dispatch: unit refused` | 2 |
 | harvest-without-a-goal ⚖ | kube-workers | `merged-closeout\|homelab\|issue-4242` | — | — | `store` | — | — | `scan-island: dispatch: unit refused` | 2 |
 | goal-not-digits | kube-workers | `merged-closeout\|homelab\|issue-4242` | `#4100` | — | — | — | — | `scan-island: dispatch: unit refused` | 2 |
