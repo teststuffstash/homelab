@@ -79,9 +79,13 @@ A condition a row does not state holds its passing value: armed, not a draft, no
 `agent/arbitrate`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
 context name. A context none of whose runs is non-CANCELLED is not green. The required contexts are the `context` values
 under `parameters.required_status_checks` of the elements of type `required_status_checks` in the default branch's rules
-read. An open list that lacks a field the schema requires is unreadable: no pick for any lane, exit 4. ⚖ 🚧 WIP → #3881:
-the open list's required fields are not in `review-reflex.schema.json` yet. (The updater's rule for its snapshot; the
-alternative is to skip the one entry.)
+read. An open list that lacks a field the schema requires is unreadable: no pick for any lane, exit 4. ⚖ The updater's rule for its snapshot; the
+alternative is to skip the one entry.
+
+For each lane with a pick the reflex prints `pick <owner/repo> #<n> base=<base>` and then `dispatch <owner/repo> <n>`, with
+`--rubric .agents/review-goal.md` appended for a `goal/**` head. ⚖ A candidate whose own read (the commit and review probe,
+the pull-commits read, the REST pull read, the check-runs or status read) is unreadable is not picked this pass, and the
+lane's next-oldest candidate is considered; the alternative holds the whole lane. Unverified — expected to hold; no row.
 
 > **External:** MUST — [GitHub · About protected branches § Dismiss stale pull request approvals](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#dismiss-stale-pull-request-approvals-when-new-commits-are-pushed) (page and anchor not read this session — verify during implementation) — read off the wire: an update-branch merge re-points the review's `commit_id` and the approval survives (PR#1386, 4 updater merges, 2026-09-05).
 
@@ -105,8 +109,12 @@ cell, `—` is "none".
 | only-cancelled-held | pr-board | `#101` → master | CLEAN | `ci`: one run, CANCELLED | never reviewed | — | — | none |
 | superseded-cancel-admitted | pr-board | `#101` → master | CLEAN | `ci`: one run CANCELLED, another run of `ci` SUCCESS | never reviewed | — | — | `#101` |
 | cr-new-commit-picked ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent | — | `#101` |
+| unarmed-not-picked | pr-board | `#101` → master, not armed | CLEAN | green | never reviewed | — | — | none |
+| merge-headline-one-parent-is-content | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent, headline `Merge branch 'master' into fix/y` | — | `#101` |
 | live-reviewer-holds-lane | pr-board | `#101` → master, created 10:00, named in `--reviewing`; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | none |
 | list-lacks-field ⚖ | pr-board | `#101` → master | CLEAN | green | never reviewed | — | the open list's entry for `#101` has no `baseRefName` field | unreadable |
+
+`not armed` in the open-PRs cell overrides `autoMergeRequest` to null, as `named in --reviewing` stands for the argument.
 
 #### What does the dispatch carry?
 
