@@ -8,7 +8,7 @@
 
 The rules are `tests/world.py`'s: an override changes the value of a field that exists, or adds a list
 element copied from a recorded element of the same list, and never removes a field; the world on disk
-is never written. A call the world does not hold (or a write) fails the run (`UnrecordedCall`).
+is never written. A call the world does not hold, or a write the world does not declare, fails the run (`UnrecordedCall`); a declared write is answered with its declared exit status, recorded and never applied.
 """
 
 from __future__ import annotations
@@ -40,7 +40,8 @@ class KubeWorld(World):
             shutil.copytree(self.dir, served)
             for file, data in self._answers.items():
                 (served / file).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
-            plan = {"world": str(served), "reads": self.provenance.get("reads", []), "faults": self._faults}
+            plan = {"world": str(served), "reads": self.provenance.get("reads", []),
+                    "writes": self.provenance.get("writes", []), "faults": self._faults}
             (tmp / "plan.json").write_text(json.dumps(plan))
             bin_dir = tmp / "bin"
             bin_dir.mkdir()

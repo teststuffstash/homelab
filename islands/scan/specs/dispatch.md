@@ -24,10 +24,10 @@ the exit-code contract.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `coordinator-pod-manifest`); `--model` still sent |
-| [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP → #3948 — no evidence pipeline yet (fixture: `session-atomic-gate`, `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
-| [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`); platform stack only; scan-side rail probe |
-| [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-launch-mode`) |
+| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-workers`; no evidence publisher for this root (comparison: `coordinator-pod-manifest`) · ⚑ gap (2026-11-30, PR #3968 → work #3948): `--model` still sent |
+| [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-sessions`; no evidence publisher for this root (comparison: `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
+| [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`, `coordinator-adopt-model`) · ⚑ gap (2026-11-30, PR #3968 → work #3948): platform stack only; scan-side rail probe |
+| [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-launch-mode`, `arbitrate/no-op-after-directive*`) |
 
 ### SCAN-DISPATCH-ITEM
 
@@ -99,17 +99,41 @@ When it refuses a live same-key pod the launcher prints one `PREFLIGHT REFUSED` 
 Exit **3** means a racing dispatcher won the key: the scan marks the unit tried, prints one
 report line and walks to the next unit in the lane; any other non-zero exit flushes the class
 rows and ends the scan with that code (`coordinator-scan.sh:7268-7278`). Exit 0 counts the
-lane as dispatched.
+lane as dispatched. When exit 3 leaves no unit to try in a lane, that lane dispatches nothing this pass and the scan goes on to the next lane; a pass that ends with no other failure exits 0.
 
-**World:** constructed dispatch loops (`cases.sh`).
+**World:** [`kube-sessions`](worlds/README.md#recorded-kube-worlds) for `#### What does the launcher do with a same-key pod?`; the scan's two rows keep their replay worlds (constructed dispatch loops, `cases.sh`).
 
-#### What does the scan do with the launcher's exit?
+- The island's launcher step is the entry `python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file>`. It takes one item and a Pod manifest, a JSON object in `<file>`; it names the pod, runs the gate and creates the pod. ⚖ The manifest is an input of this entry; the alternative renders it inside the entry, as the old member does, and waits on the container's command, which no section of this page states.
+- The pod's name is `coordinator-<repo>-<item key>`, from the item's `repo=` and `item=` tokens, with every character outside `a-z0-9-` replaced by `-` in each (`coordinator-session.sh:265`). The namespace is the `--loop-ns` value, and `agent-coordinator` without it (`:222`). An item with no `repo=` token or no `item=` token is refused: exit 2, one line on stderr that starts `scan-island: dispatch: item refused`, nothing on stdout, no `kubectl` call (`:261-262`).
+- The gate reads the namespace's session pods once, `kubectl -n <ns> get pods -l app=agent-coordinator -o json`, and takes the item of that list whose `metadata.name` is the pod's name as the same-key pod. With no such item the create proceeds. A same-key pod whose `status.phase` is `Succeeded` or `Failed` is reaped first, with `kubectl -n <ns> delete pod <pod> --ignore-not-found`; ⚖ a delete that fails prints nothing and does not stop the create (`:609-611`) — the alternative stops on a failed delete, as the failed pod read below does; it lost because the create is the test: a pod the delete left in place fails the create, which exits 3. A same-key pod in any other phase is live: no write is issued, the one line on stderr starts `PREFLIGHT REFUSED` and names the pod and its phase, nothing is printed on stdout, and the exit is 3 (`:613-615`).
+- The create is `kubectl -n <ns> create -f -`, given on standard input the manifest with `metadata.name` set to the pod's name. `apply` is never issued. When the create succeeds, stdout is the one line `created <ns>/<pod>`, stderr is empty and the exit is 0. When it fails, the first line on stderr starts `PREFLIGHT REFUSED (atomic)`, the error text `kubectl` printed follows it, nothing is printed on stdout and the exit is 3: ⚖ a create that fails, for whatever reason, reads as a lost race (`:660-661`). The alternative exits 3 only when the create answers that the pod already exists and gives any other create failure another non-zero exit, which ends the scan pass; it lost because no world holds the text `kubectl` prints for either answer, so the entry reads the exit status only. The comparison of #3890 rules it again.
+- ⚖ When the pod read fails, or its answer is not a JSON object with an `items` list, no write is issued, the one line on stderr starts `scan-island: dispatch: session-pod read failed`, nothing is printed on stdout and the exit is 4 — a non-zero exit other than 3, so by the first paragraph's rule the scan flushes the class rows and ends the pass with that code. The alternative is the old member's: a failed read reads as no same-key pod and the create proceeds (`:607`), the create still being the test.
+- The entry returns when the create has answered. 🚧 WIP → #3890 — no row yet: the wait for pod-Ready under `--detach` (the world holds no answer for a watch); `--loop-ns` absent (the world holds no read of namespace `agent-coordinator`); a same-key pod whose `status.phase` is empty, which is live; a repo or item key that holds a character outside `a-z0-9-`; a manifest file that is absent or does not hold a JSON object (exit 2, one line on stderr that starts `scan-island: dispatch: manifest refused`, no `kubectl` call — unverified); a delete and a create that both fail (exit 3 — unverified); a pod read whose answer is JSON but not an object, or an object with no `items` list (exit 4, as the sentence above states — unproven); the `kubectl` error text after the `PREFLIGHT REFUSED (atomic)` line (the fake prints what a case's fault gives it, no recorded text); an item that is refused and a manifest that is refused in one call (the item is checked first and its line is the one printed — unverified); a manifest whose `metadata.labels` lacks `app=agent-coordinator` (the entry passes the manifest through unchanged, and the gate's read never lists the pod it makes — unproven; rendering the manifest is #3890's).
+
+#### What does the launcher do with a same-key pod?
+
+Legend: every row calls `create --item "<item>" --loop-ns platform-agents --manifest <file>`, the file holding `{"apiVersion": "v1", "kind": "Pod", "metadata": {"labels": {"app": "agent-coordinator"}}, "spec": {}}`. `same-key pod` is the item of the recorded list that carries the pod's name: `none` — the list holds no pod named `coordinator-homelab-issue-4242`; `as recorded` — `coordinator-homelab-issue-3296` is recorded `Succeeded` and `coordinator-homelab-pr-3911` is recorded `Running`; `as recorded, its phase <P>` — that pod with its `status.phase` set to `<P>`; `not read` — the entry stops before the read. `writes?` lists, in call order, the writes the entry issued: `delete <pod>` is `kubectl -n platform-agents delete pod <pod> --ignore-not-found`, `create <pod>` is `kubectl -n platform-agents create -f -` given the manifest with `metadata.name` `<pod>`; `none` means no write call. `stderr starts?` is the start of the first line on stderr, and `—` there means stderr is empty; on the two `PREFLIGHT REFUSED` rows of a live pod the line also names the pod and its phase. `—` in `fault` means no fault; in `same-key pod`, that the read gives no answer. On exit 0 stdout is the one line `created platform-agents/<pod>`; on any other exit stdout is empty.
+
+| description | world | item | same-key pod | fault | writes? | stderr starts? | exit? |
+|---|---|---|---|---|---|---|---|
+| no-holder | kube-sessions | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | — | create `coordinator-homelab-issue-4242` | — | 0 |
+| terminal-holder-is-reaped | kube-sessions | `repo=homelab item=issue-3296 clause=queued-dispatch class=fix` | as recorded | — | delete `coordinator-homelab-issue-3296`, create `coordinator-homelab-issue-3296` | — | 0 |
+| failed-holder-is-reaped | kube-sessions | `repo=homelab item=issue-3296 clause=queued-dispatch class=fix` | as recorded, its phase `Failed` | — | delete `coordinator-homelab-issue-3296`, create `coordinator-homelab-issue-3296` | — | 0 |
+| session-atomic-gate | kube-sessions | `repo=homelab item=pr-3911 clause=changes-requested` | as recorded | — | none | `PREFLIGHT REFUSED` | 3 |
+| pending-holder-is-live | kube-sessions | `repo=homelab item=pr-3911 clause=changes-requested` | as recorded, its phase `Pending` | — | none | `PREFLIGHT REFUSED` | 3 |
+| create-loses-the-race ⚖ | kube-sessions | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | the create fails | create `coordinator-homelab-issue-4242` | `PREFLIGHT REFUSED (atomic)` | 3 |
+| reap-failure-does-not-stop-the-create ⚖ | kube-sessions | `repo=homelab item=issue-3296 clause=queued-dispatch class=fix` | as recorded | the delete fails | delete `coordinator-homelab-issue-3296`, create `coordinator-homelab-issue-3296` | — | 0 |
+| session-pod-read-fails ⚖ | kube-sessions | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | — | the pod read fails | none | `scan-island: dispatch: session-pod read failed` | 4 |
+| session-pod-read-not-json ⚖ | kube-sessions | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | — | the pod read answers a body that is not JSON | none | `scan-island: dispatch: session-pod read failed` | 4 |
+| item-without-a-repo | kube-sessions | `item=issue-4242 clause=queued-dispatch class=fix` | not read | — | none | `scan-island: dispatch: item refused` | 2 |
+| item-without-an-item-key | kube-sessions | `repo=homelab clause=queued-dispatch class=fix` | not read | — | none | `scan-island: dispatch: item refused` | 2 |
+
+#### What does the scan do with the launcher's exit? (replay worlds, not re-sourced)
 
 | description | world | exit | expect? |
 |---|---|---|---|
 | fu146-dispatch-loop-scan | fu146-dispatch-loop-scan | 3 | report line, next unit tried, scan exits 0 when none left |
 | fu146-dispatch-loop-exit1 | fu146-dispatch-loop-exit1 | 1 | the scan exits 1 |
-| session-atomic-gate | session-atomic-gate | (launcher) a Running same-key pod | `PREFLIGHT REFUSED`, exit 3 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

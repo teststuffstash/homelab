@@ -10,3 +10,10 @@ reads:
     file: "get.pods.platform-agents.agent-coordinator.json"
   - argv: ["kubectl", "-n", "platform-agents", "get", "pods", "-l", "app=agent-coordinator", "--field-selector=status.phase!=Succeeded,status.phase!=Failed", "-o", "json"]
     file: "get.pods.platform-agents.agent-coordinator.live.json"
+writes:
+  - op: "create-pod"
+    argv: ["kubectl", "-n", "platform-agents", "create", "-f", "-"]
+    exit: 0
+  - op: "delete-pod"
+    argv: ["kubectl", "-n", "platform-agents", "delete", "pod", "{name}", "--ignore-not-found"]
+    exit: 0
