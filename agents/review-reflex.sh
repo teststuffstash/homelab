@@ -357,6 +357,7 @@ EOF_C9
       | select(([ .labels[]?.name ] | index("automerge")) | not)
       | select(([ .labels[]?.name ] | index("agent/error")) | not)
       | select(([ .labels[]?.name ] | index("agent/arbitrate")) | not)
+      | select(([ .labels[]?.name ] | index("agent/blocked")) | not)
       | select(.autoMergeRequest != null)
       | select(.mergeStateStatus != "DIRTY")
       | select(green)
