@@ -196,9 +196,11 @@ six OVERSIZE items pointer-ized into
       click-ops residue — [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score); pair history: [`router-move.md`](router-move.md) §Status.
       Done 2026-11-17 (TICK-LOG): both nodes converged from master, the box's BACKUP converge resumed, refusals tracked per
       subject (#3528), nightly cert carry on the box as `automation` (#3526), firmware belt + `firmware` API user (#3525, #3529).
-      **Next:** (1) OPERATOR RULING — the BACKUP has no route to the firmware mirror (only the CARP master has WAN), so
-      ROADMAP step 4's "update the BACKUP first" cannot fetch: each node updates while MASTER / a low-priority gateway via the
-      peer's LAN address (seat's pick) / offline package copy; (2) then the attended window 26.7.5 → 26.7.9_3 (reboot), which
+      **Next:** (1) RULED 2026-11-30 (operator): neither a swap window nor a peer-LAN gateway (planned + self-reviewed:
+      failover loop, LAN reply-to risk, prod-only proof) — the BACKUP fetches from a LAN mirror; the seat's pick is a
+      pull-through `pkg.opnsense.org` cache on the management box (same L2 as both nodes, signed packages), built as part of
+      automated updates for all three routers = ROADMAP §Deploy paths step 4 (the next router session); (2) prod + test VM
+      are behind: 26.7.5 / 26.7.7 vs 26.7.10 offered since 10-11 (reboot; prod meets `os-frr` 2.0, FU-298), which
       should clear 17 of the drill's 22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493; `opnsense-users-self-test` is in `ci.yaml` since 2026-11-27); (4) #3539's first live PASS carry. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
       window: wk-04's pods (grafana, unifi, openrouter-proxy, registry, mcr mirror, …) rescheduled onto

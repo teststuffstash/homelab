@@ -16,6 +16,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-11-30 evening — NEXT SESSION = the router build; operator: "automated updates for all 3 routers").**
+  Scope: ROADMAP §Deploy paths step 4 (ADR-152: test VM → BACKUP canary → MASTER, one box lease, VM-snapshot revert)
+  for opnsense-test, opnsense-pve, opnsense-nx02. Its step-1 precondition is met (`MgmtRouterFirmwareBehind` firing
+  on nx02). The blocker is the BACKUP's fetch path — FU-297 (1), ruled: a LAN mirror, seat's pick = pull-through cache on
+  the management box; the peer-LAN gateway and the swap window are rejected. Read live 11-30: nx02 + pve 26.7.5,
+  test 26.7.7, 26.7.10 offered since 10-11 (needs reboot); prod meets `os-frr` 2.0 on that update (FU-298). Read set:
+  `docs/management-box.md` §router firmware currency + §MB3, `docs/opnsense-test-vm.md` §The official update path,
+  `docs/router-move.md`, ADR-152.
+
 - **⚑ PICKUP (2026-11-30 14:15Z — after the second scan island drive).** `/island-drive scan` ran 05:48Z→14:15Z
   (log: `.claude/skills/island-drive/logs/scan-2026-11-30.jsonl`, 30 wakes). Re-run `/island-drive scan` to continue;
   everything below was read live at wind-down.
