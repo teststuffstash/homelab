@@ -80,9 +80,9 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 
 #### What does the launcher render? (replay world, not re-sourced)
 
-| description | world | unit | service account? | gateway-token volume? | `AGENT_GATEWAY` env? |
+| description | world | item session | service account? | gateway-token volume? | `AGENT_GATEWAY` env? |
 |---|---|---|---|---|---|
-| coordinator-pod-manifest | coordinator-pod-manifest | `homelab\|issue-2700` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
+| coordinator-pod-manifest | coordinator-pod-manifest | `repo=homelab item=issue-2700` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
