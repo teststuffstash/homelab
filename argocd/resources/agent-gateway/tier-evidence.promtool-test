@@ -5,17 +5,17 @@
 #
 # LABELS are the real scraped set of gateway_* (container, endpoint, instance, job, namespace, pod,
 # service — read off the live gateway_sessions_active series, 2026-10-17). The gauge is the
-# gateway's own: seconds since the mounted benchmarks.json's snapshot_at, read at every scrape.
+# gateway's own: seconds since the benched set's as_of behind the derivation the admission walks, read at every scrape.
 rule_files:
   - tier-evidence.promtool-rules
 
 evaluation_interval: 1m
 
 tests:
-  # ══ S1 — AGE: a snapshot cut 6 d ago keeps ageing; past 7 d (604800 s) the alert holds 1h, then fires ═
+  # ══ S1 — AGE: a benched set as of 6 d ago keeps ageing; past 7 d (604800 s) the alert holds 1h, then fires ═══
   # age = 518400 + 60 × minute; crosses 604800 at minute 1440; with for: 1h → firing from 1500m.
   - interval: 1m
-    name: S1 age — the snapshot passes 7 d, fires 1h later
+    name: S1 age — the benched set passes 7 d, fires 1h later
     input_series:
       - series: 'gateway_tier_evidence_age_seconds{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
         values: "518400+60x1600"
@@ -35,12 +35,12 @@ tests:
               severity: warning
               triage: dig
             exp_annotations:
-              summary: "The gateway's tier evidence (benchmarks.json) is older than 7 days, or none is mounted"
-              description: "gateway_tier_evidence_age_seconds is past 7 d (609600), or absent while the gateway serves: the deployed tier lists and the rail choice compare on stale prices. Re-cut it: bash gateway/scripts/benchmarks-snapshot.sh, then devbox run tiers -- apply, commit benchmarks.json + policy.json by PR (an undecided tier keeps its deployed list — check names it). Absent = argocd/resources/agent-gateway/kustomization.yaml no longer ships benchmarks.json in the policy ConfigMap, or GATEWAY_BENCHMARKS points elsewhere. The contract is gateway/specs/endpoints/catalog.md#gw-model-tiers."
+              summary: "The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation"
+              description: "gateway_tier_evidence_age_seconds is past 7 d (609600), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age."
 
-  # ══ S2 — A RE-CUT CLEARS: the age drops back to minutes after a fresh snapshot rolls the pod ═════
+  # ══ S2 — NEWER EVIDENCE CLEARS: the age drops back to minutes after a refresh lands a newer benched set ═══
   - interval: 1m
-    name: S2 re-cut — a fresh snapshot clears the alert
+    name: S2 newer evidence — a refresh with a newer benched set clears the alert
     input_series:
       - series: 'gateway_tier_evidence_age_seconds{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
         values: "604860+60x120 60+60x60"
@@ -54,15 +54,15 @@ tests:
               severity: warning
               triage: dig
             exp_annotations:
-              summary: "The gateway's tier evidence (benchmarks.json) is older than 7 days, or none is mounted"
-              description: "gateway_tier_evidence_age_seconds is past 7 d (610260), or absent while the gateway serves: the deployed tier lists and the rail choice compare on stale prices. Re-cut it: bash gateway/scripts/benchmarks-snapshot.sh, then devbox run tiers -- apply, commit benchmarks.json + policy.json by PR (an undecided tier keeps its deployed list — check names it). Absent = argocd/resources/agent-gateway/kustomization.yaml no longer ships benchmarks.json in the policy ConfigMap, or GATEWAY_BENCHMARKS points elsewhere. The contract is gateway/specs/endpoints/catalog.md#gw-model-tiers."
+              summary: "The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation"
+              description: "gateway_tier_evidence_age_seconds is past 7 d (610260), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age."
       - eval_time: 150m
         alertname: TierEvidenceStale
         exp_alerts: []
 
-  # ══ S3 — ABSENT: the gateway serves (sessions_active present) but no age series — nothing mounted ═
+  # ══ S3 — ABSENT: the gateway serves (sessions_active present) but no age series — no derivation ═══
   - interval: 1m
-    name: S3 absent — no snapshot mounted while the gateway serves fires after 1h
+    name: S3 absent — no derivation while the gateway serves fires after 1h
     input_series:
       - series: 'gateway_sessions_active{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",rail="opencode"}'
         values: "0x120"
@@ -78,5 +78,5 @@ tests:
               severity: warning
               triage: dig
             exp_annotations:
-              summary: "The gateway's tier evidence (benchmarks.json) is older than 7 days, or none is mounted"
-              description: "gateway_tier_evidence_age_seconds is past 7 d (1), or absent while the gateway serves: the deployed tier lists and the rail choice compare on stale prices. Re-cut it: bash gateway/scripts/benchmarks-snapshot.sh, then devbox run tiers -- apply, commit benchmarks.json + policy.json by PR (an undecided tier keeps its deployed list — check names it). Absent = argocd/resources/agent-gateway/kustomization.yaml no longer ships benchmarks.json in the policy ConfigMap, or GATEWAY_BENCHMARKS points elsewhere. The contract is gateway/specs/endpoints/catalog.md#gw-model-tiers."
+              summary: "The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation"
+              description: "gateway_tier_evidence_age_seconds is past 7 d (1), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age."

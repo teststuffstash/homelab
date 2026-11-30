@@ -10,8 +10,8 @@ snapshot:
   `cost.tiers`, context/output limits, tool support and the per-model `provider` override the
   `dialect` comes from — `npm: "@ai-sdk/anthropic"` → anthropic, no override → openai; a
   `status: deprecated` row is dropped before the overlay, as the vendor's loader drops it), then the **config** read,
-  `GET https://opencode.ai/console/api/v2/config` (the Go key as a bearer, a User-Agent and a fresh
-  `x-opencode-session`): the workspace's OVERRIDES on that catalog — `disabled: true` unlists a
+  `GET https://opencode.ai/console/api/v2/config` (the Go key as a bearer and a User-Agent, and no
+  `x-opencode-session`: the console answers this key 403 with one — homelab#3538): the workspace's OVERRIDES on that catalog — `disabled: true` unlists a
   model, a `cost`, `limit`, `name`, `family` or `capabilities.tools` present on a row wins. Until
   2026-10-20 the console answer carried the whole catalog; since then it carries the overrides
   only, which is what it always was to the vendor's client.
@@ -32,7 +32,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -551,10 +550,10 @@ class GoCatalog:
 
     def _headers(self, read: str) -> dict[str, str]:
         """Per READ: the console read carries the key and a client identity (Cloudflare answers 1010
-        to a request without one; the vendor routes by session); the catalog and docs reads carry none."""
+        to a request without one) and no session header (the console answers this key 403 with one — homelab#3538); the catalog and docs reads carry none."""
         h = {"user-agent": USER_AGENT}
         if read == "config":
-            h |= {"authorization": f"Bearer {self.api_key}", "x-opencode-session": str(uuid.uuid4())}
+            h |= {"authorization": f"Bearer {self.api_key}"}
         return h
 
     def _wire(self, read: str, status: int | None, r, headers: dict[str, str]) -> None:
