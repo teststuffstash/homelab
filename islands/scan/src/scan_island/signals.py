@@ -162,7 +162,7 @@ def read_workflow(ns: str, pod: str) -> dict | None:
         return next(
             (i for i in items if isinstance(i, dict) and (i.get("metadata") or {}).get("name") == pod), None
         )
-    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
         return None
 
 

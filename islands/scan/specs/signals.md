@@ -168,8 +168,6 @@ Legend: every row calls `dispatch homelab --scan-start 1796008446` with the flag
 | clause-unit-and-lane | kube-workflows, push-scan | `master` | `queued-dispatch` | `build` | unset | `…/base/master` | `…/clause/queued-dispatch/unit/build/base/master` | `agent_dispatch_wake_clause_timestamp` |
 | janitor-no-clause-group | kube-workflows, push-scan | none | `changes-requested` | none | `1` | `…` | none | no request |
 
-(For the ride and the reviewer, not page text.) The recording `push-scan` holds a stored group for each path of this table (`base="master"`; `base="goal-3878-scan-review-reflex"`; `clause="changes-requested"` with and without that base; `base="master",clause="queued-dispatch",unit="build"`), each under `project="homelab"`, `role="coordinator-scan"`.
-
 #### What does a dispatch do when it cannot push?
 
 Legend: every row calls `dispatch <project> --scan-start 1796008446`, with `--clause <clause>` unless `--clause` is `none`, with `SCAN_PHASE_NS=platform-agents` and the list as recorded; an empty `project` is the empty text as the argument. `pod` is the value of `SCAN_PHASE_POD`; `none` leaves it and `HOSTNAME` empty. In `gateway`, `answers` is the world as recorded. `kubectl calls?` is the number of `kubectl` calls and `requests?` the number of requests the gateway received.
