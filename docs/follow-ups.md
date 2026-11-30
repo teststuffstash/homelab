@@ -851,12 +851,6 @@ the block needs pruning, not more headings.
       catches the whole class); rung 2 (the real fix, decide after rung 1) = machines.yaml
       or a sibling becomes the ONE address book that dnsmasq-dhcp.py + tofu consume, per the
       machines.yaml generator pattern. Relates ADR-088, FU-049.
-- [ ] **FU-134** — **Web research is a platform capability — soak FAILED, cause unknown.** `POST /search` on the
-      egress proxy (OpenRouter `openrouter:web_search`, caller's own key ref, no new credential/egress; refused
-      for anthropic-tier refs) returns `{answer, citations[]}`; verified live 2026-08-05. Detail:
-      [`docs/agents/roles.md`](agents/roles.md) §Context delivery. Only real-ride calls (09-27 ×2) timed out;
-      0 calls in the 7 d to 10-14. **Next:** find the timeout (model/provider vs `SEARCH_TIMEOUT_S` 120), re-read
-      one successful real-ride call, then archive. Relates FU-117, FU-095, FU-020.
 - [ ] **FU-019** — Migrate the worker plain `Pod` → agent-sandbox `Sandbox` CR (ADR-078).
       `agents/agent-session.sh`.
 
