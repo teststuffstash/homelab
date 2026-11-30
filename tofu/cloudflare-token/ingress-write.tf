@@ -10,6 +10,9 @@
 # code 10000; the proxy allowlist already passed the paths). The group is account-wide; the
 # cf-api-proxy allowlist is the layer that narrows it to RUM. The rule endpoints document no
 # permission — the Workspace re-run after the apply proves them (record the outcome here).
+# v4 (FU-250) adds Account Settings Read: Cloudflare gates every RUM GET (site list, site read) on
+# Read alone — Write does not imply it — so the v3 token could POST but not look a site up or
+# refresh one (live 403 10000 on GET /rum/site_info/list, 2026-11-30, after #4023).
 # Storing this token in Infisical as CLOUDFLARE_INGRESS_WRITE is the ARMING act for the whole
 # capability (the crossplane ExternalSecret stays NotReady until then).
 locals {
@@ -38,6 +41,7 @@ resource "cloudflare_api_token" "ingress_write" {
       permission_groups = [for gid in sort([
         data.cloudflare_api_token_permission_groups_list.tunnel_write.result[0].id,
         data.cloudflare_api_token_permission_groups_list.account_settings_write.result[0].id,
+        data.cloudflare_api_token_permission_groups_list.account_settings_read.result[0].id,
       ]) : { id = gid }]
       resources = jsonencode(local.account_resource)
     },
