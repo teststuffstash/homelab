@@ -1,0 +1,10 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"worker","task":"adhoc","round":1,"harness":"claude","bind":{"namespace":"homelab","serviceaccount":"agentstack-worker","pod":"agent-homelab-120000"}}
+CALL kubectl -n homelab get pod agent-homelab-120000 --ignore-not-found -o jsonpath={.status.phase}
+OUT → gateway(sessions): dispatch claude/sonnet [rail=anthropic,harness=claude,session=0123abcd,context_tokens=null] (task=adhoc, round=1) — bound to homelab/agentstack-worker pod agent-homelab-120000; the pod pulls env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT GW_SESSIONS='1' HARNESS='claude' MODEL='claude/sonnet'
+OUT GW_RAIL='anthropic' GW_CONTEXT_TOKENS='' GW_CLAUDE_MODEL='sonnet' OPENCODE_MODEL='claude/sonnet'
+OUT AGENT_ROUTER='off' OR_CREDITS='' STRUCK_MODEL='claude/sonnet'
+OUT GW_POD='agent-homelab-120000' GW_ENV_KEYS='ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL' GW_PULL_URL='http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/env' GW_PULL_PRELUDE set: yes
+OUT gws_ in launcher state: 0
+ERR → session 0123abcd left to its ride — pod homelab/agent-homelab-120000 (Pending)
+RC 0
