@@ -66,7 +66,12 @@ metric names, so an edge dispatch never deletes the record of the last cron one)
 `agent_dispatch_wake_clause_timestamp` (`dispatch_phase`, `coordinator-scan.sh:1152`). The wake
 source is read off the scan's own Workflow object: a cron-submitted one carries
 `workflows.argoproj.io/cron-workflow`. `AgentDispatchCronWoken` fires on ≥ 2 cron-woken dispatches
-on one (project, base) lane in 24 h — a dead doorbell edge, with an id.
+on one (project, base) lane in 24 h — a dead doorbell edge, with an id. The launcher half
+(`coordinator-session.sh`) publishes `agent_dispatch_phase_seconds{phase="coordinator-spinup"}` (pod
+`apply` to `condition=Ready`) and `{phase="coordinator-session"}` (Ready to the end of the headless
+tick's log stream) to `job=agent_dispatch_phase/project/<main-repo>/role/coordinator`, the family
+re-pushed whole each time; a detached pod pushes its `coordinator-session` row into its own group
+`role/coordinator-pod`.
 
 > **External:** MUST — [Argo Workflows · CronWorkflow](https://argo-workflows.readthedocs.io/en/latest/cron-workflows/) (page and anchor not read this session — verify during implementation) — the controller labels a submitted Workflow `workflows.argoproj.io/cron-workflow`; observed on the live `coordinate-perstack-*` workflows (the spike specimen named in the block).
 
@@ -77,7 +82,7 @@ on one (project, base) lane in 24 h — a dead doorbell edge, with an id.
 | description | world | wake | expect? |
 |---|---|---|---|
 | scan | dispatch-phase/scan | edge (Sensor-submitted Workflow) | `ring-to-scan` + `scan` rows, `edge_woken` stamp |
-| session | dispatch-phase/session | the launcher half | the session-side rows (`coordinator-session.sh`) |
+| session | dispatch-phase/session | the session launcher (`coordinator-session.sh`) | `coordinator-spinup` + `coordinator-session` rows |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -103,7 +108,7 @@ stack's rows: the pushgateway replaces per metric name within a group.
 | description | world | pass | expect? |
 |---|---|---|---|
 | item-class | item-class | items classified in one pass | one batched push of `agent_item_class` + since rows to `job=agent_board` |
-| item-class-batch | item-class-batch | several pushes accumulated, an unchanged (item, class) from the previous pass | one POST; the unchanged pair keeps its earlier since-timestamp |
+| item-class-batch | item-class-batch | several pushes accumulated, an item whose full label set (`repo`, `item`, `class`, `who`, `base`) is unchanged from the previous pass | one POST; the unchanged item keeps its earlier since-timestamp |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
