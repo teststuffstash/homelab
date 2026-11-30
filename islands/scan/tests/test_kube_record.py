@@ -5,13 +5,14 @@ No test here runs the real `kubectl`: the island's fake serves a stand-in world 
 
 import copy
 import json
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
 from .kube_world import KubeWorld
-from .world import WORLDS, UnrecordedCall
+from .world import WORLDS, UnrecordedCall, parse_provenance
 
 RECORDER = str(Path(__file__).resolve().parent.parent / "scripts" / "record_kube_world.py")
 SELECTOR = "--field-selector=status.phase!=Succeeded,status.phase!=Failed"
@@ -100,6 +101,7 @@ def test_success_writes_the_blanked_world(dirs):
     assert "recorded_by_pod" not in prov
     for file, argv in READS:
         assert f"  - argv: {json.dumps(['kubectl', *argv])}\n    file: {json.dumps(file)}\n" in prov
+    assert [w["op"] for w in parse_provenance(prov)["writes"]] == ["create-pod", "delete-pod"]
 
 
 def test_a_last_applied_annotation_is_blanked_and_kept(dirs):
@@ -277,4 +279,34 @@ def test_workflows_guard_refuses_what_blanking_missed(dirs, where, extra):
 
 def test_workflows_refusal_of_a_misspelt_world():
     run = KubeWorld("kube-workers").run([sys.executable, RECORDER, "kube-workflow"])
+    assert run.rc == 2 and run.calls == []
+
+
+def _add(out: Path, *args: str):
+    return KubeWorld("kube-workers").run([sys.executable, RECORDER, *args, "--out", str(out)])
+
+
+def test_add_writes_appends_the_block_once(tmp_path):
+    committed = (WORLDS / "kube-sessions" / "provenance.yaml").read_text()
+    head, sep, block = committed.partition("writes:\n")
+    assert sep
+    shutil.copytree(WORLDS / "kube-sessions", tmp_path / "kube-sessions")
+    prov = tmp_path / "kube-sessions" / "provenance.yaml"
+    prov.write_text(head)
+    run = _add(tmp_path, "kube-sessions", "--add", "writes")
+    assert run.rc == 0 and run.calls == []
+    assert prov.read_text() == committed and prov.read_text().startswith(head)
+    before = prov.read_bytes()
+    assert _add(tmp_path, "kube-sessions", "--add", "writes").rc == 0
+    assert prov.read_bytes() == before
+
+
+def test_add_writes_without_the_world_exits_1_and_writes_nothing(tmp_path):
+    run = _add(tmp_path, "kube-sessions", "--add", "writes")
+    assert run.rc == 1 and run.stderr.strip() and list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("args", [["kube-workers", "--add", "writes"], ["kube-sessions", "--add", "reads"]])
+def test_add_refusals_exit_2_before_any_read(tmp_path, args):
+    run = _add(tmp_path, *args)
     assert run.rc == 2 and run.calls == []

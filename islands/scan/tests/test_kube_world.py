@@ -174,3 +174,77 @@ def test_no_env_value_args_or_command_string_is_recorded():
 
 def w_blanked() -> list[str]:
     return KubeWorld(WORLD).provenance["blanked"]
+
+
+# --- declared writes (kube-sessions) ---------------------------------------------------------------------
+SESS = "kube-sessions"
+STDIN_STANDIN = (
+    "import json, subprocess, sys\n"
+    "p = subprocess.run(['kubectl', *sys.argv[1:]], input='{\"kind\":\"Pod\"}', capture_output=True, text=True)\n"
+    "print(json.dumps({'rc': p.returncode, 'out': p.stdout, 'err': p.stderr}))\n"
+)
+POD = "coordinator-homelab-issue-3296"
+LIST = ["-n", "platform-agents", "get", "pods", "-l", "app=agent-coordinator", "-o", "json"]
+
+
+def sess(w: KubeWorld, args: list[str], script: str = STDIN_STANDIN):
+    run = w.run([sys.executable, "-c", script, *args])
+    return run, json.loads(run.stdout)
+
+
+@pytest.mark.parametrize("args", [["-n", "platform-agents", "create", "-f", "-"], ["create", "-f", "-", "-n", "platform-agents"]])
+def test_a_declared_create_is_answered_and_records_its_stdin(args):
+    run, seen = sess(KubeWorld(SESS), args)
+    assert seen["rc"] == 0 and seen["out"] == ""
+    assert run.calls[-1]["op"] == "create-pod" and run.calls[-1]["stdin"] == '{"kind":"Pod"}'
+
+
+def test_a_declared_delete_is_answered_and_records_the_name():
+    run, seen = sess(KubeWorld(SESS), ["-n", "platform-agents", "delete", "pod", POD, "--ignore-not-found"])
+    assert seen["rc"] == 0 and seen["out"] == ""
+    assert run.calls[-1]["op"] == "delete-pod" and run.calls[-1]["name"] == POD
+
+
+def test_a_failed_create_prints_the_stderr_and_is_recorded():
+    w = KubeWorld(SESS).fault("create-pod", "fail", stderr="boom\n")
+    run, seen = sess(w, ["-n", "platform-agents", "create", "-f", "-"])
+    assert seen["rc"] == 1 and seen["err"] == "boom\n"
+    assert run.calls[-1]["op"] == "create-pod"
+
+
+def test_a_fault_on_the_second_delete_leaves_the_first_alone():
+    script = (
+        "import subprocess\n"
+        "a = [subprocess.run(['kubectl', '-n', 'platform-agents', 'delete', 'pod', n]).returncode for n in ('a', 'b')]\n"
+        "print(__import__('json').dumps(a))\n"
+    )
+    w = KubeWorld(SESS).fault("delete-pod", "fail", occurrence=2)
+    run = w.run([sys.executable, "-c", script])
+    assert json.loads(run.stdout) == [0, 1]
+
+
+def test_a_read_after_a_delete_still_lists_the_pod():
+    script = (
+        "import subprocess\n"
+        f"subprocess.run(['kubectl', '-n', 'platform-agents', 'delete', 'pod', '{POD}'])\n"
+        f"print(subprocess.run(['kubectl', *{LIST!r}], capture_output=True, text=True).stdout)\n"
+    )
+    run = KubeWorld(SESS).run([sys.executable, "-c", script])
+    assert POD in names(run.stdout)
+
+
+@pytest.mark.parametrize("args", [
+    ["-n", "platform-agents", "apply", "-f", "-"],
+    ["-n", "platform-agents", "create", "-f", "pod.json"],
+    ["-n", "homelab", "delete", "pod", "x"],
+    ["-n", "platform-agents", "delete", "pod"],
+    ["-n", "platform-agents", "delete", "pod", "a", "b"],
+])
+def test_a_write_the_world_does_not_declare_fails_the_run(args):
+    with pytest.raises(UnrecordedCall):
+        KubeWorld(SESS).run([sys.executable, "-c", STDIN_STANDIN, *args])
+
+
+def test_a_write_fault_takes_only_fail():
+    with pytest.raises(ValueError):
+        KubeWorld(SESS).fault("create-pod", "non-json")
