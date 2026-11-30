@@ -8,7 +8,7 @@ that would prove them. What the island *is* lives one level up ([../README.md](.
 this directory is only the contract. Written from the point of view of the **redrawn** contracts
 ([context-and-autonomy.md §Interfaces are redrawn at the cut](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)):
 the item session admits through the gateway's `POST /sessions`, never `/route`; the GitHub
-grammar converges on ADR-122 (3)'s one machine block. Where the code has not got there, the row
+grammar converges on ADR-122 (3)'s one machine block for the body keys, with admission, state and the Goal verdict kept as labels ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)). Where the code has not got there, the row
 says so (`⚑ gap`, `🚧 WIP`, "unverified — expected …"). Terms: [glossary.md](glossary.md) and
 the platform's [docs/glossary.md](../../../docs/glossary.md).
 
@@ -76,8 +76,8 @@ What this island adds, by rule:
 - **Rule 10 (incompleteness):** the `⚑ gap` rows: self-routing in the scan and the reflex
   (`coordinator_rail`, `rail_model`, the goal-lane Go deferral, the reflex's rail tick gate);
   `/router-status` and `/report/latest` reads against the old proxy; the non-platform stacks'
-  coordinator still on `resolve-model.sh` → `/route`; the labels-and-body-keys soup not yet one
-  block; no detector + revert drill (P4 (c)).
+  coordinator still on `resolve-model.sh` → `/route`; the legacy line-anchored body reads still
+  served; no detector + revert drill (P4 (c)).
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)). For a requirement
   whose cases are sourced from its page the world is a recorded world (`worlds/<name>/`, the whole
   answers of the surface). Until a requirement is re-sourced its world is a replay world of the
@@ -139,7 +139,7 @@ Start here: **[use-cases/uc-1-queued-issue.md](use-cases/uc-1-queued-issue.md)**
 | [SCAN-GH-LABELS](github-grammar.md#scan-gh-labels) | github-grammar | the label vocabulary the island reads and writes; writes ride REST, add before remove | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: the `*-graphql-drained` rows of `updater`, `reflex-breaker`, `major-handoff`, `c4c5-infeasible`) |
 | [SCAN-GH-BODY](github-grammar.md#scan-gh-body) | github-grammar | every body read goes through the one parser; a malformed block holds the issue | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `body-block-malformed`, `queued-body-tsv`, `touches-malformed`, `issue-body`, `depends-on-retired-format`) |
 | [SCAN-GH-MARKERS](github-grammar.md#scan-gh-markers) | github-grammar | the machine comments the scan writes or reads: `state-fp:`, `agent-event`, `blocked-on`, `AGENT_*` lines | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `blocked-on-anchor`, `c4c5-infeasible`, `state-fp`) |
-| [SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block) | github-grammar | the redrawn grammar: five facts in one machine block | 🚧 WIP → #3461 — ADR-122 (3) / P3, not built |
+| [SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block) | github-grammar | the five facts of an issue from one read: class and budget in the machine block; admission, state and Goal verdict as labels | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_item_facts.py over recorded world `goal-checkpoint`; no evidence publisher for this root (comparison: none — no replay family holds this requirement) |
 | [SCAN-UPDATER-PICK](updater.md#scan-updater-pick) | updater | leg 1: one merge-ready, armed, BEHIND PR per lane, oldest first, a wedged oldest skipped · a PR whose red is inherited from its base is updated too | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_updater.py over recorded world `pr-board`; no evidence publisher for this root (comparison: `updater`) |
 | [SCAN-UPDATER-UNSTRAND](updater.md#scan-updater-unstrand) | updater | leg 2: a CHANGES_REQUESTED ∧ BEHIND PR with new content is brought current | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_updater.py over recorded world `pr-board`; no evidence publisher for this root (comparison: `updater`) |
 | [SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict) | updater | leg 3: armed ∧ DIRTY carries `merge-conflict`, and only while it is | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_updater.py over recorded world `pr-board`; no evidence publisher for this root (comparison: `updater`) |

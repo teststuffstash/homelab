@@ -1,0 +1,12 @@
+# Written by scripts/record_kube_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "kube-sessions"
+namespace: "platform-agents"
+recorded_at: "2026-11-30T01:39:11Z"
+recorder: "islands/scan/scripts/record_kube_world.py"
+recorder_commit: "29601631af0f90758febdbede4c1752178634722"
+blanked: ["env[].value", "args[]", "command[]", "metadata.annotations[kubectl.kubernetes.io/last-applied-configuration]"]
+reads:
+  - argv: ["kubectl", "-n", "platform-agents", "get", "pods", "-l", "app=agent-coordinator", "-o", "json"]
+    file: "get.pods.platform-agents.agent-coordinator.json"
+  - argv: ["kubectl", "-n", "platform-agents", "get", "pods", "-l", "app=agent-coordinator", "--field-selector=status.phase!=Succeeded,status.phase!=Failed", "-o", "json"]
+    file: "get.pods.platform-agents.agent-coordinator.live.json"

@@ -1,0 +1,11 @@
+# Written by scripts/record_kube_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "kube-workers"
+namespace: "homelab"
+recorded_at: "2026-11-29T23:28:01Z"
+recorder: "islands/scan/scripts/record_kube_world.py"
+recorder_commit: "3d6c3c82033b0b7bfe8e1561aec39fa95db4f9c0"
+recorded_by_pod: "agent-homelab-issue-3888-r1"
+blanked: ["env[].value", "args[]", "command[]"]
+reads:
+  - argv: ["kubectl", "-n", "homelab", "get", "pods", "-l", "app=agent-session,project=homelab", "--field-selector=status.phase!=Succeeded,status.phase!=Failed", "-o", "json"]
+    file: "get.pods.homelab.agent-session.json"
