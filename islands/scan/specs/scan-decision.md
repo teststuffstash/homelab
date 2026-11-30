@@ -154,31 +154,128 @@ Ownership does not read the class or `agent-fix`: a queued Goal and a queued fix
 
 ### SCAN-CLAUSE-QUEUED
 
-`agent/queued` is the ONE dispatch precondition (ADR-122 (2)); `agent-fix` is never re-tested
-(the `queued-derivation` block, :1916 — `agent/queued ∧ ¬direction-change ∧ ¬agent/error`). A
-queued issue whose native `blockedBy` edge points at an open issue is reported
-`⏳ queued-blocked (waiting #N)` and not dispatched; a closed dependency whose own blocker is
-still open holds it as `queued-held-by-ghost` (#833); a repo with no fixer block is reported as
-context-only (`coordinator-scan.sh:2786-2794`). The emitted unit carries the class from the
-machine block's `Class:` (legacy: the `task/*` label) and, for a Goal child, the parent number.
-An open, un-labelled issue (no `agent*` label) whose native `blockedBy` edges are all closed and
+`agent/queued` is the ONE dispatch precondition (ADR-122 (2)); `agent-fix` is never re-tested.
+A queued issue is one the ownership pass gives to `queued-dispatch`
+([SCAN-CLAUSE-OWNERSHIP](#scan-clause-ownership): it carries `agent/queued` and neither
+`agent/error` nor `agent/blocked`) and that does not carry `direction-change`. A
+queued issue whose native `blockedBy` edge points at an open issue is held `queued-blocked` and
+not dispatched; a closed dependency whose own blocker is still open holds it as
+`queued-held-by-ghost` (#833). An issue with both an open blocker and a ghost is `queued-blocked`,
+and its line names the open blockers only (the old member reports the open blockers and goes to
+the next issue before it looks for a ghost, `coordinator-scan.sh:2996-2999`, the ghost check at
+`:3001`). 🚧 WIP → #3448: a repo with no fixer block is reported as context-only — not built: the
+read of the stack's claim is not part of the scan pass yet, and no recorded world holds it.
+The emitted unit carries the class from the machine block's `Class:` (legacy: the `task/*` label)
+and, for a Goal child, the parent number. The class is the block's `Class:` value; without one,
+the name after `task/` of the first `task/*` label on the issue's entry in the open issue list;
+with neither, `fix` (the old member's default, `coordinator-scan.sh:3303`:
+`first // "task/fix"`). The parent number is the number that ends the issue read's
+`parent_issue_url`; when that is `null` the unit has four fields. Any native parent counts, a Goal
+or not (the old member takes `.parent.number` whatever the parent is, `:3303`;
+[unit](glossary.md#unit) says "the parent Goal", and telling a Goal from another parent would cost
+one more read per child).
+🚧 WIP → #3448 — the two report-only lines below are not built, and no recorded world holds the
+dependency read of an un-labelled issue (the build that adds the belt adds that read with
+`scripts/record_world.py --add`): an open, un-labelled issue (no `agent*` label) whose native
+`blockedBy` edges are all closed and
 that is older than 24 h is surfaced as its own `🔓 UNBLOCKED-UNLABELED` report line — report-only,
 no label is written (the human gate stands: label `agent/queued` to adopt, or close it). An issue
 with an open blocker, or with no edges, never gets that line. A bot-authored open issue without
 `agent-fix` that no sharper line already names (a `post-launch:` bucket excepted) is reported on the
 generic `🌱` awaiting-triage line instead — report-only, the same human gate.
 
-**World:** per-case recorded issue lists.
+The clause's entry is `python -m scan_island.scan.clauses.queued_dispatch <owner/repo> --facts
+<file>`. It prints, per queued issue in number order, one line on standard output:
+`unit <unit> <base>` — `<unit>` the [unit](glossary.md#unit) string
+`queued-dispatch|<repo>|issue-<n>|<class>` with `|<parent>` after it when the issue has a parent,
+`<base>` the block's `Base:` value, `-` when it has none — or one `hold` line. It writes nothing.
+
+Each queued issue is read once through the island's one body reader
+(`gh api repos/<owner/repo>/issues/<n>`): the block's keys, `parent_issue_url` and
+`issue_dependencies_summary`. Only when `issue_dependencies_summary.total_blocked_by` is above 0
+the clause reads `gh api repos/<owner/repo>/issues/<n>/dependencies/blocked_by?per_page=100`. A
+blocker is open when its `state` is `open`; a closed blocker is a ghost when its own
+`issue_dependencies_summary.blocked_by` is above 0.
+
+> **External:** MUST — GitHub REST · issue dependencies (`GET
+> /repos/{owner}/{repo}/issues/{n}/dependencies/blocked_by`; docs page and anchor not read this
+> session — verify during implementation) — read off the wire 2026-11-30 on
+> `teststuffstash/homelab#3887`: the issue read carries `parent_issue_url` and
+> `issue_dependencies_summary` `{"blocked_by": 0, "total_blocked_by": 1, …}` with one `closed`
+> blocker (#3886); each element of the dependency read is an issue object with its own
+> `issue_dependencies_summary`.
+
+The hold lines are `hold transient queued-blocked <owner/repo>#<n> waiting=#<a>[,#<b>…]`, naming
+every open blocker in number order, and `hold transient queued-held-by-ghost <owner/repo>#<n>
+ghost=#<a>[,#<b>…]`, naming every ghost in number order. `queued-blocked` is `transient`
+([hold](glossary.md#hold): open dependency). ⚖ `queued-held-by-ghost` is `transient` too: it
+clears when the ghost's own blocker closes, and the old member reports both under the same `⏳`
+mark (`coordinator-scan.sh:3020`, `:4134`); the alternative is `structural`, a human re-links the
+edge. A block the parser refuses holds the issue: `hold fail-closed body-block-malformed
+<owner/repo>#<n>`. In a hold line `<owner/repo>#<n>` is the schema's `hold.item` `issue-<n>`, and
+the fields after it are the line's own, not the schema's (the schema sweep is #3448's).
+
+An issue read or a dependency read that fails, or that answers without a field named above, prints
+no line for that issue on standard output and one line starting `UNREADABLE: <owner/repo>#<n> ` on
+standard error; every other issue's line prints as usual, and the exit is 4 at the end. Otherwise
+the exit is 0.
+
+🚧 WIP — no row yet (→ #3448): the order of the lines when two issues are queued, and the other
+issues' lines when one is unreadable (the rows hold one queued issue); two ghosts on one line;
+`Class:` together with a `task/*` label, and two `task/*` labels; an answer without
+`parent_issue_url`, or a blocker without `state` or without its own summary; that nothing is
+written. Also not built, no row: a queued issue whose class is `goal` — the goal lane decides it
+([SCAN-CLAUSE-GOAL](#scan-clause-goal)); a blocker closed as not planned or as a duplicate (the old
+member reports the first as a stale premise and follows the second to its canonical issue,
+`coordinator-scan.sh:2956-2990`).
+
+**World:** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)):
+the queued issue is #3887, with its issue read and its dependency read.
 
 #### Does a queued issue become a dispatchable unit?
 
-| description | world | issue state | expect? |
-|---|---|---|---|
-| no-agent-fix | queued-derivation/no-agent-fix | `agent/queued` without `agent-fix` | unit emitted |
-| ready | queued-classification/ready | `agent/queued`, every blocker closed | `queued-dispatch` unit |
-| held | queued-classification/held | `agent/queued`, a blocker open | `⏳ queued-blocked`, no unit |
-| ⚖ blocker-open | unblocked-unlabeled/blocker-open | bot-authored, unlabelled, a blocker open | no `🔓 UNBLOCKED-UNLABELED` line (the generic `🌱` awaiting-triage line only) |
-| surfaces | unblocked-unlabeled/surfaces | unlabelled > 24 h, every blocker closed | a `🔓 UNBLOCKED-UNLABELED` line naming the issue and its closed blockers; no label written |
+Legend: every row is issue #3887 of `teststuffstash/homelab`, the only queued issue of the list.
+`labels` are those of its entry in the open issue list; `block` and `parent_issue_url` are those of
+its issue read, whose `issue_dependencies_summary.total_blocked_by` is 0. `line?` is the one line
+standard output holds for #3887; `none` means it holds no line for it.
+
+| description | world | labels | block | `parent_issue_url` | line? | exit? |
+|---|---|---|---|---|---|---|
+| ready | issue-board | `agent/queued`, `agent-fix` | `Class: build`, `Base: goal/x` | `null` | `unit queued-dispatch\|homelab\|issue-3887\|build goal/x` | 0 |
+| no-agent-fix | issue-board | `agent/queued` | `Class: build`, `Base: goal/x` | `null` | `unit queued-dispatch\|homelab\|issue-3887\|build goal/x` | 0 |
+| no-base | issue-board | `agent/queued` | `Class: fix` | `null` | `unit queued-dispatch\|homelab\|issue-3887\|fix -` | 0 |
+| child-carries-parent | issue-board | `agent/queued` | `Class: build`, `Base: goal/x` | `https://api.github.com/repos/teststuffstash/homelab/issues/3879` | `unit queued-dispatch\|homelab\|issue-3887\|build\|3879 goal/x` | 0 |
+| class-from-label | issue-board | `agent/queued`, `task/build` | `Base: goal/x` | `null` | `unit queued-dispatch\|homelab\|issue-3887\|build goal/x` | 0 |
+| no-class | issue-board | `agent/queued` | `Base: goal/x` | `null` | `unit queued-dispatch\|homelab\|issue-3887\|fix goal/x` | 0 |
+| direction-change | issue-board | `agent/queued`, `direction-change` | `Class: build`, `Base: goal/x` | `null` | none | 0 |
+| error-label | issue-board | `agent/queued`, `agent/error` | `Class: build`, `Base: goal/x` | `null` | none | 0 |
+| blocked-label | issue-board | `agent/queued`, `agent/blocked` | `Class: build`, `Base: goal/x` | `null` | none | 0 |
+| block-refused | issue-board | `agent/queued` | `Touches: a.md`, `Touches: a.md` (the key twice) | `null` | `hold fail-closed body-block-malformed teststuffstash/homelab#3887` | 0 |
+
+#### Is a queued issue held by its dependencies?
+
+Legend: every row is #3887 as in the table above, with the labels `agent/queued`, the block
+`Class: build`, `Base: goal/x`, and no parent. `total` is
+`issue_dependencies_summary.total_blocked_by` of its issue read. `blockers` are the elements of its
+dependency read, each given as its number, its `state` and its own
+`issue_dependencies_summary.blocked_by`. `not read` in `total` or `blockers` means the row's fault
+leaves the clause without that answer. `dependency read?` says whether the clause made that read.
+In `line?`, `the unit` is `unit queued-dispatch|homelab|issue-3887|build goal/x`, and `unreadable`
+means standard output holds no line for #3887 and standard error holds one line starting
+`UNREADABLE: teststuffstash/homelab#3887 `.
+
+| description | world | total | blockers | fault | dependency read? | line? | exit? |
+|---|---|---|---|---|---|---|---|
+| no-blockers | issue-board | 0 | not read | none | no | the unit | 0 |
+| blockers-closed | issue-board | 1 | #3886 `closed` 0 | none | yes | the unit | 0 |
+| held | issue-board | 1 | #3886 `open` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3886` | 0 |
+| held-one-of-two | issue-board | 2 | #3884 `open` 0; #3886 `closed` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884` | 0 |
+| held-two-open | issue-board | 2 | #3886 `open` 0; #3884 `open` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884,#3886` | 0 |
+| ghost ⚖ | issue-board | 1 | #3886 `closed` 1 | none | yes | `hold transient queued-held-by-ghost teststuffstash/homelab#3887 ghost=#3886` | 0 |
+| open-outranks-ghost | issue-board | 2 | #3884 `open` 0; #3886 `closed` 1 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884` | 0 |
+| dependency-read-fails | issue-board | 1 | not read | the dependency read fails | yes | unreadable | 4 |
+| issue-read-fails | issue-board | not read | not read | the issue read fails | no | unreadable | 4 |
+| summary-absent | issue-board | not read | not read | the issue read answers without `issue_dependencies_summary` | no | unreadable | 4 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -241,12 +338,12 @@ New work is held, one report line each and no label, while: its footprint overla
 in-progress issue's (`fp_conflict_multi`, ADR-097 — Goal-class units exempt, they write no diff)
 that still has a writer;
 the repo has `REPO_MAX_WIP` (10) live workers; a `coordinator-<repo>-issue-<n>` session pod is
-Running for it (FU-146); or the repo carries `REPO_PR_CAP` (3) armed PRs on the **same base** as
+Running for it (FU-146); or the repo carries `REPO_PR_CAP` (3) armed PRs whose `reviewDecision` is `APPROVED` on the **same base** as
 the issue's `Base:` (#849 — a master pile never holds a `goal/**` issue; no `Base:` line means the default branch). In-flight recovery
 clauses are exempt from all four (`coordinator-scan.sh:2923-2995`). A footprint entry is split
 and normalized by `fp_split_entries` / `fp_norm_entry` (`footprint.sh`): an annotation
 `path (why)` is the path; an entry with internal whitespace is read whole, never split or
-guessed, so a path that is only a prefix of it is not covered. A declared entry that covers a
+guessed, so a path that is only a prefix of it is not covered. Normalizing an entry cuts it at its first `*` and drops a trailing `/`; an entry covers a changed path that equals the result or lies under it as a directory. A declared entry that covers a
 changed path is a *hold* on that path; a changed path no entry covers is an *escape*. A "live
 worker" is a pod (`live_worker_pod_count`, `kube.sh`) whose phase is not `Succeeded`/`Failed`,
 whose `agent` container has not terminated, and — when it is `Pending` — that is schedulable or
@@ -264,7 +361,26 @@ label stands (two goal children held a master sibling 3.5 days, 2026-11-16), whi
 costs at worst two concurrent PRs on one path, which the merge path already absorbs. An unreadable
 pod, session-pod or open-PR read keeps every footprint. The footprint is not scoped by `Base:`.
 
-**World:** per-row constructed state.
+The per-base PR cap's entry is `python -m scan_island.scan.holds.pr_cap <owner/repo>
+--default-branch <name>`. It reads `unit <unit> <base>` lines on standard input
+([SCAN-CLAUSE-QUEUED](#scan-clause-queued)) and prints each one unchanged, or in its place `hold
+transient pr-cap-per-base <owner/repo>#<n> base=<base> armed=<k> cap=<c>`. A base of `-` is the
+default branch. `<k>` is the number of open pull requests whose `baseRefName` is that base, whose
+`autoMergeRequest` is set and whose `reviewDecision` is `APPROVED`; the unit is held when `<k>` is
+at least the cap. The cap is `REPO_PR_CAP` from the environment, 3 when unset. Only a
+`queued-dispatch` unit is held; a unit of an in-flight recovery clause is printed unchanged (the
+exemption of the first paragraph). A line that is not a `unit` line is printed unchanged —
+unverified, no row. An open pull request list that cannot be read prints nothing on standard
+output, one line starting `UNREADABLE: ` on standard error, and exits 4.
+
+🚧 WIP → #3448: a `goal-decompose` unit is printed unchanged for now — unverified, no row; whether
+the cap holds it is ruled with the goal lane.
+
+🚧 WIP → #3448: the codeowner-park cap is not built and has no row — the old member also holds new
+work while its base carries `REPO_BLOCKPARK_CAP` (10) armed pull requests that are
+`REVIEW_REQUIRED` and BLOCKED or BEHIND (`coordinator-scan.sh:701`, `:2437`, `:3205`).
+
+**World:** per-row constructed state. The per-base PR cap's rows run on `issue-board`.
 
 #### Does an in-progress issue's footprint hold an overlapping queued issue?
 
@@ -301,11 +417,28 @@ pod, session-pod or open-PR read keeps every footprint. The footprint is not sco
 
 #### Does the per-base PR cap hold?
 
-| description | world | armed PRs | issue `Base:` | expect? |
-|---|---|---|---|---|
-| pr-cap-per-base (case 1) | pr-cap-per-base | 3 (= cap) on master | `Base: goal/x` | dispatched |
-| pr-cap-per-base (case 2) | pr-cap-per-base | 3 (= cap) on master | `Base: master` | held |
-| pr-cap-per-base (case 3) | pr-cap-per-base | 3 (= cap) on master | no `Base:` line (the default branch, master) | held |
+Legend: the pull requests a row names are the only open ones on their base; each is armed
+(`autoMergeRequest` set) and `APPROVED` unless the cell says otherwise. The entry runs as `python -m
+scan_island.scan.holds.pr_cap teststuffstash/homelab --default-branch master`, and standard input
+holds the one line `unit <clause>|homelab|issue-3887|build <base>` with the row's clause and base.
+`REPO_PR_CAP` is unset unless the row sets it. `not read` in `open PRs` means the row's fault
+leaves the entry without the list. In `line?`, `the unit` is the input line printed unchanged, and
+`unreadable` means standard output is empty and standard error holds one line starting
+`UNREADABLE: `.
+
+| description | world | open PRs | the unit's clause | the unit's base | `REPO_PR_CAP` | fault | line? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| pr-cap-per-base (case 1) | issue-board | 3 on `master` | `queued-dispatch` | `goal/x` | unset | none | the unit | 0 |
+| pr-cap-per-base (case 2) | issue-board | 3 on `master` | `queued-dispatch` | `master` | unset | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=master armed=3 cap=3` | 0 |
+| pr-cap-per-base (case 3) | issue-board | 3 on `master` | `queued-dispatch` | `-` | unset | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=master armed=3 cap=3` | 0 |
+| cap-on-a-goal-base | issue-board | 3 on `goal/x` | `queued-dispatch` | `goal/x` | unset | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=goal/x armed=3 cap=3` | 0 |
+| under-the-cap | issue-board | 2 on `master` | `queued-dispatch` | `master` | unset | none | the unit | 0 |
+| over-the-cap | issue-board | 4 on `master` | `queued-dispatch` | `master` | unset | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=master armed=4 cap=3` | 0 |
+| unarmed-not-counted | issue-board | 2 on `master`; 1 on `master` `APPROVED`, not armed | `queued-dispatch` | `master` | unset | none | the unit | 0 |
+| armed-unapproved-not-counted | issue-board | 2 on `master`; 1 on `master` armed, `REVIEW_REQUIRED` | `queued-dispatch` | `master` | unset | none | the unit | 0 |
+| cap-from-environment | issue-board | 1 on `master` | `queued-dispatch` | `master` | 1 | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=master armed=1 cap=1` | 0 |
+| recovery-exempt | issue-board | 3 on `master` | `c4c5-redispatch` | `master` | unset | none | the unit | 0 |
+| pr-list-unreadable | issue-board | not read | `queued-dispatch` | `master` | unset | the open pull request list read fails | unreadable | 4 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
