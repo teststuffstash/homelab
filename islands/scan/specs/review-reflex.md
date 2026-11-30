@@ -149,7 +149,9 @@ the count is the PR's own. ⚖ `agent/arbitrate` is created with the colour `d93
 answer means the label exists and is not a fault); `agent/error` is added with no create (the old member:
 `agents/review-reflex.sh:500`). The `arbitrate` event is one `<!-- agent-event kind=arbitrate ts=<iso> -->` line, written as
 a new comment whose body is the line `<!-- agent-summary -->` followed by the event line. 🚧 WIP → #3448: appending the line
-to an `agent-summary` comment the PR already has is not built; no row.
+to an `agent-summary` comment the PR already has is not built; no row. The breaker reads the verdicts, never the label: a PR
+whose `agent/error` was removed and whose verdicts are unchanged trips again on the next pass (unverified — expected to hold;
+no row). `REVIEW_ROUNDS_MAX` is read from the environment, default 12 (unverified — no row runs another value).
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here). Every row runs the `breaker` entry on `#101`, whose comments read holds no `agent-summary` comment.
 
@@ -168,6 +170,7 @@ Legend — `outcome?`, the writes in the order issued:
 | description | world | bot verdicts on the PR | of them at head | fault | outcome? |
 |---|---|---|---|---|---|
 | clean | pr-board | 1, CHANGES_REQUESTED | 0 | — | dispatch |
+| below-cap-dispatches | pr-board | 11, CHANGES_REQUESTED | 0 | — | dispatch |
 | error-approved-at-head | pr-board | 1, APPROVED | 1 | — | error-trip |
 | error-two-at-head | pr-board | 2, CHANGES_REQUESTED | 2 | — | error-trip |
 | error-label-refused | pr-board | 1, APPROVED | 1 | the `add-labels` call fails | error-refused |
@@ -186,7 +189,7 @@ A worker-authored PR that arrived un-armed is invisible to the whole merge path,
 arms it (`gh pr merge --auto --squash`, the C9 belt, `review-reflex.sh:203-257`) — unless it is a
 draft, carries `agent/error`, `major` or `major/awaiting-human`, has a `research/` head, or is
 based on anything other than the default branch or a `goal/**` branch (stacked work is un-armed on
-purpose). A failed arm is non-fatal; the scan's orphan backstop reports it. A PR armed in a pass is not picked in that pass: the pick reads the list the pass
+purpose). A draft is not armed (unverified — expected to hold; no row). A failed arm is non-fatal; the scan's orphan backstop reports it. A PR armed in a pass is not picked in that pass: the pick reads the list the pass
 started with (the old member: `agents/review-reflex.sh:209-210`).
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); every row's `#101` is un-armed, not a draft, and its author is overridden to `app/homelab-agents-1234`,
@@ -200,6 +203,9 @@ one warning, exit 0.
 | description | world | `#101` labels | `#101` head | `#101` base | fault | arm? |
 |---|---|---|---|---|---|---|
 | worker-unarmed | pr-board | — | `fix/issue-7-x` | master | — | armed |
+| research-head-not-armed | pr-board | — | `research/x` | master | — | not armed |
+| agent-error-not-armed | pr-board | `agent/error` | `fix/issue-7-x` | master | — | not armed |
+| goal-base-armed | pr-board | — | `fix/issue-7-x` | `goal/x` | — | armed |
 | major-not-armed | pr-board | `major` | `fix/issue-7-x` | master | — | not armed |
 | awaiting-human-not-armed | pr-board | `major/awaiting-human` | `fix/issue-7-x` | master | — | not armed |
 | stacked-base-not-armed ⚖ | pr-board | — | `fix/issue-7-x` | `fix/issue-6-y` | — | not armed |
