@@ -115,25 +115,36 @@ Every admissible issue state is owned by exactly one issue-level clause, and the
 terminals by none: `queued-dispatch` owns `agent/queued`, `c4c5-redispatch` an abandoned
 `agent/in-progress`, `review-phantom` an `agent/review` with no frozen PR, `frozen-open-pr` an
 `agent/review` whose PR is armed ∧ bot-APPROVED ∧ green ∧ BEHIND ∧ unmoved; `agent/blocked`,
-`agent/error` (the FU-069 breaker) and `agent/done` match none
-(the `clause-coverage` block, :7299, runs the real selectors). The PR-level clauses key on PR
+`agent/error` (the FU-069 breaker) and `agent/done` match none, and neither does an `agent/in-progress`
+issue that still has a writer. The PR-level clauses key on PR
 state and are not in this table ([SCAN-CLAUSE-PR](#scan-clause-pr)).
 
-**World:** the clause-coverage world ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)).
+An `agent/in-progress` issue is abandoned when it has no live worker pod, no item session pod and no open PR that strongly links it.
+
+An open PR strongly links an issue when its body holds `implements`, `closes`, `closed`, `fixes`, `fixed`, `resolves` or `resolved` (any letter case), then spaces, then `#<n>`.
+
+A frozen PR names the issue in its body (`#<n>` at a word boundary), is armed, has `reviewDecision` APPROVED, merge state BEHIND, and every check of its roll-up concluded SUCCESS, NEUTRAL or SKIPPED; an issue wearing `agent/error` or `agent/blocked` has no frozen PR. 🚧 WIP → #3448: "unmoved" — the PR's `updatedAt` unchanged since the pass before — is a comparison across two passes and is not built; one pass reads the four conditions above.
+
+Ownership does not read the class or `agent-fix`: a queued Goal and a queued fix have the same owner. An `agent/review` issue whose PR is not frozen — no PR, or an open PR that is moving — is `review-phantom`'s.
+
+**World:** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)).
 
 #### Which clause owns this issue state?
 
-| description | world | issue | state | owners? |
-|---|---|---|---|---|
-| queued | clause-coverage | #80 | `agent/queued` | `queued-dispatch` |
-| queued-goal | clause-coverage | #81 | `agent/queued`, Class goal | `queued-dispatch` |
-| in-progress | clause-coverage | #82 | `agent/in-progress`, no live pod | `c4c5-redispatch` |
-| review | clause-coverage | #83 | `agent/review` ∧ `agent-fix` | `review-phantom` |
-| review-no-fix | clause-coverage | #84 | `agent/review` without `agent-fix` | `review-phantom` |
-| review-frozen | clause-coverage | #85 | `agent/review`, PR armed ∧ approved ∧ green ∧ BEHIND ∧ unmoved | `frozen-open-pr` |
-| blocked | clause-coverage | #86 | `agent/blocked` | none |
-| error | clause-coverage | #87 | `agent/error` | none |
-| done | clause-coverage | #88 | `agent/done` | none |
+| description | world | labels | `Class:` in the body's block | live worker or session pod | the issue's open PR | owners? |
+|---|---|---|---|---|---|---|
+| queued | issue-board | `agent/queued` | fix | no | none | `queued-dispatch` |
+| queued-goal | issue-board | `agent/queued` | goal | no | none | `queued-dispatch` |
+| in-progress | issue-board | `agent/in-progress` | fix | no | none | `c4c5-redispatch` |
+| review | issue-board | `agent/review`, `agent-fix` | fix | no | none | `review-phantom` |
+| review-no-fix | issue-board | `agent/review` | fix | no | none | `review-phantom` |
+| review-frozen | issue-board | `agent/review` | fix | no | body `Implements #<the issue>`; armed; `reviewDecision` APPROVED; BEHIND; every check SUCCESS | `frozen-open-pr` |
+| blocked | issue-board | `agent/blocked` | fix | no | none | none |
+| error | issue-board | `agent/error` | fix | no | none | none |
+| done | issue-board | `agent/done` | fix | no | none | none |
+| in-progress-live | issue-board | `agent/in-progress` | fix | a live worker pod | none | none |
+| in-progress-open-pr | issue-board | `agent/in-progress` | fix | no | body `Implements #<the issue>`; not armed; CLEAN | none |
+| review-open-pr-not-frozen | issue-board | `agent/review` | fix | no | body `Implements #<the issue>`; armed; `reviewDecision` empty; CLEAN; every check SUCCESS | `review-phantom` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
