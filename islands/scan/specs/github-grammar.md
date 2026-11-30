@@ -66,7 +66,7 @@ The updater creates `merge-conflict` idempotently before every add ([SCAN-UPDATE
 | conflict-clear-graphql-drained | pr-board | a CLEAN PR still carrying `merge-conflict` | every GraphQL write fails | `merge-conflict` removed, over REST |
 | handoff-graphql-drained | pr-handoff | a `major` PR wearing `agent/in-progress` whose evidence check passes: the bot's APPROVED at head carries the four headings ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)) | every GraphQL write fails | `major/awaiting-human` added, then `agent/in-progress` removed, then the labels re-read, over REST |
 | error-approved-at-head-graphql-drained | — | one bot APPROVED verdict already at the head the reflex picked | every GraphQL write fails | `agent/error` added, over REST |
-| arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap) | every GraphQL write fails | `agent/arbitrate` created with its colour, then added, over REST |
+| arbitrate-at-cap-graphql-drained | — | 12 review rounds recorded (the cap); `agent/arbitrate` absent from the repo's labels | every GraphQL write fails | `agent/arbitrate` created with its colour, then added, over REST |
 | parks-graphql-drained | — | an issue with an `AGENT_INFEASIBLE:` verdict, wearing `agent/in-progress` and `agent/error` | every GraphQL write fails | `agent/blocked` added, then `agent/in-progress` and `agent/error` removed, then the labels re-read, over REST |
 | us-case-labels-graphql-drained | — | four open items the fleet case "us" ([scan-decision.md](scan-decision.md)) latches | every GraphQL write fails | `agent/error` added to each of the four, over REST |
 
