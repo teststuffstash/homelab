@@ -662,12 +662,12 @@ remaining lanes are not walked this pass (⚑ gap — [SCAN-DISPATCH-ADMISSION](
 
 #### What does a pass dispatch?
 
-| description | world | ROW | lanes | lost dispatches | expect? |
-|---|---|---|---|---|---|
-| two-lanes | — | two-lanes | `master`: one `changes-requested` (#500); `goal/x`: one queued child (#600) | — | two spawns, `master` lane first (oldest item #500), then `goal/x` (#600) |
-| aged | — | aged | one lane (`master`): a `changes-requested` and a `goal-decompose` | 3 | one spawn: `goal-decompose`, before the recovery unit |
-| not-yet | — | not-yet | one lane (`master`): a `changes-requested` and a `goal-decompose` | 2 | one spawn: `changes-requested` (ordinary walk) |
-| probe-unreadable | — | probe-unreadable | one lane (`master`): a `changes-requested` and a `goal-decompose` | unreadable | one spawn: `changes-requested` (ordinary walk), one report line |
+| description | world | ROW | lanes | `agent/queued` label-event read | lost dispatches | expect? |
+|---|---|---|---|---|---|---|
+| two-lanes | — | two-lanes | `master`: one `changes-requested` (#500); `goal/x`: one queued child (#600) | readable | — | two spawns, `master` lane first (oldest item #500), then `goal/x` (#600) |
+| aged | — | aged | one lane (`master`): a `changes-requested` and a `goal-decompose` | readable | 3 | one spawn: `goal-decompose`, before the recovery unit |
+| not-yet | — | not-yet | one lane (`master`): a `changes-requested` and a `goal-decompose` | readable | 2 | one spawn: `changes-requested` (ordinary walk) |
+| probe-unreadable | — | probe-unreadable | one lane (`master`): a `changes-requested` and a `goal-decompose` | unreadable | — | one spawn: `changes-requested` (ordinary walk), one report line |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
