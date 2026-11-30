@@ -28,6 +28,7 @@ from .compare_dispatch import (
     get_pods,
     legs,
     load_rulings,
+    new_create,
     old_quoted_stream,
     table_markers,
     table_pods,
@@ -112,6 +113,9 @@ def test_the_gate_decisions_are_the_computed_ones():
 def test_the_refusal_line_names_the_pod_on_both_sides():
     stream = gate_stream()
     assert "ERR PREFLIGHT REFUSED: coordinator session pod coordinator-homelab-issue-153" in stream
+    run = new_create(_case("session-atomic-gate", "live-holder"))
+    assert run.stderr.startswith("PREFLIGHT REFUSED")
+    assert "coordinator-homelab-issue-153" in run.stderr
 
 
 def test_the_quoted_cases_differ_in_the_work_branch_only():
