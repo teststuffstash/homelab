@@ -58,7 +58,7 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 - When the pod read fails or its answer is not JSON, `wip?` is 1, one line on stderr starts `scan-island: dispatch: worker-pod probe failed`, and the argv is printed as for any other unit.
 - ⚖ A work branch is carried only when it is one token of the schema's `token` pattern (`^[A-Za-z0-9._/=-]+$`). Any other value — whitespace, a glob character — is left out of `item?`, one line on stderr starts `scan-island: dispatch: work branch refused` and names the value, and the exit stays 0. The alternatives: carry the value as one quoted argument (what the old member's replay row holds for both shapes), or refuse the unit with exit 2.
 - Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum, a non-empty `class` outside the schema's enum, a `parent` that is not digits, or a `repo` that is not one token. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
-- For the platform stack the launcher renders the item Pod with `serviceAccountName` the loop's `agentstack-loop` account, a projected `gateway-token` volume (`serviceAccountToken`, audience `agent-gateway`, `expirationSeconds` 600, path `token`) mounted read-only at `/var/run/secrets/agent-gateway`, and the env `AGENT_GATEWAY=sessions`. A pod for any other stack carries none of the three gateway settings (the env is absent, not empty).
+- The launcher renders the item Pod with `serviceAccountName` `agentstack-loop` when `--loop-ns` is given (else `agent-coordinator`), whatever the stack; a projected `gateway-token` volume (`serviceAccountToken`, audience `agent-gateway`, `expirationSeconds` 600, path `token`) mounted read-only at `/var/run/secrets/agent-gateway` on every pod it renders; and, for the platform stack only, the env `AGENT_GATEWAY=sessions` (absent, not empty, for any other stack).
 - 🚧 WIP — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); `REPO_MAX_WIP` set; `--loop-ns` absent; the exit-2 arms for the field count, a `class` outside the enum, a non-digit `parent` and a `repo` that is not one token; an empty class field; the `goal=… bucket=… harvest=…` triple; the theme tokens; the `bump-class=` token of an `unarmed-major` unit; the argv of a `noop-rerun` unit (SCAN-DISPATCH-RERUN's); a work branch on a unit whose clause is not `c4c5-redispatch`.
 
 #### What reaches the launcher?
@@ -82,7 +82,7 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 
 | description | world | unit | service account? | gateway-token volume? | `AGENT_GATEWAY` env? |
 |---|---|---|---|---|---|
-| coordinator-pod-manifest | coordinator-pod-manifest | `queued-dispatch\|homelab\|issue-4242\|fix` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
+| coordinator-pod-manifest | coordinator-pod-manifest | `homelab\|issue-2700` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
