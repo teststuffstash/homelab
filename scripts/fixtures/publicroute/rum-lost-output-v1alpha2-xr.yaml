@@ -1,0 +1,18 @@
+# publicroute-tf-validate fixture — consumer profile: the observed Workspace LOST its outputs (status not
+# populated) but its last module manages the site — the block and its import must survive.
+# The sibling rum-lost-output-v1alpha2-observed.yaml mocks the observed Workspace (spec only, no outputs).
+apiVersion: platform.teststuff.net/v1alpha2
+kind: XPublicRoute
+metadata:
+  name: rum-lost-output-xr
+spec:
+  claimRef:
+    apiVersion: platform.teststuff.net/v1alpha2
+    kind: PublicRoute
+    name: rum-lost-output
+    namespace: default
+  profile: consumer
+  hostname: rum-lost-output.default.teststuff.net
+  backend:
+    service: podinfo.default.svc.cluster.local.
+    port: 9898

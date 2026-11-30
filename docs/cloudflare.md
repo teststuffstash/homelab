@@ -449,8 +449,9 @@ no-op. `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) renders
 catch-all rule covers the zone (`off`: none). Convergence takes two applies on a fresh claim (the
 first only exports the tag). **Deletion edge:** the site sits in the claim's Workspace state in
 every mode — usually Cloudflare's auto-enrolled site with its history, which this platform did not
-create — so it carries `prevent_destroy`: deleting the claim (or a render that lost the observed
-output) fails the destroy/plan loudly instead of deleting the site. To delete a consumer claim, first
+create — so it carries `prevent_destroy`: deleting the claim fails the destroy loudly instead of
+deleting the site. A render that lost the observed output keeps the block (and its guard): the
+composition falls back to the Workspace's last rendered module for the block and its import id. To delete a consumer claim, first
 `terraform state rm cloudflare_web_analytics_site.rum` in its Workspace (the site then stays in
 Cloudflare, untouched). Two consumer claims on one zone manage the same site — keep their `rum` equal. The token needs Account Settings **Read** (every RUM GET) and **Write**
 (`tofu/cloudflare-token/ingress-write.tf`); the cf-api-proxy allowlist passes the account-scoped

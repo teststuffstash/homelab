@@ -121,10 +121,21 @@ spec:
             {{- end }}
             {{- /* The zone's Web Analytics site tag, as the Workspace's last apply looked it up
                  (output rum_zone_site; "" = the zone has none). Absent until that first apply. */}}
-            {{- $rumOut := dig "workspace" "resource" "status" "atProvider" "outputs" (dict) (.observed.resources | default dict) }}
+            {{- $obsRes := .observed.resources | default dict }}
+            {{- $rumOut := dig "workspace" "resource" "status" "atProvider" "outputs" (dict) $obsRes }}
             {{- $rumKnown := hasKey $rumOut "rum_zone_site" }}
             {{- $rumSite := "" }}
             {{- if $rumKnown }}{{ $rumSite = toString (get $rumOut "rum_zone_site") }}{{ end }}
+            {{- /* A render that lost the output (status not populated) must not DROP a site block
+                 the Workspace already manages — prevent_destroy leaves with the block. The last
+                 rendered module (the observed Workspace's spec) still holds it: keep the block,
+                 and recover the import id from its account-prefixed import line (only the RUM
+                 import is account-prefixed). */}}
+            {{- $prevModule := toString (dig "workspace" "resource" "spec" "forProvider" "module" "" $obsRes) }}
+            {{- $rumPrev := contains "resource \"cloudflare_web_analytics_site\" \"rum\"" $prevModule }}
+            {{- if and (not $rumKnown) $rumPrev }}
+              {{- $rumSite = trimPrefix "07b08646b26bb43cd3073826f43b73da/" (regexFind "07b08646b26bb43cd3073826f43b73da/[0-9a-f]{32}" $prevModule) }}
+            {{- end }}
             {{- if and $rumSite (not (regexMatch "^[0-9a-f]{32}$" $rumSite)) }}
               {{- fail (printf "PublicRoute %s/%s: Workspace output rum_zone_site %q is not a site tag" $ns $claim $rumSite) }}
             {{- end }}
@@ -458,7 +469,7 @@ spec:
                   output "rum_zone_site" {
                     value = try(local.rum_zone_sites[0], "")
                   }
-                  {{- if and $rumKnown (or $rumSite (ne $rumMode "off")) }}
+                  {{- if or $rumPrev (and $rumKnown (or $rumSite (ne $rumMode "off"))) }}
                   {{- if $rumSite }}
                   import {
                     to = cloudflare_web_analytics_site.rum
@@ -475,10 +486,10 @@ spec:
                     enabled      = {{ ne $rumMode "off" }}
                     lite         = {{ ne $rumMode "auto" }}
                     # The site is usually one this platform did not create (Cloudflare's auto-enrolled
-                    # one, with its history). A destroy fails loudly instead: on claim deletion, and on
-                    # a render that lost the observed output (this block is then absent). Deleting a
-                    # claim on purpose: `terraform state rm cloudflare_web_analytics_site.rum` first
-                    # (docs/cloudflare.md §Web Analytics).
+                    # one, with its history): claim deletion fails loudly instead of destroying it.
+                    # The block itself never drops once rendered (the previous-module fallback above),
+                    # so the guard stays in config. Deleting a claim on purpose: `terraform state rm
+                    # cloudflare_web_analytics_site.rum` first (docs/cloudflare.md §Web Analytics).
                     lifecycle {
                       prevent_destroy = true
                     }

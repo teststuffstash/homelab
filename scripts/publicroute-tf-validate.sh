@@ -103,6 +103,8 @@ for xr in "$FIXTURES"/*-xr.yaml; do
   obs="${xr%-xr.yaml}-observed.yaml"
   if [ -f "$obs" ]; then
     tag="$(yq -r '.status.atProvider.outputs.rum_zone_site // ""' "$obs")"
+    # lost-output case: the tag the last module imported (the composition's fallback)
+    [ -n "$tag" ] || tag="$(yq -r '.spec.forProvider.module // ""' "$obs" | sed -n 's#.*id = "07b08646b26bb43cd3073826f43b73da/\([0-9a-f]\{32\}\)".*#\1#p')"
     if [ -n "$tag" ] && ! grep -q -- "id = \".*/$tag\"" <<< "$modules"; then
       echo "publicroute-tf-validate: FAIL — fixture '$name': observed rum_zone_site $tag rendered no import block" >&2; exit 1
     fi

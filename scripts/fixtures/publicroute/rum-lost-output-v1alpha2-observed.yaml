@@ -1,0 +1,22 @@
+# Observed composed resource for rum-lost-output-v1alpha2-xr.yaml: NO status outputs (a re-created
+# object, or status not yet populated), but spec.forProvider.module is the last render — which
+# already imported and manages the zone's site. The composition must keep the block (else the
+# next apply destroys the adopted site) and recover the import id from this module.
+apiVersion: tf.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  name: pr-default-rum-lost-output
+  namespace: default
+  annotations:
+    crossplane.io/composition-resource-name: workspace
+spec:
+  forProvider:
+    source: Inline
+    module: |
+      import {
+        to = cloudflare_web_analytics_site.rum
+        id = "07b08646b26bb43cd3073826f43b73da/048b56b06a964713af45084d3a870d41"
+      }
+      resource "cloudflare_web_analytics_site" "rum" {
+        account_id = local.account_id
+      }
