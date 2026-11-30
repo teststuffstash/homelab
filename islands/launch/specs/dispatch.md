@@ -245,7 +245,7 @@ sums actual spend for settled children, cap reservations for live keys and this 
 compares against `Budget:` (`REPLAY:goal-budget-gate`, :1358). **exhausted** refuses with exit 1
 and keeps ONE refusal comment on the goal, created once and re-stated in place when the numbers
 move (`REPLAY:goal-budget-refusal`, :1362; an unreadable comment list posts nothing and the refusal
-still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). An unreachable
+still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). An unreachable
 ledger or a degraded descendant walk charges every child its full cap (the conservative fallback).
 The goal's Goal + Acceptance sections reach the worker through the card
 ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)).
@@ -263,26 +263,26 @@ Legend: `issue` = the dispatched child; `ancestors` = the parent chain the row's
 | direct-child | homelab-278-tree | homelab#291 | #278 (`task/goal`, `Budget:`) | #278 | 0 |
 | none-fallback | circles-constructed-parents | circles#88 | #61 (no `task/goal`, no `Budget:`, no parent) | #61 (card only, no gate) | — |
 | unlabelled-budget | circles-constructed-parents | circles#90 | #62 (`Budget:`, no `task/goal`, no parent) | #62 | 0 |
-| child-with-budget-and-parent | circles-constructed-parents | circles#92 | #91 (`Budget:`, no `task/goal`) → #62 (`task/goal`, no `Budget:`) | #62 | 1 |
+| child-with-budget-and-parent ⚖ | circles-constructed-parents | circles#92 | #91 (`Budget:`, no `task/goal`) → #62 (`task/goal`, no `Budget:`) | #62 | 1 |
 
 #### The gate
 
-Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whole sum the gate compares against it, this dispatch's reservation included, so a reader adds nothing to it (in these worlds a child's cap is $2, and the dispatched issue is not one of the goal's recorded descendants); `verdict?` = the gate's verdict; `rc?` = exit (0 = the dispatch continued past the pre-flight).
+Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whole sum the gate compares against it, written as `$a settled + $b live caps + $c this dispatch = Σ` (`settled` = recorded spend of settled children, $0 for a subscription ride; `live caps` = caps charged to children the gate cannot settle, or to every child on a degraded path; `this dispatch` = the dispatch's own reservation). In these worlds a child's cap is $2, and the dispatched issue (#509) is not one of the goal's recorded descendants, so `this dispatch` is $0 in every row and is never one of the counted children; `verdict?` = the gate's verdict; `rc?` = exit (0 = the dispatch continued past the pre-flight).
 
 | description | world | goal_state | verdict? | rc? |
 |---|---|---|---|---|
 | terminal-validated | gate-homelab-278 | `goal/validated` | terminal | 0 |
 | terminal-reverted | gate-homelab-278 | `goal/reverted` | terminal | 0 |
 | terminal-abandoned | gate-homelab-278 | `goal/abandoned` | terminal | 0 |
-| open-within | gate-homelab-278 | `Budget: $5`, Σ $3.0 | within | 0 |
-| cross-repo-within | gate-homelab-278-cross | `Budget: $5`, Σ $4.5 | within | 0 |
-| open-over-budget | gate-homelab-278 | `Budget: $1`, Σ $3.0 | exhausted | 1 |
-| post-launch-open | gate-homelab-278 | `goal/post-launch`, open, `Budget: $1`, Σ $3.0 | exhausted | 1 |
-| open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable: Σ $4.0 (two children at their cap) | exhausted | 1 |
-| colliding-number-exhausted | gate-homelab-278-cross | `Budget: $1`, Σ $4.5, a cross-repo child number collides | exhausted | 1 |
-| degraded-walk-midtree-fail ⚖ | gate-homelab-278-cross | `Budget: $5`, a descendant fetch fails mid-tree: Σ $8.0 (four children at their cap) | exhausted | 1 |
-| subscription-ride-within ⚖ | gate-homelab-278 | `Budget: $1`, the one settled child rode a subscription rail: Σ $0.0 | within | 0 |
-| subscription-ride-rows | gate-homelab-278-cross | `Budget: $1`, a subscription-rail child ($0) beside a paid one ($1.5): Σ $1.5 | exhausted | 1 |
+| open-within | gate-homelab-278 | `Budget: $5`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | within | 0 |
+| cross-repo-within | gate-homelab-278-cross | `Budget: $5`, $4.5 settled + $0 live caps + $0 this dispatch = Σ $4.5 | within | 0 |
+| open-over-budget | gate-homelab-278 | `Budget: $1`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | exhausted | 1 |
+| post-launch-open | gate-homelab-278 | `goal/post-launch`, open, `Budget: $1`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | exhausted | 1 |
+| open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable: $0 settled + $4.0 live caps (the two children, each at its $2 cap; the dispatch is not one of them) + $0 this dispatch = Σ $4.0 | exhausted | 1 |
+| colliding-number-exhausted | gate-homelab-278-cross | `Budget: $1`, a cross-repo child number collides: $4.5 settled + $0 live caps + $0 this dispatch = Σ $4.5 | exhausted | 1 |
+| degraded-walk-midtree-fail ⚖ | gate-homelab-278-cross | `Budget: $5`, a descendant fetch fails mid-tree: $0 settled + $8.0 live caps (the four children, each at its $2 cap; the dispatch is not one of them) + $0 this dispatch = Σ $8.0 | exhausted | 1 |
+| subscription-ride-within ⚖ | gate-homelab-278 | `Budget: $1`, the one settled child rode a subscription rail: $0.0 settled + $0 live caps + $0 this dispatch = Σ $0.0 | within | 0 |
+| subscription-ride-rows | gate-homelab-278-cross | `Budget: $1`, a subscription-rail child ($0) beside a paid one ($1.5): $1.5 settled + $0 live caps + $0 this dispatch = Σ $1.5 | exhausted | 1 |
 
 #### The refusal comment
 
