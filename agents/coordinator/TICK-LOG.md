@@ -15977,3 +15977,13 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - Scratch read: `longhorn-scratch` = replica-1 on the four `bulk` disks, 788Gi really free, ~950Gi schedulable at 200 %; no disk under 28 % free. Stack claims' scratch (100Gi = 5 docker rides) NOT raised with the global WIP.
 - #3854 (old scan, merged-PR lookups) codeowner-approved on the operator's instruction.
 - New skill `island-drive` (#3866 merged): `pipeline.sh <island>` (states, ages, STALL / WAIT / IDLE), a JSONL log per drive, brief `scan.md` (operator: switch-over first, rough is fine). Next session = `/island-drive scan`, unattended.
+
+## 2026-11-29 22:10Z → 2026-11-30 05:20Z — the first scan island drive (seat + subagents, unattended)
+
+- Log: `.claude/skills/island-drive/logs/scan-2026-11-29.jsonl` (20 wakes; every stall, park, approval and error is a record there).
+- Feed: 7 sittings (T1–T3, T5–T8), each with its two lenses and a repair pass; ~40 issues written or re-ruled, 4 Goals admitted (#3874, #3878, #3879, #3916).
+- Merged: 28 island PRs. To master: #3892, #3896, #3899, #3907, #3908, #3909, #3913, #3926, #3927, #3930 and the assemblies #3923 (review reflex), #3932 (grammar + skeleton + lane walk), **#3914 (the first switch-over, 05:12Z)**.
+- Switch-over verified live (comment on #3874): ArgoCD synced at `bfe4aa8b`; the 05:15Z cron pass ran `impl="new"` on all 12 repos, erred 0; `ScanIslandMemberErred` loaded, inactive; fallback drill `update-pr-fallback-drill-s9xz6` → `impl="old"`.
+- Drive acts beyond dispatch: codeowner approval of #3914 (twice — its own conflict merges dismissed the first); four conflict merges into goal / PR branches (#3914 ×3, #3908); two seat recordings (`kube-sessions` #3913, `kube-workflows` #3930); the recorder fix for the `last-applied-configuration` annotation (found by the pre-commit read of the first recording); #3895 filed (launcher releases a live ride's session).
+- Drive mistakes, all caught: a stray `/tmp` symlink committed in #3930 (`git add -A`; code reviewer blocked it); #3931 queued for a minute with a deleted `Base:`; an empty Workflow call.
+

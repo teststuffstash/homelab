@@ -13,12 +13,14 @@ CUR="$DIR/$ISLAND.current"
 # a pointer left by a drive that died before its wind-down is not this drive's: older than 36 h = start a new file
 [ -z "$(find "$CUR" -mmin +2160 2>/dev/null)" ] || rm -f "$CUR"
 [ -s "$CUR" ] || printf '%s\n' "$ISLAND-$(date -u +%Y-%m-%d).jsonl" > "$CUR"
-python3 - "$DIR/$(cat "$CUR")" "$KIND" "$@" <<'PY'
-import datetime, json, sys
+# the heredoc below IS python's stdin, so a `-` payload is read here first and handed over by env
+DATA=""; [ "${*: -1}" != "-" ] || DATA="$(cat)"
+DRIVE_LOG_DATA="$DATA" python3 - "$DIR/$(cat "$CUR")" "$KIND" "$@" <<'PY'
+import datetime, json, os, sys
 path, kind, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 rec = {"ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind}
 if args and args[-1] == "-":
-    rec["data"] = json.load(sys.stdin); args = args[:-1]
+    rec["data"] = json.loads(os.environ["DRIVE_LOG_DATA"]); args = args[:-1]
 for a in args:
     k, _, v = a.partition("="); rec[k] = v
 with open(path, "a") as f: f.write(json.dumps(rec, ensure_ascii=False) + "\n")
