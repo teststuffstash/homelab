@@ -76,7 +76,11 @@ def test_what_does_a_pass_dispatch(world, units_in_input_order_clause_item_base,
         assert reports == []
     else:
         assert len(reports) == 1 and f"#{numbers(expected_report)[0]} " in reports[0]
-    assert [a[1] for a in run.argvs if a[:1] == ["api"]] == expected_reads(aging_reads)
+    assert _reads(run) == expected_reads(aging_reads)
+
+
+def _reads(run) -> list[str]:
+    return [a[-1] for a in run.argvs if a[:1] == ["api"]]
 
 
 def test_the_default_lane_prints_the_default_branch_name(tmp_path):
@@ -116,7 +120,7 @@ def test_a_unit_does_not_count_its_own_items_dispatches(tmp_path):
     run = _walk(w, "changes-requested pr-3448 master\ngoal-decompose issue-3461 master\ngoal-checkpoint issue-3461 master\n", tmp_path)
     assert run.rc == 0, run.stderr
     assert run.stdout == f"spawn changes-requested {REPO}#3448 base=master\n"
-    assert [a[1] for a in run.argvs if a[:1] == ["api"]] == [f"repos/{REPO}/issues/3461/events?per_page=100", f"repos/{REPO}/issues/3448/comments?per_page=100"]
+    assert _reads(run) == [f"repos/{REPO}/issues/3461/events?per_page=100", f"repos/{REPO}/issues/3448/comments?per_page=100"]
 
 
 @pytest.mark.parametrize("ts", ["not-a-time", "2026-11-30T01:00:00"], ids=["unparsable-ts", "tz-less-ts"])
@@ -136,3 +140,16 @@ def test_an_event_without_a_usable_created_at_is_an_unreadable_probe(tmp_path):
     assert run.rc == 0, run.stderr
     assert run.stdout == f"spawn changes-requested {REPO}#3448 base=master\n"
     assert len([x for x in run.stderr.splitlines() if x.startswith("aging:")]) == 1
+
+
+def test_the_newest_queued_event_on_a_later_page_sets_the_count(tmp_path):
+    w = World(WORLD)
+    w.set(COMMENTS_3448, (0, "body"), _summary(3))  # 3 lost since the recorded queued event, none since the page-2 one
+    for _ in range(100):
+        w.add(EVENTS_3461, (), 0)
+    w.add(EVENTS_3461, (), 5, {("created_at",): "2026-11-30T03:00:00Z"})
+    run = _walk(w, "changes-requested pr-3448 master\ngoal-decompose issue-3461 master\n", tmp_path)
+    assert run.rc == 0, run.stderr
+    assert run.stdout == f"spawn changes-requested {REPO}#3448 base=master\n"
+    assert not [x for x in run.stderr.splitlines() if x.startswith("aging:")]
+    assert all(a[1:3] == ["--paginate", "--slurp"] for a in run.argvs if a[:1] == ["api"])

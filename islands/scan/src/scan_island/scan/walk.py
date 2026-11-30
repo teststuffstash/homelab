@@ -54,14 +54,17 @@ def when(ts: str) -> datetime:
 
 
 def api(path: str) -> list[dict] | None:
-    result = gh.run("api", path)
+    """Every page of a list read, flattened; None when the read fails or is not a list of lists of pages."""
+    result = gh.run("api", "--paginate", "--slurp", path)
     if result.returncode:
         return None
     try:
-        data = json.loads(result.stdout)
+        pages = json.loads(result.stdout)
     except ValueError:
         return None
-    return data if isinstance(data, list) else None
+    if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+        return None
+    return [x for page in pages for x in page]
 
 
 def lost(repo: str, unit: Unit, others: list[Unit]) -> int | None:
