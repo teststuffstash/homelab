@@ -9,6 +9,7 @@ reads GitHub or runs kubectl. Every HTTP request has a 5 s timeout and no proxy 
 
 from __future__ import annotations
 
+import http.client
 import os
 import re
 import sys
@@ -70,7 +71,7 @@ def push(gateway: str, path: str, body: str) -> None:
             pass
     except urllib.error.HTTPError as e:
         warn(f"push to {path} refused: HTTP {e.code}")
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         warn(f"push to {path} failed: {e}")
 
 
@@ -94,7 +95,7 @@ def previous_since(gateway: str, ns: str) -> dict[tuple[str, ...], str]:
     try:
         with _OPENER.open(gateway.rstrip("/") + "/metrics", timeout=TIMEOUT) as r:
             text = r.read().decode("utf-8", "replace")
-    except (OSError, ValueError):  # unreadable: every row gets the wall clock (no line on standard error)
+    except (OSError, ValueError, http.client.HTTPException):  # unreadable: every row gets the wall clock (no line on standard error)
         return {}
     out: dict[tuple[str, ...], str] = {}
     for ln in text.splitlines():

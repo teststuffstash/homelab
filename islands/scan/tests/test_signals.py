@@ -163,7 +163,7 @@ def test_board(
         sinces = [(lab, v) for n, lab, v in body if n == SINCE]
         assert [lab for lab, _ in sinces] == classes
         for (_, got), want in zip(sinces, [s.strip() for s in expected_since.split(";")], strict=True):
-            if want == "now":
+            if ticks(want)[0] == "now":
                 assert re.fullmatch(r"\d+", got) and start <= int(got) <= end
             else:
                 assert got == ticks(want)[0]

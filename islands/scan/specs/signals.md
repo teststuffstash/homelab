@@ -132,8 +132,7 @@ on one (project, base) lane in 24 h — a dead doorbell edge, with an id.
 
 Each pass classifies every open item it sees into one [item class](glossary.md#item-class) and
 pushes, once after the stacks loop, `agent_item_class{repo,item,class,who,base} 1` and
-`agent_item_class_since_timestamp_seconds{…}` to group `job=agent_board, namespace=<ns>`
-The push replaces the
+`agent_item_class_since_timestamp_seconds{…}` to group `job=agent_board, namespace=<ns>`. The push replaces the
 group, so a closed item drops off at the next pass. The since-timestamp is carried from the
 group's previous state when the FULL label set — `base` included — is unchanged, so an item that
 changes lane restarts its clock. Flushing once per pass (not per stack) is what keeps every
@@ -196,16 +195,16 @@ number of seconds between the case's start and end. `no POST` in either column m
 
 | description | world | class rows | previous state | gateway | requests? | items in the POST? | since? | stderr lines? | exit? |
 |---|---|---|---|---|---|---|---|---|---|
-| one-row | push-scan | `homelab issue-4242 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-4242` | now | 0 | 0 |
-| several-rows-one-push | push-scan | `homelab issue-4242 queued-ready machine master`; `homelab issue-3889 queued-ready machine master`; `homelab pr-3901 riding machine goal/3878-scan-review-reflex` | as recorded | answers | `GET`, `POST` | `issue-4242`; `issue-3889`; `pr-3901` | now; `1.795999592e+09`; `1.795999894e+09` | 0 | 0 |
+| one-row | push-scan | `homelab issue-4242 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-4242` | `now` | 0 | 0 |
+| several-rows-one-push | push-scan | `homelab issue-4242 queued-ready machine master`; `homelab issue-3889 queued-ready machine master`; `homelab pr-3901 riding machine goal/3878-scan-review-reflex` | as recorded | answers | `GET`, `POST` | `issue-4242`; `issue-3889`; `pr-3901` | `now`; `1.795999592e+09`; `1.795999894e+09` | 0 | 0 |
 | unchanged-keeps-since | push-scan | `homelab issue-3889 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 0 | 0 |
 | since-is-read-not-assumed | push-scan | `homelab issue-3889 queued-ready machine master` | the since sample of `issue-3889` changed to `1700000000` | answers | `GET`, `POST` | `issue-3889` | `1700000000` | 0 | 0 |
-| class-change-restarts | push-scan | `homelab issue-3889 riding machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | now | 0 | 0 |
-| lane-change-restarts | push-scan | `homelab issue-3889 queued-ready machine goal/x` | as recorded | answers | `GET`, `POST` | `issue-3889` | now | 0 | 0 |
+| class-change-restarts | push-scan | `homelab issue-3889 riding machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `now` | 0 | 0 |
+| lane-change-restarts | push-scan | `homelab issue-3889 queued-ready machine goal/x` | as recorded | answers | `GET`, `POST` | `issue-3889` | `now` | 0 | 0 |
 | short-row-skipped | push-scan | `homelab issue-4242 queued-ready`; `homelab issue-3889 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 0 | 0 |
 | empty-line-is-no-row | push-scan | an empty line; `homelab issue-3889 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 0 | 0 |
 | no-rows | push-scan | none | not read | answers | none | no POST | no POST | 0 | 0 |
-| previous-state-unreadable | push-scan | `homelab issue-3889 queued-ready machine master` | not read | `GET /metrics` is answered 500 | `GET`, `POST` | `issue-3889` | now | 0 | 0 |
+| previous-state-unreadable | push-scan | `homelab issue-3889 queued-ready machine master` | not read | `GET /metrics` is answered 500 | `GET`, `POST` | `issue-3889` | `now` | 0 | 0 |
 | refused-push | push-scan | `homelab issue-3889 queued-ready machine master` | as recorded | the push is answered 503 | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 1 | 0 |
 | no-gateway | push-scan | `homelab issue-3889 queued-ready machine master` | not read | `AGENT_PUSHGATEWAY_URL` set and empty | none | no POST | no POST | 0 | 0 |
 | no-pod-identity | push-scan | `homelab issue-3889 queued-ready machine master` | not read | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no POST | no POST | 0 | 0 |
