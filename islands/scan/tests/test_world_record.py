@@ -1,5 +1,6 @@
 """The recorded worlds and their recorder (goal #3490 pins 1, 2): unlabelled — they prove no row."""
 
+import hashlib
 import json
 import re
 import sys
@@ -352,3 +353,58 @@ def test_add_base_ci_issues_the_visibility_read_then_the_one_base_read(tmp_path)
     assert added["file"] == "api.commits.heads.master.check-runs@per_page=100.json"
     assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?", added["recorder_commit"]) and "recorded_at" in added and added["auth"] == "token"
     assert (recorded / added["file"]).read_bytes() == (src / "r1.json").read_bytes()
+
+
+def test_a_graphql_read_is_named_by_a_key_of_its_arguments():
+    rw = _recorder_module()
+    a, b = rw.last_edited_read("1"), rw.last_edited_read("2")  # differ in one argument
+    assert a[:2] == ["api", "graphql"] and rw.file_for(a) != rw.file_for(b)
+    key = hashlib.sha1("\n".join(a[2:]).encode()).hexdigest()[:12]  # noqa: S324
+    assert rw.file_for(a) == f"api.graphql.{key}.json"
+    assert a == [
+        "api", "graphql", "-f",
+        "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}",
+        "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=1",
+    ]
+
+
+def test_add_last_edited_reads_each_item_once_and_refuses_one_name_twice(tmp_path):
+    rw = _recorder_module()
+    out = tmp_path / "out"
+    recorded = out / "pr-board"
+    recorded.mkdir(parents=True)
+    head = (
+        '# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).\n'
+        'world: "pr-board"\nitems: [7, 8]\nrecorded_at: "2026-11-19T22:18:15Z"\nrecorder_commit: "' + "d" * 40 + '"\nreads:\n'
+        f'  - argv: ["pr", "list", "--repo", "{REPO}"]\n    file: "pr-list.json"\n    auth: "token"\nwrites:\n'
+    )
+    (recorded / "pr-list.json").write_text("[]")
+    (recorded / "provenance.yaml").write_text(head)
+    src = tmp_path / "add-src"
+    src.mkdir()
+    (src / "r0.json").write_text(json.dumps({"private": False, "visibility": "public"}))
+    reads = [
+        {"argv": ["api", f"repos/{REPO}"], "file": "r0.json"},
+        *({"argv": rw.last_edited_read(n), "file": f"r{n}.json"} for n in (7, 8)),
+    ]
+    for n in (7, 8):
+        (src / f"r{n}.json").write_text(json.dumps({"data": {"repository": {"pullRequest": {"number": n, "lastEditedAt": None}}}}))
+    (src / "provenance.yaml").write_text(
+        "\n".join(["reads:", *(f"  - argv: {json.dumps(r['argv'])}\n    file: {json.dumps(r['file'])}" for r in reads), "writes:"]) + "\n"
+    )
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "last-edited", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], rw.last_edited_read("7"), rw.last_edited_read("8")]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")
+    added = parse_provenance(text)["reads"][1:]
+    assert [r["file"] for r in added] == [rw.file_for(rw.last_edited_read(n)) for n in ("7", "8")] and len({r["file"] for r in added}) == 2
+    assert all("recorded_at" in r and re.fullmatch(r"[0-9a-f]{40}(-dirty)?", r["recorder_commit"]) for r in added)
+    again = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "last-edited", "--out", str(out)])
+    assert again.rc != 0 and "already holds" in again.stderr  # nothing recorded is read again
+    import argparse
+
+    rw.refuse_private = lambda repo: "public"  # in-process: no visibility read; the refusal comes before any other read
+    args = argparse.Namespace(out=str(out), world="pr-board", prs=[])
+    with pytest.raises(SystemExit, match="twice"):  # one run never writes one name twice
+        rw._add_reads(args, "x", lambda items: [rw.last_edited_read("9"), rw.last_edited_read("9")])

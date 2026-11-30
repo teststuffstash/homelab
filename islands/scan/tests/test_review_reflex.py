@@ -6,7 +6,8 @@ The component runs as a process against the island's fake `gh`; the case asserts
 and `dispatch?`, and that the run issued no write.
 
 The page's `#n` names stand for recorded items, in the order a row names them (`#101` → 3557, then `#102`/`#201` → 3147):
-every printed number is the recorded item's. The recorded open list's other entries are un-armed (not candidates).
+every printed number is the recorded item's. The recorded open list's other entries are un-armed (not candidates), and every recorded pull request a row does not
+name answers the last-edited read `null` (the recorded item 3557 is itself armed, CHANGES_REQUESTED and edited after its verdict).
 The tables of the breaker and re-arm requirements are held for shape only here; their cases are the later children's.
 """
 
@@ -61,6 +62,10 @@ def parents_read(n: int) -> str:
 
 def pull(n: int) -> str:
     return _READS[("api", f"repos/{REPO}/pulls/{n}")]
+
+
+def last_edited(n: int) -> str:
+    return next(f for argv, f in _READS.items() if argv[:2] == ("api", "graphql") and f"number={n}" in argv)
 
 
 def check_runs(n: int) -> str:
@@ -217,7 +222,22 @@ def review_and_commits(b: Board, review_cell: str, commits_cell: str) -> None:
         b.commits(pr, commits)
 
 
+def set_body_edit(b: Board, cell: str) -> None:
+    """`after`/`before` the newest verdict's `submittedAt` (T + 1h), or `never` (null); `—` leaves the read unserved-as-recorded."""
+    if cell == "—":
+        return
+    at = {"after": _iso(T + 2 * HOUR), "before": _iso(T), "never": None}
+    if cell not in at:
+        raise ValueError(f"body edit cell {cell!r}: no decoder")
+    for pr in b.added:
+        b.w.set(last_edited(b.n(pr)), ("data", "repository", "pullRequest", "lastEditedAt"), at[cell])
+
+
 def inject_fault(b: Board, cell: str) -> None:
+    if cell == "the last-edited call exits 1":
+        for pr in b.added:
+            b.w.fault(last_edited(b.n(pr)), "fail")
+        return
     if cell == "—":
         return
     m = re.fullmatch(r"the open list's entry for `(#\d+)` has no `(\w+)` field", cell)
@@ -227,6 +247,9 @@ def inject_fault(b: Board, cell: str) -> None:
 
 
 def run_component(b: Board, *argv: str) -> Run:
+    for n in ITEMS:  # a recorded pull request the case does not name answers the last-edited read null
+        if n not in b.alias.values():
+            b.w.set(last_edited(n), ("data", "repository", "pullRequest", "lastEditedAt"), None)
     args = list(argv)
     if b.reviewing:
         args += ["--reviewing", ",".join(str(b.n(p)) for p in b.reviewing)]
@@ -247,7 +270,7 @@ def _lines(run: Run, kind: str) -> list[str]:
 @allure.feature("review reflex")
 @pytest.mark.parametrize(PICK_NAMES, PICK_PARAMS)
 def test_which_pr_does_the_lane_review_next(
-    world, open_prs_number_base_created, merge_state, checks_at_head, review, commits_since_the_newest_verdict, fault, expected_pick
+    world, open_prs_number_base_created, merge_state, checks_at_head, review, commits_since_the_newest_verdict, body_edit, fault, expected_pick
 ) -> None:
     with allure.step(f"given {WORLD} with {open_prs_number_base_created}; {merge_state}; checks {checks_at_head}; {review}"):
         assert world == WORLD
@@ -256,6 +279,7 @@ def test_which_pr_does_the_lane_review_next(
         set_merge_state(b, merge_state)
         set_checks(b, checks_at_head)
         review_and_commits(b, review, commits_since_the_newest_verdict)
+        set_body_edit(b, body_edit)
         inject_fault(b, fault)
     with allure.step("when the reflex runs for the repo"):
         run = run_component(b)
@@ -267,7 +291,9 @@ def test_which_pr_does_the_lane_review_next(
             assert len(run.stderr.strip().splitlines()) == 1, run.stderr
             return
         assert run.rc == 0, run.stderr
-        wanted = [b.n(p) for p in ticks(expected_pick)] if expected_pick != "none" else []
+        wanted = [b.n(p) for p in ticks(expected_pick)] if not expected_pick.startswith("none") else []
+        if expected_pick == "none (warning)":
+            assert len(run.stderr.strip().splitlines()) == 1, run.stderr
         got = [int(re.fullmatch(rf"pick {re.escape(REPO)} #(\d+) base=\S+", line)[1]) for line in picks]  # type: ignore[index]
         assert got == wanted, run.stdout  # the cell's order is the lane order
         bases = [line.rsplit("base=", 1)[1] for line in picks]
@@ -319,6 +345,6 @@ def test_the_pick_tables_are_held_by_the_parameter_names_of_this_file():
     # the argnames of the page's header cells are this file's parameters (CONVENTIONS § The intent column)
     assert PICK_NAMES == [
         "world", "open_prs_number_base_created", "merge_state", "checks_at_head", "review",
-        "commits_since_the_newest_verdict", "fault", "expected_pick",
+        "commits_since_the_newest_verdict", "body_edit", "fault", "expected_pick",
     ]
     assert table(TABLES, DISPATCH_Q)[0][0] == "description" and ISLAND.name == "scan"
