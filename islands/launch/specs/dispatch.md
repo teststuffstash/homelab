@@ -29,7 +29,7 @@ launcher-owned).
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixture: `argv-max-turns`) |
+| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; no flag but `--max-turns` has a row, nor has a missing or ill-typed value; the `argv-max-turns` family is not run as a comparison) |
 | [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `preflight-malformed-block`, `base-arm-authoring`) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
