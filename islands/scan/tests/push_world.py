@@ -120,10 +120,14 @@ class PushWorld:
         if bad:
             raise UnrecordedCall(f"world {self.name} holds no answer for: " + "; ".join(f"{r['method']} {r['path']}" for r in bad))
 
-    def run(self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> Run:
+    def run(self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, input: str | None = None) -> Run:
         with self.serve() as fake:
             full = {k: v for k, v in os.environ.items() if k not in SCRUB}
             full.update(env or {})
-            full["AGENT_PUSHGATEWAY_URL"] = fake.url
-            p = subprocess.run(list(argv), env=full, cwd=cwd, capture_output=True, text=True, check=False)
+            if "AGENT_PUSHGATEWAY_URL" not in (env or {}):
+                full["AGENT_PUSHGATEWAY_URL"] = fake.url
+            # `input` is the process's standard input; None is an empty one, never the test runner's own.
+            p = subprocess.run(
+                list(argv), env=full, cwd=cwd, input=input if input is not None else "", capture_output=True, text=True, check=False
+            )
         return Run(p.returncode, p.stdout, p.stderr, fake.requests)
