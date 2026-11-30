@@ -26,6 +26,14 @@ def test_every_same_key_row_has_a_case_and_every_case_a_row() -> None:
     assert set(SAME_KEY_CASES) == set(SAME_KEY_ROWS)
 
 
+def test_every_exit_row_has_a_case_and_every_case_a_row() -> None:
+    from test_exit_cases import CASE_IDS, CASES
+    from test_exit_cases import ROWS as EXIT_ROWS
+
+    assert len(EXIT_ROWS) == 7 and len(CASE_IDS) == 7
+    assert set(CASE_IDS) == set(EXIT_ROWS) and set(CASES) == set(EXIT_ROWS)
+
+
 def test_stack_world_is_a_whole_recorded_row_with_its_commit() -> None:
     import json
     from pathlib import Path

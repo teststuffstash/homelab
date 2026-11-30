@@ -585,8 +585,8 @@
     {
       "id": 8,
       "type": "stat",
-      "title": "5h utilization",
-      "description": "Utilization = window draw / budget. Budgets ($12/$30/$60) mirror gometer GO_BUDGETS \u2014 not exported as a metric yet, keep in sync by hand.",
+      "title": "Rolling utilization",
+      "description": "The vendor's own reading of the Go account (the gateway's usage poll, gateway_subscription_utilization{rail=\"opencode\"}); the window is the vendor's name, not a span. Not the old proxy's draw estimate \u2014 that is the panels 7d spend (draw) and 30d spend (draw) in this row.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -604,7 +604,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(opencode_subscription_usage_usd{window=\"5h\"}) / 12",
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"opencode\",window=\"rolling\"})",
           "instant": true
         }
       ],
@@ -646,8 +646,8 @@
     {
       "id": 9,
       "type": "stat",
-      "title": "7d utilization",
-      "description": "Utilization = window draw / budget. Budgets ($12/$30/$60) mirror gometer GO_BUDGETS \u2014 not exported as a metric yet, keep in sync by hand.",
+      "title": "Weekly utilization",
+      "description": "The vendor's own reading of the Go account (the gateway's usage poll, gateway_subscription_utilization{rail=\"opencode\"}); the window is the vendor's name, not a span. Not the old proxy's draw estimate \u2014 that is the panels 7d spend (draw) and 30d spend (draw) in this row.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -665,7 +665,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(opencode_subscription_usage_usd{window=\"7d\"}) / 30",
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"opencode\",window=\"weekly\"})",
           "instant": true
         }
       ],
@@ -707,8 +707,8 @@
     {
       "id": 10,
       "type": "stat",
-      "title": "30d utilization",
-      "description": "Utilization = window draw / budget. Budgets ($12/$30/$60) mirror gometer GO_BUDGETS \u2014 not exported as a metric yet, keep in sync by hand.",
+      "title": "Monthly utilization",
+      "description": "The vendor's own reading of the Go account (the gateway's usage poll, gateway_subscription_utilization{rail=\"opencode\"}); the window is the vendor's name, not a span. Not the old proxy's draw estimate \u2014 that is the panels 7d spend (draw) and 30d spend (draw) in this row.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -726,7 +726,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(opencode_subscription_usage_usd{window=\"30d\"}) / 60",
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"opencode\",window=\"monthly\"})",
           "instant": true
         }
       ],
