@@ -119,6 +119,18 @@ def test_a_list_entry_lacking_a_field_the_pass_reads_makes_the_snapshot_unreadab
     assert run.rc == 4 and run.stdout == "" and run.stderr.count("UNREADABLE") == 1
 
 
+@pytest.mark.parametrize(("file", "limit"), [("issue-list.json", 200), ("pr-list.json", 100)])
+def test_a_list_read_at_its_limit_is_unreadable(tmp_path, file, limit):
+    facts = tmp_path / "facts.json"
+    facts.write_text(json.dumps({"live_workers": [], "session_pods": []}))
+    w = World(WORLD)
+    have = len(w._answer(file))
+    for _ in range(limit - have):
+        w.add(file, (), copy_of=0)
+    run = w.run([*COMPONENT, "--facts", str(facts)])
+    assert run.rc == 4 and run.stdout == "" and run.stderr.count("UNREADABLE") == 1
+
+
 def test_a_missing_facts_file_is_unreadable(tmp_path):
     run = World(WORLD).run([*COMPONENT, "--facts", str(tmp_path / "none.json")])
     assert run.rc == 4 and run.stdout == ""
