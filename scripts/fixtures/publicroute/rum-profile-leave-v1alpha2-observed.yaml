@@ -1,0 +1,20 @@
+# Observed composed resource for rum-profile-leave-v1alpha2-xr.must-fail.yaml: the Workspace as the
+# consumer-profile render left it — managing the zone's site.
+apiVersion: tf.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  name: pr-default-rum-profile-leave
+  namespace: default
+  annotations:
+    crossplane.io/composition-resource-name: workspace
+spec:
+  forProvider:
+    source: Inline
+    module: |
+      import {
+        to = cloudflare_web_analytics_site.rum
+        id = "07b08646b26bb43cd3073826f43b73da/048b56b06a964713af45084d3a870d41"
+      }
+      resource "cloudflare_web_analytics_site" "rum" {
+        account_id = local.account_id
+      }

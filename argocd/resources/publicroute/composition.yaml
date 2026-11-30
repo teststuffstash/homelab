@@ -133,6 +133,11 @@ spec:
                  import is account-prefixed). */}}
             {{- $prevModule := toString (dig "workspace" "resource" "spec" "forProvider" "module" "" $obsRes) }}
             {{- $rumPrev := contains "resource \"cloudflare_web_analytics_site\" \"rum\"" $prevModule }}
+            {{- /* The RUM block renders only for the consumer profile: a claim leaving it would drop the
+                 managed site block and prevent_destroy with it — refuse loudly instead. */}}
+            {{- if and $rumPrev (ne $profile "consumer") }}
+              {{- fail (printf "PublicRoute %s/%s: profile %q would drop the zone's Web Analytics site this claim's Workspace manages (and destroy it) — run `terraform state rm cloudflare_web_analytics_site.rum` in Workspace %s first (docs/cloudflare.md §Web Analytics)" $ns $claim $profile $res) }}
+            {{- end }}
             {{- if and (not $rumKnown) $rumPrev }}
               {{- $rumSite = trimPrefix "07b08646b26bb43cd3073826f43b73da/" (regexFind "07b08646b26bb43cd3073826f43b73da/[0-9a-f]{32}" $prevModule) }}
             {{- end }}
@@ -487,8 +492,8 @@ spec:
                     lite         = {{ ne $rumMode "auto" }}
                     # The site is usually one this platform did not create (Cloudflare's auto-enrolled
                     # one, with its history): claim deletion fails loudly instead of destroying it.
-                    # The block itself never drops once rendered (the previous-module fallback above),
-                    # so the guard stays in config. Deleting a claim on purpose: `terraform state rm
+                    # The block never drops once rendered — a lost output falls back to the previous
+                    # module, a profile change away from consumer is refused — so the guard stays. Deleting a claim on purpose: `terraform state rm
                     # cloudflare_web_analytics_site.rum` first (docs/cloudflare.md §Web Analytics).
                     lifecycle {
                       prevent_destroy = true

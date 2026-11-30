@@ -79,7 +79,7 @@ export TF_CLI_CONFIG_FILE="$work/tofu.rc" TF_IN_AUTOMATION=1
 
 # <xr-file> <out-file>; stderr → <out-file>.err. A sibling <name>-observed.yaml (not itself a
 # fixture: no -xr suffix) mocks the composed resources as observed — the second-pass render.
-render() { local o="${1%-xr.yaml}-observed.yaml"; [ -f "$o" ] || o=""; xr_render "$1" "$COMPOSITION" "$XRD" "$2" "$o"; }
+render() { local o="${1%-xr.yaml}"; o="${o%-xr.must-fail.yaml}-observed.yaml"; [ -f "$o" ] || o=""; xr_render "$1" "$COMPOSITION" "$XRD" "$2" "$o"; }
 
 # Fixtures carry the XRD version they are written for (`*-v1alphaN-*`); only those matching the
 # Composition's compositeTypeRef run — render refuses a mismatch, and the legacy set stays on
