@@ -9,6 +9,8 @@ family's `scrub:` seds, and compare it byte for byte with `expected/<expect>.txt
 from the row's `params`. The family's stubs are driven, never re-implemented: a Python double could
 drift from the stream the expected files were recorded in.
 
+`mode: actions` fixtures are driven too (`run_actions_case`, run.sh:241-345): one fixture directory is one case.
+
 Everything is copied to a temp dir; nothing in the repo is written.
 """
 
@@ -238,3 +240,108 @@ def _diff(expected: bytes, actual: bytes) -> str:
             "actual",
         )
     )
+
+
+# ── mode: actions ──────────────────────────────────────────────────────────────────────────────────
+
+
+def extract_block(marker: str, source: Path) -> str:
+    """`run.sh`'s `extract`: the lines between `# >>>REPLAY:<marker>>>>` and `# <<<REPLAY:<marker><<<`; a missing sentinel is a red."""
+    out, inside, opened, closed = [], False, False, False
+    for line in source.read_text("utf-8").splitlines():
+        s = line.lstrip(" \t")
+        if s == f"# >>>REPLAY:{marker}>>>":
+            inside = opened = True
+        elif s == f"# <<<REPLAY:{marker}<<<":
+            inside, closed = False, True
+        elif inside:
+            out.append(line)
+    if not (opened and closed):
+        raise ReplayRed(f"sentinel >>>REPLAY:{marker}>>> / <<<REPLAY:{marker}<<< missing from {source}")
+    return "\n".join(out) + "\n" if out else ""
+
+
+def actions_world(fam: Family, tmp: Path) -> Path:
+    """The fixture's effective world: the registry world its `world:` names with the fixture's own `world/` laid over it."""
+    name = fam.scalars.get("world", "")
+    if not name:
+        return fam.dir / "world"
+    if not (REPLAY / "worlds" / name).is_dir():
+        raise ReplayRed(f"{fam.name}: named world not found: agents/replay/worlds/{name}")
+    eff = tmp / f"{fam.name}.world"
+    shutil.copytree(REPLAY / "worlds" / name, eff)
+    (eff / "provenance.yaml").unlink(missing_ok=True)
+    if (fam.dir / "world").is_dir():
+        shutil.copytree(fam.dir / "world", eff, dirs_exist_ok=True)
+    return eff
+
+
+def compose_actions(fam: Family) -> str:
+    """`set -euo pipefail`, the source's config-defaults block when it has one, then the fixture's `parts:` in order."""
+    src = fam.scalars.get("source", "")
+    text = "set -euo pipefail\n"
+    if src and (ROOT / src).is_file():
+        try:
+            block = extract_block("config-defaults", ROOT / src)
+        except ReplayRed:
+            block = ""
+        if block:
+            text += block + "\n"
+    parts = fam.lists.get("parts", [])
+    if not parts:
+        raise ReplayRed(f"{fam.name}: fixture.yaml lists no `parts:` — nothing to replay")
+    for part in parts:
+        kind, _, name = part.partition(":")
+        if kind == "block":
+            if not src or not (ROOT / src).is_file():
+                raise ReplayRed(f"{fam.name}: a `block:` part needs a `source:` that exists")
+            block = extract_block(name, ROOT / src)
+            if not block:
+                raise ReplayRed(f"{fam.name}: block `{name}` extracted EMPTY from {src}")
+            text += block + "\n"
+        elif kind == "file":
+            f = fam.dir / name
+            if not f.is_file():
+                raise ReplayRed(f"{fam.name}: part file not found: {name}")
+            text += f.read_text("utf-8") + "\n"
+        else:
+            raise ReplayRed(f"{fam.name}: part must be `block:<sentinel>` or `file:<path>`, got: {part}")
+    return text
+
+
+def run_actions_case(fixture_dir: Path | str) -> tuple[bytes, bytes]:
+    """Run one `mode: actions` fixture directory; returns (actual stream, `expected/actions.txt`).
+
+    The stream is the bytes written to `$REPLAY_ACTIONS` (the stubs' CALL lines and whatever a part logs there), then
+    `OUT ` stdout, `ERR ` stderr, `RC <n>`, scrubbed as `build_stream` scrubs. The clause runs in the fixture directory."""
+    d = Path(fixture_dir).resolve()
+    fam = load_family(d)
+    if fam.scalars.get("mode") != "actions":
+        raise ReplayRed(f"{d.name}: not a `mode: actions` fixture")
+    expected = (d / "expected" / "actions.txt").read_bytes()
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        world = actions_world(fam, tmp)
+        clause = tmp / "clause.sh"
+        clause.write_text(compose_actions(fam), "utf-8")
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        for stub in ("gh", "kubectl", "claude", "opencode"):
+            shutil.copy(STUBS / stub, bin_dir / stub)
+            (bin_dir / stub).chmod(0o755)
+        actions = tmp / "actions"
+        actions.write_bytes(b"")
+        env = {k: v for k, v in os.environ.items() if k not in UNSET}
+        for e in fam.lists.get("env", []):
+            k, _, v = e.partition("=")
+            env[k] = v
+        env.update(
+            REPLAY_WORLD=str(world),
+            REPLAY_ACTIONS=str(actions),
+            REPLAY_STUB_DIR=str(STUBS),
+            REPLAY_FIXTURE=str(d),
+            REPLAY_ROOT=str(ROOT),
+            PATH=f"{bin_dir}{os.pathsep}{env.get('PATH', '')}",
+        )
+        p = subprocess.run(["bash", str(clause)], cwd=d, env=env, capture_output=True, restore_signals=False)
+        return build_stream(fam, actions.read_bytes(), p.stdout, p.stderr, p.returncode, tmp), expected
