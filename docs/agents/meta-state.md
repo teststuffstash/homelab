@@ -16,19 +16,30 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-11-29 night — the scan island drive).** This session is `/island-drive scan`, unattended
-  (skill `.claude/skills/island-drive/`, brief `scan.md` there, log under its `logs/`). Operator ruling 11-29:
-  switch-over first, rough is fine; the drive may re-rule the island's own waits by subagent sitting. State at
-  hand-over (22:10Z, all verified live):
-  - Caps LIVE: `REPO_MAX_WIP` 10 (#3865), gateway `rails.anthropic.max_sessions` 15 (pod rolled 22:09Z), Argo
-    `subscription-capacity` 15 (#3869, admin-merged on the operator's word), homelab scratch quota 240Gi.
-    `REPO_PR_CAP` stays 3 per base; the old proxy stays 5.
-  - Scan island: idle — #3448, #3461, #3550 parked, #3775 unruled, no ride, no PR (`pipeline.sh scan`).
-  - #3854 (old scan, merged-PR lookups) merged; watch for `PROBE_FAILED (merged PRs citing #<n>)` (search-API rate).
-  - Not the drive's, for the operator: stack scratch quotas (oracle-fleet, circles, sleep-tracking: 100Gi = 5 docker
-    rides) were not raised with the global WIP; #3310 / #3145 (`blocked-on: issue=3296`, now closed) are due a
-    gateway re-rule; stale "5" prose (`docs/agents/workflow.md`, the proxy deployment comment, the coordinator
-    README, the `ArgoLockPlaneWedged` description — that alert can miss a wedge above 5 until the proxy retires).
+- **⚑ PICKUP (2026-11-30 05:20Z — after the first scan island drive).** `/island-drive scan` ran 22:10Z→05:20Z
+  (log: `.claude/skills/island-drive/logs/scan-2026-11-29.jsonl`, 20 wakes). Re-run `/island-drive scan` to continue;
+  everything below was read live at wind-down.
+  - **Switch-over is LIVE** (Goal #3874, PR #3914 merged 05:12Z): the updater and the major handoff run from
+    `islands/scan/bin/` behind `SCAN_ISLAND_FALLBACK`. Live evidence is the drive's comment on #3874. Open on it:
+    the `updater/homelab` group reads `impl="old"` from the 05:16Z fallback drill until the next cron pass — confirm it
+    is back to `new`; the first real `major` handoff is not observed (a pre-merge test push sits in the Pushgateway
+    group `member="major-handoff"`); the update-pr pod's memory limit reads 128Mi (peak 114Mi), not the Goal's 256Mi.
+  - On master tonight: the review reflex (Goal #3878), the grammar reader + scan pass skeleton + lane walk (Goal
+    #3879), `item_facts`, the dispatch item argv (#3902), signals PHASE + CLASS (#3921), four recorded worlds
+    (`kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`).
+  - In flight: Goal #3916 (first clauses) — children merged, its base carries master since the drive's 05:13Z push,
+    assembly PR not open yet (`DispatchClauseStorm` on its lane should clear with it); PR #3939 (#3935, approved,
+    BEHIND) gates #3933 / #3934; queued #3940, #3931; in review #3941.
+  - Due a sitting: #3890 (dispatch track — both blockers closed; add the launcher-half `session` row);
+    #3891 waits on #3933 + #3940; #3936 (the reflex switch-over draft) waits on #3933–#3935 — its live call site is
+    `argocd/resources/agentstack/composition.yaml:927`, the agent-loop island's path: confirm the cross-island edit
+    before it is cut; #3448 waits on Goal #3916; #3775 stays unruled (FU-221's condition unmet).
+  - For the operator, not the drive's: #3895 (launch island — a coordinator's `timeout 590` kills a live ride's
+    gateway session; one ride lost tonight, strike classed `unknown`); the specs reviewer blocked the switch-over
+    assembly on rows it only re-pointed in the index (three fix rounds; the tally is in the log's `error` records);
+    `AgentWorkerEgressDropped` flaps on every ride start (homelab workers denied `prometheus-community.github.io`,
+    `kyverno.github.io`); #3873 still codeowner-parked; the items carried from 11-29 (stack scratch quotas, #3310 /
+    #3145 re-rule, the stale "5" prose).
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).

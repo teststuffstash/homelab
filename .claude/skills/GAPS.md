@@ -70,6 +70,33 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] island-drive-G1 — new skill, written 2026-11-29 from one evening's hand-run sittings and no
       drive yet: the deadlines in `pipeline.sh` (queued 60m, ride 240m, PR 120m) and the brief's
       target width are first guesses. The first drive's log is the evidence to re-size them from.
+      Sighted 2026-11-30 (first drive, log `island-drive/logs/scan-2026-11-29.jsonl`): `pipeline.sh` prints a
+      native blocked-by wait and a merged-goal-child awaiting its close as `STALL` (most STALL lines of the
+      night); queued→ride took 7–35 min, the tail from scan convoys.
+- [ ] island-drive-G2 — 2026-11-30: the bootstrap's two Monitors cannot run as written — the harness caps a
+      Monitor at 30 min, so the 50-min heartbeat never fires. The drive re-armed `meta-events` at each expiry
+      and used the expiry as the heartbeat.
+- [ ] island-drive-G3 — 2026-11-30: the `codeowner-gate: bot-approved + REVIEW_REQUIRED` event (and
+      `BlockingCodeownerParkWaiting`) fires on the code reviewer's approval alone. Island-only PRs merge on
+      the two bot approvals and need no drive approval; 9 of the first 16 drew a specs CHANGES_REQUESTED
+      minutes after the event. The skill's "bot-approved + green + REVIEW_REQUIRED → the codeowner read" row
+      must say: wait for the specs reviewer's verdict at head, and only a PR with a codeowner path parks.
+- [ ] island-drive-G4 — 2026-11-30: a seat-dispatched rows lens gets no `process/` or `masked/` input, so
+      every one built its own mask (the rule file forbids it) and siblings shared an unpacked process tree.
+      The skill's §Sittings needs the launcher's mask step or a pointer to the script that does it.
+- [ ] island-drive-G5 — 2026-11-30: a repair pass that labels N issues raises N doorbell edges; ~9 scans
+      queue on the scan mutex (FAMINE convoy, 5–13 min each time). "Ring the doorbell once" should become
+      "do not ring after a repair pass; one scan reads every label".
+- [ ] island-drive-G6 — 2026-11-30: the switch-over assembly lost the merge race to master three times in
+      70 min (shared spec pages: the index, `signals.md`, `scan-decision.md`, the facts file), and each drive
+      merge dismissed the approvals. The brief needs an order: a switch-over PR merges before the other
+      tracks' assemblies, or the shared pages get one owning child per night. Same shape: an armed, DIRTY
+      PR got no merge-conflict ride for ~110 min (#3908) — the drive merges master itself after one scan.
+- [ ] island-drive-G7 — 2026-11-30: seat acts in a clone stage named paths, never `git add -A` (a `/tmp`
+      symlink reached PR #3930), and a recording for the public repo is read before commit — that read
+      found an unblanked `last-applied-configuration` annotation the recorder's own guard missed (#3913).
+- [ ] island-drive-G8 — 2026-11-30: `log.sh … snapshot -` read nothing (the heredoc was python's stdin);
+      fixed in place the first wake. Kept as a sighting: the skill's tooling shipped unrun.
 
 ## onboard-metal-node
 
