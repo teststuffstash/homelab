@@ -64,9 +64,10 @@ condition holds over an unchanged fingerprint emits a report line, not a unit
 ## aging
 
 The within-lane escape from clause priority: a `goal-decompose` / `queued-dispatch` unit that has
-lost `SCAN_AGING_N` (3) consecutive lane dispatches goes to the front of its lane's walk once
-([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)). Derived from the issue's own timeline, no
-state written.
+lost `SCAN_AGING_N` (3) lane dispatches goes to the front of its lane's walk once
+([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)). The count is the `agent-event` lines, whatever
+their kind, on the lane siblings' `agent-summary` comments newer than the unit's newest
+`agent/queued` label event. Derived from timelines, no state written.
 
 ## item class
 

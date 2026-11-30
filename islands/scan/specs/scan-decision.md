@@ -676,11 +676,11 @@ subscription probe before each spawn after the first is the fleet ceiling: when 
 remaining lanes are not walked this pass (⚑ gap — [SCAN-DISPATCH-ADMISSION](dispatch.md#scan-dispatch-admission)).
 The island's walk makes no such probe: every lane is walked.
 
-**World:** `issue-board`: the units are the row's own cells; the aging reads are the events and comments the world holds.
+**World:** `issue-board`: the units are the row's own cells; `lost dispatches` is the count of sibling `agent-event` markers the row supplies to the comments read — an input of the row, not something the world holds.
 
 #### What does a pass dispatch?
 
-In `lost dispatches`, `—` means the lane holds nothing above the candidate and no aging read is made; a number is the count the reads return. The walk never reads whether an item is an issue or a pull request: `pr-3448` names item 3448, whose comments read the world holds.
+In `lost dispatches`, `—` means the lane holds nothing above the candidate and no aging read is made; a number is the count of sibling `agent-event` markers the row supplies to the comments read (on `probe-unreadable` it is supplied but never read, because the events read fails first). The walk never reads whether an item is an issue or a pull request.
 
 | description | world | units, in input order (clause item → base) | lost dispatches | fault | aging reads | spawns? | report? |
 |---|---|---|---|---|---|---|---|
@@ -690,7 +690,7 @@ In `lost dispatches`, `—` means the lane holds nothing above the candidate and
 | probe-unreadable | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 3 | the events read for #3461 fails | #3461's events | #3448 | one `aging:` line for #3461 |
 | one-per-lane | issue-board | `queued-dispatch` issue-3448 → master; `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
 | recovery-first | issue-board | `queued-dispatch` issue-3461 → master; `c4c5-redispatch` issue-3448 → master | 0 | — | #3461's events, #3448's comments | #3448 | — |
-| base-with-whitespace ⚖ | issue-board | `queued-dispatch` issue-3448 → `goal/x and more`; `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
+| base-with-whitespace ⚖ | issue-board | `queued-dispatch` issue-3448 → `goal/x and more` (default lane: master); `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
 
 `base-with-whitespace ⚖`: a base with internal whitespace is prose and folds into the default lane (the page's sentence), so both units are one lane and the first in input order wins; the alternative is to refuse the line.
 
