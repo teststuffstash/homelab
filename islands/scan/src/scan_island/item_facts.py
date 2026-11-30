@@ -43,6 +43,38 @@ class Refusal(Exception):
         self.line = line
 
 
+def parse_body(item: str, body: str) -> tuple[dict, str]:
+    """The one parser run: (the parser's answer, its standard error) for `body`.
+
+    Raises `Refusal` for a held block (3) or an unreadable parser (4); writes nothing.
+    """
+
+    def unreadable(what: str) -> Refusal:
+        return Refusal(4, f"UNREADABLE: {item} {what}")
+
+    parser = _parser()
+    if not parser.is_file():  # CPython exits 2 on a script it cannot open — never let that read as a hold
+        raise unreadable(f"the body parser {parser} is absent")
+    try:
+        parsed = subprocess.run(
+            [sys.executable, str(parser), "json", "--ref", item], input=body, capture_output=True, text=True, check=False
+        )
+    except OSError as e:
+        raise unreadable(f"the body parser could not run: {e}") from e
+    if parsed.returncode == 2:
+        message = " ".join(parsed.stderr.split()) or "the parser refused the block"
+        raise Refusal(3, f"HELD: {item} {message}")
+    if parsed.returncode:
+        raise unreadable(f"the body parser exited {parsed.returncode}")
+    try:
+        keys = json.loads(parsed.stdout)
+    except ValueError:
+        raise unreadable("the body parser answered no parseable JSON") from None
+    if not isinstance(keys, dict):
+        raise unreadable("the body parser answered no object")
+    return keys, parsed.stderr
+
+
 def read_and_parse(slug: str, n: str) -> tuple[dict, dict, str, str]:
     """One issue read and one parser run: (the issue object, the parser's answer, the parser's standard error, the body).
 
@@ -66,27 +98,8 @@ def read_and_parse(slug: str, n: str) -> tuple[dict, dict, str, str]:
         raise unreadable(f"the issue read answered {missing}")
     body = data["body"] or ""
 
-    parser = _parser()
-    if not parser.is_file():  # CPython exits 2 on a script it cannot open — never let that read as a hold
-        raise unreadable(f"the body parser {parser} is absent")
-    try:
-        parsed = subprocess.run(
-            [sys.executable, str(parser), "json", "--ref", item], input=body, capture_output=True, text=True, check=False
-        )
-    except OSError as e:
-        raise unreadable(f"the body parser could not run: {e}") from e
-    if parsed.returncode == 2:
-        message = " ".join(parsed.stderr.split()) or "the parser refused the block"
-        raise Refusal(3, f"HELD: {item} {message}")
-    if parsed.returncode:
-        raise unreadable(f"the body parser exited {parsed.returncode}")
-    try:
-        keys = json.loads(parsed.stdout)
-    except ValueError:
-        raise unreadable("the body parser answered no parseable JSON") from None
-    if not isinstance(keys, dict):
-        raise unreadable("the body parser answered no object")
-    return data, keys, parsed.stderr, body
+    keys, parser_stderr = parse_body(item, body)
+    return data, keys, parser_stderr, body
 
 
 def main(slug: str, n: str) -> int:
