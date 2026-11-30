@@ -37,6 +37,9 @@ def _pods(w: KubeWorld, cell: str) -> None:
     elif cell == "as recorded, and eight more `Running`":
         for n in range(8):
             w.add(FILE, ("items",), copy_of=0, changes={("metadata", "name"): f"agent-homelab-issue-{n + 10}-r1"})
+    elif cell == "as recorded, and eleven more `Running`":
+        for n in range(11):
+            w.add(FILE, ("items",), copy_of=0, changes={("metadata", "name"): f"agent-homelab-issue-{n + 10}-r1"})
     else:
         raise ValueError(f"pods cell {cell!r}: no decoder")
 
@@ -105,6 +108,107 @@ def test_scan_row_prints_the_whole_argv():
         "--main-repo", "homelab", "--loop-ns", "platform-agents", "--wip", "3", "--detach",
         "--item", "repo=homelab item=issue-4242 clause=queued-dispatch class=fix",
     ]
+
+
+# --- the tables that follow: the ceiling, the stack arguments, the disposition and the bump class ------------------
+
+STACK_NO_LOOP = STACK[:-2]
+UNIT_SCAN = "queued-dispatch|homelab|issue-4242|fix"
+REFUSED = "scan-island: dispatch: unit refused"
+
+
+def _cell(c: str) -> str | None:
+    if c == "—":
+        return None
+    [v] = ticks(c)
+    return v
+
+
+def _check_exit0(run, argv):
+    assert run.rc == 0, run.stderr
+    assert run.stderr == ""
+    assert len(run.calls) == 1
+    [call] = run.argvs
+    assert call == ["-n", "homelab", "get", "pods", "-l", "app=agent-session,project=homelab",
+                    "--field-selector=status.phase!=Succeeded,status.phase!=Failed", "-o", "json"]
+    lines = run.stdout.splitlines()
+    assert len(lines) == 1, run.stdout
+    assert json.loads(lines[0]) == argv
+
+
+def _check_exit2(run):
+    assert run.rc == 2
+    assert run.stdout == ""
+    lines = run.stderr.splitlines()
+    assert len(lines) == 1 and lines[0].startswith(REFUSED), run.stderr
+    assert run.calls == []
+
+
+def _scan_argv(wip: str, item: str, loop_ns: bool = True) -> list[str]:
+    return [*(STACK if loop_ns else STACK_NO_LOOP), "--wip", wip, "--detach", "--item", item]
+
+
+SCAN_ITEM = "repo=homelab item=issue-4242 clause=queued-dispatch class=fix"
+
+KNOB_Q = "Where does the ceiling come from?"
+KNOB_ARGS, KNOB_ROWS = page_params(tables(PAGE), KNOB_Q)
+
+
+@rule("SCAN-DISPATCH-ITEM")
+@pytest.mark.parametrize(KNOB_ARGS, KNOB_ROWS)
+def test_dispatch_ceiling(world, repo_max_wip, worker_pods_of_the_repo, expected_wip):
+    with allure.step(f"Given {world}: REPO_MAX_WIP {repo_max_wip}; pods {worker_pods_of_the_repo}"):
+        assert world == WORLD
+        w = KubeWorld(WORLD)
+        _pods(w, worker_pods_of_the_repo)
+        value = "" if repo_max_wip == "empty" else _cell(repo_max_wip)
+        run = w.run(_entry(UNIT_SCAN, "—"), env={"REPO_MAX_WIP": value})
+    _check_exit0(run, _scan_argv(expected_wip, SCAN_ITEM))
+
+
+LOOP_Q = "Which stack arguments does the argv carry?"
+LOOP_ARGS, LOOP_ROWS = page_params(tables(PAGE), LOOP_Q)
+
+
+@rule("SCAN-DISPATCH-ITEM")
+@pytest.mark.parametrize(LOOP_ARGS, LOOP_ROWS)
+def test_dispatch_stack_arguments(monkeypatch, world, loop_ns, expected_argv):
+    monkeypatch.delenv("REPO_MAX_WIP", raising=False)
+    with allure.step(f"Given {world}: --loop-ns {loop_ns}"):
+        assert world == WORLD
+        w = KubeWorld(WORLD)
+        cmd = [sys.executable, "-m", "scan_island.dispatch", "argv", *STACK_NO_LOOP, "--unit", UNIT_SCAN]
+        ns = _cell(loop_ns)
+        if ns:
+            cmd += ["--loop-ns", ns]
+        run = w.run(cmd)
+    [want] = ticks(expected_argv)
+    _check_exit0(run, json.loads(want))
+
+
+DISP_Q = "What do the caller's disposition and bump class add to the item?"
+DISP_ARGS, DISP_ROWS = page_params(tables(PAGE), DISP_Q)
+
+
+@rule("SCAN-DISPATCH-ITEM")
+@pytest.mark.parametrize(DISP_ARGS, DISP_ROWS)
+def test_dispatch_disposition(monkeypatch, world, unit, goal, bucket, harvest, bump_class, expected_item,
+                              expected_stderr, expected_exit):
+    monkeypatch.delenv("REPO_MAX_WIP", raising=False)
+    with allure.step(f"Given {world}: unit {unit}; goal {goal}; bucket {bucket}; harvest {harvest}; bump class {bump_class}"):
+        assert world == WORLD
+        w = KubeWorld(WORLD)
+        cmd = [sys.executable, "-m", "scan_island.dispatch", "argv", *STACK, "--unit", _cell(unit)]
+        for flag, cell in (("--goal", goal), ("--bucket", bucket), ("--harvest", harvest), ("--bump-class", bump_class)):
+            if _cell(cell) is not None:
+                cmd += [flag, _cell(cell)]
+        run = w.run(cmd)
+    if expected_exit == "2":
+        assert expected_stderr != "—" and _cell(expected_stderr) == REFUSED
+        _check_exit2(run)
+    else:
+        assert expected_stderr == "—"
+        _check_exit0(run, _scan_argv("3", _cell(expected_item)))
 
 
 # --- SCAN-DISPATCH-ATOMIC: the launcher's gate over the recorded world kube-sessions -------------------------------
