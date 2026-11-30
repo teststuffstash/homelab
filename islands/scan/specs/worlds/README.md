@@ -47,6 +47,14 @@ A recorded kube world holds the whole answer of each `kubectl` read, one file pe
 |---|---|---|
 | `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | `dispatch#SCAN-DISPATCH-ITEM`; the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
 
+## Recorded pushgateway worlds
+
+A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics`, the Prometheus text exposition, recorded by `scripts/record_push_world.py`. The pushgateway serves every stack's groups in one answer, and some of those stacks' repositories are private, so the recorder keeps only the sample lines of the jobs its `provenance.yaml` names under `kept`, and of those only the lines that name the stack `kept` names (by `namespace` or by `project`) and no other `repo`; a line that names no stack is dropped; a kept line is kept byte for byte. A row's state is the recorded answer with the row's cells applied as value overrides: a sample's value changed, or a sample added as a copy of a recorded one with label values changed; no sample is removed. A push (`POST` or `PUT` to `/metrics/job/<job>/…` for a job the world declares) is never performed: the fake answers `200` with an empty body, records the request, and does not apply it. Reading is strict: any other request fails the case. A world is re-recorded, never hand-edited.
+
+| world | what it is | used by |
+|---|---|---|
+| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | no row yet: the rows of SCAN-SIGNAL-PHASE, -DISPATCH and -CLASS, when they are cut (#3891) |
+
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 
 | world | what it is | used by |
