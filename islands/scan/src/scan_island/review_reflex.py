@@ -148,7 +148,7 @@ def pick(slug: str, prs: list[dict], reviewing: set[int], bot: str, default: str
     pool = [
         pr for pr in prs
         if pr["autoMergeRequest"] is not None
-        and not {"automerge", "agent/error", "agent/arbitrate"} & set(_names(pr))
+        and not {"automerge", "agent/error", "agent/arbitrate", "agent/blocked"} & set(_names(pr))
         and pr["mergeStateStatus"] != "DIRTY"
         and pr["reviewDecision"] != "APPROVED"
     ]

@@ -184,7 +184,7 @@ makes no admission: it runs no LLM.
 |---|---|---|---|
 | anthropic | coordinator-pick-rail/anthropic | subscription clear | dispatch, stack's coordinatorModel |
 | go | coordinator-pick-rail/go | Anthropic latched, Go clear | dispatch with the Go model id |
-| go-goal-lane | coordinator-pick-rail/go-goal-lane | Anthropic latched, unit `goal-decompose` | deferred-capacity, no dispatch |
+| go-goal-lane ⚖ | coordinator-pick-rail/go-goal-lane | Anthropic latched, Go clear, unit `goal-decompose` | deferred-capacity, no dispatch |
 | both | coordinator-pick-rail/both | both latched | no dispatch this pass |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
