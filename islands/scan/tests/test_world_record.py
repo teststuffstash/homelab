@@ -317,3 +317,50 @@ def test_add_base_ci_issues_the_visibility_read_then_the_one_base_read(tmp_path)
     assert added["file"] == "api.commits.heads.master.check-runs@per_page=100.json"
     assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?", added["recorder_commit"]) and "recorded_at" in added and added["auth"] == "token"
     assert (recorded / added["file"]).read_bytes() == (src / "r1.json").read_bytes()
+
+
+def _issue_reads_world(tmp_path, dependency_answer):
+    rw = _recorder_module()
+    src = tmp_path / "add-src"
+    src.mkdir()
+    (src / "r0.json").write_text(json.dumps({"private": False, "visibility": "public"}))
+    (src / "r1.json").write_text(json.dumps({"number": 7, "parent_issue_url": None, "issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 1}}))
+    (src / "r2.json").write_text(json.dumps(dependency_answer))
+    a, b = rw.issue_reads("7")
+    (src / "provenance.yaml").write_text(
+        "\n".join(["reads:", f"  - argv: {json.dumps(['api', f'repos/{REPO}'])}", '    file: "r0.json"',
+                   f"  - argv: {json.dumps(a)}", '    file: "r1.json"', f"  - argv: {json.dumps(b)}", '    file: "r2.json"', "writes:"]) + "\n"
+    )
+    out = tmp_path / "out"
+    recorded = out / "issue-board"
+    recorded.mkdir(parents=True)
+    head = (
+        '# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).\n'
+        'world: "issue-board"\nitems: [7]\nrecorded_at: "2026-11-19T22:18:15Z"\nrecorder_commit: "' + "d" * 40 + '"\nreads:\n'
+        f'  - argv: ["issue", "list", "--repo", "{REPO}"]\n    file: "issue-list.json"\n    auth: "token"\nwrites:\n'
+    )
+    (recorded / "issue-list.json").write_text("[]")
+    (recorded / "provenance.yaml").write_text(head)
+    return rw, src, out, recorded, head
+
+
+def test_add_issue_reads_issues_the_visibility_read_then_two_reads_per_issue(tmp_path):
+    rw, src, out, recorded, head = _issue_reads_world(tmp_path, [{"number": 6, "state": "closed", "issue_dependencies_summary": {"blocked_by": 0}}])
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "issue-board", "--add", "issue-reads", "7", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], *rw.issue_reads("7")]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")  # no existing line changes or moves
+    added = parse_provenance(text)["reads"][1:]
+    assert [r["file"] for r in added] == ["api.issues.7.json", "api.issues.7.dependencies.blocked_by@per_page=100.json"]
+    assert all(re.fullmatch(r"[0-9a-f]{40}(-dirty)?", r["recorder_commit"]) and "recorded_at" in r and r["auth"] == "token" for r in added)
+    assert (recorded / added[0]["file"]).read_bytes() == (src / "r1.json").read_bytes()
+    assert (recorded / added[1]["file"]).read_bytes() == (src / "r2.json").read_bytes()
+
+
+def test_add_issue_reads_fails_writing_nothing_when_a_dependency_read_answers_an_empty_list(tmp_path):
+    _rw, _src, out, recorded, head = _issue_reads_world(tmp_path, [])
+    before = {p.name: p.read_bytes() for p in recorded.iterdir()}
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "issue-board", "--add", "issue-reads", "7", "--out", str(out)])
+    assert run.rc != 0 and "empty list" in run.stderr
+    assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
