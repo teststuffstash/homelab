@@ -82,27 +82,27 @@ the body, flat `key: value`, the 13 ADR-122 keys case-sensitive. The scan reads 
 (footprint holds), `Base:` (the lane), `Class:` (the unit's class), `Revert:` and `Budget:`
 (the latter through `goal-budget.sh`). A key absent from the block is read from its legacy
 line-anchored form when the body has one, and each key read that way prints one `LEGACY-GRAMMAR <key> <ref>` line on stderr — the transition's only
-progress meter; a key found in neither prints nothing. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
+progress meter; a key found in neither prints nothing. The footprint keys (`Touches`, `Base`, `Revert`) are read by `python -m scan_island.grammar body`, through the same issue read and the same parser run as [SCAN-GH-ONE-BLOCK](#scan-gh-one-block)'s reader, with its hold and unreadable lines and exits. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
 key, unterminated fence: exit 2) **holds** the issue, reported once with the parser's own message
-(rule #6 — every caller treats exit 2 as a hold, never as "absent"). A `Touches:` line written in a
-form the parser cannot read (bold, bulleted) is reported as `TOUCHES-MALFORMED` and the issue
-treated as exclusive; the scan never guesses a footprint. Bodies the scan *writes* (the
+(rule #6 — every caller treats exit 2 as a hold, never as "absent"). An issue is **exclusive** exactly when the parser answers no `Touches` and the body has a line that begins, after optional spaces and any run of the characters `*`, `_`, `#`, `>`, `-` and space, with `Touches` in any letter case and then an optional run of `*` or `_` before the colon (a bold, bulleted, quoted or heading form the parser cannot read); the reader then reports that line verbatim on standard error as `TOUCHES-MALFORMED <owner/repo>#<n> <the line>`. The scan never guesses a footprint. Bodies the scan *writes* (the
 `post-launch:` bucket) are stamped through `issue_body.py set` and must survive their own re-read
 before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 — native
 `blockedBy` edges are the only dependency reader).
 
-**World:** constructed bodies (`CASE_*` env) and recorded issue lists.
+**World:** [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here): issue #3118, its `body` overridden per row.
 
 #### What does the queued lane read from a body?
 
-| description | world | body | expect? |
-|---|---|---|---|
-| block-authored | — | `Touches:`/`Base:` inside the machine block | block-authored (the block's values, no LEGACY line) |
-| legacy-line | — | `Touches:` as a bare body line, no block | legacy-line (value read, one `LEGACY-GRAMMAR` line) |
-| block-malformed | — | a block with an unknown key | block-malformed (held, parser message reported) |
-| body-block-malformed | body-block-malformed | a refused block on a queued issue | one hold report, no dispatch |
-| touches-malformed | touches-malformed | `**Touches:** …` | `TOUCHES-MALFORMED` report, issue exclusive |
-| depends-on-retired-format | depends-on-retired-format | a `Depends-on:` line, no edge | not gated |
+| description | world | machine block | other body lines | read? |
+|---|---|---|---|---|
+| block-authored | goal-checkpoint | `Touches: a.md`, `Base: goal/x` | — | `Touches` = `a.md`, `Base` = `goal/x`, `exclusive` false; standard error empty; exit 0 |
+| legacy-line | goal-checkpoint | none | `Touches: a.md` at the start of a line | `Touches` = `a.md`, `exclusive` false; one line `LEGACY-GRAMMAR Touches <ref>`; exit 0 |
+| block-malformed | goal-checkpoint | `Touches: a.md`, `Foo: 1` (an unknown key) | — | held: one line starting `HELD: <ref> `, no object; exit 3 |
+| body-block-malformed | goal-checkpoint | `Touches: a.md` twice (a duplicate key) | — | held: one line starting `HELD: <ref> `, no object; exit 3 |
+| touches-malformed | goal-checkpoint | none | `**Touches:** a.md` | `Touches` = null, `exclusive` true; one line `TOUCHES-MALFORMED <ref> **Touches:** a.md`; exit 0 |
+| depends-on-retired-format | goal-checkpoint | `Touches: a.md` | `Depends-on: #5` | `Touches` = `a.md`, `exclusive` false; standard error empty; exit 0 |
+
+`<ref>` is `teststuffstash/homelab#3118`; in `read?` an unnamed key of `Touches`, `Base`, `Revert` is null.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -119,8 +119,7 @@ line, never matched as a substring, so a quote of one is inert:
   `<!-- agent-event kind=<k> ts=<iso> -->` lines appended to the item's single
   `<!-- agent-summary -->` comment (`mc_event`, `machine-comment.sh:86` — `arbitrate`,
   `noop-rerun`, the phantom audits); `AGENT_ERROR:` on a reflex breaker trip;
-- reads: `blocked-on: <human|issue=N|pr=N>` on the newest ruling (brief §Blocked-on marker — the
-  `changes-requested`, `arbitrate` and `ci-red` clauses hold while it is unresolved);
+- reads: `blocked-on: <human|issue=N|pr=N>` on the newest ruling (brief §Blocked-on marker);
   `AGENT_INFEASIBLE: <path>` (park), `AGENT_STRIKE` with an `error_class` (the fleet reader),
   `ci-cause:` (the ci-red ruling's cause line).
 
@@ -128,17 +127,36 @@ line, never matched as a substring, so a quote of one is inert:
 redrawn contract is one typed event per ride outcome ([§Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)
 "Observability"), unverified — expected to replace `agent-event` and `ci-cause:` first.
 
-**World:** `line1` (`blocked-on-anchor`), `verdict`/`inert` (`c4c5-infeasible`). In `line1` the item is a PR the `arbitrate` clause would take, and a marker a row places on its ruling comment is `blocked-on: human`, unresolved. Under `STUB_GH_GRAPHQL=drained` every GraphQL mutation fails while REST serves ([worlds](worlds/README.md#env-conditions-cross-cutting)); the item has no marker, so it is ordinary, and the label write that follows rides REST ([SCAN-GH-LABELS](#scan-gh-labels)) and lands.
+The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one REST read of the item's comments, no GraphQL call, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<n>`, `pr=<n>` reads as no marker. Whether an item is held on it is the clauses' rule (`changes-requested`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to three clauses, not to the read.
+
+The reader returns every `state-fp` marker of the item as `{clause, hash}`, oldest comment first; a marker counts at the first characters of a line.
+
+**World:** [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here): the comment lists of #3118 and #3270, one comment's `body` overridden per row.
 
 #### Where does a `blocked-on:` marker count?
 
-| description | world | marker position | expect? |
-|---|---|---|---|
-| line1 | line1 | the ruling comment's first line | held |
-| mid | line1 | a later line of the comment | held |
-| absent | line1 | none | ordinary |
-| quoted | line1 | inside a quote | ordinary |
-| absent-graphql-drained | line1 | none, `STUB_GH_GRAPHQL=drained` | ordinary |
+| description | world | item | the newest comment's body | fault | marker? |
+|---|---|---|---|---|---|
+| line1 | goal-checkpoint | #3118 | first line `blocked-on: human` | — | `human` |
+| mid | goal-checkpoint | #3118 | third line `blocked-on: issue=7`, at the start of the line | — | `issue=7` |
+| absent | goal-checkpoint | #3118 | no such line | — | none |
+| quoted | goal-checkpoint | #3118 | a line `> blocked-on: human` | — | none |
+| marker-read-graphql-drained | goal-checkpoint | #3118 | first line `blocked-on: human` | every `gh api graphql` call would fail (the fake refuses any call the world does not hold) | `human` |
+| mid-line-mention-inert ⚖ | goal-checkpoint | #3118 | one line `the ruling said blocked-on: human yesterday` | — | none |
+| older-marker-under-newer-comment ⚖ | goal-checkpoint | #3118 | no such line; the comment before it has first line `blocked-on: human` | — | `human` |
+
+(was `absent-graphql-drained`)
+
+`older-marker-under-newer-comment ⚖`: the alternative is "only the newest comment counts"; the reader's choice follows the old read (`agents/coordinator-scan.sh:1012`, the newest comment that has a marker).
+
+#### Which state fingerprints does an item carry?
+
+| description | world | item | comments | fingerprints? |
+|---|---|---|---|---|
+| recorded-assembly-pr | goal-checkpoint | #3270 | as recorded (19 comments) | 14, oldest first: `goal-checkpoint-b:45e577830cbe`, `merge-conflict:fd566df9f9b0`, `goal-checkpoint-b:3803f56c0ded`, `goal-checkpoint-b:51c2e0ea21c0`, `goal-checkpoint-b:b948a3e70f72`, `assembly-cr:00edca49844d`, `goal-checkpoint-b:612c262c68e3`, `assembly-cr:2069473efa2a`, `goal-checkpoint-b:ed034089be18`, `goal-checkpoint-b:cc76b3ccbc2a`, `assembly-cr:c650201f4f13`, `goal-checkpoint-b:6454b603a894`, `goal-checkpoint-b:df984798cebc`, `goal-checkpoint-b:e17e4ce98551` |
+| quoted-fingerprint-inert ⚖ | goal-checkpoint | #3118 | as recorded, one comment's body overridden to the line ``> 🤖 `state-fp:assembly-cr:00edca49844d` `` | none |
+
+`clause:hash` in the row is notation for the `{clause, hash}` object.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
