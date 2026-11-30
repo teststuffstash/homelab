@@ -20,7 +20,8 @@ READS = [
     ("get.pods.platform-agents.agent-coordinator.json", [*BASE, "-o", "json"]),
     ("get.pods.platform-agents.agent-coordinator.live.json", [*BASE, SELECTOR, "-o", "json"]),
 ]
-BLANKED = '["env[].value", "args[]", "command[]"]'
+LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
+BLANKED = json.dumps(["env[].value", "args[]", "command[]", f"metadata.annotations[{LAST_APPLIED}]"])
 
 
 def containers(doc):
@@ -99,6 +100,20 @@ def test_success_writes_the_blanked_world(dirs):
     assert "recorded_by_pod" not in prov
     for file, argv in READS:
         assert f"  - argv: {json.dumps(['kubectl', *argv])}\n    file: {json.dumps(file)}\n" in prov
+
+
+def test_a_last_applied_annotation_is_blanked_and_kept(dirs):
+    """The annotation repeats the pod's manifest, env values and command included: its value is blanked, its key kept."""
+    root, out = dirs
+    first = standin_answer()
+    first["items"][0]["metadata"].setdefault("annotations", {})[LAST_APPLIED] = json.dumps(
+        {"spec": {"containers": [{"env": [{"name": "A", "value": "v"}], "command": ["x"]}]}}
+    )
+    run = record(build(root, first=first), out)
+    assert run.rc == 0, run.stderr
+    text = (out / "kube-sessions" / READS[0][0]).read_text()
+    assert json.loads(text)["items"][0]["metadata"]["annotations"][LAST_APPLIED] == ""
+    assert '\\"value\\"' not in text
 
 
 def test_empty_live_list_exits_3(dirs):

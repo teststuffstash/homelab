@@ -41,7 +41,7 @@ the recorder's commit. The recorder is
 
 ## Recorded kube worlds
 
-A recorded kube world holds the whole answer of each `kubectl` read, one file per read, as `kubectl -o json` printed it, recorded by `scripts/record_kube_world.py` from namespace `homelab` (the namespace a ride reads). At recording every container `env[].value`, `args[]` and `command[]` string is blanked, the field kept. A read is the same read when its verb, resource, namespace, selectors and output format are the same, in any flag order. A world is re-recorded, never hand-edited; a row's state is the recorded answer with the row's cells applied as value overrides; reading is strict on both sides, as for a GitHub world.
+A recorded kube world holds the whole answer of each `kubectl` read, one file per read, as `kubectl -o json` printed it, recorded by `scripts/record_kube_world.py` from namespace `homelab` (the namespace a ride reads). At recording every container `env[].value`, `args[]` and `command[]` string is blanked, the field kept; so is a pod's `kubectl.kubernetes.io/last-applied-configuration` annotation, which repeats the manifest with its values. A read is the same read when its verb, resource, namespace, selectors and output format are the same, in any flag order. A world is re-recorded, never hand-edited; a row's state is the recorded answer with the row's cells applied as value overrides; reading is strict on both sides, as for a GitHub world.
 
 | world | what it is | used by |
 |---|---|---|

@@ -23,7 +23,9 @@ accepted, and one optional `--out <dir>` (the directory that receives the world'
 
 It reads no Secret and no ConfigMap, and writes each stdout to `<out>/<world>/<file>` with these changes
 only, each keeping its field: every `env[].value`, `args[]` element and `command[]` element of every
-container, init container and ephemeral container becomes "". `provenance.yaml` names the namespace, the
+container, init container and ephemeral container becomes "", and so does a pod's
+`kubectl.kubernetes.io/last-applied-configuration` annotation (it repeats the manifest, values included).
+`provenance.yaml` names the namespace, the
 reads' argv and file, the recording time, the recorder's commit, the blanked fields and, for
 `kube-workers` only, `recorded_by_pod`. Nothing is written when a read fails, when the live list of
 `kube-sessions` is empty (exit 3), or when after blanking an `env` value, `args` or `command` string
@@ -60,13 +62,18 @@ WORLD_DEFS = {
         ],
     },
 }
-BLANKED = ["env[].value", "args[]", "command[]"]
+LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
+BLANKED = ["env[].value", "args[]", "command[]", f"metadata.annotations[{LAST_APPLIED}]"]
 CONTAINER_LISTS = ("containers", "initContainers", "ephemeralContainers")
 
 
 def blank(doc: dict) -> dict:
-    """Blank every env value, args element and command element of every container; keep each field."""
+    """Blank every env value, args element and command element of every container, and the
+    last-applied annotation (a second copy of the pod's manifest, values included); keep each field."""
     for pod in doc.get("items", []):
+        annotations = (pod.get("metadata") or {}).get("annotations") or {}
+        if LAST_APPLIED in annotations:
+            annotations[LAST_APPLIED] = ""
         spec = pod.get("spec") or {}
         for key in CONTAINER_LISTS:
             for c in spec.get(key) or []:
@@ -83,6 +90,8 @@ def unblanked(node: object, key: str | None = None) -> str | None:
     """The first non-blank env value, args or command string found at any depth, or None."""
     if isinstance(node, dict):
         for k, v in node.items():
+            if k == LAST_APPLIED and v:
+                return "last-applied annotation"
             if k == "env" and isinstance(v, list):
                 for e in v:
                     if isinstance(e, dict) and isinstance(e.get("value"), str) and e["value"]:
