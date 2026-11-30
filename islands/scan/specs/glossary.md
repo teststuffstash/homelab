@@ -92,3 +92,11 @@ For a Renovate PR that is untouched or updater-merged ([SCAN-UPDATER-RENOVATE](u
 ## inherited red
 
 A pull request's red that is its base's, not its own: the newest `ci` check run at its head failed, and it started before the newest `ci` check run at its base's head, which succeeded. An update merges the healed base in and the next run decides. The predicate and its reads: [SCAN-UPDATER-PICK](updater.md#scan-updater-pick).
+
+## entry point
+
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script ([switch-over.md](switch-over.md)).
+
+## erred
+
+A run whose exit code is outside its member's contract: the updater anything but 0; the major handoff anything but 0, 3, 4 or 5 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
