@@ -27,18 +27,18 @@ argv and the breaker actions.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-REFLEX-GATE](#scan-reflex-gate) | `tick` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `reflex-tick`, `slo-teeth`, `reviewer-optout`) · ⚑ gap: rail probe is self-routing |
-| [SCAN-REFLEX-PICK](#scan-reflex-pick) | `pick`, `dispatch` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `review-pick`, `assembly-review-dispatch`) ⚑ gap (2026-11-23, PR #3698 → work #3448): the reflex and its review-pick fixtures tell a merge commit by its headline, not its parents |
-| [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) | `breaker` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `reflex-breaker`) |
-| [SCAN-REFLEX-REARM](#scan-reflex-rearm) | `rearm` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `c9-rearm`) |
-| [SCAN-REFLEX-DECORRELATE](#scan-reflex-decorrelate) | `dispatch.decorrelate_from` | 🚧 WIP → #3448 (fixture: `decorrelate-resolution`) · ⚑ gap: reads the old proxy's `/report/latest` |
+| [SCAN-REFLEX-GATE](#scan-reflex-gate) | `tick` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `reflex-tick`, `slo-teeth`, `reviewer-optout`) · ⚑ gap (2026-11-15, PR #3418 → work #3448): the rail probe is self-routing |
+| [SCAN-REFLEX-PICK](#scan-reflex-pick) | `pick`, `dispatch` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `review-pick`, `assembly-review-dispatch`) · ⚑ gap (2026-11-23, PR #3698 → work #3448): the old reflex (`agents/review-reflex.sh`) and its review-pick fixtures tell a merge commit by its headline, not its parents |
+| [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) | `breaker` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `reflex-breaker`) · appending the `arbitrate` event to an `agent-summary` comment the PR already has → #3448 · ⚑ gap (2026-11-30, PR #3897 → work #3878): the sum of verdicts across every PR of one issue is not read |
+| [SCAN-REFLEX-REARM](#scan-reflex-rearm) | `rearm` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `c9-rearm`) |
+| [SCAN-REFLEX-DECORRELATE](#scan-reflex-decorrelate) | `dispatch.decorrelate_from` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `decorrelate-resolution`) · ⚑ gap (2026-11-15, PR #3418 → work #3448): reads the old proxy's `/report/latest` |
 
 ### SCAN-REFLEX-GATE
 
 A tick runs only over repos that may be reviewed now: a stack whose error budget is burnt is
 parked (`slo-teeth.sh --filter`, fail-open — a dead Prometheus never freezes every merge lane),
 a stack whose claim says `reviewer.enabled: false` is dropped (`reviewer-optout.sh`), and when
-both subscription rails are latched the whole tick is skipped (`review-reflex.sh:102-114`). A skipped tick lists nothing and exits 0.
+both subscription rails are latched the whole tick is skipped (`review-reflex.sh:102-114`). A skipped tick lists nothing and exits 0. The parking of a stack whose error budget is burnt, the fail-open on a dead Prometheus and the dropping of an opted-out stack are unverified, no row (their replay families are `slo-teeth` and `reviewer-optout`).
 
 ⚑ gap: the rail check is `subscription-latch.sh --pick-rail` — self-routing. Each dispatched
 reviewer session already admits through the gateway where it can (the review island's concern);
@@ -69,11 +69,11 @@ not `automerge` (the mechanical class — no review), not `agent/error`, not `ag
 newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-399`). Green
 means every check context's newest non-CANCELLED conclusion is SUCCESS/NEUTRAL/SKIPPED and every
 required context of the default branch's ruleset is present (an unreadable ruleset is treated as
-none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted, for a first review and for a re-review ⚖ (alternative: hold a BEHIND re-review until SCAN-UPDATER-UNSTRAND brings the PR current) (ADR-125: an update-branch merge does
+none required, fail-open). A [merge commit](glossary.md#merge-commit) is a commit with two or more parents, whatever its headline, and is not new content; a commit with one parent is content, whatever its headline. BEHIND is admitted, for a first review and for a re-review ⚖ (alternative: hold a BEHIND re-review until SCAN-UPDATER-UNSTRAND brings the PR current) (ADR-125: an update-branch merge does
 not dismiss a review); DIRTY is not. A PR named in `--reviewing` has a live reviewer. A lane whose oldest candidate has one yields no
 pick this pass: reviews run one at a time per lane (the old member: `agents/review-reflex.sh:378` takes the lane's oldest,
 `:515` skips it when it is under review). ⚖ A PR that carries `agent/blocked` is parked for a human and is not a candidate, whatever moved on it since its newest verdict (a body edit: unverified — expected to hold; no row): a rebase rewrites its commit, and a review of a parked PR spends a round nobody acts on (homelab#3870; the old member: `agents/review-reflex.sh:360`). Removing the label is the release. The alternative reviews a parked PR again once its content changed. ⚖ A parked PR does not hold its lane: the lane's next-oldest candidate is picked, as for a PR any other label takes out (the old member filters before it takes the oldest); the alternative holds the lane until the label is removed, as a live reviewer does. An assembly PR (head `goal/**`) is reviewed with the goal rubric
-(`--rubric .agents/review-goal.md`) and, like every review, names no model.
+(`--rubric .agents/review-goal.md`) and, like every review, names no model (no `--model`; the `--decorrelate-from` of [SCAN-REFLEX-DECORRELATE](#scan-reflex-decorrelate) is that requirement's, and no row of this one passes it).
 
 The body's edit time is the pull request's `lastEditedAt`, read with `gh api graphql` (one query naming `number` and `lastEditedAt`, the number passed as a variable). It is read only for a CHANGES_REQUESTED candidate with no non-merge commit newer than its newest verdict; a body never edited answers `null` (the old member reads it so: `agents/pr-last-edited.sh:48`, `.lastEditedAt // ""`, and its fixtures hold `"lastEditedAt":null`). ⚖ One read per such candidate, one 1-point query each per pass; the alternative, the old member's one query per repo per pass that names every number in its text (`agents/pr-last-edited.sh:22-23`, `:41-45`), is cheaper on the shared GraphQL pool when several candidates are held, and has no recorded answer a derived list could be served from.
 
@@ -83,8 +83,8 @@ A condition a row does not state holds its passing value: armed, not a draft, no
 `agent/arbitrate`, `agent/blocked`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
 context name. A context none of whose runs is non-CANCELLED is not green. The required contexts are the `context` values
 under `parameters.required_status_checks` of the elements of type `required_status_checks` in the default branch's rules
-read. An open list that lacks a field the schema requires is unreadable: no pick for any lane, exit 4. ⚖ The updater's rule for its snapshot; the
-alternative is to skip the one entry.
+read. An open list one of whose entries lacks a field the schema requires of it (`reads.open_list_entry`: `number`, `createdAt`, `mergeStateStatus`, `autoMergeRequest`, `reviewDecision`, `labels`, `headRefOid`, `baseRefName`, `headRefName`) is unreadable: no pick for any lane, one warning on stderr, exit 4. ⚖ The updater's rule for its snapshot; the
+alternative is to skip the one entry. Unverified, no row: a draft; an `automerge`, `agent/error` or `agent/arbitrate` label; merge state DIRTY; an APPROVED decision; a reviewer-bot APPROVED newer than the newest non-merge commit; a failing, NEUTRAL or SKIPPED conclusion; an unreadable ruleset; an `agent/blocked` label removed after a verdict; an oldest PR that `automerge`, `agent/error` or `agent/arbitrate` takes out, with a younger candidate behind it; two CHANGES_REQUESTED candidates read in one pass; a second lane beside an unreadable last-edited read, or beside an unreadable list.
 
 For each lane with a pick the reflex prints `pick <owner/repo> #<n> base=<base>` and then `dispatch <owner/repo> <n>`, with
 `--rubric .agents/review-goal.md` appended for a `goal/**` head. ⚖ A candidate whose own read (the commit and review probe,
@@ -94,7 +94,7 @@ lane's next-oldest candidate is considered; the alternative holds the whole lane
 > **External:** MUST — [GitHub · About protected branches § Dismiss stale pull request approvals](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#dismiss-stale-pull-request-approvals-when-new-commits-are-pushed) (page and anchor not read this session — verify during implementation) — read off the wire: an update-branch merge re-points the review's `commit_id` and the approval survives (PR#1386, 4 updater merges, 2026-09-05).
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); each row's cells are value overrides on it. `#101`, `#102`, `#201` are derived elements of the recorded
-open list (copied from a recorded element, number and cells overridden). A recorded pull request a row does not name answers the last-edited read `null`.
+open list (copied from a recorded element, number and cells overridden). A recorded pull request a row does not name answers the last-edited read `null` and is no candidate in any row, so it takes no lane and adds none: three are un-armed as recorded, and the armed one is CHANGES_REQUESTED with no commit after its newest verdict. A `fault` cell is a fault injected into the named read or call, not a value override; it is the one way a row takes a field away.
 
 Legend — `pick?`: `#<n>` = one `pick` line and one `dispatch` line for that PR, in lane order (lanes sorted by base branch name, as `group_by(.baseRefName)` does, so `goal/x` before `master`); `none` = no line for the
 lane, exit 0; `unreadable` = no `pick` and no `dispatch` line, one warning on stderr, exit 4. In `fault` and in an input
@@ -148,7 +148,7 @@ label (`review-reflex.sh:442-456`, after the oracle-fleet#13 loop). **(2) Rounds
 the bot verdicts summed across every PR referencing the same issue reach `REVIEW_ROUNDS_MAX` (12),
 the reflex adds `agent/arbitrate` and an `arbitrate` event and does not dispatch — the scan's
 `arbitrate` unit takes over (`:497-510`). An unreadable issue-keyed sum falls back to the per-PR
-count. A refused label write is a warning and the dispatch is still skipped.
+count (unverified, no row: the sum is not read — the ⚑ gap below — and every row counts the PR's own verdicts). A refused label write is a warning and the dispatch is still skipped.
 
 The verdicts counted are the reviewer bot's reviews (a login starting `homelab-reviewer`) in state APPROVED or
 CHANGES_REQUESTED; a verdict is at head when its `commit.oid` is the PR's `headRefOid`. The breakers are an entry of their
@@ -161,7 +161,7 @@ answer means the label exists and is not a fault); `agent/error` is added with n
 a new comment whose body is the line `<!-- agent-summary -->` followed by the event line. 🚧 WIP → #3448: appending the line
 to an `agent-summary` comment the PR already has is not built; no row. The breaker reads the verdicts, never the label: a PR
 whose `agent/error` was removed and whose verdicts are unchanged trips again on the next pass (unverified — expected to hold;
-no row). `REVIEW_ROUNDS_MAX` is read from the environment, default 12 (unverified — no row runs another value).
+no row). `REVIEW_ROUNDS_MAX` is read from the environment, default 12 (unverified — no row runs another value). Unverified, no row: a review by another login, or a bot review in another state, left uncounted; the tick applying the breakers to its picks (every row runs the entry); a `create-label` call answered 422.
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here). Every row runs the `breaker` entry on `#101`, whose comments read holds no `agent-summary` comment.
 
@@ -199,11 +199,11 @@ A worker-authored PR that arrived un-armed is invisible to the whole merge path,
 arms it (`gh pr merge --auto --squash`, the C9 belt, `review-reflex.sh:203-257`) — unless it is a
 draft, carries `agent/error`, `major` or `major/awaiting-human`, has a `research/` head, or is
 based on anything other than the default branch or a `goal/**` branch (stacked work is un-armed on
-purpose). A draft is not armed (unverified — expected to hold; no row). A failed arm is non-fatal; the scan's orphan backstop reports it. A PR armed in a pass is not picked in that pass: the pick reads the list the pass
+purpose). A draft is not armed, an un-armed PR of another author is not armed, and an armed PR gets no call (each unverified — expected to hold; no row). A failed arm is non-fatal; the scan's orphan backstop reports it. A PR armed in a pass is not picked in that pass: the pick reads the list the pass
 started with (the old member: `agents/review-reflex.sh:209-210`).
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); every row's `#101` is un-armed, not a draft, and its author is overridden to `app/homelab-agents-1234`,
-the worker App's login as `gh pr list` prints it.
+the worker App's login as `gh pr list` prints it. The default branch is `master`.
 
 Legend — `arm?`: `armed` = exactly one `gh pr merge 101 --auto --squash`; `not armed` = none; `arm-failed` = that one call,
 one warning, exit 0.
