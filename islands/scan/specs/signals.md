@@ -23,7 +23,7 @@ labels.
 | [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
 | [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`) |
 | [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
-| [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap — not built (P4 (c)) |
+| [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap (2026-11-30, PR #3900 → work #3891): no detector of a scan that dispatches the wrong unit, no drill |
 
 ### SCAN-SIGNAL-PHASE
 
