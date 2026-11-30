@@ -73,7 +73,7 @@
             "docker": { "type": "boolean" },
             "egress_enforced": { "type": "boolean" },
             "egress_profile": { "type": "string" },
-            "web_research": { "enum": ["websearch", "platform-endpoint"] },
+            "web_research": { "enum": ["websearch", "none"] },
             "round": { "type": "integer" },
             "write_scope": { "enum": ["fix/", "research/"] },
             "base": { "type": "string" },

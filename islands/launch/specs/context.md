@@ -262,7 +262,7 @@ and the value the worker needs to act — no issue links, ids or dates (those st
 comments). In order: the package proxies (with the enforcement state's consequence); context repos
 (when `--context-repo` was passed); **Docker: YES** with the mirror recipe, or **Docker: NO**;
 **Egress: ENFORCED (profile)** or **monitored, not blocked**; web research — claude's WebSearch, or
-the platform search endpoint for the other harnesses; **Round r of N**; the write scope (`research/`
+**Web research: NO** for the other harnesses; **Round r of N**; the write scope (`research/`
 for a research recipe, else `fix/`); the base branch and "human-gated" when it is not master; the
 parent Goal's `Goal` and `Acceptance` sections, quoted, for a goal child
 ([LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget)); the issue-context line

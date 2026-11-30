@@ -94,7 +94,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   6. FU-297: BACKUP router firmware route. Rec: low-priority gateway via the peer's LAN address.
   7. FU-250: Rec: drop `cloudflare_web_analytics_site`/`_rule` from the composition.
   8. FU-311: user rate pool hit 0 on 11-13. Rec: App installation tokens per jail class.
-  9. FU-134: `/search` zero calls in two windows. Rec: drop it.
+  9. FU-134: DROPPED 2026-11-30 (PR …).
   10. Second sweep running (framing signal): FU-298 (file upstream or accept the workaround as permanent), FU-280 (accept),
       FU-293 (ADR-142 re-read overdue since 10-28), FU-318 (land or drop #2798's workflow).
   OPEN, no ruling needed: #3704 kyverno 1.20 rejects the legacy `policy/iac` PolicyException (policy/** → seat/operator-direct);
