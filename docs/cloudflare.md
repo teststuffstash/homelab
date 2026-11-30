@@ -67,12 +67,12 @@ deliberately does not carry — they are done once in `tofu/cloudflare/mtls.tf`,
 association the edge never asks for a certificate, so the rule blocks every request. Like the api
 Skip it takes the zone's custom phase: **one such claim per zone** until aggregation (FU-039).
 
-**Consumer-profile opt-outs (`.spec.cacheRule: false`, `.spec.rum: false`, 2026-10-26):** for an
-app rather than a page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's
+**Consumer-profile opt-outs (`.spec.cacheRule: false`, 2026-10-26; `.spec.rum`, 2026-11-30):** for
+an app rather than a page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's
 zone default (static file extensions only, origin `Cache-Control` honoured) and does not take the
-zone's `http_request_cache_settings` entry point; `rum: false` renders no Web Analytics (no beacon
-injected into the app's HTML). Absent = on, so the
-existing claims render unchanged.
+zone's `http_request_cache_settings` entry point. `rum` picks the zone's Web Analytics mode —
+`auto` / `auto-excluding-eu` / `"off"` (quoted: a bare `off` is a YAML boolean), absent =
+`auto-excluding-eu` — see §Web Analytics below. Absent = on, so the existing claims render unchanged.
 
 **Adoption (`.spec.imports`, 2026-10-26):** `{dnsRecordId, ruleset: {id, name}}` renders Terraform
 `import` blocks (Terraform 1.5, which provider-terraform v1.1.1 embeds; a no-op once the resource
@@ -425,23 +425,33 @@ on public endpoints, not analytics. Per-request logs (Logpush/Logpull) are Enter
 queryable on free, and at our traffic volumes sampling ≈ 100%: that's the incident-forensics
 "log", fetched on demand from the jail.
 
-**Web Analytics (RUM), free, built for consumer-profile routes** (built #1305, merged 2026-09-02):
-a Web Analytics site is ZONE-scoped (one per zone; a second create is refused, 10023
-`siteInfoForZoneExist`) and Cloudflare auto-enrols proxied zones with a site plus a catch-all rule
-(host `*`) — minutark.ee and eid-demo.com both carry one. So the consumer profile ADOPTS by
-construction (FU-250): it looks the zone's site up (`cloudflare_web_analytics_sites`) and only
-reads it — its `lite` (EU visitors excluded) and `auto_install` stay as Cloudflare set them; a
-zone with no site gets `cloudflare_web_analytics_site` created (auto_install, `lite = true`, the
-dashboard default). The adopt/create choice is latched at the Workspace's first apply
-(`terraform_data` + `ignore_changes`), because an `import` block cannot take a looked-up id on
-Terraform 1.5. `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) renders only when
-no catch-all rule covers the zone. A known edge: the claim that CREATED a zone's site destroys it
-on deletion, and a sibling claim that adopted it then fails its lookup until re-created.
-The JS beacon auto-installs on orange-clouded pages under the route hostname. Requires
-account-scoped API paths in the cf-api-proxy allowlist (added by #1322/#1324). Not wanted for
-`ha.teststuff.net` (an app behind mTLS, not a page we optimize): its claim sets `rum: false`. The IdP OIDC login flow
-and oracle's public "sales" page are the first real browser-facing surfaces that will exercise
-this.
+**Web Analytics (RUM), free, built for consumer-profile routes** (built #1305, merged 2026-09-02;
+adoption + modes FU-250, 2026-11-30): a Web Analytics site is ZONE-scoped (one per zone; a second
+create is refused, 10023 `siteInfoForZoneExist`) and Cloudflare auto-enrols proxied zones with a
+site plus a catch-all rule (host `*`) — minutark.ee and eid-demo.com both carry one. So the
+consumer profile ADOPTS by construction: the Workspace looks the zone's site up
+(`cloudflare_web_analytics_sites`) and exports its tag (output `rum_zone_site`, `""` = none); the
+next render reads that output off the observed Workspace into a **literal** `import` block
+(Terraform 1.5 — provider-terraform v1.1.1 — takes only literal import ids) and manages the site in
+the claim's mode (`.spec.rum`, operator ruling 2026-11-30):
+
+| `rum` | Cloudflare setting | rendered site | zone with no site |
+|---|---|---|---|
+| `auto` | Enable | `auto_install`, `enabled`, `lite = false` | created |
+| `auto-excluding-eu` (**default when absent**) | Enable, excluding visitor data in the EU (the dashboard default) | `auto_install`, `enabled`, `lite = true` — EU visitors are not measured | created |
+| `"off"` | Disable | `auto_install`, `enabled = false` (the API accepts it only with `auto_install`) | nothing |
+
+`off` adopts and DISABLES rather than rendering nothing: an auto-enrolled site would otherwise keep
+injecting the snippet (the hole the old `rum: false` had). Cloudflare's fourth mode, **manual
+snippet installation** (`auto_install = false`), is deliberately not offered until a stack asks
+for it. The site a Workspace created comes back from its own lookup, and its import is then a
+no-op. `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) renders only when no
+catch-all rule covers the zone (`off`: none). Convergence takes two applies on a fresh claim (the
+first only exports the tag). A known edge: two consumer claims on one zone manage the same site —
+keep their `rum` equal. The token needs Account Settings **Read** (every RUM GET) and **Write**
+(`tofu/cloudflare-token/ingress-write.tf`); the cf-api-proxy allowlist passes the account-scoped
+paths (#1322/#1324). `ha.teststuff.net` (an app behind mTLS, not a page we optimize) sets
+`rum: "off"`; its zone has no site, so nothing renders beyond the lookup.
 
 ## Remote access to Home Assistant (the original leg, LIVE 2026-06-06)
 
@@ -452,7 +462,7 @@ the phone on mobile data. The phone `.p12` is at `~/.claude/cloudflare/ha-client
 
 **Since 2026-10-26 it is a PublicRoute claim** — `home-assistant/ha`
 (`argocd/resources/ha-publicroute/publicroute.yaml`, app `argocd/platform/ha-publicroute.yaml`):
-consumer profile, `mtls.enforce`, `cacheRule: false`, `rum: false`, 2 connectors beside HA. **Why
+consumer profile, `mtls.enforce`, `cacheRule: false`, `rum: "off"`, 2 connectors beside HA. **Why
 then:** Cloudflare emailed an upgrade notice (cloudflared ≥ 2026.10.2); Renovate had merged
 2026.10.2/.3/.4 into the composition AND the tofu variable (one version-set PR each time), the two
 oracle claims took every bump on merge, and the ha connector sat on 2026.10.1 for 11 days —

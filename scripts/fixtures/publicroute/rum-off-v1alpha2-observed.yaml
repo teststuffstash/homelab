@@ -1,0 +1,13 @@
+# Observed composed resource for rum-off-v1alpha2-xr.yaml (crossplane render --observed-resources):
+# the Workspace as its last apply left it. rum_zone_site = the zone's Web Analytics site tag.
+apiVersion: tf.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  name: pr-default-rum-off
+  namespace: default
+  annotations:
+    crossplane.io/composition-resource-name: workspace
+status:
+  atProvider:
+    outputs:
+      rum_zone_site: "048b56b06a964713af45084d3a870d41"

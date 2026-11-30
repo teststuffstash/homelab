@@ -1,0 +1,18 @@
+# publicroute-tf-validate fixture — consumer profile, SECOND-pass render: the zone has NO site, rum auto: create (lite = false) + rule
+# The sibling rum-auto-nosite-v1alpha2-observed.yaml mocks the Workspace's last apply (output rum_zone_site).
+apiVersion: platform.teststuff.net/v1alpha2
+kind: XPublicRoute
+metadata:
+  name: rum-auto-nosite-xr
+spec:
+  claimRef:
+    apiVersion: platform.teststuff.net/v1alpha2
+    kind: PublicRoute
+    name: rum-auto-nosite
+    namespace: default
+  profile: consumer
+  hostname: rum-auto-nosite.default.teststuff.net
+  backend:
+    service: podinfo.default.svc.cluster.local.
+    port: 9898
+  rum: auto

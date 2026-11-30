@@ -1009,13 +1009,14 @@ the block needs pruning, not more headings.
       `OOMController` triggers fleet-wide over a 7-day Loki kmsg window: none/rare → archive as accepted; recurring →
       spike §5 options D/E. Relates FU-139/FU-112, ADR-044.
 - [ ] **FU-250** — **The apex consumer claim's Workspace is red: RUM could not apply.**
-      `pr-oracle-fleet-minutark`: the 403 is gone (Account Settings Write, #4021); the create then hit
-      400 10023 `siteInfoForZoneExist` — Cloudflare had auto-enrolled the zone (site + catch-all rule).
-      The composition now ADOPTS by construction (lookup + read, latched create for a site-less zone,
-      rule only without a catch-all; no claim change) — design in [`docs/cloudflare.md`](cloudflare.md)
-      §Web Analytics. **Next:** after the merge's sync, re-reconcile the Workspace → `Synced=True`, no
-      new site/rule in the account; then archive. Fires as `CrossplaneManagedResourceNotSynced` (gvk
-      Workspace; subject `pr-oracle-fleet-minutark`) since the #3650 belt — this item explains it.
+      `pr-oracle-fleet-minutark`: 403 (no Write, #4021) → 10023 `siteInfoForZoneExist` (Cloudflare
+      auto-enrolled the zone) → 403 on the lookup (no Read, #4025). **Ruling 2026-11-30:** `.spec.rum`
+      = `auto` | `auto-excluding-eu` (default) | `"off"`; manual snippet install only when a stack asks;
+      oracle turns minutark RUM off (operator sets it in oracle's claim). The composition adopts the
+      zone's site by construction (lookup → output → literal import) — [`docs/cloudflare.md`](cloudflare.md)
+      §Web Analytics. **Next:** operator applies #4025's token change; seat re-reconciles → `Synced=True`,
+      site disabled, no new site/rule; archive. Fires as `CrossplaneManagedResourceNotSynced` (subject
+      `pr-oracle-fleet-minutark`) — this item explains it.
 
 - [ ] **FU-249** — **The ADR-148 lanes (`now` responder + grouped deep dig) are LIVE since 2026-10-04 (PR#2212); the
       old per-blip lane is gone: POINTER.** Steps (1)–(4) done (labels PR#2193; subject residuals, `now` routing,

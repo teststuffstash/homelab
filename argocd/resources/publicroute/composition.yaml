@@ -110,7 +110,24 @@ spec:
                  explicit values, never by a schema default (G4). */}}
             {{- $mtls := and (hasKey $xr.spec "mtls") (eq (toString (get $xr.spec.mtls "enforce")) "true") }}
             {{- $cacheRule := not (and (hasKey $xr.spec "cacheRule") (eq (toString $xr.spec.cacheRule) "false")) }}
-            {{- $rum := not (and (hasKey $xr.spec "rum") (eq (toString $xr.spec.rum) "false")) }}
+            {{- /* RUM mode (FU-250 ruling 2026-11-30): absent = auto-excluding-eu, Cloudflare's
+                 dashboard default. A boolean is the pre-enum shape still stored on an object until
+                 its next write (false → off, true → the default). */}}
+            {{- $rumMode := "auto-excluding-eu" }}
+            {{- if hasKey $xr.spec "rum" }}{{ $rumMode = toString $xr.spec.rum }}{{ end }}
+            {{- if eq $rumMode "false" }}{{ $rumMode = "off" }}{{ else if eq $rumMode "true" }}{{ $rumMode = "auto-excluding-eu" }}{{ end }}
+            {{- if not (has $rumMode (list "auto" "auto-excluding-eu" "off")) }}
+              {{- fail (printf "PublicRoute %s/%s: .spec.rum %q is not one of auto, auto-excluding-eu, off" $ns $claim $rumMode) }}
+            {{- end }}
+            {{- /* The zone's Web Analytics site tag, as the Workspace's last apply looked it up
+                 (output rum_zone_site; "" = the zone has none). Absent until that first apply. */}}
+            {{- $rumOut := dig "workspace" "resource" "status" "atProvider" "outputs" (dict) (.observed.resources | default dict) }}
+            {{- $rumKnown := hasKey $rumOut "rum_zone_site" }}
+            {{- $rumSite := "" }}
+            {{- if $rumKnown }}{{ $rumSite = toString (get $rumOut "rum_zone_site") }}{{ end }}
+            {{- if and $rumSite (not (regexMatch "^[0-9a-f]{32}$" $rumSite)) }}
+              {{- fail (printf "PublicRoute %s/%s: Workspace output rum_zone_site %q is not a site tag" $ns $claim $rumSite) }}
+            {{- end }}
             {{- /* The zone's http_request_firewall_custom entry point: the api profile's Skip lives
                  there, and so does the mTLS block — one ruleset either way (20217). */}}
             {{- $ownsCustom := or (eq $profile "api") $mtls }}
@@ -418,66 +435,69 @@ spec:
                     }]
                   }
                   {{- end }}
-                  {{- if $rum }}
-                  # --- consumer profile: RUM/client telemetry (.spec.rum: false renders none) ---
-                  # Web Analytics is ZONE-scoped: one site per zone (a second create is refused with
-                  # 10023 siteInfoForZoneExist), and Cloudflare auto-enrols proxied zones with a site
-                  # plus a catch-all rule (host "*", paths ["*"]) — minutark.ee and eid-demo.com both
-                  # carry one (FU-250). So the claim ADOPTS by construction, no claim field:
-                  #   • the zone already has a site → read it (data source), never write it — its
-                  #     settings (auto_install, lite = the EU-visitor exclusion) stay as they are;
-                  #   • no site → create one (lite = true: Cloudflare's dashboard default, EU
-                  #     visitors not measured).
-                  # The choice is LATCHED at first apply (terraform_data input + ignore_changes): the
-                  # site this Workspace creates appears in the next lookup, and an unlatched predicate
-                  # would destroy it. An import block cannot do this — Terraform 1.5 import ids are
-                  # literals (provider-terraform v1.1.1 embeds 1.5.5; expressions came in 1.6).
-                  # The per-host rule is rendered only when no live catch-all rule covers the zone
-                  # (an auto-enrolled site ships one; adding ours would duplicate it).
+                  # --- consumer profile: RUM/client telemetry (.spec.rum: auto | auto-excluding-eu | off) ---
+                  # Web Analytics is ZONE-scoped: one site per zone (a second create is refused, 10023
+                  # siteInfoForZoneExist), and Cloudflare auto-enrols proxied zones with a site and a
+                  # catch-all rule (host "*") — minutark.ee and eid-demo.com carry one (FU-250). So the
+                  # site is ADOPTED by construction, no claim field: the lookup below exports the
+                  # zone's site tag (output rum_zone_site), and the next render reads it back off the
+                  # observed Workspace into a LITERAL import block — Terraform 1.5 (provider-terraform
+                  # v1.1.1 embeds 1.5.5) accepts only literal import ids. A zone with no site gets one
+                  # created (not off); the site this Workspace created comes back from the lookup and
+                  # its import is then a no-op. Cloudflare's fourth mode, manual snippet install
+                  # (auto_install = false), is not offered until a stack asks for it.
                   # ⚠ Account-level API paths in the cf-api-proxy allowlist: rum/site_info (site
-                  # CRUD + the list lookup) and rum/v2/<ruleset>/rule (rules CRUD).
+                  # CRUD + the list lookup) and rum/v2/<ruleset>/rule. The token needs Account
+                  # Settings Read (every GET) and Write (tofu/cloudflare-token/ingress-write.tf).
                   data "cloudflare_web_analytics_sites" "zone" {
                     account_id = local.account_id
                   }
                   locals {
                     rum_zone_sites = [for s in data.cloudflare_web_analytics_sites.zone.result : s.site_tag if try(s.ruleset.zone_tag, "") == local.zone_id]
                   }
-                  resource "terraform_data" "rum_site_mode" {
-                    input = length(local.rum_zone_sites) > 0 ? "adopt" : "create"
-                    lifecycle {
-                      ignore_changes = [input]
-                    }
+                  output "rum_zone_site" {
+                    value = try(local.rum_zone_sites[0], "")
                   }
+                  {{- if and $rumKnown (or $rumSite (ne $rumMode "off")) }}
+                  {{- if $rumSite }}
+                  import {
+                    to = cloudflare_web_analytics_site.rum
+                    id = "07b08646b26bb43cd3073826f43b73da/{{ $rumSite }}"
+                  }
+                  {{- end }}
+                  # auto: snippet injected for every visitor. auto-excluding-eu (lite): not for EU
+                  # visitors. off: the dashboard's Disable (enabled = false; the API accepts it only
+                  # with auto_install = true).
                   resource "cloudflare_web_analytics_site" "rum" {
-                    count        = terraform_data.rum_site_mode.input == "create" ? 1 : 0
                     account_id   = local.account_id
                     zone_tag     = local.zone_id
                     auto_install = true
-                    enabled      = true
-                    lite         = true
-                    host         = "{{ $host }}"
+                    enabled      = {{ ne $rumMode "off" }}
+                    lite         = {{ ne $rumMode "auto" }}
                   }
-                  # Keyed on the lookup, not the latch: a data source depending on a pending resource
-                  # is read at apply, and the rule's count below must be known at plan.
+                  {{- if ne $rumMode "off" }}
+                  # The per-host rule only where no live catch-all covers the zone (an auto-enrolled
+                  # site ships one). Read through a data source keyed on the lookup: the site
+                  # resource's own rules are unknown at plan whenever it has an update pending.
                   data "cloudflare_web_analytics_site" "rum" {
                     count      = length(local.rum_zone_sites) > 0 ? 1 : 0
                     account_id = local.account_id
                     site_id    = local.rum_zone_sites[0]
                   }
                   locals {
-                    rum_ruleset_id = try(cloudflare_web_analytics_site.rum[0].ruleset.id, data.cloudflare_web_analytics_site.rum[0].ruleset.id)
                     rum_catch_all = length([for r in try(data.cloudflare_web_analytics_site.rum[0].rules, []) : r
                       if r.host == "*" && contains(coalesce(r.paths, []), "*") && coalesce(r.inclusive, false) && !coalesce(r.is_paused, false)]) > 0
                   }
                   resource "cloudflare_web_analytics_rule" "rum" {
                     count      = local.rum_catch_all ? 0 : 1
                     account_id = local.account_id
-                    ruleset_id = local.rum_ruleset_id
+                    ruleset_id = cloudflare_web_analytics_site.rum.ruleset.id
                     host       = "{{ $host }}"
                     inclusive  = true
                     is_paused  = false
                     paths      = ["*"]
                   }
+                  {{- end }}
                   {{- end }}
                   {{- end }}
                   {{- if $xr.spec.originMark }}

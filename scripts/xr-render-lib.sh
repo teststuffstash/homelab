@@ -158,8 +158,12 @@ EOF
 }
 xr_stop() { local p; for p in "${XR_FN_PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; XR_FN_PIDS=(); }
 
-# xr_render <xr-file> <composition> <xrd> <out> — one render; stderr to <out>.err; returns its rc
+# xr_render <xr-file> <composition> <xrd> <out> [<observed-file>] — one render; stderr to
+# <out>.err; returns its rc. <observed-file> mocks composed resources as observed in the cluster
+# (a composition that reads a Workspace's outputs back — the PublicRoute RUM import, FU-250).
 xr_render() {
-  crossplane composition render "$1" "$2" "$XR_FUNCTIONS" --xrd "$3" \
+  local obs=()
+  [ -n "${5:-}" ] && obs=(--observed-resources "$5")
+  crossplane composition render "$1" "$2" "$XR_FUNCTIONS" --xrd "$3" "${obs[@]}" \
     --crossplane-binary "$XR_ENGINE_BIN" --timeout "${XR_RENDER_TIMEOUT:-2m}" > "$4" 2> "$4.err"
 }

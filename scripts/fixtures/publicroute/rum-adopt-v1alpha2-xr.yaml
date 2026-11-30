@@ -1,0 +1,17 @@
+# publicroute-tf-validate fixture — consumer profile, SECOND-pass render: the zone has an auto-enrolled site, rum absent (auto-excluding-eu): import + lite
+# The sibling rum-adopt-v1alpha2-observed.yaml mocks the Workspace's last apply (output rum_zone_site).
+apiVersion: platform.teststuff.net/v1alpha2
+kind: XPublicRoute
+metadata:
+  name: rum-adopt-xr
+spec:
+  claimRef:
+    apiVersion: platform.teststuff.net/v1alpha2
+    kind: PublicRoute
+    name: rum-adopt
+    namespace: default
+  profile: consumer
+  hostname: rum-adopt.default.teststuff.net
+  backend:
+    service: podinfo.default.svc.cluster.local.
+    port: 9898

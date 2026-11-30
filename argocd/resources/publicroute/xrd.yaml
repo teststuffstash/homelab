@@ -8,6 +8,8 @@
 # is the ha claim's mTLS ruleset) — until the aggregation leg lands (docs/cloudflare.md §PublicRoute,
 # completion table; FU-039).
 #
+# v1alpha2: `rum` boolean → enum (auto | auto-excluding-eu | off) 2026-11-30 (FU-250 ruling) — the
+# in-repo claim migrated in the same change; the composition still reads a stored boolean.
 # v1alpha2: `mtls`, `cacheRule`, `rum`, `imports` added 2026-10-26 (the ha.teststuff.net retrofit,
 # FU-039 consumer #2) — all optional and additive like operationalPaths: no storage flip, no
 # stranded composites (docs/cloudflare.md gotchas 4/5). Absent = today's rendering.
@@ -232,13 +234,19 @@ spec:
                     Cache-Control honoured) and the claim does not occupy the zone's cache-settings
                     entry point. For an app, not a page (ha.teststuff.net).
                 rum:
-                  type: boolean
+                  type: string
+                  enum: ["auto", "auto-excluding-eu", "off"]  # quoted: a bare off is YAML 1.1 false
                   description: >-
-                    consumer profile only. Absent or true: render Web Analytics (RUM) for the
-                    route: the zone's existing site (Cloudflare auto-enrols proxied zones) is read,
-                    never written, or one is created if the zone has none; the per-host rule only
-                    when no catch-all rule covers the zone (FU-250). false: render none (no JS beacon
-                    injected into the app's HTML).
+                    consumer profile only. Web Analytics (RUM) for the route's zone — a site is
+                    zone-scoped, so the zone's existing site (Cloudflare auto-enrols proxied zones) is
+                    adopted and set to this mode, or one is created if the zone has none (FU-250).
+                    auto: the JS snippet is injected for every visitor. auto-excluding-eu (the
+                    default when absent — Cloudflare's dashboard default): injected except for
+                    visitors in the EU, who are not measured. off: the zone's site is disabled (an
+                    auto-enrolled site would otherwise keep injecting); a zone with no site gets
+                    none. Cloudflare's manual snippet installation mode is not offered until a stack
+                    asks for it. Write "off" QUOTED (a bare off is a YAML boolean). Was a boolean
+                    before 2026-11-30 (false = off).
                 imports:
                   type: object
                   description: >-
