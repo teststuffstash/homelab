@@ -10,7 +10,7 @@ import pytest
 from .world import ISLAND, WORLDS, UnrecordedCall, World, parse_provenance
 
 RECORDER = ISLAND / "scripts" / "record_world.py"
-RECORDED = ["pr-handoff", "pr-board", "pr-merges", "goal-checkpoint"]
+RECORDED = ["pr-handoff", "pr-board", "pr-merges", "goal-checkpoint", "issue-board"]
 REPO = "teststuffstash/homelab"
 
 # GitHub's token formats (classic/OAuth/user-to-server/server-to-server/refresh `gh[opsur]_`, fine-grained
@@ -158,6 +158,50 @@ def test_recorder_fetches_the_board_snapshot_once_and_records_that_fetch(tmp_pat
     assert (out / "pr-board" / "pr-list.json").read_bytes() == (w / "r1.json").read_bytes()
     assert (out / "pr-board" / f"api.commits.{oid}.status.json").is_file()  # per-PR reads follow that snapshot's head
     assert len(run.argvs) == len(reads)  # every read once, nothing else
+
+
+def _issue_board_src(tmp_path: Path, issues: list[dict]) -> World:
+    rw = _recorder_module()
+    plan = rw.plan_issue_board(["7"])
+    src = tmp_path / "ib-src"
+    src.mkdir()
+    reads = [(["api", f"repos/{REPO}"], {"private": False, "visibility": "public"})]
+    reads += [(r.argv, issues if r.argv[:2] == ["issue", "list"] else []) for r in plan.reads]
+    lines = ["reads:"]
+    for i, (argv, body) in enumerate(reads):
+        (src / f"r{i}.json").write_text(json.dumps(body))
+        lines += [f"  - argv: {json.dumps(argv)}", f'    file: "r{i}.json"']
+    (src / "provenance.yaml").write_text("\n".join([*lines, "writes:"]) + "\n")
+    return World("ib-src", root=tmp_path)
+
+
+def test_issue_board_plan_is_the_two_lists_and_each_named_issues_comments_and_events_and_no_write():
+    plan = _recorder_module().plan_issue_board(["3448", "3461"])
+    assert plan.writes == []
+    assert [r.file for r in plan.reads] == [
+        "issue-list.json", "pr-list.json",
+        "api.issues.3448.comments@per_page=100.json", "api.issues.3448.events@per_page=100.json",
+        "api.issues.3461.comments@per_page=100.json", "api.issues.3461.events@per_page=100.json",
+    ]
+    assert plan.reads[0].argv[:8] == ["issue", "list", "--repo", REPO, "--state", "open", "--limit", "200"]
+    assert plan.reads[1].argv[:8] == ["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100"]
+
+
+def test_issue_board_records_each_read_once(tmp_path):
+    out = tmp_path / "out"
+    run = _issue_board_src(tmp_path, [{"number": 1}]).run([sys.executable, str(RECORDER), "issue-board", "7", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert len(run.argvs) == 1 + 4  # visibility, two lists, comments and events of #7
+    prov = parse_provenance((out / "issue-board" / "provenance.yaml").read_text("utf-8"))
+    assert prov["writes"] == [] and "rest_description" not in prov
+    assert not (out / "issue-board" / "schemas").exists()
+
+
+def test_issue_board_fails_when_the_issue_list_answers_200_entries(tmp_path):
+    out = tmp_path / "out"
+    run = _issue_board_src(tmp_path, [{"number": n} for n in range(200)]).run([sys.executable, str(RECORDER), "issue-board", "7", "--out", str(out)])
+    assert run.rc != 0 and "200" in run.stderr
+    assert not (out / "issue-board").exists()
 
 
 def test_add_pull_commits_issues_the_visibility_read_then_one_read_per_item(tmp_path):
