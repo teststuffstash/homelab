@@ -69,7 +69,7 @@ not `automerge` (the mechanical class — no review), not `agent/error`, not `ag
 newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-398`). Green
 means every check context's newest non-CANCELLED conclusion is SUCCESS/NEUTRAL/SKIPPED and every
 required context of the default branch's ruleset is present (an unreadable ruleset is treated as
-none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted, for a first review and for a re-review (ADR-125: an update-branch merge does
+none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted, for a first review and for a re-review ⚖ (alternative: hold a BEHIND re-review until SCAN-UPDATER-UNSTRAND brings the PR current) (ADR-125: an update-branch merge does
 not dismiss a review); DIRTY is not. A PR named in `--reviewing` has a live reviewer. A lane whose oldest candidate has one yields no
 pick this pass: reviews run one at a time per lane (the old member: `agents/review-reflex.sh:377` takes the lane's oldest,
 `:514` skips it when it is under review). An assembly PR (head `goal/**`) is reviewed with the goal rubric
@@ -119,7 +119,7 @@ cell, `—` is "none" (in `body edit`: not read). In `body edit`, `after` = `las
 | list-lacks-field ⚖ | pr-board | `#101` → master | CLEAN | green | never reviewed | — | — | the open list's entry for `#101` has no `baseRefName` field | unreadable |
 | cr-body-edit-picked | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | — | `#101` |
 | cr-body-edit-before-verdict-held | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | before | — | none |
-| cr-merge-commit-body-edit-picked | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | after | — | `#101` |
+| cr-merge-commit-body-edit-picked ⚖ | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | after | — | `#101` |
 | cr-last-edited-unreadable-held ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | the last-edited call exits 1 | none (warning) |
 
 `not armed` in the open-PRs cell overrides `autoMergeRequest` to null, as `named in --reviewing` stands for the argument.
