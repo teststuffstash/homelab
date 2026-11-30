@@ -55,7 +55,7 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 
 | world | what it is | used by |
 |---|---|---|
-| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | no row yet: the rows of SCAN-SIGNAL-PHASE, -DISPATCH and -CLASS, when they are cut (#3891) |
+| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | SCAN-SIGNAL-PHASE, SCAN-SIGNAL-CLASS; no row yet of SCAN-SIGNAL-DISPATCH (#3891) |
 
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 
