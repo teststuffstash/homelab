@@ -12,7 +12,16 @@ from pathlib import Path
 import pytest
 
 from .old_subjects import MAJOR_HANDOFF_DIR, UPDATER_DIR, old_major_handoff, old_updater
-from .replay import ReplayRed, expected_for, load_family, load_rows, row_verdict, run_row
+from .replay import (
+    FIXTURES,
+    ReplayRed,
+    expected_for,
+    load_family,
+    load_rows,
+    row_verdict,
+    run_actions_case,
+    run_row,
+)
 from .rules import ISLAND
 
 FAMILIES = {
@@ -122,3 +131,48 @@ def test_neg_c_rule_marker_checks_spec_headings(tmp_path):
     good = _collect(tmp_path / "good", "SCAN-HANDOFF-GATE")
     assert good.returncode == 0, good.stdout + good.stderr
     assert "1 test collected" in good.stdout
+
+
+# ── mode: actions (homelab#3933) ───────────────────────────────────────────────────────────────────
+
+ACTIONS_FAMILIES = ("review-pick", "assembly-review-dispatch")
+
+
+def _actions_dirs():
+    for fam in ACTIONS_FAMILIES:
+        for d in sorted((FIXTURES / fam).iterdir()):
+            if (d / "fixture.yaml").is_file():
+                yield pytest.param(d, id=f"{fam}/{d.name}")
+
+
+@pytest.mark.parametrize("fixture", list(_actions_dirs()))
+def test_actions_old_member_replays_green(fixture):
+    """Positive control: the old member's stream equals the fixture's expected/actions.txt, byte for byte."""
+    actual, expected = run_actions_case(fixture)
+    assert actual == expected
+
+
+def test_actions_family_case_counts():
+    assert len([p for p in _actions_dirs() if p.id.startswith("review-pick/")]) >= 9
+    assert len([p for p in _actions_dirs() if p.id.startswith("assembly-review-dispatch/")]) >= 2
+
+
+def test_neg_actions_one_changed_line_reds_the_case(tmp_path):
+    """A temp copy of a case whose expected/actions.txt differs by one line reds (the copy keeps the `../` sibling parts)."""
+    root = tmp_path / "review-pick"
+    shutil.copytree(FIXTURES / "review-pick", root)
+    victim = root / "two-lanes-two-picks"
+    actual, expected = run_actions_case(victim)
+    assert actual == expected
+    tpl = victim / "expected" / "actions.txt"
+    lines = tpl.read_text("utf-8").splitlines(keepends=True)
+    lines[0] = lines[0].rstrip("\n") + " ALTERED\n"
+    tpl.write_text("".join(lines), "utf-8")
+    actual, expected = run_actions_case(victim)
+    assert actual != expected
+    assert actual.splitlines()[1:] == expected.splitlines()[1:]
+
+
+def test_actions_refuses_a_table_fixture():
+    with pytest.raises(ReplayRed, match="not a `mode: actions` fixture"):
+        run_actions_case(FIXTURES / "updater")
