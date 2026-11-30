@@ -159,9 +159,11 @@ each with its own snapshot:
   override naming no catalog row is listed only when it is a complete row of its own (a cost and
   both limits) — and an id the catalog read DROPPED this refresh names no row and is never
   re-listed (#2933: the complete-row branch would list it with a guessed `openai` dialect, which
-  the ruling forbids). The console request carries the Go key as a bearer, a `User-Agent` and a
-  fresh `x-opencode-session` — Cloudflare answers 1010 to a bare client; the catalog read carries
-  no credential. With no Go key (`OPENCODE_GO_API_KEY` unset) the source sends no request at all
+  the ruling forbids). The console request carries the Go key as a bearer and a `User-Agent`
+  (`agent-gateway/<version> (go-catalog)`, the one every read sends) — Cloudflare answers 1010 to a
+  bare client — and no `x-opencode-session` ⚖: the console answers this key 403
+  `{"_tag":"Forbidden"}` when the header is present and 200 without it (the operator's probe of
+  2026-11-25, homelab#3538); the catalog read carries no credential. With no Go key (`OPENCODE_GO_API_KEY` unset) the source sends no request at all
   and its refresh is `fetch-failed`. The two reads are one source: the first that fails ends the refresh with its
   outcome (the log line names the read: unverified — expected, no row), and the merged listing is
   the one snapshot admission reads.
@@ -330,7 +332,7 @@ the page, `limits` = the Go models list); `x_opencode_session?` = the `x-opencod
 
 | description | read | authorization? | user_agent? | x_opencode_session? |
 |---|---|---|---|---|
-| the console read carries the key and a client identity | config | `Bearer <the Go key>` | `agent-gateway/<version> (go-catalog)` | a UUID, new on every fetch |
+| the console read carries the key and a client identity, and no session header ⚖ | config | `Bearer <the Go key>` | `agent-gateway/<version> (go-catalog)` | absent |
 | the catalog read carries no credential | catalog | absent | `agent-gateway/<version> (go-catalog)` | absent |
 | the docs fetch carries no credential | docs | absent | `agent-gateway/<version> (go-catalog)` | absent |
 | the limits read carries no credential ⚖ | limits | absent | `agent-gateway/<version> (go-catalog)` | absent |
