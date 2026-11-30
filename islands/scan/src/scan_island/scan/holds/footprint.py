@@ -58,7 +58,7 @@ def footprint_script() -> Path:
 
 
 def footprint_of(repo: str, issue: dict) -> str:
-    """The `Touches` of the issue's list-entry body; no key, or a refused block, is `*`."""
+    """The `Touches` of the issue's list-entry body; no key, an empty value, or a refused block, is `*`."""
     n = issue["number"]
     try:
         keys, _stderr = parse_body(f"{repo}#{n}", issue["body"] or "")
@@ -67,7 +67,7 @@ def footprint_of(repo: str, issue: dict) -> str:
             return "*"
         raise unreadable(repo, r.line.removeprefix(f"UNREADABLE: {repo}#{n} ")) from None
     touches = keys.get("Touches")
-    return "*" if touches is None else str(touches)
+    return "*" if not (touches or "").strip() else str(touches)
 
 
 def overlaps(repo: str, script: Path, a: str, b: str) -> bool:

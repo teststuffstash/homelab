@@ -150,6 +150,15 @@ def test_refused_body_reads_as_everything(tmp_path, monkeypatch):
     assert r.stdout.splitlines() == [HELD]
 
 
+@pytest.mark.parametrize("holder, queued", [("", "docs/intake/scan.md"), ("docs/intake/scan.md", "")], ids=["bare in-progress", "bare queued"])
+def test_bare_touches_reads_as_everything(tmp_path, monkeypatch, holder, queued):
+    clean_env(monkeypatch)
+    w = board(["agent/in-progress"], holder, queued, 2000)
+    r = run(w, tmp_path, UNIT.format(clause="queued-dispatch", cls="build"), GOOD)
+    assert r.rc == 0
+    assert r.stdout.splitlines() == [HELD]
+
+
 def test_five_field_unit_is_held(tmp_path, monkeypatch):
     clean_env(monkeypatch)
     r = run(default_board(), tmp_path, "unit queued-dispatch|homelab|issue-3887|build|3879 goal/x\n", GOOD)
