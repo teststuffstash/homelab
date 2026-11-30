@@ -48,6 +48,11 @@ COMMIT_REVIEW_PROBE = {
     "commits": [{"oid": str, "committedDate": str}],
     "reviews": [{"author": Nullable({"login": str}), "state": str, "submittedAt": str}],
 }
+LAST_EDITED = {"data": {"repository": {"pullRequest": {"number": int, "lastEditedAt": Nullable(str)}}}}
+LAST_EDITED_QUERY = (
+    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)"
+    "{pullRequest(number:$number){number lastEditedAt}}}"
+)
 PULL_COMMITS = merges.PULL_COMMITS_READ
 BREAKER_PROBE = {
     "commits": [{"oid": str, "committedDate": str}],
@@ -91,6 +96,19 @@ def _bot(review: dict, bot: str) -> bool:
     return author is not None and author["login"].removesuffix("[bot]") == bot
 
 
+def _last_edited(slug: str, n: int) -> str | None:
+    """The pull request's `lastEditedAt` ("" for a body never edited); None when the read is unreadable (a failing call,
+    a non-JSON answer, a non-empty `errors`, or an answer without the PR's `number` or the key `lastEditedAt`)."""
+    owner, name = slug.split("/", 1)
+    answer = renovate.read(
+        "api", "graphql", "-f", f"query={LAST_EDITED_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={n}",
+        shape=LAST_EDITED,
+    )
+    if answer is None or answer.get("errors"):
+        return None
+    return answer["data"]["repository"]["pullRequest"]["lastEditedAt"] or ""
+
+
 def _candidate(slug: str, pr: dict, bot: str, required: list[str]) -> bool | None:
     """True when the PR is reviewable now, False when not, None when one of its own reads is unreadable."""
     n = pr["number"]
@@ -100,7 +118,13 @@ def _candidate(slug: str, pr: dict, bot: str, required: list[str]) -> bool | Non
     content = max((c["committedDate"] for c in probe["commits"] if not c["merge"]), default="")
     verdicts = [r["submittedAt"] for r in probe["reviews"] if r["state"] in VERDICTS]
     if pr["reviewDecision"] == "CHANGES_REQUESTED" and not content > max(verdicts, default=""):
-        return False
+        # no newer content: reviewable again only when the body was edited after the newest verdict
+        edited = _last_edited(slug, n)
+        if edited is None:
+            _warn(slug, f"#{n} last-edited read unreadable — not reviewable again this pass")
+            return False
+        if not edited > max(verdicts, default=""):
+            return False
     if max((r["submittedAt"] for r in probe["reviews"] if _bot(r, bot) and r["state"] == "APPROVED"), default="") > content:
         return False
     pull = renovate.read("api", f"repos/{slug}/pulls/{n}", shape=PULL)

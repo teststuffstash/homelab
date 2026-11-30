@@ -1,0 +1,88 @@
+# BEHAVIOUR fixture for ScanIslandMemberErred (homelab#3876, Goal #3874 pin 4): fires when the new
+# member's last run erred and nothing cleared it for 45m; quiet at 44m, after recovery, for the
+# old script's series, and with no series at all.
+#
+#   devbox run -- promtool test rules argocd/resources/pushgateway/scan-island-member.promtool-test
+#   (and in CI: `devbox run prometheus-rules-lint` runs every *.promtool-test under argocd/)
+rule_files:
+  - scan-island-member.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - name: new-erred-45m-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_erred{impl="new",member="updater",repo="homelab",job="scan_island_member"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - eval_time: 44m
+        alertname: ScanIslandMemberErred
+        exp_alerts: []
+      - eval_time: 46m
+        alertname: ScanIslandMemberErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: updater
+              repo: homelab
+              job: scan_island_member
+  - name: new-erred-44m-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_erred{impl="new",member="updater",repo="homelab",job="scan_island_member"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - eval_time: 44m
+        alertname: ScanIslandMemberErred
+        exp_alerts: []
+  - name: new-erred-recovers-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_erred{impl="new",member="updater",repo="homelab",job="scan_island_member"}'
+        values: '1+0x30 0+0x30'
+    alert_rule_test:
+      - eval_time: 46m
+        alertname: ScanIslandMemberErred
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: ScanIslandMemberErred
+        exp_alerts: []
+  - name: old-erred-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_erred{impl="old",member="updater",repo="homelab",job="scan_island_member"}'
+        values: '1+0x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: ScanIslandMemberErred
+        exp_alerts: []
+  - name: handoff-erred-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_erred{impl="new",member="major-handoff",repo="oracle-fleet",job="scan_island_member"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - eval_time: 46m
+        alertname: ScanIslandMemberErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: major-handoff
+              repo: oracle-fleet
+              job: scan_island_member
+  - name: no-series-quiet
+    interval: 1m
+    input_series:
+      - series: 'up{job="unrelated"}'
+        values: '1+0x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: ScanIslandMemberErred
+        exp_alerts: []

@@ -48,7 +48,7 @@ A recorded kube world holds the whole answer of each `kubectl` read, one file pe
 |---|---|---|
 | `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | `dispatch#SCAN-DISPATCH-ITEM`; the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
 | `kube-sessions` | the `app=agent-coordinator` pods of namespace `platform-agents` (item session pods and the janitor), all of them and then the non-terminal ones, recorded from the seat while one item session ran, recorded whole | no row yet: the session-pod rows of the dispatch track (SCAN-DISPATCH-ATOMIC, -ADMISSION, -RERUN), when they are cut (#3890) |
-| `kube-workflows` | the Argo Workflow objects of namespace `platform-agents` (the scan, review and probe workflows: cron-fired and Sensor-fired), as one list read, recorded from the seat, recorded whole; beyond the pod fields, each template's `script.source`, `podSpecPatch`, `resource.manifest` and the stored template copies are blanked, and parameter values are kept (stack, repo and item names of this public repo) | no row yet: SCAN-SIGNAL-DISPATCH's wake rows, when they are cut (#3891) |
+| `kube-workflows` | the Argo Workflow objects of namespace `platform-agents` (the scan, review and probe workflows: cron-fired and Sensor-fired), as one list read, recorded from the seat, recorded whole; beyond the pod fields, each template's `script.source`, `podSpecPatch`, `resource.manifest` and the stored template copies are blanked, and parameter values are kept (stack, repo and item names of this public repo) | SCAN-SIGNAL-DISPATCH |
 
 ## Recorded pushgateway worlds
 
@@ -56,7 +56,7 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 
 | world | what it is | used by |
 |---|---|---|
-| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | SCAN-SIGNAL-PHASE, SCAN-SIGNAL-CLASS; no row yet of SCAN-SIGNAL-DISPATCH (#3891) |
+| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | SCAN-SIGNAL-PHASE, SCAN-SIGNAL-CLASS, SCAN-SIGNAL-DISPATCH |
 
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 

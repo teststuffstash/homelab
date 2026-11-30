@@ -38,6 +38,13 @@ one entry to `provenance.yaml`'s `reads`, with its own `recorded_at` and `record
 both are added as `--add base-ci` is: the answer file written, one entry per read appended to `provenance.yaml`'s
 `reads` with its own `recorded_at` and `recorder_commit`, no recorded read performed again.
 
+    uv run --frozen python scripts/record_world.py <world> --add last-edited
+
+`--add last-edited` adds, for each recorded item, the pull request's body edit time (`gh api graphql`, one query
+naming `number` and `lastEditedAt`); added as `--add base-ci` is. A graphql answer file is named
+`api.graphql.<key>.json`, `<key>` the first twelve hex characters of the SHA-1 of the arguments after `graphql`
+joined by newlines; the recorder refuses to write one file name twice in a run.
+
     uv run --frozen python scripts/record_world.py pr-board --add writes
 
 `--add writes` performs no read. It appends to `provenance.yaml`'s `writes` the declarations the world lacks
@@ -73,6 +80,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import re
 import shutil
@@ -146,6 +154,10 @@ def file_for(argv: list[str]) -> str:
         return "issue-list.json"
     if argv[:2] == ["pr", "view"]:
         return f"pr-view-{argv[2]}.{argv[argv.index('--json') + 1]}.json"
+    if argv[:2] == ["api", "graphql"]:
+        # every graphql read has argv[1] == "graphql": the name carries a key of the arguments after it
+        key = hashlib.sha1("\n".join(argv[2:]).encode()).hexdigest()[:12]
+        return f"api.graphql.{key}.json"
     if argv[0] == "api":
         path = argv[1].removeprefix(f"repos/{REPO}/")
         return "api." + path.replace("/", ".").replace("?", "@") + ".json"
@@ -222,6 +234,18 @@ def base_ci_read() -> list[str]:
 def branch_rules_read() -> list[str]:
     """The read of the rules that apply to the default branch `master` (answers 200 without a token)."""
     return ["api", f"repos/{REPO}/rules/branches/master"]
+
+
+LAST_EDITED_QUERY = (
+    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)"
+    "{pullRequest(number:$number){number lastEditedAt}}}"
+)
+
+
+def last_edited_read(n: str) -> list[str]:
+    """The read of one pull request's body edit time (`lastEditedAt`; `null` for a body never edited)."""
+    owner, name = REPO.split("/")
+    return ["api", "graphql", "-f", f"query={LAST_EDITED_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={n}"]
 
 
 def issue_comments_read(n: str) -> list[str]:
@@ -496,10 +520,14 @@ def _add_reads(args: argparse.Namespace, label: str, make: Callable) -> int:
     refuse_private(REPO)  # before any other read
     commit = recorder_commit()
     reads = [Read(argv, "") for argv in make(_recorded_items(text))]
+    names: set[str] = set()
     for r in reads:
         r.file = file_for(r.argv)
         if (world / r.file).exists() or f"file: {_y(r.file)}" in text:
             raise SystemExit(f"record_world: {args.world} already holds {r.file}")
+        if r.file in names:
+            raise SystemExit(f"record_world: this run would write {r.file} twice")
+        names.add(r.file)
     answers: list[bytes] = []  # every read first: a failing read leaves the world untouched
     for r in reads:
         answers.append(perform(r))
@@ -533,6 +561,13 @@ def add_issue_comments(args: argparse.Namespace) -> int:
     if args.prs:
         raise SystemExit("record_world: --add issue-comments takes no pull request: it reads the world's recorded items")
     return _add_reads(args, "issue-comments", lambda items: [issue_comments_read(str(n)) for n in items])
+
+
+def add_last_edited(args: argparse.Namespace) -> int:
+    """`--add last-edited`: the body-edit-time read (`gh api graphql`) for each recorded item."""
+    if args.prs:
+        raise SystemExit("record_world: --add last-edited takes no pull request: it reads the world's recorded items")
+    return _add_reads(args, "last-edited", lambda items: [last_edited_read(str(n)) for n in items])
 
 
 def add_writes(args: argparse.Namespace) -> int:
@@ -621,12 +656,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "writes", "issue-reads"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "writes", "issue-reads"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "writes": add_writes, "issue-reads": add_issue_reads}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "writes": add_writes, "issue-reads": add_issue_reads}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
