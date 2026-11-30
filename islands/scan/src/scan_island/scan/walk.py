@@ -70,19 +70,22 @@ def lost(repo: str, unit: Unit, others: list[Unit]) -> int | None:
     events = api(f"repos/{repo}/issues/{n}/events?per_page=100")
     if events is None:
         return None
-    queued = [e["created_at"] for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "agent/queued"]
-    if not queued:
-        return None
-    since = max(when(t) for t in queued)
-    count = 0
-    for item in dict.fromkeys(number(o) for o in others):
-        comments = api(f"repos/{repo}/issues/{item}/comments?per_page=100")
-        if comments is None:
+    try:
+        queued = [e["created_at"] for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "agent/queued"]
+        if not queued:
             return None
-        for c in comments:
-            if (c.get("body") or "").startswith("<!-- agent-summary -->"):
-                count += sum(1 for ts in EVENT.findall(c["body"]) if when(ts) > since)
-    return count
+        since = max(when(t) for t in queued)
+        count = 0
+        for item in dict.fromkeys(number(o) for o in others):
+            comments = api(f"repos/{repo}/issues/{item}/comments?per_page=100")
+            if comments is None:
+                return None
+            for c in comments:
+                if (c.get("body") or "").startswith("<!-- agent-summary -->"):
+                    count += sum(1 for ts in EVENT.findall(c["body"]) if when(ts) > since)
+        return count
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
 
 
 def pick(repo: str, lane: list[Unit], threshold: int) -> Unit:
@@ -90,7 +93,7 @@ def pick(repo: str, lane: list[Unit], threshold: int) -> Unit:
     if any(u.clause in ABOVE for u in lane):
         for unit in lane:
             if unit.clause in CANDIDATES and unit.item.startswith("issue-"):
-                count = lost(repo, unit, [o for o in lane if o is not unit])
+                count = lost(repo, unit, [o for o in lane if number(o) != number(unit)])
                 if count is None:
                     print(f"aging: {repo}#{number(unit)} — no readable `agent/queued` labeled event; ordinary walk this pass", file=sys.stderr)
                 elif count >= threshold:

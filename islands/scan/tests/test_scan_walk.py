@@ -93,3 +93,46 @@ def test_a_line_naming_another_clause_is_an_error(tmp_path):
     argv = ["sh", "-c", 'exec "$@" < "$UNITS"', "sh", sys.executable, "-m", "scan_island.scan.walk", REPO, "--default-branch", "master"]
     run = World(WORLD).run(argv, env={"UNITS": str(units)})
     assert run.rc == 2 and "bogus issue-1 master" in run.stderr and run.stdout == ""
+
+
+COMMENTS_3461 = "api.issues.3461.comments@per_page=100.json"
+
+
+def _walk(w: World, text: str, tmp_path):
+    units = tmp_path / "u.txt"
+    units.write_text(text, "utf-8")
+    argv = ["sh", "-c", 'exec "$@" < "$UNITS"', "sh", sys.executable, "-m", "scan_island.scan.walk", REPO, "--default-branch", "master"]
+    return w.run(argv, env={"UNITS": str(units)})
+
+
+def _summary(n: int, ts: str = NEWER) -> str:
+    return "<!-- agent-summary -->\n" + "".join(f"- run <!-- agent-event kind=dispatch ts={ts} -->\n" for _ in range(n))
+
+
+def test_a_unit_does_not_count_its_own_items_dispatches(tmp_path):
+    w = World(WORLD)
+    w.set(COMMENTS_3461, (3, "body"), _summary(3))
+    w.set(COMMENTS_3448, (0, "body"), _summary(0))
+    run = _walk(w, "changes-requested pr-3448 master\ngoal-decompose issue-3461 master\ngoal-checkpoint issue-3461 master\n", tmp_path)
+    assert run.rc == 0, run.stderr
+    assert run.stdout == f"spawn changes-requested {REPO}#3448 base=master\n"
+    assert [a[1] for a in run.argvs if a[:1] == ["api"]] == [f"repos/{REPO}/issues/3461/events?per_page=100", f"repos/{REPO}/issues/3448/comments?per_page=100"]
+
+
+@pytest.mark.parametrize("ts", ["not-a-time", "2026-11-30T01:00:00"], ids=["unparsable-ts", "tz-less-ts"])
+def test_a_malformed_marker_is_an_unreadable_probe(ts, tmp_path):
+    w = World(WORLD)
+    w.set(COMMENTS_3448, (0, "body"), _summary(3, ts))
+    run = _walk(w, "changes-requested pr-3448 master\ngoal-decompose issue-3461 master\n", tmp_path)
+    assert run.rc == 0, run.stderr
+    assert run.stdout == f"spawn changes-requested {REPO}#3448 base=master\n"
+    assert len([x for x in run.stderr.splitlines() if x.startswith("aging:")]) == 1
+
+
+def test_an_event_without_a_usable_created_at_is_an_unreadable_probe(tmp_path):
+    w = World(WORLD)
+    w.set(EVENTS_3461, (5, "created_at"), None)
+    run = _walk(w, "changes-requested pr-3448 master\ngoal-decompose issue-3461 master\n", tmp_path)
+    assert run.rc == 0, run.stderr
+    assert run.stdout == f"spawn changes-requested {REPO}#3448 base=master\n"
+    assert len([x for x in run.stderr.splitlines() if x.startswith("aging:")]) == 1
