@@ -103,7 +103,7 @@ for xr in "$FIXTURES"/*-xr.yaml; do
   obs="${xr%-xr.yaml}-observed.yaml"
   if [ -f "$obs" ]; then
     tag="$(yq -r '.status.atProvider.outputs.rum_zone_site // ""' "$obs")"
-    if [ -n "$tag" ] && ! printf '%s\n' "$modules" | grep -q "id = \".*/$tag\""; then
+    if [ -n "$tag" ] && ! grep -q -- "id = \".*/$tag\"" <<< "$modules"; then
       echo "publicroute-tf-validate: FAIL — fixture '$name': observed rum_zone_site $tag rendered no import block" >&2; exit 1
     fi
   fi
