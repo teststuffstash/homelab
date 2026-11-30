@@ -42,7 +42,7 @@
       }
     },
     "unit": {
-      "description": "One dispatchable decision. 3 fields for the PR clauses, 4 with the issue's class, 5 with the parent Goal.",
+      "description": "One dispatchable decision. 3 fields for the PR clauses, 4 with the issue's class, 5 with the native parent's number.",
       "type": "string",
       "pattern": "^(c4c5-redispatch|arbitrate|changes-requested|merge-conflict|unarmed-major|infra-enrich|ci-red|merged-closeout|goal-checkpoint|goal-decompose|queued-dispatch)\\|[A-Za-z0-9._-]+\\|(issue|pr)-[0-9]+(\\|[a-z]*(\\|[0-9]+)?)?$"
     },
