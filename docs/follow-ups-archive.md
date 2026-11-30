@@ -13,7 +13,7 @@ coordinate in a never-reused namespace — and stays untouched, forever.
 - **FU-134** *(archived 2026-11-30)* — **Platform web search (`POST /search` on the old egress proxy): dropped by
       operator ruling** — 0 calls in 7 d (Loki, positive control), never ported to the gateway; claude rides keep
       native WebSearch, other harnesses' env card says "Web research: NO". Handler, `AGENT_SEARCH_URL` and the
-      card line removed (PR on `fix/fu-134-drop-search`).
+      card line removed (PR #4022).
 - **FU-168** *(archived 2026-11-25)* — **Dispatch revisit (cron-woken dispatches): handed to the scan island's intake.** Not resolved: the open points
       moved verbatim into homelab#3771 (operator ruling 2026-11-25), where the island's sitting re-tests each one.
 - **FU-201** *(archived 2026-11-25)* — **Arbitrate 're-dispatch stronger' carrier: handed to the scan island's intake.** Not resolved: the open points
