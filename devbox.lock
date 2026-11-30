@@ -1858,6 +1858,44 @@
         }
       }
     },
+    "terraform-providers.hashicorp_http@3.6.2": {
+      "last_modified": "2026-10-02T22:55:44Z",
+      "resolved": "github:NixOS/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679#terraform-providers.hashicorp_http",
+      "source": "devbox-search",
+      "version": "3.6.2",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/agq1wcj3nssin5sj51xyivv729fjagyf-terraform-provider-http-3.6.2",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/agq1wcj3nssin5sj51xyivv729fjagyf-terraform-provider-http-3.6.2"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/wlwbspjk308dsngb8mn6lrflsbiwm754-terraform-provider-http-3.6.2",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/wlwbspjk308dsngb8mn6lrflsbiwm754-terraform-provider-http-3.6.2"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/v7wi8c7q98pqgrwc14hil79zqcff02dg-terraform-provider-http-3.6.2",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/v7wi8c7q98pqgrwc14hil79zqcff02dg-terraform-provider-http-3.6.2"
+        }
+      }
+    },
     "wireguard-tools@latest": {
       "last_modified": "2026-11-13T07:26:56Z",
       "resolved": "github:NixOS/nixpkgs/e126e9e73c335158ff8279ac14d5f4afec153716#wireguard-tools",
