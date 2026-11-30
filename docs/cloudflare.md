@@ -71,7 +71,7 @@ Skip it takes the zone's custom phase: **one such claim per zone** until aggrega
 app rather than a page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's
 zone default (static file extensions only, origin `Cache-Control` honoured) and does not take the
 zone's `http_request_cache_settings` entry point; `rum: false` renders no Web Analytics (no beacon
-injected into the app's HTML, and no FU-250 403 holding the Workspace red). Absent = on, so the
+injected into the app's HTML). Absent = on, so the
 existing claims render unchanged.
 
 **Adoption (`.spec.imports`, 2026-10-26):** `{dnsRecordId, ruleset: {id, name}}` renders Terraform
@@ -426,9 +426,18 @@ queryable on free, and at our traffic volumes sampling ≈ 100%: that's the inci
 "log", fetched on demand from the jail.
 
 **Web Analytics (RUM), free, built for consumer-profile routes** (built #1305, merged 2026-09-02):
-the consumer profile renders `cloudflare_web_analytics_site` (auto_install = true, enabled = true)
-and `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) for each consumer-profile
-claim. The JS beacon auto-installs on orange-clouded pages under the route hostname. Requires
+a Web Analytics site is ZONE-scoped (one per zone; a second create is refused, 10023
+`siteInfoForZoneExist`) and Cloudflare auto-enrols proxied zones with a site plus a catch-all rule
+(host `*`) — minutark.ee and eid-demo.com both carry one. So the consumer profile ADOPTS by
+construction (FU-250): it looks the zone's site up (`cloudflare_web_analytics_sites`) and only
+reads it — its `lite` (EU visitors excluded) and `auto_install` stay as Cloudflare set them; a
+zone with no site gets `cloudflare_web_analytics_site` created (auto_install, `lite = true`, the
+dashboard default). The adopt/create choice is latched at the Workspace's first apply
+(`terraform_data` + `ignore_changes`), because an `import` block cannot take a looked-up id on
+Terraform 1.5. `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) renders only when
+no catch-all rule covers the zone. A known edge: the claim that CREATED a zone's site destroys it
+on deletion, and a sibling claim that adopted it then fails its lookup until re-created.
+The JS beacon auto-installs on orange-clouded pages under the route hostname. Requires
 account-scoped API paths in the cf-api-proxy allowlist (added by #1322/#1324). Not wanted for
 `ha.teststuff.net` (an app behind mTLS, not a page we optimize): its claim sets `rum: false`. The IdP OIDC login flow
 and oracle's public "sales" page are the first real browser-facing surfaces that will exercise
