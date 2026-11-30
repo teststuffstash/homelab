@@ -1,0 +1,10 @@
+# Written by scripts/record_kube_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "kube-workflows"
+namespace: "platform-agents"
+recorded_at: "2026-11-30T03:16:24Z"
+recorder: "islands/scan/scripts/record_kube_world.py"
+recorder_commit: "52958dd7e9fd912c92e7c84aaf8ba29256216f97"
+blanked: ["env[].value", "args[]", "command[]", "metadata.annotations[kubectl.kubernetes.io/last-applied-configuration]", "script.source", "podSpecPatch", "resource.manifest", "templates.inputs/outputs.parameters[].value|default", "status.storedWorkflowTemplateSpec.arguments.parameters[].value", "status.message", "status.nodes.*.message", "status.nodes.*.outputs.result", "status.nodes.*.inputs/outputs.parameters[].value|default"]
+reads:
+  - argv: ["kubectl", "-n", "platform-agents", "get", "workflows.argoproj.io", "-o", "json"]
+    file: "get.workflows.platform-agents.json"
