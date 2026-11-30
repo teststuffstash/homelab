@@ -48,7 +48,7 @@ launcher builds the harness command — never `--run` with it), `--work-branch <
 resumes that PR branch), `--ref <base>`, `--max-turns <n>`, `--context-repo <url>` (repeatable),
 and the operator overrides `--harness`, `--model`, `--docker`, `--size`, `--no-arm`,
 `--openrouter-secret`, `--no-attach`. A flag the grammar does not know is a usage refusal, never
-swallowed — a bare `--help` used to become the repo name. `--max-turns` sets both harnesses' caps
+swallowed — a bare `--help` used to become the repo name. A parse that meets no unknown flag refuses nothing and prints nothing. `--max-turns` sets both harnesses' caps
 at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decided after the parse.
 `--model` is an override on the old path and a refusal on a gateway ride
 ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)).
@@ -58,7 +58,7 @@ at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decid
 #### What the parse leaves behind
 
 Legend: `argv` = the flags after the repo; `goose_max_turns?` / `claude_max_turns?` = the
-exported caps (`<unset>` = not exported).
+exported caps (`<unset>` = not exported). `—` in a cap cell = the parse refused before any cap was exported. `rc?` = the parse's own exit (0 = it refused nothing, and the launch goes on). `stderr?` = the line the parse prints (`—` = none).
 
 | description | world | argv | goose_max_turns? | claude_max_turns? | rc? | stderr? |
 |---|---|---|---|---|---|---|
@@ -101,7 +101,7 @@ Every refusal, every deferral and the already-riding report is met before the la
 
 #### Which code a verdict carries
 
-Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `pod?` = whether the launcher created a pod, and which pod of the ride's name exists afterwards (`the holder's only` = none created; the holder's pod is left as it is).
+Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `pod?` = whether the launcher created a pod, and which pod of the ride's name exists afterwards (`yes (self-terminating)` = it created the ride's pod, which ends by itself; `no` = it created none; `the holder's only` = none created; the holder's pod is left as it is).
 
 | description | world | verdict | rc? | pod? |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `po
 | a malformed machine block | launcher-vars | the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
 | an unknown flag | launcher-vars | `--bogus-flag` | 2 | no |
 | `--model` on a gateway ride | stack-platform | `--model x` with `AGENT_GATEWAY=sessions` | 2 | no |
-| a second open PR for the issue | issue-1175-fix-round | two open PRs closing #N | 3 | no |
+| a second open PR for the issue | fu042-guard-a | `--task issue-353`: the open PRs #401 and #402 both say `Fixes #353` | 3 | no |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -136,17 +136,17 @@ python3) is the one degrade: loud, and the key reads as absent. `Base:` is read 
 ([LAUNCH-CARD-SPECS-PROCESS](context.md#launch-card-specs-process)); `Budget:` through
 `goal-budget.sh` on the same parser.
 
-**World:** `launcher-vars` with the issue body as the row's input.
+**World:** `launcher-vars` with the issue body as the row's input; every row reads issue `teststuffstash/homelab#1460`.
 
 #### The `Base:` read
 
 Legend: `body` = how the issue declares `Base: goal/12-slug`; `arm?` = whether the PR will be
-armed; `meter?` = the `LEGACY-GRAMMAR` line.
+armed — a declared `Base:` that is `master` or a `goal/**` branch arms ([LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm)); `meter?` = the `LEGACY-GRAMMAR <key> <repo>#<n>` line on stderr (`none` = no such line); `rc?` = the exit of the read (0 = the launch goes on). `—` in `arm?` / `meter?` = the launch refused before that point.
 
 | description | world | body | arm? | meter? | rc? |
 |---|---|---|---|---|---|
 | block-authored | launcher-vars | `---` block, `Base: goal/12-slug` | armed | none | 0 |
-| legacy-line | launcher-vars | column-0 `Base: goal/12-slug` | armed | `LEGACY-GRAMMAR Base teststuffstash/homelab#1431` | 0 |
+| legacy-line | launcher-vars | column-0 `Base: goal/12-slug` | armed | `LEGACY-GRAMMAR Base teststuffstash/homelab#1460` | 0 |
 | block-malformed | launcher-vars | `---` block with an unknown key `Nope` | — | — | 1 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
@@ -166,7 +166,7 @@ research recipe into a `goal/**` base arms (the human read is the goal's assembl
 else it does not (`REPLAY:research-arm-guard`, :1245). A fix round on an existing branch reads that
 branch's open PR: an un-armed `major` PR stays un-armed (the human-merge lane), and an unreadable PR
 list is not armed either — the launcher does not arm what it cannot classify
-(`REPLAY:major-arm-guard`, :1263).
+(`REPLAY:major-arm-guard`, :1263). Any other open PR of the work branch — one not labelled `major`, or a `major` one with auto-merge armed — leaves the arming as the base decides.
 
 > **External:** verify during implementation — `gh pr list --json autoMergeRequest` returns `null` for a PR without auto-merge enabled (the worlds record it so; not read against GitHub's docs).
 
@@ -176,7 +176,7 @@ major rows) per fixture.
 #### Arming
 
 Legend: `base` = the declared/derived base; `recipe` = fix or research; `work_branch_pr` = the
-open PR of `--work-branch` (`—` = no work branch); `no_arm?` = the derived `NO_ARM`.
+open PR of `--work-branch` (`—` = no work branch); `no_arm?` = the derived `NO_ARM`. No row passes `--ref` or `--no-arm`.
 
 | description | world | base | recipe | work_branch_pr | no_arm? |
 |---|---|---|---|---|---|
@@ -201,8 +201,8 @@ One ride per (issue, round): the pod name is the idempotency key
 ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)), and before it the launcher reads the repo's
 open PRs. An issue with two open PRs refuses; an issue with one open PR refuses a fresh ride (resume
 it with `--work-branch`); a `--work-branch` that is not that PR's branch refuses; an unreadable PR
-list defers (exit 0). A namespace already running `AGENT_WIP_LIMIT` agent pods refuses (exit 3,
-`REPLAY:fu042-wip-cap`, :1725). A pod that already exists for the (task, round) refuses (:3016), and a
+list defers (exit 0). A namespace whose running agent pods number `AGENT_WIP_LIMIT` or more refuses (exit 3,
+`REPLAY:fu042-wip-cap`, :1725; which phases other than `Running` count is unverified — no row). A pod that already exists for the (task, round) refuses (:3016), and a
 create that loses a race refuses atomically (:3049) — an unreadable race probe keeps the context
 bundle rather than deleting what a live pod may have mounted.
 
@@ -240,12 +240,12 @@ the limit. One world, six arms.
 A child of a funded Goal may not ride past the Goal's `Budget:`. The launcher walks the issue's
 native parent chain up to the nearest `task/goal` or `Budget:` ancestor (`REPLAY:goal-ancestor`,
 :1300; ADR-102's post-launch lane puts a bucket between child and goal); without one, the direct
-parent is used for the card only — no funded goal, nothing to gate. With a goal, `goal-budget.sh`
+parent is used for the card only — no funded goal, nothing to gate. The walk starts at the issue's parent, and `hops?` counts the ancestors it climbs past before it stops. A `task/goal` label stops it wherever it is found. A `Budget:` line stops it only on an ancestor that has no parent: an ancestor with its own `Budget:` line and a parent is a work item, and the walk climbs past it. With a goal, `goal-budget.sh`
 sums actual spend for settled children, cap reservations for live keys and this dispatch, and
 compares against `Budget:` (`REPLAY:goal-budget-gate`, :1358). **exhausted** refuses with exit 1
 and keeps ONE refusal comment on the goal, created once and re-stated in place when the numbers
 move (`REPLAY:goal-budget-refusal`, :1362; an unreadable comment list posts nothing and the refusal
-still stands). **terminal** (`goal/validated|reverted|abandoned`) passes through. An unreachable
+still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). An unreachable
 ledger or a degraded descendant walk charges every child its full cap (the conservative fallback).
 The goal's Goal + Acceptance sections reach the worker through the card
 ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)).
@@ -255,20 +255,19 @@ and its two variants for the gate.
 
 #### The walk
 
-Legend: `issue` = the dispatched child; `gate_subject?` = the issue the budget gate reads.
+Legend: `issue` = the dispatched child; `ancestors` = the parent chain the row's world records above it, nearest first, with what each carries (the two rows that reach #62 patch it differently, as their cells say); `gate_subject?` = the issue the budget gate reads; `hops?` = the ancestors climbed past (`—` = no gate, so none counted).
 
-| description | world | issue | gate_subject? | hops? |
-|---|---|---|---|---|
-| bucket-child | homelab-278-tree | homelab#367 | #278 | 1 |
-| direct-child | homelab-278-tree | homelab#291 | #278 | 0 |
-| none-fallback | circles-constructed-parents | circles#88 | #61 (card only, no gate) | — |
-| unlabelled-budget | circles-constructed-parents | circles#90 | #62 | 0 |
-| child-with-budget-and-parent | circles-constructed-parents | circles#92 | #62 | 1 |
+| description | world | issue | ancestors | gate_subject? | hops? |
+|---|---|---|---|---|---|
+| bucket-child | homelab-278-tree | homelab#367 | #295 (no `task/goal`, no `Budget:`) → #278 (`task/goal`, `Budget:`) | #278 | 1 |
+| direct-child | homelab-278-tree | homelab#291 | #278 (`task/goal`, `Budget:`) | #278 | 0 |
+| none-fallback | circles-constructed-parents | circles#88 | #61 (no `task/goal`, no `Budget:`, no parent) | #61 (card only, no gate) | — |
+| unlabelled-budget | circles-constructed-parents | circles#90 | #62 (`Budget:`, no `task/goal`, no parent) | #62 | 0 |
+| child-with-budget-and-parent | circles-constructed-parents | circles#92 | #91 (`Budget:`, no `task/goal`) → #62 (`task/goal`, no `Budget:`) | #62 | 1 |
 
 #### The gate
 
-Legend: `goal_state` = the goal's labels/body patch; `verdict?` = the gate's verdict; `rc?` = exit
-(0 = the dispatch continued past the pre-flight).
+Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whole sum the gate compares against it, this dispatch's reservation included, so a reader adds nothing to it (in these worlds a child's cap is $2, and the dispatched issue is not one of the goal's recorded descendants); `verdict?` = the gate's verdict; `rc?` = exit (0 = the dispatch continued past the pre-flight).
 
 | description | world | goal_state | verdict? | rc? |
 |---|---|---|---|---|
@@ -277,13 +276,13 @@ Legend: `goal_state` = the goal's labels/body patch; `verdict?` = the gate's ver
 | terminal-abandoned | gate-homelab-278 | `goal/abandoned` | terminal | 0 |
 | open-within | gate-homelab-278 | `Budget: $5`, Σ $3.0 | within | 0 |
 | cross-repo-within | gate-homelab-278-cross | `Budget: $5`, Σ $4.5 | within | 0 |
-| open-over-budget | gate-homelab-278 | `Budget: $1` | exhausted | 1 |
-| post-launch-open | gate-homelab-278 | post-launch, open | exhausted | 1 |
-| open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable | exhausted (cap-sum) | 1 |
-| colliding-number-exhausted | gate-homelab-278-cross | `Budget: $1`, a cross-repo child number collides | exhausted | 1 |
-| degraded-walk-midtree-fail ⚖ | gate-homelab-278-cross | `Budget: $1`, a descendant fetch fails mid-tree | exhausted (cap-sum) | 1 |
-| subscription-ride-within ⚖ | gate-homelab-278 | `Budget: $1`, subscription-rail ride | within ($0.0) | 0 |
-| subscription-ride-rows | gate-homelab-278-cross | `Budget: $1`, subscription-rail rows | exhausted | 1 |
+| open-over-budget | gate-homelab-278 | `Budget: $1`, Σ $3.0 | exhausted | 1 |
+| post-launch-open | gate-homelab-278 | `goal/post-launch`, open, `Budget: $1`, Σ $3.0 | exhausted | 1 |
+| open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable: Σ $4.0 (two children at their cap) | exhausted | 1 |
+| colliding-number-exhausted | gate-homelab-278-cross | `Budget: $1`, Σ $4.5, a cross-repo child number collides | exhausted | 1 |
+| degraded-walk-midtree-fail ⚖ | gate-homelab-278-cross | `Budget: $5`, a descendant fetch fails mid-tree: Σ $8.0 (four children at their cap) | exhausted | 1 |
+| subscription-ride-within ⚖ | gate-homelab-278 | `Budget: $1`, the one settled child rode a subscription rail: Σ $0.0 | within | 0 |
+| subscription-ride-rows | gate-homelab-278-cross | `Budget: $1`, a subscription-rail child ($0) beside a paid one ($1.5): Σ $1.5 | exhausted | 1 |
 
 #### The refusal comment
 
@@ -319,6 +318,8 @@ harness command ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd)). unver
 every recipe in a claim repo carries the marker (`scripts/stack-lint.sh` runs `recipe-lint.sh`; the
 marker itself is unlinted).
 
+**World:** `launcher-vars` — the row's cells are its whole condition.
+
 #### Selection and splice
 
 Legend: `label` = the issue's `task/*` label; `sibling` = whether `.agents/<class>.yaml` exists;
@@ -333,4 +334,8 @@ Legend: `label` = the issue's `task/*` label; `sibling` = whether `.agents/<clas
 | no marker, no instructions | launcher-vars | none | — | neither | fix.yaml | none (WARN) | 0 |
 | an unparseable recipe | launcher-vars | none | — | unparseable | — | — | 2 |
 
-_Evidence: none yet — unverified._
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "LAUNCH-DISPATCH-RECIPE.md"
+
+</details>
