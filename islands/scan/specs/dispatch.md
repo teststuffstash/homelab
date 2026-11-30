@@ -24,7 +24,7 @@ the exit-code contract.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-pod-manifest`) · ⚑ gap: `--model` still sent |
+| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `coordinator-pod-manifest`); `--model` still sent |
 | [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP — no evidence pipeline yet (fixture: `session-atomic-gate`, `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
 | [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`) · ⚑ gap: platform stack only; scan-side rail probe |
 | [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-launch-mode`) |
