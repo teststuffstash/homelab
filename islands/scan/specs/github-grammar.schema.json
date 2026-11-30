@@ -8,7 +8,9 @@
     "/properties/machine_block": ["SCAN-GH-BODY"],
     "/properties/item_facts": ["SCAN-GH-ONE-BLOCK"],
     "/properties/issue_read": ["SCAN-GH-ONE-BLOCK"],
-    "/properties/markers": ["SCAN-GH-MARKERS", "SCAN-CLAUSE-DEBOUNCE"]
+    "/properties/markers": ["SCAN-GH-MARKERS", "SCAN-CLAUSE-DEBOUNCE"],
+    "/properties/body_read": ["SCAN-GH-BODY"],
+    "/properties/marker_read": ["SCAN-GH-MARKERS"]
   },
   "properties": {
     "labels": {
@@ -82,6 +84,36 @@
         "number": {"type": "integer"},
         "labels": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}},
         "body": {"type": ["string", "null"]}
+      }
+    },
+    "body_read": {
+      "description": "SCAN-GH-BODY: the object `python -m scan_island.grammar body` prints. Touches, Base, Revert are the parser's answer verbatim or null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Touches", "Base", "Revert", "exclusive"],
+      "properties": {
+        "Touches": {"type": ["string", "null"]},
+        "Base": {"type": ["string", "null"]},
+        "Revert": {"type": ["string", "null"]},
+        "exclusive": {"type": "boolean"}
+      }
+    },
+    "marker_read": {
+      "description": "SCAN-GH-MARKERS: the object `python -m scan_island.grammar markers` prints; state_fp is oldest comment first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blocked_on", "state_fp"],
+      "properties": {
+        "blocked_on": {"type": ["string", "null"]},
+        "state_fp": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["clause", "hash"],
+            "properties": {"clause": {"type": "string"}, "hash": {"type": "string"}}
+          }
+        }
       }
     },
     "markers": {
