@@ -38,7 +38,7 @@ argv and the breaker actions.
 A tick runs only over repos that may be reviewed now: a stack whose error budget is burnt is
 parked (`slo-teeth.sh --filter`, fail-open — a dead Prometheus never freezes every merge lane),
 a stack whose claim says `reviewer.enabled: false` is dropped (`reviewer-optout.sh`), and when
-both subscription rails are latched the whole tick is skipped (`review-reflex.sh:102-114`).
+both subscription rails are latched the whole tick is skipped (`review-reflex.sh:102-114`). A skipped tick lists nothing and exits 0.
 
 ⚑ gap: the rail check is `subscription-latch.sh --pick-rail` — self-routing. Each dispatched
 reviewer session already admits through the gateway where it can (the review island's concern);
@@ -65,15 +65,19 @@ the review island's `defer`.
 Per lane (`group_by(.baseRefName)`), the oldest PR (`sort_by(.createdAt)`) that is not a draft,
 not `automerge` (the mechanical class — no review), not `agent/error`, not `agent/arbitrate`,
 **armed**, not DIRTY, **green**, not APPROVED, and either not CHANGES_REQUESTED or reviewable again
-(a non-merge commit or a body edit newer than the newest verdict; ⚑ gap (2026-11-30, PR #3897 → work #3878): the body-edit half is not built, no recorded read carries a body's edit time), with no reviewer-bot APPROVED
+(a non-merge commit or a body edit newer than the newest verdict), with no reviewer-bot APPROVED
 newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-398`). Green
 means every check context's newest non-CANCELLED conclusion is SUCCESS/NEUTRAL/SKIPPED and every
 required context of the default branch's ruleset is present (an unreadable ruleset is treated as
-none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted for a first review (ADR-125: an update-branch merge does
+none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted, for a first review and for a re-review ⚖ (alternative: hold a BEHIND re-review until SCAN-UPDATER-UNSTRAND brings the PR current) (ADR-125: an update-branch merge does
 not dismiss a review); DIRTY is not. A PR named in `--reviewing` has a live reviewer. A lane whose oldest candidate has one yields no
 pick this pass: reviews run one at a time per lane (the old member: `agents/review-reflex.sh:377` takes the lane's oldest,
 `:514` skips it when it is under review). An assembly PR (head `goal/**`) is reviewed with the goal rubric
 (`--rubric .agents/review-goal.md`) and, like every review, names no model.
+
+The body's edit time is the pull request's `lastEditedAt`, read with `gh api graphql` (one query naming `number` and `lastEditedAt`, the number passed as a variable). It is read only for a CHANGES_REQUESTED candidate with no non-merge commit newer than its newest verdict; a body never edited answers `null` (the old member reads it so: `agents/pr-last-edited.sh:48`, `.lastEditedAt // ""`, and its fixtures hold `"lastEditedAt":null`). ⚖ One read per such candidate, one 1-point query each per pass; the alternative, the old member's one query per repo per pass that names every number in its text (`agents/pr-last-edited.sh:22-23`, `:41-45`), is cheaper on the shared GraphQL pool when several candidates are held, and has no recorded answer a derived list could be served from.
+
+⚖ An unreadable last-edited read leaves that candidate not reviewable again this pass, with one warning on stderr; the pass goes on and exits 0. The read is unreadable when the call exits non-zero, or its answer is not JSON, carries a non-empty `errors`, or lacks the pull request's `number` or the key `lastEditedAt` (the three answer shapes: unverified — expected to hold; no row). The old member does the same (`agents/pr-last-edited.sh:54-57`: a warning, the commit rule alone, never an abort); the alternative is exit 4 for the whole pass.
 
 A condition a row does not state holds its passing value: armed, not a draft, none of `automerge`, `agent/error`,
 `agent/arbitrate`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
@@ -90,29 +94,33 @@ lane's next-oldest candidate is considered; the alternative holds the whole lane
 > **External:** MUST — [GitHub · About protected branches § Dismiss stale pull request approvals](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#dismiss-stale-pull-request-approvals-when-new-commits-are-pushed) (page and anchor not read this session — verify during implementation) — read off the wire: an update-branch merge re-points the review's `commit_id` and the approval survives (PR#1386, 4 updater merges, 2026-09-05).
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); each row's cells are value overrides on it. `#101`, `#102`, `#201` are derived elements of the recorded
-open list (copied from a recorded element, number and cells overridden).
+open list (copied from a recorded element, number and cells overridden). A recorded pull request a row does not name answers the last-edited read `null`.
 
 Legend — `pick?`: `#<n>` = one `pick` line and one `dispatch` line for that PR, in lane order (lanes sorted by base branch name, as `group_by(.baseRefName)` does, so `goal/x` before `master`); `none` = no line for the
 lane, exit 0; `unreadable` = no `pick` and no `dispatch` line, one warning on stderr, exit 4. In `fault` and in an input
-cell, `—` is "none".
+cell, `—` is "none" (in `body edit`: not read). In `body edit`, `after` = `lastEditedAt` is later than the newest verdict's `submittedAt`; `before` = it is earlier; `never` = it is `null`; `—` = the read is not made for `#101`. In `pick?`, `none (warning)` = no line for the lane, one warning on stderr, exit 0.
 
 #### Which PR does the lane review next?
 
-| description | world | open PRs (number → base, created) | merge state | checks at head | review | commits since the newest verdict | fault | pick? |
-|---|---|---|---|---|---|---|---|---|
-| two-lanes-two-picks | pr-board | `#101` → master; `#201` → `goal/x` | CLEAN | green | never reviewed | — | — | `#201`, `#101` |
-| same-lane-oldest | pr-board | `#101` → master, created 10:00; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | `#101` |
-| behind-first-review-admitted | pr-board | `#101` → master | BEHIND | green | never reviewed | — | — | `#101` |
-| behind-cr-no-content-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | none | — | none |
-| behind-cr-remote-merge-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | — | none |
-| required-context-absent-held | pr-board | `#101` → master | CLEAN | the required context `ci` has no run at head | never reviewed | — | — | none |
-| only-cancelled-held | pr-board | `#101` → master | CLEAN | `ci`: one run, CANCELLED | never reviewed | — | — | none |
-| superseded-cancel-admitted | pr-board | `#101` → master | CLEAN | `ci`: one run CANCELLED, another run of `ci` SUCCESS | never reviewed | — | — | `#101` |
-| cr-new-commit-picked ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent | — | `#101` |
-| unarmed-not-picked | pr-board | `#101` → master, not armed | CLEAN | green | never reviewed | — | — | none |
-| merge-headline-one-parent-is-content | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent, headline `Merge branch 'master' into fix/y` | — | `#101` |
-| live-reviewer-holds-lane | pr-board | `#101` → master, created 10:00, named in `--reviewing`; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | none |
-| list-lacks-field ⚖ | pr-board | `#101` → master | CLEAN | green | never reviewed | — | the open list's entry for `#101` has no `baseRefName` field | unreadable |
+| description | world | open PRs (number → base, created) | merge state | checks at head | review | commits since the newest verdict | body edit | fault | pick? |
+|---|---|---|---|---|---|---|---|---|---|
+| two-lanes-two-picks | pr-board | `#101` → master; `#201` → `goal/x` | CLEAN | green | never reviewed | — | — | — | `#201`, `#101` |
+| same-lane-oldest | pr-board | `#101` → master, created 10:00; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | — | `#101` |
+| behind-first-review-admitted | pr-board | `#101` → master | BEHIND | green | never reviewed | — | — | — | `#101` |
+| behind-cr-no-content-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | none | never | — | none |
+| behind-cr-remote-merge-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | never | — | none |
+| required-context-absent-held | pr-board | `#101` → master | CLEAN | the required context `ci` has no run at head | never reviewed | — | — | — | none |
+| only-cancelled-held | pr-board | `#101` → master | CLEAN | `ci`: one run, CANCELLED | never reviewed | — | — | — | none |
+| superseded-cancel-admitted | pr-board | `#101` → master | CLEAN | `ci`: one run CANCELLED, another run of `ci` SUCCESS | never reviewed | — | — | — | `#101` |
+| cr-new-commit-picked ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent | — | — | `#101` |
+| unarmed-not-picked | pr-board | `#101` → master, not armed | CLEAN | green | never reviewed | — | — | — | none |
+| merge-headline-one-parent-is-content | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent, headline `Merge branch 'master' into fix/y` | — | — | `#101` |
+| live-reviewer-holds-lane | pr-board | `#101` → master, created 10:00, named in `--reviewing`; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | — | none |
+| list-lacks-field ⚖ | pr-board | `#101` → master | CLEAN | green | never reviewed | — | — | the open list's entry for `#101` has no `baseRefName` field | unreadable |
+| cr-body-edit-picked | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | — | `#101` |
+| cr-body-edit-before-verdict-held | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | before | — | none |
+| cr-merge-commit-body-edit-picked ⚖ | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | after | — | `#101` |
+| cr-last-edited-unreadable-held ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | the last-edited call exits 1 | none (warning) |
 
 `not armed` in the open-PRs cell overrides `autoMergeRequest` to null, as `named in --reviewing` stands for the argument.
 
