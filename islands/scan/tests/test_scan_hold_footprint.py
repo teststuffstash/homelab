@@ -150,6 +150,17 @@ def test_refused_body_reads_as_everything(tmp_path, monkeypatch):
     assert r.stdout.splitlines() == [HELD]
 
 
+@pytest.mark.parametrize("holder, queued", [("", "docs/intake/scan.md"), ("docs/intake/scan.md", ""), ("  ", "docs/intake/scan.md"), ("docs/intake/scan.md", "  ")])
+def test_bare_touches_reads_as_everything(tmp_path, monkeypatch, holder, queued):
+    clean_env(monkeypatch)
+    w = default_board()
+    w.set("issue-list.json", (INDEX[HOLDER], "body"), body_of(holder))
+    w.set("issue-list.json", (INDEX[QUEUED], "body"), body_of(queued))
+    r = run(w, tmp_path, UNIT.format(clause="queued-dispatch", cls="build"), GOOD)
+    assert r.rc == 0
+    assert r.stdout.splitlines() == [HELD]
+
+
 def test_five_field_unit_is_held(tmp_path, monkeypatch):
     clean_env(monkeypatch)
     r = run(default_board(), tmp_path, "unit queued-dispatch|homelab|issue-3887|build|3879 goal/x\n", GOOD)
