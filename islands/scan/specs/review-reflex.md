@@ -38,7 +38,7 @@ argv and the breaker actions.
 A tick runs only over repos that may be reviewed now: a stack whose error budget is burnt is
 parked (`slo-teeth.sh --filter`, fail-open — a dead Prometheus never freezes every merge lane),
 a stack whose claim says `reviewer.enabled: false` is dropped (`reviewer-optout.sh`), and when
-both subscription rails are latched the whole tick is skipped (`review-reflex.sh:102-114`).
+both subscription rails are latched the whole tick is skipped (`review-reflex.sh:102-114`). A skipped tick lists nothing and exits 0.
 
 ⚑ gap: the rail check is `subscription-latch.sh --pick-rail` — self-routing. Each dispatched
 reviewer session already admits through the gateway where it can (the review island's concern);
@@ -69,29 +69,67 @@ not `automerge` (the mechanical class — no review), not `agent/error`, not `ag
 newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-398`). Green
 means every check context's newest non-CANCELLED conclusion is SUCCESS/NEUTRAL/SKIPPED and every
 required context of the default branch's ruleset is present (an unreadable ruleset is treated as
-none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted for a first review (ADR-125: an update-branch merge does
-not dismiss a review); DIRTY is not. A PR that already has a live `app=agent-reviewer` pod is
-skipped. An assembly PR (head `goal/**`) is reviewed with the goal rubric
+none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted, for a first review and for a re-review ⚖ (alternative: hold a BEHIND re-review until SCAN-UPDATER-UNSTRAND brings the PR current) (ADR-125: an update-branch merge does
+not dismiss a review); DIRTY is not. A PR named in `--reviewing` has a live reviewer. A lane whose oldest candidate has one yields no
+pick this pass: reviews run one at a time per lane (the old member: `agents/review-reflex.sh:377` takes the lane's oldest,
+`:514` skips it when it is under review). An assembly PR (head `goal/**`) is reviewed with the goal rubric
 (`--rubric .agents/review-goal.md`) and, like every review, names no model.
+
+The body's edit time is the pull request's `lastEditedAt`, read with `gh api graphql` (one query naming `number` and `lastEditedAt`, the number passed as a variable). It is read only for a CHANGES_REQUESTED candidate with no non-merge commit newer than its newest verdict; a body never edited answers `null` (the old member reads it so: `agents/pr-last-edited.sh:48`, `.lastEditedAt // ""`, and its fixtures hold `"lastEditedAt":null`). ⚖ One read per such candidate, one 1-point query each per pass; the alternative, the old member's one query per repo per pass that names every number in its text (`agents/pr-last-edited.sh:22-23`, `:41-45`), is cheaper on the shared GraphQL pool when several candidates are held, and has no recorded answer a derived list could be served from.
+
+⚖ An unreadable last-edited read leaves that candidate not reviewable again this pass, with one warning on stderr; the pass goes on and exits 0. The read is unreadable when the call exits non-zero, or its answer is not JSON, carries a non-empty `errors`, or lacks the pull request's `number` or the key `lastEditedAt` (the three answer shapes: unverified — expected to hold; no row). The old member does the same (`agents/pr-last-edited.sh:54-57`: a warning, the commit rule alone, never an abort); the alternative is exit 4 for the whole pass.
+
+A condition a row does not state holds its passing value: armed, not a draft, none of `automerge`, `agent/error`,
+`agent/arbitrate`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
+context name. A context none of whose runs is non-CANCELLED is not green. The required contexts are the `context` values
+under `parameters.required_status_checks` of the elements of type `required_status_checks` in the default branch's rules
+read. An open list that lacks a field the schema requires is unreadable: no pick for any lane, exit 4. ⚖ The updater's rule for its snapshot; the
+alternative is to skip the one entry.
+
+For each lane with a pick the reflex prints `pick <owner/repo> #<n> base=<base>` and then `dispatch <owner/repo> <n>`, with
+`--rubric .agents/review-goal.md` appended for a `goal/**` head. ⚖ A candidate whose own read (the commit and review probe,
+the pull-commits read, the REST pull read, the check-runs or status read) is unreadable is not picked this pass, and the
+lane's next-oldest candidate is considered; the alternative holds the whole lane. Unverified — expected to hold; no row.
 
 > **External:** MUST — [GitHub · About protected branches § Dismiss stale pull request approvals](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#dismiss-stale-pull-request-approvals-when-new-commits-are-pushed) (page and anchor not read this session — verify during implementation) — read off the wire: an update-branch merge re-points the review's `commit_id` and the approval survives (PR#1386, 4 updater merges, 2026-09-05).
 
-**World:** per-case recorded PR lists (two lanes: master and `goal/x`).
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); each row's cells are value overrides on it. `#101`, `#102`, `#201` are derived elements of the recorded
+open list (copied from a recorded element, number and cells overridden). A recorded pull request a row does not name answers the last-edited read `null`.
+
+Legend — `pick?`: `#<n>` = one `pick` line and one `dispatch` line for that PR, in lane order (lanes sorted by base branch name, as `group_by(.baseRefName)` does, so `goal/x` before `master`); `none` = no line for the
+lane, exit 0; `unreadable` = no `pick` and no `dispatch` line, one warning on stderr, exit 4. In `fault` and in an input
+cell, `—` is "none" (in `body edit`: not read). In `body edit`, `after` = `lastEditedAt` is later than the newest verdict's `submittedAt`; `before` = it is earlier; `never` = it is `null`; `—` = the read is not made for `#101`. In `pick?`, `none (warning)` = no line for the lane, one warning on stderr, exit 0.
 
 #### Which PR does the lane review next?
 
-| description | world | lane state | expect? |
-|---|---|---|---|
-| two-lanes-two-picks | review-pick/two-lanes-two-picks | one reviewable PR on master, one on `goal/x` | two picks |
-| same-lane-oldest | review-pick/same-lane-oldest | two reviewable PRs on master | one pick, the older (`#101`) |
-| behind-first-review-admitted | review-pick/behind-first-review-admitted | BEHIND, green, never reviewed | picked |
-| behind-cr-no-content-held | review-pick/behind-cr-no-content-held | CHANGES_REQUESTED, nothing new | held |
-| behind-cr-remote-merge-held | review-pick/behind-cr-remote-merge-held | CHANGES_REQUESTED, only a merge commit since | held |
-| required-context-absent-held | review-pick/required-context-absent-held | a required context missing from the rollup | held |
-| only-cancelled-held | review-pick/only-cancelled-held | a context whose only run is CANCELLED | held |
-| superseded-cancel-admitted | review-pick/superseded-cancel-admitted | a CANCELLED run beside a SUCCESS sibling | picked |
-| goal-head | assembly-review-dispatch/goal-head | pick's head is `goal/**` | dispatched with `--rubric .agents/review-goal.md`, no model |
-| child-head | assembly-review-dispatch/child-head | `fix/*` head into `goal/**` | default rubric |
+| description | world | open PRs (number → base, created) | merge state | checks at head | review | commits since the newest verdict | body edit | fault | pick? |
+|---|---|---|---|---|---|---|---|---|---|
+| two-lanes-two-picks | pr-board | `#101` → master; `#201` → `goal/x` | CLEAN | green | never reviewed | — | — | — | `#201`, `#101` |
+| same-lane-oldest | pr-board | `#101` → master, created 10:00; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | — | `#101` |
+| behind-first-review-admitted | pr-board | `#101` → master | BEHIND | green | never reviewed | — | — | — | `#101` |
+| behind-cr-no-content-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | none | never | — | none |
+| behind-cr-remote-merge-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | never | — | none |
+| required-context-absent-held | pr-board | `#101` → master | CLEAN | the required context `ci` has no run at head | never reviewed | — | — | — | none |
+| only-cancelled-held | pr-board | `#101` → master | CLEAN | `ci`: one run, CANCELLED | never reviewed | — | — | — | none |
+| superseded-cancel-admitted | pr-board | `#101` → master | CLEAN | `ci`: one run CANCELLED, another run of `ci` SUCCESS | never reviewed | — | — | — | `#101` |
+| cr-new-commit-picked ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent | — | — | `#101` |
+| unarmed-not-picked | pr-board | `#101` → master, not armed | CLEAN | green | never reviewed | — | — | — | none |
+| merge-headline-one-parent-is-content | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent, headline `Merge branch 'master' into fix/y` | — | — | `#101` |
+| live-reviewer-holds-lane | pr-board | `#101` → master, created 10:00, named in `--reviewing`; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | — | none |
+| list-lacks-field ⚖ | pr-board | `#101` → master | CLEAN | green | never reviewed | — | — | the open list's entry for `#101` has no `baseRefName` field | unreadable |
+| cr-body-edit-picked | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | — | `#101` |
+| cr-body-edit-before-verdict-held | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | before | — | none |
+| cr-merge-commit-body-edit-picked ⚖ | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | after | — | `#101` |
+| cr-last-edited-unreadable-held ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | the last-edited call exits 1 | none (warning) |
+
+`not armed` in the open-PRs cell overrides `autoMergeRequest` to null, as `named in --reviewing` stands for the argument.
+
+#### What does the dispatch carry?
+
+| description | world | head branch | base | dispatch? |
+|---|---|---|---|---|
+| goal-head | pr-board | `goal/x` | master | `<owner/repo> <pr> --rubric .agents/review-goal.md`, no model |
+| child-head | pr-board | `fix/y` | `goal/x` | `<owner/repo> <pr>`, no rubric, no model |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -110,18 +148,42 @@ the reflex adds `agent/arbitrate` and an `arbitrate` event and does not dispatch
 `arbitrate` unit takes over (`:497-510`). An unreadable issue-keyed sum falls back to the per-PR
 count. A refused label write is a warning and the dispatch is still skipped.
 
-**World:** constructed per row (`IN_*` env).
+The verdicts counted are the reviewer bot's reviews (a login starting `homelab-reviewer`) in state APPROVED or
+CHANGES_REQUESTED; a verdict is at head when its `commit.oid` is the PR's `headRefOid`. The breakers are an entry of their
+own, `python -m scan_island.review_reflex breaker <owner/repo> <pr>`, applied to one PR without the pick; the tick applies
+them to each pick. A PR with the bot's APPROVED at head is one the pick never returns, so the first breaker guards against
+a pick that is wrong. ⚑ gap (2026-11-30, PR #3897 → work #3878): the sum across every PR of one issue is not read;
+the count is the PR's own. ⚖ `agent/arbitrate` is created with the colour `d93f0b` before it is added, every time (a 422
+answer means the label exists and is not a fault); `agent/error` is added with no create (the old member:
+`agents/review-reflex.sh:500`). The `arbitrate` event is one `<!-- agent-event kind=arbitrate ts=<iso> -->` line, written as
+a new comment whose body is the line `<!-- agent-summary -->` followed by the event line. 🚧 WIP → #3448: appending the line
+to an `agent-summary` comment the PR already has is not built; no row. The breaker reads the verdicts, never the label: a PR
+whose `agent/error` was removed and whose verdicts are unchanged trips again on the next pass (unverified — expected to hold;
+no row). `REVIEW_ROUNDS_MAX` is read from the environment, default 12 (unverified — no row runs another value).
+
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here). Every row runs the `breaker` entry on `#101`, whose comments read holds no `agent-summary` comment.
 
 #### Does a picked PR trip a breaker?
 
-| description | world | env | expect? |
-|---|---|---|---|
-| clean | — | one verdict, none at head | dispatch |
-| error-approved-at-head | — | `IN_V_HEAD=1 IN_V_HEAD_APPROVED=1` | error-trip |
-| error-two-at-head | — | `IN_V_TOTAL=2 IN_V_HEAD=2` | error-trip |
-| error-label-refused | — | `IN_V_HEAD=1 IN_V_HEAD_APPROVED=1`, label POST fails | error-refused |
-| arbitrate-at-cap | — | `IN_ROUNDS_TOTAL=12` | arbitrate-trip |
-| arbitrate-label-refused | — | `IN_ROUNDS_TOTAL=12`, label POST fails | arbitrate-refused |
+Legend — `outcome?`, the writes in the order issued:
+
+| literal | writes issued | lines printed |
+|---|---|---|
+| dispatch | none | one `dispatch` line |
+| error-trip | `add-labels` `agent/error`; then `create-comment`, its body starting `AGENT_ERROR:` | no `dispatch` line |
+| error-refused | `add-labels` `agent/error`, which fails; no comment | one warning; no `dispatch` line; exit 0 |
+| arbitrate-trip | `create-label` `agent/arbitrate` (colour `d93f0b`); then `add-labels` `agent/arbitrate`; then `create-comment`, the `arbitrate` event | no `dispatch` line |
+| arbitrate-refused | `create-label` `agent/arbitrate`; then `add-labels`, which fails; no comment | one warning; no `dispatch` line; exit 0 |
+
+| description | world | bot verdicts on the PR | of them at head | fault | outcome? |
+|---|---|---|---|---|---|
+| clean | pr-board | 1, CHANGES_REQUESTED | 0 | — | dispatch |
+| below-cap-dispatches | pr-board | 11, CHANGES_REQUESTED | 0 | — | dispatch |
+| error-approved-at-head | pr-board | 1, APPROVED | 1 | — | error-trip |
+| error-two-at-head | pr-board | 2, CHANGES_REQUESTED | 2 | — | error-trip |
+| error-label-refused | pr-board | 1, APPROVED | 1 | the `add-labels` call fails | error-refused |
+| arbitrate-at-cap ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | — | arbitrate-trip |
+| arbitrate-label-refused ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | the `add-labels` call fails | arbitrate-refused |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -135,17 +197,27 @@ A worker-authored PR that arrived un-armed is invisible to the whole merge path,
 arms it (`gh pr merge --auto --squash`, the C9 belt, `review-reflex.sh:203-257`) — unless it is a
 draft, carries `agent/error`, `major` or `major/awaiting-human`, has a `research/` head, or is
 based on anything other than the default branch or a `goal/**` branch (stacked work is un-armed on
-purpose). A failed arm is non-fatal; the scan's orphan backstop reports it.
+purpose). A draft is not armed (unverified — expected to hold; no row). A failed arm is non-fatal; the scan's orphan backstop reports it. A PR armed in a pass is not picked in that pass: the pick reads the list the pass
+started with (the old member: `agents/review-reflex.sh:209-210`).
 
-**World:** [`base`](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv).
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); every row's `#101` is un-armed, not a draft, and its author is overridden to `app/homelab-agents-1234`,
+the worker App's login as `gh pr list` prints it.
+
+Legend — `arm?`: `armed` = exactly one `gh pr merge 101 --auto --squash`; `not armed` = none; `arm-failed` = that one call,
+one warning, exit 0.
 
 #### Is an un-armed worker PR armed?
 
-| description | world | patch | expect? |
-|---|---|---|---|
-| worker-unarmed | base | — | armed-both |
-| major-not-armed | base | label-major | armed-witness-only |
-| awaiting-human-not-armed | base | label-awaiting-human | armed-witness-only |
+| description | world | `#101` labels | `#101` head | `#101` base | fault | arm? |
+|---|---|---|---|---|---|---|
+| worker-unarmed | pr-board | — | `fix/issue-7-x` | master | — | armed |
+| research-head-not-armed | pr-board | — | `research/x` | master | — | not armed |
+| agent-error-not-armed | pr-board | `agent/error` | `fix/issue-7-x` | master | — | not armed |
+| goal-base-armed | pr-board | — | `fix/issue-7-x` | `goal/x` | — | armed |
+| major-not-armed | pr-board | `major` | `fix/issue-7-x` | master | — | not armed |
+| awaiting-human-not-armed | pr-board | `major/awaiting-human` | `fix/issue-7-x` | master | — | not armed |
+| stacked-base-not-armed ⚖ | pr-board | — | `fix/issue-7-x` | `fix/issue-6-y` | — | not armed |
+| arm-fails-nonfatal ⚖ | pr-board | — | `fix/issue-7-x` | master | `gh pr merge --auto` exits 1 | arm-failed |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

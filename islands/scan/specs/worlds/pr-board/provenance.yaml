@@ -56,6 +56,31 @@ reads:
     auth: "token"
     recorded_at: "2026-11-26T06:20:36Z"
     recorder_commit: "3b129f3b7b4a60dfdfab5144cd0638b722b0d817"
+  - argv: ["api", "repos/teststuffstash/homelab/rules/branches/master"]
+    file: "api.rules.branches.master.json"
+    auth: "token"
+    recorded_at: "2026-11-29T22:58:29Z"
+    recorder_commit: "a6de51f1459fd8d8b6849b10e227069e134a0a85"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3557/comments?per_page=100"]
+    file: "api.issues.3557.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-29T22:58:30Z"
+    recorder_commit: "a6de51f1459fd8d8b6849b10e227069e134a0a85"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3147/comments?per_page=100"]
+    file: "api.issues.3147.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-29T22:58:30Z"
+    recorder_commit: "a6de51f1459fd8d8b6849b10e227069e134a0a85"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3557"]
+    file: "api.graphql.a904c9bffcad.json"
+    auth: "token"
+    recorded_at: "2026-11-30T04:09:51Z"
+    recorder_commit: "a26db5573487115f3c31f1fd45fdaa18714ff791"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3147"]
+    file: "api.graphql.9c9c903a5bbd.json"
+    auth: "token"
+    recorded_at: "2026-11-30T04:09:51Z"
+    recorder_commit: "a26db5573487115f3c31f1fd45fdaa18714ff791"
 writes:
   - op: "update-branch"
     method: "PUT"
@@ -82,3 +107,12 @@ writes:
     path: "repos/teststuffstash/homelab/pulls/{pull_number}"
     operation_id: "pulls/update"
     statuses: ["200"]
+  - op: "create-comment"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/comments"
+    operation_id: "issues/create-comment"
+    statuses: ["201", "403"]
+  - op: "pr-merge-auto"
+    method: "gh"
+    path: "pr merge {pull_number} --repo teststuffstash/homelab --auto --squash"
+    exit: 0

@@ -6,8 +6,11 @@
   "x-requirements": {
     "/properties/labels": ["SCAN-GH-LABELS"],
     "/properties/machine_block": ["SCAN-GH-BODY"],
-    "/properties/machine_block_redrawn": ["SCAN-GH-ONE-BLOCK"],
-    "/properties/markers": ["SCAN-GH-MARKERS", "SCAN-CLAUSE-DEBOUNCE"]
+    "/properties/item_facts": ["SCAN-GH-ONE-BLOCK"],
+    "/properties/issue_read": ["SCAN-GH-ONE-BLOCK"],
+    "/properties/markers": ["SCAN-GH-MARKERS", "SCAN-CLAUSE-DEBOUNCE"],
+    "/properties/body_read": ["SCAN-GH-BODY"],
+    "/properties/marker_read": ["SCAN-GH-MARKERS"]
   },
   "properties": {
     "labels": {
@@ -60,15 +63,57 @@
         "Class": {"enum": ["fix", "build", "goal", "research"]}
       }
     },
-    "machine_block_redrawn": {
-      "description": "🚧 WIP → #3461 (ADR-122 (3) / P3): the five facts in one block. NOT built — admission and state are labels today.",
+    "item_facts": {
+      "description": "SCAN-GH-ONE-BLOCK: the five facts of one issue, as scan_island.item_facts prints them on one line. class and budget are the machine block's values verbatim; admission, state and verdict are read from the issue's labels.",
       "type": "object",
+      "additionalProperties": false,
+      "required": ["admission", "class", "budget", "state", "verdict"],
       "properties": {
-        "Admission": {"enum": ["inert", "queued"]},
-        "Class": {"enum": ["fix", "build", "goal", "research"]},
-        "Budget": {"type": "string"},
-        "State": {"enum": ["in-progress", "review", "blocked", "done", "error", "arbitrate"]},
-        "Verdict": {"type": "string"}
+        "admission": {"enum": ["inert", "queued"]},
+        "class": {"type": ["string", "null"]},
+        "budget": {"type": ["string", "null"]},
+        "state": {"type": "array", "items": {"enum": ["in-progress", "review", "blocked", "done", "error", "arbitrate"]}},
+        "verdict": {"type": "array", "items": {"enum": ["validated", "reverted", "abandoned"]}}
+      }
+    },
+    "issue_read": {
+      "description": "SCAN-GH-ONE-BLOCK: the fields of `gh api repos/<owner/repo>/issues/<n>` the reader requires. An answer lacking one is unreadable.",
+      "type": "object",
+      "required": ["number", "labels", "body"],
+      "properties": {
+        "number": {"type": "integer"},
+        "labels": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}},
+        "body": {"type": ["string", "null"]}
+      }
+    },
+    "body_read": {
+      "description": "SCAN-GH-BODY: the object `python -m scan_island.grammar body` prints. Touches, Base, Revert are the parser's answer verbatim or null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Touches", "Base", "Revert", "exclusive"],
+      "properties": {
+        "Touches": {"type": ["string", "null"]},
+        "Base": {"type": ["string", "null"]},
+        "Revert": {"type": ["string", "null"]},
+        "exclusive": {"type": "boolean"}
+      }
+    },
+    "marker_read": {
+      "description": "SCAN-GH-MARKERS: the object `python -m scan_island.grammar markers` prints; state_fp is oldest comment first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blocked_on", "state_fp"],
+      "properties": {
+        "blocked_on": {"type": ["string", "null"]},
+        "state_fp": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["clause", "hash"],
+            "properties": {"clause": {"type": "string"}, "hash": {"type": "string"}}
+          }
+        }
       }
     },
     "markers": {

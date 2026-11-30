@@ -8,7 +8,7 @@ that would prove them. What the island *is* lives one level up ([../README.md](.
 this directory is only the contract. Written from the point of view of the **redrawn** contracts
 ([context-and-autonomy.md §Interfaces are redrawn at the cut](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)):
 the item session admits through the gateway's `POST /sessions`, never `/route`; the GitHub
-grammar converges on ADR-122 (3)'s one machine block. Where the code has not got there, the row
+grammar converges on ADR-122 (3)'s one machine block for the body keys, with admission, state and the Goal verdict kept as labels ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)). Where the code has not got there, the row
 says so (`⚑ gap`, `🚧 WIP`, "unverified — expected …"). Terms: [glossary.md](glossary.md) and
 the platform's [docs/glossary.md](../../../docs/glossary.md).
 
@@ -39,7 +39,7 @@ What this island adds, by rule:
   `agents/specs-reviewer-session.sh` `pack_root_pairs`), a rows review with no tests root declared and no
   evidence — an unproven row carries its `🚧 WIP` / `⚑ gap` mark.
 - **Rule 3 (IDs):** the prefix is `SCAN-`; areas `WAKE`, `CLAUSE`, `HOLD`, `LANE`, `DISPATCH`,
-  `GH`, `UPDATER`, `REFLEX`, `HANDOFF`, `SIGNAL`.
+  `GH`, `UPDATER`, `REFLEX`, `HANDOFF`, `SIGNAL`, `SWITCH`.
 - **Rule 5 (evidence):** The tests root is `islands/scan/tests/`, run by
   `islands/scan/scripts/ci.sh` at the worker's `pr-open` through `diff-ci` and in required `ci`
   (#3391).
@@ -76,8 +76,8 @@ What this island adds, by rule:
 - **Rule 10 (incompleteness):** the `⚑ gap` rows: self-routing in the scan and the reflex
   (`coordinator_rail`, `rail_model`, the goal-lane Go deferral, the reflex's rail tick gate);
   `/router-status` and `/report/latest` reads against the old proxy; the non-platform stacks'
-  coordinator still on `resolve-model.sh` → `/route`; the labels-and-body-keys soup not yet one
-  block; no detector + revert drill (P4 (c)).
+  coordinator still on `resolve-model.sh` → `/route`; the legacy line-anchored body reads still
+  served; no detector + revert drill (P4 (c)).
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)). For a requirement
   whose cases are sourced from its page the world is a recorded world (`worlds/<name>/`, the whole
   answers of the surface). Until a requirement is re-sourced its world is a replay world of the
@@ -115,7 +115,7 @@ Start here: **[use-cases/uc-1-queued-issue.md](use-cases/uc-1-queued-issue.md)**
 [dispatch.md](dispatch.md) (what goes to launch) →
 [github-grammar.md](github-grammar.md) (what is read and written on GitHub) →
 [updater.md](updater.md) · [review-reflex.md](review-reflex.md) · [major-handoff.md](major-handoff.md)
-(the merge-path reflexes) → [signals.md](signals.md) (wedge and class signals) ·
+(the merge-path reflexes) → [signals.md](signals.md) (wedge and class signals) → [switch-over.md](switch-over.md) (which member runs in production) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins | Status |
@@ -139,7 +139,7 @@ Start here: **[use-cases/uc-1-queued-issue.md](use-cases/uc-1-queued-issue.md)**
 | [SCAN-GH-LABELS](github-grammar.md#scan-gh-labels) | github-grammar | the label vocabulary the island reads and writes; writes ride REST, add before remove | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: the `*-graphql-drained` rows of `updater`, `reflex-breaker`, `major-handoff`, `c4c5-infeasible`) |
 | [SCAN-GH-BODY](github-grammar.md#scan-gh-body) | github-grammar | every body read goes through the one parser; a malformed block holds the issue | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `body-block-malformed`, `queued-body-tsv`, `touches-malformed`, `issue-body`, `depends-on-retired-format`) |
 | [SCAN-GH-MARKERS](github-grammar.md#scan-gh-markers) | github-grammar | the machine comments the scan writes or reads: `state-fp:`, `agent-event`, `blocked-on`, `AGENT_*` lines | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `blocked-on-anchor`, `c4c5-infeasible`, `state-fp`) |
-| [SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block) | github-grammar | the redrawn grammar: five facts in one machine block | 🚧 WIP → #3461 — ADR-122 (3) / P3, not built |
+| [SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block) | github-grammar | the five facts of an issue from one read: class and budget in the machine block; admission, state and Goal verdict as labels | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_item_facts.py over recorded world `goal-checkpoint`; no evidence publisher for this root (comparison: none — no replay family holds this requirement) |
 | [SCAN-UPDATER-PICK](updater.md#scan-updater-pick) | updater | leg 1: one merge-ready, armed, BEHIND PR per lane, oldest first, a wedged oldest skipped · a PR whose red is inherited from its base is updated too | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_updater.py over recorded world `pr-board`; no evidence publisher for this root (comparison: `updater`) |
 | [SCAN-UPDATER-UNSTRAND](updater.md#scan-updater-unstrand) | updater | leg 2: a CHANGES_REQUESTED ∧ BEHIND PR with new content is brought current | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_updater.py over recorded world `pr-board`; no evidence publisher for this root (comparison: `updater`) |
 | [SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict) | updater | leg 3: armed ∧ DIRTY carries `merge-conflict`, and only while it is | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_updater.py over recorded world `pr-board`; no evidence publisher for this root (comparison: `updater`) |
@@ -151,7 +151,9 @@ Start here: **[use-cases/uc-1-queued-issue.md](use-cases/uc-1-queued-issue.md)**
 | [SCAN-REFLEX-DECORRELATE](review-reflex.md#scan-reflex-decorrelate) | review-reflex | the reviewer is told the model the fix rode on · `⚑ gap`: read from the old proxy's `/report/latest` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `decorrelate-resolution`) |
 | [SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate) | major-handoff | `major/awaiting-human` only with the bot's APPROVED at head carrying the four headings; exit 0/3/4/5 | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_major_handoff.py over recorded world `pr-handoff`; no evidence publisher for this root (comparison: `major-handoff`) |
 | [SCAN-HANDOFF-ARM](major-handoff.md#scan-handoff-arm) | major-handoff | a packaging-only chart major arms instead of parking | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_major_handoff.py over recorded world `pr-handoff`; no evidence publisher for this root (comparison: `major-handoff`) |
-| [SCAN-SIGNAL-PHASE](signals.md#scan-signal-phase) | signals | the scan's phase marker, and the wedge alert's two branches | 🚧 WIP — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
-| [SCAN-SIGNAL-DISPATCH](signals.md#scan-signal-dispatch) | signals | dispatch latency rows and the edge/cron wake gauges | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`) |
-| [SCAN-SIGNAL-CLASS](signals.md#scan-signal-class) | signals | one `agent_item_class` row per item per pass, its since-timestamp carried | 🚧 WIP — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
-| [SCAN-SIGNAL-REVERT](signals.md#scan-signal-revert) | signals | the island's own detector, revert path and drill (P4 (c)) | ⚑ gap — not built |
+| [SCAN-SIGNAL-PHASE](signals.md#scan-signal-phase) | signals | the scan's phase marker, and the wedge alert's two branches | 🚧 WIP → #3891 — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
+| [SCAN-SIGNAL-DISPATCH](signals.md#scan-signal-dispatch) | signals | dispatch latency rows and the edge/cron wake gauges | 🚧 WIP → #3891 — no evidence pipeline yet (fixture: `dispatch-phase`) |
+| [SCAN-SIGNAL-CLASS](signals.md#scan-signal-class) | signals | one `agent_item_class` row per item per pass, its since-timestamp carried | 🚧 WIP → #3891 — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
+| [SCAN-SIGNAL-REVERT](signals.md#scan-signal-revert) | signals | the island's own detector, revert path and drill (P4 (c)) | ⚑ gap (2026-11-30, PR #3900 → work #3891): no detector of a scan that dispatches the wrong unit, no drill |
+| [SCAN-SWITCH-SELECT](switch-over.md#scan-switch-select) | switch-over | an entry point runs the island's member, or the old script when `SCAN_ISLAND_FALLBACK` selects it; arguments, output and exit code pass through | 🚧 WIP → #3874 — rule-labelled tests in islands/scan/tests/test_switch.py; no evidence publisher for this root · ⚑ gap (2026-11-30, PR #3900 → work #3448): no recorded world — the selected member is a stand-in process |
+| [SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report) | switch-over | each run is pushed to the Pushgateway — which member ran, its exit code, whether it erred; `ScanIslandMemberErred` fires on a new member that errs for 45 minutes | 🚧 WIP → #3874 — rule-labelled tests in islands/scan/tests/test_switch.py; the alert's rows are proven by argocd/resources/pushgateway/scan-island-member.promtool-test; no evidence publisher for this root · ⚑ gap (2026-11-30, PR #3900 → work #3448): no recorded Pushgateway world — its answer is a stand-in status |

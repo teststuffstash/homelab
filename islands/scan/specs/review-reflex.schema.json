@@ -9,7 +9,8 @@
     "/properties/dispatch": ["SCAN-REFLEX-PICK"],
     "/properties/dispatch/properties/decorrelate_from": ["SCAN-REFLEX-DECORRELATE"],
     "/properties/breaker": ["SCAN-REFLEX-BREAKER"],
-    "/properties/rearm": ["SCAN-REFLEX-REARM"]
+    "/properties/rearm": ["SCAN-REFLEX-REARM"],
+    "/properties/reads": ["SCAN-REFLEX-PICK"]
   },
   "properties": {
     "tick": {
@@ -25,9 +26,9 @@
       }
     },
     "pick": {
-      "description": "One line per lane from the review-pick jq: `<pr> <verdicts-total> <verdicts-at-head> <approved-at-head> <headRef> <issue-key|-> <base>`.",
+      "description": "The line the reflex prints for a lane's pick: `pick <owner/repo> #<n> base=<base>`; the dispatch line follows it.",
       "type": "string",
-      "pattern": "^[0-9]+ [0-9]+ [0-9]+ [0-9]+ \\S+ ([0-9]+|-) \\S+$"
+      "pattern": "^pick [^ ]+/[^ ]+ #[0-9]+ base=.+$"
     },
     "dispatch": {
       "description": "The reviewer invocation — the review island's entry point.",
@@ -55,6 +56,20 @@
         "excluded_labels": {"const": ["agent/error", "major/awaiting-human", "major"]},
         "excluded_heads": {"const": ["research/"]},
         "allowed_bases": {"const": ["<default branch>", "goal/**"]}
+      }
+    },
+    "reads": {
+      "description": "The fields the pick reads of each answer; an answer lacking one is unreadable (SCAN-REFLEX-PICK).",
+      "type": "object",
+      "properties": {
+        "open_list_entry": {"type": "object", "required": ["number", "createdAt", "mergeStateStatus", "autoMergeRequest", "reviewDecision", "labels", "headRefOid", "baseRefName", "headRefName"], "properties": {"number": {"type": "integer"}, "createdAt": {"type": "string"}, "mergeStateStatus": {"type": "string"}, "autoMergeRequest": {"type": ["object", "null"]}, "reviewDecision": {"type": "string"}, "labels": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}, "headRefOid": {"type": "string"}, "baseRefName": {"type": "string"}, "headRefName": {"type": "string"}}},
+        "commit_review_probe": {"type": "object", "required": ["commits", "reviews"], "properties": {"commits": {"type": "array", "items": {"type": "object", "required": ["oid", "committedDate"], "properties": {"oid": {"type": "string"}, "committedDate": {"type": "string"}}}}, "reviews": {"type": "array", "items": {"type": "object", "required": ["author", "state", "submittedAt"], "properties": {"author": {"type": ["object", "null"], "required": ["login"], "properties": {"login": {"type": "string"}}}, "state": {"type": "string"}, "submittedAt": {"type": "string"}}}}}},
+        "pull_commits": {"type": "array", "items": {"type": "object", "required": ["sha", "parents"], "properties": {"sha": {"type": "string"}, "parents": {"type": "array", "items": {"type": "object", "required": ["sha"], "properties": {"sha": {"type": "string"}}}}}}},
+        "pull": {"type": "object", "required": ["draft"], "properties": {"draft": {"type": "boolean"}}},
+        "check_runs": {"type": "object", "required": ["check_runs"], "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"]}}}}}},
+        "status": {"type": "object", "required": ["statuses"], "properties": {"statuses": {"type": "array", "items": {"type": "object", "required": ["context", "state"], "properties": {"context": {"type": "string"}, "state": {"type": "string"}}}}}},
+        "last_edited": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["repository"], "properties": {"repository": {"type": "object", "required": ["pullRequest"], "properties": {"pullRequest": {"type": "object", "required": ["number", "lastEditedAt"], "properties": {"number": {"type": "integer"}, "lastEditedAt": {"type": ["string", "null"]}}}}}}}}},
+        "branch_rules": {"type": "array", "items": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string"}, "parameters": {"type": "object", "properties": {"required_status_checks": {"type": "array", "items": {"type": "object", "required": ["context"], "properties": {"context": {"type": "string"}}}}}}}}}
       }
     }
   }

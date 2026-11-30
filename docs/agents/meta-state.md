@@ -16,15 +16,35 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-11-30 05:20Z — after the first scan island drive).** `/island-drive scan` ran 22:10Z→05:20Z
+  (log: `.claude/skills/island-drive/logs/scan-2026-11-29.jsonl`, 20 wakes). Re-run `/island-drive scan` to continue;
+  everything below was read live at wind-down.
+  - **Switch-over is LIVE** (Goal #3874, PR #3914 merged 05:12Z): the updater and the major handoff run from
+    `islands/scan/bin/` behind `SCAN_ISLAND_FALLBACK`. Live evidence is the drive's comment on #3874. Open on it:
+    the `updater/homelab` group reads `impl="old"` from the 05:16Z fallback drill until the next cron pass — confirm it
+    is back to `new`; the first real `major` handoff is not observed (a pre-merge test push sits in the Pushgateway
+    group `member="major-handoff"`); the update-pr pod's memory limit reads 128Mi (peak 114Mi), not the Goal's 256Mi.
+  - On master tonight: the review reflex (Goal #3878), the grammar reader + scan pass skeleton + lane walk (Goal
+    #3879), `item_facts`, the dispatch item argv (#3902), signals PHASE + CLASS (#3921), four recorded worlds
+    (`kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`).
+  - In flight: Goal #3916 (first clauses) — children merged, its base carries master since the drive's 05:13Z push,
+    assembly PR not open yet (`DispatchClauseStorm` on its lane should clear with it); PR #3939 (#3935, approved,
+    BEHIND) gates #3933 / #3934; queued #3940, #3931; in review #3941.
+  - Due a sitting: #3890 (dispatch track — both blockers closed; add the launcher-half `session` row);
+    #3891 waits on #3933 + #3940; #3936 (the reflex switch-over draft) waits on #3933–#3935 — its live call site is
+    `argocd/resources/agentstack/composition.yaml:927`, the agent-loop island's path: confirm the cross-island edit
+    before it is cut; #3448 waits on Goal #3916; #3775 stays unruled (FU-221's condition unmet).
+  - For the operator, not the drive's: #3895 (launch island — a coordinator's `timeout 590` kills a live ride's
+    gateway session; one ride lost tonight, strike classed `unknown`); the specs reviewer blocked the switch-over
+    assembly on rows it only re-pointed in the index (three fix rounds; the tally is in the log's `error` records);
+    `AgentWorkerEgressDropped` flaps on every ride start (homelab workers denied `prometheus-community.github.io`,
+    `kyverno.github.io`); #3873 still codeowner-parked; the items carried from 11-29 (stack scratch quotas, #3310 /
+    #3145 re-rule, the stale "5" prose).
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).
-  - **#3831 is the seat's:** pick re-dispatch oracle-fleet#1150 (oracle's loop) or a dmesg-on-red diagnostic in
-    the dind sidecar (new ride machinery). The repro was green; finding on the issue.
-  - **#3296:** Goal #3300 acceptance 4's second change — `keep_keys` for the model facts in `wire.json`, read off
-    `GET /wire/codex-models` (live 200).
-  - **Operator read-after:** #3848, #3850, #3851, #3852, #3855, #3856, #3857 merged on bot approval alone. #3773 (FU-147)
-    still waits on the operator's close.
+  - **Operator read-after:** #3848, #3850, #3851, #3852, #3855, #3856, #3857 merged on bot approval alone.
+    #3773 (FU-147) closed by the operator 11-29.
   - **#1898 / #3855:** first worker ride after 23:30Z should read its CI with `gh run list` without a 403.
 - **⚑ PICKUP (2026-11-28 — Python 3.15 platform catch-up; TICK-LOG 11-27 late).** Merged: allure#36, openrouter-operator#123
   + #124 (pin guard admits a whole-set Python move), homelab#3833 (root devbox + pods + `python-set.py` check). NEXT:

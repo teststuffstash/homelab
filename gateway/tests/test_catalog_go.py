@@ -321,7 +321,7 @@ async def test_limits_read(cworld, vendor, vendor_transport, clock, last_good, d
 
 # ── What a fetch sends ───────────────────────────────────────────────────────────────────────
 SEND_ROWS = [
-    pytest.param("config", "Bearer <the Go key>", UA_CELL, "a UUID, new on every fetch", id="the console read carries the key and a client identity"),
+    pytest.param("config", "Bearer <the Go key>", UA_CELL, "absent", id="the console read carries the key and a client identity, and no session header ⚖"),
     pytest.param("catalog", "absent", UA_CELL, "absent", id="the catalog read carries no credential"),
     pytest.param("docs", "absent", UA_CELL, "absent", id="the docs fetch carries no credential"),
     pytest.param("limits", "absent", UA_CELL, "absent", id="the limits read carries no credential ⚖"),

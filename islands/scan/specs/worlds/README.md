@@ -37,7 +37,26 @@ the recorder's commit. The recorder is
 | `pr-handoff` | one pull request of `teststuffstash/homelab` as the major handoff reads it, recorded whole | SCAN-HANDOFF-GATE, SCAN-HANDOFF-ARM (from child 3 of the Goal) |
 | `pr-board` | the open pull requests of `teststuffstash/homelab` as the updater reads them, with the per-PR reads and the check runs of `master`'s head, recorded whole | SCAN-UPDATER-PICK, -UNSTRAND, -CONFLICT, -RENOVATE (from child 4 of the Goal) |
 | `pr-merges` | the commits of one pull request of `teststuffstash/homelab` (#3615) as the PR view and the pull-commits read list them, recorded whole: hand-titled two-parent merges beside GitHub-titled ones | the [merge commit](../glossary.md#merge-commit) definition's wire fact; no row |
-| `goal-checkpoint` | Goal #3118 of `teststuffstash/homelab` and its assembly pull request #3270 as the checkpoint decision reads them, recorded whole after the pull request merged; a row's open assembly pull request is a derived element of the recorded open list | SCAN-CLAUSE-GOAL, the trigger (b) hold (from child 2 of the Goal) |
+| `goal-checkpoint` | Goal #3118 of `teststuffstash/homelab` and its assembly pull request #3270 as the checkpoint decision reads them, recorded whole after the pull request merged; a row's open assembly pull request is a derived element of the recorded open list | SCAN-CLAUSE-GOAL, the trigger (b) hold (from child 2 of the Goal), SCAN-GH-ONE-BLOCK (the issue read) |
+| `issue-board` | the open issues and open pull requests of `teststuffstash/homelab` as the scan pass reads them, with the comments and events of issues #3448 and #3461, recorded whole | SCAN-CLAUSE-OWNERSHIP, SCAN-LANE-WALK |
+
+## Recorded kube worlds
+
+A recorded kube world holds the whole answer of each `kubectl` read, one file per read, as `kubectl -o json` printed it, recorded by `scripts/record_kube_world.py`: from namespace `homelab` by a ride (the namespace a ride reads), from namespace `platform-agents` by the seat (a ride cannot read it). At recording every container `env[].value`, `args[]` and `command[]` string is blanked, the field kept; so is a pod's `kubectl.kubernetes.io/last-applied-configuration` annotation, which repeats the manifest with its values. A read is the same read when its verb, resource, namespace, selectors and output format are the same, in any flag order. A world is re-recorded, never hand-edited; a row's state is the recorded answer with the row's cells applied as value overrides; reading is strict on both sides, as for a GitHub world.
+
+| world | what it is | used by |
+|---|---|---|
+| `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | `dispatch#SCAN-DISPATCH-ITEM`; the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
+| `kube-sessions` | the `app=agent-coordinator` pods of namespace `platform-agents` (item session pods and the janitor), all of them and then the non-terminal ones, recorded from the seat while one item session ran, recorded whole | no row yet: the session-pod rows of the dispatch track (SCAN-DISPATCH-ATOMIC, -ADMISSION, -RERUN), when they are cut (#3890) |
+| `kube-workflows` | the Argo Workflow objects of namespace `platform-agents` (the scan, review and probe workflows: cron-fired and Sensor-fired), as one list read, recorded from the seat, recorded whole; beyond the pod fields, each template's `script.source`, `podSpecPatch`, `resource.manifest` and the stored template copies are blanked, and parameter values are kept (stack, repo and item names of this public repo) | no row yet: SCAN-SIGNAL-DISPATCH's wake rows, when they are cut (#3891) |
+
+## Recorded pushgateway worlds
+
+A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics`, the Prometheus text exposition, recorded by `scripts/record_push_world.py`. The pushgateway serves every stack's groups in one answer, and some of those stacks' repositories are private, so the recorder keeps only the sample lines of the jobs its `provenance.yaml` names under `kept`, and of those only the lines that name the stack `kept` names (by `namespace` or by `project`) and no other `repo`; a line that names no stack is dropped; a kept line is kept byte for byte. A row's state is the recorded answer with the row's cells applied as value overrides: a sample's value changed, or a sample added as a copy of a recorded one with label values changed; no sample is removed. A push (`POST` or `PUT` to `/metrics/job/<job>/…` for a job the world declares) is never performed: the fake answers `200` with an empty body, records the request, and does not apply it. Reading is strict: any other request fails the case. A world is re-recorded, never hand-edited.
+
+| world | what it is | used by |
+|---|---|---|
+| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | SCAN-SIGNAL-PHASE, SCAN-SIGNAL-CLASS; no row yet of SCAN-SIGNAL-DISPATCH (#3891) |
 
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 

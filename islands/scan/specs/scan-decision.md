@@ -115,25 +115,36 @@ Every admissible issue state is owned by exactly one issue-level clause, and the
 terminals by none: `queued-dispatch` owns `agent/queued`, `c4c5-redispatch` an abandoned
 `agent/in-progress`, `review-phantom` an `agent/review` with no frozen PR, `frozen-open-pr` an
 `agent/review` whose PR is armed ∧ bot-APPROVED ∧ green ∧ BEHIND ∧ unmoved; `agent/blocked`,
-`agent/error` (the FU-069 breaker) and `agent/done` match none
-(the `clause-coverage` block, :7299, runs the real selectors). The PR-level clauses key on PR
+`agent/error` (the FU-069 breaker) and `agent/done` match none, and neither does an `agent/in-progress`
+issue that still has a writer. The PR-level clauses key on PR
 state and are not in this table ([SCAN-CLAUSE-PR](#scan-clause-pr)).
 
-**World:** the clause-coverage world ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)).
+An `agent/in-progress` issue is abandoned when it has no live worker pod, no item session pod and no open PR that strongly links it.
+
+An open PR strongly links an issue when its body holds `implements`, `closes`, `closed`, `fixes`, `fixed`, `resolves` or `resolved` (any letter case), then spaces, then `#<n>`.
+
+A frozen PR names the issue in its body (`#<n>` at a word boundary), is armed, has `reviewDecision` APPROVED, merge state BEHIND, and every check of its roll-up concluded SUCCESS, NEUTRAL or SKIPPED; an issue wearing `agent/error` or `agent/blocked` has no frozen PR. 🚧 WIP → #3448: "unmoved" — the PR's `updatedAt` unchanged since the pass before — is a comparison across two passes and is not built; one pass reads the four conditions above.
+
+Ownership does not read the class or `agent-fix`: a queued Goal and a queued fix have the same owner. An `agent/review` issue whose PR is not frozen — no PR, or an open PR that is moving — is `review-phantom`'s.
+
+**World:** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)).
 
 #### Which clause owns this issue state?
 
-| description | world | issue | state | owners? |
-|---|---|---|---|---|
-| queued | clause-coverage | #80 | `agent/queued` | `queued-dispatch` |
-| queued-goal | clause-coverage | #81 | `agent/queued`, Class goal | `queued-dispatch` |
-| in-progress | clause-coverage | #82 | `agent/in-progress`, no live pod | `c4c5-redispatch` |
-| review | clause-coverage | #83 | `agent/review` ∧ `agent-fix` | `review-phantom` |
-| review-no-fix | clause-coverage | #84 | `agent/review` without `agent-fix` | `review-phantom` |
-| review-frozen | clause-coverage | #85 | `agent/review`, PR armed ∧ approved ∧ green ∧ BEHIND ∧ unmoved | `frozen-open-pr` |
-| blocked | clause-coverage | #86 | `agent/blocked` | none |
-| error | clause-coverage | #87 | `agent/error` | none |
-| done | clause-coverage | #88 | `agent/done` | none |
+| description | world | labels | `Class:` in the body's block | live worker or session pod | the issue's open PR | owners? |
+|---|---|---|---|---|---|---|
+| queued | issue-board | `agent/queued` | fix | no | none | `queued-dispatch` |
+| queued-goal | issue-board | `agent/queued` | goal | no | none | `queued-dispatch` |
+| in-progress | issue-board | `agent/in-progress` | fix | no | none | `c4c5-redispatch` |
+| review | issue-board | `agent/review`, `agent-fix` | fix | no | none | `review-phantom` |
+| review-no-fix | issue-board | `agent/review` | fix | no | none | `review-phantom` |
+| review-frozen | issue-board | `agent/review` | fix | no | body `Implements #<the issue>`; armed; `reviewDecision` APPROVED; BEHIND; every check SUCCESS | `frozen-open-pr` |
+| blocked | issue-board | `agent/blocked` | fix | no | none | none |
+| error | issue-board | `agent/error` | fix | no | none | none |
+| done | issue-board | `agent/done` | fix | no | none | none |
+| in-progress-live | issue-board | `agent/in-progress` | fix | a live worker pod | none | none |
+| in-progress-open-pr | issue-board | `agent/in-progress` | fix | no | body `Implements #<the issue>`; not armed; CLEAN | none |
+| review-open-pr-not-frozen | issue-board | `agent/review` | fix | no | body `Implements #<the issue>`; armed; `reviewDecision` empty; CLEAN; every check SUCCESS | `review-phantom` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -229,7 +240,7 @@ declaration of its guarded set can be read, what it holds of the row's footprint
 New work is held, one report line each and no label, while: its footprint overlaps an
 in-progress issue's (`fp_conflict_multi`, ADR-097 — Goal-class units exempt, they write no diff)
 that still has a writer;
-the repo has `REPO_MAX_WIP` (3) live workers; a `coordinator-<repo>-issue-<n>` session pod is
+the repo has `REPO_MAX_WIP` (10) live workers; a `coordinator-<repo>-issue-<n>` session pod is
 Running for it (FU-146); or the repo carries `REPO_PR_CAP` (3) armed PRs on the **same base** as
 the issue's `Base:` (#849 — a master pile never holds a `goal/**` issue; no `Base:` line means the default branch). In-flight recovery
 clauses are exempt from all four (`coordinator-scan.sh:2923-2995`). A footprint entry is split
@@ -645,29 +656,43 @@ The units are walked **once per (repo, base) lane** ([lane](../../../docs/glossa
 (3)) and at most one unit per lane dispatches per pass. A unit's base is the issue's `Base:` (or
 the PR's `baseRefName`), recorded verbatim at emission, defaulting to the repo's default branch,
 then `master`; a `Base:` with internal whitespace is prose and folds into the default lane
-(`unit_lane_record`, :363). Lanes are ordered by repo emission, then by their oldest item number.
+(`unit_lane_record`, :363). Lanes are ordered by repo emission, then by their oldest item number
+(unverified — the island's walk takes one repo per pass, so only the second half applies; ⚖ a
+lane's oldest item number is the lowest item number among its units — the alternative is the
+items' creation time).
 Within a lane the clause priority is fixed — `c4c5-redispatch`, `arbitrate`, `changes-requested`,
 `merge-conflict`, `unarmed-major`, `infra-enrich`, `ci-red`, `merged-closeout`, `goal-checkpoint`,
 `goal-decompose`, `queued-dispatch` — recovery first, then merge-path exceptions, then closing
-loops, and only then new work (`coordinator-scan.sh:6844`). [Aging](glossary.md#aging): a `goal-decompose` /
+loops, and only then new work (`coordinator-scan.sh:6844`). Of two units of one clause in a lane,
+the one emitted first is taken. [Aging](glossary.md#aging): a `goal-decompose` /
 `queued-dispatch` unit that has lost `SCAN_AGING_N` (3) lane dispatches since its newest
 `agent/queued` label event jumps the walk once; the loss count is the `agent-event` markers on the
-lane siblings' `agent-summary` comments, read-only. An unreadable probe never ages: when the
+lane siblings' `agent-summary` comments, read-only — every `agent-event` line, whatever its kind,
+newer than the unit's newest `agent/queued` label event; counted only when the lane holds a unit
+above `goal-decompose`, since with nothing above it the candidate wins anyway. An unreadable probe never ages: when the
 unit's `agent/queued` label event cannot be read, the scan reports one ``aging: <unit> — no readable `agent/queued` labeled event; ordinary
 walk this pass`` line and walks the lane in clause order. The
 subscription probe before each spawn after the first is the fleet ceiling: when it fails, the
 remaining lanes are not walked this pass (⚑ gap — [SCAN-DISPATCH-ADMISSION](dispatch.md#scan-dispatch-admission)).
+The island's walk makes no such probe: every lane is walked.
 
-**World:** constructed by the bridge per `ROW`.
+**World:** `issue-board`: the units are the row's own cells; `lost dispatches` is the count of sibling `agent-event` markers the row supplies to the comments read — an input of the row, not something the world holds.
 
 #### What does a pass dispatch?
 
-| description | world | ROW | lanes | lost dispatches | expect? |
-|---|---|---|---|---|---|
-| two-lanes | — | two-lanes | `master`: one `changes-requested` (#500); `goal/x`: one queued child (#600) | — | two spawns, `master` lane first (oldest item #500), then `goal/x` (#600) |
-| aged | — | aged | one lane (`master`): a `changes-requested` and a `goal-decompose` | 3 | one spawn: `goal-decompose`, before the recovery unit |
-| not-yet | — | not-yet | one lane (`master`): a `changes-requested` and a `goal-decompose` | 2 | one spawn: `changes-requested` (ordinary walk) |
-| probe-unreadable | — | probe-unreadable | one lane (`master`): a `changes-requested` and a `goal-decompose` | unreadable | one spawn: `changes-requested` (ordinary walk), one report line |
+In `lost dispatches`, `—` means the lane holds nothing above the candidate and no aging read is made; a number is the count of sibling `agent-event` markers the row supplies to the comments read (on `probe-unreadable` it is supplied but never read, because the events read fails first). The walk never reads whether an item is an issue or a pull request.
+
+| description | world | units, in input order (clause item → base) | lost dispatches | fault | aging reads | spawns? | report? |
+|---|---|---|---|---|---|---|---|
+| two-lanes | issue-board | `changes-requested` pr-3448 → master; `queued-dispatch` issue-3461 → `goal/x` | — | — | none | #3448, then #3461 | — |
+| aged | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 3 | — | #3461's events, #3448's comments | #3461 | — |
+| not-yet | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 2 | — | #3461's events, #3448's comments | #3448 | — |
+| probe-unreadable | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 3 | the events read for #3461 fails | #3461's events | #3448 | one `aging:` line for #3461 |
+| one-per-lane | issue-board | `queued-dispatch` issue-3448 → master; `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
+| recovery-first | issue-board | `queued-dispatch` issue-3461 → master; `c4c5-redispatch` issue-3448 → master | 0 | — | #3461's events, #3448's comments | #3448 | — |
+| base-with-whitespace ⚖ | issue-board | `queued-dispatch` issue-3448 → `goal/x and more` (default lane: master); `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
+
+`base-with-whitespace ⚖`: a base with internal whitespace is prose and folds into the default lane (the page's sentence), so both units are one lane and the first in input order wins; the alternative is to refuse the line.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

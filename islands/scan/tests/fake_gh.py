@@ -4,6 +4,7 @@ Put first on PATH by `tests/world.py` (never run by hand). It reads the serving 
 wrote (`$FAKE_GH_PLAN`: the world dir, its reads, its writes, the case's faults) and appends one
 JSON line per call to `$FAKE_GH_LOG`.
 
+- `gh api graphql` with a `query=` field starting `query` is a read, matched by its argv; any other graphql call is unrecorded (exit 2).
 - A read the world holds is answered with its file's bytes (`--jq` applied over them, as gh does).
 - A read the world does not hold exits 2 and names the read; the helper fails the case.
 - A write is never performed: it is answered by the world's hand-written answer for its operation
@@ -83,7 +84,16 @@ def write_op(plan: dict, argv: list[str]) -> dict | None:
     return None
 
 
+def is_graphql_read(argv: list[str]) -> bool:
+    """`gh api graphql` whose `query=` field's text starts with `query` (a query, not a mutation) is a read."""
+    if argv[:2] != ["api", "graphql"]:
+        return False
+    return any(a.startswith("query=query") for prev, a in zip(argv, argv[1:], strict=False) if prev in ("-f", "-F", "--field", "--raw-field"))
+
+
 def is_write(argv: list[str]) -> bool:
+    if is_graphql_read(argv):
+        return False
     if argv[:1] == ["api"]:
         return api_method(argv) != "GET"
     return argv[:2] not in (["pr", "view"], ["pr", "list"], ["issue", "view"], ["issue", "list"], ["pr", "checks"])

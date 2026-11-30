@@ -64,9 +64,10 @@ condition holds over an unchanged fingerprint emits a report line, not a unit
 ## aging
 
 The within-lane escape from clause priority: a `goal-decompose` / `queued-dispatch` unit that has
-lost `SCAN_AGING_N` (3) consecutive lane dispatches goes to the front of its lane's walk once
-([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)). Derived from the issue's own timeline, no
-state written.
+lost `SCAN_AGING_N` (3) lane dispatches goes to the front of its lane's walk once
+([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)). The count is the `agent-event` lines, whatever
+their kind, on the lane siblings' `agent-summary` comments newer than the unit's newest
+`agent/queued` label event. Derived from timelines, no state written.
 
 ## item class
 
@@ -91,3 +92,11 @@ For a Renovate PR that is untouched or updater-merged ([SCAN-UPDATER-RENOVATE](u
 ## inherited red
 
 A pull request's red that is its base's, not its own: the newest `ci` check run at its head failed, and it started before the newest `ci` check run at its base's head, which succeeded. An update merges the healed base in and the next run decides. The predicate and its reads: [SCAN-UPDATER-PICK](updater.md#scan-updater-pick).
+
+## entry point
+
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script ([switch-over.md](switch-over.md)).
+
+## erred
+
+A run whose exit code is outside its member's contract: the updater anything but 0; the major handoff anything but 0, 3, 4 or 5 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).

@@ -16,33 +16,41 @@ its replay families goes live behind a fallback flag before its last row is prov
 remainder keeps its `🚧 WIP` mark and is finished against production data. Every `text:` input
 below carries `source: operator` and this ruling — a sitting does not re-ask it.
 
-## Where it stands (read 2026-11-29; re-read before trusting)
+## Where it stands (read 2026-11-30 05:20Z at the first drive's wind-down; re-read before trusting)
 
-- Rebuilt and compared: the updater (`src/scan_island/updater.py`, `renovate.py`; 43 replay rows,
-  28 equal, 15 ruled) and the major handoff (`major_handoff.py`; 15 rows, all equal). Their live
-  call sites: `agents/coordinator/update-pr-argo.yaml` runs `bash agents/update-pr-branch.sh
-  teststuffstash/<repo>`; the coordinator brief (`agents/coordinator/README.md` §Dependency major
-  bumps) has the session run `bash agents/major-handoff.sh <owner/repo> <PR>`.
-- Rebuilt, one slice: the checkpoint (b) hold (`checkpoint_b.py`, Goal #3656, assembly-complete).
-- Not built: the scan proper (`agents/coordinator-scan.sh`, 12 scan-decision requirements), the
-  dispatch arm (4), the review reflex (5), the GitHub grammar (3 + #3461), the signals (4).
-- Caps: `REPO_MAX_WIP` 10, the gateway's Claude sessions 15, the Argo semaphore 15 and homelab's
-  scratch quota 240Gi are PR #3865 — confirm it merged and the gateway rolled before sizing
-  the width. `REPO_PR_CAP` stays 3 **per base**: more than three tracks means more than one base.
+- **Live**: the updater and the major handoff run from `islands/scan/bin/` behind `SCAN_ISLAND_FALLBACK`
+  (Goal #3874, PR #3914). Evidence and the open residue: the drive's comment on #3874.
+- **On master, not live**: the review reflex (pick, breakers, re-arm; `c9-rearm` compared), the GitHub
+  grammar reader and `item_facts`, the scan pass skeleton (snapshot, clause registry and ownership, the
+  lane walk), the dispatch item argv and `--wip`, signals PHASE + CLASS, the checkpoint (b) hold; the
+  recorded worlds `pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`,
+  `kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`.
+- **In flight**: Goal #3916 (the queued clause + the per-base PR cap; assembly pending); the reflex's
+  road to switch-over (#3935 → #3933, #3934 → the draft #3936); signals DISPATCH (#3940) and the
+  wedge-alert rows (#3941); #3931.
+- **Not cut**: the other 8 scan-decision requirements (#3448's remainder), dispatch ATOMIC / ADMISSION /
+  RERUN (#3890), the signal families' comparison (#3891), the scan proper's switch-over.
+- Caps as read at the drive's start: `REPO_MAX_WIP` 10, `REPO_PR_CAP` 3 per base (it counts armed ∧
+  APPROVED PRs), gateway Claude sessions 15, Argo semaphore 15.
 
 ## Target for a night
 
 Width: 6 items queued or riding across the tracks (raise it when PR #3865 is live and rides stay
 green). Done-when, in order — stop at the first that needs the operator:
 
-1. The updater and the major handoff run from `islands/scan/` in production, the old scripts
-   callable behind one flag (input T1).
-2. #3448 is cut into per-track children that are queued, and at least the review-reflex and
-   GitHub-grammar tracks have a merged first PR.
-3. The scan pass skeleton (clause ownership + the lane walk) is merged on its base, so the
-   clause builds can run side by side the next night.
+1. ~~The updater and the major handoff run from `islands/scan/` in production~~ — done 2026-11-30.
+2. ~~#3448 cut into per-track children; reflex and grammar tracks with a merged first PR~~ — done.
+3. ~~The scan pass skeleton merged~~ — done, and on master.
+4. The review reflex runs from `islands/scan/` in production (#3936, once #3933–#3935 close; its
+   caller is `argocd/resources/agentstack/composition.yaml:927`, the agent-loop island's path — the
+   operator confirms that cross-island edit first).
+5. Goal #3916 assembled, and the next clause Goal cut from #3448 on its own base.
+6. #3890 and #3891 re-ruled so the dispatch and signals tracks keep riding.
 
 ## Feed, in this order
+
+> T1, T2 and T3 below were fed on 2026-11-30 (log `logs/scan-2026-11-29.jsonl`); they stay as the
+> record of what the first drive was asked. The next drive feeds done-when 4–6 above and T4.
 
 **T1 — first switch-over** (`text:`, `source: operator`). Put the two compared members into
 production: an entry point per member under `islands/scan/` taking the old script's argv and exit
@@ -80,6 +88,14 @@ red — may belong to the old scan, forward if so).
 they finish; the scan proper is last.
 
 ## Known traps
+
+- A switch-over assembly merges BEFORE the other tracks' assemblies reach master: the shared spec
+  pages (the index, `signals.md`, `scan-decision.md`, `docs/intake/scan.md`) conflicted it three times
+  in 70 minutes on 2026-11-30, and each merge of master dismissed the approvals.
+- A `codeowner-gate` event is not a gate on an island-only PR: wait for the specs reviewer's verdict
+  at head; only a PR with a codeowner path (`agents/**`, the brief) parks for the drive.
+- A seat recording for this public repo is read before commit (strings over ~120 characters, kept
+  parameter values, other stacks' names) and staged by path.
 
 - `islands/scan/**` has no codeowner; `agents/**`, the coordinator brief and `.claude/**` do.
 - A ride on this island is not a docker ride — it does not draw scratch, and its gate is
