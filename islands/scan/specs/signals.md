@@ -20,9 +20,9 @@ labels.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
+| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP → #3891 |
 | [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`) |
-| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
+| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3891 |
 | [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap — not built (P4 (c)) |
 
 ### SCAN-SIGNAL-PHASE
