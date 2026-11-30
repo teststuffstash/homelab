@@ -20,10 +20,10 @@ labels.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
-| [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`) |
-| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
-| [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap — not built (P4 (c)) |
+| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP → #3891 — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
+| [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP → #3891 — no evidence pipeline yet (fixture: `dispatch-phase`) |
+| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3891 — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
+| [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap (2026-11-30, PR #3900 → work #3891): no detector of a scan that dispatches the wrong unit, no drill |
 
 ### SCAN-SIGNAL-PHASE
 
@@ -121,5 +121,7 @@ built. The nearest pieces are `AgentCoordinateScanWedged` (liveness, not output)
 `AgentDispatchCronWoken` (dead edges); neither detects a scan that runs on time and dispatches the
 wrong unit. ⚖ A candidate detector is a sustained `agent_item_class{class="queued-ready"}` count by
 lane with zero dispatches — unverified.
+
+The first slice is built for the two members that run in production: which member an entry point runs, what each run reports and the alert on a member that errs are [switch-over.md](switch-over.md). Not built: a detector of a scan that dispatches the wrong unit, and a drill.
 
 _Evidence: none yet — unverified._
