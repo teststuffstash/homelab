@@ -3,7 +3,7 @@
 Each row of `What does a phase transition push?` (SCAN-SIGNAL-PHASE) and `What reaches the board?`
 (SCAN-SIGNAL-CLASS) is one case: the description cell is the case id, every other header cell a parameter
 (tests/page.py). The component runs as a process through `PushWorld.run` against the island's fake pushgateway;
-the cells are decoded here, against the legends of the page.
+the cells are decoded here, against the legends of the page. The rows of `When does AgentCoordinateScanWedged fire?` are not cases here: the alert rule's promtool fixture proves them.
 """
 
 from __future__ import annotations

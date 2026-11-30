@@ -35,7 +35,7 @@ duration, so `AgentCoordinateScanWedged`'s no-marker branch measures it exactly 
 wedged before the script runs (homelab#103: stuck in `git clone`, holding the mutex). The alert
 fires when a `coordinate-*`/`switchboard-*` pod has run > 900 s with no marker, or has been in the
 deterministic phase > 900 s by its marker; a marker older than the pushgateway's restart is not
-trusted. The single-writer assumption is the `coordinator-scan` mutex; without it two scans in one
+trusted. Both conditions count only while the pod is `Running`, and the alert fires once its condition has held for 2 minutes — unverified, no row: no row is read inside the 2 minutes, and no row has a pod that stopped with no marker. The single-writer assumption is the `coordinator-scan` mutex; without it two scans in one
 namespace would trade markers and fall back to the pod-lifetime branch (a false positive, never a
 missed wedge).
 
@@ -85,11 +85,25 @@ its own start and end.
 | refused-push | push-scan | `dispatch` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | the push is answered 503 | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 0 | 1 | 0 |
 | connection-fails | push-scan | `dispatch` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | the push's connection is closed without an answer | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 0 | 1 | 0 |
 
-What the wedge alert sees — it fires on a pod that ran over 900 s with no marker and on one over 900 s in
-the deterministic phase by its marker, and not on a fresh pod — is unverified here: it is proven by the
-alert rule's own promtool fixture, outside this island
-(`argocd/resources/pushgateway/prometheusrule.yaml`; 🚧 WIP → #3891). No recorded world holds a rule
-evaluation, and no row states it.
+#### When does AgentCoordinateScanWedged fire?
+
+**World:** `promtool` — the fixture in `agents/scan-wedge-alert-test.sh` (the replay family `scan-wedge-alert`) over the rule in `argocd/resources/pushgateway/prometheusrule.yaml`, both outside this island; no case of this island's suite runs them.
+
+The series the rows name are the ones `#### What does a phase transition push?` pushes: `agent_scan_phase_start_timestamp` and `agent_scan_in_deterministic`, labelled `pod`, in the group `job=agent_scan_phase, namespace=<ns>`.
+
+Legend: every row is one `coordinate-*` pod that started at 0 s; times are from that start. pod `Running` is the time the pod's phase is `Running`. `marker` gives the two pushed samples from the minute the series first carries them, `none` when nothing was pushed. `read at` is when the alert is read.
+
+| description | world | pod `Running` | marker | read at | fires? |
+|---|---|---|---|---|---|
+| streaming-ride-19m | promtool | throughout | from 3 min: phase start 180 s, `in_deterministic` 0 | 19 min | no |
+| streaming-ride-31m | promtool | throughout | from 3 min: phase start 180 s, `in_deterministic` 0 | 31 min | no |
+| no-marker-5m | promtool | throughout | none | 5 min | no |
+| no-marker-19m | promtool | throughout | none | 19 min | yes |
+| back-in-deterministic-9m | promtool | throughout | from 2 min: phase start 120 s, `in_deterministic` 0; from 11 min: phase start 600 s, `in_deterministic` 1 | 19 min | no |
+| back-in-deterministic-18m | promtool | throughout | from 2 min: phase start 120 s, `in_deterministic` 0; from 11 min: phase start 600 s, `in_deterministic` 1 | 28 min | yes |
+| marker-outlives-its-pod | promtool | for the first 5 minutes | from 1 min: phase start 60 s, `in_deterministic` 1 | 30 min | no |
+
+The same fixture asserts three more things about a gap in the pod metrics: a gap shorter than 5 minutes keeps a firing alert firing, a longer one resets the 2-minute hold, and a change of the metrics' `instance` label stays one alert. `argocd/resources/pushgateway/scan-wedge-pgw-witness.promtool-test` asserts that a scrape gap does not drop a firing wedge, and that a pushgateway reschedule silences a firing wedge once 5 minutes have passed. These are properties of the rule alone and have no row here.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
