@@ -245,7 +245,7 @@ sums actual spend for settled children, cap reservations for live keys and this 
 compares against `Budget:` (`REPLAY:goal-budget-gate`, :1358). **exhausted** refuses with exit 1
 and keeps ONE refusal comment on the goal, created once and re-stated in place when the numbers
 move (`REPLAY:goal-budget-refusal`, :1362; an unreadable comment list posts nothing and the refusal
-still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). An unreachable
+still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). ⚖ This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). An unreachable
 ledger or a degraded descendant walk charges every child its full cap (the conservative fallback).
 The goal's Goal + Acceptance sections reach the worker through the card
 ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)).
@@ -275,7 +275,7 @@ Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whol
 | terminal-reverted | gate-homelab-278 | `goal/reverted` | terminal | 0 |
 | terminal-abandoned | gate-homelab-278 | `goal/abandoned` | terminal | 0 |
 | open-within | gate-homelab-278 | `Budget: $5`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | within | 0 |
-| cross-repo-within | gate-homelab-278-cross | `Budget: $5`, $4.5 settled + $0 live caps + $0 this dispatch = Σ $4.5 | within | 0 |
+| cross-repo-within ⚖ | gate-homelab-278-cross | `Budget: $5`, $4.5 settled + $0 live caps + $0 this dispatch = Σ $4.5 | within | 0 |
 | open-over-budget | gate-homelab-278 | `Budget: $1`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | exhausted | 1 |
 | post-launch-open | gate-homelab-278 | `goal/post-launch`, open, `Budget: $1`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | exhausted | 1 |
 | open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable: $0 settled + $4.0 live caps (the two children, each at its $2 cap; the dispatch is not one of them) + $0 this dispatch = Σ $4.0 | exhausted | 1 |
