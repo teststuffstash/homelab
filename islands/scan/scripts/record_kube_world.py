@@ -8,7 +8,7 @@
 Run from the repository root in the root devbox (it provides `kubectl` and Python); standard library
 only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exactly three worlds (`kube-workers`,
 `kube-sessions`, `kube-workflows`) are accepted, and one optional `--out <dir>` (the directory that receives the world's directory, in place of
-`specs/worlds`). Any other argument, none, or more than one world exits 2 before any read.
+`specs/worlds`). `kube-sessions --add writes` appends the world's write declarations to its `provenance.yaml` and performs no read. Any other argument, none, or more than one world exits 2 before any read.
 
 `kube-workers` (run from a ride; `$HOSTNAME` is required) has one read, the scan's worker-pod list:
 
@@ -42,8 +42,8 @@ only, each keeping its field: every `env[].value`, `args[]` element and `command
 container, init container and ephemeral container becomes "", and so does a pod's
 `kubectl.kubernetes.io/last-applied-configuration` annotation (it repeats the manifest, values included).
 `provenance.yaml` names the namespace, the
-reads' argv and file, the recording time, the recorder's commit, the blanked fields and, for
-`kube-workers` only, `recorded_by_pod`. Nothing is written when a read fails, when the live list of
+reads' argv and file, the recording time, the recorder's commit, the blanked fields, for
+`kube-workers` only `recorded_by_pod`, and for `kube-sessions` the declared writes (`writes`). Nothing is written when a read fails, when the live list of
 `kube-sessions` is empty (exit 3), or when after blanking an `env` value, `args` or `command` string
 survives anywhere in an answer (exit 4).
 """
@@ -84,6 +84,12 @@ WORLD_DEFS = {
              ["-n", "platform-agents", "get", "workflows.argoproj.io", "-o", "json"]),
         ],
     },
+}
+WRITES = {
+    "kube-sessions": [
+        ("create-pod", ["kubectl", "-n", "platform-agents", "create", "-f", "-"]),
+        ("delete-pod", ["kubectl", "-n", "platform-agents", "delete", "pod", "{name}", "--ignore-not-found"]),
+    ],
 }
 LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
 BLANKED = ["env[].value", "args[]", "command[]", f"metadata.annotations[{LAST_APPLIED}]"]
@@ -232,9 +238,37 @@ def commit() -> str:
     return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=ISLAND).stdout.strip()
 
 
-def parse(argv: list[str]) -> tuple[str, Path] | None:
+def write_lines(world: str) -> list[str]:
+    lines = ["writes:"]
+    for op, argv_ in WRITES.get(world, []):
+        lines += [f"  - op: {json.dumps(op)}", f"    argv: {json.dumps(argv_)}", "    exit: 0"]
+    return lines
+
+
+def add_writes(world: str, root: Path) -> int:
+    path = root / world / "provenance.yaml"
+    if not path.is_file():
+        print(f"record_kube_world.py: {path} is absent; record the world first", file=sys.stderr)
+        return 1
+    text = path.read_text("utf-8")
+    if any(line == "writes:" for line in text.splitlines()):
+        return 0
+    if text and not text.endswith("\n"):
+        text += "\n"
+    path.write_text(text + "\n".join(write_lines(world)) + "\n", "utf-8")
+    return 0
+
+
+def parse(argv: list[str]) -> tuple[str, Path, bool] | None:
     args = list(argv)
     out = WORLDS
+    add = False
+    if "--add" in args:
+        i = args.index("--add")
+        if i + 1 >= len(args) or args[i + 1] != "writes":
+            return None
+        add = True
+        del args[i : i + 2]
     if "--out" in args:
         i = args.index("--out")
         if i + 1 >= len(args):
@@ -243,15 +277,19 @@ def parse(argv: list[str]) -> tuple[str, Path] | None:
         del args[i : i + 2]
     if len(args) != 1 or args[0] not in WORLD_DEFS:
         return None
-    return args[0], out
+    if add and args[0] not in WRITES:
+        return None
+    return args[0], out, add
 
 
 def main(argv: list[str]) -> int:
     parsed = parse(argv)
     if parsed is None:
-        print(f"record_kube_world.py: usage: record_kube_world.py {{{'|'.join(WORLD_DEFS)}}} [--out <dir>]; got {argv}", file=sys.stderr)
+        print(f"record_kube_world.py: usage: record_kube_world.py {{{'|'.join(WORLD_DEFS)}}} [--add writes] [--out <dir>]; got {argv}", file=sys.stderr)
         return 2
-    world, root = parsed
+    world, root, add = parsed
+    if add:
+        return add_writes(world, root)
     cfg = WORLD_DEFS[world]
     pod = ""
     if world == "kube-workers":
@@ -295,6 +333,7 @@ def main(argv: list[str]) -> int:
     lines += [f"blanked: {json.dumps(WORKFLOW_BLANKED if world == 'kube-workflows' else BLANKED)}", "reads:"]
     for file, argv_ in cfg["reads"]:
         lines += [f"  - argv: {json.dumps(['kubectl', *argv_])}", f"    file: {json.dumps(file)}"]
+    lines += write_lines(world) if world in WRITES else []
     lines.append("")
     (out / "provenance.yaml").write_text("\n".join(lines), "utf-8")
     print(f"recorded {len(docs[-1].get('items', []))} {'workflow' if world == 'kube-workflows' else 'pod'}(s) into {out}")
