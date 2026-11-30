@@ -92,7 +92,7 @@ lane's next-oldest candidate is considered; the alternative holds the whole lane
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); each row's cells are value overrides on it. `#101`, `#102`, `#201` are derived elements of the recorded
 open list (copied from a recorded element, number and cells overridden).
 
-Legend — `pick?`: `#<n>` = one `pick` line and one `dispatch` line for that PR, in lane order; `none` = no line for the
+Legend — `pick?`: `#<n>` = one `pick` line and one `dispatch` line for that PR, in lane order (lanes sorted by base branch name, as `group_by(.baseRefName)` does, so `goal/x` before `master`); `none` = no line for the
 lane, exit 0; `unreadable` = no `pick` and no `dispatch` line, one warning on stderr, exit 4. In `fault` and in an input
 cell, `—` is "none".
 
@@ -100,7 +100,7 @@ cell, `—` is "none".
 
 | description | world | open PRs (number → base, created) | merge state | checks at head | review | commits since the newest verdict | fault | pick? |
 |---|---|---|---|---|---|---|---|---|
-| two-lanes-two-picks | pr-board | `#101` → master; `#201` → `goal/x` | CLEAN | green | never reviewed | — | — | `#101`, `#201` |
+| two-lanes-two-picks | pr-board | `#101` → master; `#201` → `goal/x` | CLEAN | green | never reviewed | — | — | `#201`, `#101` |
 | same-lane-oldest | pr-board | `#101` → master, created 10:00; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | `#101` |
 | behind-first-review-admitted | pr-board | `#101` → master | BEHIND | green | never reviewed | — | — | `#101` |
 | behind-cr-no-content-held | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | none | — | none |

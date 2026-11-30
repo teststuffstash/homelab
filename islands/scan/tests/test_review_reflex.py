@@ -269,7 +269,7 @@ def test_which_pr_does_the_lane_review_next(
         assert run.rc == 0, run.stderr
         wanted = [b.n(p) for p in ticks(expected_pick)] if expected_pick != "none" else []
         got = [int(re.fullmatch(rf"pick {re.escape(REPO)} #(\d+) base=\S+", line)[1]) for line in picks]  # type: ignore[index]
-        assert sorted(got) == sorted(wanted), run.stdout
+        assert got == wanted, run.stdout  # the cell's order is the lane order
         bases = [line.rsplit("base=", 1)[1] for line in picks]
         assert bases == sorted(bases), "lanes are printed in lane order (by base name)"
         # one dispatch line directly after each pick line, naming the same PR
