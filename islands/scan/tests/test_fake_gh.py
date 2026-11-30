@@ -225,3 +225,33 @@ def test_fault_failing_write():
     run = World("pr-board").fault("update-branch", "fail").run(["gh", *argv])
     assert (run.rc, run.stdout) == (1, "") and "(HTTP 502)" in run.stderr
     assert run.calls == [{"argv": argv, "kind": "write", "op": "update-branch", "fault": "fail", "rc": 1}]
+
+
+# 5 — `gh api graphql` with a query is a read, matched by its argv; any other graphql call is unrecorded
+
+
+def _graphql_reads() -> list[dict]:
+    return [r for r in World("pr-board").provenance["reads"] if r["argv"][:2] == ["api", "graphql"]]
+
+
+def test_a_graphql_query_is_a_read_answered_with_its_recorded_file():
+    w = World("pr-board")
+    reads = _graphql_reads()
+    assert len(reads) == 2 and len({r["file"] for r in reads}) == 2
+    for read in reads:
+        run = w.run(["gh", *read["argv"]])
+        assert run.rc == 0, run.stderr
+        assert run.stdout.encode() == (WORLDS / "pr-board" / read["file"]).read_bytes()
+        assert [c["kind"] for c in run.calls] == ["read"]
+
+
+def test_a_graphql_call_that_is_not_a_recorded_query_is_unrecorded():
+    argv = _graphql_reads()[0]["argv"]
+    other = [*argv[:-1], "number=1"]  # a query the world holds no answer for
+    with pytest.raises(UnrecordedCall, match="unrecorded read"):
+        World("pr-board").run(["gh", *other])
+    mutation = ["gh", "api", "graphql", "-f", "query=mutation{x}", "-F", "number=1"]
+    with pytest.raises(UnrecordedCall, match="unrecorded write"):
+        World("pr-board").run(mutation)
+    with pytest.raises(UnrecordedCall, match="unrecorded write"):  # no `query=` field at all
+        World("pr-board").run(["gh", "api", "graphql", "-f", "owner=x"])

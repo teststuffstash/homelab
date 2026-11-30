@@ -68,6 +68,7 @@
         "pull": {"type": "object", "required": ["draft"], "properties": {"draft": {"type": "boolean"}}},
         "check_runs": {"type": "object", "required": ["check_runs"], "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"]}}}}}},
         "status": {"type": "object", "required": ["statuses"], "properties": {"statuses": {"type": "array", "items": {"type": "object", "required": ["context", "state"], "properties": {"context": {"type": "string"}, "state": {"type": "string"}}}}}},
+        "last_edited": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["repository"], "properties": {"repository": {"type": "object", "required": ["pullRequest"], "properties": {"pullRequest": {"type": "object", "required": ["number", "lastEditedAt"], "properties": {"number": {"type": "integer"}, "lastEditedAt": {"type": ["string", "null"]}}}}}}}}},
         "branch_rules": {"type": "array", "items": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string"}, "parameters": {"type": "object", "properties": {"required_status_checks": {"type": "array", "items": {"type": "object", "required": ["context"], "properties": {"context": {"type": "string"}}}}}}}}}
       }
     }
