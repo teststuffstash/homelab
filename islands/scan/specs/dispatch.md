@@ -24,10 +24,10 @@ the exit-code contract.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-pod-manifest`) · ⚑ gap: `--model` still sent |
+| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-workers`; no evidence publisher for this root (comparison: `coordinator-pod-manifest`) · ⚑ gap (2026-11-30, PR #3968 → work #3948): `--model` still sent |
 | [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-sessions`; no evidence publisher for this root (comparison: `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
-| [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`) · ⚑ gap: platform stack only; scan-side rail probe |
-| [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-launch-mode`) |
+| [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`, `coordinator-adopt-model`) · ⚑ gap (2026-11-30, PR #3968 → work #3948): platform stack only; scan-side rail probe |
+| [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-launch-mode`, `arbitrate/no-op-after-directive*`) |
 
 ### SCAN-DISPATCH-ITEM
 
