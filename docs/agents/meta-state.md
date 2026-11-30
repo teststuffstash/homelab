@@ -90,9 +90,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
      #3482 was already cut by intake and assembled 11-24 (#3739) — it was never held; #2588 → #3776 and FU-168/201/147/199/221
      → #3771–#3775, all inputs of the scan island's intake. #3722 merged. **#3480 (launch second
      leg): the operator LIFTED the 11-16 hold on 11-25 — branch cut, five children queued.**
-  5. FU-315: wk-metal-02 apiserver refills in ~40 h. Rec: CP role → a 16 GB box (#3695).
+  5. FU-315: RULED 2026-11-30 — keep restarting per refill, a new box is coming (#3695 commented).
   6. FU-297: BACKUP router firmware route. Rec: low-priority gateway via the peer's LAN address.
-  7. FU-250: Rec: drop `cloudflare_web_analytics_site`/`_rule` from the composition.
+  7. FU-250: RE-OPENED 2026-11-30 — RUM IS deliverable (Account Settings Write on `rum/site_info`); operator: re-mint ingress-write with it, or drop.
   8. FU-311: user rate pool hit 0 on 11-13. Rec: App installation tokens per jail class.
   9. FU-134: DROPPED 2026-11-30 (PR #4022).
   10. Second sweep running (framing signal): FU-298 (file upstream or accept the workaround as permanent), FU-280 (accept),

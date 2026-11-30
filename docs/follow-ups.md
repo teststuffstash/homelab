@@ -953,8 +953,11 @@ the block needs pruning, not more headings.
       stays" on a soak predating the refill (10-24: heap 2.80 GiB, CPU ≤0.23). Refill restart #2: 2026-10-28 20:09Z
       (`talosctl restart -k`, window `wk-metal-02-1793218117-1848`; WSS 3064→1467 MiB, cilium 13/13). #3: 2026-11-19 19:30Z
       (22 d later; thrashed 43 h at 3.4 cores as etcd leader before anyone looked — TICK-LOG 11-19). Dig 11-23: refilled
-      ~40 h after #3 (MemAvailable 0.29, WSS 3.0 GiB) — the clock is days, not weeks (#3695). **Next (operator):**
-      a windowed apiserver restart per refill, or the CP role → a 16 GB box; no detector reads GC-at-the-limit. Relates FU-304.
+      ~40 h after #3 (MemAvailable 0.29, WSS 3.0 GiB) — the clock is days, not weeks (#3695). RULED 2026-11-30
+      (operator): keep restarting per refill — a new box is coming. #4: 2026-11-30 19:03Z
+      (`talosctl restart -k` needs the full container id from `talosctl containers -k`; window
+      `wk-metal-02-1796065376-984`; WSS 3041→1631 MiB, MemAvailable 28→53 %, 0.39 cores before). **Next:** a windowed apiserver
+      restart per refill until the new box lands, then the CP role → it; no detector reads GC-at-the-limit. Relates FU-304.
 
 - [ ] **FU-289** — **nx-02 swaps CI memory despite free host RAM; NUMA/VFIO placement. POINTER.**
       [Diagnosis, counters, placement, detectors, boot-disk move, the DIMM window](spikes/nx-02-numa-placement.md).

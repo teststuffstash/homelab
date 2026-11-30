@@ -15996,3 +15996,9 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - Drive acts beyond dispatch: three conflict merges into Goal bases (#3916 ×1, #3946 ×2) and one fast-forward (#3992), each with the island gate run; two assembly-description repairs (#3944, #4007); one dismissal of a description-only change request (#3944); a re-run of a cancelled CI run that held approved PR #4002 for 50 min; one approval (#4002, on a wrong theory — harmless); two issue-body repairs (#3949, #4013); two seat PRs (#3996 the facts file, three rounds; #4000 the diff-ci row for #3994).
 - Parked for the operator: the reflex and signals switch-overs (#3936, #3991), PR #3974, and the platform findings listed in the meta-state PICKUP.
 
+
+## 2026-11-30 — seat: rulings pass over the 11-23 list
+- FU-315 RULED: keep restarting wk-metal-02's apiserver per refill until the new box lands (#3695 commented). Restart #4 19:03Z, window `wk-metal-02-1796065376-984`, WSS 3041→1631 MiB, etcd leader cp-01 unchanged, cilium 13/13; side alert NodeNetworkReceiveDropStorm on wk-metal-01 predates the window (handed to the responder).
+- FU-250 premise overturned: `rum/site_info` accepts Account Settings Write; the 403 is Cloudflare's on `homelab-ingress-write`. Operator: re-mint with the group, or drop.
+- FU-134 re-read: `/search` 0 calls/7 d, never ported to the gateway; gateway rides are promised it and 403. Retargeted to the gateway island.
+- FU-297: backup-router firmware route plan in progress (subagent, read-only).
