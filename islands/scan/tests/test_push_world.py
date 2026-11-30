@@ -206,3 +206,17 @@ def test_the_recorder_writes_nothing_on_a_503():
         p = recorder("push-scan", "--gateway", served.url, "--out", out)
         assert p.returncode != 0
         assert list(Path(out).iterdir()) == []
+
+
+def test_run_gives_the_process_the_text_as_standard_input_and_none_an_empty_one():
+    read = [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read())"]
+    assert PushWorld(WORLD).run(read, input="a b\nc\n").stdout == "a b\nc\n"
+    assert PushWorld(WORLD).run(read).stdout == ""
+
+
+def test_the_cases_env_wins_for_the_gateway_and_the_fake_still_serves_and_records():
+    show = [sys.executable, "-c", "import os; print(repr(os.environ.get('AGENT_PUSHGATEWAY_URL')))"]
+    run = PushWorld(WORLD).run(show, env={"AGENT_PUSHGATEWAY_URL": ""})
+    assert run.stdout.strip() == "''" and run.calls == []
+    run = PushWorld(WORLD).run(show, env={"AGENT_PUSHGATEWAY_URL": "http://127.0.0.1:9"})
+    assert run.stdout.strip() == "'http://127.0.0.1:9'"

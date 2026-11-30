@@ -34,49 +34,69 @@ def _parser() -> Path:
     return root / "agents" / "issue_body.py"
 
 
-def main(slug: str, n: str) -> int:
+class Refusal(Exception):
+    """The issue is held (exit 3) or unreadable (exit 4): `line` is the one line printed on standard output."""
+
+    def __init__(self, code: int, line: str) -> None:
+        super().__init__(line)
+        self.code = code
+        self.line = line
+
+
+def read_and_parse(slug: str, n: str) -> tuple[dict, dict, str, str]:
+    """One issue read and one parser run: (the issue object, the parser's answer, the parser's standard error, the body).
+
+    Raises `Refusal` for a held block (3) or an unreadable issue / parser (4); writes nothing.
+    """
     item = f"{slug}#{n}"
 
-    def unreadable(what: str) -> int:
-        print(f"UNREADABLE: {item} {what}")
-        return 4
+    def unreadable(what: str) -> Refusal:
+        return Refusal(4, f"UNREADABLE: {item} {what}")
 
     result = gh.run("api", f"repos/{slug}/issues/{n}")
     if result.returncode:
         tail = result.stderr[-200:].replace("\n", " ").rstrip() or "no stderr"
-        return unreadable(f"gh api repos/{slug}/issues/{n} failed: {tail}")
+        raise unreadable(f"gh api repos/{slug}/issues/{n} failed: {tail}")
     try:
         data = json.loads(result.stdout)
     except ValueError:
-        return unreadable("the issue read returned no parseable issue object")
+        raise unreadable("the issue read returned no parseable issue object") from None
     missing = lacking(data, ISSUE_READ)
     if missing:
-        return unreadable(f"the issue read answered {missing}")
+        raise unreadable(f"the issue read answered {missing}")
     body = data["body"] or ""
 
     parser = _parser()
     if not parser.is_file():  # CPython exits 2 on a script it cannot open — never let that read as a hold
-        return unreadable(f"the body parser {parser} is absent")
+        raise unreadable(f"the body parser {parser} is absent")
     try:
         parsed = subprocess.run(
             [sys.executable, str(parser), "json", "--ref", item], input=body, capture_output=True, text=True, check=False
         )
     except OSError as e:
-        return unreadable(f"the body parser could not run: {e}")
+        raise unreadable(f"the body parser could not run: {e}") from e
     if parsed.returncode == 2:
         message = " ".join(parsed.stderr.split()) or "the parser refused the block"
-        print(f"HELD: {item} {message}")
-        return 3
+        raise Refusal(3, f"HELD: {item} {message}")
     if parsed.returncode:
-        return unreadable(f"the body parser exited {parsed.returncode}")
+        raise unreadable(f"the body parser exited {parsed.returncode}")
     try:
         keys = json.loads(parsed.stdout)
     except ValueError:
-        return unreadable("the body parser answered no parseable JSON")
+        raise unreadable("the body parser answered no parseable JSON") from None
     if not isinstance(keys, dict):
-        return unreadable("the body parser answered no object")
-    if parsed.stderr:  # the parser's LEGACY-GRAMMAR meter passes through
-        sys.stderr.write(parsed.stderr)
+        raise unreadable("the body parser answered no object")
+    return data, keys, parsed.stderr, body
+
+
+def main(slug: str, n: str) -> int:
+    try:
+        data, keys, parser_stderr, _body = read_and_parse(slug, n)
+    except Refusal as r:
+        print(r.line)
+        return r.code
+    if parser_stderr:  # the parser's LEGACY-GRAMMAR meter passes through
+        sys.stderr.write(parser_stderr)
 
     names = {label["name"] for label in data["labels"]}
     facts = {

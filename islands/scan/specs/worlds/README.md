@@ -38,6 +38,7 @@ the recorder's commit. The recorder is
 | `pr-board` | the open pull requests of `teststuffstash/homelab` as the updater reads them, with the per-PR reads and the check runs of `master`'s head, recorded whole | SCAN-UPDATER-PICK, -UNSTRAND, -CONFLICT, -RENOVATE (from child 4 of the Goal) |
 | `pr-merges` | the commits of one pull request of `teststuffstash/homelab` (#3615) as the PR view and the pull-commits read list them, recorded whole: hand-titled two-parent merges beside GitHub-titled ones | the [merge commit](../glossary.md#merge-commit) definition's wire fact; no row |
 | `goal-checkpoint` | Goal #3118 of `teststuffstash/homelab` and its assembly pull request #3270 as the checkpoint decision reads them, recorded whole after the pull request merged; a row's open assembly pull request is a derived element of the recorded open list | SCAN-CLAUSE-GOAL, the trigger (b) hold (from child 2 of the Goal), SCAN-GH-ONE-BLOCK (the issue read) |
+| `issue-board` | the open issues and open pull requests of `teststuffstash/homelab` as the scan pass reads them, with the comments and events of issues #3448 and #3461, recorded whole | SCAN-CLAUSE-OWNERSHIP, SCAN-LANE-WALK |
 
 ## Recorded kube worlds
 
@@ -45,7 +46,7 @@ A recorded kube world holds the whole answer of each `kubectl` read, one file pe
 
 | world | what it is | used by |
 |---|---|---|
-| `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | no row yet: the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
+| `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | `dispatch#SCAN-DISPATCH-ITEM`; the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
 | `kube-sessions` | the `app=agent-coordinator` pods of namespace `platform-agents` (item session pods and the janitor), all of them and then the non-terminal ones, recorded from the seat while one item session ran, recorded whole | no row yet: the session-pod rows of the dispatch track (SCAN-DISPATCH-ATOMIC, -ADMISSION, -RERUN), when they are cut (#3890) |
 | `kube-workflows` | the Argo Workflow objects of namespace `platform-agents` (the scan, review and probe workflows: cron-fired and Sensor-fired), as one list read, recorded from the seat, recorded whole; beyond the pod fields, each template's `script.source`, `podSpecPatch`, `resource.manifest` and the stored template copies are blanked, and parameter values are kept (stack, repo and item names of this public repo) | no row yet: SCAN-SIGNAL-DISPATCH's wake rows, when they are cut (#3891) |
 
@@ -55,7 +56,7 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 
 | world | what it is | used by |
 |---|---|---|
-| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | no row yet: the rows of SCAN-SIGNAL-PHASE, -DISPATCH and -CLASS, when they are cut (#3891) |
+| `push-scan` | the groups `agent_scan_phase` and `agent_board` of namespace `platform-agents` and the `agent_dispatch_phase` groups of project `homelab`, as the pushgateway served them in one `GET /metrics` | SCAN-SIGNAL-PHASE, SCAN-SIGNAL-CLASS; no row yet of SCAN-SIGNAL-DISPATCH (#3891) |
 
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 

@@ -20,10 +20,10 @@ labels.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `scan-phase-marker`, `scan-wedge-alert`) |
-| [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`) |
-| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP — no evidence pipeline yet (fixture: `item-class`, `item-class-batch`) |
-| [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap — not built (P4 (c)) |
+| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP → #3891 |
+| [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP → #3891 |
+| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3891 |
+| [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | 🚧 WIP → #3891 |
 
 ### SCAN-SIGNAL-PHASE
 
@@ -39,14 +39,57 @@ trusted. The single-writer assumption is the `coordinator-scan` mutex; without i
 namespace would trade markers and fall back to the pod-lifetime branch (a false positive, never a
 missed wedge).
 
-**World:** stubbed pushgateway + promtool fixtures.
+The component's entry is `python -m scan_island.signals phase <phase>`. `dispatch` pushes
+`agent_scan_in_deterministic` 0, `deterministic` pushes 1; any other phase pushes nothing, prints one
+line on standard error and exits 0.
 
-#### What does the wedge alert see?
+The pod is `SCAN_PHASE_POD`, or `HOSTNAME` when that is unset or empty; with neither, nothing is
+pushed. The namespace is `SCAN_PHASE_NS`; when that is unset or empty it is the content of
+`/var/run/secrets/kubernetes.io/serviceaccount/namespace`, and `unknown` when that file cannot be
+read — unverified, no row: every row sets `SCAN_PHASE_NS`.
 
-| description | world | state | expect? |
-|---|---|---|---|
-| scan-phase-marker | scan-phase-marker | into a dispatch, back to the deterministic pass, an unknown phase, no gateway, a refused push | two pushes (`in_deterministic` 0, then 1); the degenerate calls push nothing and never fail |
-| scan-wedge-alert | scan-wedge-alert | the promtool series for both branches | the alert fires on both, not on a fresh pod |
+The gateway is `AGENT_PUSHGATEWAY_URL`. Set and empty, nothing is pushed. Unset, it is
+`http://prometheus-pushgateway.monitoring.svc.cluster.local:9091` (the old member's default,
+`coordinator-scan.sh:332`, and the address the world's `provenance.yaml` names) — unverified, no row: a
+case with the variable unset would call the live gateway.
+
+The push is one `POST` to `<gateway>/metrics/job/agent_scan_phase/namespace/<namespace>` carrying both
+samples; `agent_scan_phase_start_timestamp` is the wall clock at the call, in whole seconds. Each metric
+name is preceded by its `# TYPE <name> gauge` and `# HELP <name> <text>` lines, the text the one the
+gateway already serves for that name — unverified, held by an unlabelled case. A push the gateway
+refuses, or one whose connection fails, is one line on standard error. The exit is 0 in every case.
+
+**World:** `push-scan` ([worlds/README.md](worlds/README.md#recorded-pushgateway-worlds)).
+
+#### What does a phase transition push?
+
+Legend: the rows hold `SCAN_PHASE_NS=platform-agents`. `pod` names the variable that carries the pod's
+name and its value, the other of `SCAN_PHASE_POD` / `HOSTNAME` being empty; `none` leaves both empty. In
+`gateway`, `answers` is the world as recorded. `request?` is the one request the gateway received, or
+`none`; no row makes a second. `in_deterministic?` is the value of the
+`agent_scan_in_deterministic{pod="<pod>"}` sample of that request's body, `not pushed` when there is no
+request. `stderr lines?` is the number of lines on standard error.
+
+Where a request is made, its body also holds `agent_scan_phase_start_timestamp{pod="<pod>"}` with a whole
+number of seconds read from the wall clock — unverified in the cells: a case checks that it lies between
+its own start and end.
+
+| description | world | phase | pod | gateway | request? | in_deterministic? | stderr lines? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| into-dispatch | push-scan | `dispatch` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | answers | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 0 | 0 | 0 |
+| back-to-deterministic | push-scan | `deterministic` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | answers | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 1 | 0 | 0 |
+| pod-from-hostname | push-scan | `dispatch` | `HOSTNAME=coordinate-perstack-7g2tl` | answers | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 0 | 0 | 0 |
+| unknown-phase | push-scan | `streaming` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | answers | none | not pushed | 1 | 0 |
+| no-gateway | push-scan | `dispatch` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | `AGENT_PUSHGATEWAY_URL` set and empty | none | not pushed | 0 | 0 |
+| no-pod-identity | push-scan | `dispatch` | none | answers | none | not pushed | 0 | 0 |
+| refused-push | push-scan | `dispatch` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | the push is answered 503 | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 0 | 1 | 0 |
+| connection-fails | push-scan | `dispatch` | `SCAN_PHASE_POD=coordinate-perstack-7g2tl` | the push's connection is closed without an answer | `POST /metrics/job/agent_scan_phase/namespace/platform-agents` | 0 | 1 | 0 |
+
+What the wedge alert sees — it fires on a pod that ran over 900 s with no marker and on one over 900 s in
+the deterministic phase by its marker, and not on a fresh pod — is unverified here: it is proven by the
+alert rule's own promtool fixture, outside this island
+(`argocd/resources/pushgateway/prometheusrule.yaml`; 🚧 WIP → #3891). No recorded world holds a rule
+evaluation, and no row states it.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -89,21 +132,82 @@ on one (project, base) lane in 24 h — a dead doorbell edge, with an id.
 
 Each pass classifies every open item it sees into one [item class](glossary.md#item-class) and
 pushes, once after the stacks loop, `agent_item_class{repo,item,class,who,base} 1` and
-`agent_item_class_since_timestamp_seconds{…}` to group `job=agent_board, namespace=<ns>`
-(`item_class_push` / `item_class_flush`, `coordinator-scan.sh:458-570`). The push replaces the
+`agent_item_class_since_timestamp_seconds{…}` to group `job=agent_board, namespace=<ns>`. The push replaces the
 group, so a closed item drops off at the next pass. The since-timestamp is carried from the
 group's previous state when the FULL label set — `base` included — is unchanged, so an item that
 changes lane restarts its clock. Flushing once per pass (not per stack) is what keeps every
 stack's rows: the pushgateway replaces per metric name within a group.
 
-**World:** stubbed pushgateway.
+The component's entry is `python -m scan_island.signals board`. It reads the pass's class rows on
+standard input, one per line: `<repo> <item> <class> <who> <base>`, single spaces between the five fields.
+The five fields are pushed as given; the classification that produces them is not checked here. An empty
+line is no row. A line with fewer than five fields is skipped without a line on standard error, and the
+other rows are pushed (the old member skips a row that lacks a field, `coordinator-scan.sh:525`). With no
+row left, nothing is requested and the exit is 0; the stored group then keeps the last pass's rows until a
+pass has a row (the old member returns before any request, `coordinator-scan.sh:504`).
+
+🚧 WIP → #3891: a row with no base — the old member gives it the repo's default branch
+(`coordinator-scan.sh:528`); this entry has no default branch to give and skips the line. No row.
+
+The pod, the namespace and the gateway are read as [SCAN-SIGNAL-PHASE](#scan-signal-phase) states; with no
+pod or no gateway nothing is requested.
+
+The previous state is one `GET <gateway>/metrics`. The previous since-timestamp of a row is the value of
+the `agent_item_class_since_timestamp_seconds` sample whose `job` is `agent_board`, whose `namespace` is
+the pass's namespace and whose `repo`, `item`, `class`, `who` and `base` equal the row's; it is carried as
+the text the gateway printed, unchanged. A row with no such sample gets the wall clock at the call, in
+whole seconds. A row that differs from a stored one only in `who` or `repo` restarts its clock like one
+that differs in `class` or `base` — unverified, no row.
+
+The push is one `POST` to `<gateway>/metrics/job/agent_board/namespace/<namespace>` holding, for every
+row, `agent_item_class{repo,item,class,who,base} 1` and
+`agent_item_class_since_timestamp_seconds{repo,item,class,who,base} <since>`, and no other sample. Each
+metric name is preceded by its `# TYPE` and `# HELP` lines as in SCAN-SIGNAL-PHASE — unverified, held by an
+unlabelled case.
+
+When the previous state cannot be read (the `GET` is answered with an error status, or its connection
+fails — the second unverified, no row), every row gets the wall clock and the push is made (the old member
+reads an empty answer and gives every row `now`, `coordinator-scan.sh:512-513`, `:546`). A failed read
+therefore restarts the since-timestamp of every item.
+
+A push the gateway refuses, or one whose connection fails (unverified, no row), is one line on standard
+error and exit 0.
+
+**World:** `push-scan` ([worlds/README.md](worlds/README.md#recorded-pushgateway-worlds)).
 
 #### What reaches the board?
 
-| description | world | pass | expect? |
-|---|---|---|---|
-| item-class | item-class | items classified in one pass | one batched push of `agent_item_class` + since rows to `job=agent_board` |
-| item-class-batch | item-class-batch | several pushes accumulated, an unchanged (item, class) from the previous pass | one POST; the unchanged pair keeps its earlier since-timestamp |
+Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordinate-perstack-7g2tl`
+unless `gateway` says otherwise. `class rows` are the lines on standard input, separated by `;`; `none` is
+an empty standard input. `previous state` is the gateway's answer to `GET /metrics`: `as recorded`, the
+recording with one named sample's value changed, or `not read` when the row's fault or state leaves the
+entry without it. The recording holds eleven items under `agent_board` in namespace `platform-agents`;
+among them `agent_item_class_since_timestamp_seconds` for (`homelab`, `issue-3889`, `queued-ready`,
+`machine`, `master`) is `1.795999592e+09` and for (`homelab`, `pr-3901`, `riding`, `machine`,
+`goal/3878-scan-review-reflex`) is `1.795999894e+09`; it holds no item `issue-4242`. `requests?` lists the
+requests the gateway received, in order: `GET` is `GET /metrics`, `POST` is
+`POST /metrics/job/agent_board/namespace/platform-agents`. `items in the POST?` lists the `item` values of
+the `POST` body, each with one `agent_item_class` sample of value `1` and one since sample carrying the
+row's five labels; the body holds no other item. `since?` gives, per item of the `POST` in that order and
+separated by `;`, the value of its since sample: a quoted text is that text exactly, `now` is a whole
+number of seconds between the case's start and end. `no POST` in either column means none was made.
+`stderr lines?` is the number of lines on standard error.
+
+| description | world | class rows | previous state | gateway | requests? | items in the POST? | since? | stderr lines? | exit? |
+|---|---|---|---|---|---|---|---|---|---|
+| one-row | push-scan | `homelab issue-4242 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-4242` | `now` | 0 | 0 |
+| several-rows-one-push | push-scan | `homelab issue-4242 queued-ready machine master`; `homelab issue-3889 queued-ready machine master`; `homelab pr-3901 riding machine goal/3878-scan-review-reflex` | as recorded | answers | `GET`, `POST` | `issue-4242`; `issue-3889`; `pr-3901` | `now`; `1.795999592e+09`; `1.795999894e+09` | 0 | 0 |
+| unchanged-keeps-since | push-scan | `homelab issue-3889 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 0 | 0 |
+| since-is-read-not-assumed | push-scan | `homelab issue-3889 queued-ready machine master` | the since sample of `issue-3889` changed to `1700000000` | answers | `GET`, `POST` | `issue-3889` | `1700000000` | 0 | 0 |
+| class-change-restarts | push-scan | `homelab issue-3889 riding machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `now` | 0 | 0 |
+| lane-change-restarts | push-scan | `homelab issue-3889 queued-ready machine goal/x` | as recorded | answers | `GET`, `POST` | `issue-3889` | `now` | 0 | 0 |
+| short-row-skipped | push-scan | `homelab issue-4242 queued-ready`; `homelab issue-3889 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 0 | 0 |
+| empty-line-is-no-row | push-scan | an empty line; `homelab issue-3889 queued-ready machine master` | as recorded | answers | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 0 | 0 |
+| no-rows | push-scan | none | not read | answers | none | no POST | no POST | 0 | 0 |
+| previous-state-unreadable | push-scan | `homelab issue-3889 queued-ready machine master` | not read | `GET /metrics` is answered 500 | `GET`, `POST` | `issue-3889` | `now` | 0 | 0 |
+| refused-push | push-scan | `homelab issue-3889 queued-ready machine master` | as recorded | the push is answered 503 | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 1 | 0 |
+| no-gateway | push-scan | `homelab issue-3889 queued-ready machine master` | not read | `AGENT_PUSHGATEWAY_URL` set and empty | none | no POST | no POST | 0 | 0 |
+| no-pod-identity | push-scan | `homelab issue-3889 queued-ready machine master` | not read | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no POST | no POST | 0 | 0 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
