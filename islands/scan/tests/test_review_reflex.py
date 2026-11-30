@@ -74,6 +74,7 @@ def check_runs(n: int) -> str:
 
 BOT = "homelab-reviewer"
 ARMED = next(e["autoMergeRequest"] for e in SNAP if e["autoMergeRequest"])
+LABEL_ELEMENT = next(label for e in SNAP for label in e["labels"])  # a recorded label element, name overridden
 COMMIT = _recorded(probe(ITEMS[0]))["commits"][0]  # type: ignore[index]
 PARENT = _recorded(parents_read(ITEMS[0]))[0]["parents"][0]  # type: ignore[index]
 REVIEW = next(r for r in _recorded(probe(ITEMS[0]))["reviews"] if r["author"]["login"] == BOT)  # type: ignore[index]
@@ -168,10 +169,10 @@ def merge_commit(at: dt.datetime, headline: str, parents: int) -> C:
 
 
 def open_prs(b: Board, cell: str) -> None:
-    """`#101` → master; `#201` → `goal/x` … each optionally `, created HH:MM`, `, named in `--reviewing``, `, not armed`."""
+    """`#101` → master; `#201` → `goal/x` … each optionally `, created HH:MM`, `, named in `--reviewing``, `, not armed`, `, labelled `agent/blocked``."""
     day = CREATED.replace(minute=0, second=0, microsecond=0)
     for i, part in enumerate(cell.split("; ")):
-        m = re.fullmatch(r"`(#\d+)` → (?:`([\w/.-]+)`|([\w/.-]+))((?:, (?:created \d\d:00|named in `--reviewing`|not armed))*)", part)
+        m = re.fullmatch(r"`(#\d+)` → (?:`([\w/.-]+)`|([\w/.-]+))((?:, (?:created \d\d:00|named in `--reviewing`|not armed|labelled `[\w/-]+`))*)", part)
         if not m:
             raise ValueError(f"open-PRs cell {part!r}: no decoder")
         pr = b.add(m[1], armed="not armed" not in m[4])
@@ -179,6 +180,8 @@ def open_prs(b: Board, cell: str) -> None:
         for opt in m[4].split(", ")[1:]:
             if opt.startswith("created "):
                 b.set(pr, "createdAt", _iso(day.replace(hour=int(opt[8:10]))))
+            elif opt.startswith("labelled "):
+                b.set(pr, "labels", [{**LABEL_ELEMENT, "name": opt[10:-1]}])
             elif opt != "not armed":
                 b.reviewing.append(pr)
 

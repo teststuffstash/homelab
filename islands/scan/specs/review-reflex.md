@@ -63,16 +63,16 @@ the review island's `defer`.
 ### SCAN-REFLEX-PICK
 
 Per lane (`group_by(.baseRefName)`), the oldest PR (`sort_by(.createdAt)`) that is not a draft,
-not `automerge` (the mechanical class — no review), not `agent/error`, not `agent/arbitrate`,
+not `automerge` (the mechanical class — no review), not `agent/error`, not `agent/arbitrate`, not `agent/blocked`,
 **armed**, not DIRTY, **green**, not APPROVED, and either not CHANGES_REQUESTED or reviewable again
 (a non-merge commit or a body edit newer than the newest verdict), with no reviewer-bot APPROVED
-newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-398`). Green
+newer than its newest non-merge commit (`review-pick` block, `review-reflex.sh:271-399`). Green
 means every check context's newest non-CANCELLED conclusion is SUCCESS/NEUTRAL/SKIPPED and every
 required context of the default branch's ruleset is present (an unreadable ruleset is treated as
 none required, fail-open). A [merge commit](glossary.md#merge-commit) is not new content. BEHIND is admitted, for a first review and for a re-review ⚖ (alternative: hold a BEHIND re-review until SCAN-UPDATER-UNSTRAND brings the PR current) (ADR-125: an update-branch merge does
 not dismiss a review); DIRTY is not. A PR named in `--reviewing` has a live reviewer. A lane whose oldest candidate has one yields no
-pick this pass: reviews run one at a time per lane (the old member: `agents/review-reflex.sh:377` takes the lane's oldest,
-`:514` skips it when it is under review). An assembly PR (head `goal/**`) is reviewed with the goal rubric
+pick this pass: reviews run one at a time per lane (the old member: `agents/review-reflex.sh:378` takes the lane's oldest,
+`:515` skips it when it is under review). ⚖ A PR that carries `agent/blocked` is parked for a human and is not a candidate, whatever moved on it since its newest verdict (a body edit: unverified — expected to hold; no row): a rebase rewrites its commit, and a review of a parked PR spends a round nobody acts on (homelab#3870; the old member: `agents/review-reflex.sh:360`). Removing the label is the release. The alternative reviews a parked PR again once its content changed. ⚖ A parked PR does not hold its lane: the lane's next-oldest candidate is picked, as for a PR any other label takes out (the old member filters before it takes the oldest); the alternative holds the lane until the label is removed, as a live reviewer does. An assembly PR (head `goal/**`) is reviewed with the goal rubric
 (`--rubric .agents/review-goal.md`) and, like every review, names no model.
 
 The body's edit time is the pull request's `lastEditedAt`, read with `gh api graphql` (one query naming `number` and `lastEditedAt`, the number passed as a variable). It is read only for a CHANGES_REQUESTED candidate with no non-merge commit newer than its newest verdict; a body never edited answers `null` (the old member reads it so: `agents/pr-last-edited.sh:48`, `.lastEditedAt // ""`, and its fixtures hold `"lastEditedAt":null`). ⚖ One read per such candidate, one 1-point query each per pass; the alternative, the old member's one query per repo per pass that names every number in its text (`agents/pr-last-edited.sh:22-23`, `:41-45`), is cheaper on the shared GraphQL pool when several candidates are held, and has no recorded answer a derived list could be served from.
@@ -80,7 +80,7 @@ The body's edit time is the pull request's `lastEditedAt`, read with `gh api gra
 ⚖ An unreadable last-edited read leaves that candidate not reviewable again this pass, with one warning on stderr; the pass goes on and exits 0. The read is unreadable when the call exits non-zero, or its answer is not JSON, carries a non-empty `errors`, or lacks the pull request's `number` or the key `lastEditedAt` (the three answer shapes: unverified — expected to hold; no row). The old member does the same (`agents/pr-last-edited.sh:54-57`: a warning, the commit rule alone, never an abort); the alternative is exit 4 for the whole pass.
 
 A condition a row does not state holds its passing value: armed, not a draft, none of `automerge`, `agent/error`,
-`agent/arbitrate`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
+`agent/arbitrate`, `agent/blocked`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
 context name. A context none of whose runs is non-CANCELLED is not green. The required contexts are the `context` values
 under `parameters.required_status_checks` of the elements of type `required_status_checks` in the default branch's rules
 read. An open list that lacks a field the schema requires is unreadable: no pick for any lane, exit 4. ⚖ The updater's rule for its snapshot; the
@@ -121,8 +121,10 @@ cell, `—` is "none" (in `body edit`: not read). In `body edit`, `after` = `las
 | cr-body-edit-before-verdict-held | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | before | — | none |
 | cr-merge-commit-body-edit-picked ⚖ | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | after | — | `#101` |
 | cr-last-edited-unreadable-held ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | the last-edited call exits 1 | none (warning) |
+| blocked-cr-new-commit-held ⚖ | pr-board | `#101` → master, labelled `agent/blocked` | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent | — | — | none |
+| blocked-oldest-next-picked ⚖ | pr-board | `#101` → master, created 10:00, labelled `agent/blocked`; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | — | `#102` |
 
-`not armed` in the open-PRs cell overrides `autoMergeRequest` to null, as `named in --reviewing` stands for the argument.
+`not armed` in the open-PRs cell overrides `autoMergeRequest` to null, as `named in --reviewing` stands for the argument; `labelled <name>` puts that one label on the pull request.
 
 #### What does the dispatch carry?
 
