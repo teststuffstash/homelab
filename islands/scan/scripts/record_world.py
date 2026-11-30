@@ -32,6 +32,12 @@ The repo's visibility is read first: a repo GitHub reports as private is refused
 read. A read the token may not make (HTTP 403) is recorded unauthenticated over the public REST API
 and marked `auth: none`.
 
+    uv run --frozen python scripts/record_world.py issue-board <issue> [<issue> …]
+
+`issue-board` records the scan pass's two lists — the open issues and the open pull requests — and,
+for each named issue, its comments and its events. It declares no write. It fails when the issue list
+answers 200 entries (the `--limit`: the list may have been cut).
+
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
 github/rest-api-description repo, at a named commit) into `schemas/`. The answers in `writes/` are
@@ -68,6 +74,15 @@ BOARD_LIST_FIELDS = (
 CHECKPOINT_LIST_FIELDS = "number,title,labels,reviewDecision,autoMergeRequest,mergeStateStatus,author,headRefName,body,baseRefName,headRefOid"
 
 
+# The `--json` field lists of the scan pass's two open lists (scan_island/scan/snapshot.py reads both).
+ISSUE_BOARD_ISSUE_FIELDS = "number,title,labels,body,createdAt,updatedAt,author"
+ISSUE_BOARD_PR_FIELDS = (
+    "number,createdAt,updatedAt,mergeStateStatus,autoMergeRequest,reviewDecision,labels,headRefOid,"
+    "latestReviews,baseRefName,reviews,author,headRefName,body,statusCheckRollup"
+)
+ISSUE_LIST_LIMIT = 200
+
+
 @dataclass(frozen=True)
 class Write:
     """One write the world's surface issues: answered by hand-written files, never performed."""
@@ -101,6 +116,8 @@ def file_for(argv: list[str]) -> str:
     """The answer file a read is stored in — derived from the argv, one file per read."""
     if argv[:2] == ["pr", "list"]:
         return "pr-list.json"
+    if argv[:2] == ["issue", "list"]:
+        return "issue-list.json"
     if argv[:2] == ["pr", "view"]:
         return f"pr-view-{argv[2]}.{argv[argv.index('--json') + 1]}.json"
     if argv[0] == "api":
@@ -205,7 +222,20 @@ def plan_goal_checkpoint(prs: list[str]) -> Plan:
     return Plan([Read(r, file_for(r)) for r in reads], writes)
 
 
-PLANS = {"pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
+def plan_issue_board(items: list[str]) -> Plan:
+    """The open issue list and open PR list as the scan pass reads them, plus the comments and events of the named issues. Declares no write."""
+    if not items:
+        raise SystemExit("record_world: issue-board needs the issues whose comments and events to record")
+    reads = [
+        ["issue", "list", "--repo", REPO, "--state", "open", "--limit", str(ISSUE_LIST_LIMIT), "--json", ISSUE_BOARD_ISSUE_FIELDS],
+        ["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100", "--json", ISSUE_BOARD_PR_FIELDS],
+    ]
+    for n in items:
+        reads += [["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"], ["api", f"repos/{REPO}/issues/{n}/events?per_page=100"]]
+    return Plan([Read(r, file_for(r)) for r in reads], [])
+
+
+PLANS = {"issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
 
 
 def refuse_private(repo: str) -> str:
@@ -477,6 +507,9 @@ def main(argv: list[str]) -> int:
     for read in plan.reads:
         if read.file not in answers:
             answers[read.file] = perform(read)
+        if read.argv[:2] == ["issue", "list"] and len(json.loads(answers[read.file])) >= ISSUE_LIST_LIMIT:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise SystemExit(f"record_world: the open issue list answered {ISSUE_LIST_LIMIT} entries — the limit may have cut it; nothing recorded")
         (staging / read.file).write_bytes(answers[read.file])
 
     desc_commit = ""
