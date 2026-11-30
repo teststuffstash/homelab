@@ -13,8 +13,9 @@
 # HARNESS / MODEL from the gateway, the harness's invocation model derived from `model` + `rail`
 # (the GW-MODEL-RESOLVE strip; opencode under the `gateway` provider; its env key checked present
 # in `env_keys`), GW_ENV_KEYS + GW_PULL_URL + the in-pod pull prelude set, the skipped /route
-# region's outputs set (AGENT_ROUTER=off, no OpenRouter credit read), and the session RELEASED on
-# exit (the EXIT trap's DELETE). `defer` → the router-defer exit (stderr line, exit 1) with the
+# region's outputs set (AGENT_ROUTER=off, no OpenRouter credit read), and on exit the session RELEASED (the EXIT trap's DELETE) unless this launch's
+# pod may still be riding: once the pod create is sent the exit hook reads the pod, and releases only
+# a Succeeded, Failed or absent one (rows exit-pod-*; homelab#3895). `defer` → the router-defer exit (stderr line, exit 1) with the
 # gateway's reason + retry_after_s. Unreachable / non-200 / an unusable dispatch (a token or env in
 # a bound answer, a hostile env key, a pull_url not for this session) → FAIL CLOSED with that same
 # exit (a dispatch that is refused is released first). No launcher variable ever holds a `gws_`.

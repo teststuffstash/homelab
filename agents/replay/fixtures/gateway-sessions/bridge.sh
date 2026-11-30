@@ -21,7 +21,10 @@ AGENT_GATEWAY_CALLER_TOKEN_FILE="${AGENT_GATEWAY_CALLER_TOKEN_FILE-$_gw_tokf}"
 # `kubectl create token` (the jail canary's mint) answers a fixture token and records the call.
 kubectl() {
   printf 'CALL kubectl %s\n' "$*" >> "$REPLAY_ACTIONS"
-  case "$*" in *"create token"*) [ -n "${GW_MINT_FAILS:-}" ] && return 1; printf 'fake-caller-token-minted';; esac
+  case "$*" in
+    *"create token"*) [ -n "${GW_MINT_FAILS:-}" ] && return 1; printf 'fake-caller-token-minted';;
+    *"get pod"*) [ -z "${GW_POD_READ_FAILS:-}" ] || return 1; printf '%s' "${GW_POD_PHASE:-}";;
+  esac
 }
 curl() {
   local _o="" _d="" _m="POST" _u="" _prev="" _auth=""
