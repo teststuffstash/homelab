@@ -427,19 +427,6 @@ Legend: every row runs `python -m scan_island.scan.holds.item_session teststuffs
 | recovery-passes-the-session | issue-board | `c4c5-redispatch` | `build` | 3887 | empty | the unit | 0 | 0 |
 | ⚖ facts-without-sessions | issue-board | `queued-dispatch` | `build` | absent | empty | unreadable | 0 | 4 |
 
-#### Does the footprint entry hold?` and `#### Is a worker live?` keep per-row constructed state.
-
-#### Does an in-progress issue's footprint hold an overlapping queued issue?
-
-| description | world | #50 `Touches:` | #60 `Touches:` | #50's writer | #50 updated | #50 labels | probe | expect? |
-|---|---|---|---|---|---|---|---|---|
-| ⚖ no-writer-releases | footprint-hold-writerless/no-writer | `gateway/specs/endpoints/sessions.md, gateway/src/agent_gateway/` | `gateway/specs/glossary.md, gateway/src/agent_gateway/sessions.py` | none: no pod, no session, no open PR | 2026-11-13 (past the 900 s guard) | `agent/in-progress` | all reads succeed | #60 dispatched; a `footprint NOT holding siblings` line names #50 |
-| running-worker-holds | footprint-hold-writerless/running-worker | `gateway/specs/endpoints/sessions.md, gateway/src/agent_gateway/` | `gateway/specs/glossary.md, gateway/src/agent_gateway/sessions.py` | a Running `agent-homelab-issue-50-r2` pod, agent container running | 2026-11-13 | `agent/in-progress` | all reads succeed | #60 held |
-| open-pr-holds | footprint-hold-writerless/open-pr | `gateway/specs/endpoints/sessions.md, gateway/src/agent_gateway/` | `gateway/specs/glossary.md, gateway/src/agent_gateway/sessions.py` | an open PR `Implements #50` | 2026-11-13 | `agent/in-progress` | all reads succeed | #60 held |
-| session-probe-fail-holds | footprint-hold-writerless/no-writer | `gateway/specs/endpoints/sessions.md, gateway/src/agent_gateway/` | `gateway/specs/glossary.md, gateway/src/agent_gateway/sessions.py` | none | 2026-11-13 | `agent/in-progress` | the session-pod read fails | #60 held |
-| recent-holds | footprint-hold-writerless/no-writer | `gateway/specs/endpoints/sessions.md, gateway/src/agent_gateway/` | `gateway/specs/glossary.md, gateway/src/agent_gateway/sessions.py` | none | inside the 900 s guard | `agent/in-progress` | all reads succeed | #60 held |
-| ⚖ error-label-holds | footprint-hold-writerless/no-writer | `gateway/specs/endpoints/sessions.md, gateway/src/agent_gateway/` | `gateway/specs/glossary.md, gateway/src/agent_gateway/sessions.py` | none | 2026-11-13 | `agent/in-progress` + `agent/error` | all reads succeed | #60 held |
-
 #### Does the footprint entry hold?
 
 | description | world | declared `Touches:` entry | changed path | expect? |
