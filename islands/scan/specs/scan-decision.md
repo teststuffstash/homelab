@@ -656,29 +656,43 @@ The units are walked **once per (repo, base) lane** ([lane](../../../docs/glossa
 (3)) and at most one unit per lane dispatches per pass. A unit's base is the issue's `Base:` (or
 the PR's `baseRefName`), recorded verbatim at emission, defaulting to the repo's default branch,
 then `master`; a `Base:` with internal whitespace is prose and folds into the default lane
-(`unit_lane_record`, :363). Lanes are ordered by repo emission, then by their oldest item number.
+(`unit_lane_record`, :363). Lanes are ordered by repo emission, then by their oldest item number
+(unverified — the island's walk takes one repo per pass, so only the second half applies; ⚖ a
+lane's oldest item number is the lowest item number among its units — the alternative is the
+items' creation time).
 Within a lane the clause priority is fixed — `c4c5-redispatch`, `arbitrate`, `changes-requested`,
 `merge-conflict`, `unarmed-major`, `infra-enrich`, `ci-red`, `merged-closeout`, `goal-checkpoint`,
 `goal-decompose`, `queued-dispatch` — recovery first, then merge-path exceptions, then closing
-loops, and only then new work (`coordinator-scan.sh:6844`). [Aging](glossary.md#aging): a `goal-decompose` /
+loops, and only then new work (`coordinator-scan.sh:6844`). Of two units of one clause in a lane,
+the one emitted first is taken. [Aging](glossary.md#aging): a `goal-decompose` /
 `queued-dispatch` unit that has lost `SCAN_AGING_N` (3) lane dispatches since its newest
 `agent/queued` label event jumps the walk once; the loss count is the `agent-event` markers on the
-lane siblings' `agent-summary` comments, read-only. An unreadable probe never ages: when the
+lane siblings' `agent-summary` comments, read-only — every `agent-event` line, whatever its kind,
+newer than the unit's newest `agent/queued` label event; counted only when the lane holds a unit
+above `goal-decompose`, since with nothing above it the candidate wins anyway. An unreadable probe never ages: when the
 unit's `agent/queued` label event cannot be read, the scan reports one ``aging: <unit> — no readable `agent/queued` labeled event; ordinary
 walk this pass`` line and walks the lane in clause order. The
 subscription probe before each spawn after the first is the fleet ceiling: when it fails, the
 remaining lanes are not walked this pass (⚑ gap — [SCAN-DISPATCH-ADMISSION](dispatch.md#scan-dispatch-admission)).
+The island's walk makes no such probe: every lane is walked.
 
-**World:** constructed by the bridge per `ROW`.
+**World:** `issue-board`: the units are the row's own cells; the aging reads are the events and comments the world holds.
 
 #### What does a pass dispatch?
 
-| description | world | ROW | lanes | lost dispatches | expect? |
-|---|---|---|---|---|---|
-| two-lanes | — | two-lanes | `master`: one `changes-requested` (#500); `goal/x`: one queued child (#600) | — | two spawns, `master` lane first (oldest item #500), then `goal/x` (#600) |
-| aged | — | aged | one lane (`master`): a `changes-requested` and a `goal-decompose` | 3 | one spawn: `goal-decompose`, before the recovery unit |
-| not-yet | — | not-yet | one lane (`master`): a `changes-requested` and a `goal-decompose` | 2 | one spawn: `changes-requested` (ordinary walk) |
-| probe-unreadable | — | probe-unreadable | one lane (`master`): a `changes-requested` and a `goal-decompose` | unreadable | one spawn: `changes-requested` (ordinary walk), one report line |
+In `lost dispatches`, `—` means the lane holds nothing above the candidate and no aging read is made; a number is the count the reads return. The walk never reads whether an item is an issue or a pull request: `pr-3448` names item 3448, whose comments read the world holds.
+
+| description | world | units, in input order (clause item → base) | lost dispatches | fault | aging reads | spawns? | report? |
+|---|---|---|---|---|---|---|---|
+| two-lanes | issue-board | `changes-requested` pr-3448 → master; `queued-dispatch` issue-3461 → `goal/x` | — | — | none | #3448, then #3461 | — |
+| aged | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 3 | — | #3461's events, #3448's comments | #3461 | — |
+| not-yet | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 2 | — | #3461's events, #3448's comments | #3448 | — |
+| probe-unreadable | issue-board | `changes-requested` pr-3448 → master; `goal-decompose` issue-3461 → master | 3 | the events read for #3461 fails | #3461's events | #3448 | one `aging:` line for #3461 |
+| one-per-lane | issue-board | `queued-dispatch` issue-3448 → master; `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
+| recovery-first | issue-board | `queued-dispatch` issue-3461 → master; `c4c5-redispatch` issue-3448 → master | 0 | — | #3461's events, #3448's comments | #3448 | — |
+| base-with-whitespace ⚖ | issue-board | `queued-dispatch` issue-3448 → `goal/x and more`; `queued-dispatch` issue-3461 → master | — | — | none | #3448 | — |
+
+`base-with-whitespace ⚖`: a base with internal whitespace is prose and folds into the default lane (the page's sentence), so both units are one lane and the first in input order wins; the alternative is to refuse the line.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
