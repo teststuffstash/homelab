@@ -171,9 +171,8 @@ the name after `task/` of the first `task/*` label on the issue's entry in the o
 with neither, `fix` (the old member's default, `coordinator-scan.sh:3303`:
 `first // "task/fix"`). The parent number is the number that ends the issue read's
 `parent_issue_url`; when that is `null` the unit has four fields. Any native parent counts, a Goal
-or not (the old member takes `.parent.number` whatever the parent is, `:3303`;
-[unit](glossary.md#unit) says "the parent Goal", and telling a Goal from another parent would cost
-one more read per child).
+or not (the old member takes `.parent.number` whatever the parent is, `:3303`). ⚖ The alternative —
+Goal parents only — would cost one more read per child to tell a Goal from another parent.
 🚧 WIP → #3448 — the two report-only lines below are not built, and no recorded world holds the
 dependency read of an un-labelled issue (the build that adds the belt adds that read with
 `scripts/record_world.py --add`): an open, un-labelled issue (no `agent*` label) whose native
@@ -211,7 +210,7 @@ ghost=#<a>[,#<b>…]`, naming every ghost in number order. `queued-blocked` is `
 ([hold](glossary.md#hold): open dependency). ⚖ `queued-held-by-ghost` is `transient` too: it
 clears when the ghost's own blocker closes, and the old member reports both under the same `⏳`
 mark (`coordinator-scan.sh:3020`, `:4134`); the alternative is `structural`, a human re-links the
-edge. A block the parser refuses holds the issue: `hold fail-closed body-block-malformed
+edge. A block the parser refuses ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)) holds the issue: `hold fail-closed body-block-malformed
 <owner/repo>#<n>`. In a hold line `<owner/repo>#<n>` is the schema's `hold.item` `issue-<n>`, and
 the fields after it are the line's own, not the schema's (the schema sweep is #3448's).
 
@@ -230,7 +229,7 @@ member reports the first as a stale premise and follows the second to its canoni
 `coordinator-scan.sh:2956-2990`).
 
 **World:** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)):
-the queued issue is #3887, with its issue read and its dependency read.
+the queued issue is #3887. No recorded world holds its issue read or its dependency read until #3918 adds them.
 
 #### Does a queued issue become a dispatchable unit?
 
@@ -343,7 +342,7 @@ the issue's `Base:` (#849 — a master pile never holds a `goal/**` issue; no `B
 clauses are exempt from all four (`coordinator-scan.sh:2923-2995`). A footprint entry is split
 and normalized by `fp_split_entries` / `fp_norm_entry` (`footprint.sh`): an annotation
 `path (why)` is the path; an entry with internal whitespace is read whole, never split or
-guessed, so a path that is only a prefix of it is not covered. Normalizing an entry cuts it at its first `*` and drops a trailing `/`; an entry covers a changed path that equals the result or lies under it as a directory. A declared entry that covers a
+guessed, so a path that is only a prefix of it is not covered. Normalizing an entry trims surrounding whitespace, cuts it at its first `*` and drops a trailing `/`; an entry covers a changed path that equals the result or lies under it as a directory. A declared entry that covers a
 changed path is a *hold* on that path; a changed path no entry covers is an *escape*. A "live
 worker" is a pod (`live_worker_pod_count`, `kube.sh`) whose phase is not `Succeeded`/`Failed`,
 whose `agent` container has not terminated, and — when it is `Pending` — that is schedulable or
@@ -367,7 +366,7 @@ The per-base PR cap's entry is `python -m scan_island.scan.holds.pr_cap <owner/r
 transient pr-cap-per-base <owner/repo>#<n> base=<base> armed=<k> cap=<c>`. A base of `-` is the
 default branch. `<k>` is the number of open pull requests whose `baseRefName` is that base, whose
 `autoMergeRequest` is set and whose `reviewDecision` is `APPROVED`; the unit is held when `<k>` is
-at least the cap. The cap is `REPO_PR_CAP` from the environment, 3 when unset. Only a
+at least the cap. ⚖ The alternative — count every armed PR, as the base text did — is not taken: the old member counts only machine-flowing PRs, i.e. armed PRs not parked on a codeowner (`reviewDecision` `REVIEW_REQUIRED` waits on the codeowner and never counts against the cap; `coordinator-scan.sh:2427-2431`, cap held at `:3191-3198`). The cap is `REPO_PR_CAP` from the environment, 3 when unset. Only a
 `queued-dispatch` unit is held; a unit of an in-flight recovery clause is printed unchanged (the
 exemption of the first paragraph). A line that is not a `unit` line is printed unchanged —
 unverified, no row. An open pull request list that cannot be read prints nothing on standard
@@ -435,7 +434,7 @@ leaves the entry without the list. In `line?`, `the unit` is the input line prin
 | under-the-cap | issue-board | 2 on `master` | `queued-dispatch` | `master` | unset | none | the unit | 0 |
 | over-the-cap | issue-board | 4 on `master` | `queued-dispatch` | `master` | unset | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=master armed=4 cap=3` | 0 |
 | unarmed-not-counted | issue-board | 2 on `master`; 1 on `master` `APPROVED`, not armed | `queued-dispatch` | `master` | unset | none | the unit | 0 |
-| armed-unapproved-not-counted | issue-board | 2 on `master`; 1 on `master` armed, `REVIEW_REQUIRED` | `queued-dispatch` | `master` | unset | none | the unit | 0 |
+| ⚖ armed-unapproved-not-counted | issue-board | 2 on `master`; 1 on `master` armed, `REVIEW_REQUIRED` | `queued-dispatch` | `master` | unset | none | the unit | 0 |
 | cap-from-environment | issue-board | 1 on `master` | `queued-dispatch` | `master` | 1 | none | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=master armed=1 cap=1` | 0 |
 | recovery-exempt | issue-board | 3 on `master` | `c4c5-redispatch` | `master` | unset | none | the unit | 0 |
 | pr-list-unreadable | issue-board | not read | `queued-dispatch` | `master` | unset | the open pull request list read fails | unreadable | 4 |
