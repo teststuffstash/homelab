@@ -47,7 +47,7 @@ class Snapshot:
     prs: list[dict]
 
 
-def _list(repo: str, argv: list[str], shape: object, what: str) -> list[dict]:
+def _list(repo: str, argv: list[str], shape: object, what: str, limit: int) -> list[dict]:
     result = gh.run(*argv)
     if result.returncode:
         tail = result.stderr[-200:].replace("\n", " ").rstrip() or "no stderr"
@@ -59,6 +59,8 @@ def _list(repo: str, argv: list[str], shape: object, what: str) -> list[dict]:
     missing = lacking(data, [shape])
     if missing:
         raise Unreadable(f"the {what} read answered {missing}")
+    if len(data) >= limit:
+        raise Unreadable(f"the {what} read answered {limit} entries — the limit may have cut it")
     return data
 
 
@@ -68,12 +70,14 @@ def read(repo: str) -> Snapshot:
         ["issue", "list", "--repo", repo, "--state", "open", "--limit", str(ISSUE_LIMIT), "--json", ISSUE_FIELDS],
         ISSUE_SHAPE,
         "open issue list",
+        ISSUE_LIMIT,
     )
     prs = _list(
         repo,
         ["pr", "list", "--repo", repo, "--state", "open", "--limit", str(PR_LIMIT), "--json", PR_FIELDS],
         PR_SHAPE,
         "open pull request list",
+        PR_LIMIT,
     )
     return Snapshot(repo, sorted(issues, key=lambda i: i["number"]), prs)
 
