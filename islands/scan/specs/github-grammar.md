@@ -127,7 +127,7 @@ line, never matched as a substring, so a quote of one is inert:
 redrawn contract is one typed event per ride outcome ([§Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)
 "Observability"), unverified — expected to replace `agent-event` and `ci-cause:` first.
 
-The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one read of the item's comments, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<n>`, `pr=<n>` reads as no marker. Whether an item is held on it is the clauses' rule (`changes-requested`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to three clauses, not to the read.
+The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one REST read of the item's comments, no GraphQL call, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<n>`, `pr=<n>` reads as no marker. Whether an item is held on it is the clauses' rule (`changes-requested`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to three clauses, not to the read.
 
 The reader returns every `state-fp` marker of the item as `{clause, hash}`, oldest comment first; a marker counts at the first characters of a line.
 
@@ -141,9 +141,11 @@ The reader returns every `state-fp` marker of the item as `{clause, hash}`, olde
 | mid | goal-checkpoint | #3118 | third line `blocked-on: issue=7`, at the start of the line | — | `issue=7` |
 | absent | goal-checkpoint | #3118 | no such line | — | none |
 | quoted | goal-checkpoint | #3118 | a line `> blocked-on: human` | — | none |
-| absent-graphql-drained | goal-checkpoint | #3118 | first line `blocked-on: human` | every `gh api graphql` call would fail (the fake refuses any call the world does not hold) | `human` |
+| marker-read-graphql-drained | goal-checkpoint | #3118 | first line `blocked-on: human` | every `gh api graphql` call would fail (the fake refuses any call the world does not hold) | `human` |
 | mid-line-mention-inert ⚖ | goal-checkpoint | #3118 | one line `the ruling said blocked-on: human yesterday` | — | none |
 | older-marker-under-newer-comment ⚖ | goal-checkpoint | #3118 | no such line; the comment before it has first line `blocked-on: human` | — | `human` |
+
+(was `absent-graphql-drained`)
 
 `older-marker-under-newer-comment ⚖`: the alternative is "only the newest comment counts"; the reader's choice follows the old read (`agents/coordinator-scan.sh:1012`, the newest comment that has a marker).
 
@@ -152,7 +154,9 @@ The reader returns every `state-fp` marker of the item as `{clause, hash}`, olde
 | description | world | item | comments | fingerprints? |
 |---|---|---|---|---|
 | recorded-assembly-pr | goal-checkpoint | #3270 | as recorded (19 comments) | 14, oldest first: `goal-checkpoint-b:45e577830cbe`, `merge-conflict:fd566df9f9b0`, `goal-checkpoint-b:3803f56c0ded`, `goal-checkpoint-b:51c2e0ea21c0`, `goal-checkpoint-b:b948a3e70f72`, `assembly-cr:00edca49844d`, `goal-checkpoint-b:612c262c68e3`, `assembly-cr:2069473efa2a`, `goal-checkpoint-b:ed034089be18`, `goal-checkpoint-b:cc76b3ccbc2a`, `assembly-cr:c650201f4f13`, `goal-checkpoint-b:6454b603a894`, `goal-checkpoint-b:df984798cebc`, `goal-checkpoint-b:e17e4ce98551` |
-| quoted-fingerprint-inert ⚖ | goal-checkpoint | #3118 | as recorded, one comment's body overridden to a line `> ` followed by a marker | none |
+| quoted-fingerprint-inert ⚖ | goal-checkpoint | #3118 | as recorded, one comment's body overridden to the line ``> 🤖 `state-fp:assembly-cr:00edca49844d` `` | none |
+
+`clause:hash` in the row is notation for the `{clause, hash}` object.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

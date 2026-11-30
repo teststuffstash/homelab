@@ -143,8 +143,8 @@ def test_state_fp(world, item, comments, expected_fingerprints):
     with allure.step(f"Given {world}: item {item}; comments {comments}"):
         w = _world(world)
         if comments.startswith("as recorded, one comment's body"):
-            assert ticks(comments) == ["> "]
-            w.set(_comments_file(n), (0, "body"), "> 🤖 `state-fp:goal-checkpoint-b:45e577830cbe` — a quote")
+            assert "> 🤖 `state-fp:assembly-cr:00edca49844d`" in comments
+            w.set(_comments_file(n), (0, "body"), "> 🤖 `state-fp:assembly-cr:00edca49844d` — a quote")
         else:
             assert comments == "as recorded (19 comments)"
     run = w.run([*COMPONENT, "markers", REPO, str(n)])
