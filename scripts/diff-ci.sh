@@ -155,7 +155,7 @@ MAP=(
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
   # as the "Scan island suite" step (#3391).
-  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker)/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session)\.sh$)"
+  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker)/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session)\.sh$)"
   # the scan island's browsable specs site (islands/scripts/specs-site.sh: the suite for its evidence,
   # the mkdocs build, the mirror to the scan-specs bucket; soft-skips the upload without
   # GATEWAY_SPECS_S3_* creds, so locally it is the dogfood build). Inputs: the island, the script, and
