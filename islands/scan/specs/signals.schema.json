@@ -32,7 +32,7 @@
     "agent_dispatch_phase": {
       "$ref": "#/$defs/family",
       "examples": [{
-        "grouping": "/metrics/job/agent_dispatch_phase/project/<main-repo>/role/coordinator-scan[/base/<lane-base>] (clause series: …/clause/<clause>); …/role/coordinator (the launcher: coordinator-spinup + coordinator-session rows, family re-pushed whole); …/role/coordinator-pod (a detached pod's own coordinator-session row)",
+        "grouping": "/metrics/job/agent_dispatch_phase/project/<main-repo>/role/coordinator-scan[/base/<lane-base>] (clause series: …/role/coordinator-scan/clause/<clause>[/unit/<unit>][/base/<lane-base>]); …/role/coordinator (the launcher: coordinator-spinup + coordinator-session rows, family re-pushed whole); …/role/coordinator-pod (a detached pod's own coordinator-session row)",
         "metrics": {
           "agent_dispatch_phase_seconds": {"type": "gauge", "labels": ["phase"], "value": "seconds; phase ∈ ring-to-scan (edge wakes only) | scan | coordinator-spinup | coordinator-session"},
           "agent_dispatch_edge_woken_timestamp": {"type": "gauge", "labels": [], "value": "epoch of the last edge-woken dispatch"},

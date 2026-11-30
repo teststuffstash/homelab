@@ -106,7 +106,7 @@ the script's start, emitted for **edge** wakes only (a row exists ⇔ edge-woken
 `job=agent_dispatch_phase/project/<main-repo>/role/coordinator-scan[/base/<lane base>]`. It also
 stamps `agent_dispatch_edge_woken_timestamp` or `agent_dispatch_cron_woken_timestamp` (two
 metric names, so an edge dispatch never deletes the record of the last cron one) and a per-clause
-`agent_dispatch_wake_clause_timestamp` (`dispatch_phase`, `coordinator-scan.sh:1152`). The wake
+`agent_dispatch_wake_clause_timestamp`. The wake
 source is read off the scan's own Workflow object: a cron-submitted one carries
 `workflows.argoproj.io/cron-workflow`. `AgentDispatchCronWoken` fires on ≥ 2 cron-woken dispatches
 on one (project, base) lane in 24 h — a dead doorbell edge, with an id. The launcher half
@@ -116,16 +116,71 @@ tick's log stream) to `job=agent_dispatch_phase/project/<main-repo>/role/coordin
 re-pushed whole each time; a detached pod pushes its `coordinator-session` row into its own group
 `role/coordinator-pod`.
 
-> **External:** MUST — [Argo Workflows · CronWorkflow](https://argo-workflows.readthedocs.io/en/latest/cron-workflows/) (page and anchor not read this session — verify during implementation) — the controller labels a submitted Workflow `workflows.argoproj.io/cron-workflow`; observed on the live `coordinate-perstack-*` workflows (the spike specimen named in the block).
+> **External:** MUST — [Argo Workflows · CronWorkflow](https://argo-workflows.readthedocs.io/en/latest/cron-workflows/) (page and anchor not read this session — verify during implementation) — the controller labels a submitted Workflow `workflows.argoproj.io/cron-workflow`; observed in the recorded world `kube-workflows`: its 6 cron-submitted Workflows (`probe-platform-*`, `review-platform-*`) carry the label with their CronWorkflow's name, and its 28 Sensor-submitted ones (`coordinate-perstack-*`, `review-perstack-*`) carry `events.argoproj.io/sensor` and no such label.
 
-**World:** recorded Workflow objects.
+The component's entry is `python -m scan_island.signals dispatch <project> --scan-start <epoch> [--mark <epoch>] [--clause <clause>] [--unit <unit>] [--base <base>]`, one call per dispatch. `<project>` is the stack's main repo. `--scan-start` is the whole second at which the scan's process started. `--mark` is the whole second of the scan's previous dispatch; absent, it is the scan start. ⚖ The scan passes both and the entry keeps nothing between two calls; the alternative, an object that lives as long as the scan and holds the mark itself, gives this entry a calling shape the phase and board entries do not have. A call whose arguments do not parse (no `--scan-start`, an unknown flag) exits 2 and requests nothing — unverified, no row.
 
-#### Which dispatch rows does a wake publish?
+The pod, the namespace and the gateway are read as [SCAN-SIGNAL-PHASE](#scan-signal-phase) states. With an empty `<project>`, no gateway or no pod, `kubectl` is not called and nothing is requested. ⚖ No pod pushes nothing, as this page's first paragraph says of every push; the alternative pushes the `scan` sample with no wake stamp.
 
-| description | world | wake | expect? |
-|---|---|---|---|
-| scan | dispatch-phase/scan | edge (Sensor-submitted Workflow) | `ring-to-scan` + `scan` rows, `edge_woken` stamp |
-| session | dispatch-phase/session | the session launcher (`coordinator-session.sh`) | `coordinator-spinup` + `coordinator-session` rows |
+The wake is read with one `kubectl -n <namespace> get workflows.argoproj.io -o json` per call, bounded to 10 seconds (unverified, no row). The scan's Workflow is the item of that list whose `metadata.name` equals the pod's name. When that item exists, the call is cron-woken if its label `workflows.argoproj.io/cron-workflow` is present and not empty, and edge-woken if it has no such label. When the read fails or no item has that name, the wake is not measured: no wake stamp, no `ring-to-scan` sample, and no line on standard error (the old member returns nothing from a failed or unparsable read and stamps neither, `coordinator-scan.sh:1301-1302`; absence of both stamps is “not measured”, never “edge”). A read that exits 0 with a body that is not JSON, no `kubectl` on `PATH` and a read that passes its bound are the same case — unverified, no row. An edge-woken item with no `creationTimestamp` gets the edge stamp and no `ring-to-scan` sample (`coordinator-scan.sh:1306`) — unverified, no row.
+
+The first request is one `POST` to `<gateway>/metrics/job/agent_dispatch_phase/project/<project>/role/coordinator-scan`, followed by `/base/<lane>` when `--base` is given; `<lane>` is the base with every `/` replaced by `-`, and then every character outside `A-Za-z0-9._-` dropped (the dropped characters: unverified, no row). A `--base`, `--clause` or `--unit` that is empty, or empty after that, is left out of the path like an absent flag (`coordinator-scan.sh:1395`, `:1405`, `:1407`) — unverified, no row. Its body holds `agent_dispatch_phase_seconds{phase="scan"}`, the wall clock at the call minus the mark, in whole seconds. For an edge-woken call it also holds `agent_dispatch_phase_seconds{phase="ring-to-scan"}`, the scan start minus the Workflow's `creationTimestamp` in whole seconds, and 0 when that is negative. It holds one wake stamp, a sample with no label whose value is the wall clock at the call in whole seconds: `agent_dispatch_edge_woken_timestamp` for an edge-woken call, `agent_dispatch_cron_woken_timestamp` for a cron-woken one, and none when the wake is not measured. It holds no other sample.
+
+With `--clause`, a second `POST` follows to `<gateway>/metrics/job/agent_dispatch_phase/project/<project>/role/coordinator-scan/clause/<clause>`, then `/unit/<unit>` when `--unit` is given, then `/base/<lane>` when `--base` is given. Its body holds one sample, `agent_dispatch_wake_clause_timestamp` with no label, the wall clock at the call in whole seconds. `<unit>` is the class a four- or five-field [unit](glossary.md#unit) carries (`build`, `fix`), given bare; the grouping key keeps the wire name `unit` (`coordinator-scan.sh:1317`). `<clause>` and `<unit>` lose every character outside `A-Za-z0-9._-` — unverified, no row. `--unit` without `--clause` changes no request — unverified, no row.
+
+When `SCAN_JANITOR` is `1` the first request holds no wake stamp and no second request is made; the two duration samples are pushed as on any call. The janitor pass is cron-submitted by design and no doorbell rings for it, so its cron label is not a missed edge and does not count toward `AgentDispatchCronWoken`; its session answers no clause, so no clause group is stamped. A cron-labelled Workflow with `SCAN_JANITOR` `1` pushes no `agent_dispatch_cron_woken_timestamp` — unverified, no row.
+
+A first request the gateway refuses, or one whose connection fails (unverified, no row), is one line on standard error. ⚖ A second request that is refused or fails prints no line; the alternative, a line for each, prints two lines for one unreachable gateway. A call whose arguments parsed exits 0 in every case. Each metric name is preceded by its `# TYPE` and `# HELP` lines as in SCAN-SIGNAL-PHASE — unverified, held by an unlabelled case.
+
+What `AgentDispatchCronWoken` sees is unverified here: it is proven by the alert rule's own promtool fixture, outside this island (`argocd/resources/pushgateway/dispatch-cron-woken.promtool-test`). No row states it.
+
+🚧 WIP → #3890: the launcher half has no row; no recorded read holds its intervals.
+
+**World:** `kube-workflows` ([worlds/README.md](worlds/README.md#recorded-kube-worlds)) and `push-scan` ([worlds/README.md](worlds/README.md#recorded-pushgateway-worlds)).
+
+#### What does a dispatch push for its wake?
+
+Legend: every row calls `dispatch homelab --scan-start <scan start>`, with `--mark <mark>` unless `mark` is `none`, with `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=<pod>`; the gateway answers as recorded. The recorded list holds `coordinate-perstack-bhj9j` (no `workflows.argoproj.io/cron-workflow` label, `creationTimestamp` `2026-11-30T03:11:27Z`, which is 1796008287) and `probe-platform-1795999260` (label value `probe-platform`); it holds no item named `coordinate-perstack-7g2tl` or `coordinate-platform-1796008500`. `first request?` is the one request the gateway received. `ring-to-scan?` is the value of the `agent_dispatch_phase_seconds{phase="ring-to-scan"}` sample of its body and `wake stamp?` the name of its wake stamp sample; `no sample` means the body holds none. `scan?` is the value of its `agent_dispatch_phase_seconds{phase="scan"}` sample: `now − <epoch>` is a whole number between the case's start minus that epoch and the case's end minus it.
+
+The wake stamp's value is a whole number of seconds read from the wall clock — unverified in the cells: a case checks that it lies between its own start and end.
+
+| description | world | pod | workflow list | scan start | mark | `SCAN_JANITOR` | first request? | ring-to-scan? | scan? | wake stamp? | stderr lines? | exit? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| edge-woken | kube-workflows, push-scan | `coordinate-perstack-bhj9j` | as recorded | 1796008446 | none | unset | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | 159 | now − 1796008446 | `agent_dispatch_edge_woken_timestamp` | 0 | 0 |
+| later-dispatch-measures-from-the-mark | kube-workflows, push-scan | `coordinate-perstack-bhj9j` | as recorded | 1796008446 | 1796008500 | unset | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | 159 | now − 1796008500 | `agent_dispatch_edge_woken_timestamp` | 0 | 0 |
+| cron-woken | kube-workflows, push-scan | `coordinate-platform-1796008500` | as recorded, and a copy of `probe-platform-1795999260` named `coordinate-platform-1796008500` whose `workflows.argoproj.io/cron-workflow` label is `coordinate-platform` | 1796008446 | none | unset | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | no sample | now − 1796008446 | `agent_dispatch_cron_woken_timestamp` | 0 | 0 |
+| workflow-not-listed | kube-workflows, push-scan | `coordinate-perstack-7g2tl` | as recorded | 1796008446 | none | unset | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | no sample | now − 1796008446 | no sample | 0 | 0 |
+| workflow-read-fails | kube-workflows, push-scan | `coordinate-perstack-bhj9j` | the read fails | 1796008446 | none | unset | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | no sample | now − 1796008446 | no sample | 0 | 0 |
+| ring-after-start-is-zero | kube-workflows, push-scan | `coordinate-perstack-bhj9j` | as recorded | 1796008200 | none | unset | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | 0 | now − 1796008200 | `agent_dispatch_edge_woken_timestamp` | 0 | 0 |
+| janitor-no-wake-stamp | kube-workflows, push-scan | `coordinate-perstack-bhj9j` | as recorded | 1796008446 | none | `1` | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan` | 159 | now − 1796008446 | no sample | 0 | 0 |
+
+#### Which groups does a dispatch push to?
+
+Legend: every row calls `dispatch homelab --scan-start 1796008446` with the flags its cells give (`none` leaves the flag out), `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordinate-perstack-bhj9j`, the list and the gateway as recorded. In the cells `…` stands for `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator-scan`. `first request?` and `second request?` are the first and the second request the gateway received; `none` means it received no second. `sample in the second request?` is the name of the one sample of that request's body, `no request` when there is none.
+
+| description | world | `--base` | `--clause` | `--unit` | `SCAN_JANITOR` | first request? | second request? | sample in the second request? |
+|---|---|---|---|---|---|---|---|---|
+| no-lane-no-clause | kube-workflows, push-scan | none | none | none | unset | `…` | none | no request |
+| master-lane | kube-workflows, push-scan | `master` | none | none | unset | `…/base/master` | none | no request |
+| goal-lane-slash-becomes-dash | kube-workflows, push-scan | `goal/3878-scan-review-reflex` | none | none | unset | `…/base/goal-3878-scan-review-reflex` | none | no request |
+| clause-has-its-own-group | kube-workflows, push-scan | none | `changes-requested` | none | unset | `…` | `…/clause/changes-requested` | `agent_dispatch_wake_clause_timestamp` |
+| clause-on-a-goal-lane | kube-workflows, push-scan | `goal/3878-scan-review-reflex` | `changes-requested` | none | unset | `…/base/goal-3878-scan-review-reflex` | `…/clause/changes-requested/base/goal-3878-scan-review-reflex` | `agent_dispatch_wake_clause_timestamp` |
+| clause-unit-and-lane | kube-workflows, push-scan | `master` | `queued-dispatch` | `build` | unset | `…/base/master` | `…/clause/queued-dispatch/unit/build/base/master` | `agent_dispatch_wake_clause_timestamp` |
+| janitor-no-clause-group | kube-workflows, push-scan | none | `changes-requested` | none | `1` | `…` | none | no request |
+
+(For the ride and the reviewer, not page text.) The recording `push-scan` holds a stored group for each path of this table (`base="master"`; `base="goal-3878-scan-review-reflex"`; `clause="changes-requested"` with and without that base; `base="master",clause="queued-dispatch",unit="build"`), each under `project="homelab"`, `role="coordinator-scan"`.
+
+#### What does a dispatch do when it cannot push?
+
+Legend: every row calls `dispatch <project> --scan-start 1796008446`, with `--clause <clause>` unless `--clause` is `none`, with `SCAN_PHASE_NS=platform-agents` and the list as recorded; an empty `project` is the empty text as the argument. `pod` is the value of `SCAN_PHASE_POD`; `none` leaves it and `HOSTNAME` empty. In `gateway`, `answers` is the world as recorded. `kubectl calls?` is the number of `kubectl` calls and `requests?` the number of requests the gateway received.
+
+| description | world | project | pod | gateway | `--clause` | kubectl calls? | requests? | stderr lines? | exit? |
+|---|---|---|---|---|---|---|---|---|---|
+| no-project | kube-workflows, push-scan | empty | `coordinate-perstack-bhj9j` | answers | none | 0 | 0 | 0 | 0 |
+| no-gateway | kube-workflows, push-scan | `homelab` | `coordinate-perstack-bhj9j` | `AGENT_PUSHGATEWAY_URL` set and empty | none | 0 | 0 | 0 | 0 |
+| no-pod-identity ⚖ | kube-workflows, push-scan | `homelab` | none | answers | none | 0 | 0 | 0 | 0 |
+| refused-push | kube-workflows, push-scan | `homelab` | `coordinate-perstack-bhj9j` | every push is answered 503 | none | 1 | 1 | 1 | 0 |
+| refused-push-with-clause ⚖ | kube-workflows, push-scan | `homelab` | `coordinate-perstack-bhj9j` | every push is answered 503 | `changes-requested` | 1 | 2 | 1 | 0 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
