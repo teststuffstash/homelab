@@ -98,6 +98,15 @@ for xr in "$FIXTURES"/*-xr.yaml; do
   fi
   modules="$(yq 'select(.kind == "Workspace") | .spec.forProvider.module' "$work/$name.rendered.yaml")"
   [ -n "$modules" ] && [ "$modules" != null ] || { echo "publicroute-tf-validate: FAIL — fixture '$name' rendered no Workspace module" >&2; exit 1; }
+  # second-pass fixture: the observed site tag must come back as a rendered import (validate alone
+  # passes a render that silently lost the observed state)
+  obs="${xr%-xr.yaml}-observed.yaml"
+  if [ -f "$obs" ]; then
+    tag="$(yq -r '.status.atProvider.outputs.rum_zone_site // ""' "$obs")"
+    if [ -n "$tag" ] && ! printf '%s\n' "$modules" | grep -q "id = \".*/$tag\""; then
+      echo "publicroute-tf-validate: FAIL — fixture '$name': observed rum_zone_site $tag rendered no import block" >&2; exit 1
+    fi
+  fi
   d="$work/tf-$name"; mkdir -p "$d"
   printf '%s\n' "$modules" > "$d/main.tf"
   cat > "$d/versions.tf" <<EOF

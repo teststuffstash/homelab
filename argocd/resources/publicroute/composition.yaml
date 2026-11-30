@@ -474,6 +474,14 @@ spec:
                     auto_install = true
                     enabled      = {{ ne $rumMode "off" }}
                     lite         = {{ ne $rumMode "auto" }}
+                    # The site is usually one this platform did not create (Cloudflare's auto-enrolled
+                    # one, with its history). A destroy fails loudly instead: on claim deletion, and on
+                    # a render that lost the observed output (this block is then absent). Deleting a
+                    # claim on purpose: `terraform state rm cloudflare_web_analytics_site.rum` first
+                    # (docs/cloudflare.md §Web Analytics).
+                    lifecycle {
+                      prevent_destroy = true
+                    }
                   }
                   {{- if ne $rumMode "off" }}
                   # The per-host rule only where no live catch-all covers the zone (an auto-enrolled
@@ -491,7 +499,9 @@ spec:
                   resource "cloudflare_web_analytics_rule" "rum" {
                     count      = local.rum_catch_all ? 0 : 1
                     account_id = local.account_id
-                    ruleset_id = cloudflare_web_analytics_site.rum.ruleset.id
+                    # Data source first: the site resource's ruleset goes unknown at plan whenever it has
+                    # an update pending, and ruleset_id forces a replace. The resource covers the create.
+                    ruleset_id = try(data.cloudflare_web_analytics_site.rum[0].ruleset.id, cloudflare_web_analytics_site.rum.ruleset.id)
                     host       = "{{ $host }}"
                     inclusive  = true
                     is_paused  = false
