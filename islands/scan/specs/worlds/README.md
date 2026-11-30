@@ -45,7 +45,7 @@ A recorded kube world holds the whole answer of each `kubectl` read, one file pe
 
 | world | what it is | used by |
 |---|---|---|
-| `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | no row yet: the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
+| `kube-workers` | the non-terminal `app=agent-session` pods of namespace `homelab` while one ride ran (the ride that recorded it), as the scan lists them, recorded whole | `dispatch#SCAN-DISPATCH-ITEM`; the worker-liveness rows of SCAN-HOLD-TRANSIENT, when they are cut |
 
 ## Registry worlds (shared by name — `agents/replay/worlds/`)
 

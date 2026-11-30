@@ -24,7 +24,7 @@ the exit-code contract.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP — no evidence pipeline yet (fixture: `dispatch-phase`, `fu146-resumable-quoted`, `coordinator-pod-manifest`) · ⚑ gap: `--model` still sent |
+| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-pod-manifest`) · ⚑ gap: `--model` still sent |
 | [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP — no evidence pipeline yet (fixture: `session-atomic-gate`, `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
 | [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`) · ⚑ gap: platform stack only; scan-side rail probe |
 | [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP — no evidence pipeline yet (fixture: `coordinator-launch-mode`) |
@@ -43,7 +43,7 @@ IL-T29); its value is one ref, so a branch name with whitespace or a glob is ref
 expanded (`fu146-resumable-quoted`). The `goal=… bucket=… harvest=…` triple is the
 [harvest disposition](scan-decision.md#scan-clause-goal).
 
-⚑ gap: the scan still sends `--model <coordinatorModel or a Go id>` (`cmodel`, from the stack row
+⚑ gap: the old member's argv (the shell launcher path) still sends `--model <coordinatorModel or a Go id>` (`cmodel`, from the stack row
 and `rail_model`). In the redrawn contract no caller names a model — the gateway resolves it per
 request from the session identity ([GW-MODEL-RESOLVE](../../../gateway/specs/endpoints/anthropic-messages.md#gw-model-resolve)) —
 so `--model` leaves this argv; the only routing input the scan keeps is the clause, which maps to
@@ -52,12 +52,13 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 **World:** [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### What reaches the launcher?`; the launcher's row keeps its replay world.
 
 - The entry `python -m scan_island.dispatch argv` takes the stack arguments, `--unit` and, for a resumable branch, `--work-branch`; the rows hold `--stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab --loop-ns platform-agents` and `REPO_MAX_WIP` unset. On exit 0 it prints the argv as one JSON array: the stack arguments as given (`--loop-ns` only when given), then `--wip <wip?>`, `--detach`, `--item "<item?>"`. The argv never holds `--model`. `exit?` is the entry's own exit (0 = the argv printed, 2 = the unit refused), not the launcher's `exit` of SCAN-DISPATCH-ATOMIC. `stderr?` is the start of the one line on stderr; `—` there means stderr is empty. In the other columns `—` means: no work branch given; no fault; nothing printed on stdout (`wip?`, `item?`); under a fault, no pod answer.
-- A unit is `clause|repo|item[|class[|parent]]`. `item?` is its tokens joined by one space, in this order: `repo=`, `item=`, `clause=`, then `class=` and `parent=` when the unit carries them, then `work-branch=` when a work branch is given and passes the check below. An empty fourth field carries no class: the `class=` token is left out and the exit is 0.
+- A unit is the [glossary's `unit`](glossary.md#unit), `clause|repo|item[|class[|parent]]`. `item?` is its tokens joined by one space, in this order: `repo=`, `item=`, `clause=`, then `class=` and `parent=` when the unit carries them, then `work-branch=` when a work branch is given and passes the check below. An empty fourth field carries no class: the `class=` token is left out and the exit is 0.
 - `wip?` is the number of live workers of the unit's repo plus one, and at most the ceiling. The ceiling is `REPO_MAX_WIP`, 10 when unset. A live worker is what [SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient) defines: a pod whose phase is not `Succeeded`/`Failed`, whose `agent` container has not terminated, and — when it is `Pending` — that is schedulable or younger than 30 s. The pods are those of the read `kubectl -n <repo> get pods -l app=agent-session,project=<repo> --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`; a pod that read lists with a terminal phase is still not live. `as recorded`: the world's two `Running` pods, both live.
 - ⚖ At the ceiling the argv carries the ceiling as `--wip`. New work is held there before it reaches the dispatch ([SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient)); the in-flight recovery clauses are exempt from that hold and do reach it. The alternative sends `--wip 1` at the ceiling, which is what the old member sends.
 - When the pod read fails or its answer is not JSON, `wip?` is 1, one line on stderr starts `scan-island: dispatch: worker-pod probe failed`, and the argv is printed as for any other unit.
 - ⚖ A work branch is carried only when it is one token of the schema's `token` pattern (`^[A-Za-z0-9._/=-]+$`). Any other value — whitespace, a glob character — is left out of `item?`, one line on stderr starts `scan-island: dispatch: work branch refused` and names the value, and the exit stays 0. The alternatives: carry the value as one quoted argument (what the old member's replay row holds for both shapes), or refuse the unit with exit 2.
 - Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum, a non-empty `class` outside the schema's enum, a `parent` that is not digits, or a `repo` that is not one token. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
+- For the platform stack the launcher renders the item Pod with `serviceAccountName` the loop's `agentstack-loop` account, a projected `gateway-token` volume (`serviceAccountToken`, audience `agent-gateway`, `expirationSeconds` 600, path `token`) mounted read-only at `/var/run/secrets/agent-gateway`, and the env `AGENT_GATEWAY=sessions`. A pod for any other stack carries none of the three gateway settings (the env is absent, not empty).
 - 🚧 WIP — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); `REPO_MAX_WIP` set; `--loop-ns` absent; the exit-2 arms for the field count, a `class` outside the enum, a non-digit `parent` and a `repo` that is not one token; an empty class field; the `goal=… bucket=… harvest=…` triple; the theme tokens; the `bump-class=` token of an `unarmed-major` unit; the argv of a `noop-rerun` unit (SCAN-DISPATCH-RERUN's); a work branch on a unit whose clause is not `c4c5-redispatch`.
 
 #### What reaches the launcher?
@@ -79,9 +80,9 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 
 #### What does the launcher render? (replay world, not re-sourced)
 
-| description | world | unit | expect? |
-|---|---|---|---|
-| coordinator-pod-manifest | coordinator-pod-manifest | platform-stack item session | the Pod as rendered: SA, gateway-token volume, `AGENT_GATEWAY=sessions` env |
+| description | world | unit | service account? | gateway-token volume? | `AGENT_GATEWAY` env? |
+|---|---|---|---|---|---|
+| coordinator-pod-manifest | coordinator-pod-manifest | `queued-dispatch\|homelab\|issue-4242\|fix` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
