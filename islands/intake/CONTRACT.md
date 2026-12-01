@@ -133,7 +133,7 @@ the model never picks its own.
 | Source | What it is | Stack island |
 |---|---|---|
 | pile | the undecided open issues (§Membership above) | yes |
-| re-reads | issues an earlier sitting parked (`agent/blocked`, or a latest `intake: seat`), re-tested once the wait is 3 days old and then at most every 7 days — sooner when an issue or PR the wait names has closed or merged since the last re-read | yes |
+| re-reads | issues an earlier sitting parked (`agent/blocked`, or a latest `intake: seat`), re-tested once the wait is 3 days old and then at most every 7 days — sooner when an issue or PR the wait names, or the last re-read's receipt line named in its refs, has closed or merged since that re-read | yes |
 | escapes | PRs of issues this island's intake queued that drew a changes-requested review | yes |
 | dig findings, responder classes | the platform's deep dig and alert responder | no |
 | gap rows | `⚑ gap` / `🚧 WIP` rows of an island's spec index | no |
