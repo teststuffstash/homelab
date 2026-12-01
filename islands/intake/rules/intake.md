@@ -525,6 +525,24 @@ sitting share its requirement (the bullet "Read every row the body touches").
   sitting makes in addition to what the facts file's `## Sources` row for the spec page names: a
   row that bounds that read ("the requirement section + the page's index row, nothing more")
   bounds the gathering for the ruling, and does not rule this reading out.
+- **Read the marks the body brings into scope.** A requirement's mark is the `🚧 WIP` / `⚑ gap` text
+  of its row in the page's requirement index (the row's Status cell, where the index has one).
+  Before a `spec` body is written — or an `edit` body whose `Touches` holds a spec page — read the
+  mark of: each requirement the body adds a row to that no test of the ride's PR will prove (a row
+  marked `verify during implementation`, or any row on a page the island's gates produce no evidence
+  for); and every requirement of a page when the body edits anything above that page's first
+  requirement heading. A mark passes when it is in a form the island's specs README spells for rule
+  10 — where that README spells no form (the gateway's spells none), the bare `🚧 WIP` / `⚑ gap` mark
+  with its line — and what it points at, if anything, is an OPEN issue that owns what the mark
+  leaves open, or, for a `⚑ gap` flag, the comment of a closed issue that names the residue (the
+  last bullet of this section); a requirement that gains such a row and has no mark fails. For every
+  mark that fails, the body names the cell and gives its new text verbatim, and the page is in
+  `Touches`. Where a failing mark needs an owner and no open issue owns what it leaves open, `file`
+  that owner first (`Origin=<the input you are deciding>`), decide it in the same sitting — usually
+  `standing`, as the last bullet's successor; a `queue` counts against the cap — and point the mark
+  at it: an owner is never filed from inside the ride's PR. A body never leaves an index edit out to
+  keep a page's other marks away from the reviewer — the requirement that gains the row brings its
+  own mark in, and the edit that fixes it brings the rest.
 - **An exception names the universal it breaks.** When a row adds an exception to a universal
   sentence elsewhere (a sibling's Deliverable, requirement prose, a glossary row), the body names
   that sentence's edit and its file is in `Touches`.
