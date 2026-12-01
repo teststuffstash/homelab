@@ -489,6 +489,12 @@ sitting share its requirement (the bullet "Read every row the body touches").
   patch names ignored, its input cells and the requirement prose must decide every expected cell.
   Where they do not, `## Spec changes` carries the missing input column or prose clause, and the
   body does not call that row unchanged.
+- **A total shows its terms.** Where an input cell the body authors or changes is an aggregate — a
+  sum, a count, a list's length — of terms the requirement prose names, the cell writes each named
+  term with its value, a zero term included, and then the total (`$1 settled + $2 live caps + $2
+  this dispatch = $5`). A legend sentence that says what the total contains never stands in for the
+  terms. A lens finding that a total hides a term is answered by editing the cells, never by adding
+  words to the legend.
 - **Read every row the body touches, without its description.** Before a `spec` body is written — or an `edit` body whose `Touches` holds a spec page or a spec
   schema —
   give the reading of "Quote before you author" (description covered, fixture and patch names
