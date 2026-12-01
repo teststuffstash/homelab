@@ -103,7 +103,8 @@
 #               receipt of the last INTAKE_REREAD_EVERY_D days (default 7) lists with an outcome
 #               other than `deferred`: an unchanged wait is not re-read daily, and the receipt is
 #               the ledger of that (the dig source's pattern) — unless a target the comment that dates
-#               the wait names (`#<n>`, `blocked-on: issue|pr=<n>`) closed or merged AFTER that receipt:
+#               the wait names (`#<n>`, `blocked-on: issue|pr=<n>`), or the newest such receipt line
+#               names in its `refs` (this repo's only), closed or merged AFTER that receipt:
 #               the row then re-presents carrying `stale` (ref_states, read only for hidden waits that
 #               name one; seam INTAKE_REFS_JSON). Never a Goal or a container; an
 #               issue carrying any OTHER `agent/*` label is the loop's, not a wait — UNLESS its
@@ -1305,16 +1306,23 @@ if [ "$SOURCE" = pile ]; then
   ts_probe
   receipts="$(read_receipts "$now" "$every")"
   # re-read in the last $every days: an APPLY receipt lists the id with an outcome other than deferred —
-  # UNLESS a target the wait names (`_refs`) closed or merged after the newest such receipt: the fact the
+  # UNLESS a target the wait names (`_refs`) or the newest such receipt line names in its `refs` (this repo's
+  # only) closed or merged after the newest such receipt: the fact the
   # `unchanged` tested has moved since, so the receipt no longer hides it. Only the hidden waits' targets
   # are read (ref_states, one batched call; none when nothing hidden names one).
   # shellcheck disable=SC2016  # a jq program, not a shell expansion
   JQ_LASTREAD='def lastread($r): [ $r[] | select(.schema == "island-intake-receipt/v1" and .mode == "apply")
       | ((.ts // "") | (try fromdateiso8601 catch 0)) as $t | select($t >= ($now - $every * 86400))
-      | .ruled[]? | select(.outcome != "deferred") | {id: .input, t: $t} ] | group_by(.id) | map({(.[0].id): (map(.t) | max)}) | add // {};'
-  hidden_refs="$(jq -rn --argjson now "$now" --argjson every "$every" --argjson rereads "$rereads" \
+      | .ruled[]? | select(.outcome != "deferred") | {id: .input, t: $t} ] | group_by(.id) | map({(.[0].id): (map(.t) | max)}) | add // {};
+    def lastrefs($r): [ $r[] | select(.schema == "island-intake-receipt/v1" and .mode == "apply")
+      | ((.ts // "") | (try fromdateiso8601 catch 0)) as $t | select($t >= ($now - $every * 86400))
+      | .ruled[]? | select(.outcome != "deferred") | {id: .input, t: $t, refs: (.refs // [])} ] | group_by(.id)
+      | map({(.[0].id): (sort_by(.t) | last | .refs)}) | add // {};
+    def targets($w; $lre): ($w._refs + (($lre[$w.id] // []) | map(select(type == "string" and startswith($repo + "#"))
+      | .[($repo | length) + 1:] | select(test("^[0-9]+$")) | tonumber) | map(select(. != $w.number)))) | unique;'
+  hidden_refs="$(jq -rn --arg repo "$REPO" --argjson now "$now" --argjson every "$every" --argjson rereads "$rereads" \
       --slurpfile r <(printf '%s' "$receipts" | grep -v '^$' || true) "$JQ_LASTREAD"'
-    lastread($r) as $lr | [ $rereads[] | select($lr[.id] != null) | ._refs[] ] | unique | .[]')" \
+    lastread($r) as $lr | lastrefs($r) as $lre | [ $rereads[] | select($lr[.id] != null) | targets(.; $lre)[] ] | unique | .[]')" \
     || { echo "intake-select: re-read ledger jq failed" >&2; exit 2; }
   # shellcheck disable=SC2086  # one number per word
   prefs="$(ref_states $hidden_refs)" || exit 2
@@ -1322,9 +1330,9 @@ if [ "$SOURCE" = pile ]; then
       --argjson now "$now" --argjson every "$every" --argjson age "$REREAD_AGE_D" --argjson dmax "$dmax" \
       --arg ts "$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ)" --argjson cands "$cands" --argjson rereads "$rereads" --argjson refs "$prefs" \
       --slurpfile r <(printf '%s' "$receipts" | grep -v '^$' || true) "$JQ_RECEIPTS $JQ_LASTREAD"'
-    lastread($r) as $lr
+    lastread($r) as $lr | lastrefs($r) as $lre
     | [ $rereads[] | . as $w
-        | ([ ._refs[] | tostring | . as $n | ($refs[$n] // {}) | select(.state == "CLOSED" or .state == "MERGED")
+        | ([ targets($w; $lre)[] | tostring | . as $n | ($refs[$n] // {}) | select(.state == "CLOSED" or .state == "MERGED")
              | select(((.closed_at // "") | (try fromdateiso8601 catch 0)) > ($lr[$w.id] // 0))
              | {target: ($n | tonumber), target_state: .state, target_closed_at: .closed_at, why: "closed after the last re-read"} ] | first) as $moved
         | select($lr[.id] == null or $moved != null)

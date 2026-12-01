@@ -238,7 +238,7 @@ or gauge, the spec line, the ruling the tracker called pending, the done-when th
 list — one that maps to none has changed. A `blocked-on: issue=` / `pr=` whose target closed or
 merged has changed. Changed → decide the item afresh through steps 1–5 (`requeue`, `queue` after
 a rewrite, `close`, `standing`). Unchanged → no write; the report says which fact you tested and
-where. Never restate a wait in a second comment. A wait that narrows (one of its facts filed as a
+where, and the receipt line names in its refs every open issue or PR the wait stands on — the selector re-offers the wait when one of them closes or merges. Never restate a wait in a second comment. A wait that narrows (one of its facts filed as a
 parity gap) has changed, and gets the one comment naming what remains. **A `pr-hold` row is
 decided in the report only**: no label and no comment on the issue or the PR — the report gives
 the outcome, the fact tested, and the one instruction the next round needs; its receipt line is

@@ -924,7 +924,9 @@ grep -qF 'AWS_ACCESS_KEY_ID="$AGENT_TS_READER_ID"' "$TMP/up/brief.md" \
 grep -q '/coordinate' "$TMP/curl.calls" && ok "a \`requeue\` rings /coordinate (it queued work)" || bad "requeue ring" "$(cat "$TMP/curl.calls")"
 mkdir -p "$TSP/homelab/intake-gateway-2026-10-27/r"; cp "$TMP/up/receipt.json" "$TSP/homelab/intake-gateway-2026-10-27/r/"
 rm -rf "$TSP/homelab/intake-gateway-2026-10-24"
-pile
+# #107's receipt line names $H#7 and $H#8 in its refs: they are read as targets of the hidden wait (homelab#4029), both open here
+echo '{"7": {"state": "OPEN", "closed_at": null}, "8": {"state": "OPEN", "closed_at": null}}' > "$TMP/split-refs.json"
+INTAKE_REFS_JSON="$TMP/split-refs.json" pile
 [ "$(pk reread)" = "109" ] && ok "…and the next pile selection reads that receipt back: #102 #103 #107 #115 are not re-read tomorrow, #109 (no line) is" \
   || bad "pile round trip" "got '$(pk reread)'"
 rm -rf "$TSP/homelab/intake-gateway-2026-10-27"
@@ -1275,6 +1277,56 @@ INTAKE_ISSUES_JSON="$WISS" INTAKE_REFS_JSON="$WREFS" INTAKE_TS_DIR="$TSW2" INTAK
     && ! jq -e '.inputs[] | select(.number == 310)' "$TMP/wpile.json" >/dev/null && ! jq -e '.inputs[] | select(.number == 303)' "$TMP/wpile.json" >/dev/null; } \
   && ok "pile: a receipt that ruled a wait unchanged BEFORE its named target merged does not hide it (#309 → #901; #315 → the full form teststuffstash/homelab#903, the wait source's reader); #310 and #303 stay hidden" \
   || bad "pile stale ledger" "$(jq -c '[.inputs[] | select(.kind == "reread") | {number, stale}]' "$TMP/wpile.json") $(head -c 300 "$TMP/wpile.err")"
+
+# the pile's re-read ledger reads the NEWEST receipt line's refs too (homelab#4029): a wait whose parking comment
+# names no number, ruled unchanged with `refs`, re-presents when one of those closes. Own issue list + receipt dir.
+NISS="$TMP/nref-items.json"; TSN="$TMP/tsnref"; NREFS="$TMP/nref-refs.json"; NT=777
+witem_n() { # reset the rows to one gateway wait, #401, parked by a lane naming no number
+  WISS_SAVE="$WISS"; WISS="$NISS"; rm -f "$WISS.rows"
+  witem 401 "gateway: parked on a human" OPEN '["agent/blocked"]' "[$(wc_ $'the ride stopped\nblocked-on: human' 2026-10-10T00:00:00Z $B true)]"
+  jq -s . "$NISS.rows" > "$NISS"; WISS="$WISS_SAVE"
+}
+witem_n
+nrec() { # <day> <ts> <outcome> <refs-json>
+  mkdir -p "$TSN/homelab/intake-gateway-$1/r"
+  jq -n --arg ts "$2" --arg o "$3" --argjson refs "$4" --arg id "$H#401" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:$ts, session_ran:true, inputs:[],
+    ruled:[{input:$id, outcome:$o, refs:$refs}], waits: [{wait: "prior", item: "x#1", class: "H", rules: [], writer: "intake"}]}' > "$TSN/homelab/intake-gateway-$1/r/receipt.json"
+}
+npile() { rm -f "$TMP/npile.json"; INTAKE_ISSUES_JSON="$NISS" INTAKE_REFS_JSON="$NREFS" INTAKE_TS_DIR="$TSN" INTAKE_NOW="$NOW" bash "$SEL" --source pile --island gateway --out "$TMP/npile.json" 2>"$TMP/npile.err"; }
+nstale() { jq -c '[.inputs[] | select(.number == 401) | .stale.target] ' "$TMP/npile.json"; }
+nrefs() { jq -n --argjson t "$NT" --arg s "$1" --arg c "$2" '{($t|tostring): {state: $s, closed_at: (if $c == "" then null else $c end)}}' > "$NREFS"; }
+rm -rf "$TSN"
+nrec 2026-10-22 2026-10-22T05:00:00Z unchanged "[\"$H#$NT\"]"
+nrefs CLOSED 2026-10-25T05:00:00Z
+npile
+{ jq -e --argjson t "$NT" '[.inputs[] | select(.number == 401) | .stale] == [{target: $t, target_state: "CLOSED", target_closed_at: "2026-10-25T05:00:00Z", why: "closed after the last re-read"}]' "$TMP/npile.json" >/dev/null; } \
+  && ok "pile: a wait ruled unchanged re-presents stale when a ref of that receipt line closed after it" \
+  || bad "pile receipt ref stale" "$(nstale) $(head -c 300 "$TMP/npile.err")"
+nrefs OPEN ""
+npile
+{ ! jq -e '.inputs[] | select(.number == 401)' "$TMP/npile.json" >/dev/null && jq -e '.counts.reread_recent == 1' "$TMP/npile.json" >/dev/null; } \
+  && ok "…and stays hidden while that ref is open" || bad "pile receipt ref open" "$(jq -c '{c: .counts, i: [.inputs[].number]}' "$TMP/npile.json")"
+rm -rf "$TSN"
+nrec 2026-10-22 2026-10-22T05:00:00Z unchanged "[\"other/repo#$NT\", \"$H#401\"]"
+echo '{}' > "$NREFS"
+npile; rc=$?
+{ [ "$rc" = 1 ] && ! jq -e '.inputs[] | select(.number == 401)' "$TMP/npile.json" >/dev/null; } \
+  && ok "…a ref of another repo and the wait's own number are never targets" || bad "pile receipt ref foreign" "rc=$rc $(head -c 300 "$TMP/npile.err")"
+rm -rf "$TSN"
+nrec 2026-10-21 2026-10-21T05:00:00Z unchanged "[\"$H#$NT\"]"
+mkdir -p "$TSN/homelab/intake-gateway-2026-10-25/r"
+jq -n --arg id "$H#401" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:"2026-10-25T05:00:00Z", session_ran:true, inputs:[],
+  ruled:[{input:$id, outcome:"unchanged", refs:[]}], waits: [{wait: "prior", item: "x#1", class: "H", rules: [], writer: "intake"}]}' > "$TSN/homelab/intake-gateway-2026-10-25/r/receipt.json"
+nrefs CLOSED 2026-10-26T05:00:00Z
+npile
+{ ! jq -e '.inputs[] | select(.number == 401)' "$TMP/npile.json" >/dev/null; } \
+  && ok "…only the newest receipt line's refs count" || bad "pile receipt ref newest" "$(jq -c '[.inputs[].number]' "$TMP/npile.json") $(head -c 300 "$TMP/npile.err")"
+rm -rf "$TSN"
+nrec 2026-10-25 2026-10-25T05:00:00Z standing "[\"$H#$NT\"]"
+nrefs CLOSED 2026-10-26T05:00:00Z
+npile
+{ jq -e --argjson t "$NT" '[.inputs[] | select(.number == 401) | .stale.target] == [$t]' "$TMP/npile.json" >/dev/null; } \
+  && ok "…the newest line's refs count whatever its outcome" || bad "pile receipt ref outcome" "$(nstale) $(head -c 300 "$TMP/npile.err")"
 
 # the workflow: the wait source rides the SAME sitting — wait inputs in the brief, INTAKE-WAIT lines joined
 # to their rows in the receipt, the ledger's bar decides which proposal is kept, and the gauges
