@@ -36,7 +36,7 @@ GraphQL (the App installation's GraphQL pool is the one that ran dry on homelab#
 | [LAUNCH-BUNDLE-FIX-ROUND](#launch-bundle-fix-round) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch/fix-round`, `-with-arbitration`, `-unreadable`, `agent-session-paginated-reviews`) |
 | [LAUNCH-BUNDLE-CI-RED](#launch-bundle-ci-red) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `ci-failure-run-select`, `context-prefetch/ci-red`, `-ci-red-unreadable`) |
 | [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch/fix-round-cm-refused`, `pf-cm-init/*`) |
-| [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `env-card-ground-rules/{missing,empty,unreadable}`) |
+| [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/ground_rules.py`; nothing published; "on every harness", the block's place at the top of the card, the read from the launcher's own checkout and an undecodable file have no row; the `env-card-ground-rules` families are not run as a comparison) |
 | [LAUNCH-CARD-FACTS](#launch-card-facts) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `env-card-docker-buildkit`, `env-card-context-repos`, `env-card-mcp-present{,/opencode}`, `env-card-issue-context-gate`, `env-card-machine-markers`, `goal-ancestor`) |
 | [LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `specs-process/{reached,not-reached,field-absent,pin-missing,pin-unpublished}`) · ⚑ gap (2026-11-30, PR #4022 → work #4024): one `specs` root pair per repo |
 
@@ -231,7 +231,7 @@ source (FU-117) — is injected **verbatim** at the top of every card on every h
 clones only its project repo and goose loads no `CLAUDE.md`, so the card is the only channel
 (`REPLAY:render_env_card`, :950–975). A missing, empty or unreadable file degrades loudly: the card
 carries one line saying the block is unavailable this ride (a launcher-side gap, not the worker's)
-and stderr carries a `WARN … env card degraded (FU-117)` line — never a silent drop. The file is read
+and stderr carries a `WARN … env card degraded (FU-117)` line — never a silent drop. ⚖ A file whose bytes do not decode as UTF-8 takes the same degrade, never an exception to the caller (unverified — expected to degrade like an unreadable file). The file is read
 at runtime from the launcher's own checkout; it is a member of this island and never moves.
 
 **World:** `launcher-vars` with `GROUND_RULES_FILE` pointing at the row's file.
@@ -239,14 +239,14 @@ at runtime from the launcher's own checkout; it is a member of this island and n
 #### The ground-rules block
 
 Legend: `file` = the state of the ground-rules file; `card_block?` = what the card carries in its
-place.
+place — a cell ending ` …` is abridged to its lead, and the full line is `card.ground_rules`'s `const` in `context.schema.json`.
 
 | description | world | file | card_block? | stderr? |
 |---|---|---|---|---|
 | env-card-issue-context-gate | launcher-vars | present | the file's text verbatim | — |
 | env-card-ground-rules/missing | launcher-vars | absent | `- WARN: the platform ground-rules block is unavailable this ride …` | `WARN: ground-rules file missing/empty/unreadable: <path> — env card degraded (FU-117)` |
 | env-card-ground-rules/empty | launcher-vars | zero bytes | the same WARN line | the same |
-| env-card-ground-rules/unreadable | launcher-vars | mode 000 | the same WARN line | the same |
+| env-card-ground-rules/unreadable | launcher-vars | unreadable (read refused) | the same WARN line | the same |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
