@@ -35,7 +35,7 @@ launcher-owned).
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `goal-ancestor`, `goal-budget-gate`, `goal-budget-refusal`) |
-| [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; no fixture: `recipe-lint.sh` has no replay row; the `task/<class>` selection and the splice fallbacks are unpinned) |
+| [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3861 (its 6 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/recipe.py`, with `agents/recipe-lint.sh` called in place; nothing published; a splice that breaks the YAML, the selection line, the FATAL line's reproduce command and the base64 ride inside the harness command have no row; no replay family exists for a comparison) |
 
 ## The call
 
@@ -313,7 +313,7 @@ default with one line saying so (:1462 — deterministic, never model-picked;
 before any pod exists (`agents/recipe-lint.sh`, exit 2 with the reproduce command, :1497); the card
 is spliced at its `{{PLATFORM_ENV_CARD}}` marker, else after its `instructions: |` key, else the
 ride goes without a card and says so; a splice that breaks the YAML falls back to the un-carded
-recipe (a launcher bug, not repo content). The recipe text then rides base64-encoded inside the
+recipe (a launcher bug, not repo content). ⚖ The first `task/*` label names the class (an issue with two is not refused); only the first line that holds `{{PLATFORM_ENV_CARD}}` alone is the marker (never a mid-line match, never a second marker); the refusal's reproduce command is the parse check's command on the chosen recipe's path. The recipe text then rides base64-encoded inside the
 harness command ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd)). unverified — expected:
 every recipe in a claim repo carries the marker (`scripts/stack-lint.sh` runs `recipe-lint.sh`; the
 marker itself is unlinted).
@@ -322,8 +322,8 @@ marker itself is unlinted).
 
 #### Selection and splice
 
-Legend: `label` = the issue's `task/*` label; `sibling` = whether `.agents/<class>.yaml` exists;
-`recipe_shape` = marker / `instructions:` only / neither / unparseable.
+Legend: `label` = the issue's `task/*` label; `sibling` = whether `.agents/<class>.yaml` exists (`—` = no `task/*` label, so no sibling is looked for);
+`recipe_shape` = marker / `instructions:` only / neither / unparseable — the shape of the recipe the row chooses (unparseable = `agents/recipe-lint.sh` rejects it); `recipe?` = the recipe the ride rides; `card?` = where the card is spliced (`none (WARN)` = the ride goes without a card and stderr says so); `rc?` = the exit (0 = the launch goes on). `—` in `recipe?` / `card?` = the launch refused before any recipe rides.
 
 | description | world | label | sibling | recipe_shape | recipe? | card? | rc? |
 |---|---|---|---|---|---|---|---|
