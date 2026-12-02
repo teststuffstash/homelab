@@ -111,6 +111,15 @@ CREATE TABLE IF NOT EXISTS provider_cells (
   limit_source TEXT,
   PRIMARY KEY (model, provider)
 );
+CREATE TABLE IF NOT EXISTS codex_cells (
+  id TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  class TEXT,
+  since REAL NOT NULL,
+  cooldown_until REAL,
+  retry_at REAL,
+  backoff_s REAL
+);
 CREATE TABLE IF NOT EXISTS captures (
     session_id TEXT NOT NULL,
     seq        INTEGER NOT NULL,
@@ -756,16 +765,40 @@ class Store:
             out[state] = out.get(state, 0) + int(r["n"])
         return out
 
-    def canary_sessions_since(self, since: float) -> int:
+    # -- the codex catalog's canary states (GW-CATALOG-CODEX-CANARY) -------------------------------
+    def codex_cell_get(self, cid: str) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM codex_cells WHERE id = ?", (cid,)).fetchone()
+        return dict(row) if row else None
+
+    def codex_cell_set(self, cid: str, state: str, klass: str | None, now: float, cooldown_until: float | None) -> None:
+        """A verdict on the id: its state, class and cooldown; any backoff before it is cleared."""
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO codex_cells (id, state, class, since, cooldown_until) VALUES (?,?,?,?,?)"
+                " ON CONFLICT(id) DO UPDATE SET state = excluded.state, class = excluded.class, since = excluded.since,"
+                " cooldown_until = excluded.cooldown_until, retry_at = NULL, backoff_s = NULL",
+                (cid, state, klass, now, cooldown_until))
+
+    def codex_cell_throttle(self, cid: str, retry_at: float, backoff_s: float, now: float) -> None:
+        """A 429'd canary on the id: no verdict — it reads `candidate`, the horizon and its step are written."""
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO codex_cells (id, state, class, since, cooldown_until, retry_at, backoff_s) VALUES (?,'candidate',NULL,?,NULL,?,?)"
+                " ON CONFLICT(id) DO UPDATE SET state = 'candidate', class = NULL, cooldown_until = NULL,"
+                " retry_at = excluded.retry_at, backoff_s = excluded.backoff_s",
+                (cid, now, retry_at, backoff_s))
+
+    def canary_sessions_since(self, since: float, rail: str = "openrouter") -> int:
         """The canary admissions the per-refresh cap counts: canary sessions since `since`, minus those
         with no verdict — a 429 on the ride and no `clean` outcome after it (GW-CATALOG-OR §The entry
         canary, operator 2026-10-22: a 429'd canary consumes no admission)."""
         with self._lock:
             (n,) = self._db.execute(
-                "SELECT COUNT(*) FROM sessions s WHERE s.canary_provider IS NOT NULL AND s.created_at >= ?"
+                "SELECT COUNT(*) FROM sessions s WHERE s.canary_provider IS NOT NULL AND s.rail = ? AND s.created_at >= ?"
                 " AND NOT (EXISTS (SELECT 1 FROM requests r WHERE r.session_id = s.id AND r.status = 429)"
                 "          AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.session_id = s.id AND o.class = 'clean'))",
-                (since,)).fetchone()
+                (rail, since)).fetchone()
         return int(n)
 
     def session_throttled(self, session_id: str) -> bool:
@@ -789,7 +822,7 @@ class Store:
             rows = self._db.execute(
                 "SELECT s.model, s.canary_provider, r.tokens_in, r.tokens_cache_read, r.tokens_cache_write, r.tokens_out"
                 " FROM requests r JOIN sessions s ON s.id = r.session_id"
-                " WHERE s.canary_provider IS NOT NULL AND r.ts > ? AND r.status BETWEEN 200 AND 299", (since,)).fetchall()
+                " WHERE s.canary_provider IS NOT NULL AND s.rail = 'openrouter' AND r.ts > ? AND r.status BETWEEN 200 AND 299", (since,)).fetchall()
         return [(r[0], r[1], int(r[2]), int(r[3]), int(r[4]), int(r[5])) for r in rows]
 
     def meta_get(self, key: str) -> float | None:

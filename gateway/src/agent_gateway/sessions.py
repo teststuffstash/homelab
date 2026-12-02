@@ -178,6 +178,15 @@ def parse_admission(policy: Policy, body: object) -> Admission:
         if (not isinstance(c, dict) or set(c) != {"model", "provider"} or not isinstance(c.get("model"), str)
                 or not c["model"] or not isinstance(c.get("provider"), str) or not c["provider"]):
             raise BadRequest("malformed-body", "canary must be an object {model, provider} of non-empty strings")
+        if c["provider"] == "codex":  # GW-CATALOG-CODEX-CANARY: `provider: codex` names the codex rail (the cell is the id alone);
+            # the declaration is its own file, so the role, the harness and the rest are checked at the admission (SessionService)
+            if rail not in (None, "codex"):
+                raise BadRequest("malformed-body", "canary: the rail is codex")
+            if "prefer" in body:  # ⚖ a canary names its own cell: there is no list to walk from either end
+                raise BadRequest("malformed-body", "canary: a canary names its own cell — prefer does not apply")
+            stack = policy.stacks.get(body["stack"]) or StackPolicy(body["stack"], "", None, None)
+            return Admission(stack, role, body["task"], rnd, tier, harness, "codex", bind, canary=(c["model"], "codex"),
+                             attempt=attempt, harness_explicit=harness_explicit, prefer=prefer)
         can = policy.rails["openrouter"].canary if "openrouter" in policy.rails else None
         if can is None:
             raise BadRequest("malformed-body", "canary: the openrouter rail declares no canary policy")
@@ -270,6 +279,7 @@ class SessionService:
         self.go_headroom: Headroom | None = None  # the Go rail's account headroom when its policy declares one (app.py hands it in)
         self.outcomes = Outcomes(store, metrics, policy.outcome_window_s, clock)  # GW-SESSIONS-OUTCOME
         self.providers: EndpointSnapshot | None = None  # GW-RAIL-OPENROUTER: the endpoint snapshot (app.py hands it in)
+        self.codex_catalog = None  # a codex_catalog.CodexCatalog: the codex ids' entry states + the canary gate (app.py hands it in)
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
         self.tier_derivation = None  # a tierview.TierDerivation: the lists the walk reads (GW-SESSIONS-ADMIT; app.py hands it in)
 
@@ -671,6 +681,8 @@ class SessionService:
         canary's re-try horizon still ahead — no verdict, operator 2026-10-22), the budget
         (`canary-budget`: the per-refresh count or the day's spend at the cap), then the rail's slot
         count and credential as any admission."""
+        if adm.canary[1] == "codex":
+            return await self._admit_codex_canary(adm)
         model, provider = adm.canary
         now = self.clock()
         cat = self.orcatalog
@@ -721,6 +733,60 @@ class SessionService:
         cat.canary_admissions["dispatch"] += 1
         log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
                  budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
+        return self._dispatch(adm, rail, model, now)
+
+    async def _admit_codex_canary(self, adm: Admission) -> JSONResponse:
+        """GW-CATALOG-CODEX-CANARY: a session on one codex catalog id. In order: the policy declares a codex rail
+        (`not-in-catalog`), a declaration is loaded (`canary-budget`), the role is the declaration's (400), the id is on
+        the view with visibility `list` (`not-in-catalog`), it is a candidate and due (`canary-not-due`), the window
+        holds room (`canary-budget`), then the rail's slot count, capacity, headroom and credential as any codex admission."""
+        model, _ = adm.canary
+        now = self.clock()
+        retry = self.policy.defer_retry_s
+        cat = self.codex_catalog
+        if "codex" not in self.policy.rails or cat is None or self.codex is None:
+            return self._defer(adm, "not-in-catalog", "the policy declares no codex rail")
+        snap = cat.snapshot()  # the leg's own read, so the ids and the window never wait for a view read
+        nxt = cat.next_refresh_s(snap, now, retry)
+        decl = cat.decl
+        if decl is None:
+            return self._defer(adm, "canary-budget", "no codex canary declaration is loaded", retry_after_s=nxt)
+        if adm.role.name != decl.role:
+            return error(400, "malformed-body", f"canary: the canary role is {decl.role}, not {adm.role.name}")
+        harness = adm.harness if adm.harness_explicit else decl.harness
+        if HARNESS_DIALECT[harness] not in RAIL_DIALECTS["codex"]:
+            return error(400, "harness-rail-mismatch", f"canary: harness {harness} does not speak a dialect the codex rail serves")
+        adm = replace(adm, harness=harness)
+        cid = model.removeprefix("codex/") if model.startswith("codex/") else None
+        row = next((m for m in (snap[1].get("models", []) if snap else []) if m["id"] == cid), None)
+        if row is None or row["visibility"] != "list":
+            return self._defer(adm, "not-in-catalog", f"{model} is not a listed id of the codex catalog", retry_after_s=nxt)
+        state, klass, retry_at = cat.state(cid, now)
+        if state != "candidate" or (retry_at is not None and now < retry_at):
+            until = (retry_at - now) if retry_at is not None else nxt
+            return self._defer(adm, "canary-not-due", f"{model} is {state}" + (f" ({klass})" if klass else "")
+                               + (f", backed off until {iso(retry_at)}" if state == "candidate" else ""),
+                               retry_after_s=max(1, math.ceil(until)))
+        admitted = cat.admitted(snap)
+        if admitted >= decl.max_per_refresh:
+            return self._defer(adm, "canary-budget", f"canary budget spent: {admitted}/{decl.max_per_refresh} this refresh",
+                               retry_after_s=nxt)
+        rail = "codex"
+        if self.store.active_count(rail, now) >= self.policy.rails[rail].max_sessions:
+            return self._defer(adm, "rail-capacity", f"{rail} at max_sessions", retry_after_s=retry)
+        block = self.capacity.blocked(rail, now)
+        if block is not None:
+            return self._defer(adm, block.reason, block.detail, retry_after_s=max(1, math.ceil(block.free_at - now)))
+        blocked = self.codex.admission(retry)
+        if blocked is not None:
+            if blocked[0] == "credential-transient":
+                self.metrics.credential(rail, "transient")
+                return error(503, "credential-transient", "the codex credential store does not answer — retry",
+                             headers={"retry-after": str(retry)})
+            self.metrics.credential(rail, "definitive" if blocked[0] == "credential-unresolved" else "resolved")
+            return self._defer(adm, blocked[0], f"codex {blocked[0]}", retry_after_s=max(1, math.ceil(blocked[1])))
+        self.metrics.credential(rail, "resolved")
+        log.info("session: codex canary admitted on %s — %d/%d this refresh", model, admitted + 1, decl.max_per_refresh)
         return self._dispatch(adm, rail, model, now)
 
     def _defer(self, adm: Admission, reason: str, detail: str, retry_after_s: int | None = None,

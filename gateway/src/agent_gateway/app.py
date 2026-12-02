@@ -20,7 +20,7 @@ from .catalog import GoCatalog
 from .codex import CodexBackend, CodexProxy, CodexRail, get_session_capture, openai_responses
 from .codex_catalog import CodexCatalog, catalog_codex
 from .codex_usage import UsagePoll
-from .config import Policy, Settings, wire_model
+from .config import Policy, Settings, load_codex_canary, wire_model
 from .credentials import CredentialResolver, CredentialSource, KubeSecrets
 from .go_usage import GoUsagePoll
 from .headroom import Headroom
@@ -159,7 +159,20 @@ def create_app(
     orcatalog = OpenRouterCatalog(policy, store, client, resolver, providers, settings.upstreams["openrouter"],
                                   settings.or_mcp_url, clock, settings.or_catalog_refresh_s, wire)
     sessions.orcatalog = orcatalog if orcatalog.enabled else None
-    sessions.outcomes.judge = orcatalog.judge if orcatalog.enabled else None
+    # GW-CATALOG-CODEX-CANARY: the codex rail's entry canary — its declaration is its own file (never the policy);
+    # a canary session's verdict goes to the catalog of its rail (`provider: codex` names the codex rail).
+    codex_probe = declarations.probes.get("codex-models")
+    codex_catalog = CodexCatalog(store, clock, load_codex_canary(settings.codex_canary_path),
+                                 codex_probe.interval_s if codex_probe is not None else None)
+    sessions.codex_catalog = codex_catalog
+
+    def _judge(model: str, provider: str, clean: bool, klass: str | None, now: float) -> None:
+        if provider == "codex":
+            codex_catalog.judge(model, provider, clean, klass, now)
+        elif orcatalog.enabled:
+            orcatalog.judge(model, provider, clean, klass, now)
+
+    sessions.outcomes.judge = _judge
     if orcatalog.enabled:
         m.bind_extra(orcatalog.render)
     # GW-MODEL-TIERS §The derivation at a refresh (the cut-over: the admission walks the derived lists):
@@ -300,7 +313,7 @@ def create_app(
     app.state.codex_poll = codex_poll
     app.state.catalog = catalog
     app.state.wire = wire
-    app.state.codex_catalog = CodexCatalog(store, clock)
+    app.state.codex_catalog = codex_catalog
     app.state.wire_probe = wire_probe
     app.state.providers = providers
     app.state.orcatalog = orcatalog

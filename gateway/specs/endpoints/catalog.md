@@ -870,7 +870,7 @@ that provider with fallbacks off and **no failover**, whose outcome is the verdi
 with the class, a `candidate` again after `canary.cooldown_s` (⚖ 86400 s). A canary session is a
 session like any other (a token, an env, the outcome endpoint), so its rides are metered by the
 gateway; its model is the catalog's, not the policy's (⚖
-[GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve)'s one exception: the catalog is the
+[GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve)'s entry-canary exception, which the codex rail's canary shares: the catalog is the
 entry gate the policy's lists are derived from). A `canary` body from any role but
 the policy's is a 400 `malformed-body` — the admission's own check, before any of the cell's. The
 checks, in order: the cell is in the snapshot

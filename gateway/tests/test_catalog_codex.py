@@ -275,8 +275,10 @@ async def test_the_views_shape(gateways, store, clock, record, expected_shape):
     out = SCHEMA["output"]
     row_req = SCHEMA["$defs"]["model_row"]["required"]
     src_req = SCHEMA["$defs"]["source_state"]["required"]
+    blk_req = SCHEMA["$defs"]["canary_block"]["required"]
     same = (sorted(doc) == sorted(out["required"]) and all(sorted(m) == sorted(row_req) for m in doc["models"])
-            and sorted(doc["source"]) == sorted(src_req))
+            and sorted(doc["source"]) == sorted(src_req) and sorted(doc["canary"]) == sorted(blk_req))
     attach_json("compared", {"view": sorted(doc), "row": sorted(doc["models"][0]), "source": sorted(doc["source"]),
-                             "required": {"view": out["required"], "row": row_req, "source": src_req}})
+                             "canary": sorted(doc["canary"]),
+                             "required": {"view": out["required"], "row": row_req, "source": src_req, "canary": blk_req}})
     verdicts(shape=("exactly the schema's required keys" if same else f"MISMATCH {doc}", expected_shape))

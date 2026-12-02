@@ -1,0 +1,9 @@
+{
+  "_comment": "The codex-canary declaration world (GW-CATALOG-CODEX-CANARY): who rides a codex entry canary and the cap — read from the path GATEWAY_CODEX_CANARY names beside policy-codex and wire-codex. Fixture values only — the deployed declaration is the codeowner's, not this file.",
+  "role": "prober",
+  "harness": "codex",
+  "max_per_refresh": 1,
+  "cooldown_s": 86400,
+  "backoff_s": 3600,
+  "backoff_max_s": 14400
+}
