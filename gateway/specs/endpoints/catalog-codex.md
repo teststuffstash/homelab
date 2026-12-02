@@ -9,8 +9,7 @@ schema: catalog-codex.schema.json
 [OpenRouter](catalog.md#gw-catalog-or) rails have a `/catalog/<rail>` view of their vendor facts; the codex
 rail's list is the account's own `GET /models` answer, which the gateway already reads as the declared
 `codex-models` probe ([GW-WIRE-PROBE](wire.md#gw-wire-probe)) and keeps as a
-[wire record](../glossary.md#wire-record) ([GW-WIRE-RECORD](wire.md#gw-wire-record)). This page owns only the
-parse of that record into a view; like `/catalog/opencode` it takes no credential and returns none.
+[wire record](../glossary.md#wire-record) ([GW-WIRE-RECORD](wire.md#gw-wire-record)). This page owns the parse of that record into a view ([GW-CATALOG-CODEX](#gw-catalog-codex)) and the codex rail's entry canary, whose states the view shows ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)); like `/catalog/opencode` it takes no credential and returns none.
 
 ## Interface — the machine half
 
@@ -21,6 +20,7 @@ parse of that record into a view; like `/catalog/opencode` it takes no credentia
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
 | [GW-CATALOG-CODEX](#gw-catalog-codex) | `output`, `$defs.model_row`, `$defs.source_state` | — | v0 — `⚑ gap`, see the index |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | `$defs.model_row` (`state`, `class`, `retry_at`), `output.canary`; sessions.schema.json `post.input.canary` (unchanged and not annotated for this requirement: its `x-requirements` stay `GW-SESSIONS-ADMIT`, `GW-CATALOG-OR-CANARY`; `provider: codex` names this rail) + the defer reasons `canary-budget`, `canary-not-due`, `not-in-catalog` | `malformed-body` (a canary from another role) | v0 — `⚑ gap`, see the index |
 
 ## Flow overview
 
@@ -33,6 +33,14 @@ flowchart LR
   Q -->|no| K["snapshot kept\nlast_outcome parse-failed"]
   C -->|no| S
   S --> V["GET /catalog/codex"]
+  S --> A{"POST /sessions\ncanary: {codex/id, codex}"}
+  A -->|admitted, clean turn| E[("id eligible")]
+  A -->|struck| X[("id excluded\nuntil retry_at")]
+  A -->|429, no outcome| B[("id backs off\nstays candidate")]
+  E --> V
+  X --> V
+  B --> V
+  click A href "#gw-catalog-codex-canary" "GW-CATALOG-CODEX-CANARY" _self
   click R href "#gw-catalog-codex" "GW-CATALOG-CODEX" _self
   click Q href "#a-record-the-parser-refuses-keeps-the-last-good" "A record the parser refuses keeps the last good" _self
   click V href "#the-views-shape-codex" "The view's shape" _self
@@ -42,13 +50,13 @@ flowchart LR
 
 | Requirement | Section | Status |
 |---|---|---|
-| [GW-CATALOG-CODEX](#gw-catalog-codex) | the codex catalog | `⚑ gap (2026-11-29, issue #3296 → work: `gateway_codex_catalog_*` metric families, not yet filed)`: the leg has no metric family; a refused record shows on the view's `last_outcome` only |
+| [GW-CATALOG-CODEX](#gw-catalog-codex) | the codex catalog | `⚑ gap (2026-11-29, PR #3867 → work #4041)`: the leg has no metric family; a refused record shows on the view's `last_outcome` only |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | ⚑ gap (2026-12-02, PR #4044 → work #3310): no launcher reads this view — gateway/scripts/canary-codex.sh rides the policy's cell, and no in-cluster trigger exists (as on openrouter); the deployed declaration is the codeowner's |
 
 ### GW-CATALOG-CODEX
 
 `GET /catalog/codex` always answers 200, asks for no credential and returns none. The leg makes no upstream
-read and holds no credential ⚖: its only input is the `codex-models` wire record as the store holds it, so the
-view shows no string that the allowlist in force at the record's read did not keep.
+read and holds no credential ⚖: its only vendor input is the `codex-models` wire record as the store holds it, so the view shows no vendor string that the allowlist in force at the record's read did not keep; the canary fields (each row's `state`, `class`, `retry_at` and the view's `canary` block) are the gateway's own ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)).
 
 The leg keeps a parsed snapshot in the store: the model rows and the `fetched_at` of the record they were
 parsed from. On every read it compares the record's `fetched_at` with the snapshot's (the time changes whenever
@@ -65,8 +73,7 @@ non-empty list; every entry is an object whose `slug`, `visibility` and `minimal
 strings; every other key is ignored. One entry that fails refuses the whole record. A `{"len": n}` in place of
 one of the three strings is a refused shape. An empty `models` list is refused ⚖.
 
-A model row is `id` (the entry's `slug`), `visibility` and `minimal_client_version`, each verbatim, rows in the
-record's order. `visibility` is not an enumeration: a value never seen before is shown as recorded ⚖. A hidden
+A model row is `id` (the entry's `slug`), `visibility` and `minimal_client_version`, each verbatim, plus the canary's `state`, `class` and `retry_at` ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)), rows in the record's order; the view also carries the `canary` block. `visibility` is not an enumeration: a value never seen before is shown as recorded ⚖. A hidden
 model is a row like any other ⚖. `source` is `source` (`codex-models`), `fetched_at` (the snapshot's; `null`
 with no snapshot), `age_s` (the clock minus `fetched_at`; `null` with no snapshot), `models` (the snapshot's
 row count) and `last_outcome`.
@@ -150,5 +157,164 @@ schema's required keys` when the view's keys, each model row's and `source`'s eq
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "GW-CATALOG-CODEX.md"
+
+</details>
+
+### GW-CATALOG-CODEX-CANARY
+
+*A codex id enters the candidates on one clean turn through the gateway.* The codex rail's twin of
+[GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary), copied where this rail does not differ; ⚖ marks each
+place it does. [GW-MODEL-TIERS §The rulings](catalog.md#gw-model-tiers) makes the codex candidates the enrolled
+account's model evidence: its catalog ([GW-CATALOG-CODEX](#gw-catalog-codex)) plus one completed turn per id; this
+requirement is the turn half.
+
+**The declaration** is a file of its own, the one `GATEWAY_CODEX_CANARY` names (never `policy.json`, never code ⚖; the
+world is [codex-canary](../worlds/README.md#policy-worlds)): `role`, `harness`, `max_per_refresh`, `cooldown_s`,
+`backoff_s` and `backoff_max_s`. The cap is a count per catalog refresh, the island's rule of ONE entry canary per rail
+per refresh; the rail is unpriced, so there is no `usd_per_day` ⚖. No file, a missing path or an empty file means no
+declaration is loaded: every codex canary then defers `canary-budget`, so a gateway deployed without one sends upstream
+exactly what it sent before. A malformed file refuses to start.
+
+**The cell** ⚖ is the id alone. A session is admitted by `POST /sessions` with `canary: {model, provider}`; the literal
+`provider: "codex"` is what makes it a codex canary and its `model` must be `codex/<view id>`. Any other provider is an
+openrouter canary, as before.
+
+**The state** of an id is `candidate`, `eligible` or `excluded`. An id new to the view is `candidate`. An id is
+`eligible` without a canary ⚖ when the outcome store holds at least one `clean` judged ride on rail `codex` for it (the
+store keys a ride by its session's rail and model, and a codex session's model is `codex/<id>`, so view id `m-e` is
+looked up as rail `codex`, model `codex/m-e`): these are the ids that already ride. A hidden id is shown `candidate` like
+any other ⚖; the fourth check below never admits its canary, so it stays `candidate`.
+
+**The verdict** is the canary session's outcome and only that: a strike on any other ride never excludes an id ⚖. A
+`clean` outcome makes the id `eligible`. A strike on the canary makes it `excluded`, `class` the strike's class and
+`retry_at` the outcome's time plus `cooldown_s`; at `retry_at` itself the id is `candidate` again, `class` and `retry_at`
+back to `null` ⚖. A 429 on the canary's turn with no `clean` outcome after it is no verdict ⚖: the id stays `candidate`
+with `retry_at` the 429's time plus `backoff_s`, the step doubling per consecutive 429'd canary up to `backoff_max_s`,
+and that session is not counted in the window. Any verdict clears `retry_at` and the step. The states and the window's
+count are kept in the store and survive a restart.
+
+**The snapshot an admission reads.** Before the fourth check, a codex canary admission makes
+[GW-CATALOG-CODEX](#gw-catalog-codex)'s own read of the record — the record's `fetched_at` against the snapshot's, a newer
+record that parses replacing the snapshot — leaving the snapshot and `last_outcome` as a `GET /catalog/codex` at that
+instant would leave them. So the ids and the window never wait for someone to read the view.
+
+**The admission checks, in this order:**
+
+1. The policy declares no codex rail → defer `not-in-catalog` ⚖ (no codex cell exists; so in `policy-default` a
+   well-formed canary still defers `not-in-catalog`, as [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) says).
+2. No declaration loaded → defer `canary-budget`, whatever the role ⚖.
+3. A role other than the declaration's → 400 `malformed-body`.
+4. An id the view lacks, or one whose visibility is not `list` → defer `not-in-catalog` ⚖.
+5. An id that is not a candidate, or a candidate before its `retry_at` → defer `canary-not-due`.
+6. The window already holds `max_per_refresh` admissions → defer `canary-budget`.
+7. Then the headroom verdict ([GW-CODEX-ADMISSION](openai-responses.md#gw-codex-admission)), the credential and
+   `max_sessions`, as for any codex admission.
+
+**`retry_after_s`.** For checks 2, 4 and 6, and for an `eligible` id at check 5, it is the seconds from the ask to the next
+refresh, where the next refresh is the snapshot's `fetched_at` plus the `codex-models` probe's `interval_s`
+([GW-WIRE-PROBE](wire.md#gw-wire-probe); 21600 in `wire-codex`); when that instant has already passed (the probe is
+late) it is the policy's `defer_retry_s` (60, the loader's default) ⚖. For check 1 it is `defer_retry_s`. For an excluded
+or backed-off id at check 5 it is the seconds to its `retry_at`. Check 7's defers carry their own: GW-CODEX-ADMISSION's
+for headroom, `defer_retry_s` for `credential-unresolved` and `rail-capacity`.
+
+**The window** ⚖ starts at the snapshot's `fetched_at`, so each parsed record opens the next one. `admitted_this_refresh`
+is the canary sessions on rail `codex` admitted since then, minus the ones whose 429 was the last word. It lives in the
+store, as on openrouter.
+
+**The dispatched session** has rail `codex`, model `codex/<id>`, wire id `<id>`, and the declaration's harness.
+
+**The view.** Each model row carries `state`, `class` (the excluding strike's class, else `null`) and `retry_at` (the
+cooldown's or the backoff's end, else `null`). The view's `canary` block is `declared` (a declaration is loaded),
+`max_per_refresh` (the declaration's; `null` with none) and `admitted_this_refresh` (the window's count; 0 with no
+declaration, since nothing is admitted).
+
+**World: [policy-codex](../worlds/README.md#policy-worlds) · [wire-codex](../worlds/README.md#policy-worlds) ·
+[codex-canary](../worlds/README.md#policy-worlds)** (the one row that says `policy-default` runs in that world instead).
+
+Legend, every table: T0 = the `codex-models` record's `fetched_at`. The record lists `m-n`, `m-g`, `m-e` and `m-f`, each
+with visibility `list`, and `m-h` with visibility `hide`. The outcome store holds `codex/m-e`: 3 clean of 3 judged, and
+`codex/m-f`: 0 clean of 2 judged (both `harness-gave-up`). No canary session has been admitted since T0 unless a row says
+otherwise. Asks are at T0 + 60 s unless a row says otherwise. Headroom is `20 % / 64 %` (admit) unless a row says
+otherwise. `decision?` / `reason?` / `retry_after_s?` are the admission answer's fields (`none` = absent).
+
+#### Admitting a codex canary
+
+| description | declaration | role | canary | headroom | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|---|
+| a candidate id on the view is admitted though no policy list names it | codex-canary | prober | {codex/m-n, codex} | 20 % / 64 % | dispatch | none | none |
+| the canary role is the declaration's | codex-canary | worker | {codex/m-n, codex} | 20 % / 64 % | 400 | malformed-body | none |
+| an id the view does not list | codex-canary | prober | {codex/m-x, codex} | 20 % / 64 % | defer | not-in-catalog | 21540 |
+| a hidden id is never canaried ⚖ | codex-canary | prober | {codex/m-h, codex} | 20 % / 64 % | defer | not-in-catalog | 21540 |
+| an id that already rides clean is not due ⚖ | codex-canary | prober | {codex/m-e, codex} | 20 % / 64 % | defer | canary-not-due | 21540 |
+| the account's headroom outranks the canary ⚖ | codex-canary | prober | {codex/m-n, codex} | 96 % / 64 %, the 5h window resetting 1000 s after the ask | defer | quota-limited | 1000 |
+| no declaration, no canary ⚖ | none | prober | {codex/m-n, codex} | 20 % / 64 % | defer | canary-budget | 21540 |
+
+#### Not due, or held by the rail
+
+Legend: the canary is `{codex/m-n, codex}` from role `prober`; `arranged` = what else the row sets up; `at` = when the
+ask comes.
+
+| description | arranged | at | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|---|
+| an excluded id is not due inside its cooldown | a canary on m-n admitted at T0 + 60 s, outcome strike `harness-gave-up` at T0 + 60 s | T0 + 3600 s | defer | canary-not-due | 82860 |
+| a backed-off id is not due until its retry_at | a canary on m-n admitted at T0 + 60 s, its turn answered 429 at T0 + 60 s, no outcome | T0 + 1860 s | defer | canary-not-due | 1800 |
+| the rail's session cap still applies to a canary | 2 codex sessions from role `worker` active, neither a canary (`max_sessions` 2) | T0 + 60 s | defer | rail-capacity | 60 |
+| a canary needs the rail's credential | the codex credential record `revoked` | T0 + 60 s | defer | credential-unresolved | 60 |
+| with no codex rail a codex canary names no cell ⚖ | world `policy-default` (no codex rail), no declaration | T0 + 60 s | defer | not-in-catalog | 60 |
+
+#### What a codex canary session is
+
+| description | canary | rail? | model? | harness? |
+|---|---|---|---|---|
+| the session rides the catalog id on the codex rail with the declared harness | {codex/m-n, codex} | codex | codex/m-n | codex |
+
+#### The verdict (codex)
+
+Legend: `rides` = what happens on the canary session for `m-n`, which was admitted at T0 + 60 s. Its turn and its outcome
+both come at T0 + 60 s unless the cell says otherwise. `state?` / `class?` / `retry_at?` = `m-n`'s view row after the
+rides. `admitted?` = `canary.admitted_this_refresh` after the rides.
+
+| description | rides | state? | class? | retry_at? | admitted? |
+|---|---|---|---|---|---|
+| a clean canary makes the id eligible | its turn answers 200; outcome `clean` | eligible | null | null | 1 |
+| a struck canary excludes it, with the class ⚖ | its turn answers 200; outcome strike `harness-gave-up` | excluded | harness-gave-up | T0 + 86460 s | 1 |
+| an excluded id is a candidate again at its retry_at ⚖ | struck as above; the view read at T0 + 86460 s | candidate | null | null | 1 |
+| a 429'd canary is no verdict: the id backs off ⚖ | its turn answers 429; no outcome | candidate | null | T0 + 3660 s | 0 |
+| a verdict resets the backoff | a 429'd canary at T0 + 60 s, then a canary at T0 + 3660 s whose outcome is `clean` | eligible | null | null | 1 |
+
+#### An id that already rides
+
+| description | id | state? |
+|---|---|---|
+| an id with a clean judged ride is eligible without a canary ⚖ | m-e (3 clean of 3 judged) | eligible |
+| an id with judged rides and none clean stays a candidate ⚖ | m-f (0 clean of 2 judged) | candidate |
+
+#### The cap (codex)
+
+Legend: `before` = the canary sessions admitted since T0 when the ask for `m-n` comes. `then` = what happens between those
+sessions and the ask; no `GET /catalog/codex` is made in any row. `at` = when the ask comes. `admitted?` =
+`canary.admitted_this_refresh` after the ask.
+
+| description | before | then | at | decision? | reason? | retry_after_s? | admitted? |
+|---|---|---|---|---|---|---|---|
+| the cap is a count per refresh, never a price ⚖ | 1 (on m-g, still riding) | — | T0 + 60 s | defer | canary-budget | 21540 | 1 |
+| a 429'd canary consumes no admission ⚖ | 1 (on m-g: its turn answered 429, no outcome) | — | T0 + 60 s | dispatch | none | none | 1 |
+| a restart inside the window keeps the count ⚖ | 1 (on m-g, still riding) | a pod roll at T0 + 3600 s | T0 + 3660 s | defer | canary-budget | 17940 | 1 |
+| the next record opens the next window, with no view read between ⚖ | 1 (on m-g, still riding) | a record fetched at T0 + 21600 s, listing the same five ids, is on file | T0 + 21660 s | dispatch | none | none | 1 |
+| a late probe keeps the window closed and the retry short ⚖ | 1 (on m-g, still riding) | no record newer than T0 | T0 + 21700 s | defer | canary-budget | 60 | 1 |
+
+#### The view (codex canary)
+
+Legend: `models?` = each row's `id · state · class · retry_at`, in the record's order. `canary?` = the view's `canary`
+block.
+
+| description | declaration | rides | models? | canary? |
+|---|---|---|---|---|
+| the view shows each id's state and the window's count | codex-canary | one clean canary on m-n | `m-n · eligible · null · null`, `m-g · candidate · null · null`, `m-e · eligible · null · null`, `m-f · candidate · null · null`, `m-h · candidate · null · null` | declared true, max_per_refresh 1, admitted_this_refresh 1 |
+| no declaration: the block says so | none | none | `m-n · candidate · null · null`, `m-g · candidate · null · null`, `m-e · eligible · null · null`, `m-f · candidate · null · null`, `m-h · candidate · null · null` | declared false, max_per_refresh null, admitted_this_refresh 0 |
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "GW-CATALOG-CODEX-CANARY.md"
 
 </details>

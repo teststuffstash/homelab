@@ -348,7 +348,9 @@ no model id lives in code, and a rail that declares none (the Go rail today) kee
 An absent `model` is filled with the wire id. The dispatch answer's `model` is the policy id — the
 first id of the rail's derived list for the tier (the rail's last good derivation,
 [GW-MODEL-TIERS](catalog.md#gw-model-tiers)) when nothing is struck or cooled
-([tier](../glossary.md#tier)). The ADR-096 ladder — classes, label tiers — is
+([tier](../glossary.md#tier)) — except on an entry canary, whose model is the catalog id the canary names
+([GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary) on openrouter,
+[GW-CATALOG-CODEX-CANARY](catalog-codex.md#gw-catalog-codex-canary) on codex). The ADR-096 ladder — classes, label tiers — is
 a gap ([below](#gaps-the-adr-096-ladder)); strikes and cooldowns are
 [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit)'s, and the provider pin is
 [GW-RAIL-OPENROUTER §Selection](openai-chat.md#selection--the-gateways-own-evidence-never-exacto)'s

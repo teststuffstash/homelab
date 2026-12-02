@@ -227,12 +227,7 @@ model: it twins nothing.
 
 ## canary
 
-Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary)):
-one ride through this gateway on exactly one `(model, provider)` [cell](#cell) of the openrouter
-rail — a session admitted with `canary: {model, provider}` (the policy's `canary.role` and
-`canary.harness`), pinned with fallbacks off and no failover — whose outcome is the cell's verdict:
-`clean` → `eligible`, a strike → `excluded`. It is the catalog's own gate, on demand (as the
-catalog refreshes) and budget-capped (`canary.max_per_refresh`, `canary.usd_per_day`). The
+Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
 platform's unqualified **canary** ([`docs/glossary.md`](../../docs/glossary.md)) was first the
 model scout's rail probe of a (model, harness, class) cell; this one adds the provider axis, and since
 the scout's retirement (2026-11-01) it is the platform's only canary.

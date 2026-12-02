@@ -240,6 +240,9 @@ class CodexProxy:
             elapsed = time.monotonic() - t0
             self.metrics.request(row.rail, DIALECT, 429, elapsed, role=row.role)
             self.sessions.store.record_request(row.id, 429, int(elapsed * 1000))
+            if row.canary_provider == "codex" and self.sessions.codex_catalog is not None:
+                # GW-CATALOG-CODEX-CANARY: a 429 on the canary's turn is no verdict — the id backs off and stays candidate
+                self.sessions.codex_catalog.throttle(row.model, self.sessions.clock())
             out = {"content-type": resp.headers.get("content-type", "application/json"),
                    "retry-after": resp.headers.get("retry-after", "30")}
             if cap is not None:

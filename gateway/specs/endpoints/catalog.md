@@ -870,14 +870,13 @@ that provider with fallbacks off and **no failover**, whose outcome is the verdi
 with the class, a `candidate` again after `canary.cooldown_s` (⚖ 86400 s). A canary session is a
 session like any other (a token, an env, the outcome endpoint), so its rides are metered by the
 gateway; its model is the catalog's, not the policy's (⚖
-[GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve)'s one exception: the catalog is the
+[GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve)'s entry-canary exception, which the codex rail's canary shares: the catalog is the
 entry gate the policy's lists are derived from). A `canary` body from any role but
 the policy's is a 400 `malformed-body` — the admission's own check, before any of the cell's. The
 checks, in order: the cell is in the snapshot
 (`not-in-catalog`, `retry_after_s` = the next refresh), it is a candidate (`canary-not-due` —
 already eligible, or excluded inside its cooldown: `retry_after_s` = the cooldown's end, and for an
-already-eligible cell, which has no cooldown, the seconds to the next catalog refresh — 21600 at T0
-in the rows below, the refresh interval), the
+already-eligible cell, which has no cooldown, the seconds to the next catalog refresh — 21600 at T0, the refresh interval), the
 budget, then the rail's slot count and credential as any admission.
 
 **Who rides the canaries** is the jail's `gateway/scripts/canary-entrants.sh`: it reads the view,
@@ -935,7 +934,7 @@ as above, after one good refresh at T0 (M and G, 15 candidate cells); the policy
 and whose consumer reported no outcome; a *struck canary* = one whose ride answered 500
 (`provider-5xx`), no outcome; a *clean canary* = one whose ride answered 200 and whose consumer
 reported `clean`; `decision?` / `reason?` / `retry_after_s?` = the admission answer (`none` =
-absent); times are `T0 + N s`.
+absent); times are `T0 + N s`; a canary is asked at T0 unless a row's `at` says otherwise.
 
 #### What a session's ride pins
 

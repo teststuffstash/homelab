@@ -6,17 +6,32 @@
   "x-use-cases": ["UC-1"],
   "$defs": {
     "timestamp": { "type": ["string", "null"], "format": "date-time" },
+    "canary_state": { "enum": ["candidate", "eligible", "excluded"], "description": "a codex catalog id's ENTRY state (GW-CATALOG-CODEX-CANARY): new to the view → candidate; one canary session completed a clean turn through the gateway (or the outcome store holds a clean judged ride on rail codex for it) → eligible; a canary struck → excluded, with the class, until its retry_at", "x-requirements": ["GW-CATALOG-CODEX-CANARY"] },
+    "canary_block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "max_per_refresh", "admitted_this_refresh"],
+      "properties": {
+        "declared": { "type": "boolean", "description": "a codex canary declaration (the file GATEWAY_CODEX_CANARY names) is loaded" },
+        "max_per_refresh": { "type": ["integer", "null"], "minimum": 1, "description": "the declaration's cap on canary admissions per catalog refresh; null = no declaration" },
+        "admitted_this_refresh": { "type": "integer", "minimum": 0, "description": "the window's count — canary sessions on rail codex admitted since the snapshot's record, minus the ones whose 429 was the last word; 0 with no declaration" }
+      },
+      "x-requirements": ["GW-CATALOG-CODEX-CANARY"]
+    },
     "outcome": { "enum": ["ok", "parse-failed", "not-recorded"], "x-requirements": ["GW-CATALOG-CODEX"] },
     "model_row": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "visibility", "minimal_client_version"],
+      "required": ["id", "visibility", "minimal_client_version", "state", "class", "retry_at"],
       "properties": {
         "id": { "type": "string", "minLength": 1, "description": "the record entry's `slug`, verbatim" },
         "visibility": { "type": "string", "minLength": 1, "description": "verbatim; not an enumeration" },
-        "minimal_client_version": { "type": "string", "minLength": 1 }
+        "minimal_client_version": { "type": "string", "minLength": 1 },
+        "state": { "$ref": "#/$defs/canary_state" },
+        "class": { "type": ["string", "null"], "description": "the excluding strike's class while the id is excluded, else null" },
+        "retry_at": { "$ref": "#/$defs/timestamp", "description": "the cooldown's end (excluded) or the backoff's end (a 429'd canary), else null" }
       },
-      "x-requirements": ["GW-CATALOG-CODEX"]
+      "x-requirements": ["GW-CATALOG-CODEX", "GW-CATALOG-CODEX-CANARY"]
     },
     "source_state": {
       "type": "object",
@@ -35,11 +50,12 @@
   "output": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["models", "source"],
+    "required": ["models", "source", "canary"],
     "properties": {
       "models": { "type": "array", "items": { "$ref": "#/$defs/model_row" }, "description": "the snapshot's rows in the record's order; empty with no snapshot" },
-      "source": { "$ref": "#/$defs/source_state" }
+      "source": { "$ref": "#/$defs/source_state" },
+      "canary": { "$ref": "#/$defs/canary_block" }
     },
-    "x-requirements": ["GW-CATALOG-CODEX"]
+    "x-requirements": ["GW-CATALOG-CODEX", "GW-CATALOG-CODEX-CANARY"]
   }
 }

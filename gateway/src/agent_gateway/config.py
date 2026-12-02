@@ -253,6 +253,60 @@ class CanaryPolicy:
     backoff_max_s: float  # the horizon doubles per consecutive 429'd canary up to this
 
 
+@dataclass(frozen=True)
+class CodexCanary:
+    """The codex rail's entry-canary declaration (GW-CATALOG-CODEX-CANARY): who rides it, how many per catalog
+    refresh, and the two clocks. Its own file (`GATEWAY_CODEX_CANARY`), never the policy — a declaration that
+    spends the subscription is a codeowner's. The rail is unpriced: there is no `usd_per_day`."""
+    role: str
+    harness: str
+    max_per_refresh: int
+    cooldown_s: float
+    backoff_s: float
+    backoff_max_s: float
+
+
+def parse_codex_canary(doc: object) -> CodexCanary:
+    where = "codex canary"
+    if not isinstance(doc, dict):
+        raise PolicyError(f"{where}: must be an object")
+    _keys(where, {k: v for k, v in doc.items() if k != "_comment"},
+          {"role", "harness", "max_per_refresh", "cooldown_s", "backoff_s", "backoff_max_s"})
+    role = doc.get("role")
+    if role not in ROLES:
+        raise PolicyError(f"{where}: role must be one of {', '.join(ROLES)}")
+    harness = doc.get("harness")
+    if harness not in HARNESSES or HARNESS_DIALECT[harness] not in RAIL_DIALECTS["codex"]:
+        raise PolicyError(f"{where}: harness must be a harness the codex rail serves")
+    n = doc.get("max_per_refresh")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise PolicyError(f"{where}: max_per_refresh must be a positive integer")
+    cooldown = _num(f"{where}.cooldown_s", doc.get("cooldown_s"))
+    backoff = _num(f"{where}.backoff_s", doc.get("backoff_s"))
+    backoff_max = _num(f"{where}.backoff_max_s", doc.get("backoff_max_s"))
+    if backoff <= 0 or backoff_max < backoff:
+        raise PolicyError(f"{where}: backoff_s must be positive and at most backoff_max_s")
+    return CodexCanary(role, harness, n, cooldown, backoff, backoff_max)
+
+
+def load_codex_canary(path: str) -> CodexCanary | None:
+    """No path, a path that does not exist or an empty file = no declaration (every codex canary defers
+    `canary-budget`). A malformed one raises (refuse to start, like the policy)."""
+    if not path:
+        return None
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    if not text.strip():
+        return None
+    try:
+        doc = json.loads(text)
+    except ValueError as e:
+        raise PolicyError(f"codex canary: {path} is not JSON: {e}") from e
+    return parse_codex_canary(doc)
+
+
 def _catalog(rail: str, c) -> CatalogPolicy | None:
     where = f"rails.{rail}.catalog"
     if c is None:
@@ -825,6 +879,9 @@ class Settings:
     # GW-WIRE-PROBE: the declarations file (probes + the account class's key allowlist). Unset or empty = no
     # probe goes out and no account string is kept. Its own file, never the policy.
     wire_path: str = ""
+    # GW-CATALOG-CODEX-CANARY: the codex rail's entry-canary declaration. Unset, absent or empty = none loaded:
+    # every codex canary defers `canary-budget`. Its own file, never the policy.
+    codex_canary_path: str = ""
 
     @staticmethod
     def from_env(env: dict[str, str] | None = None) -> Settings:
@@ -860,4 +917,5 @@ class Settings:
             release=release_of(e.get("GATEWAY_RELEASE")),
             wire_max_bytes=int(e.get("GATEWAY_WIRE_MAX_BYTES", "1048576")),
             wire_path=e.get("GATEWAY_WIRE", "").strip(),
+            codex_canary_path=e.get("GATEWAY_CODEX_CANARY", "").strip(),
         )
