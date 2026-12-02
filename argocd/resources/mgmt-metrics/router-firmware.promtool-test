@@ -119,3 +119,48 @@ tests:
         alertname: MgmtRouterFirmwareUnread
         exp_alerts:
           - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100" }
+
+  # THE TEST-VM LEG (ADR-152 step 4). The event it replays: test VM 9110's baseline sat on 26.7.7 with
+  # 26.7.10 offered from 2026-10-11 and nothing moved it (read 2026-12-02). With the leg ON and the
+  # offer 52 days old, the belt fires once its 6h `for:` is served; mode shadow keeps it silent.
+  - interval: 5m
+    name: "leg on, the test VM's offer stands for weeks: TestLegBehind fires after 6h; shadow is silent"
+    input_series:
+      - series: 'mgmt_router_firmware_update_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="opnsense-test",role="test"}'
+        values: "-4492800x100"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "1x100"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="shadow"}'
+        values: "0x100"
+    alert_rule_test:
+      - { eval_time: 5h55m, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+      - eval_time: 6h5m
+        alertname: MgmtRouterFirmwareTestLegBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", node: opnsense-test, role: test }
+      - { eval_time: 6h5m, alertname: MgmtRouterFirmwareBehind, exp_alerts: [] }
+
+  - interval: 5m
+    name: "leg in shadow: the same standing offer never fires TestLegBehind"
+    input_series:
+      - series: 'mgmt_router_firmware_update_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="opnsense-test",role="test"}'
+        values: "-4492800x100"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "0x100"
+    alert_rule_test:
+      - { eval_time: 8h, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+
+  # A fresh offer with the leg on: two daily passes of slack, then the 6h `for:`.
+  - interval: 5m
+    name: "leg on, a fresh offer: silent for 2 days + 6h, fires after"
+    input_series:
+      - series: 'mgmt_router_firmware_update_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="opnsense-test",role="test"}'
+        values: "0x800"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "1x800"
+    alert_rule_test:
+      - { eval_time: 2d5h, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+      - eval_time: 2d6h20m
+        alertname: MgmtRouterFirmwareTestLegBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", node: opnsense-test, role: test }

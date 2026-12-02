@@ -23,3 +23,11 @@ groups:
         labels:
           severity: warning
           triage: none
+      - alert: MgmtRouterFirmwareTestLegBehind
+        expr: |
+          (time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{role="test"}) > 2 * 86400
+            and on (instance) (mgmt_router_firmware_leg_mode{leg="test-vm",mode="on"} == 1)
+        for: 6h
+        labels:
+          severity: warning
+          triage: none

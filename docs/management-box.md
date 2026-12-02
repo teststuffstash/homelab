@@ -1103,6 +1103,39 @@ from a detached worktree (the drill's reason):
   `systemctl start mgmt-cert-carry`, `journalctl -u mgmt-cert-carry`; a plan without writes:
   `MGMT_CERT_CARRY_DRY=1` (no metrics). Fixture: `mgmt/scripts/mgmt-cert-carry-test.sh`.
 
+### Router firmware — the test-VM leg
+
+ADR-152 program step 4 (ROADMAP §Deploy paths), its first leg: firmware moves on test VM 9110 before
+any CARP node meets it. [`mgmt/scripts/mgmt-router-firmware.sh`](../mgmt/scripts/mgmt-router-firmware.sh),
+unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
+(`router_firmware.mode`: `off` | `shadow` | `on` — the operator flips it).
+
+- **The pass**: `offer` rolls the VM back to `baseline` and runs the router's own `firmware/check`
+  (the official path's authority — [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update
+  path); nothing offered → `current`; a major (`status: upgrade`) → `major`, attended (ADR-152: box-run
+  after one drill along this path); otherwise `candidate` updates to the series head + the bootstrap's
+  `PLUGINS` and snapshots `candidate` on top of the UNTOUCHED `baseline`; master's harness
+  (`scripts/opnsense-test-vm.sh --ref <master> --steps "1 2 4 5 all"`, `OPN_TEST_SNAPSHOT=candidate`,
+  router code as the sandbox user) judges master's router code on the new firmware; PASS → `promote`
+  (candidate becomes `baseline`), FAIL or could-not-run → `discard`. The verbs are the bootstrap's.
+- **No lease, no window**: the target is no production state and the revert is structural — the
+  baseline moves only on a PASS. The ⚓ lease opens with the BACKUP leg (not built).
+- **One VM**: the pass holds the router verdict's flock (`/var/lib/mgmt-router/.lock`) for its whole
+  run. A promote replaces the baseline's `snaptime`, so every carried PR verdict re-runs on the new
+  firmware (§The router surface, the content key) — by design.
+- **Credentials**: the test VM's own pair (`OPN_TESTVM_API_*`) and the pve key — the router verdict's.
+- **Metrics + belt**: `mgmt_router_firmware_leg_*{leg="test-vm"}` in `mgmt_router_firmware_leg.prom`
+  (mode, outcome — `current`/`major`/`unknown`/`shadow`/`promoted`/`failed`/`error` — last run, last
+  promote + version). ONE alert, `MgmtRouterFirmwareTestLegBehind`
+  ([`router-firmware.yaml`](../argocd/resources/mgmt-metrics/router-firmware.yaml)): the leg is `on`
+  and the test VM's baseline has been offered an update for 2 days (the belt's role="test" reading), whatever
+  the cause — a FAIL is the case it exists for: those CARP nodes must not take an update master's plays
+  fail on. By hand: `systemctl start mgmt-router-firmware`, `journalctl -u mgmt-router-firmware`.
+  Fixture: `mgmt/scripts/mgmt-router-firmware-test.sh`.
+- **Proven by hand 2026-12-02** (the seat, the same verbs, the box's flock held): `offer` read
+  26.7.7 → 26.7.10p1 offered; `candidate` built 26.7.10p1 (os-frr 2.1_1) in 4 min; master@2fcedfe0's
+  harness PASS on it (steps 1 2 4 5 all, every play + script); `promote` → `baseline` = 26.7.10p1.
+
 ### The capability ledger — what the box has been TESTED doing on its own (FU-097)
 
 The one answer to "what does the box do on its own, what is attended, and what is still a human at
@@ -1143,7 +1176,8 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Router config converge, CARP BACKUP (`apply_ansible.opnsense`, §Router config converge — BACKUP-only) | unattended by policy (`mode: backup-only`); the 2026-10-31 drift refusal ended 2026-11-17 | 2026-10-27 | #2955 CONFIRMED on opnsense-pve; the 2026-10-31 and 2026-11-08 spans REFUSED `ansible-live-drift` (kea-dhcp.py on the BACKUP), cleared 2026-11-17 by the seat's converge of both nodes + `ansible-confirmed-opnsense` seeded to 7126007a (refusal subjects 0 since 23:24Z; `mgmt_apply_ansible_would_change{group="opnsense"}` 0, read 2026-11-23). The node-local restore FIRING is proven on test VM 9110 only | the next router-play change on master — the first confirmed span since 2026-10-27 |
 | Router config converge, CARP MASTER (`scripts/opnsense-router-node.sh converge <node>`) | manual: seat-run per node in a window | 2026-11-17 (seat, both nodes — not a box capability) | the test VM + the weekly rebuild drill are its test surfaces (FU-297) | ADR-152 program step 3's rolling part (through `carp-maintenance` with the dead-man) — ROADMAP §Deploy paths; not ruled, not built |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
-| Router firmware (`core/firmware/check` → `update` → `upgrade`, per node) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4 (test VM → BACKUP → MASTER under one lease) — ROADMAP §Deploy paths; not built |
+| Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy once `router_firmware.mode: on` (lands `shadow`) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
+| Router firmware on the CARP nodes (`core/firmware/check` → `update` → `upgrade`, per node) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's BACKUP → MASTER legs under one lease — ROADMAP §Deploy paths; not built |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |
 | ci-runner VM replace (`runner-maintenance`; `apply_vm_recreate.main`, §Non-Talos VMs) | attended: `devbox run runner-maint -- run <plan-id> <vm>`; the box wiring is **on** since 2026-11-14 (`mode: "on"`; shadow homelab#3366 → on after a clean shadow tick on be5f7fcf) | 2026-10-08 (attended) | both runners recreated by the verb; §Non-Talos VMs below. 2026-11-14: the box recreated both runners unattended twice — each VM replaced cleanly, each gate failed on signals not about the VM, closed by the seat (→ #3370, #3372) | the first unattended run that closes clean (no runner template change since #3372) |
@@ -1816,7 +1850,7 @@ still a human" is §The capability ledger.
 | The `install_disk` axis of the node diff | not built | FU-235 |
 | PXE flags set and cleared inside one reconciler sync (the reinstall class) | the interim shape is live (`flags.local.tf`); the reconciler half is not built | FU-244 |
 | BMC credentials rotated into the wallet; a BMC path in `node-maintenance` | half landed | FU-288 |
-| Router MASTER converge and router firmware as box runs | not built — ADR-152 program step 3 (the rolling part) and step 4 | ROADMAP §Deploy paths |
+| Router MASTER converge and router firmware on the CARP nodes as box runs | not built — ADR-152 program step 3 (the rolling part) and step 4 past the test-VM leg (§Router firmware — the test-VM leg) | ROADMAP §Deploy paths |
 | ci-runner VM replace as a box-run verb | `on` since 2026-11-14; no unattended run has closed clean yet (§The capability ledger) | no tracking item 2026-11-23 |
 | Proxmox host maintenance as a box-run verb | attended today (§Hypervisor), box wiring not designed | no tracking item 2026-11-12 |
 | The pilot's replacement (a Tiny; UEFI + vPro) — and with it a PXE install path and an automatic boot-failure rollback | waits on hardware | the private hardware register's R12 row |

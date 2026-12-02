@@ -20,7 +20,7 @@ A throwaway OPNsense router at prod's version, so a router-config PR (`ansible/o
 | WAN = `vtnet1` = net1 | `vmbr0`, **`192.168.2.67/24`**, gateway `192.168.2.1` — the management path (API `:443` + SSH `:22` from `192.168.2.0/24` only) and the egress for firmware/plugins. "Block private networks" is off (WAN *is* private here) |
 | LAN = `vtnet0` = net0 | **`vmbr1`**, a bridge with **no port and no host address** — `192.168.1.1/24` ([`ip-plan.md`](ip-plan.md) carve). DHCP, HAProxy VIPs and Unbound on this side serve nobody |
 | BGP | a floating rule blocks **outbound TCP 179 on WAN**, so the box's FRR can never peer with the real Cilium nodes, whatever a playbook configures |
-| Version | the **26.7 series head** the mirror serves at build time (`SERIES=26.7` in the bootstrap — a series, never a point; 26.7.6_3 on 2026-10-11 with prod on 26.7.5) + `os-frr`, `os-haproxy`, `os-acme-client`, `os-ddclient` (the plugins the plays drive — they ASSERT them, installing is root's, FU-013) — prod's series since 2026-09-29. Rebaselined 2026-10-26 to add `os-ddclient`: **26.7.7, `os-frr` 2.0_2** (prod: 26.7.5, `os-frr` 1.55) |
+| Version | the **26.7 series head** the mirror serves at build time (`SERIES=26.7` in the bootstrap — a series, never a point; 26.7.6_3 on 2026-10-11 with prod on 26.7.5) + `os-frr`, `os-haproxy`, `os-acme-client`, `os-ddclient` (the plugins the plays drive — they ASSERT them, installing is root's, FU-013) — prod's series since 2026-09-29. Rebaselined 2026-10-26 to add `os-ddclient`: 26.7.7, `os-frr` 2.0_2; promoted 2026-12-02 after a harness PASS: **26.7.10p1, `os-frr` 2.1_1** (prod: 26.7.5, `os-frr` 1.55) |
 | Baseline | snapshot **`baseline`** (the harness's default `OPN_TEST_SNAPSHOT`) — after firmware + plugins + API/SSH, before any homelab playbook |
 | Secrets | wallet only: `opnsense-test-root-password`, `opnsense-test-api-key`, `opnsense-test-api-secret`. Root SSH = key login with the pve seed key (`~/.claude/homelab-pve-ssh/id_ed25519`); no password auth |
 
@@ -108,6 +108,23 @@ baseline is gone, the mirror serves no older point (2026-10-26: 26.7.5 → 26.7.
 also a `SERIES` bump in the script. Replacing the snapshot moves its `snaptime`, which is in the box's
 verdict content key — so no PASS earned on the old baseline carries to a later head
 ([`management-box.md`](management-box.md) §MB3 "The router surface").
+
+**Moving the baseline only after a PASS** — what the box's daily firmware leg runs
+([`management-box.md`](management-box.md) §MB3 "Router firmware — the test-VM leg"); `rebaseline` split
+in four so master's harness judges the new firmware before the baseline moves:
+
+```bash
+bash scripts/opnsense-test-vm-bootstrap.sh offer       # roll back, the router's own check → one JSON line
+bash scripts/opnsense-test-vm-bootstrap.sh candidate   # series head + PLUGINS → snapshot `candidate` (baseline untouched)
+OPN_TEST_SNAPSHOT=candidate OPN_TEST_HOST=192.168.2.67 OPN_TEST_VMID=9110 \
+  bash scripts/opnsense-test-vm.sh --ref origin/master --steps "1 2 4 5 all"
+bash scripts/opnsense-test-vm-bootstrap.sh promote     # PASS: candidate → baseline
+bash scripts/opnsense-test-vm-bootstrap.sh discard     # otherwise: back on baseline, candidate dropped
+```
+
+By hand from the jail, hold the box's VM flock first (a PR verdict would roll the VM back under you):
+on the box `systemd-run --unit=seat-hold-testvm --collect $(command -v flock) -n /var/lib/mgmt-router/.lock $(command -v sleep) 7200`,
+`systemctl stop seat-hold-testvm` after.
 
 ## The official update path — observed on this VM (2026-09-29)
 
