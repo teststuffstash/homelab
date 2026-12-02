@@ -39,6 +39,15 @@ out run 137 error
 out current "" current
 out shadow "" shadow
 
+clk() { local got; got="$(mgmt_fw_clock "$1" "$2")"; [ "$got" = "$3" ] && ok "clock $1/$2 → $3" || no "clock $1/$2" "want $3, got $got"; }
+clk on run keep          # a candidate built (it may fail daily): the clock runs from the first offer
+clk on major keep
+clk on unknown keep
+clk on current clear
+clk shadow run clear     # shadow never starts it — an `on` flip starts fresh
+clk shadow major clear
+clk off run clear
+
 # every outcome the script can write is in the label list the metric pre-initialises
 for o in off current major unknown shadow promoted failed error; do
   case " $MGMT_FW_OUTCOMES " in *" $o "*) ok "label $o declared" ;; *) no "label $o" "not in MGMT_FW_OUTCOMES" ;; esac

@@ -3,9 +3,9 @@
 # belt (every 15 min), reads `core/firmware/status` on each CARP node and the test VM and runs the
 # router's own `firmware/check` once a day per node (the official update path's authority,
 # docs/opnsense-test-vm.md) — writing mgmt_router_firmware_* to the belt's textfile (job mgmt-node).
-# role="node" = the production pair. The test VM (role="test") is read on its `baseline` snapshot —
-# what the harness rolls back to, not a production state — so its one alert judges the box's
-# firmware LEG (ADR-152 step 4, mgmt/scripts/mgmt-router-firmware.sh), not the VM.
+# role="node" = the production pair. The test VM (role="test") is read LIVE — whatever snapshot a PR
+# verdict or the firmware leg booted — so it alerts nothing; the firmware LEG (ADR-152 step 4,
+# mgmt/scripts/mgmt-router-firmware.sh) keeps its own offered clock, which its one alert reads.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -63,15 +63,17 @@ spec:
               series at all: the belt published no firmware reading — the same grep shows whether the
               check skipped (`no-input` = no OPN_FIRMWARE_API_* pair in /var/lib/mgmt/env; `requested` =
               a SKIP) or never ran. docs/management-box.md §MB2.
-        # The test-VM leg (ADR-152 step 4) is ON and test VM 9110's `baseline` has been offered an
-        # update for two days: the daily leg did not move it. ONE belt for every way that happens — the
+        # The test-VM leg (ADR-152 step 4) is ON and has seen test VM 9110's `baseline` offered an update
+        # for two days without promoting it. The clock is the LEG's own (first standing offer seen in
+        # mode on; cleared by a promote or a current baseline) — never the probe's role="test" reading,
+        # which the leg's own candidate boot resets every pass. ONE belt for every way that happens — the
         # candidate FAILED master's harness (the new firmware breaks a play: the case this leg exists to
         # catch before a CARP node meets it), the pass could not run, the VM was held every day, the timer
         # stopped, or a MAJOR is offered (attended by ruling). The cause is the leg's outcome gauge + its
         # journal. 2 days = two daily passes + slack; `for` 6h covers a pass in flight.
         - alert: MgmtRouterFirmwareTestLegBehind
           expr: |
-            (time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{role="test"}) > 2 * 86400
+            (time() - mgmt_router_firmware_leg_offered_since_timestamp_seconds{leg="test-vm"}) > 2 * 86400
               and on (instance) (mgmt_router_firmware_leg_mode{leg="test-vm",mode="on"} == 1)
           for: 6h
           # triage none: the cause is the leg's outcome gauge and its journal on the box, not cluster state

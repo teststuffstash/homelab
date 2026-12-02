@@ -1125,10 +1125,12 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
   firmware (§The router surface, the content key) — by design.
 - **Credentials**: the test VM's own pair (`OPN_TESTVM_API_*`) and the pve key — the router verdict's.
 - **Metrics + belt**: `mgmt_router_firmware_leg_*{leg="test-vm"}` in `mgmt_router_firmware_leg.prom`
-  (mode, outcome — `current`/`major`/`unknown`/`shadow`/`promoted`/`failed`/`error` — last run, last
+  (mode, offered-since, outcome — `current`/`major`/`unknown`/`shadow`/`promoted`/`failed`/`error` — last run, last
   promote + version). ONE alert, `MgmtRouterFirmwareTestLegBehind`
   ([`router-firmware.yaml`](../argocd/resources/mgmt-metrics/router-firmware.yaml)): the leg is `on`
-  and the test VM's baseline has been offered an update for 2 days (the belt's role="test" reading), whatever
+  and has seen the test VM's baseline offered an update for 2 days without a promote — the leg's own clock
+  (`mgmt_router_firmware_leg_offered_since_timestamp_seconds`, kept in mode `on` across failed passes; the probe's
+  role="test" reading cannot serve: it reads the live VM, which runs the candidate during a pass), whatever
   the cause — a FAIL is the case it exists for: those CARP nodes must not take an update master's plays
   fail on. By hand: `systemctl start mgmt-router-firmware`, `journalctl -u mgmt-router-firmware`.
   Fixture: `mgmt/scripts/mgmt-router-firmware-test.sh`.

@@ -52,6 +52,8 @@ mgmt_fw_outcome() {
     *) echo "$1" ;;
   esac
 }
+# mgmt_fw_clock <mode> <action> → keep (mode on and an offer stands: run, major, unknown) | clear
+mgmt_fw_clock() { [ "$1" = on ] || { echo clear; return; }; case "$2" in run|major|unknown) echo keep ;; *) echo clear ;; esac; }
 MGMT_FW_OUTCOMES='off current major unknown shadow promoted failed error'
 
 [ "${MGMT_ROUTER_FIRMWARE_LIB_ONLY:-0}" = 1 ] && return 0 2>/dev/null
@@ -89,6 +91,11 @@ metrics() {
     echo "# HELP mgmt_router_firmware_leg_duration_seconds Wall time of the last pass."
     echo "# TYPE mgmt_router_firmware_leg_duration_seconds gauge"
     echo "mgmt_router_firmware_leg_duration_seconds{leg=\"test-vm\"} $(( $(date +%s) - T0 ))"
+    if [ -s "$FDIR/first-offered" ]; then
+      echo "# HELP mgmt_router_firmware_leg_offered_since_timestamp_seconds When the leg (mode on) first saw the update it has not promoted yet — its own clock: the live VM runs the candidate during a pass, so the probe's role=\"test\" reading cannot keep it."
+      echo "# TYPE mgmt_router_firmware_leg_offered_since_timestamp_seconds gauge"
+      echo "mgmt_router_firmware_leg_offered_since_timestamp_seconds{leg=\"test-vm\"} $(cat "$FDIR/first-offered")"
+    fi
     echo "# HELP mgmt_router_firmware_leg_last_promote_timestamp_seconds When the leg last moved the baseline (0 = never)."
     echo "# TYPE mgmt_router_firmware_leg_last_promote_timestamp_seconds gauge"
     echo "mgmt_router_firmware_leg_last_promote_timestamp_seconds{leg=\"test-vm\",version=\"$(printf '%s' "${lpv:-}" | tr -cd 'A-Za-z0-9._-')\"} ${lp:-0}"
@@ -124,6 +131,13 @@ st="$(jq -r '.status' <<<"$offer" 2>/dev/null)"; from="$(jq -r '.from' <<<"$offe
 to="$(jq -r '.to' <<<"$offer" 2>/dev/null)"; miss="$(jq -r '.missing | length' <<<"$offer" 2>/dev/null || echo 0)"
 act="$(mgmt_fw_action "$mode" "$st" "$to" "$miss")"
 log "offer on baseline: $offer → $act"
+# the leg's OWN offered clock (the belt's): kept from the first standing offer across failed/error/major
+# passes in mode on, cleared when the baseline is current, by a promote, and in shadow (an `on` flip
+# starts it fresh). mgmt_fw_clock <mode> <action> → keep | clear (fixture-tested).
+case "$(mgmt_fw_clock "$mode" "$act")" in
+  keep)  [ -s "$FDIR/first-offered" ] || date +%s >"$FDIR/first-offered" ;;
+  clear) rm -f "$FDIR/first-offered" ;;
+esac
 case "$act" in
   current) outcome=current; log "baseline $from is the series head — nothing to do"; exit 0 ;;
   major)   outcome=major; log "a MAJOR is offered ($(jq -r .major <<<"$offer")) — attended until one drill along this path (ADR-152); nothing done"; exit 0 ;;
@@ -157,7 +171,7 @@ outcome="$(mgmt_fw_outcome run "$rc")"
 case "$outcome" in
   promoted)
     if boot promote; then
-      echo "$(date +%s) ${to:-$from}" >"$FDIR/last-promote"
+      echo "$(date +%s) ${to:-$from}" >"$FDIR/last-promote"; rm -f "$FDIR/first-offered"
       log "PASS in $(( ($(date +%s) - t0) / 60 )) min — baseline moved $from → ${to:-$from} (master@${BSHA:0:8})"
     else
       log "PASS but promote failed — VM state needs a look (bootstrap status)"; outcome=error; exit 1
