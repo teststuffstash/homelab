@@ -729,6 +729,52 @@ in
     };
   };
 
+  # ── ROUTER FIRMWARE, the test-VM leg (ADR-152 step 4, §MB3 "Router firmware — the test-VM leg") ──
+  # Daily: test VM 9110's own firmware/check on `baseline`; an offered update becomes a `candidate`
+  # snapshot, master's harness judges it (router code as the sandbox user, as for a PR verdict), PASS
+  # moves the baseline. Mode from master's policy (`router_firmware.mode`). Holds the router verdict's
+  # flock (one VM). No CARP node is touched. Same detached-worktree shape as the verdict.
+  #   restartIfChanged = false — an activation must not kill a pass between candidate and promote (the
+  #     next pass's offer rolls back to the untouched baseline anyway).
+  systemd.services.mgmt-router-firmware = {
+    description = "router firmware, test-VM leg: candidate the offered update on the OPNsense test VM, promote on a PASS";
+    after = [ "mgmt-checkout.service" "network-online.target" ];
+    wants = [ "mgmt-checkout.service" "network-online.target" ];
+    path = boxTools ++ (with pkgs; [ bash git devbox nix curl jq openssl openssh util-linux coreutils findutils gnugrep gawk gnused ]);
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "oneshot";
+      TimeoutStartSec = "3h";
+      Environment = [
+        "HOME=/root"
+        "MGMT_BOX=1"
+        "OPN_TEST_PVE_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"
+        "MGMT_ROUTER_DIR=/var/lib/mgmt-router"
+        "MGMT_ROUTER_RUN_AS=mgmt-opnsense-test"
+        "MGMT_ROUTER_FIRMWARE_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_leg.prom"
+      ];
+      EnvironmentFile = [ "-/var/lib/mgmt/env" ];
+    };
+    script = ''
+      set -euo pipefail
+      rev="$(git -C ${repoPath} rev-parse HEAD)"
+      src="$(mktemp -d /var/lib/mgmt/router-firmware-src.XXXXXX)"
+      trap 'git -C ${repoPath} worktree remove --force "$src" >/dev/null 2>&1 || rm -rf "$src"; git -C ${repoPath} worktree prune' EXIT
+      git -C ${repoPath} worktree add --quiet --detach "$src" "$rev"
+      bash "$src/mgmt/scripts/mgmt-router-firmware.sh"
+    '';
+  };
+  systemd.timers.mgmt-router-firmware = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      # after the cert carry (03:15) and the Sunday drill's 03:30 start (its own VM); before the day's
+      # PR traffic. A pass that finds the verdict holding the VM does nothing; the next day retries.
+      OnCalendar = "*-*-* 04:40:00";
+      RandomizedDelaySec = "10m";
+      Persistent = true;
+    };
+  };
+
   # ── the box holds no workloads, no storage, no container runtime ──────────────────────────────
   documentation.enable = false;
   services.xserver.enable = false;

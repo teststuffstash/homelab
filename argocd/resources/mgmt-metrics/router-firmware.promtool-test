@@ -119,3 +119,56 @@ tests:
         alertname: MgmtRouterFirmwareUnread
         exp_alerts:
           - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100" }
+
+  # THE TEST-VM LEG (ADR-152 step 4). The series is the LEG's own clock
+  # (mgmt_router_firmware_leg_offered_since_timestamp_seconds): set at the first standing offer seen in
+  # mode on, KEPT across failed passes, gone after a promote. The event it replays: a candidate that
+  # fails master's harness every day — the leg keeps the clock while its outcome reads `failed` each
+  # morning, so the belt fires 2 d + 6h after the first offer. (The probe's role="test" reading could
+  # not: the live VM runs the candidate during each pass and reads `none`, resetting it — PR #4053 review.)
+  - interval: 5m
+    name: "leg on, the candidate FAILS daily: the clock holds, fires after 2d + 6h, not before"
+    input_series:
+      - series: 'mgmt_router_firmware_leg_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm"}'
+        values: "0x1000"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "1x1000"
+      # failed each morning (the pass ends ~40 min in): the outcome gauge flips, the clock does not move
+      - series: 'mgmt_router_firmware_leg_outcome{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",outcome="failed"}'
+        values: "0x8 1x279 1x288 1x288 1x135"
+    alert_rule_test:
+      - { eval_time: 2d5h, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+      - eval_time: 2d6h20m
+        alertname: MgmtRouterFirmwareTestLegBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", leg: test-vm }
+
+  - interval: 5m
+    name: "leg on, a promote on day 1 clears the clock: never fires"
+    input_series:
+      - series: 'mgmt_router_firmware_leg_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm"}'
+        values: "0x12 _x900"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "1x912"
+    alert_rule_test:
+      - { eval_time: 3d, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+
+  - interval: 5m
+    name: "a standing leg clock with the mode flipped back to shadow: silent"
+    input_series:
+      - series: 'mgmt_router_firmware_leg_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm"}'
+        values: "-4492800x100"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "0x100"
+    alert_rule_test:
+      - { eval_time: 8h, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+
+  - interval: 5m
+    name: "the probe's role=test offer alone (no leg clock) never fires the leg belt"
+    input_series:
+      - series: 'mgmt_router_firmware_update_offered_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="opnsense-test",role="test"}'
+        values: "-4492800x100"
+      - series: 'mgmt_router_firmware_leg_mode{job="mgmt-node",instance="192.168.2.53:9100",leg="test-vm",mode="on"}'
+        values: "1x100"
+    alert_rule_test:
+      - { eval_time: 8h, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }

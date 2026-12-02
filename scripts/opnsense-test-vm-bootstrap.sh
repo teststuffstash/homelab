@@ -9,6 +9,12 @@
 #   bash scripts/opnsense-test-vm-bootstrap.sh status      # power, snapshots, version, plugins
 #   bash scripts/opnsense-test-vm-bootstrap.sh rebaseline  # MOVE the baseline: roll back, update to the
 #                                                          #   SERIES head, install missing PLUGINS, re-snapshot
+#   bash scripts/opnsense-test-vm-bootstrap.sh offer       # the box's firmware leg (ADR-152 step 4), in order:
+#   bash scripts/opnsense-test-vm-bootstrap.sh candidate   #   offer = roll back, run the router's own check,
+#   bash scripts/opnsense-test-vm-bootstrap.sh promote     #   print one JSON line; candidate = update + PLUGINS
+#   bash scripts/opnsense-test-vm-bootstrap.sh discard     #   on top, snapshot `candidate` (baseline untouched);
+#                                                          #   promote = candidate becomes `baseline`; discard =
+#                                                          #   back to `baseline`, candidate dropped
 #   bash scripts/opnsense-test-vm-bootstrap.sh render F    # the seed config.xml to F (debug; mode 600)
 #   bash scripts/opnsense-test-vm-bootstrap.sh create      # EPHEMERAL VMs only (the rebuild drill):
 #   bash scripts/opnsense-test-vm-bootstrap.sh destroy     #   the hardware tofu gives 9110, by qm
@@ -441,12 +447,11 @@ cmd_destroy() {
 # Moving the baseline (docs/opnsense-test-vm.md §Recipes): a new series head, or a plugin added to
 # PLUGINS. Same outcome-judged steps as `finish`, on top of the current baseline; the old snapshot
 # is replaced only after the new state is in hand (VM stopped, plugins verified).
-cmd_rebaseline() {
+guard_tofu_vm() {
   nx "qm listsnapshot $VMID" | grep -qw -- "$SNAP" || die "no snapshot $SNAP — bootstrap builds the first one"
   [ "$(nx "qm config $VMID" | sed -n 's/^name: //p')" = "$VMNAME" ] || die "vmid $VMID is not $VMNAME"
-  log "roll back to $SNAP and start"
-  nx "qm rollback $VMID $SNAP --start 1"
-  wait_api 600
+}
+update_and_plugins() {  # on the running VM: the series head, then every PLUGINS entry present
   firmware_update
   local p
   for p in $PLUGINS; do
@@ -456,6 +461,14 @@ cmd_rebaseline() {
     wait_firmware_job || true
     installed_plugin "$p" || die "$p not installed after the firmware job — the old $SNAP is untouched"
   done
+}
+has_snap() { nx "qm listsnapshot $VMID" | awk '{print $2}' | grep -qx -- "$1"; }
+cmd_rebaseline() {
+  guard_tofu_vm
+  log "roll back to $SNAP and start"
+  nx "qm rollback $VMID $SNAP --start 1"
+  wait_api 600
+  update_and_plugins
   log "clean shutdown → replace snapshot $SNAP"
   nx "qm shutdown $VMID --timeout 180"
   nx "qm delsnapshot $VMID $SNAP"
@@ -465,13 +478,81 @@ cmd_rebaseline() {
   cmd_status
 }
 
+# ---- the box's firmware leg (ADR-152 program step 4, the test-VM leg; docs/management-box.md
+# §MB3 "Router firmware — the test-VM leg"). `rebaseline` split so the harness can judge the new
+# firmware BEFORE the baseline moves: offer → candidate → (harness on `candidate`) → promote | discard.
+# The baseline is never touched until promote, so every failure path leaves the VM's revert intact.
+CAND="${OPN_TEST_CANDIDATE:-candidate}"
+# offer: roll back to the baseline, run the router's OWN check (the official path's authority), print
+# ONE JSON line on stdout: {status: none|update|upgrade|<other>, from, to, major, missing: [plugins]}.
+# `to` = the `opnsense` package's new version (26.7.10p1), else product_latest; "" when none.
+cmd_offer() {
+  guard_tofu_vm
+  log "roll back to $SNAP and start"
+  nx "qm rollback $VMID $SNAP --start 1"
+  wait_api 600
+  api POST core/firmware/check >/dev/null || die "firmware/check refused"
+  wait_firmware_job || die "firmware/check job reported error"
+  local st p missing=""
+  st="$(api GET core/firmware/status | tr -d '\000-\037')" || die "firmware/status unreadable"
+  for p in $PLUGINS; do installed_plugin "$p" || missing="$missing $p"; done
+  jq -c --arg m "$missing" '{status: (.status // "" | tostring), from: (.product_version // ""),
+         to: ((([.upgrade_packages[]? | select(.name == "opnsense") | .new_version][0]) // .product.product_latest // "") as $t
+              | if (.status // "") == "none" then "" else $t end),
+         major: (.upgrade_major_version // ""),
+         missing: ($m | split(" ") | map(select(. != "")))}' <<<"$st"
+}
+# candidate: from the rolled-back baseline (offer's state, or a fresh rollback), the series head +
+# PLUGINS, clean shutdown, snapshot CAND (an old one replaced), started. `baseline` is untouched.
+cmd_candidate() {
+  guard_tofu_vm
+  [ "$CAND" != "$SNAP" ] || die "candidate name = baseline name"
+  log "roll back to $SNAP and start"
+  nx "qm rollback $VMID $SNAP --start 1"
+  wait_api 600
+  update_and_plugins
+  log "clean shutdown → snapshot $CAND"
+  nx "qm shutdown $VMID --timeout 180"
+  ! has_snap "$CAND" || nx "qm delsnapshot $VMID $CAND"
+  nx "qm snapshot $VMID $CAND --description 'firmware candidate: $SERIES head + $PLUGINS, not yet judged ($(date -u +%FT%TZ))'"
+  nx "qm start $VMID"
+  wait_api 600
+  cmd_status
+}
+# promote: the judged candidate becomes the baseline (proxmox has no snapshot rename: roll back to
+# CAND, drop the old baseline, snapshot the same stopped state as baseline, drop CAND).
+cmd_promote() {
+  guard_tofu_vm
+  has_snap "$CAND" || die "no snapshot $CAND to promote"
+  log "promote $CAND → $SNAP"
+  nx "qm rollback $VMID $CAND"
+  nx "qm delsnapshot $VMID $SNAP"
+  nx "qm snapshot $VMID $SNAP --description 'FU-297 baseline: $SERIES + $PLUGINS, API+SSH, before any homelab playbook (promoted by the firmware leg $(date -u +%F))'"
+  nx "qm delsnapshot $VMID $CAND"
+  nx "qm start $VMID"
+  wait_api 600
+  cmd_status
+}
+# discard: back to the baseline, CAND dropped (idempotent: no CAND is fine).
+cmd_discard() {
+  guard_tofu_vm
+  nx "qm rollback $VMID $SNAP --start 1"
+  ! has_snap "$CAND" || nx "qm delsnapshot $VMID $CAND"
+  wait_api 600
+  log "back on $SNAP; $CAND dropped"
+}
+
 case "${1:-}" in
   rebaseline) cmd_rebaseline ;;
+  offer)     cmd_offer ;;
+  candidate) cmd_candidate ;;
+  promote)   cmd_promote ;;
+  discard)   cmd_discard ;;
   create)    cmd_create ;;
   destroy)   cmd_destroy ;;
   bootstrap) cmd_bootstrap ;;
   finish)    cmd_finish ;;
   status)    cmd_status ;;
   render)    [ -n "${2:-}" ] || die "usage: render <out-file>"; ensure_secrets; render "$2" ;;
-  *) sed -n '2,24p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,30p' "$0" >&2; exit 2 ;;
 esac

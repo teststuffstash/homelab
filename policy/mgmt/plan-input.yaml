@@ -60,6 +60,12 @@ router_test_vm:             # the ROUTER surface (ADR-152 step 1; mgmt/scripts/m
     - "ansible/controller-env/**"
     - "ansible/ansible.cfg"
     - "opnsense/*.py"
+router_firmware:            # router FIRMWARE along the rolling path (ADR-152 program step 4; mgmt/scripts/mgmt-router-firmware.sh,
+  # docs/management-box.md §MB3 "Router firmware — the test-VM leg"). Built leg: the TEST VM only —
+  # daily, the router's own check on `baseline`; an offered update (never a major) becomes a `candidate`
+  # snapshot, master's harness judges it, PASS moves the baseline. The BACKUP and MASTER legs are not built.
+  #   mode   off | shadow (the would-be run in the journal, nothing built) | on. The OPERATOR flips it.
+  mode: shadow
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
   - tofu/cloudflare-token
   - tofu/infisical
