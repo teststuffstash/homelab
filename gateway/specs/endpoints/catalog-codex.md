@@ -51,7 +51,7 @@ flowchart LR
 | Requirement | Section | Status |
 |---|---|---|
 | [GW-CATALOG-CODEX](#gw-catalog-codex) | the codex catalog | `⚑ gap (2026-11-29, PR #3867 → work #4041)`: the leg has no metric family; a refused record shows on the view's `last_outcome` only |
-| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | ⚑ gap: no launcher reads this view — gateway/scripts/canary-codex.sh rides the policy's cell, and no in-cluster trigger exists (as on openrouter); the deployed declaration is the codeowner's |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | ⚑ gap (2026-12-02, PR #4044 → work #3310): no launcher reads this view — gateway/scripts/canary-codex.sh rides the policy's cell, and no in-cluster trigger exists (as on openrouter); the deployed declaration is the codeowner's |
 
 ### GW-CATALOG-CODEX
 
