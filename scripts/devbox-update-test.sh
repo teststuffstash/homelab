@@ -16,6 +16,7 @@
 #                an opentofu MAJOR → human; HUMAN_PACKAGES is the seam (empty set → always arm)
 #   cache hold (homelab#3233): scripts/lock-cache-check.sh's own offline self-test runs here (one ci
 #                step, one MAP row), and the body section names a held and an un-holdable package
+#   island lock sync (homelab#4012): sync_island_lock gives every shared key the root's entry, whole; a key the root lacks stays; idempotent
 #   devbox run devbox-update-test
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -43,6 +44,13 @@ check "2260: section names the downgrade"    1 "$(grep -c -- '^- openssl: 3.6.0 
 check "2260: section names the three lines"  3 "$(grep -cE -- '^- (python3|opentofu|kubectl): ' <<<"$sec")"
 check "2260: section heading is the G17 one" 1 "$(grep -c '^### Downgrades and compatibility-line moves' <<<"$sec")"
 
+# island lock sync (homelab#4012)
+ISL="$(mktemp -d)/devbox.lock"
+printf '%s' '{"lockfile_version":"1","packages":{"jq@latest":{"version":"0.0.0"},"only-in-island@latest":{"version":"9.9.9"}}}' > "$ISL"
+sync_island_lock "$F/pr2260-new.lock" "$ISL"
+check "4012: shared key takes the root's entry, whole" "$(jq -c '.packages["jq@latest"]' "$F/pr2260-new.lock")" "$(jq -c '.packages["jq@latest"]' "$ISL")"
+check "4012: a key the root lacks is untouched" "9.9.9" "$(jq -r '.packages["only-in-island@latest"].version' "$ISL")"
+cp "$ISL" "$ISL.1"; sync_island_lock "$F/pr2260-new.lock" "$ISL"; cmp -s "$ISL" "$ISL.1"; check "4012: second sync is byte-identical" 0 "$?"
 # no move at all → empty lists, "none" twice
 same='{"packages":{"jq@latest":{"version":"1.8.1"},"python3@latest":{"version":"3.14.7"}}}'
 moves="$(lock_moves "$same" "$same")"
