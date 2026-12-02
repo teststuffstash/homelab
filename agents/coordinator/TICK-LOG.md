@@ -16007,3 +16007,8 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - #4022 merged: `/search` dropped (proxy handler, AGENT_SEARCH_URL, env card says "Web research: NO" for non-claude harnesses); FU-134 archived; #4024 filed unlabelled (launch context.md evidence).
 - Codeowner reads (operator-directed): #3974 (exit hook keeps a live pod's gateway session, #3895 ruling) and #3982 (Goal #3959 assembly, launch third leg) approved + merged.
 - jail_read_all re-minted: +11 read groups (Audit Logs Read et al.), 0 removed. Standing: AgentWorkerEgressDropped oracle-fleet (drops from 20:41Z to mcr mirror .31 on a non-80 port + bare Google IPs past the name filter; no per-pod attribution — deep-dig lane). Next session = the router build (meta-state top PICKUP).
+
+## 2026-12-02 — router build, test-VM leg (ADR-152 step 4)
+- Operator: "pick up the router build — only the test VM part, no network disruptions today".
+- Built #4053 (merged a5afc890): bootstrap verbs offer/candidate/promote/discard; `mgmt-router-firmware` daily unit (offer → candidate → master's harness `--steps "1 2 4 5 all"` on `candidate` → promote | discard; router verdict's flock; no CARP node, no lease); policy `router_firmware.mode: shadow`; belt `MgmtRouterFirmwareTestLegBehind` on the leg's OWN offered clock (review round 1: the probe's role=test reading is reset by the candidate boot — fixed in-PR).
+- Live, box flock held (`seat-hold-testvm2`): offer 26.7.7 → 26.7.10p1; candidate built 4 min (os-frr 2.1_1); harness PASS on master@2fcedfe0; promoted → test VM baseline 26.7.10p1. Prod untouched (26.7.5).
