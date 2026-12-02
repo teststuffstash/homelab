@@ -63,7 +63,7 @@
 # Env: GH_TOKEN (contents + pull_requests write on $REPO — a homelab-renovate App token),
 #      REPO (owner/name), DEVBOX_DIR (subdir holding devbox.json; default ".", agent-runtime = "agent-base").
 # Needs: devbox (on PATH — the workflow sets up single-user Nix), git, gh (the workflow adds it via
-#        `devbox global add gh`; gh's built-in --jq means no standalone jq).
+#        `devbox global add gh jq` — jq runs the lock diff and the island lock sync).
 set -euo pipefail
 
 # Packages whose `major.minor` is a compatibility LINE (a runtime, an API client, a state-format
@@ -201,6 +201,11 @@ cache_hold_section() {
   awk '{ printf "- %s`%s` %s — `%s`\n", ($1 == "unheld" ? "**NOT held (no previous entry to fall back to — ci names it)** " : ""), $2, $3, $4 }' <<<"$1"
 }
 
+# sync_island_lock <root-lock> <island-lock> → rewrites <island-lock> in place: every package key it shares with <root-lock> takes the root's entry, whole; keys the root lacks stay as they are (homelab#4012 — the `lock vs root` check of islands/intake/tests/island-intake-test.sh).
+sync_island_lock() {
+  local tmp; tmp="$(mktemp)"
+  jq --slurpfile r "$1" '.packages |= with_entries(if $r[0].packages[.key] != null then .value = $r[0].packages[.key] else . end)' "$2" > "$tmp" && mv "$tmp" "$2"
+}
 [ "${DEVBOX_UPDATE_LIB:-0}" = 1 ] && return 0
 
 REPO="${REPO:?set REPO=owner/name}"
@@ -244,12 +249,22 @@ if [ "$DIR" = "." ] && [ -f mgmt/nixos/flake.lock ]; then
 access-tokens = github.com=$GH_TOKEN" nix flake update --flake "./$FLAKE_DIR"
 fi
 
+# The island lock sync (homelab#4012): homelab leg only — islands/intake/devbox.lock carries the
+# root lock's entry wherever the root has the package (island-intake-test `lock vs root`), so it
+# rides THIS PR instead of turning ci red until someone copies it by hand. Its moves are the root's
+# (same entries), so they are not added to the move lists a second time.
+ISLAND_LOCK=""
+if [ "$DIR" = "." ] && [ -f islands/intake/devbox.lock ]; then
+  ISLAND_LOCK="islands/intake/devbox.lock"
+  sync_island_lock devbox.lock "$ISLAND_LOCK"
+fi
+
 # Tool-GENERATED files (the homelab leg — `regen_generated` above).
 GEN_FILES=""
 [ "$DIR" != "." ] || GEN_FILES="$(regen_generated)"
 
 # porcelain, not `git diff`: the stamp's lock may be NEW (untracked) on its first run
-if [ -z "$(git status --porcelain -- "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} $GEN_FILES)" ]; then
+if [ -z "$(git status --porcelain -- "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} ${ISLAND_LOCK:+"$ISLAND_LOCK"} $GEN_FILES)" ]; then
   echo "[$REPO] devbox.lock already current — nothing to do"; exit 0
 fi
 
@@ -280,7 +295,7 @@ LINES="$(jq -r '.lines[]' <<<"$MOVES")"
 git config user.name "homelab-renovate[bot]"
 git config user.email "homelab-renovate[bot]@users.noreply.github.com"
 git checkout -q -B "$BRANCH"
-git add "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR/devbox.lock" "$VS_DIR/devbox.json"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} $GEN_FILES
+git add "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR/devbox.lock" "$VS_DIR/devbox.json"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} ${ISLAND_LOCK:+"$ISLAND_LOCK"} $GEN_FILES
 git commit -q -m "chore: devbox update — align the toolchain lock (FU-022)" \
   -m "Weekly synchronized devbox.lock bump so shared tools resolve to the same version across repos (nix cache + agent-base bake hits)."
 git push -q --force origin "$BRANCH"
