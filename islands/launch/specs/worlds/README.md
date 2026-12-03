@@ -3,13 +3,15 @@
 A **world** is a named fixture state: expected behaviour is a function of (launcher, world). The
 launcher's worlds are the replay harness's ([`agents/replay/README.md` §The cleanup contract](../../../../agents/replay/README.md)),
 named here so a row can say which one it runs in. Apart from the gateway seam, whose files live in
-[`gateway/`](gateway/), this directory holds no world files of its own: each world lives where its
+[`gateway/`](gateway/), the stack rows recorded into [`stacks/`](stacks/), and the GitHub worlds recorded into [`github/`](github/), this directory holds no world files of its own: each other world lives where its
 fixture family keeps it, and this page is the index.
 
 A launcher world has up to three halves, and a row names the halves its case varies:
 
 - **a recorded GitHub state** — `world/gh/*.json` responses served by the `gh` stub, keyed by the
-  invocation they answer (reads die when unrecorded, writes are recorded as actions);
+  invocation they answer (reads die when unrecorded, writes are recorded as actions); for a world
+  recorded into the island, one JSON file per REST answer under [`github/`](github/), read by the strict
+  reader ([§GitHub worlds recorded into the island](#github-worlds-recorded-into-the-island));
 - **a launcher-variable state** — the shell variables the clause reads, set per row in
   `rows/<id>/vars.sh` (the stack row, argv flags, `STATS`, `ERR_CLASS`, …);
 - **the gateway seam** — `curl` shadowed in the family's bridge: the POST body is the asserted
@@ -28,6 +30,14 @@ A launcher world has up to three halves, and a row names the halves its case var
 | `issue-1175-fix-round` | `agents/replay/fixtures/context-prefetch/*/world/` | issue #1175 on `test-project` with comments, PR #42 (`fix/issue-1175-test`), its reviews, inline comments, check runs; each `context-prefetch/<case>` carries its own copy with its case's delta (the fixture dir name says which) |
 | `ci-red-base` | `agents/replay/fixtures/ci-failure-run-select/ci-failure-run-select/worlds/base/` | a fix branch with one run concluded `failure` and a newer skipped run (constructed — its `provenance.yaml` says so) |
 | `fu042-guard-a` | `agents/replay/fixtures/fu042-guard-a/fu042-guard-a/world/` | one open-PR list (#366, #400, #401, #402) read for issues #344, #351, #352 and #353: a prose mention, a closing link, a mid-word mention, two closing links |
+
+## GitHub worlds recorded into the island
+
+Each world is a directory under [`github/`](github/): one JSON file per REST answer, recorded whole from a public repo, and a `provenance.json` that says when and how it was recorded and which call each file answers. The strict reader (`islands/launch/tests/gh_worlds.py`) answers only a call the provenance names; any other call is an error, never a default.
+
+| world | what it is |
+|---|---|
+| `homelab-1622-issue` | homelab#1622 (closed, label `agent-fix`) and its two comments — `homelab-agents-1234[bot]` (`Bot` / `CONTRIBUTOR`) and `RasmusSoot` (`User` / `COLLABORATOR`): the issue half of a dispatch, the issue read and the comments read |
 
 ## Launcher-variable worlds
 
