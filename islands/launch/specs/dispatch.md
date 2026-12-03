@@ -34,7 +34,7 @@ launcher-owned).
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
-| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `goal-ancestor`, `goal-budget-gate`, `goal-budget-refusal`) |
+| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3861 (the 5 rows of "The refusal comment" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/budget_refusal.py`; nothing published; the walk's 5 rows and the gate's 12 rows have no case — their worlds are not recorded into the island; a second refusal comment, a failed create or patch, and the refusal's own exit 1 have no row; the `goal-ancestor`, `goal-budget-gate` and `goal-budget-refusal` families are not run as a comparison) |
 | [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3861 (its 6 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/recipe.py`, with `agents/recipe-lint.sh` called in place; nothing published; a splice that breaks the YAML, the selection line, the FATAL line's reproduce command and the base64 ride inside the harness command have no row; no replay family exists for a comparison) |
 
 ## The call
@@ -245,13 +245,13 @@ sums actual spend for settled children, cap reservations for live keys and this 
 compares against `Budget:` (`REPLAY:goal-budget-gate`, :1358). **exhausted** refuses with exit 1
 and keeps ONE refusal comment on the goal, created once and re-stated in place when the numbers
 move (`REPLAY:goal-budget-refusal`, :1362; an unreadable comment list posts nothing and the refusal
-still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). ⚖ This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). ⚖ A goal's descendants are identified by `<owner>/<repo>#<number>`, never by number alone: a cross-repo child whose number equals a same-repo issue's resolves to the issue in its own repo, finds its own project's spend, and is counted once; the same-repo issue of that number is not that child and is not charged for it. An unreachable
+still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. ⚖ The refusal comment is the first comment on the goal, oldest first, whose body starts with the marker `<!-- agent-budget-refusal -->` (the schema's `goal_refusal_comment`) or with the legacy `AGENT_BUDGET_REFUSED:`; a later one is left as it is. It is re-stated only when its body differs from the refusal the gate states now. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). ⚖ This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). ⚖ A goal's descendants are identified by `<owner>/<repo>#<number>`, never by number alone: a cross-repo child whose number equals a same-repo issue's resolves to the issue in its own repo, finds its own project's spend, and is counted once; the same-repo issue of that number is not that child and is not charged for it. An unreachable
 ledger or a degraded descendant walk charges every child its full cap (the conservative fallback).
 The goal's Goal + Acceptance sections reach the worker through the card
 ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)).
 
 **World:** `homelab-278-tree` / `circles-constructed-parents` for the walk; `gate-homelab-278`
-and its two variants for the gate.
+and its two variants for the gate; `launcher-vars` for the refusal comment (the goal's comment list is the row's input).
 
 #### The walk
 
@@ -286,7 +286,7 @@ Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whol
 
 #### The refusal comment
 
-Legend: `existing` = the goal's prior refusal comment; `action?` = what the launcher writes.
+Legend: `existing` = the goal's prior refusal comment (`none` = no comment on the goal starts with the marker or the legacy prefix; `an older body` = a refusal comment whose body differs from the refusal the gate states now; `the same body` = its body equals the refusal the gate states now); `action?` = what the launcher writes (`none` = no write).
 
 | description | world | existing | action? |
 |---|---|---|---|
