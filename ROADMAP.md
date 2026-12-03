@@ -323,7 +323,8 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
 4. **Firmware along the same rolling path** — test VM (roll back to baseline, update, harness, move
    the baseline) → BACKUP (snapshot, update, `check`) → MASTER (maintenance, update, `check`, leave),
    one lease renewed per node. Majors: box-run after ONE attended drill along this path (the ADR-149
-   shape); the next major is 27.1, so nothing is pending. **Test-VM leg built 2026-12-02**
+   shape); the next major is 27.1, so nothing is pending — when it is offered, the leg (mode `on`) runs the
+   report-only **major trial** on the drill VM first (docs/opnsense-test-vm.md §The major trial). **Test-VM leg built 2026-12-02**
    (`mgmt-router-firmware`, daily; offer → candidate → master's harness → promote | discard; lands
    `shadow` — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). Next: `on` + the first box-run
    promote, then the BACKUP leg (its fetch path is FU-297 (1): the LAN mirror).

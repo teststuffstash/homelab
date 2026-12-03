@@ -18,6 +18,10 @@
 #   bash scripts/opnsense-test-vm-bootstrap.sh render F    # the seed config.xml to F (debug; mode 600)
 #   bash scripts/opnsense-test-vm-bootstrap.sh create      # EPHEMERAL VMs only (the rebuild drill):
 #   bash scripts/opnsense-test-vm-bootstrap.sh destroy     #   the hardware tofu gives 9110, by qm
+#   bash scripts/opnsense-test-vm-bootstrap.sh upgrade-major  # EPHEMERAL only (the drill's --major trial):
+#                                                          #   the running VM takes the offered MAJOR
+#                                                          #   (OPN_TEST_MAJOR, e.g. 27.1) by the official
+#                                                          #   path, then that series' head + PLUGINS
 #
 # Same env names as the harness: OPN_TEST_VMID (9110), OPN_TEST_HOST (192.168.2.67),
 # OPN_TEST_SNAPSHOT (baseline), OPN_TEST_VM_NAME (opnsense-test), OPN_TEST_PVE (nx-02),
@@ -444,6 +448,42 @@ cmd_destroy() {
   log "destroyed $VMNAME ($VMID)"
 }
 
+# The MAJOR TRIAL's step (docs/opnsense-test-vm.md §The major trial): on a RUNNING ephemeral VM at the
+# SERIES head, the router's own check must offer exactly OPN_TEST_MAJOR (`status: upgrade`), then
+# `firmware/upgrade` — the official path's major: ~3 reboots, API and SSH down for minutes, no prompt
+# (§The official update path). Judged by OUTCOME: firmware/info naming the new series. Then the new
+# series' head + PLUGINS, as `finish` does. Never 9110: its baseline is prod's series (ephemeral_guard).
+cmd_upgrade_major() {
+  ephemeral_guard
+  local want="${OPN_TEST_MAJOR:-}" st offered v u deadline
+  [[ "$want" =~ ^[0-9]+\.[0-9]+$ ]] || die "OPN_TEST_MAJOR must be a series (X.Y), got '$want'"
+  [ "$(vm_status)" = running ] || die "VM $VMID is not running"
+  wait_api 300
+  api POST core/firmware/check >/dev/null || die "firmware/check refused"
+  wait_firmware_job || die "firmware/check job reported error"
+  st="$(api GET core/firmware/status | tr -d '\000-\037')" || die "firmware/status unreadable"
+  [ "$(jq -r '.status // ""' <<<"$st")" = upgrade ] || die "no major offered (status '$(jq -r '.status // ""' <<<"$st")') — the series head comes first"
+  offered="$(jq -r '.upgrade_major_version // ""' <<<"$st")"
+  [ "$offered" = "$want" ] || die "the router offers major '$offered', the trial is for '$want'"
+  log "major $(jq -r '.product_version // "?"' <<<"$st") → $want: firmware/upgrade (offline, ~3 reboots)"
+  api POST core/firmware/upgrade >/dev/null || die "firmware/upgrade refused"
+  deadline=$(( $(date +%s) + 2700 ))
+  while :; do
+    sleep 20
+    v="$(api GET core/firmware/info 2>/dev/null | jq -r '.product.product_version // empty' 2>/dev/null || true)"
+    case "$v" in "$want"|"$want".*) break ;; esac
+    # upgradestatus carries raw progress control characters mid-download — strip before parsing
+    u="$(api GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\037' | jq -r '.status // empty' 2>/dev/null || true)"
+    [ "$u" != reboot ] || { log "upgrade job asks for a reboot"; api POST core/firmware/reboot >/dev/null || true; sleep 60; }
+    [ "$(date +%s)" -lt "$deadline" ] || die "not on $want after 45 min (firmware/info: ${v:-no answer}, job: ${u:-no answer})"
+  done
+  log "on $v — the major landed; settling before the in-series passes"
+  sleep 60; wait_api 900
+  SERIES="$want"
+  update_and_plugins
+  api GET core/firmware/info | jq -r '"version: \(.product.product_version)", (.plugin[] | select(.installed=="1") | "plugin: \(.name) \(.version)")'
+}
+
 # Moving the baseline (docs/opnsense-test-vm.md §Recipes): a new series head, or a plugin added to
 # PLUGINS. Same outcome-judged steps as `finish`, on top of the current baseline; the old snapshot
 # is replaced only after the new state is in hand (VM stopped, plugins verified).
@@ -550,9 +590,10 @@ case "${1:-}" in
   discard)   cmd_discard ;;
   create)    cmd_create ;;
   destroy)   cmd_destroy ;;
+  upgrade-major) cmd_upgrade_major ;;
   bootstrap) cmd_bootstrap ;;
   finish)    cmd_finish ;;
   status)    cmd_status ;;
   render)    [ -n "${2:-}" ] || die "usage: render <out-file>"; ensure_secrets; render "$2" ;;
-  *) sed -n '2,30p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,34p' "$0" >&2; exit 2 ;;
 esac

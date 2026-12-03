@@ -1113,11 +1113,22 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
 - **The pass**: `offer` rolls the VM back to `baseline` and runs the router's own `firmware/check`
   (the official path's authority — [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update
   path); nothing offered → `current`; a major (`status: upgrade`) → `major`, attended (ADR-152: box-run
-  after one drill along this path); otherwise `candidate` updates to the series head + the bootstrap's
+  after one drill along this path) — 9110 untouched, and in mode `on` the **major trial** runs instead
+  (below); otherwise `candidate` updates to the series head + the bootstrap's
   `PLUGINS` and snapshots `candidate` on top of the UNTOUCHED `baseline`; master's harness
   (`scripts/opnsense-test-vm.sh --ref <master> --steps "1 2 4 5 all"`, `OPN_TEST_SNAPSHOT=candidate`,
   router code as the sandbox user) judges master's router code on the new firmware; PASS → `promote`
   (candidate becomes `baseline`), FAIL or could-not-run → `discard`. The verbs are the bootstrap's.
+- **The major trial** (mode `on`, a major offered): the pass lets go of 9110's lock and runs
+  `scripts/opnsense-drill.sh --major <X.Y> --ref <master>` — the rebuild drill's throwaway VM 9199 built at
+  the series head, the major taken by the official path, then converge + behaviour probes + compare
+  ([`opnsense-test-vm.md`](opnsense-test-vm.md) §The major trial). Never on 9110: its baseline is prod's
+  series, and a promoted major would judge every router PR on firmware prod does not run. Report-only —
+  the major stays attended; the verdict is `mgmt_router_firmware_major_trial_result{major,result}`
+  (`pass`/`fail`/`error`) + `_timestamp_seconds`, record in `/var/lib/mgmt-router/firmware/major-trial`.
+  Cadence (`mgmt_fw_trial_due`, fixture-tested): once per offered major, a PASS fresh for 7 days, a
+  fail/error retried by the next daily pass. Shares the weekly drill's lock (`OPN_DRILL_LOCK`) — a trial
+  that meets a running drill refuses (`error`) and retries the next day.
 - **No lease, no window**: the target is no production state and the revert is structural — the
   baseline moves only on a PASS. The ⚓ lease opens with the BACKUP leg (not built).
 - **One VM**: the pass holds the router verdict's flock (`/var/lib/mgmt-router/.lock`) for its whole
@@ -1132,7 +1143,8 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
   (`mgmt_router_firmware_leg_offered_since_timestamp_seconds`, kept in mode `on` across failed passes; the probe's
   role="test" reading cannot serve: it reads the live VM, which runs the candidate during a pass), whatever
   the cause — a FAIL is the case it exists for: those CARP nodes must not take an update master's plays
-  fail on. By hand: `systemctl start mgmt-router-firmware`, `journalctl -u mgmt-router-firmware`.
+  fail on. A standing major keeps the clock too, so the alert is also the major's notice — read the
+  trial's result beside it. By hand: `systemctl start mgmt-router-firmware`, `journalctl -u mgmt-router-firmware`.
   Fixture: `mgmt/scripts/mgmt-router-firmware-test.sh`.
 - **Proven by hand 2026-12-02** (the seat, the same verbs, the box's flock held): `offer` read
   26.7.7 → 26.7.10p1 offered; `candidate` built 26.7.10p1 (os-frr 2.1_1) in 4 min; master@2fcedfe0's
