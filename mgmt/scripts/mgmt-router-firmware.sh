@@ -159,7 +159,7 @@ boot() { # bootstrap verbs with the test VM's own pair (the wallet is never on t
 # the pass: the leg's outcome stays `major`, the verdict is the trial's own record + metric.
 major_trial() {
   local m="$1" lm='' lr='' lt=0 due rc res
-  printf '%s' "$m" | grep -Eq '^[0-9]+\.[0-9]+$' || { log "major trial: offered major '$m' is not a series — skipped"; return 0; }
+  grep -Eq '^[0-9]+\.[0-9]+$' <<< "$m" || { log "major trial: offered major '$m' is not a series — skipped"; return 0; }
   [ -s "$FDIR/major-trial" ] && read -r lm lr lt <"$FDIR/major-trial"
   due="$(mgmt_fw_trial_due "$m" "$(date +%s)" "$lm" "$lr" "$lt")"
   [ "$due" = run ] || { log "major trial: $m passed $(( ($(date +%s) - lt) / 86400 )) d ago — fresh, not re-run"; return 0; }
