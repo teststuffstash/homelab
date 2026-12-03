@@ -458,6 +458,282 @@ tests:
               summary: "GitHub workflow homelab/ci failed"
               description: "Run #102 (schedule on master) concluded failure: https://github.com/teststuffstash/homelab/actions/runs/1002 — auto-resolves 1h after the run, or as soon as a newer run on the same branch succeeds (vendor blip)."
 
+  # ── GithubWorkflowStartupFailing 1/5 — REPLAY of 2026-12-03 (GitHub's pull_request_target block) ──
+  # Every series below is a real homelab renovate-approve run (ids, branches, conclusions and the
+  # created_at epochs as values; run numbers were not in the capture, so number="n/a"), i.e. every
+  # run the exporter's 24h window held at 2026-12-03T19:30Z plus the one older skipped run that
+  # aged out of it during the day. The expr never reads time(), so the CLOCK IS COMPRESSED: a step
+  # is one stage of the day, not a minute. step 0 = 2026-12-02 (two skipped runs: the workflow
+  # started), step 2 = 05:44Z (first startup_failure), 4 = 05:48Z, 6 = 05:54Z (×2), 8 = the
+  # 19:15–19:24Z burst on three renovate/* branches (and 19:22Z of 12-02 ages out). Evaluated at
+  # 10m = 2026-12-03T19:30Z, which is the instant the live replay query was run at.
+  # The older `skipped` runs do not silence: they are not NEWER than the newest startup_failure.
+  - interval: 1m
+    name: "replay 2026-12-03: renovate-approve startup_failure on PR branches fires"
+    input_series:
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="fix/router-firmware-test-leg",event="pull_request_target",number="n/a",attempt="1",id="46951063619",status="completed",conclusion="skipped",runner="hosted"}'
+        values: "1796239345+0x7 stale"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="fix/router-firmware-test-leg",event="pull_request_target",number="n/a",attempt="1",id="46953036632",status="completed",conclusion="skipped",runner="hosted"}'
+        values: "1796239937+0x60"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="fix/issue-4055-budget-refusal",event="pull_request_target",number="n/a",attempt="1",id="47044767851",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1796276664+0x58"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="fix/issue-4056-gh-world",event="pull_request_target",number="n/a",attempt="1",id="47045246491",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x4 1796276895+0x56"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="fix/issue-4056-gh-world",event="pull_request_target",number="n/a",attempt="1",id="47045977165",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x6 1796277251+0x54"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="fix/issue-4056-gh-world",event="pull_request_target",number="n/a",attempt="1",id="47045978759",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x6 1796277251+0x54"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/argo-workflows-2.0.x",event="pull_request_target",number="n/a",attempt="1",id="47183017387",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325343+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/argo-workflows-2.0.x",event="pull_request_target",number="n/a",attempt="1",id="47183020701",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325344+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/argo-workflows-2.0.x",event="pull_request_target",number="n/a",attempt="1",id="47183019494",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325344+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/infisical-standalone-1.12.x",event="pull_request_target",number="n/a",attempt="1",id="47183067136",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325358+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/infisical-standalone-1.12.x",event="pull_request_target",number="n/a",attempt="1",id="47183065600",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325358+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/crossplane",event="pull_request_target",number="n/a",attempt="1",id="47183135461",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325380+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/crossplane",event="pull_request_target",number="n/a",attempt="1",id="47183136277",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325381+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/crossplane",event="pull_request_target",number="n/a",attempt="1",id="47183139412",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325382+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/argo-workflows-2.0.x",event="pull_request_target",number="n/a",attempt="1",id="47184558120",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325841+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/argo-workflows-2.0.x",event="pull_request_target",number="n/a",attempt="1",id="47184557395",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325841+0x52"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/crossplane",event="pull_request_target",number="n/a",attempt="1",id="47184691685",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x8 1796325885+0x52"
+    alert_rule_test:
+      # the 2026-12-02 skipped runs alone, then ONE startup_failure: quiet (count 1)
+      - eval_time: 1m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+      # the second one (05:48Z) with no newer run that started: fires
+      - eval_time: 5m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: renovate-approve
+            exp_annotations:
+              summary: "GitHub workflow homelab/renovate-approve fails to start"
+              description: "2 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      - eval_time: 7m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: renovate-approve
+            exp_annotations:
+              summary: "GitHub workflow homelab/renovate-approve fails to start"
+              description: "4 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      # 2026-12-03T19:30Z: one alert for the workflow, not one per run
+      - eval_time: 10m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: renovate-approve
+            exp_annotations:
+              summary: "GitHub workflow homelab/renovate-approve fails to start"
+              description: "15 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      # master is GithubWorkflowRunFailed's; none of these runs is on master, so that alert stays quiet
+      - eval_time: 10m
+        alertname: GithubWorkflowRunFailed
+        exp_alerts: []
+
+  # ── GithubWorkflowStartupFailing 2/5 — REPLAY of the 2026-11-09 brownout ──────────────────────────
+  # GitHub's trial run of the same block, 16:00–18:00Z. ONE event on PR #3237 (deploy/agent-base)
+  # fanned out into three renovate-approve runs at 16:13:33Z and 16:13:37Z (×2), all startup_failure,
+  # and nothing else ran in that workflow until the window closed; the PR sat unapproved until
+  # 2026-11-10T19:32Z. Values are the real epochs; the run ids and the earlier skipped run are
+  # CONSTRUCTED (the capture had none). The floor counts RUNS, so this fires on the first eval: a
+  # PR event that fans out into N runs is N attempts of the workflow to start, each refused, and
+  # there is no event id on the series to fold them by. The floor of 2 exists to keep a lone run
+  # quiet (3/5), and a lone run cannot arrive as a triple. Compressed clock: step 0 = 09:00Z
+  # (an earlier PR's skipped run), step 2 = 16:13Z, step 30 = that skipped run ages out, step 40 =
+  # the three failures age out of the 24h window, step 42 = the next run on 2026-11-10T19:32Z.
+  - interval: 1m
+    name: "replay 2026-11-09 brownout: three runs from one PR event fire, and stand until they age out"
+    input_series:
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="deploy/agent-base",event="pull_request_target",number="n/a",attempt="1",id="9000001",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1794240813+0x37 stale"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="deploy/agent-base",event="pull_request_target",number="n/a",attempt="1",id="9000002",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1794240817+0x37 stale"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="deploy/agent-base",event="pull_request_target",number="n/a",attempt="1",id="9000003",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1794240817+0x37 stale"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="renovate/some-earlier-pr",event="pull_request_target",number="n/a",attempt="1",id="9000000",status="completed",conclusion="skipped",runner="hosted"}'
+        values: "1794214800+0x29 stale"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="renovate-approve",branch="deploy/agent-base",event="pull_request_target",number="n/a",attempt="1",id="9000010",status="completed",conclusion="skipped",runner="hosted"}'
+        values: "_x42 1794339120+0x18"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: renovate-approve
+            exp_annotations:
+              summary: "GitHub workflow homelab/renovate-approve fails to start"
+              description: "3 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      # 18:00Z the brownout ends, but no run has STARTED since, so nothing proves it: still loud
+      - eval_time: 35m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: renovate-approve
+            exp_annotations:
+              summary: "GitHub workflow homelab/renovate-approve fails to start"
+              description: "3 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      # the failures leave the exporter's 24h run window: resolved
+      - eval_time: 41m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+
+  # ── GithubWorkflowStartupFailing 3/5 — a single stray startup_failure stays quiet ──────────────────
+  # One startup_failure (count 1, below the floor of 2), then a newer run of the same workflow on
+  # ANOTHER branch concludes skipped: the workflow parses and the event is allowed. Quiet throughout.
+  - interval: 1m
+    name: "a single startup_failure, then a newer skipped run, stays quiet"
+    input_series:
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="snore-recorder",workflow="build-image",branch="renovate/foo",event="pull_request",number="7",attempt="1",id="7000",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1000+0x58"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="snore-recorder",workflow="build-image",branch="renovate/bar",event="pull_request",number="8",attempt="1",id="8000",status="completed",conclusion="skipped",runner="hosted"}'
+        values: "_x6 1500+0x54"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+
+  # ── GithubWorkflowStartupFailing 4/5 — a burst followed by a run that STARTS goes quiet ────────────
+  # Two startup_failures fire (no newer run has started). An in-progress run (conclusion "") is NOT
+  # evidence — it has not concluded, so it stays loud; the newer `success` on another branch is,
+  # and silences the alert for the rest of the window, as GithubWorkflowRunFailed's newer success does.
+  - interval: 1m
+    name: "two startup_failures fire until a newer run of the workflow concludes"
+    input_series:
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="circles",workflow="CI",branch="fix/a",event="pull_request",number="10",attempt="1",id="10000",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1000+0x58"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="circles",workflow="CI",branch="fix/a",event="pull_request",number="11",attempt="1",id="10001",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 1004+0x58"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="circles",workflow="CI",branch="fix/b",event="pull_request",number="12",attempt="1",id="10002",status="in_progress",conclusion="",runner="hosted"}'
+        values: "_x4 1200+0x56"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="circles",workflow="CI",branch="fix/b",event="pull_request",number="13",attempt="1",id="10003",status="completed",conclusion="success",runner="hosted"}'
+        values: "_x8 1600+0x52"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: circles
+              workflow: CI
+            exp_annotations:
+              summary: "GitHub workflow circles/CI fails to start"
+              description: "2 run(s) of CI in circles ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/circles/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      - eval_time: 6m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: circles
+              workflow: CI
+            exp_annotations:
+              summary: "GitHub workflow circles/CI fails to start"
+              description: "2 run(s) of CI in circles ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/circles/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+      - eval_time: 9m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+
+  # ── GithubWorkflowStartupFailing 5/5 — master/main stays GithubWorkflowRunFailed's ─────────────────
+  # Two startup_failures on master: GithubWorkflowRunFailed fires per run exactly as before (its
+  # latest-run semantics and labels unchanged), and the new alert stays quiet, so no run pages twice.
+  - interval: 1m
+    name: "master startup_failures alert through GithubWorkflowRunFailed only"
+    input_series:
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="CI",branch="master",event="push",number="300",attempt="1",id="30000",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x2 300+0x58"
+      - series: 'github_workflow_run_updated_timestamp{owner="teststuffstash",repo="homelab",workflow="CI",branch="master",event="push",number="301",attempt="1",id="30001",status="completed",conclusion="startup_failure",runner="hosted"}'
+        values: "_x4 360+0x56"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GithubWorkflowRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: CI
+              branch: master
+              event: push
+              number: "300"
+              attempt: "1"
+              id: "30000"
+              status: completed
+              conclusion: startup_failure
+              runner: hosted
+            exp_annotations:
+              summary: "GitHub workflow homelab/CI failed"
+              description: "Run #300 (push on master) concluded startup_failure: https://github.com/teststuffstash/homelab/actions/runs/30000 — auto-resolves 1h after the run, or as soon as a newer run on the same branch succeeds (vendor blip)."
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              workflow: CI
+              branch: master
+              event: push
+              number: "301"
+              attempt: "1"
+              id: "30001"
+              status: completed
+              conclusion: startup_failure
+              runner: hosted
+            exp_annotations:
+              summary: "GitHub workflow homelab/CI failed"
+              description: "Run #301 (push on master) concluded startup_failure: https://github.com/teststuffstash/homelab/actions/runs/30001 — auto-resolves 1h after the run, or as soon as a newer run on the same branch succeeds (vendor blip)."
+      - eval_time: 10m
+        alertname: GithubWorkflowStartupFailing
+        exp_alerts: []
+
   # ── GithubExporterDown — scrape liveness, `for: 15m` ─────────────────────────────────────────
   # The companion to GithubExporterStale: a dead pod has no last_success gauge to age, so only
   # `up == 0` can see that case. Both are needed and neither covers the other.
