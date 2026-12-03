@@ -525,7 +525,7 @@ tests:
               workflow: renovate-approve
             exp_annotations:
               summary: "GitHub workflow homelab/renovate-approve fails to start"
-              description: "2 run(s) of renovate-approve in homelab ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/homelab/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "2 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       - eval_time: 7m
         alertname: GithubWorkflowStartupFailing
         exp_alerts:
@@ -537,7 +537,7 @@ tests:
               workflow: renovate-approve
             exp_annotations:
               summary: "GitHub workflow homelab/renovate-approve fails to start"
-              description: "4 run(s) of renovate-approve in homelab ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/homelab/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "4 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       # 2026-12-03T19:30Z: one alert for the workflow, not one per run
       - eval_time: 10m
         alertname: GithubWorkflowStartupFailing
@@ -550,7 +550,7 @@ tests:
               workflow: renovate-approve
             exp_annotations:
               summary: "GitHub workflow homelab/renovate-approve fails to start"
-              description: "15 run(s) of renovate-approve in homelab ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/homelab/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "15 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       # master is GithubWorkflowRunFailed's; none of these runs is on master, so that alert stays quiet
       - eval_time: 10m
         alertname: GithubWorkflowRunFailed
@@ -595,7 +595,7 @@ tests:
               workflow: renovate-approve
             exp_annotations:
               summary: "GitHub workflow homelab/renovate-approve fails to start"
-              description: "3 run(s) of renovate-approve in homelab ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/homelab/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "3 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       # 18:00Z the brownout ends, but no run has STARTED since, so nothing proves it: still loud
       - eval_time: 35m
         alertname: GithubWorkflowStartupFailing
@@ -608,7 +608,7 @@ tests:
               workflow: renovate-approve
             exp_annotations:
               summary: "GitHub workflow homelab/renovate-approve fails to start"
-              description: "3 run(s) of renovate-approve in homelab ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/homelab/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "3 run(s) of renovate-approve in homelab ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/homelab/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       # the failures leave the exporter's 24h run window: resolved
       - eval_time: 41m
         alertname: GithubWorkflowStartupFailing
@@ -662,7 +662,7 @@ tests:
               workflow: CI
             exp_annotations:
               summary: "GitHub workflow circles/CI fails to start"
-              description: "2 run(s) of CI in circles ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/circles/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "2 run(s) of CI in circles ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/circles/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       - eval_time: 6m
         alertname: GithubWorkflowStartupFailing
         exp_alerts:
@@ -674,7 +674,7 @@ tests:
               workflow: CI
             exp_annotations:
               summary: "GitHub workflow circles/CI fails to start"
-              description: "2 run(s) of CI in circles ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/teststuffstash/circles/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+              description: "2 run(s) of CI in circles ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/teststuffstash/circles/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
       - eval_time: 9m
         alertname: GithubWorkflowStartupFailing
         exp_alerts: []

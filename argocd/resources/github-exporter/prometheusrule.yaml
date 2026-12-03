@@ -4,8 +4,8 @@
 #
 # Only master/main run failures alert: PR-branch CI red is the agent breaker/fixer loop's
 # domain (docs/agents/), and armed PRs can't merge red anyway (require_passed_checks). The one
-# exception is GithubWorkflowStartupFailing: a `startup_failure` is never the PR's code, so it
-# alerts from any branch (its comment says why).
+# exception is GithubWorkflowStartupFailing: a `startup_failure` is a workflow-file or policy
+# fault, not a test result, so it alerts from any branch (its comment says why).
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -285,10 +285,11 @@ spec:
             summary: "GitHub workflow {{ $labels.repo }}/{{ $labels.workflow }} failed"
             description: "Run #{{ $labels.number }} ({{ $labels.event }} on {{ $labels.branch }}) concluded {{ $labels.conclusion }}: https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions/runs/{{ $labels.id }} — auto-resolves 1h after the run, or as soon as a newer run on the same branch succeeds (vendor blip)."
 
-        # A `startup_failure` (zero jobs: the workflow never started) is never a fault in the PR's
-        # code. It is workflow config or platform policy: invalid YAML, a missing reusable
-        # workflow, a disallowed action or event. So unlike GithubWorkflowRunFailed it is
-        # actionable on ANY branch, and that alert's `branch=~"master|main"` filter cannot see the
+        # A `startup_failure` (zero jobs: the workflow never started) is a workflow-file or policy
+        # fault, not a test result: invalid YAML, a missing reusable workflow, a disallowed action
+        # or event. It can be the PR's own doing (pull_request/push runs use the head's workflow
+        # copy), so the description lists checks rather than a cause. Unlike a red test it is
+        # actionable on ANY branch, and GithubWorkflowRunFailed's `branch=~"master|main"` cannot see the
         # class: a `pull_request_target` run carries the PR HEAD branch (fix/*, renovate/*).
         # Witness: from 2026-12-02 GitHub blocks `pull_request_target` by default in public repos,
         # and every renovate-approve run in homelab and allure-behavior-snippets ended
@@ -300,14 +301,16 @@ spec:
         # runs and the evidence that the workflow starts again can come from any branch:
         #   - fires on ≥2 startup_failures of one workflow in the exporter's run window (24h,
         #     RUN_WINDOW_HOURS) whose newest has NO newer run of that workflow that started;
-        #   - "started" = any concluded run that is not startup_failure. `skipped` counts: callers
+        #   - "started" = any concluded run that is not startup_failure, newer by updated_at (a long
+        #     run begun before the failures and finished after them also clears it; self-correcting
+        #     on the next failure). `skipped` counts: callers
         #     whose job `if:` does not match conclude skipped, and that proves the file parsed and
         #     the event was allowed. `failure` counts too: jobs ran, so the red is the PR's code.
         # The floor counts RUNS, not PR events: one event fanning out into three runs (the
         # brownout: 16:13:33Z, 16:13:37Z ×2) is three refused starts, and no label folds them.
         # Sizing: one stray startup_failure stays quiet (count 1), and so do several once a newer
-        # run starts. A standing break keeps firing while its runs keep failing; it resolves when a
-        # run starts again or when the failures age out of the 24h window. One alert per workflow,
+        # run concludes. A standing break keeps firing while its runs keep failing; it resolves when a
+        # run concludes again or when the failures age out of the 24h window. One alert per workflow,
         # not per run, so a burst of PR events is one page.
         - alert: GithubWorkflowStartupFailing
           expr: >-
@@ -325,7 +328,7 @@ spec:
             triage: dig
           annotations:
             summary: "GitHub workflow {{ $labels.repo }}/{{ $labels.workflow }} fails to start"
-            description: "{{ $value }} run(s) of {{ $labels.workflow }} in {{ $labels.repo }} ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR's code: open the newest run under https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included)."
+            description: "{{ $value }} run(s) of {{ $labels.workflow }} in {{ $labels.repo }} ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
 
         # FU-150 (vendor half): GitHub's OWN status page as an alert, because during the
         # 2026-08-07 Actions outage every in-cluster signal looked like ours (idle runners,

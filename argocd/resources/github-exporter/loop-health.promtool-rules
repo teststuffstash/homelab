@@ -57,7 +57,7 @@ groups:
           triage: dig
         annotations:
           summary: GitHub workflow {{ $labels.repo }}/{{ $labels.workflow }} fails to start
-          description: '{{ $value }} run(s) of {{ $labels.workflow }} in {{ $labels.repo }} ended startup_failure (zero jobs) in the last 24h on PR/feature branches, and no newer run of it has started since. This is workflow config or platform policy, never the PR''s code: open the newest run under https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions for the startup error (invalid workflow file, missing reusable workflow, disallowed action or event). Resolves when a run of this workflow starts again (any conclusion other than startup_failure, skipped included).'
+          description: '{{ $value }} run(s) of {{ $labels.workflow }} in {{ $labels.repo }} ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head''s copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window.'
       - alert: GithubVendorOutage
         expr: max by (component) (max_over_time(github_vendor_component_status{component=~"Actions|API Requests|Git Operations|Pull Requests|Webhooks|Packages"}[10m])) >= 2
         for: 10m
