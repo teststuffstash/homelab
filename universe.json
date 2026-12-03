@@ -94,10 +94,10 @@
    "0.15.1"
   ],
   "ghcr.io/akuity/kargo-charts/kargo": [
-   "1.12.6"
+   "1.12.7"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.9"
+   "0.13.10"
   ],
   "ghcr.io/lablabs/cloudflare_exporter": [
    "0.2.3"
@@ -119,10 +119,10 @@
  },
  "teststuffstash/oracle-fleet": {
   "dxflrs/garage": [
-   "v2.5.0"
+   "v2.6.0"
   ],
   "grafana/grafana": [
-   "13.3.1"
+   "13.3.2"
   ],
   "nginx": [
    "1.31-alpine"
@@ -151,10 +151,10 @@
    "v2.5.0"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.9"
+   "0.13.10"
   ],
   "grafana/grafana": [
-   "13.3.1"
+   "13.3.2"
   ],
   "mcr.microsoft.com/playwright/python": [
    "1.65.2"
