@@ -21,7 +21,7 @@ metadata:
     # engine. Keyed by the engine image TAG (v<targetRevision>) so Renovate's regex customManager can move
     # it WITH the chart (the `crossplane` group — one PR, both lines; a bare-version key broke the digest
     # lookup, #2228); by hand: `crane digest docker.io/crossplane/crossplane:v<targetRevision>`.
-    crossplane.io/engine-image-digest.v2.4.4: "sha256:977e970f36e5dea594a4d1a92ac0e3a917c6fd7c46c055921c67aa50e5911971"
+    crossplane.io/engine-image-digest.v2.5.0: "sha256:c94d330a1a9db1d407ee3d8f163d8ac3bd9ae0872a3fa3e81381575fe6e05957"
 spec:
   project: default
   source:
