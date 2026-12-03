@@ -139,7 +139,8 @@ declares is the **series**: the bootstrap's `SERIES` (prod's series head = this 
 Inside a series the policy is latest, and the live build is a reading, not a pin — the same
 pattern as devbox `@latest` plus the lock. Majors are **attended** "until the router is a VM
 pair" — a condition met 2026-10-09 ([`router-move.md`](router-move.md) §Status); re-reading it is
-the spike's decision D3, not this doc's. The class row is 14 in
+the spike's decision D3, not this doc's. A major is TRIED, report-only, on the drill VM before
+anyone takes it (§The major trial). The class row is 14 in
 [`dependency-upgrades.md`](dependency-upgrades.md) §The dependency inventory.
 
 The firmware path the GUI drives ([upstream: major upgrades](https://docs.opnsense.org/manual/updates.html#major-upgrades)),
@@ -402,3 +403,30 @@ box-side in `/var/lib/mgmt/opnsense-drill/`, so "regressed" is run over run) and
 (box scraped, file never written, 9 days), **`MgmtOpnsenseDrillScoreRegressed`** (score above the
 previous run's). Run it now, by hand: `systemctl start --no-block mgmt-opnsense-drill` on the box,
 `journalctl -u mgmt-opnsense-drill -f` for the report.
+
+### The major trial — the next major, judged on the drill VM
+
+A firmware MAJOR (26.7 → 27.1) never moves test VM 9110: its `baseline` is prod's series, so a major
+there would judge every router PR on firmware prod does not run. The major is tried on the drill's
+throwaway VM instead — `bash scripts/opnsense-drill.sh --major <X.Y> [--ref <rev>]`:
+
+- **build** as the plain drill (prod's series head), then a stage **upgrade** — the bootstrap's
+  `upgrade-major` (`OPN_TEST_MAJOR`, ephemeral VMs only): the router's own check must offer exactly
+  that major (`status: upgrade`), then `firmware/upgrade` by the official path (§The official update
+  path: ~3 reboots, API down for minutes), judged by outcome (`firmware/info` names the new series),
+  then the new series' head + `PLUGINS`. Built at 26.7 and UPGRADED — the path prod will walk — never
+  born from the new series' nano image.
+- then the plain drill's **converge** (every play + script at `<rev>`), **behaviour probes**, and
+  **compare** (the score vs prod — the old major, so it reads as information, not a regression).
+- report-only: it never writes the weekly `mgmt_opnsense_drill_*` metrics or score state.
+
+**Who runs it:** the box's firmware leg, when the router offers 9110's `baseline` a major and the leg's
+mode is `on` ([`management-box.md`](management-box.md) §Router firmware — the test-VM leg: cadence,
+the `mgmt_router_firmware_major_trial_result` verdict). Or by hand from the jail. Both the weekly drill and
+the trial build vm 9199, so the script holds a lock per vmid (`OPN_DRILL_LOCK`; the box sets one path
+for both units) — preflight's destroy-by-name would otherwise kill a running drill.
+
+**What a PASS means:** master's router code converges, reruns clean and serves (DHCP, DNS, HAProxy TLS,
+BGP) on the major, reached by the in-place upgrade. It does not take the major anywhere: prod stays
+attended until ADR-152's one drill along the path — the trial is that drill's rehearsal, the BACKUP
+under real load its canary. First live run: the next major (27.1); none yet.

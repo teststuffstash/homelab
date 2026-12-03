@@ -86,5 +86,7 @@ spec:
               `failed` = master's harness failed on the candidate (read the report: `journalctl -u
               mgmt-router-firmware`; fix the play or hold the firmware — the CARP nodes must not take this
               update until it passes), `error` = could not run, `major` = a major is offered (attended,
-              ADR-152), `current`/`shadow` with an offer standing = read the journal. Rerun: `systemctl
+              ADR-152; its MAJOR TRIAL on the drill VM —
+              mgmt_router_firmware_major_trial_result{result="pass"} — says whether master's router code
+              converges and serves on it, docs/opnsense-test-vm.md §The major trial), `current`/`shadow` with an offer standing = read the journal. Rerun: `systemctl
               start mgmt-router-firmware`. docs/management-box.md §MB3 "Router firmware — the test-VM leg".

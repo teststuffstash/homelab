@@ -599,6 +599,7 @@ in
         "OPN_TEST_PVE_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"
         "OPN_DRILL_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_opnsense_drill.prom"
         "OPN_DRILL_STATE=/var/lib/mgmt/opnsense-drill"
+        "OPN_DRILL_LOCK=/var/lib/mgmt/opnsense-drill.lock"   # = mgmt-router-firmware's: one drill on vm 9199 at a time
       ];
       EnvironmentFile = [ "-/var/lib/mgmt/env" ];
     };
@@ -733,7 +734,8 @@ in
   # Daily: test VM 9110's own firmware/check on `baseline`; an offered update becomes a `candidate`
   # snapshot, master's harness judges it (router code as the sandbox user, as for a PR verdict), PASS
   # moves the baseline. Mode from master's policy (`router_firmware.mode`). Holds the router verdict's
-  # flock (one VM). No CARP node is touched. Same detached-worktree shape as the verdict.
+  # flock (one VM). No CARP node is touched. Same detached-worktree shape as the verdict. An offered
+  # MAJOR (mode on) runs the major trial instead: the rebuild drill's VM with `--major`, report-only.
   #   restartIfChanged = false — an activation must not kill a pass between candidate and promote (the
   #     next pass's offer rolls back to the untouched baseline anyway).
   systemd.services.mgmt-router-firmware = {
@@ -752,6 +754,7 @@ in
         "MGMT_ROUTER_DIR=/var/lib/mgmt-router"
         "MGMT_ROUTER_RUN_AS=mgmt-opnsense-test"
         "MGMT_ROUTER_FIRMWARE_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_leg.prom"
+        "OPN_DRILL_LOCK=/var/lib/mgmt/opnsense-drill.lock"   # the major trial's drill = the weekly drill's VM + lock
       ];
       EnvironmentFile = [ "-/var/lib/mgmt/env" ];
     };

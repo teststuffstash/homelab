@@ -6,6 +6,13 @@
 #   bash scripts/opnsense-drill.sh --router [--ref <rev>]     # the ROUTER REHEARSAL (jail only)
 #   bash scripts/opnsense-drill.sh --router --standby         # ...converged with the STANDBY profile
 #   bash scripts/opnsense-drill.sh --router --wan bridged     # ...WAN = virtio on a host bridge + THROUGHPUT
+#   bash scripts/opnsense-drill.sh --major 27.1 [--ref <rev>] # the MAJOR TRIAL (jail or the box's firmware leg)
+#
+# --major X.Y: the plain drill with one stage more — after the build (prod's series head), the VM takes
+# the offered major by the official path (bootstrap `upgrade-major`), THEN the converge, the probes and
+# the compare run on it: master's router code judged on the next major on a throwaway VM, never on 9110
+# (docs/opnsense-test-vm.md §The major trial). Never writes the weekly metrics or score state — the
+# firmware leg publishes the trial's verdict (mgmt/scripts/mgmt-router-firmware.sh).
 #
 # --router: the same drill in the future router's shape (docs/opnsense-test-vm.md §The router
 # rehearsal): WAN = nx-02's dark eno2 by PCI passthrough (machines.yaml router_wan_pci), DHCP,
@@ -33,12 +40,14 @@
 # (`wan_throughput`: every run ≥ OPN_DRILL_WAN_MIN_MBPS, default 900 = 1 GbE line rate).
 #
 # Stages (each timed; the report + metrics say which one failed):
+#   lock       one drill per vmid at a time (OPN_DRILL_LOCK): the weekly drill and a major trial share 9199
 #   preflight  nx-02 thin pool + free memory read, BEFORE anything writes (a stale drill VM from a
 #              crashed run is destroyed first — by name, never anything else)
 #   build      scripts/opnsense-test-vm-bootstrap.sh create + bootstrap: the tofu-shaped VM by qm,
 #              first boot through the config importer, firmware to prod's series, the three
 #              config plugins, snapshot `baseline` — with a THROWAWAY root password + API pair
 #              minted here, in memory, dying with the VM
+#   upgrade    --major only: bootstrap `upgrade-major` to the offered series, its head + PLUGINS
 #   converge   scripts/opnsense-test-vm.sh --ref <rev> --steps "1 all": every ansible/opnsense-*
 #              play + every opnsense/*.py (OPN_DHCP_SERVER picks dnsmasq or kea), at <rev>, through the
 #              harness's guard/inventory/overrides (+ ansible/test-vm/drill-overrides.yml)
@@ -64,11 +73,12 @@
 # OPN_DRILL_WORKDIR (mktemp), OPN_DRILL_POOL_MAX (70 — refuse above this nvme-thin data %),
 # OPN_DRILL_MEM_MIN_MB (4096 — refuse below this MemAvailable on nx-02),
 # OPN_DRILL_TEXTFILE (unset — the box sets its node_exporter textfile: mgmt_opnsense_drill_*),
-# OPN_DRILL_STATE (unset — the box keeps the previous run's score there, for "score regressed").
+# OPN_DRILL_STATE (unset — the box keeps the previous run's score there, for "score regressed"),
+# OPN_DRILL_LOCK (${TMPDIR:-/tmp}/opnsense-drill-<vmid>.lock — the box sets one path for every unit).
 # Exit: 0 drill passed, 1 a stage failed (report says which), 2 refused / environment.
 set -euo pipefail
 
-REF=HEAD; KEEP=0; ROUTER=0; STANDBY=0; WAN_MODE=passthrough
+REF=HEAD; KEEP=0; ROUTER=0; STANDBY=0; WAN_MODE=passthrough; MAJOR=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="$2"; shift 2 ;;
@@ -76,10 +86,13 @@ while [ $# -gt 0 ]; do
     --router) ROUTER=1; shift ;;
     --standby) STANDBY=1; shift ;;
     --wan) WAN_MODE="$2"; shift 2 ;;
-    *) sed -n '2,57p' "$0" >&2; exit 2 ;;
+    --major) MAJOR="$2"; shift 2 ;;
+    *) sed -n '2,66p' "$0" >&2; exit 2 ;;
   esac
 done
 [ "$STANDBY" -eq 0 ] || [ "$ROUTER" -eq 1 ] || { echo "--standby needs --router" >&2; exit 2; }
+[ -z "$MAJOR" ] || { [[ "$MAJOR" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "--major takes a series (X.Y), got '$MAJOR'" >&2; exit 2; }
+                     [ "$ROUTER" -eq 0 ] || { echo "--major and --router are separate drills" >&2; exit 2; }; }
 case "$WAN_MODE" in passthrough) ;; bridged) [ "$ROUTER" -eq 1 ] || { echo "--wan bridged needs --router" >&2; exit 2; } ;;
   *) echo "--wan passthrough|bridged" >&2; exit 2 ;; esac
 
@@ -116,6 +129,10 @@ pve() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKey
 fetch_backup() { OPN_BACKUP_KUBECONFIG="$KUBECONFIG_DRILL" bash "$ROOT/scripts/opnsense-backup-fetch.sh" "$1"; }
 
 [ "$VMID" != 9110 ] || die "vmid 9110 is the PR-validation VM"
+# One drill per vmid: preflight destroys a leftover `opnsense-drill` BY NAME, so a second drill starting
+# beside a running one would destroy it mid-run (the weekly drill vs a major trial).
+exec 7>"${OPN_DRILL_LOCK:-${TMPDIR:-/tmp}/opnsense-drill-$VMID.lock}"
+flock -n 7 || die "another drill holds vm $VMID (OPN_DRILL_LOCK) — this one does nothing"
 [ "$HOST" != "$PROD" ] && [ "$HOST" != 192.168.2.1 ] && [ "$HOST" != 192.168.2.67 ] || die "OPN_DRILL_HOST=$HOST is not the drill's address"
 case " $NODES " in *" $HOST "*) die "OPN_DRILL_HOST=$HOST is a router node" ;; esac
 
@@ -300,7 +317,8 @@ isp_destroy() {
 
 POOL_BEFORE=''; POOL_AFTER=''; SCORE=''
 TEXTFILE="${OPN_DRILL_TEXTFILE:-}"; STATE="${OPN_DRILL_STATE:-}"
-[ -z "${TEXTFILE_FORCE_OFF:-}" ] || { TEXTFILE=''; STATE=''; }   # --router: never the weekly metrics
+[ -z "$MAJOR" ] || TEXTFILE_FORCE_OFF=1                           # --major: the firmware leg publishes the verdict
+[ -z "${TEXTFILE_FORCE_OFF:-}" ] || { TEXTFILE=''; STATE=''; }   # --router/--major: never the weekly metrics
 
 # The metrics (the box's textfile; argocd/resources/mgmt-metrics/opnsense-drill.yaml reads them).
 # Written atomically on EVERY finished run, pass or fail; a preflight refusal writes nothing (the
@@ -323,7 +341,7 @@ emit_metrics() {
     echo "# TYPE ${P}_stage_seconds gauge"
     for s in "${!STAGE_S[@]}"; do echo "${P}_stage_seconds{stage=\"$s\"} ${STAGE_S[$s]}"; done
     echo "# TYPE ${P}_stage_failed gauge"
-    for s in preflight build probe-setup converge probe compare destroy; do
+    for s in preflight build upgrade probe-setup converge probe compare destroy; do
       case " $FAILED " in *" $s "*) echo "${P}_stage_failed{stage=\"$s\"} 1" ;; *) echo "${P}_stage_failed{stage=\"$s\"} 0" ;; esac
     done
     for s in "${!PROBE_OK[@]}"; do echo "${P}_probe_success{probe=\"$s\"} ${PROBE_OK[$s]}"; done
@@ -356,10 +374,10 @@ finish() {
   fi
   emit_metrics "$([ -z "$FAILED" ] && [ "$rc" -eq 0 ] && echo 1 || echo 0)"
   {
-    echo "## OPNsense $([ "$ROUTER" -eq 1 ] && echo 'ROUTER REHEARSAL' || echo 'rebuild drill')$([ "$STANDBY" -eq 1 ] && echo ' — STANDBY profile') (FU-297) — $(date -u +%FT%TZ)"
+    echo "## OPNsense $([ "$ROUTER" -eq 1 ] && echo 'ROUTER REHEARSAL' || { [ -n "$MAJOR" ] && echo "MAJOR TRIAL $MAJOR" || echo 'rebuild drill'; })$([ "$STANDBY" -eq 1 ] && echo ' — STANDBY profile') (FU-297) — $(date -u +%FT%TZ)"
     echo
     echo "- rev \`$SHA\`, vm $VMID on $PVE, WAN $HOST, LAN $LAN_BRIDGE; duration **${DURATION}s**"
-    echo "- stages: $(for s in preflight build probe-setup converge probe compare destroy; do [ -n "${STAGE_S[$s]:-}" ] && printf '%s %ss · ' "$s" "${STAGE_S[$s]}"; done)"
+    echo "- stages: $(for s in preflight build upgrade probe-setup converge probe compare destroy; do [ -n "${STAGE_S[$s]:-}" ] && printf '%s %ss · ' "$s" "${STAGE_S[$s]}"; done)"
     echo "- nvme-thin data%: before $POOL_BEFORE → after ${POOL_AFTER:-kept}"
     echo "- verdict: **$([ -z "$FAILED" ] && [ "$rc" -eq 0 ] && echo PASS || echo "FAIL (${FAILED:-exit $rc})")**"
     echo
@@ -396,6 +414,18 @@ else
   fail "the VM did not build (bootstrap log tail above)"; exit 1
 fi
 rm -f "$SEC/carry.xml"   # --router: the seed is on the VM now; the decrypted backup goes
+
+# ================================================================ upgrade (--major) =============
+# The official path's major on the freshly built series head; everything after runs on the result.
+if [ -n "$MAJOR" ]; then
+  stage upgrade
+  if OPN_TEST_MAJOR="$MAJOR" bootstrap upgrade-major > "$WORK/upgrade.log" 2>&1; then
+    rep "- major upgrade → $MAJOR: $(grep -E '^(version|plugin):' "$WORK/upgrade.log" | tr '\n' ' ')"
+  else
+    tail -30 "$WORK/upgrade.log" >&2 || true
+    fail "the VM did not take major $MAJOR: $(grep -E 'ERROR' "$WORK/upgrade.log" | tail -1)"; exit 1
+  fi
+fi
 
 # ================================================================ probe setup ===================
 stage probe-setup

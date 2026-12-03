@@ -48,6 +48,22 @@ clk shadow run clear     # shadow never starts it — an `on` flip starts fresh
 clk shadow major clear
 clk off run clear
 
+# the MAJOR TRIAL's cadence: once per offered major, a pass fresh for 7 days, fail/error retried daily
+NOW=1800000000; D=86400
+due() { local got; got="$(mgmt_fw_trial_due "$1" "$NOW" "$2" "$3" "$4")"; [ "$got" = "$5" ] && ok "trial-due $1 last=${2:--}/${3:--}/${4:--} → $5" || no "trial-due $1 last=${2:--}/${3:--}" "want $5, got $got"; }
+due 27.1 ""   ""    ""                  run    # never trialled
+due 27.1 26.1 pass  $((NOW - D))        run    # another major's record does not count
+due 27.1 27.1 pass  $((NOW - D))        skip   # a fresh pass
+due 27.1 27.1 pass  $((NOW - 8 * D))    run    # a pass older than 7 days re-runs
+due 27.1 27.1 fail  $((NOW - 3600))     run    # a fail retries on the next daily pass
+due 27.1 27.1 error $((NOW - 3600))     run
+due ""   27.1 pass  $((NOW - D))        skip   # no major named → nothing to trial
+res() { local got; got="$(mgmt_fw_trial_result "$1")"; [ "$got" = "$2" ] && ok "trial-result rc=$1 → $2" || no "trial-result rc=$1" "want $2, got $got"; }
+res 0 pass; res 1 fail; res 2 error; res 143 error
+for r in pass fail error; do
+  case " $MGMT_FW_TRIAL_RESULTS " in *" $r "*) ok "trial label $r declared" ;; *) no "trial label $r" "not in MGMT_FW_TRIAL_RESULTS" ;; esac
+done
+
 # every outcome the script can write is in the label list the metric pre-initialises
 for o in off current major unknown shadow promoted failed error; do
   case " $MGMT_FW_OUTCOMES " in *" $o "*) ok "label $o declared" ;; *) no "label $o" "not in MGMT_FW_OUTCOMES" ;; esac

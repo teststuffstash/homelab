@@ -8,6 +8,12 @@
 #   judge      mgmt_fw_action (pure, fixture-tested): nothing offered → `current`; a MAJOR (status
 #              `upgrade`) → `major` (attended until one drill along this path — ADR-152); mode shadow →
 #              `shadow` (the would-be run in the journal); else `run`
+#   trial      `major` in mode on: the MAJOR TRIAL on the throwaway drill VM, never on 9110 (whose baseline
+#              is prod's series) — scripts/opnsense-drill.sh --major <X.Y> --ref <master>: build at the series
+#              head, take the major by the official path, converge + probe + compare. Due per
+#              mgmt_fw_trial_due (fixture-tested): once per offered major, a PASS fresh for 7 days, a
+#              fail/error retried daily. Report-only: the verdict is a metric, the major stays attended.
+#              Runs AFTER this pass lets go of 9110's lock (the trial's VM is 9199, its own drill lock).
 #   candidate  the series head + the bootstrap's PLUGINS on top of `baseline`, snapshot `candidate`
 #              (`baseline` untouched — the leg's revert is the snapshot it never moved)
 #   harness    MASTER's scripts/opnsense-test-vm.sh --ref <master> on `candidate`, steps 1 2 4 5 all:
@@ -55,6 +61,19 @@ mgmt_fw_outcome() {
 # mgmt_fw_clock <mode> <action> → keep (mode on and an offer stands: run, major, unknown) | clear
 mgmt_fw_clock() { [ "$1" = on ] || { echo clear; return; }; case "$2" in run|major|unknown) echo keep ;; *) echo clear ;; esac; }
 MGMT_FW_OUTCOMES='off current major unknown shadow promoted failed error'
+# mgmt_fw_trial_due <offered major> <now> <last trial: major result epoch | ""> → run | skip
+#   another major than the last trial's (or none yet) → run; the same major: a pass younger than 7 days
+#   → skip, anything else (an older pass, a fail, an error) → run — the daily timer is the retry cadence.
+mgmt_fw_trial_due() {
+  local want="$1" now="$2" lm="${3:-}" lr="${4:-}" lt="${5:-0}"
+  [ -n "$want" ] || { echo skip; return; }
+  [ "$lm" = "$want" ] || { echo run; return; }
+  [ "$lr" = pass ] && [ $(( now - lt )) -lt $(( 7 * 86400 )) ] && { echo skip; return; }
+  echo run
+}
+# mgmt_fw_trial_result <drill rc> → pass | fail | error   (the drill: 0 passed, 1 a stage failed, 2 refused)
+mgmt_fw_trial_result() { case "$1" in 0) echo pass ;; 1) echo fail ;; *) echo error ;; esac; }
+MGMT_FW_TRIAL_RESULTS='pass fail error'
 
 [ "${MGMT_ROUTER_FIRMWARE_LIB_ONLY:-0}" = 1 ] && return 0 2>/dev/null
 
@@ -99,6 +118,16 @@ metrics() {
     echo "# HELP mgmt_router_firmware_leg_last_promote_timestamp_seconds When the leg last moved the baseline (0 = never)."
     echo "# TYPE mgmt_router_firmware_leg_last_promote_timestamp_seconds gauge"
     echo "mgmt_router_firmware_leg_last_promote_timestamp_seconds{leg=\"test-vm\",version=\"$(printf '%s' "${lpv:-}" | tr -cd 'A-Za-z0-9._-')\"} ${lp:-0}"
+    if [ -s "$FDIR/major-trial" ]; then
+      local tm tr tt r
+      read -r tm tr tt <"$FDIR/major-trial"; tm="$(printf '%s' "$tm" | tr -cd '0-9.')"
+      echo "# HELP mgmt_router_firmware_major_trial_result 1 for the last MAJOR TRIAL's result on the drill VM (docs/opnsense-test-vm.md §The major trial)."
+      echo "# TYPE mgmt_router_firmware_major_trial_result gauge"
+      for r in $MGMT_FW_TRIAL_RESULTS; do echo "mgmt_router_firmware_major_trial_result{leg=\"test-vm\",major=\"$tm\",result=\"$r\"} $([ "$r" = "$tr" ] && echo 1 || echo 0)"; done
+      echo "# HELP mgmt_router_firmware_major_trial_timestamp_seconds When the last major trial ended."
+      echo "# TYPE mgmt_router_firmware_major_trial_timestamp_seconds gauge"
+      echo "mgmt_router_firmware_major_trial_timestamp_seconds{leg=\"test-vm\",major=\"$tm\"} ${tt:-0}"
+    fi
   } >"$tmp" && mv -f "$tmp" "$TEXTFILE"
 }
 trap metrics EXIT
@@ -126,6 +155,28 @@ boot() { # bootstrap verbs with the test VM's own pair (the wallet is never on t
 }
 [ -n "${OPN_TESTVM_API_KEY:-}" ] && [ -n "${OPN_TESTVM_API_SECRET:-}" ] || { log "PROBE-FAIL: no OPN_TESTVM_API_* pair"; outcome=error; exit 1; }
 
+# major_trial <X.Y> — the MAJOR TRIAL on the drill VM (report-only; see the header's `trial`). Never fails
+# the pass: the leg's outcome stays `major`, the verdict is the trial's own record + metric.
+major_trial() {
+  local m="$1" lm='' lr='' lt=0 due rc res
+  grep -Eq '^[0-9]+\.[0-9]+$' <<< "$m" || { log "major trial: offered major '$m' is not a series — skipped"; return 0; }
+  [ -s "$FDIR/major-trial" ] && read -r lm lr lt <"$FDIR/major-trial"
+  due="$(mgmt_fw_trial_due "$m" "$(date +%s)" "$lm" "$lr" "$lt")"
+  [ "$due" = run ] || { log "major trial: $m passed $(( ($(date +%s) - lt) / 86400 )) d ago — fresh, not re-run"; return 0; }
+  exec 8>&-   # 9110's lock: the trial runs on the drill VM, a PR verdict may take 9110 meanwhile
+  log "major trial: $m on the drill VM — scripts/opnsense-drill.sh --major $m --ref master@${BSHA:0:8}"
+  local work; work="$RDIR/runs/major-$(date -u +%Y%m%dT%H%M%S)"; mkdir -p "$work"
+  env -u OPN_TESTVM_API_KEY -u OPN_TESTVM_API_SECRET OPN_DRILL_WORKDIR="$work/drill" \
+    bash "$WT/scripts/opnsense-drill.sh" --major "$m" --ref "$BSHA" >"$work.log" 2>&1
+  rc=$?
+  res="$(mgmt_fw_trial_result "$rc")"
+  sed 's/^/    | /' "$work.log"
+  echo "$m $res $(date +%s)" >"$FDIR/major-trial"
+  log "major trial: $m → $res (drill rc=$rc) — the major stays attended (ADR-152); report above"
+  find "$RDIR/runs" -mindepth 1 -maxdepth 1 -name 'major-*' -mtime +30 -exec rm -rf {} + 2>/dev/null
+  return 0
+}
+
 offer="$(boot offer | tail -1)" || { log "PROBE-FAIL: offer failed"; outcome=error; boot discard >/dev/null 2>&1; exit 1; }
 st="$(jq -r '.status' <<<"$offer" 2>/dev/null)"; from="$(jq -r '.from' <<<"$offer" 2>/dev/null)"
 to="$(jq -r '.to' <<<"$offer" 2>/dev/null)"; miss="$(jq -r '.missing | length' <<<"$offer" 2>/dev/null || echo 0)"
@@ -140,7 +191,11 @@ case "$(mgmt_fw_clock "$mode" "$act")" in
 esac
 case "$act" in
   current) outcome=current; log "baseline $from is the series head — nothing to do"; exit 0 ;;
-  major)   outcome=major; log "a MAJOR is offered ($(jq -r .major <<<"$offer")) — attended until one drill along this path (ADR-152); nothing done"; exit 0 ;;
+  major)   outcome=major; major="$(jq -r .major <<<"$offer")"
+           log "a MAJOR is offered ($major) — attended until one drill along this path (ADR-152); 9110 untouched"
+           if [ "$mode" = on ]; then major_trial "$major"
+           else log "[shadow] would run the major trial for $major on the drill VM (scripts/opnsense-drill.sh --major $major)"; fi
+           exit 0 ;;
   unknown) outcome=unknown; log "firmware/status answered '$st' — not a state the official path names; nothing done"; exit 0 ;;
   shadow)  outcome=shadow; log "[shadow] would build candidate $from → ${to:-plugins}, run master@${BSHA:0:8}'s harness (steps $STEPS) on it, promote on PASS"; exit 0 ;;
 esac
