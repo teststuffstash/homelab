@@ -59,8 +59,12 @@ Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a
   member's interface (argv, exit codes, output), so the caller only repoints. The fallback flag selects the old member, and a
   stack gate may limit the change to the stacks the Goal names. The child never edits the old member's
   logic, a replay fixture or another island's component: that is a change to another owner's code,
-  not a caller line, and it goes to that owner's intake. A child whose line sits on a codeowner path
-  parks for that read as usual. When to switch over stays each island's decision (its facts file).
+  not a caller line, and it goes to that owner's intake. A line's lane is the file's: one on a
+  [CODEOWNERS](../CODEOWNERS) path parks the PR for that read; one in a file
+  [`scripts/pin-only-lint.sh`](../scripts/pin-only-lint.sh) guards (`GUARDED=`, e.g.
+  `agents/coordinator/reflexes-argo.yaml`) cannot land through a PR at all, so that line is the
+  operator's direct push, read first through `/seat-review`. When to switch over stays each
+  island's decision (its facts file).
   A caller is a consumer of the seam ([context-and-autonomy.md §Direction](../docs/spikes/context-and-autonomy.md#direction-operator-2026-10-05--recorded-not-decided-here)),
   so its owner is not asked first.
 

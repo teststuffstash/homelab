@@ -87,7 +87,7 @@ The draft rungs (R1–R10) are defined in each page's Position table. `●` reac
 | Intake sitting, wait and escape records, the learning loop | common | |
 | Identity can do what the rules write (Goal branch cut) | common | missing from the draft ladder |
 | Replay family compared and ruled, then retired | platform-common | 271 families; 2 ruled; no rule says when one may be deleted |
-| Switch-over of live callers from the old member | platform-common | planned nowhere yet |
+| Switch-over of live callers from the old member | platform-common | ruled 2026-12-04: [islands/README.md §What every island shares](../../../islands/README.md#what-every-island-shares-and-what-is-not-built) |
 | Required `ci` step per island suite (#3391) | platform-common | homelab's `ci.yaml` |
 | Kubernetes, S3 and gateway-seam worlds | platform-common | loop state and claims |
 | Dig and responder as intake sources, the wait step, `seat-only` notes | platform-common | |
