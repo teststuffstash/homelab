@@ -17,6 +17,10 @@ JSON line per call to `$FAKE_KUBECTL_LOG`.
 - A declared write prints nothing on stdout and exits with the declaration's `exit` (for `-f -` it first reads
   standard input to the end). It is recorded as `{"argv", "kind": "write", "op"}` plus `name` (a `{name}`) and
   `stdin` (a `-f -`). A `fail` fault naming the op replaces its `occurrence`-th answer: stderr text, exit 1.
+- `wait` is in `WRITE_VERBS`: it writes nothing, but no world records its answer, so a world declares it like a write
+  and the fake answers it by the declared exit status. A declaration word holding `{name}` with other text around
+  it (`pod/{name}`) matches a call word with the same text before and after; the rest of that word is the name
+  (`pod/x` matches, `pods/x` and `pod/` do not).
 - A write nothing declares exits 2, is recorded with `"unrecorded": true` and named on stderr, in any world.
 - Nothing is applied: a read after a write is answered with the recorded bytes.
 - A fault the case injected replaces the answer: a failing call, a non-JSON body, or the answer with one
@@ -33,7 +37,7 @@ from pathlib import Path
 UNRECORDED = 2
 NON_JSON_BODY = "upstream connect error or disconnect/reset before headers\n"
 FAIL_STDERR = "Unable to connect to the server: dial tcp: i/o timeout\n"
-WRITE_VERBS = ("create", "apply", "delete", "patch", "label", "annotate", "replace", "edit", "scale", "exec")
+WRITE_VERBS = ("create", "apply", "delete", "patch", "label", "annotate", "replace", "edit", "scale", "exec", "wait")
 IGNORED = ("--kubeconfig", "--context")  # flags that take a value and are not part of the key
 KEYED = {"-n": "namespace", "--namespace": "namespace", "-l": "selector", "--selector": "selector",
          "--field-selector": "field_selector", "-o": "output", "--output": "output"}
@@ -110,6 +114,13 @@ def match_write(plan: dict, argv: list[str]) -> tuple[dict, str | None] | None:
         for d, c in zip(dpos[1:], pos[1:], strict=True):
             if d == "{name}":
                 name = c
+            elif "{name}" in d:
+                pre, _, post = d.partition("{name}")
+                rest = c[len(pre) : len(c) - len(post)] if post else c[len(pre):]
+                if len(c) > len(pre) + len(post) and c.startswith(pre) and c.endswith(post):
+                    name = rest
+                else:
+                    ok = False
             elif d != c:
                 ok = False
         if ok:

@@ -17,9 +17,9 @@ Body shape: edit
   `reviewer:` / `ride:` / `arbitrate` / `responder` / `dig` / `fixer` / `epic dispositions` /
   `agent-session` / `model scout` / `ADR-103` …, or every `Touches` entry under the prefixes. Last
   in precedence: a `garage:` title touching `agents/` is the substrate's.
-- **Attribution inputs** (`kind: attribution`): this sitting also receives every bot-filed issue no
-  island claims (the loop's own filings leave component attribution to intake) — name its
-  island(s) first, then rule your part and `split` the rest out to their islands
+- **Attribution inputs** (`kind: attribution`): this sitting also receives every issue no island
+  claims — bot-filed (the loop's own filings leave component attribution to intake) and the
+  human-filed ones the seat adds from the `none` list — name its island(s) first, then rule your part and `split` the rest out to their islands
   ([`intake.md`](../../islands/intake/rules/intake.md) step 0, outcome `split`).
 - **Read set = the item's SLICE**: the owning doc SECTION the item names + the script it changes —
   never `docs/agents/` as a corpus (the design-agents read is operator-typed only;
@@ -55,6 +55,8 @@ query or a kube read: the LIVE READS block of
 | A repo namespace's storage quota, as declared | [`agents/fixer/openrouter-operator/agentstack.yaml`](../../agents/fixer/openrouter-operator/agentstack.yaml), the repo's `storage:` block (`spec.repos[].storage`) | one size per storage class; `scratch` is what a docker ride's volume draws on. The other stacks' claims are in their `-iac` repos (not this island's) |
 | The same, as deployed | Prometheus `kube_resourcequota{namespace="<ns>",resourcequota="agentstack-storage"}` | `type="hard"` is the cap, `type="used"` the draw, one series per storage class. The object: `kubectl -n <ns> get resourcequota agentstack-storage -o json`; **experiment** |
 | The claim as the cluster holds it (has the merge synced?) | `kubectl get agentstacks.platform.teststuff.net platform -o json` | cluster-scoped; `.spec.repos[]` is the file above once ArgoCD has applied it |
+| What dispatches a reviewer session on a PR | two dispatchers with mirrored predicates: the reflex pick in [`agents/review-reflex.sh`](../../agents/review-reflex.sh) and the exporter's review edge, `maybe_dispatch_review` in [`github-exporter.py`](../../argocd/resources/github-exporter/github-exporter.py) | a change to who gets reviewed touches BOTH, or the other one re-dispatches |
+| Does a branch share history with master | `gh api repos/teststuffstash/<repo>/compare/master...<sha>` (`merge_base_commit`, `status`) | never `git merge-base` in the shallow shared checkout: a depth-1 clone has no history to find one in |
 | Concurrent rides allowed per repo | [`agents/coordinator-scan.sh`](../../agents/coordinator-scan.sh), `REPO_MAX_WIP` (`grep -n 'REPO_MAX_WIP=' agents/coordinator-scan.sh`) | a launcher default: an env override would be in the scan's workflow, `kubectl -n <stack>-agents get cronworkflows -o json` |
 | How long a finished ride pod (and its scratch volume) stays | `agents/coordinator-scan.sh`, the "deleting terminal ride pod" block and `RIDE_ENDED_JANITOR_S` | the block's comment gives the grace per phase and why |
 | Bulk-disk room (the scratch class rides `bulk`) | `kubectl -n longhorn-system get nodes.longhorn.io -o json` — the disks tagged `bulk`, `storageMaximum` / `storageScheduled` / `storageAvailable` under `.status.diskStatus` — and [`storage-ledger.md`](../storage-ledger.md) §Current shape | the ledger owns the committed sum and §The scratch class rides `bulk`; the live read owns today's numbers |

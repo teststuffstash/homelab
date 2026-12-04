@@ -22,7 +22,7 @@ A launcher world has up to three halves, and a row names the halves its case var
 
 | world | lives in | what it is |
 |---|---|---|
-| `homelab-278-tree` | `agents/replay/fixtures/goal-ancestor/worlds/` | the goal #278 tree: a bucket child (#367) two hops below a funded `task/goal`, and a direct child (#291) |
+| `homelab-278-tree` | `agents/replay/fixtures/goal-ancestor/worlds/` | the goal #278 tree: a bucket child (#367) two hops below a funded `task/goal`, and a direct child (#291); the goal's title is `Goal: platform FU build-out — the designed-but-unbuilt blitz (FU-165 pilot)`, and its body has an `## Acceptance` section and no `## Goal` section |
 | `circles-constructed-parents` | `agents/replay/fixtures/goal-ancestor/worlds/` | constructed circles parents: no goal above #88; an unlabelled `Budget:` ancestor of #90; a child with both (#92) |
 | `gate-homelab-278` | `agents/replay/fixtures/goal-budget-gate/worlds/` | goal #278 with its children, their spend ledger and the `Budget:` line — the gate's base |
 | `gate-homelab-278-cross` | `agents/replay/fixtures/goal-budget-gate/worlds/` | the same goal with children in two repos (homelab#1001, homelab#1002, agent-runtime#81, agent-runtime#85); the world also records homelab#85 with its own spend, outside the goal's descendants |

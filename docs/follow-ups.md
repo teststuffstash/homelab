@@ -192,16 +192,15 @@ six OVERSIZE items pointer-ized into
       enable — fixed 2026-09-29 by #2115, drill green.) **Next:** an upstream issue at O-X-L
       (operator's call), then a pin bump + drop the harness workaround.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
-      VM 9110, box-posted `opnsense-test-vm` on every head (ADR-152 step 1); a weekly from-nothing rebuild drill scores prod's
-      click-ops residue — [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score); pair history: [`router-move.md`](router-move.md) §Status.
-      Done 2026-11-17 (TICK-LOG): both nodes converged from master, the box's BACKUP converge resumed, refusals tracked per
-      subject (#3528), nightly cert carry on the box as `automation` (#3526), firmware belt + `firmware` API user (#3525, #3529).
-      **Next:** (1) RULED 2026-11-30 (operator): neither a swap window nor a peer-LAN gateway (planned + self-reviewed:
-      failover loop, LAN reply-to risk, prod-only proof) — the BACKUP fetches from a LAN mirror; the seat's pick is a
-      pull-through `pkg.opnsense.org` cache on the management box (same L2 as both nodes, signed packages), built as part of
-      automated updates for all three routers = ROADMAP §Deploy paths step 4 (the next router session); (2) prod + test VM
-      are behind: 26.7.5 / 26.7.7 vs 26.7.10 offered since 10-11 (reboot; prod meets `os-frr` 2.0, FU-298), which
-      should clear 17 of the drill's 22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493; `opnsense-users-self-test` is in `ci.yaml` since 2026-11-27); (4) #3539's first live PASS carry. Relates FU-013, FU-298.
+      VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
+      [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
+      **Next:** (1) DONE 2026-12-04: every router fetches from the box's LAN mirror (#4096, policy
+      `router_firmware.mirror`; [`management-box.md`](management-box.md) §The router package mirror) — both CARP nodes
+      set by the seat 12-04, the leg keeps it; the BACKUP firmware leg merged 12-04 (#4097, `shadow` — the operator flips `on`); (2) prod behind: 26.7.5 vs
+      the test VM's 26.7.10p1 (promoted 2026-12-02, #4053; reboot; `os-frr` 2.0, FU-298) — should clear 17 of the drill's
+      22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
+      — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
       window: wk-04's pods (grafana, unifi, openrouter-proxy, registry, mcr mirror, …) rescheduled onto
       wk-01/wk-02 and stayed — both at ~99 % of 3900 m CPU requests while wk-04 sat at ~20 % of 15900 m;

@@ -35,3 +35,7 @@ exit-pod-succeeded             |       |       | AGENT_GATEWAY=sessions         
 exit-pod-failed                |       |       | AGENT_GATEWAY=sessions                    | exit-pod-failed |
 exit-pod-gone                  |       |       | AGENT_GATEWAY=sessions                    | exit-pod-gone |
 exit-pod-unreadable            |       |       | AGENT_GATEWAY=sessions                    | exit-pod-unreadable |
+holder-running                 |       |       | AGENT_GATEWAY=sessions                    | holder-running |
+holder-pending                 |       |       | AGENT_GATEWAY=sessions                    | holder-pending |
+holder-succeeded               |       |       | AGENT_GATEWAY=sessions                    | holder-succeeded |
+holder-unreadable              |       |       | AGENT_GATEWAY=sessions                    | holder-unreadable |

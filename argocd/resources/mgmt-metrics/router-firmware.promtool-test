@@ -172,3 +172,19 @@ tests:
         values: "1x100"
     alert_rule_test:
       - { eval_time: 8h, alertname: MgmtRouterFirmwareTestLegBehind, exp_alerts: [] }
+
+  # The BACKUP leg's STOP marker: fires 5m after the gauge reads 1 (a reverted or stopped pass), silent
+  # while 0 (every other outcome), clears when a human removes the marker.
+  - interval: 1m
+    name: "the BACKUP leg's STOP marker fires BackupStopped; 0 is silent"
+    input_series:
+      - series: 'mgmt_router_firmware_backup_stopped{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x10 1x20 0x10"
+    alert_rule_test:
+      - { eval_time: 10m, alertname: MgmtRouterFirmwareBackupStopped, exp_alerts: [] }
+      - { eval_time: 14m, alertname: MgmtRouterFirmwareBackupStopped, exp_alerts: [] }
+      - eval_time: 17m
+        alertname: MgmtRouterFirmwareBackupStopped
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100" }
+      - { eval_time: 35m, alertname: MgmtRouterFirmwareBackupStopped, exp_alerts: [] }

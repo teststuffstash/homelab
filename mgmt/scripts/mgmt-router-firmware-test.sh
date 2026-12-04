@@ -64,13 +64,62 @@ for r in pass fail error; do
   case " $MGMT_FW_TRIAL_RESULTS " in *" $r "*) ok "trial label $r declared" ;; *) no "trial label $r" "not in MGMT_FW_TRIAL_RESULTS" ;; esac
 done
 
+# the mirror step: never resets a node to the default, never writes outside mode on
+mir() { local got; got="$(mgmt_fw_mirror_action "$1" "$2" "$3")"; [ "$got" = "$4" ] && ok "mirror $1/${2:--}/${3:--} → $4" || no "mirror $1/${2:--}/${3:--}" "want $4, got $got"; }
+M=http://192.168.2.53
+mir on     "" ""                      leave    # no mirror in the policy: leave every node alone
+mir on     "" https://pkg.opnsense.org leave
+mir on     $M $M                      ok
+mir on     $M ""                      set
+mir on     $M https://pkg.opnsense.org set
+mir shadow $M ""                      shadow
+mir off    $M ""                      leave
+mir bogus  $M ""                      leave
+
 # every outcome the script can write is in the label list the metric pre-initialises
 for o in off current major unknown shadow promoted failed error; do
   case " $MGMT_FW_OUTCOMES " in *" $o "*) ok "label $o declared" ;; *) no "label $o" "not in MGMT_FW_OUTCOMES" ;; esac
 done
 
+# ── the BACKUP leg (mgmt-router-firmware-backup.sh): only the version the test VM's baseline holds ──
+# shellcheck source=mgmt-router-firmware-backup.sh
+. "$HERE/mgmt-router-firmware-backup.sh"
+bact() { local got; got="$(mgmt_fwb_action "$1" "$2" "$3" "$4")"; [ "$got" = "$5" ] && ok "backup action $1/$2/${3:--}/${4:--} → $5" || no "backup action $1/$2/${3:--}/${4:--}" "want $5, got $got"; }
+bact off    update  26.7.10p2 26.7.10p2 off
+bact bogus  update  26.7.10p2 26.7.10p2 off
+bact on     none    ""        26.7.10p2 current
+bact on     upgrade ""        26.7.10p2 major     # majors stay attended
+bact on     update  26.7.10p2 26.7.10p2 run
+bact shadow update  26.7.10p2 26.7.10p2 shadow
+bact on     update  26.7.10p2 26.7.10p1 wait      # the test VM has not judged p2 yet
+bact on     update  26.7.10p2 ""        wait      # no baseline recorded → never run
+bact on     update  ""        26.7.10p2 unknown
+bact on     error   26.7.10p2 26.7.10p2 unknown
+bact on     ""      ""        ""        unknown
+C0=$'opnsense-nx02\t192.168.2.70\tMASTER\nopnsense-pve\t192.168.2.71\tBACKUP'
+C1=$'opnsense-nx02\t192.168.2.70\tBACKUP\nopnsense-pve\t192.168.2.71\tMASTER'
+bcf() { local got; got="$(mgmt_fwb_confirm "$1" "$2" "$3" "$4" "$5")"; case "$got" in "${6%\*}"*) ok "backup confirm $7 → ${got:0:60}" ;; *) no "backup confirm $7" "want $6, got $got" ;; esac; }
+bcf 26.7.10p2 26.7.10p2 0 "$C0" "$C0" ok                       "all good"
+bcf 26.7.10p2 26.7.10p3 0 "$C0" "$C0" "running '26.7.10p3'*"  "a head newer than judged"
+bcf 26.7.10p2 ""        0 "$C0" "$C0" "running 'unread'*"     "API never came back"
+bcf 26.7.10p2 26.7.10p2 1 "$C0" "$C0" "serving-rules check*"  "check failed"
+bcf 26.7.10p2 26.7.10p2 0 "$C0" "$C1" "the CARP map moved*"   "the pair failed over"
+bcf 26.7.10p2 26.7.10p2 0 "$C0" ""    "the CARP map moved*"   "the map unreadable"
+bcf 26.7.10p2 26.7.10p2 0 ""    ""    "the CARP map moved*"   "no before-map is never ok"
+for o in off current major unknown wait shadow held refused updated reverted stopped error; do
+  case " $MGMT_FWB_OUTCOMES " in *" $o "*) ok "backup label $o declared" ;; *) no "backup label $o" "not in MGMT_FWB_OUTCOMES" ;; esac
+done
+bm="$(mgmt_policy_get "$POL" '.router_firmware.backup.mode // ""')"
+case "$bm" in off|shadow|on) ok "policy router_firmware.backup.mode = $bm" ;; *) no "policy router_firmware.backup.mode" "'$bm' is not off|shadow|on" ;; esac
+bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mgmt_policy_get "$POL" '.router_firmware.backup.pool_max // ""')"
+[ "${bc:-0}" -ge 120 ] 2>/dev/null && ok "policy backup.cap_min $bc ≥ 120" || no "policy backup.cap_min" "'$bc' < 120 — the worst-case pass (snapshot + update + reboot + rollback, the leg header) does not fit"
+[ "${bp:-0}" -gt 0 ] 2>/dev/null && [ "$bp" -lt 95 ] && ok "policy backup.pool_max $bp" || no "policy backup.pool_max" "'$bp' not in 1..94"
+
 m="$(mgmt_policy_get "$POL" '.router_firmware.mode // ""')"
 case "$m" in off|shadow|on) ok "policy router_firmware.mode = $m" ;; *) no "policy router_firmware.mode" "'$m' is not off|shadow|on" ;; esac
+u="$(mgmt_policy_get "$POL" '.router_firmware.mirror // ""')"
+case "$u" in ''|http://*|https://*) ok "policy router_firmware.mirror = ${u:-(none)}" ;; *) no "policy router_firmware.mirror" "'$u' is not an http(s) URL" ;; esac
+case "$u" in */) no "policy router_firmware.mirror" "trailing slash — the router appends /<ABI>/…" ;; esac
 
 echo "mgmt-router-firmware-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -230,8 +230,20 @@ expect ansible-stopped-outcome "lease upgrade-lease-ansible-matchbox: ansible_st
 expect ansible-stopped-counter '^1$' "$(metric mgmt_lease_revert_total 'outcome="ansible_stopped"')"
 expect ansible-stopped-forward-only-unchanged "^$FO_BEFORE\$" "$(metric mgmt_lease_revert_total 'outcome="forward_only"')"
 expect ansible-stopped-not-expired '^0$' "$(metric mgmt_lease_expired .)"
+
 expect ansible-stopped-origin-untouched "^$BEFORE\$" "$(git -C "$ORIGIN" show-ref | sha256sum)"
 expect_empty ansible-stopped-no-pr "$(grep -v 'GET branches/master' "$GH_LOG" || true)"
+
+# 15b. the firmware BACKUP leg's lease (ADR-152 step 4: subject router-firmware/backup) past its deadline →
+#      firmware_stopped: no revert, no PR, origin untouched, not expired, its own counter
+GH_MODE=none; BEFORE="$(git -C "$ORIGIN" show-ref | sha256sum)"
+LEASES="$(jq -nc --argjson l "$(lease upgrade-lease-router-firmware-backup router-firmware/backup "$A" "$A" "$A" "$PAST")" '{items:[$l]}')"
+run firmware-stopped 0
+expect firmware-stopped-outcome "lease upgrade-lease-router-firmware-backup: firmware_stopped — router-firmware/backup on" "$OUT"
+expect firmware-stopped-counter '^1$' "$(metric mgmt_lease_revert_total 'outcome="firmware_stopped"')"
+expect firmware-stopped-not-expired '^0$' "$(metric mgmt_lease_expired .)"
+expect firmware-stopped-origin-untouched "^$BEFORE\$" "$(git -C "$ORIGIN" show-ref | sha256sum)"
+expect_empty firmware-stopped-no-pr "$(grep -v 'GET branches/master' "$GH_LOG" || true)"
 
 # 16. (b) the lease's sha is a LATER unrelated commit (a delayed sync ran at C, which touched only
 #     ROADMAP.md): the pin commit resolves from the subject's history to A — the newest commit whose

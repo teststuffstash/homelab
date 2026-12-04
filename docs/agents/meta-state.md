@@ -16,14 +16,17 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-11-30 evening — NEXT SESSION = the router build; operator: "automated updates for all 3 routers").**
-  Scope: ROADMAP §Deploy paths step 4 (ADR-152: test VM → BACKUP canary → MASTER, one box lease, VM-snapshot revert)
-  for opnsense-test, opnsense-pve, opnsense-nx02. Its step-1 precondition is met (`MgmtRouterFirmwareBehind` firing
-  on nx02). The blocker is the BACKUP's fetch path — FU-297 (1), ruled: a LAN mirror, seat's pick = pull-through cache on
-  the management box; the peer-LAN gateway and the swap window are rejected. Read live 11-30: nx02 + pve 26.7.5,
-  test 26.7.7, 26.7.10 offered since 10-11 (needs reboot); prod meets `os-frr` 2.0 on that update (FU-298). Read set:
-  `docs/management-box.md` §router firmware currency + §MB3, `docs/opnsense-test-vm.md` §The official update path,
-  `docs/router-move.md`, ADR-152.
+- **⚑ PICKUP (2026-12-04 — the router build, ADR-152 step 4).** Test-VM leg `on` (#4086). MIRROR: every router
+  fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
+  (attended first write) — both read 26.7.5 → 26.7.10p2 offered, 87 pkgs, through it. BACKUP LEG: #4097 MERGED 10:30Z (landed
+  `shadow`, cap_min 120; live shadow smoke from the jail clean: wait on baseline p1, preflight + `shadow` on a forced p2). NEXT:
+  (1) read the 04:40Z 2026-12-05 pass (`journalctl -u mgmt-router-firmware`): `mirror: … already on`, test VM offer
+  `firmware.mirror →`, candidate 26.7.10p2 → harness → promote, then the BACKUP leg's line (expect `shadow` on the
+  promoted p2 — `mgmt_router_firmware_backup_outcome`; the box closure needs mgmt-pull first); pve `MgmtRouterFirmwareUnread` should clear for good. (2) Ask the
+  operator to flip `router_firmware.backup.mode: on` after a clean shadow pass — the first box-run BACKUP update
+  (26.7.5 → 26.7.10p2, reboot) is the `on` path's first live run (snapshot/rollback unproven live). (3) MASTER leg
+  (carp-maintenance + dead-man) not built. Prod: nx02 + pve 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
+  Read set: `docs/management-box.md` §MB3 "Router firmware — the test-VM leg" / "— the BACKUP leg", ROADMAP §Deploy paths step 4.
 
 - **⚑ PICKUP (2026-11-30 14:15Z — after the second scan island drive).** `/island-drive scan` ran 05:48Z→14:15Z
   (log: `.claude/skills/island-drive/logs/scan-2026-11-30.jsonl`, 30 wakes). Re-run `/island-drive scan` to continue;

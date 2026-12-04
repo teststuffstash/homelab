@@ -25,6 +25,12 @@
 # AGENT_GATEWAY_CALLER_SA=<ns>/<sa>. Neither, an unmintable SA, or a malformed one refuses before
 # any request (exit 2).
 #
+# The same-key gate's pod half (LAUNCH-ADMIT-LAUNCHER "A live same-key holder", ported from the
+# launch island, homelab#3713): for an issue-/pr- task the pod the bind names is read BEFORE the
+# request; a live one (any phase but Succeeded / Failed) is one `→ already riding — …` line, exit 0,
+# no POST and no DELETE (a re-admission would supersede the live ride's session, GW-SESSIONS-RETRY —
+# homelab#3309, #4095). Terminal, absent or unreadable → the request goes out (rows holder-*).
+#
 # FU-270 transition fallback: AGENT_GATEWAY_FALLBACK_EXIT=<n> (set by a wrapper that keeps an
 # old-proxy path — retro-session.sh, research-fanout.sh) turns the helper's rc 2 (refused before any
 # request) and rc 3 (fail closed) into ONE loud line + exit <n>; a defer stays exit 1 and the
