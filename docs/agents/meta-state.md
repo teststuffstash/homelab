@@ -19,7 +19,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-02 — the router build, ADR-152 step 4).** Test-VM leg DONE + merged (#4053):
   `mgmt-router-firmware` (daily 04:40), `router_firmware.mode: shadow`. Test VM baseline promoted by hand to
   26.7.10p1 (harness PASS). Box shadow tick read 2026-12-02 20:12Z: offer on
-  baseline 26.7.10p1 → `current`, metrics published. NEXT: the operator flips `on` (a policy PR). After that the BACKUP leg — blocked on FU-297 (1)
+  baseline 26.7.10p1 → `current`, metrics published. `mode: on` since 2026-12-04 (#4086, 9b08fabd). NEXT: read the
+  first `on` pass (04:40 UTC, 2026-12-05: `journalctl -u mgmt-router-firmware`, `mgmt_router_firmware_leg_*`). After that the BACKUP leg — blocked on FU-297 (1)
   (the LAN pull-through mirror on the box). Prod: nx02 + pve still 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
   Read set: `docs/management-box.md` §MB3 "Router firmware — the test-VM leg", ROADMAP §Deploy paths step 4.
 
