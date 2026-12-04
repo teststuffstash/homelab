@@ -33,9 +33,8 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 # ONE version for every runner that touches a devbox.lock (FU-240): each devbox release bakes its own
 # plugin versions and rewrites them into the lock on ANY `devbox run` (nodejs plugin 0.0.4 up to
 # 0.18.1, 0.0.5 from 0.18.2), and THIS binary writes the committed locks (the Monday devbox-update).
-# Paired with claude-jail's `ENV DEVBOX_USE_VERSION` and the operator host — bump them together, and
-# commit the lock the new version writes in the same PR. Renovate groups this ARG with agent-base's
-# jetpackio/devbox tag (the `devbox CLI` group, .github/renovate-global.json).
+# How the version moves on every surface: the `devbox CLI` rule's description in
+# .github/renovate-global.json (one home).
 # Since 0.19.0 the release binary IS its own launcher: it runs DEVBOX_USE_VERSION, else the version
 # in ~/.cache/devbox/current-version, and with neither it fetches the LATEST release and makes that
 # current. The first `devbox` call in this build (warm-one) did exactly that — the image pinned
