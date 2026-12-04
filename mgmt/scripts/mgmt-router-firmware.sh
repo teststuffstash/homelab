@@ -27,9 +27,14 @@
 #              verdict, by design — the router verdict's content key); FAIL / could-not-run → discard:
 #              back on the old `baseline`, nothing moved; the next day retries.
 #
-# The CARP nodes are NOT touched here: the BACKUP and MASTER legs (snapshot, update, check; the MASTER
-# through carp-maintenance) are the program's next legs, and they open the ⚓ lease. This leg takes none:
-# its target is no production state, and its revert is structural (the baseline moves only on PASS).
+# The CARP nodes' FIRMWARE is not touched here. The `mirror` step is this leg's ONE write to a CARP node,
+# the MASTER included: a firmware SETTING (where packages are fetched from), as the `firmware` user, read
+# back, never a reset to the default. It takes no lease: it installs nothing, changes no serving config,
+# reboots nothing, and a wrong value shows as that node's MgmtRouterFirmwareUnread (it can no longer read
+# an offer) — the next pass, or a policy edit, sets it again. The BACKUP and MASTER legs (snapshot,
+# update, check; the MASTER through carp-maintenance) change installed firmware, and they open the ⚓
+# lease. This leg's test-VM half takes none either: its target is no production state, and its revert is
+# structural (the baseline moves only on PASS).
 # It holds the ROUTER VERDICT's flock for the whole pass — one VM; a PR verdict waits a tick.
 #
 # Usage: mgmt/scripts/mgmt-router-firmware.sh      one pass (the unit)

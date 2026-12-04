@@ -778,7 +778,8 @@ in
   # Daily: test VM 9110's own firmware/check on `baseline`; an offered update becomes a `candidate`
   # snapshot, master's harness judges it (router code as the sandbox user, as for a PR verdict), PASS
   # moves the baseline. Mode from master's policy (`router_firmware.mode`). Holds the router verdict's
-  # flock (one VM). No CARP node is touched. Same detached-worktree shape as the verdict. An offered
+  # flock (one VM). Its one CARP-node write is each node's firmware.mirror setting (policy
+  # `router_firmware.mirror`) — no firmware is installed there. Same detached-worktree shape as the verdict. An offered
   # MAJOR (mode on) runs the major trial instead: the rebuild drill's VM with `--major`, report-only.
   #   restartIfChanged = false — an activation must not kill a pass between candidate and promote (the
   #     next pass's offer rolls back to the untouched baseline anyway).
