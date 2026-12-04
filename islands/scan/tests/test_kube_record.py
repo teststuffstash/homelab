@@ -101,7 +101,7 @@ def test_success_writes_the_blanked_world(dirs):
     assert "recorded_by_pod" not in prov
     for file, argv in READS:
         assert f"  - argv: {json.dumps(['kubectl', *argv])}\n    file: {json.dumps(file)}\n" in prov
-    assert [w["op"] for w in parse_provenance(prov)["writes"]] == ["create-pod", "delete-pod"]
+    assert [w["op"] for w in parse_provenance(prov)["writes"]] == ["create-pod", "delete-pod", "wait-ready"]
 
 
 def test_a_last_applied_annotation_is_blanked_and_kept(dirs):
@@ -299,6 +299,20 @@ def test_add_writes_appends_the_block_once(tmp_path):
     before = prov.read_bytes()
     assert _add(tmp_path, "kube-sessions", "--add", "writes").rc == 0
     assert prov.read_bytes() == before
+
+
+def test_add_writes_replaces_a_block_it_finds(tmp_path):
+    committed = (WORLDS / "kube-sessions" / "provenance.yaml").read_text()
+    head, sep, _ = committed.partition("writes:\n")
+    assert sep
+    shutil.copytree(WORLDS / "kube-sessions", tmp_path / "kube-sessions")
+    prov = tmp_path / "kube-sessions" / "provenance.yaml"
+    old = committed.split("  - op: \"wait-ready\"")[0]
+    assert "wait-ready" not in old and "delete-pod" in old
+    prov.write_text(old)
+    run = _add(tmp_path, "kube-sessions", "--add", "writes")
+    assert run.rc == 0 and run.calls == []
+    assert prov.read_text() == committed
 
 
 def test_add_writes_without_the_world_exits_1_and_writes_nothing(tmp_path):

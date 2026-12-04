@@ -1,13 +1,15 @@
-"""The launcher's two entries: the item argv (specs/dispatch.md §SCAN-DISPATCH-ITEM) and the atomic gate (§SCAN-DISPATCH-ATOMIC).
+"""The launcher's three entries: the item argv (specs/dispatch.md §SCAN-DISPATCH-ITEM), the atomic gate (§SCAN-DISPATCH-ATOMIC) and a no-op re-run's launch line (§SCAN-DISPATCH-RERUN).
 
     python -m scan_island.dispatch argv --stack <name> --repos "<repos>" --main-repo <repo> [--loop-ns <ns>]
         --unit "<clause|repo|item[|class[|parent]]>" [--work-branch <ref>]
         [--goal <n>] [--bucket <n>] [--harvest store|inert] [--bump-class automerge|deps-review]
     python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file>
+    python -m scan_island.dispatch launch --repo <r> --task <key> --round <n> --work-branch <ref> --class <c>
 
 Exit 0 prints one JSON array of strings — the argv that follows the launcher's name. Exit 2 refuses the unit
 (one line on stderr, nothing on stdout, no read). `argv` reads the repo's worker pods and writes nothing.
-`create` reads the namespace's session pods and issues the gate's delete and create.
+`create` reads the namespace's session pods, issues the gate's delete and create, and waits for the created pod to be Ready.
+`launch` makes no read: it prints `["--launch", "<launch line>"]` or refuses (exit 2).
 """
 
 from __future__ import annotations
@@ -187,13 +189,52 @@ def create(argv: list[str]) -> int:
     if c.returncode:
         print(f"PREFLIGHT REFUSED (atomic): {c.stderr.strip()}", file=sys.stderr)
         return 3
+    try:
+        w = subprocess.run(["kubectl", "-n", ns, "wait", "--for=condition=Ready", f"pod/{pod}", "--timeout=180s"],
+                           capture_output=True, text=True, check=False)
+        not_ready = bool(w.returncode)
+    except OSError:
+        not_ready = True
+    if not_ready:
+        print(f"scan-island: dispatch: pod not Ready: {pod}", file=sys.stderr)
     print(f"created {ns}/{pod}")
+    return 0
+
+
+def launch(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="scan_island.dispatch launch")
+    for flag in ("repo", "task", "round", "work-branch", "class"):
+        ap.add_argument(f"--{flag}")
+    a = ap.parse_args(argv)
+    repo, task, rnd, branch, cls = a.repo, a.task, a.round, a.work_branch, a.__dict__["class"]
+
+    def refused(why: str) -> int:
+        print(f"scan-island: dispatch: launch refused: {why}", file=sys.stderr)
+        return 2
+
+    for name, value in (("repo", repo), ("task", task), ("round", rnd), ("work-branch", branch), ("class", cls)):
+        if not value:
+            return refused(f"--{name} is missing")
+    if not TOKEN.fullmatch(repo):
+        return refused(f"repo {repo!r} is not one token")
+    if not TOKEN.fullmatch(branch):
+        return refused(f"work branch {branch!r} is not one token")
+    if not ITEM.fullmatch(task):
+        return refused(f"task {task!r} is not issue-<n> or pr-<n>")
+    if not re.fullmatch(r"[0-9]+", rnd):
+        return refused(f"round {rnd!r} is not digits")
+    if cls not in CLASSES:
+        return refused(f"class {cls!r} is unknown")
+    line = f"{repo} --task {task} --round {rnd} --work-branch {branch} --recipe /work/{repo}/.agents/{cls}.yaml"
+    print(json.dumps(["--launch", line]))
     return 0
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["create"]:
         return create(argv[1:])
+    if argv[:1] == ["launch"]:
+        return launch(argv[1:])
     ap = argparse.ArgumentParser(prog="scan_island.dispatch")
     ap.add_argument("mode", choices=["argv"])
     ap.add_argument("--stack", required=True)
