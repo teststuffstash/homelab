@@ -130,10 +130,54 @@ in
   # degraded, and mgmt-confirm's gate reboots the box back (read from the evaluated
   # extraCommands, 2026-09-21). IPv4 only, by hand; the add is preceded by a delete so a firewall
   # reload never stacks duplicates.
+  # Port 80 (the router package mirror, below) opens to the LAN the same way.
   networking.firewall.extraCommands = ''
     iptables -D nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 9100 -j nixos-fw-accept 2>/dev/null || true
     iptables -A nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 9100 -j nixos-fw-accept
+    iptables -D nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 80 -j nixos-fw-accept 2>/dev/null || true
+    iptables -A nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 80 -j nixos-fw-accept
   '';
+
+  # ── the router PACKAGE MIRROR (FU-297 (1), docs/management-box.md §The router package mirror) ──
+  # A pull-through cache of pkg.opnsense.org for the routers: the CARP BACKUP has no WAN behind the
+  # gate, so it fetches firmware from here (same L2), and every router may. Packages and sets are
+  # signed and the routers verify them, so plain HTTP on the LAN adds no trust. ONE caching rule
+  # for every path — upstream sends ETag/Last-Modified and no cache headers, so a stored copy is
+  # re-validated after a minute with a conditional GET (a 304 for an unchanged file) and served
+  # stale when upstream is unreachable; no per-filename list to go stale. A rebuildable cache, not
+  # storage: deleting /var/cache/nginx/opnsense-pkg loses nothing. The upstream name is resolved
+  # at REQUEST time (a variable + resolved's stub), so a DNS outage at boot or activation cannot
+  # fail the unit — a failed unit degrades systemd, which is what mgmt-confirm's gate reads.
+  services.nginx = {
+    enable = true;
+    appendHttpConfig = ''
+      proxy_cache_path /var/cache/nginx/opnsense-pkg levels=1:2 keys_zone=opnsense_pkg:16m
+                       max_size=30g inactive=120d use_temp_path=off;
+    '';
+    virtualHosts."opnsense-pkg" = {
+      default = true;
+      listen = [ { addr = "0.0.0.0"; port = 80; } ];
+      locations."/".extraConfig = ''
+        resolver 127.0.0.53 valid=300s ipv6=off;
+        set $opnsense_pkg pkg.opnsense.org;
+        proxy_pass https://$opnsense_pkg;
+        proxy_set_header Host $opnsense_pkg;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $opnsense_pkg;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300s;
+        proxy_cache opnsense_pkg;
+        proxy_cache_valid 200 1m;
+        proxy_cache_revalidate on;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 15m;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        add_header X-Cache-Status $upstream_cache_status always;
+      '';
+    };
+  };
 
   # ── boot + rollback ───────────────────────────────────────────────────────────────────────────
   # ⚠ DECIDE `bootMode` AT INSTALL TIME, when the firmware is finally known. The pilot is a ~2011
@@ -778,7 +822,7 @@ in
     };
   };
 
-  # ── the box holds no workloads, no storage, no container runtime ──────────────────────────────
+  # ── the box holds no workloads, no storage, no container runtime (the package mirror is a cache) ─
   documentation.enable = false;
   services.xserver.enable = false;
   system.stateVersion = "26.05";
