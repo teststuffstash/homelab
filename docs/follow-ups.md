@@ -198,8 +198,8 @@ six OVERSIZE items pointer-ized into
       the management box, built with ROADMAP §Deploy paths step 4 (the next router session); (2) prod behind: 26.7.5 vs
       the test VM's 26.7.10p1 (promoted 2026-12-02, #4053; reboot; `os-frr` 2.0, FU-298) — should clear 17 of the drill's
       22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
-      firmware MAJOR TRIAL on the drill VM, report-only (operator 2026-12-03, #4063) — first live run = the first
-      27.1 offer with the leg `on`. Relates FU-013, FU-298.
+      firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
+      — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
       window: wk-04's pods (grafana, unifi, openrouter-proxy, registry, mcr mirror, …) rescheduled onto
       wk-01/wk-02 and stayed — both at ~99 % of 3900 m CPU requests while wk-04 sat at ~20 % of 15900 m;
