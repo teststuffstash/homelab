@@ -59,8 +59,8 @@ islands and feeds it the inputs the selector cannot see. Design + evidence:
    by PR, never hand-decide around it. Bot-filed issues no island claims are the agent-loop
    sitting's attribution inputs (`kind: attribution`; it names their island and `split`s), so the
    report's `none` list holds only HUMAN-filed unclaimed issues. No scheduled sitting selects
-   those, so they are the seat's: add each as an input to the agent-loop sitting (step 4), which
-   names its island or decides it. Two sightings of one shape = a new island row.
+   those, so they are the seat's: add each to the agent-loop sitting (step 4) as a `kind: attribution`
+   input, which names its island or decides it within §Hard limits (another human's issue: `seat`). Two sightings of one shape = a new island row.
 3. **Add the text inputs** — tracker items whose **Next:** is mechanical (decided, bounded; no
    window, mint, ruling or measurement) become `text:` inputs (`source: FU-NNN`) of their island's
    sitting, which `file`s and decides them; the seat then points the FU line at the issue (the

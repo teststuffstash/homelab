@@ -17,9 +17,9 @@ Body shape: edit
   `reviewer:` / `ride:` / `arbitrate` / `responder` / `dig` / `fixer` / `epic dispositions` /
   `agent-session` / `model scout` / `ADR-103` …, or every `Touches` entry under the prefixes. Last
   in precedence: a `garage:` title touching `agents/` is the substrate's.
-- **Attribution inputs** (`kind: attribution`): this sitting also receives every bot-filed issue no
-  island claims (the loop's own filings leave component attribution to intake) — name its
-  island(s) first, then rule your part and `split` the rest out to their islands
+- **Attribution inputs** (`kind: attribution`): this sitting also receives every issue no island
+  claims — bot-filed (the loop's own filings leave component attribution to intake) and the
+  human-filed ones the seat adds from the `none` list — name its island(s) first, then rule your part and `split` the rest out to their islands
   ([`intake.md`](../../islands/intake/rules/intake.md) step 0, outcome `split`).
 - **Read set = the item's SLICE**: the owning doc SECTION the item names + the script it changes —
   never `docs/agents/` as a corpus (the design-agents read is operator-typed only;
