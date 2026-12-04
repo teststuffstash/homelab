@@ -30,18 +30,25 @@ SCRUB_KUBE = ("KUBECONFIG", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"
 
 class KubeWorld(World):
     def run(  # type: ignore[override]
-        self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, gh: World | None = None
+        self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, gh: World | None = None,
+        kube: KubeWorld | None = None,
     ) -> Run:
         """Run `argv` with the fake `kubectl` first on PATH; with `gh=<World>` the fake `gh` is on PATH too.
-        The returned Run's `calls` are the kubectl calls; the gh world's calls are in `gh_run.calls`."""
+        The returned Run's `calls` are the kubectl calls; the gh world's calls are in `gh_run.calls`.
+        With `kube=<KubeWorld>` that world's files (with its overrides), reads, writes and faults join this one's served world."""
         with tempfile.TemporaryDirectory(prefix=f"kube-world-{self.name}-") as t:
             tmp = Path(t)
             served = tmp / "world"
             shutil.copytree(self.dir, served)
-            for file, data in self._answers.items():
-                (served / file).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
-            plan = {"world": str(served), "reads": self.provenance.get("reads", []),
-                    "writes": self.provenance.get("writes", []), "faults": self._faults}
+            worlds = [self] if kube is None else [self, kube]
+            for extra in worlds[1:]:
+                shutil.copytree(extra.dir, served, dirs_exist_ok=True)
+            for w in worlds:
+                for file, data in w._answers.items():
+                    (served / file).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
+            plan = {"world": str(served), "reads": [r for w in worlds for r in w.provenance.get("reads", [])],
+                    "writes": [x for w in worlds for x in w.provenance.get("writes", [])],
+                    "faults": [f for w in worlds for f in w._faults]}
             (tmp / "plan.json").write_text(json.dumps(plan))
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
