@@ -8,7 +8,7 @@
 Run from the repository root in the root devbox (it provides `kubectl` and Python); standard library
 only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exactly three worlds (`kube-workers`,
 `kube-sessions`, `kube-workflows`) are accepted, and one optional `--out <dir>` (the directory that receives the world's directory, in place of
-`specs/worlds`). `kube-sessions --add writes` appends the world's write declarations to its `provenance.yaml` and performs no read. Any other argument, none, or more than one world exits 2 before any read.
+`specs/worlds`). `kube-sessions --add writes` writes the world's declarations (its writes and its wait) as the last block of its `provenance.yaml`, replacing the block it finds there, and performs no read. Any other argument, none, or more than one world exits 2 before any read.
 
 `kube-workers` (run from a ride; `$HOSTNAME` is required) has one read, the scan's worker-pod list:
 
@@ -89,6 +89,7 @@ WRITES = {
     "kube-sessions": [
         ("create-pod", ["kubectl", "-n", "platform-agents", "create", "-f", "-"]),
         ("delete-pod", ["kubectl", "-n", "platform-agents", "delete", "pod", "{name}", "--ignore-not-found"]),
+        ("wait-ready", ["kubectl", "-n", "platform-agents", "wait", "--for=condition=Ready", "pod/{name}", "--timeout=180s"]),
     ],
 }
 LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
@@ -251,11 +252,12 @@ def add_writes(world: str, root: Path) -> int:
         print(f"record_kube_world.py: {path} is absent; record the world first", file=sys.stderr)
         return 1
     text = path.read_text("utf-8")
-    if any(line == "writes:" for line in text.splitlines()):
-        return 0
-    if text and not text.endswith("\n"):
-        text += "\n"
-    path.write_text(text + "\n".join(write_lines(world)) + "\n", "utf-8")
+    kept: list[str] = []
+    for line in text.splitlines():
+        if line == "writes:":
+            break
+        kept.append(line)
+    path.write_text("".join(f"{line}\n" for line in kept) + "\n".join(write_lines(world)) + "\n", "utf-8")
     return 0
 
 
