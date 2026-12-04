@@ -17,3 +17,6 @@ writes:
   - op: "delete-pod"
     argv: ["kubectl", "-n", "platform-agents", "delete", "pod", "{name}", "--ignore-not-found"]
     exit: 0
+  - op: "wait-ready"
+    argv: ["kubectl", "-n", "platform-agents", "wait", "--for=condition=Ready", "pod/{name}", "--timeout=180s"]
+    exit: 0
