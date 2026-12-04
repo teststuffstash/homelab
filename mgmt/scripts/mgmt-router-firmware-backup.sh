@@ -194,7 +194,7 @@ case "$act" in
   current) outcome=current; log "$node runs the series head ($from) — nothing to do"; exit 0 ;;
   major)   outcome=major; log "$node is offered a MAJOR ($(jq -r '.upgrade_major_version // "?"' <<<"$stj")) — attended (ADR-152); untouched"; exit 0 ;;
   unknown) outcome=unknown; log "$node: firmware/status '$st' with target '${to:-none}' — not a state the official path names; nothing done"; exit 0 ;;
-  wait)    outcome=wait; log "$node is offered $to, the test VM's baseline is ${base:-unrecorded} — not judged yet; the pass after its promote takes it"; exit 0 ;;
+  wait)    outcome="wait"; log "$node is offered $to, the test VM's baseline is ${base:-unrecorded} — not judged yet; the pass after its promote takes it"; exit 0 ;;
 esac
 
 # ── preflight (read-only, in shadow too) ─────────────────────────────────────────────────────────

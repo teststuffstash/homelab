@@ -98,7 +98,7 @@ bact on     error   26.7.10p2 26.7.10p2 unknown
 bact on     ""      ""        ""        unknown
 C0=$'opnsense-nx02\t192.168.2.70\tMASTER\nopnsense-pve\t192.168.2.71\tBACKUP'
 C1=$'opnsense-nx02\t192.168.2.70\tBACKUP\nopnsense-pve\t192.168.2.71\tMASTER'
-bcf() { local got; got="$(mgmt_fwb_confirm "$1" "$2" "$3" "$4" "$5")"; case "$got" in $6) ok "backup confirm $7 → ${got:0:60}" ;; *) no "backup confirm $7" "want $6, got $got" ;; esac; }
+bcf() { local got; got="$(mgmt_fwb_confirm "$1" "$2" "$3" "$4" "$5")"; case "$got" in "${6%\*}"*) ok "backup confirm $7 → ${got:0:60}" ;; *) no "backup confirm $7" "want $6, got $got" ;; esac; }
 bcf 26.7.10p2 26.7.10p2 0 "$C0" "$C0" ok                       "all good"
 bcf 26.7.10p2 26.7.10p3 0 "$C0" "$C0" "running '26.7.10p3'*"  "a head newer than judged"
 bcf 26.7.10p2 ""        0 "$C0" "$C0" "running 'unread'*"     "API never came back"
