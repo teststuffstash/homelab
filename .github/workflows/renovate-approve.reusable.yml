@@ -4,7 +4,7 @@
 #   # .github/workflows/renovate-approve.yml
 #   name: renovate-approve
 #   on:
-#     pull_request_target:
+#     pull_request: # NOT pull_request_target — GitHub blocks it by default in public repos (2026-12-02)
 #       types: [opened, reopened, synchronize, labeled]
 #   permissions: {}
 #   jobs:
@@ -19,7 +19,9 @@
 #
 # In a called workflow the `github` context = the CALLER's repo + PR event, so this is repo-agnostic:
 # it approves the caller repo's PR. `secrets: inherit` passes the org REVIEWER_APP_* secrets.
-# pull_request_target (set by the caller) runs base-branch code with secrets and checks out NO head code.
+# This workflow checks out NO PR code: it reads the event's labels + author type and calls the API.
+# Callers use `pull_request` (same-repo bot branches get secrets; fork PRs get none → the secret gate
+# below skips). Private-repo callers still on `pull_request_target` behave identically.
 name: renovate-approve-reusable
 
 on:
