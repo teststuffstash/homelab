@@ -1176,8 +1176,12 @@ nodes share the box's L2.
   ([§MB2](#mb2-detection--the-drift-belt-and-the-health-probe-are-the-same-probe)).
 - **Proven 2026-12-04** on the box before merge (the built closure's nginx config, on loopback):
   `meta.conf` MISS → HIT → REVALIDATED after 60 s; `kernel-26.7.10-amd64.txz` (33 MB) MISS 1.9 s →
-  HIT 0.05 s, byte-identical to upstream.
-- **Not yet**: which node points at it, and how — a router's firmware settings are the `firmware`
+  HIT 0.05 s, byte-identical to upstream. **Live 2026-12-04** (#4091, gate PASS): each router's own
+  `firmware/check` with `firmware.mirror` set to it for the one check, then set back to the default —
+  test VM 9110 `connection ok / repository ok` (26.7.10p2 offered), and the BACKUP `opnsense-pve`,
+  its FIRST reading ever: 26.7.5, 92 updates, 318 MiB, reboot; `pkg/2.8.4` + the sets' HEADs in the
+  access log, 304 revalidations.
+- **Not yet**: which node points at it permanently, and how — a router's firmware settings are the `firmware`
   API user's (the ACL that also installs; `automation` never holds it), so the setting rides the
   box's firmware path, not a converge play (the BACKUP leg, ROADMAP §Deploy paths step 4).
 
