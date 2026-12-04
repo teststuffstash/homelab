@@ -538,7 +538,7 @@ trust arm holds:
 | arm | author | proof |
 |---|---|---|
 | bump | the Renovate App or the deploy App | the author is the trust anchor (their PRs are version moves) |
-| restore | the agents App (the revert chain, `deploy-revert-argo.yaml`, `chart-revert`) | head `revert-<wf\|lock\|img\|prov\|chart>-<sha8>` AND every changed file at the head is byte-for-byte its `<sha8>^` blob, `<sha8>` is merged on the default branch, and the default branch still carries `<sha8>`'s blob — a revert restores reviewed history, it never invents |
+| restore | the agents App (the revert chain, `deploy-revert-argo.yaml`, `chart-revert`) | head `revert-<wf\|lock\|img\|prov\|chart\|coord>-<sha8>` AND every changed file is in that kind's file set (workflows / devbox + flake locks / `tofu/*.tf` / provider locks + `versions.tf` / `argocd/platform/*.yaml` / the coordinator image-pin files, which must include its kustomization) AND the PR's files are exactly `<sha8>`'s AND each is byte-for-byte its `<sha8>^` blob, `<sha8>` is merged on the default branch, and the default branch still carries `<sha8>`'s blob — a revert restores reviewed history, it never invents; a worker names its own branch, so the prefix alone proves nothing |
 | lease | the sentinel App (the [management box](../management-box.md)) | head `revert-chart-lease-<sha8>` (the ADR-150 upgrade lease) |
 
 The approval carries `commit_id` = the head it judged, so a push in between leaves it on a stale
@@ -546,9 +546,9 @@ commit (dismissed on push), never on unjudged content. Why the restore arm prove
 of reading the `iac-sentinel` status: that status exists in four repos only and is green for any
 head that touches no CI-gate path, so it says nothing about whether a branch is a revert. The
 restore proof is the one `scripts/iac-sentinel.sh` and `scripts/governance-lint.sh` apply to their
-revert arms, applied here to every changed file. A shape it cannot prove (a removed file, more
+revert arms (with their per-kind file sets), applied here to every changed file. A shape it cannot prove (a removed file, more
 than one page of files, a failed read) is declined, logged, and left for a human. Replay:
-[`agents/replay/fixtures/automerge-stamp`](../../agents/replay/fixtures/automerge-stamp) (18 rows).
+[`agents/replay/fixtures/automerge-stamp`](../../agents/replay/fixtures/automerge-stamp) (21 rows).
 
 **Phases.** Phase 1 (ADR-170's landing): the in-cluster stamp runs beside the hosted
 `renovate-approve` reusable; both key on "approved at this head", so whichever posts first wins and

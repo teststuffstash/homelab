@@ -8,6 +8,10 @@ deploy-bump-stamped          | board   | gh/pr-list.json @ patches/add-deploy-bu
 revert-restore-stamped       | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | stamp-restore      |
 restore-file-differs         | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-declined   |
 restore-not-merged           | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-not-merged |
+# a worker names its own branch: the prefix proves nothing, the kind's file set and the whole commit do
+wf-restores-foreign-file     | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-foreign-file |
+commit-wider-than-pr         | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-commit-mismatch |
+coord-restore-stamped        | restore | gh/pr-list.json @ patches/add-revert-coord.jq  |     | stamp-restore-coord |
 # ── the lease arm, and the sentinel App outside it ──
 lease-revert-stamped         | board   | gh/pr-list.json @ patches/add-lease-revert.jq  |     | stamp-lease        |
 sentinel-non-lease-refused   | board   | gh/pr-list.json @ patches/add-sentinel-non-lease.jq |  | refuse             | author=app/homelab-sentinel ref=fix/not-a-lease

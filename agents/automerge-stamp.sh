@@ -22,7 +22,8 @@
 #   - and ONE trust arm:
 #       bump     author is the Renovate App or the deploy App (their PRs are version moves);
 #       restore  author is the agents App AND the head ref is `revert-<kind>-<sha8>` for a kind the
-#                revert chain opens AND every changed file at the head IS its <sha8>^ blob, with
+#                revert chain opens AND every changed file is in that kind's file set AND the PR's
+#                files are exactly <sha8>'s AND every changed file at the head IS its <sha8>^ blob, with
 #                <sha8> merged on the default branch and the default branch still at <sha8>'s blob
 #                (a revert restores reviewed history, it never invents — the same proof
 #                scripts/iac-sentinel.sh and scripts/governance-lint.sh apply to their revert arms,
@@ -68,30 +69,54 @@ cands="$(printf '%s' "$prs" | jq -r --argjson bump "$BUMP_AUTHORS" \
   | ((.author.login // "") ) as $a
   | ((.headRefName // "")) as $h
   | (if ($bump | index($a)) != null then "bump"
-     elif $a == $restore and ($h | test("^revert-(wf|lock|img|prov|chart)-[0-9a-f]{8}$")) then "restore"
+     elif $a == $restore and ($h | test("^revert-(wf|lock|img|prov|chart|coord)-[0-9a-f]{8}$")) then "restore"
      elif $a == $lease and ($h | test("^revert-chart-lease-[0-9a-f]{8}$")) then "lease"
      else "refuse" end) as $arm
   | "\(.number) \(.headRefOid // "-") \($arm) \(if $a == "" then "-" else $a end) \(if $h == "" then "-" else $h end)"
 ')"
 # <<<REPLAY:stamp-pick<<<
 
-# restore_verified <pr> <head-sha> <head-ref> — 0 only when every changed file at <head-sha> is
-# byte-for-byte its <sha8>^ blob, <sha8> is merged on the default branch, and the default branch
+# restore_verified <pr> <head-sha> <head-ref> — 0 only when every changed file is in the kind's file
+# set and is exactly the set <sha8> changed, every changed file at <head-sha> is byte-for-byte its
+# <sha8>^ blob, <sha8> is merged on the default branch, and the default branch
 # still carries <sha8>'s blob (the revert undoes the LATEST change to each file). Reads by the HEAD
 # SHA, the same commit the approval pins, so a push between this check and the approval leaves the
 # approval on a stale commit (dismissed), never on unchecked content.
 restore_verified() {
-  local pr="$1" head="$2" ref="$3" sha8 files nfiles def parent st f h w b n v
-  sha8="${ref##*-}"
-  [[ "$sha8" =~ ^[0-9a-f]{8}$ ]] || return 1
+  local pr="$1" head="$2" ref="$3" kind sha8 files nfiles files_re must def commit parent cfiles st f h w b n v
+  [[ "$ref" =~ ^revert-([a-z]+)-([0-9a-f]{8})$ ]] || return 1
+  kind="${BASH_REMATCH[1]}"; sha8="${BASH_REMATCH[2]}"
+  # THE KIND'S FILE SET — what the chain actually writes for that kind (lock/wf/img: the
+  # scripts/governance-lint.sh revert arms; prov: mgmt-lib.sh mgmt_provider_pin_commit; chart and
+  # coord: argocd/resources/chart-revert/chart_revert.py TARGETS + the coordinator deploy-pin's
+  # files). Checked BEFORE any blob read: a worker names its own branch, so the prefix alone proves
+  # nothing — a revert-<kind> head may only restore that kind's files.
+  must=""
+  case "$kind" in
+    wf)    files_re='^\.github/workflows/' ;;
+    lock)  files_re='(^|/)devbox\.lock$|^mgmt/nixos/flake\.lock$' ;;
+    img)   files_re='^tofu/.*\.tf$' ;;
+    prov)  files_re='(^|/)(\.terraform\.lock\.hcl|versions\.tf)$' ;;
+    chart) files_re='^argocd/platform/[^/]+\.ya?ml$' ;;
+    coord) files_re='^(agents/coordinator/kustomization\.yaml|agents/images\.env|argocd/resources/agentstack/composition\.yaml|argocd/resources/registry-cache/gc-mirrors\.yaml)$'
+           must='agents/coordinator/kustomization.yaml' ;;
+    *)     return 1 ;;
+  esac
   files="$(gh api "repos/${SLUG}/pulls/${pr}/files?per_page=100" --jq '.[] | select(.status != "removed") | .filename' 2>/dev/null)" || return 1
   nfiles="$(gh api "repos/${SLUG}/pulls/${pr}" --jq '.changed_files' 2>/dev/null)" || return 1
   # A removed file or a list longer than one page is a shape this check cannot prove: decline.
   [ -n "$files" ] && [ "$(printf '%s\n' "$files" | grep -c .)" = "$nfiles" ] || return 1
+  printf '%s\n' "$files" | grep -qvE "$files_re" && return 1
+  [ -z "$must" ] || printf '%s\n' "$files" | grep -qxF "$must" || return 1
   def="$(gh api "repos/${SLUG}" --jq '.default_branch' 2>/dev/null)" || return 1
   [ -n "$def" ] || return 1
-  parent="$(gh api "repos/${SLUG}/commits/${sha8}" --jq '.parents[0].sha' 2>/dev/null)" || return 1
+  # The PR undoes the WHOLE of <sha8>: its file set is exactly the commit's (a partial restore of a
+  # wider commit is not the chain's shape).
+  commit="$(gh api "repos/${SLUG}/commits/${sha8}" 2>/dev/null)" || return 1
+  parent="$(printf '%s' "$commit" | jq -r '.parents[0].sha // ""' 2>/dev/null)" || return 1
   [[ "$parent" =~ ^[0-9a-f]{40}$ ]] || return 1
+  cfiles="$(printf '%s' "$commit" | jq -r '[.files[]?.filename] | sort | .[]' 2>/dev/null)" || return 1
+  [ -n "$cfiles" ] && [ "$cfiles" = "$(printf '%s\n' "$files" | sort)" ] || return 1
   st="$(gh api "repos/${SLUG}/compare/${def}...${sha8}" --jq '.status' 2>/dev/null)" || return 1
   case "$st" in behind|identical) ;; *) return 1 ;; esac
   while IFS= read -r f; do
@@ -129,7 +154,7 @@ while read -r pr head arm author ref; do
     continue
   fi
   if [ "$arm" = restore ] && ! restore_verified "$pr" "$head" "$ref"; then
-    log "#$pr NOT STAMPED — '$ref' is not a verified restore at ${head:0:8} (a changed file differs from its pre-revert blob, the reverted commit is not on the default branch or was changed since, or a read failed)"
+    log "#$pr NOT STAMPED — '$ref' is not a verified restore at ${head:0:8} (a file outside the kind's set or the commit's, a file that differs from its pre-revert blob, a reverted commit not on the default branch or changed since, or a failed read)"
     continue
   fi
   case "$arm" in

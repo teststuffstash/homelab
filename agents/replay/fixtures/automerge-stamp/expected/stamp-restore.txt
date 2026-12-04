@@ -3,7 +3,7 @@ CALL gh api repos/teststuffstash/testrepo/pulls/101/reviews?per_page=100 --jq [.
 CALL gh api repos/teststuffstash/testrepo/pulls/101/files?per_page=100 --jq .[] | select(.status != "removed") | .filename
 CALL gh api repos/teststuffstash/testrepo/pulls/101 --jq .changed_files
 CALL gh api repos/teststuffstash/testrepo --jq .default_branch
-CALL gh api repos/teststuffstash/testrepo/commits/57a92bd9 --jq .parents[0].sha
+CALL gh api repos/teststuffstash/testrepo/commits/57a92bd9
 CALL gh api repos/teststuffstash/testrepo/compare/master...57a92bd9 --jq .status
 CALL gh api repos/teststuffstash/testrepo/contents/.github/workflows/ci.yaml?ref=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 --jq .sha
 CALL gh api repos/teststuffstash/testrepo/contents/.github/workflows/ci.yaml?ref=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 --jq .sha
