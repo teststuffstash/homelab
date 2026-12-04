@@ -88,7 +88,10 @@ resource "github_actions_organization_secret_repositories" "reviewer_app_private
 # `master` alone, and the key pair lives there as ENVIRONMENT secrets. Consuming jobs declare
 # `environment: release`. Custom branch policy, not `protected_branches`: these repos are protected by
 # rulesets, and an environment's `protected_branches` mode counts classic branch protection only.
-# `can_admins_bypass = false` — no actor's role widens the branch policy.
+# `can_admins_bypass = false` — no actor's role widens the branch policy — on PUBLIC repos. On a private
+# repo GitHub keeps it `true` whatever is sent (read back 2026-12-04 on sleep-tracking, oracle-fleet,
+# snore-recorder), so it is declared as GitHub holds it there; the master policy still binds every
+# non-admin actor (the agent Apps), and admins are the operator.
 
 locals {
   release_environment = "release"
@@ -121,6 +124,12 @@ locals {
       for name in local.release_secret_names[app] : "${repo}/${name}" => { repo = repo, name = name }
     }
   ]...)
+  # Only public repos honour can_admins_bypass = false (see the header).
+  release_repo_private = {
+    for r in [github_repository.homelab, github_repository.sleep_tracking, github_repository.openrouter_operator,
+      github_repository.agent_runtime, github_repository.agent_coordinator, github_repository.oracle_fleet,
+    github_repository.snore_recorder, github_repository.circles] : r.name => r.visibility == "private"
+  }
   release_secret_values = {
     RENOVATE_APP_ID          = var.renovate_app_id
     RENOVATE_APP_PRIVATE_KEY = var.renovate_app_private_key
@@ -134,7 +143,7 @@ resource "github_repository_environment" "release" {
 
   repository        = each.key
   environment       = local.release_environment
-  can_admins_bypass = false
+  can_admins_bypass = local.release_repo_private[each.key]
 
   deployment_branch_policy {
     protected_branches     = false
@@ -153,8 +162,8 @@ resource "github_repository_environment_deployment_policy" "release_master" {
 resource "github_actions_environment_secret" "release" {
   for_each = local.release_secrets
 
-  repository      = each.value.repo
-  environment     = github_repository_environment.release[each.value.repo].environment
-  secret_name     = each.value.name
-  plaintext_value = local.release_secret_values[each.value.name]
+  repository  = each.value.repo
+  environment = github_repository_environment.release[each.value.repo].environment
+  secret_name = each.value.name
+  value       = local.release_secret_values[each.value.name]
 }
