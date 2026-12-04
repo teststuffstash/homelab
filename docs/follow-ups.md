@@ -430,15 +430,13 @@ six OVERSIZE items pointer-ized into
       drop the default exclude. Alternative if it never does: hard-code the id list (rejected
       2026-08-12 as a frozen catalog) or `ignore_changes` (loses the widening signal).
       `docs/cloudflare.md` gotcha 3 addendum. Relates FU-156, FU-157.
-- [ ] **FU-240** — **devbox version skew rewrites `devbox.lock` (2026-09-13; root cause 09-20):**
-      `plugin_version` is baked per devbox RELEASE (nodejs 0.0.4 ≤0.18.1, 0.0.5 ≥0.18.2) and any
-      `devbox run` rewrites it, so disagreeing runners flip-flop the lock. Mitigated: `mgmt_clone`'s dirty
-      check ignores the lock. 09-20: converge on **0.18.3** — PR#1809 (ARC ARG + the lock) and claude-jail
-      `ENV DEVBOX_USE_VERSION` (6f90815). **Broken 2026-10-02, wider 2026-11-23:** the ARC ARG rides the
-      regex-pin automerge lane alone and reads 0.21.0 (jail 0.18.3). **Next:** a Renovate rule grouping/excluding devbox
-      (upgrades = ONE change: ARC ARG + jail ENV + host + lock); the box closure overrides `devbox`, then drop
-      the exclusion; agent-base's base tag. agent-runtime `unit` (red ~11-23: `latest` 0.23.0 beside a 0.22.0 already
-      in the runner's `~/.cache/devbox/bin` → two binaries, `mv` fails) pinned `devbox-version: 0.22.0` (#197); that 0.22.0's origin is open (arc ARG = 0.21.0). ADR-129, FU-237.
+- [ ] **FU-240** — **devbox version skew (2026-09-13): CONVERGED on 0.23.0 2026-12-04.** The ARC image
+      now really runs its pin (`ENV DEVBOX_USE_VERSION` — the self-updating launcher had fetched `latest`, the
+      0.22.0 origin); Renovate `devbox CLI` rule moves the image ARG + agent-base tag on one lane/clock (#4100);
+      agent-runtime `unit` calls the baked CLI (agent-runtime#200); agent-base tag pinned (#201); lock unchanged.
+      **Next:** operator merges claude-jail#18 (jail ENV 0.18.3 → 0.23.0) + rebuilds the jail; pins the host
+      (`DEVBOX_USE_VERSION=0.23.0`); the mgmt box overrides its nixpkgs 0.17.2 `devbox` (mgmt/nixos/hosts/mgmt).
+      Then archive. ADR-129, FU-237.
 - [ ] **FU-070** — **Main-repo bootstrap: MIDDLE GROUND BUILT 2026-08-03 (operator ruling —
       template repo REJECTED: unexercised templates stale by construction).** `new-stack --from
       <donor>` mechanically copies the shared surfaces from the LIVING donor checkout (content
