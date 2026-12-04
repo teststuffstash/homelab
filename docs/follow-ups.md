@@ -434,9 +434,10 @@ six OVERSIZE items pointer-ized into
       now really runs its pin (`ENV DEVBOX_USE_VERSION` — the self-updating launcher had fetched `latest`, the
       0.22.0 origin); Renovate `devbox CLI` rule moves the image ARG + agent-base tag on one lane/clock (#4100);
       agent-runtime `unit` calls the baked CLI (agent-runtime#200); agent-base tag pinned (#201); lock unchanged.
-      **Next:** operator merges claude-jail#18 (jail ENV 0.18.3 → 0.23.0) + rebuilds the jail; pins the host
-      (`DEVBOX_USE_VERSION=0.23.0`); the mgmt box overrides its nixpkgs 0.17.2 `devbox` (mgmt/nixos/hosts/mgmt).
-      Then archive. ADR-129, FU-237.
+      Jail ENV 0.23.0 (claude-jail#18 merged, image rebuilt 12-04); mgmt box overlay 0.23.0 (#4120, Go 1.27
+      builder; activated + promoted 12-04 — manual bump, Renovate can't see it). **Next:** host pins
+      `DEVBOX_USE_VERSION=0.23.0` (updated, unpinned — the launcher self-updates); the next jail launch reads
+      0.23.0. Then archive. ADR-129, FU-237.
 - [ ] **FU-070** — **Main-repo bootstrap: MIDDLE GROUND BUILT 2026-08-03 (operator ruling —
       template repo REJECTED: unexercised templates stale by construction).** `new-stack --from
       <donor>` mechanically copies the shared surfaces from the LIVING donor checkout (content
