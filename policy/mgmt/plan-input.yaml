@@ -65,7 +65,7 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
   # daily, the router's own check on `baseline`; an offered update (never a major) becomes a `candidate`
   # snapshot, master's harness judges it, PASS moves the baseline. The BACKUP and MASTER legs are not built.
   #   mode   off | shadow (the would-be run in the journal, nothing built) | on. The OPERATOR flips it.
-  mode: shadow
+  mode: on
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
   - tofu/cloudflare-token
   - tofu/infisical
