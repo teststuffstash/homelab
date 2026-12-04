@@ -65,7 +65,13 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
   # daily, the router's own check on `baseline`; an offered update (never a major) becomes a `candidate`
   # snapshot, master's harness judges it, PASS moves the baseline. The BACKUP and MASTER legs are not built.
   #   mode   off | shadow (the would-be run in the journal, nothing built) | on. The OPERATOR flips it.
+  #   mirror the package mirror EVERY router fetches from — both CARP nodes (as the `firmware` user) and
+  #          the test VM (set after its rollback, so a promote carries it into the baseline). The box's
+  #          LAN pull-through cache (docs/management-box.md §The router package mirror): the BACKUP has no
+  #          WAN, and every node installs the bytes the test VM was judged on. Set in mode on, journalled
+  #          in shadow; empty = the leg leaves every node's setting alone.
   mode: on
+  mirror: http://192.168.2.53
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
   - tofu/cloudflare-token
   - tofu/infisical

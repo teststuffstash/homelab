@@ -1110,6 +1110,10 @@ any CARP node meets it. [`mgmt/scripts/mgmt-router-firmware.sh`](../mgmt/scripts
 unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
 (`router_firmware.mode`: `off` | `shadow` | `on` — the operator flips it).
 
+- **The mirror step** first: each CARP node's `firmware.mirror` = policy `router_firmware.mirror` (the
+  `firmware` user's pair, `OPN_FIRMWARE_API_*`; read back after the set; never a reset to the default; a
+  failure is a journal WARN — a node that cannot fetch is the belt's `MgmtRouterFirmwareUnread`), and
+  `offer` sets the same on the test VM after its rollback ([§The router package mirror](#the-router-package-mirror)).
 - **The pass**: `offer` rolls the VM back to `baseline` and runs the router's own `firmware/check`
   (the official path's authority — [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update
   path); nothing offered → `current`; a major (`status: upgrade`) → `major`, attended (ADR-152: box-run
@@ -1181,9 +1185,14 @@ nodes share the box's L2.
   test VM 9110 `connection ok / repository ok` (26.7.10p2 offered), and the BACKUP `opnsense-pve`,
   its FIRST reading ever: 26.7.5, 92 updates, 318 MiB, reboot; `pkg/2.8.4` + the sets' HEADs in the
   access log, 304 revalidations.
-- **Not yet**: which node points at it permanently, and how — a router's firmware settings are the `firmware`
-  API user's (the ACL that also installs; `automation` never holds it), so the setting rides the
-  box's firmware path, not a converge play (the BACKUP leg, ROADMAP §Deploy paths step 4).
+- **Every router points at it** (ruled 2026-12-04): both CARP nodes and test VM 9110, so a failover
+  changes nothing and every node installs the bytes the test VM was judged on. The value is policy
+  `router_firmware.mirror`; the firmware leg's `mirror` step sets it daily in mode `on` (a router's
+  firmware settings are the `firmware` API user's — the ACL that also installs, never `automation` —
+  so it rides the box's firmware path, not a converge play). The test VM gets it inside `offer`,
+  after the rollback, and a promote carries it into the baseline: the test VM is the mirror's daily
+  canary ([§Router firmware — the test-VM leg](#router-firmware--the-test-vm-leg)). The cost: with
+  the box down no node can read an offer — `MgmtRouterFirmwareUnread` on both.
 
 ### The capability ledger — what the box has been TESTED doing on its own (FU-097)
 
