@@ -223,7 +223,8 @@ keyword that is the tail of a longer word (`unresolved #352`), does not.
 
 Legend: `issue` = the dispatched issue; `open_prs` = what the world's open PRs say about it;
 `work_branch` = `--work-branch` (`—` = none); `running` = agent pods Running in the namespace /
-the limit. One world, six arms.
+the limit (`—` = the namespace's running agent pods are below `AGENT_WIP_LIMIT`, so the cap does not refuse).
+One world, six arms. In fu042-wip-cap the `issue` cell names the project namespace the cap counts in (`test-project`), not an issue number.
 
 | description | world | issue | open_prs | work_branch | running | rc? |
 |---|---|---|---|---|---|---|
