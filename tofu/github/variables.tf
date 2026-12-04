@@ -167,8 +167,8 @@ variable "merge_gh_app_id" {
   default     = "4207260"
 }
 
-# The homelab-deploy App id — NOT sensitive (the key is). Published as the DEPLOY_APP_ID Actions secret
-# (actions_secrets.tf) the sleep-tracking deploy workflow reads to mint a sleep-iac-scoped token. Empty
+# The homelab-deploy App id — NOT sensitive (the key is). Published as the DEPLOY_APP_ID secret of each
+# deploying repo's master-only `release` environment (actions_secrets.tf), read to mint a deploy-target token. Empty
 # until the App is bootstrapped (scripts/github-deploy-app-bootstrap.sh) — while empty the secrets are
 # skipped, so the github root applies cleanly before the App exists. Injected by scripts/github-tf.sh when
 # the cred dir is present. (It no longer drives a ruleset bypass: sleep-iac has no required-approval — the
@@ -180,8 +180,8 @@ variable "deploy_app_id" {
 }
 
 # The homelab-deploy App private key. SENSITIVE — injected by scripts/github-tf.sh from the cred dir
-# (durable copy: Infisical DEPLOY_GH_APP_PRIVATE_KEY). Published to the DEPLOY_APP_PRIVATE_KEY Actions
-# secret, scoped to sleep-tracking ONLY (it grants contents+PR write on sleep-iac). Empty until bootstrapped.
+# (durable copy: Infisical DEPLOY_GH_APP_PRIVATE_KEY). Published as the DEPLOY_APP_PRIVATE_KEY secret
+# of the master-only `release` environments (actions_secrets.tf) — it grants contents+PR write on the deploy targets. Empty until bootstrapped.
 variable "deploy_app_private_key" {
   description = "homelab-deploy GitHub App PEM private key. Set via TF_VAR_deploy_app_private_key (scripts/github-tf.sh)."
   type        = string
@@ -191,7 +191,7 @@ variable "deploy_app_private_key" {
 
 # homelab-renovate App (FU-014) — the identity the self-hosted Renovate runner (homelab
 # .github/workflows/renovate.yaml) runs as. id → RENOVATE_APP_ID secret, key → RENOVATE_APP_PRIVATE_KEY,
-# both scoped to the HOMELAB repo (where the runner lives). Empty until bootstrapped
+# both secrets of homelab's master-only `release` environment (actions_secrets.tf). Empty until bootstrapped
 # (scripts/github-renovate-app-bootstrap.sh); injected by scripts/github-tf.sh from the cred dir.
 variable "renovate_app_id" {
   description = "homelab-renovate GitHub App id (drives RENOVATE_APP_ID). Empty until bootstrapped."
