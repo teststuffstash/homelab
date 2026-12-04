@@ -31,10 +31,11 @@
 # the MASTER included: a firmware SETTING (where packages are fetched from), as the `firmware` user, read
 # back, never a reset to the default. It takes no lease: it installs nothing, changes no serving config,
 # reboots nothing, and a wrong value shows as that node's MgmtRouterFirmwareUnread (it can no longer read
-# an offer) — the next pass, or a policy edit, sets it again. The BACKUP and MASTER legs (snapshot,
-# update, check; the MASTER through carp-maintenance) change installed firmware, and they open the ⚓
-# lease. This leg's test-VM half takes none either: its target is no production state, and its revert is
-# structural (the baseline moves only on PASS).
+# an offer) — the next pass, or a policy edit, sets it again. The BACKUP leg (mgmt-router-firmware-backup.sh,
+# run right after this pass by the same unit) installs only the version this leg records as the baseline
+# ($FDIR/baseline); the MASTER leg (through carp-maintenance) is not built. Those legs change installed
+# firmware and open the ⚓ lease. This leg's test-VM half takes none: its target is no production state,
+# and its revert is structural (the baseline moves only on PASS).
 # It holds the ROUTER VERDICT's flock for the whole pass — one VM; a PR verdict waits a tick.
 #
 # Usage: mgmt/scripts/mgmt-router-firmware.sh      one pass (the unit)
@@ -234,6 +235,9 @@ st="$(jq -r '.status' <<<"$offer" 2>/dev/null)"; from="$(jq -r '.from' <<<"$offe
 to="$(jq -r '.to' <<<"$offer" 2>/dev/null)"; miss="$(jq -r '.missing | length' <<<"$offer" 2>/dev/null || echo 0)"
 act="$(mgmt_fw_action "$mode" "$st" "$to" "$miss")"
 log "offer on baseline: $offer → $act"
+# the version the test VM's baseline holds — what master's harness has judged. The BACKUP leg
+# (mgmt-router-firmware-backup.sh) installs exactly this on the CARP BACKUP, never anything newer.
+[ -n "$from" ] && [ "$from" != null ] && printf '%s\n' "$from" >"$FDIR/baseline"
 # the leg's OWN offered clock (the belt's): kept from the first standing offer across failed/error/major
 # passes in mode on, cleared when the baseline is current, by a promote, and in shadow (an `on` flip
 # starts it fresh). mgmt_fw_clock <mode> <action> → keep | clear (fixture-tested).
@@ -279,6 +283,7 @@ case "$outcome" in
   promoted)
     if boot promote; then
       echo "$(date +%s) ${to:-$from}" >"$FDIR/last-promote"; rm -f "$FDIR/first-offered"
+      printf '%s\n' "${to:-$from}" >"$FDIR/baseline"
       log "PASS in $(( ($(date +%s) - t0) / 60 )) min — baseline moved $from → ${to:-$from} (master@${BSHA:0:8})"
     else
       log "PASS but promote failed — VM state needs a look (bootstrap status)"; outcome=error; exit 1

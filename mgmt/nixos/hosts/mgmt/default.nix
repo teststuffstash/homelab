@@ -779,12 +779,14 @@ in
   # snapshot, master's harness judges it (router code as the sandbox user, as for a PR verdict), PASS
   # moves the baseline. Mode from master's policy (`router_firmware.mode`). Holds the router verdict's
   # flock (one VM). Its one CARP-node write is each node's firmware.mirror setting (policy
-  # `router_firmware.mirror`) — no firmware is installed there. Same detached-worktree shape as the verdict. An offered
+  # `router_firmware.mirror`). Then the BACKUP leg (`router_firmware.backup.mode`, §MB3 "Router firmware —
+  # the BACKUP leg"): the live CARP BACKUP takes exactly the baseline's version under a window + lease,
+  # snapshot first, rolled back on a bad confirm. Same detached-worktree shape as the verdict. An offered
   # MAJOR (mode on) runs the major trial instead: the rebuild drill's VM with `--major`, report-only.
   #   restartIfChanged = false — an activation must not kill a pass between candidate and promote (the
   #     next pass's offer rolls back to the untouched baseline anyway).
   systemd.services.mgmt-router-firmware = {
-    description = "router firmware, test-VM leg: candidate the offered update on the OPNsense test VM, promote on a PASS";
+    description = "router firmware: the test-VM leg (candidate, harness, promote), then the BACKUP leg (the judged version onto the CARP BACKUP)";
     after = [ "mgmt-checkout.service" "network-online.target" ];
     wants = [ "mgmt-checkout.service" "network-online.target" ];
     path = boxTools ++ (with pkgs; [ bash git devbox nix curl jq openssl openssh util-linux coreutils findutils gnugrep gawk gnused ]);
@@ -799,6 +801,8 @@ in
         "MGMT_ROUTER_DIR=/var/lib/mgmt-router"
         "MGMT_ROUTER_RUN_AS=mgmt-opnsense-test"
         "MGMT_ROUTER_FIRMWARE_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_leg.prom"
+        "MGMT_ROUTER_FIRMWARE_BACKUP_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_backup.prom"
+        "PVE_SSH_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"   # the BACKUP leg: the node check + the hypervisor verbs
         "OPN_DRILL_LOCK=/var/lib/mgmt/opnsense-drill.lock"   # the major trial's drill = the weekly drill's VM + lock
       ];
       EnvironmentFile = [ "-/var/lib/mgmt/env" ];
@@ -809,7 +813,11 @@ in
       src="$(mktemp -d /var/lib/mgmt/router-firmware-src.XXXXXX)"
       trap 'git -C ${repoPath} worktree remove --force "$src" >/dev/null 2>&1 || rm -rf "$src"; git -C ${repoPath} worktree prune' EXIT
       git -C ${repoPath} worktree add --quiet --detach "$src" "$rev"
-      bash "$src/mgmt/scripts/mgmt-router-firmware.sh"
+      rc=0
+      bash "$src/mgmt/scripts/mgmt-router-firmware.sh" || rc=$?
+      # the BACKUP leg after it, whatever its outcome: it installs only what the test VM's baseline holds
+      bash "$src/mgmt/scripts/mgmt-router-firmware-backup.sh" || rc=$?
+      exit "$rc"
     '';
   };
   systemd.timers.mgmt-router-firmware = {
