@@ -32,7 +32,7 @@ launcher-owned).
 | [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; no flag but `--max-turns` has a row, nor has a missing or ill-typed value; the `argv-max-turns` family is not run as a comparison) |
 | [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
-| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `base-arm-*`, `major-arm-guard-*`) |
+| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 4 rows of "Arming by base and recipe" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py`; nothing published; the 4 rows of "A fix round's open PR" have no case — their open-PR list is not recorded into the island; `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines have no row; a work-branch PR over a non-`master` base has no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3861 (the 5 rows of "The refusal comment" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/budget_refusal.py`; nothing published; the walk's 5 rows and the gate's 12 rows have no case — their worlds are not recorded into the island; a second refusal comment, a failed create or patch, and the refusal's own exit 1 have no row; the `goal-ancestor`, `goal-budget-gate` and `goal-budget-refusal` families are not run as a comparison) |
 | [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3861 (its 6 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/recipe.py`, with `agents/recipe-lint.sh` called in place; nothing published; a splice that breaks the YAML, the selection line, the FATAL line's reproduce command and the base64 ride inside the harness command have no row; no replay family exists for a comparison) |
@@ -48,7 +48,7 @@ launcher builds the harness command — never `--run` with it), `--work-branch <
 resumes that PR branch), `--ref <base>`, `--max-turns <n>`, `--context-repo <url>` (repeatable),
 and the operator overrides `--harness`, `--model`, `--docker`, `--size`, `--no-arm`,
 `--openrouter-secret`, `--no-attach`. A flag the grammar does not know is a usage refusal, never
-swallowed — a bare `--help` used to become the repo name. A parse that meets no unknown flag refuses nothing and prints nothing. `--max-turns` sets both harnesses' caps
+swallowed — a bare `--help` used to become the repo name: the parse exits 2 with the one stderr line `unknown arg: <flag>`. A parse that meets no unknown flag refuses nothing and prints nothing. `--max-turns` sets both harnesses' caps
 at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decided after the parse.
 `--model` is an override on the old path and a refusal on a gateway ride
 ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)).
@@ -170,20 +170,26 @@ list is not armed either — the launcher does not arm what it cannot classify
 
 > **External:** verify during implementation — `gh pr list --json autoMergeRequest` returns `null` for a PR without auto-merge enabled (the worlds record it so; not read against GitHub's docs).
 
-**World:** one recorded issue (#1349 for the base rows, #1515 and the renovate branches for the
-major rows) per fixture.
+**World:** `launcher-vars` for "Arming by base and recipe" — the base and the recipe are the row's whole condition, and no GitHub read decides these rows' arming; one open-PR list per fixture for "A fix round's open PR" (#1515 and the renovate branches).
 
-#### Arming
+#### Arming by base and recipe
+
+Legend: `base` = the declared/derived base; `recipe` = fix or research; `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms). No row passes `--ref` or `--no-arm`, and no row has a work branch.
+
+| description | world | base | recipe | no_arm? |
+|---|---|---|---|---|
+| base-arm-master | launcher-vars | master | fix | empty (armed) |
+| base-arm-nonprotected | launcher-vars | feature-x | fix | 1 |
+| base-arm-research-master | launcher-vars | master | research | 1 |
+| base-arm-research-goal | launcher-vars | goal/418-answers-match-the-printed-law | research | empty (armed) |
+
+#### A fix round's open PR
 
 Legend: `base` = the declared/derived base; `recipe` = fix or research; `work_branch_pr` = the
-open PR of `--work-branch` (`—` = no work branch); `no_arm?` = the derived `NO_ARM`. No row passes `--ref` or `--no-arm`.
+open PR of `--work-branch`; `no_arm?` = the derived `NO_ARM`. No row passes `--ref` or `--no-arm`.
 
 | description | world | base | recipe | work_branch_pr | no_arm? |
 |---|---|---|---|---|---|
-| base-arm-master | base-arm-master | master | fix | — | empty (armed) |
-| base-arm-nonprotected | base-arm-nonprotected | feature-x | fix | — | 1 |
-| base-arm-research-master | base-arm-research-master | master | research | — | 1 |
-| base-arm-research-goal | base-arm-research-goal | goal/418-answers-match-the-printed-law | research | — | empty (armed) |
 | major-arm-guard-ordinary | major-arm-guard-ordinary | master | fix | an ordinary open PR | empty (armed) |
 | major-arm-guard-armed-major | major-arm-guard-armed-major | master | fix | `major`, auto-merge armed | empty (armed) |
 | major-arm-guard-unarmed-major ⚖ | major-arm-guard-unarmed-major | master | fix | `major` #2033, not armed | 1 |
@@ -199,8 +205,8 @@ open PR of `--work-branch` (`—` = no work branch); `no_arm?` = the derived `NO
 
 One ride per (issue, round): the pod name is the idempotency key
 ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)), and before it the launcher reads the repo's
-open PRs. An issue with two open PRs refuses; an issue with one open PR refuses a fresh ride (resume
-it with `--work-branch`); a `--work-branch` that is not that PR's branch refuses; an unreadable PR
+open PRs. An issue with two open PRs refuses (exit 3); an issue with one open PR refuses a fresh ride (exit 3 — resume
+it with `--work-branch`); a `--work-branch` that is that PR's branch continues and prints one resume line; a `--work-branch` that is not that PR's branch refuses (exit 3); an unreadable PR
 list defers (exit 0). A namespace whose running agent pods number `AGENT_WIP_LIMIT` or more refuses (exit 3,
 `REPLAY:fu042-wip-cap`, :1725; which phases other than `Running` count is unverified — no row). A pod that already exists for the (task, round) refuses (:3016), and a
 create that loses a race refuses atomically (:3049) — an unreadable race probe keeps the context
@@ -245,7 +251,7 @@ sums actual spend for settled children, cap reservations for live keys and this 
 compares against `Budget:` (`REPLAY:goal-budget-gate`, :1358). **exhausted** refuses with exit 1
 and keeps ONE refusal comment on the goal, created once and re-stated in place when the numbers
 move (`REPLAY:goal-budget-refusal`, :1362; an unreadable comment list posts nothing and the refusal
-still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. ⚖ The refusal comment is the first comment on the goal, oldest first, whose body starts with the marker `<!-- agent-budget-refusal -->` (the schema's `goal_refusal_comment`) or with the legacy `AGENT_BUDGET_REFUSED:`; a later one is left as it is. It is re-stated only when its body differs from the refusal the gate states now. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). ⚖ This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). ⚖ A goal's descendants are identified by `<owner>/<repo>#<number>`, never by number alone: a cross-repo child whose number equals a same-repo issue's resolves to the issue in its own repo, finds its own project's spend, and is counted once; the same-repo issue of that number is not that child and is not charged for it. An unreachable
+still stands). A comment that starts with the legacy `AGENT_BUDGET_REFUSED:` prefix and lacks the marker is that same comment: it is patched in place. ⚖ The refusal comment is the first comment on the goal, oldest first, whose body starts with the marker `<!-- agent-budget-refusal -->` (the schema's `goal_refusal_comment`) or with the legacy `AGENT_BUDGET_REFUSED:`; a later one is left as it is. It is re-stated only when its body differs from the refusal the gate states now. **terminal** (`goal/validated|reverted|abandoned`) passes through. A goal in `goal/post-launch` is not terminal: it is gated against the same `Budget:` line. A settled ride on a subscription rail charges $0 (its tokens are recorded; it has no cost). The gate is **exhausted** when the sum is more than `Budget:` (a sum equal to it is unverified — no row). A goal that is not terminal and whose sum is below `Budget:` is **within**: the dispatch continues. ⚖ This dispatch is reserved its cap only when the dispatched issue is itself one of the goal's recorded descendants; otherwise its reservation is $0 — whatever rail it rides (`goal-budget.sh` charges the dispatch by identity, not by rail). ⚖ A goal's descendants are identified by `<owner>/<repo>#<number>`, never by number alone: a cross-repo child whose number equals a same-repo issue's resolves to the issue in its own repo, finds its own project's spend, and is counted once; the same-repo issue of that number is not that child and is not charged for it. An unreachable
 ledger or a degraded descendant walk charges every child its full cap (the conservative fallback).
 The goal's Goal + Acceptance sections reach the worker through the card
 ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)).
