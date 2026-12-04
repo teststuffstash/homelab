@@ -1,0 +1,2 @@
+{"sha":"57a92bd900000000000000000000000000000000","parents":[{"sha":"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"}],"files":[
+ {"filename":"agents/coordinator/kustomization.yaml","patch":"@@ -22,7 +22,6 @@ resources:\n   - agent-read-rbac.yaml\n-  - automerge-stamp-argo.yaml\n   - claude-token.yaml"}]}

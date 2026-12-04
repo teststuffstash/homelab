@@ -86,8 +86,10 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
 ### reviewer
 
 - **brief**: per-repo `.agents/review.md` rubric (+ lens attachments — §Lenses)
-- **boundary**: distinct `homelab-reviewer` App (self-approval blocked), broker `role=reviewer`
-  token per-run; full-repo read
+- **boundary**: distinct `homelab-reviewer` App (GitHub refuses the PR author's own approval —
+  that blocks the worker approving itself, not other paths to an approval: the identity also posts
+  the automerge stamp, which approves only on author + content, merge-path.md §The automerge
+  stamp), broker `role=reviewer` token per-run; full-repo read
 - **machinery**: inventoried guard-by-guard in [`merge-path-fsm.md`](merge-path-fsm.md)
   (MP-T03/T04/T08). predicate = reviewable (`review-reflex.sh`: armed ∧ green ∧ (review_required
   ∧ ¬bot_approved_head ∨ reviewable_again)); edge = exporter POST → `review` Sensor → global +

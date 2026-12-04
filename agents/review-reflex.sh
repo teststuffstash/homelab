@@ -304,8 +304,9 @@ EOF_C9
   #   master moved = updater waits for the review, reflex waited for the updater — forever. A
   #   re-review may proceed on a BEHIND branch (the verdict is about the fix, not currency);
   #   approval clears changesRequestedReviews → updater updates → fresh CI → auto-merge.
-  #   `automerge` label = the MECHANICAL path (Renovate trivial/digest/dev-dep bumps auto-approved by the
-  #   renovate-approve reflex, CI-only, no LLM). Skip them so the reviewer isn't burned on digest noise.
+  #   `automerge` label = the MECHANICAL path (Renovate trivial/digest/dev-dep bumps, deploy pins, the revert
+  #   chain's restores — approved by the automerge stamp, agents/automerge-stamp.sh, MP-T15, which trusts the
+  #   author + content, never the label; CI-only, no LLM). Skip them so the reviewer isn't burned on digest noise.
   #   Renovate's REVIEWABLE bumps carry `deps-review` (not `automerge`) → they fall through here and get
   #   the LLM reviewer like any agent PR (FU-046; docs/renovate.md + docs/agents/merge-path.md).
   #   ARMING IS THE BOUNDARY: this reflex only ever touches auto-merge-armed PRs. An un-armed `major`

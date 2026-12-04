@@ -49,6 +49,10 @@ spec:
             # connection-refuses; best-effort, same ride-ahead-of-its-Sensor contract as /sentinel.
             - name: UPDATE_PR_WEBHOOK_URL
               value: "http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/update-pr"
+            # ADR-170 (MP-T15) stamp edge: /automerge-stamp doorbell on a new head of a PR labelled
+            # automerge+dependencies — wakes the in-cluster automerge stamp (automerge-stamp-argo.yaml).
+            - name: STAMP_WEBHOOK_URL
+              value: "http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/automerge-stamp"
             # Poll cadence (default 120). 90s halves worst-case ADR-093 review-edge latency vs 120
             # for a modest graphql cost: measured 2026-07-31 exporter-pat graphql peak ~1658/hr@120s
             # (~33% of the 5000/hr pool) → ~2200/hr@90s (~45%), well clear of the 2026-07-17 burn.

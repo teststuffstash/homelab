@@ -1,0 +1,33 @@
+# automerge-stamp — the decision table (family contract in fixture.yaml).
+# id                         | world   | patch                                          | env | expect             | params
+no-candidates                | board   |                                                |     | none               |
+# ── the bump arm: the two producer Apps ──
+renovate-bump-stamped        | board   | gh/pr-list.json @ patches/add-renovate-bump.jq |     | stamp-bump         |
+deploy-bump-stamped          | board   | gh/pr-list.json @ patches/add-deploy-bump.jq   |     | stamp-bump         |
+# ── the restore arm: the revert chain, proven by content, not by a status that is green for any head ──
+revert-restore-stamped       | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | stamp-restore      |
+restore-file-differs         | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-declined   |
+restore-not-merged           | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-not-merged |
+# a worker names its own branch: the prefix proves nothing, the kind's file set and the whole commit do
+wf-restores-foreign-file     | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-foreign-file |
+commit-wider-than-pr         | restore | gh/pr-list.json @ patches/add-revert-wf.jq     |     | restore-commit-mismatch |
+coord-restore-stamped        | restore | gh/pr-list.json @ patches/add-revert-coord.jq  |     | stamp-restore-coord |
+# chart/coord deploy on merge and nobody else guards their paths: the reverted commit must be pin-only in the producer's grammar
+chart-non-pin-refused        | restore | gh/pr-list.json @ patches/add-revert-chart.jq  |     | restore-not-pin-only | ref=revert-chart-57a92bd9
+coord-non-pin-refused        | restore | gh/pr-list.json @ patches/add-revert-coord.jq  |     | restore-not-pin-only | ref=revert-coord-57a92bd9
+# ── the lease arm, and the sentinel App outside it ──
+lease-revert-stamped         | board   | gh/pr-list.json @ patches/add-lease-revert.jq  |     | stamp-lease        |
+sentinel-non-lease-refused   | board   | gh/pr-list.json @ patches/add-sentinel-non-lease.jq |  | refuse             | author=app/homelab-sentinel ref=fix/not-a-lease
+# ── labels never earn the approval ──
+agents-labelled-refused      | board   | gh/pr-list.json @ patches/add-agents-labelled.jq |   | refuse             | author=app/homelab-agents-1234 ref=fix/issue-7-tidy
+agents-unknown-kind-refused  | board   | gh/pr-list.json @ patches/add-agents-unknown-revert-kind.jq | | refuse  | author=app/homelab-agents-1234 ref=revert-docs-57a92bd9
+major-never-stamped          | board   | gh/pr-list.json @ patches/add-renovate-major.jq |    | none               |
+one-label-not-a-candidate    | board   | gh/pr-list.json @ patches/add-renovate-automerge-only.jq | | none     |
+# ── once per head: the reviewer identity's APPROVED at THIS commit, nothing else ──
+already-stamped              | board   | gh/pr-list.json @ patches/add-renovate-bump.jq |     | already            |
+stale-approval-restamped     | board   | gh/pr-list.json @ patches/add-renovate-bump.jq |     | stamp-bump         |
+human-approval-at-head-stamped | board | gh/pr-list.json @ patches/add-renovate-bump.jq |     | stamp-bump         |
+# ── fail-closed reads ──
+reviews-unreadable           | board   | gh/pr-list.json @ patches/add-renovate-bump.jq | STUB_GH_api_repos_teststuffstash_testrepo_pulls_101_reviews_per_page_100=fail | reviews-unreadable |
+list-fails                   | board   |                                                | STUB_GH=fail | list-fails  |
+post-fails                   | board   | gh/pr-list.json @ patches/add-renovate-bump.jq | STUB_GH_api_repos_teststuffstash_testrepo_pulls_101_reviews=fail | post-fails |

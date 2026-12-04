@@ -21,6 +21,7 @@ kind: Kustomization
 
 resources:
   - agent-read-rbac.yaml
+  - automerge-stamp-argo.yaml
   - claude-token.yaml
   - coordinate-argo.yaml
   - corpus-dispatch-argo.yaml

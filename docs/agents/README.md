@@ -126,7 +126,7 @@ graph TB
   subgraph loop["&lt;stack&gt;-agents · autonomous per-stack · no standing Secrets"]
     scan["coordinator-scan — DETERMINISTIC gate<br/>emits (clause, repo, item) work units"]
     coord["coordinator — judges ONE item<br/>labels/comments/merge-state only"]
-    rev["reviewer — distinct App identity<br/>self-approval blocked"]
+    rev["reviewer — distinct App identity<br/>(GitHub refuses the author's own approval)"]
   end
 
   subgraph fixns["fixer ns (== repo) · ephemeral per round"]
@@ -164,10 +164,16 @@ The design is four zones and the artifacts that cross between them:
 | **CI / verify** | the repo + the ephemeral test stack | status checks | minted per-run |
 
 The one-line rule: **the jail has authority and no containment; the loop has containment and no
-authority.** A cluster agent can propose (branch, PR, label) but never merge by hand, never
-`kubectl apply`, never touch `.github/workflows/`. Master is protected by branch protection +
-required checks — the token scope is belt, the protection rule is suspenders. The reviewer runs
-under a *distinct* GitHub App from the worker, so self-approval is structurally impossible.
+authority.** A cluster agent can propose (branch, PR, label) but never merge by hand and never
+`kubectl apply`. It CAN write `.github/workflows/` on a branch — the worker and coordinator tokens
+carry `workflows: write` (track/chassis issues and the revert chain need it) — so a workflow edit
+is held by review and the governance gates, not by the token. Master is protected by branch
+protection + required checks — the token scope is belt, the protection rule is suspenders. The
+reviewer runs under a *distinct* GitHub App from the worker, so GitHub refuses the worker's own
+approval; what keeps a worker PR from being approved without a review is that no approval path
+trusts what a worker controls: the LLM reviewer judges the diff, and the automerge stamp trusts
+the PR's author and content, never its labels ([`merge-path.md`](merge-path.md) §The automerge
+stamp, ADR-170).
 
 A corollary that keeps biting: **the Issue must be self-contained.** The worker clones only
 `/work/repo` — no homelab checkout, no `SERVICES.md`, no cluster access — and app repos

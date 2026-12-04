@@ -1,0 +1,4 @@
+CALL gh pr list --repo teststuffstash/testrepo --state open --limit 100 --json number,isDraft,labels,author,headRefName,headRefOid
+CALL gh api repos/teststuffstash/testrepo/pulls/101/reviews?per_page=100 --jq [.[] | select(.state == "APPROVED" and .commit_id == "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" and .user.login == "homelab-reviewer[bot]")] | length
+OUT automerge-stamp[testrepo]: #101 already stamped at a1a1a1a1 — nothing to do
+RC 0

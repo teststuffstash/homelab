@@ -1,0 +1,2 @@
+{"sha":"57a92bd900000000000000000000000000000000","parents":[{"sha":"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"}],"files":[
+ {"filename":"argocd/platform/argo-workflows.yaml","patch":"@@ -30,3 +30,3 @@ spec:\n   syncPolicy:\n-    automated: { prune: false }\n+    automated: { prune: true }"}]}
