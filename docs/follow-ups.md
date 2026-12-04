@@ -430,14 +430,6 @@ six OVERSIZE items pointer-ized into
       drop the default exclude. Alternative if it never does: hard-code the id list (rejected
       2026-08-12 as a frozen catalog) or `ignore_changes` (loses the widening signal).
       `docs/cloudflare.md` gotcha 3 addendum. Relates FU-156, FU-157.
-- [ ] **FU-240** — **devbox version skew (2026-09-13): CONVERGED on 0.23.0 2026-12-04.** The ARC image
-      now really runs its pin (`ENV DEVBOX_USE_VERSION` — the self-updating launcher had fetched `latest`, the
-      0.22.0 origin); Renovate `devbox CLI` rule moves the image ARG + agent-base tag on one lane/clock (#4100);
-      agent-runtime `unit` calls the baked CLI (agent-runtime#200); agent-base tag pinned (#201); lock unchanged.
-      Jail ENV 0.23.0 (claude-jail#18 merged, image rebuilt 12-04); mgmt box overlay 0.23.0 (#4120, Go 1.27
-      builder; activated + promoted 12-04 — manual bump, Renovate can't see it). **Next:** the host pin rides claude-jail's
-      `.aliases` (claude-jail PR, `export DEVBOX_USE_VERSION`) — operator merges it, then `jail-pin`; the next jail launch reads
-      0.23.0. Then archive. ADR-129, FU-237.
 - [ ] **FU-070** — **Main-repo bootstrap: MIDDLE GROUND BUILT 2026-08-03 (operator ruling —
       template repo REJECTED: unexercised templates stale by construction).** `new-stack --from
       <donor>` mechanically copies the shared surfaces from the LIVING donor checkout (content

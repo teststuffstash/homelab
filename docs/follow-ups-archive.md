@@ -10,6 +10,10 @@ scrub only the **TODO-shaped** references (`FU: FU-NNN` gap-register cells, `Tra
 the lint reds them as TODO-RETIRED); every other reference is a **provenance name** — a stable
 coordinate in a never-reused namespace — and stays untouched, forever.
 
+- **FU-240** *(archived 2026-12-04)* — **devbox version skew: converged on 0.23.0 everywhere.** ARC image runs its pin
+  (`ENV DEVBOX_USE_VERSION`, #4100) + Renovate `devbox CLI` rule (runner ARG + agent-base tag, one lane/clock);
+  agent-runtime `unit` on the baked CLI (agent-runtime#200/#201); jail ENV + host `.aliases` export (claude-jail#18/#19,
+  host via `jail-pin`); mgmt box overlay (#4120, Go 1.27 builder). Jail/host/box bump by hand the same week.
 - **FU-134** *(archived 2026-11-30)* — **Platform web search (`POST /search` on the old egress proxy): dropped by
       operator ruling** — 0 calls in 7 d (Loki, positive control), never ported to the gateway; claude rides keep
       native WebSearch, other harnesses' env card says "Web research: NO". Handler, `AGENT_SEARCH_URL` and the
