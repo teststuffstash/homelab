@@ -106,8 +106,8 @@ restore_verified() {
   nfiles="$(gh api "repos/${SLUG}/pulls/${pr}" --jq '.changed_files' 2>/dev/null)" || return 1
   # A removed file or a list longer than one page is a shape this check cannot prove: decline.
   [ -n "$files" ] && [ "$(printf '%s\n' "$files" | grep -c .)" = "$nfiles" ] || return 1
-  printf '%s\n' "$files" | grep -qvE "$files_re" && return 1
-  [ -z "$must" ] || printf '%s\n' "$files" | grep -qxF "$must" || return 1
+  grep -qvE "$files_re" <<< "$files" && return 1
+  [ -z "$must" ] || grep -qxF -- "$must" <<< "$files" || return 1
   def="$(gh api "repos/${SLUG}" --jq '.default_branch' 2>/dev/null)" || return 1
   [ -n "$def" ] || return 1
   # The PR undoes the WHOLE of <sha8>: its file set is exactly the commit's (a partial restore of a
