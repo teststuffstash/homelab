@@ -230,6 +230,14 @@ expect ansible-stopped-outcome "lease upgrade-lease-ansible-matchbox: ansible_st
 expect ansible-stopped-counter '^1$' "$(metric mgmt_lease_revert_total 'outcome="ansible_stopped"')"
 expect ansible-stopped-forward-only-unchanged "^$FO_BEFORE\$" "$(metric mgmt_lease_revert_total 'outcome="forward_only"')"
 expect ansible-stopped-not-expired '^0$' "$(metric mgmt_lease_expired .)"
+
+# 15b. the firmware BACKUP leg's lease (ADR-152 step 4: subject router-firmware/backup) past its deadline →
+#      firmware_stopped: no revert, no PR, not expired, its own counter
+LEASES="$(jq -nc --argjson l "$(lease upgrade-lease-router-firmware-backup router-firmware/backup "$A" "$A" "$A" "$PAST")" '{items:[$l]}')"
+run firmware-stopped 0
+expect firmware-stopped-outcome "lease upgrade-lease-router-firmware-backup: firmware_stopped — router-firmware/backup on" "$OUT"
+expect firmware-stopped-counter '^1$' "$(metric mgmt_lease_revert_total 'outcome="firmware_stopped"')"
+expect firmware-stopped-not-expired '^0$' "$(metric mgmt_lease_expired .)"
 expect ansible-stopped-origin-untouched "^$BEFORE\$" "$(git -C "$ORIGIN" show-ref | sha256sum)"
 expect_empty ansible-stopped-no-pr "$(grep -v 'GET branches/master' "$GH_LOG" || true)"
 

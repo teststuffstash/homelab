@@ -10,6 +10,7 @@
 #   bash scripts/opnsense-router-node.sh script-env <node>  # the opnsense/*.py env converge uses (no secrets) — the box applier reads it
 #   bash scripts/opnsense-router-node.sh killswitch-arm|killswitch-disarm|killswitch-status <node>
 #   bash scripts/opnsense-router-node.sh carp-maintenance <node> enter|leave|status   # planned failover (demotion-aware)
+#   bash scripts/opnsense-router-node.sh vm-pool|vm-snapshot|vm-rollback|vm-delsnapshot <node> [<name>]  # the box's firmware BACKUP leg
 #   bash scripts/opnsense-router-node.sh fakeisp up|down|log     # PAIR: the WAN drills' fake ISP (nx-02 netns)
 #   bash scripts/opnsense-router-node.sh probe <secs>            # PAIR: held flow + fresh connects via the trial VIP
 #
@@ -70,7 +71,7 @@ SH
       VIP="$(yq -r '.router_carp_vips[0].address | sub("/.*$"; "")' ansible/router-nodes/group_vars/opnsense.yml)"
       hyp 192.168.2.3 "cat > /root/flowprobe.py" < opnsense/router-node/flowprobe.py
       hyp 192.168.2.3 "ip route replace 100.64.0.1/32 via $VIP; python3 /root/flowprobe.py 100.64.0.1 ${NODE:-30}; ip route del 100.64.0.1/32" ;;
-    *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+    *) sed -n '5,14p' "$0" >&2; exit 2 ;;
   esac
   exit 0
 fi
@@ -78,7 +79,7 @@ fi
 case "$NODE" in
   nx02) VMID=9170 VMNAME=opnsense-nx02 PVE=192.168.2.59 WAN_BRIDGE=vmbr3 LAN_MAC=02:00:c0:a8:02:46 INV_HOST=opnsense-nx02 ;;
   pve)  VMID=9171 VMNAME=opnsense-pve  PVE=192.168.2.3  WAN_BRIDGE=vmbr3 LAN_MAC=02:00:c0:a8:02:47 INV_HOST=opnsense-pve ;;
-  *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+  *) sed -n '5,14p' "$0" >&2; exit 2 ;;
 esac
 INV=ansible/router-nodes/inventory.yml
 HOST="$(yq -r ".all.children.opnsense.hosts[\"$INV_HOST\"].ansible_host" "$INV")"
@@ -376,6 +377,29 @@ build() {
   check
 }
 
+# ---- the box's firmware BACKUP leg (mgmt/scripts/mgmt-router-firmware-backup.sh, ADR-152 step 4): the
+# node's VM on its hypervisor, by the VMID above and nothing else. vm-pool → the used % of the storage
+# holding its boot disk (read the POOL before anything writes GBs to a VM node); vm-snapshot <name> →
+# clean shutdown, snapshot (an old one of that name replaced), started again — whatever happens;
+# vm-rollback <name> → back to it, started; vm-delsnapshot <name> (none is fine).
+vm_has_snap() { pve "qm listsnapshot $VMID" | awk '{print $2}' | grep -qx -- "$1"; }
+vm_pool() {
+  local st; st="$(pve "qm config $VMID" | sed -n 's/^\(scsi0\|virtio0\|sata0\|ide0\): *\([^:,]*\):.*/\2/p' | head -1)"
+  [ -n "$st" ] || die "boot disk storage of $VMID unreadable"
+  pve "pvesm status --storage $st" | awk 'NR == 2 { gsub("%", "", $7); print $7 }'
+}
+vm_snapshot() {
+  local n="${1:?snapshot name}" rc=0
+  pve "qm shutdown $VMID --timeout 180" || { pve "qm start $VMID" >/dev/null 2>&1; die "clean shutdown of $VMID failed (start re-issued)"; }
+  if vm_has_snap "$n"; then pve "qm delsnapshot $VMID $n" || rc=1; fi
+  [ $rc = 0 ] && { pve "qm snapshot $VMID $n --description 'box firmware leg: before an update ($(date -u +%FT%TZ))'" || rc=1; }
+  pve "qm start $VMID" || die "qm start $VMID failed after the snapshot"
+  [ $rc = 0 ] || die "snapshot $n of $VMID failed (the VM is started again)"
+  log "snapshot $n of $VMID ($VMNAME) taken, VM started"
+}
+vm_rollback() { pve "qm rollback $VMID ${1:?snapshot name} --start 1" || die "rollback of $VMID to $1 failed"; log "$VMID ($VMNAME) rolled back to $1, started"; }
+vm_delsnapshot() { if vm_has_snap "${1:?snapshot name}"; then pve "qm delsnapshot $VMID $1" || die "delsnapshot $1 of $VMID failed"; fi; }
+
 case "$cmd" in
   build) build ;;
   converge) converge ;;
@@ -385,5 +409,9 @@ case "$cmd" in
   killswitch-disarm) killswitch_disarm ;;
   killswitch-status) killswitch_status ;;
   carp-maintenance) carp_maintenance "${3:?enter|leave|status}" ;;
-  *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+  vm-pool) vm_pool ;;
+  vm-snapshot) vm_snapshot "${3:-}" ;;
+  vm-rollback) vm_rollback "${3:-}" ;;
+  vm-delsnapshot) vm_delsnapshot "${3:-}" ;;
+  *) sed -n '5,14p' "$0" >&2; exit 2 ;;
 esac

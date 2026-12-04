@@ -1134,7 +1134,9 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
   fail/error retried by the next daily pass. Shares the weekly drill's lock (`OPN_DRILL_LOCK`) — a trial
   that meets a running drill refuses (`error`) and retries the next day.
 - **No lease, no window**: the target is no production state and the revert is structural — the
-  baseline moves only on a PASS. The ⚓ lease opens with the BACKUP leg (not built).
+  baseline moves only on a PASS. The ⚓ lease opens with the BACKUP leg
+  ([§Router firmware — the BACKUP leg](#router-firmware--the-backup-leg)), which installs only the
+  version this leg records as the baseline.
 - **One VM**: the pass holds the router verdict's flock (`/var/lib/mgmt-router/.lock`) for its whole
   run. A promote replaces the baseline's `snaptime`, so every carried PR verdict re-runs on the new
   firmware (§The router surface, the content key) — by design.
@@ -1153,6 +1155,54 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
 - **Proven by hand 2026-12-02** (the seat, the same verbs, the box's flock held): `offer` read
   26.7.7 → 26.7.10p1 offered; `candidate` built 26.7.10p1 (os-frr 2.1_1) in 4 min; master@2fcedfe0's
   harness PASS on it (steps 1 2 4 5 all, every play + script); `promote` → `baseline` = 26.7.10p1.
+
+### Router firmware — the BACKUP leg
+
+ADR-152 program step 4, its second leg: the live CARP BACKUP takes exactly the firmware the test-VM
+leg judged. [`mgmt/scripts/mgmt-router-firmware-backup.sh`](../mgmt/scripts/mgmt-router-firmware-backup.sh),
+run by the `mgmt-router-firmware` unit right after the test-VM leg (whatever that leg's outcome); mode from
+master's policy (`router_firmware.backup.mode`: `off` | `shadow` | `on`, landed `shadow` — the operator
+flips it). The header is the step list; the shape:
+
+- **Which version**: the test-VM leg records the version its baseline holds (`firmware/baseline` under
+  `/var/lib/mgmt-router` — the offer's `from`, moved by a promote). The BACKUP's own `firmware/check`
+  (through [the mirror](#the-router-package-mirror)) must offer EXACTLY that version, or the pass is
+  `wait`: an offer the test VM has not judged waits for the pass after its promote. A major is `major`
+  (attended). The confirm reads the running version too, so a series head that moved between the check
+  and the update reverts rather than lands unjudged.
+- **Which node**: the CARP BACKUP, read live with the converge's resolver (`ans_carp_map` +
+  `ans_carp_backup`: one MASTER + one BACKUP, hasync config sync off), never a name. The MASTER is never
+  touched here; its leg (through `carp-maintenance`) is not built.
+- **Preflight, read-only and in `shadow` too**: a declared window holds the pass (`held`); a lease of
+  this leg already standing, the BACKUP failing its serving-rules `check`
+  (`scripts/opnsense-router-node.sh check`), or its hypervisor's VM storage at or above `pool_max`
+  (`vm-pool`) refuses it (`refused`). Nothing is touched before all of them pass.
+- **The bracket (`on`)**: a declared window + the ⚓ lease `upgrade-lease-router-firmware-backup`
+  (subject `router-firmware/backup`, `cap_min`); a CLEAN-shutdown snapshot `fw-pre` (`vm-snapshot` —
+  the VM is started again whatever happens) and the node back as BACKUP on its old version; then
+  `firmware/update` as the `firmware` user, with the reboot it asks for.
+- **Confirm**: the running version IS the target, the serving-rules `check` passes, and the pair's CARP
+  map is unchanged (`mgmt_fwb_confirm`) → snapshot dropped, lease deleted, window closed: `updated`.
+- **Revert**: anything else → `vm-rollback fw-pre` (started) and the same three reads against the old
+  version: confirmed → `reverted`, lease and window ended; not confirmed → `stopped`, lease and window
+  KEPT. Both write the STOP marker `firmware/backup-stopped`: the test VM passed what the BACKUP failed,
+  and every later pass refuses until a human reads why and removes it. A lease left past its deadline is
+  the lease loop's `firmware_stopped` (never a revert PR — the snapshot was the revert).
+- **Why a snapshot, not the node-local config restore** of §Router config converge: a firmware update
+  changes packages and the kernel, which a `config.xml` copy cannot restore. The clean shutdown costs the
+  pair its redundancy for a minute more than the update's own reboot; a BACKUP reboot is the pair's
+  proven move.
+- **Credentials**: the `firmware` pair (check, update, reboot), the `automation` pair (the CARP map and
+  the `check`), the pve key (the hypervisor verbs — `scripts/opnsense-router-node.sh vm-*`, by the
+  node's VMID and nothing else). All already in `/var/lib/mgmt/env` / on the box.
+- **Metrics + belt**: `mgmt_router_firmware_backup_*` in `mgmt_router_firmware_backup.prom` (mode, outcome
+  — `off`/`current`/`major`/`unknown`/`wait`/`shadow`/`held`/`refused`/`updated`/`reverted`/`stopped`/`error`
+  — the STOP marker, last run, last update + version). ONE alert, `MgmtRouterFirmwareBackupStopped`
+  ([`router-firmware.yaml`](../argocd/resources/mgmt-metrics/router-firmware.yaml)): the marker stands.
+  Production falling behind is the belt's `MgmtRouterFirmwareBehind`, whatever the leg's outcome. By
+  hand: `systemctl start mgmt-router-firmware` runs both legs. Fixtures: `mgmt_fwb_action` and
+  `mgmt_fwb_confirm` in `mgmt/scripts/mgmt-router-firmware-test.sh`; the lease outcome in
+  `mgmt-lease-test.sh`.
 
 ### The router package mirror
 
@@ -1236,7 +1286,8 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
 | Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
 | CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | — (the set + read-back proven by hand on 9110 only, 2026-12-04; the CARP nodes READ only) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
-| Router firmware on the CARP nodes (`core/firmware/check` → `update` → `upgrade`, per node) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's BACKUP → MASTER legs under one lease — ROADMAP §Deploy paths; not built |
+| Router firmware, CARP BACKUP (`mgmt-router-firmware-backup`, after the test-VM leg — §Router firmware — the BACKUP leg) | unattended by policy once `router_firmware.backup.mode: on` (lands `shadow`) | — | fixtures `mgmt_fwb_action` / `mgmt_fwb_confirm`; belt `MgmtRouterFirmwareBackupStopped` | a clean shadow pass, then `on` and the first box-run update |
+| Router firmware, CARP MASTER (`core/firmware/check` → `update` → `upgrade`) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's MASTER leg (through `carp-maintenance`) — ROADMAP §Deploy paths; not built |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |
 | ci-runner VM replace (`runner-maintenance`; `apply_vm_recreate.main`, §Non-Talos VMs) | attended: `devbox run runner-maint -- run <plan-id> <vm>`; the box wiring is **on** since 2026-11-14 (`mode: "on"`; shadow homelab#3366 → on after a clean shadow tick on be5f7fcf) | 2026-10-08 (attended) | both runners recreated by the verb; §Non-Talos VMs below. 2026-11-14: the box recreated both runners unattended twice — each VM replaced cleanly, each gate failed on signals not about the VM, closed by the seat (→ #3370, #3372) | the first unattended run that closes clean (no runner template change since #3372) |

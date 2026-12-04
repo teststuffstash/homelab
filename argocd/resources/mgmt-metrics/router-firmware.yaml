@@ -90,3 +90,27 @@ spec:
               mgmt_router_firmware_major_trial_result{result="pass"} — says whether master's router code
               converges and serves on it, docs/opnsense-test-vm.md §The major trial), `current`/`shadow` with an offer standing = read the journal. Rerun: `systemctl
               start mgmt-router-firmware`. docs/management-box.md §MB3 "Router firmware — the test-VM leg".
+        # The BACKUP leg (ADR-152 step 4, mgmt/scripts/mgmt-router-firmware-backup.sh) STOPPED: an update on
+        # the CARP BACKUP did not confirm (wrong version, serving-rules check, CARP map moved) and the leg
+        # rolled it back to its snapshot (`reverted`), or the rollback did not confirm either (`stopped`,
+        # lease + window kept). Either way the test VM passed what the BACKUP failed, and every later pass
+        # refuses until a human reads why and removes the marker — the pair runs without redundancy until
+        # then only in the `stopped` case. `for` 5m: the marker is a latch, not a flap.
+        - alert: MgmtRouterFirmwareBackupStopped
+          expr: |
+            mgmt_router_firmware_backup_stopped == 1
+          for: 5m
+          # triage none: the cause is the leg's STOP marker + journal on the box, not cluster state
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The router firmware BACKUP leg stopped: an update on the CARP BACKUP did not confirm"
+            description: >-
+              The box's BACKUP leg updated the CARP BACKUP to the version test VM 9110 passed, and the
+              confirm failed. mgmt_router_firmware_backup_outcome: `reverted` = rolled back to the
+              pre-update snapshot and confirmed on the old version (the pair is whole); `stopped` = the
+              rollback did not confirm either — read the node now (`scripts/opnsense-router-node.sh check
+              <node>`, CARP status), the window and lease upgrade-lease-router-firmware-backup are kept.
+              Why: the marker `/var/lib/mgmt-router/firmware/backup-stopped` and `journalctl -u
+              mgmt-router-firmware` on the box. Every pass refuses until a human removes the marker
+              (and, for `stopped`, deletes the lease). docs/management-box.md §MB3 "Router firmware —
+              the BACKUP leg".

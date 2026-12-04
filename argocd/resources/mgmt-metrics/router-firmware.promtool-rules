@@ -31,3 +31,10 @@ groups:
         labels:
           severity: warning
           triage: none
+      - alert: MgmtRouterFirmwareBackupStopped
+        expr: |
+          mgmt_router_firmware_backup_stopped == 1
+        for: 5m
+        labels:
+          severity: warning
+          triage: none
