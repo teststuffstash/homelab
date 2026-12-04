@@ -146,17 +146,20 @@ rnode() { ( cd "$REPO" && OPN_TEST_PVE_KEY="${PVE_SSH_KEY:-/var/lib/mgmt/pve-ssh
 # fwjob <host> <deadline-s> [<want version>] — wait out a firmware job; a `reboot` ask is honoured. INFORMATIONAL:
 # the job's status is never the verdict (upgradestatus reported `error` for an update that landed, 2026-09-29 —
 # opnsense-test-vm-bootstrap.sh wait_firmware_job); the confirm judges by outcome. An unreadable status (the
-# node rebooting by itself) keeps waiting; <want> already running ends the wait early.
+# node rebooting by itself) keeps waiting; <want> running ends the wait only while the status cannot speak
+# (unreadable or `error`) — never ahead of a `done`/`reboot` the job still owes.
 fwjob() {
   local h="$1" end=$(( $(date +%s) + $2 )) want="${3:-}" st
   sleep 10
   while [ "$(date +%s)" -lt "$end" ]; do
-    [ -n "$want" ] && [ "$(version "$h")" = "$want" ] && return 0
     st="$(fwapi "$h" GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\037' | jq -r '.status // empty' 2>/dev/null)" || st=""
     case "$st" in
       done) return 0 ;;
       reboot) log "firmware job on $h asks for a reboot"; fwapi "$h" POST core/firmware/reboot >/dev/null || true; return 0 ;;
-      error) log "firmware job on $h: error — $(fwapi "$h" GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\011\013-\037' | jq -r '.log // empty' 2>/dev/null | tail -3 | tr '\n' ' ')"; return 1 ;;
+      ''|error)   # the status cannot speak (rebooting, or the 2026-09-29 false `error`): the version may
+        if [ -n "$want" ] && [ "$(version "$h")" = "$want" ]; then log "firmware job status '${st:-unreadable}', $h runs $want — waited out"; return 0; fi
+        [ "$st" = error ] || { sleep 15; continue; }
+        log "firmware job on $h: error — $(fwapi "$h" GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\011\013-\037' | jq -r '.log // empty' 2>/dev/null | tail -3 | tr '\n' ' ')"; return 1 ;;
     esac
     sleep 15
   done
