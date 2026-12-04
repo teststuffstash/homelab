@@ -7,12 +7,16 @@
 #   bash scripts/opnsense-drill.sh --router --standby         # ...converged with the STANDBY profile
 #   bash scripts/opnsense-drill.sh --router --wan bridged     # ...WAN = virtio on a host bridge + THROUGHPUT
 #   bash scripts/opnsense-drill.sh --major 27.1 [--ref <rev>] # the MAJOR TRIAL (jail or the box's firmware leg)
+#   bash scripts/opnsense-drill.sh --from 25.7 --major 26.1,26.7  # ...born on an OLDER series, majors in order
 #
 # --major X.Y: the plain drill with one stage more — after the build (prod's series head), the VM takes
 # the offered major by the official path (bootstrap `upgrade-major`), THEN the converge, the probes and
 # the compare run on it: master's router code judged on the next major on a throwaway VM, never on 9110
 # (docs/opnsense-test-vm.md §The major trial). Never writes the weekly metrics or score state — the
 # firmware leg publishes the trial's verdict (mgmt/scripts/mgmt-router-firmware.sh).
+# --from X.Y (with --major): born on that older series instead (its nano image on nx-02:
+# OPN_TEST_NANO_IMG or local:iso/OPNsense-<X.Y>-nano-amd64.img), then each comma-listed major in order —
+# a real major to prove the path on before the next one exists (26.1 → 26.7 needs only the 26.1 image).
 #
 # --router: the same drill in the future router's shape (docs/opnsense-test-vm.md §The router
 # rehearsal): WAN = nx-02's dark eno2 by PCI passthrough (machines.yaml router_wan_pci), DHCP,
@@ -78,7 +82,7 @@
 # Exit: 0 drill passed, 1 a stage failed (report says which), 2 refused / environment.
 set -euo pipefail
 
-REF=HEAD; KEEP=0; ROUTER=0; STANDBY=0; WAN_MODE=passthrough; MAJOR=''
+REF=HEAD; KEEP=0; ROUTER=0; STANDBY=0; WAN_MODE=passthrough; MAJOR=''; FROM=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="$2"; shift 2 ;;
@@ -87,11 +91,14 @@ while [ $# -gt 0 ]; do
     --standby) STANDBY=1; shift ;;
     --wan) WAN_MODE="$2"; shift 2 ;;
     --major) MAJOR="$2"; shift 2 ;;
+    --from) FROM="$2"; shift 2 ;;
     *) sed -n '2,66p' "$0" >&2; exit 2 ;;
   esac
 done
 [ "$STANDBY" -eq 0 ] || [ "$ROUTER" -eq 1 ] || { echo "--standby needs --router" >&2; exit 2; }
-[ -z "$MAJOR" ] || { [[ "$MAJOR" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "--major takes a series (X.Y), got '$MAJOR'" >&2; exit 2; }
+[ -z "$FROM" ] || { [ -n "$MAJOR" ] && [[ "$FROM" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "--from X.Y needs --major" >&2; exit 2; }
+                    export OPN_TEST_SERIES="$FROM" OPN_TEST_NANO_VERSION="$FROM"; }
+[ -z "$MAJOR" ] || { [[ "$MAJOR" =~ ^[0-9]+\.[0-9]+(,[0-9]+\.[0-9]+)*$ ]] || { echo "--major takes series (X.Y[,X.Y…]), got '$MAJOR'" >&2; exit 2; }
                      [ "$ROUTER" -eq 0 ] || { echo "--major and --router are separate drills" >&2; exit 2; }; }
 case "$WAN_MODE" in passthrough) ;; bridged) [ "$ROUTER" -eq 1 ] || { echo "--wan bridged needs --router" >&2; exit 2; } ;;
   *) echo "--wan passthrough|bridged" >&2; exit 2 ;; esac
@@ -419,12 +426,14 @@ rm -f "$SEC/carry.xml"   # --router: the seed is on the VM now; the decrypted ba
 # The official path's major on the freshly built series head; everything after runs on the result.
 if [ -n "$MAJOR" ]; then
   stage upgrade
-  if OPN_TEST_MAJOR="$MAJOR" bootstrap upgrade-major > "$WORK/upgrade.log" 2>&1; then
-    rep "- major upgrade → $MAJOR: $(grep -E '^(version|plugin):' "$WORK/upgrade.log" | tr '\n' ' ')"
-  else
-    tail -30 "$WORK/upgrade.log" >&2 || true
-    fail "the VM did not take major $MAJOR: $(grep -E 'ERROR' "$WORK/upgrade.log" | tail -1)"; exit 1
-  fi
+  for m in ${MAJOR//,/ }; do
+    if OPN_TEST_MAJOR="$m" OPN_TEST_SERIES="$m" bootstrap upgrade-major > "$WORK/upgrade-$m.log" 2>&1; then
+      rep "- major upgrade → $m: $(grep -E '^(version|plugin):' "$WORK/upgrade-$m.log" | tr '\n' ' ')"
+    else
+      tail -30 "$WORK/upgrade-$m.log" >&2 || true
+      fail "the VM did not take major $m: $(grep -E 'ERROR' "$WORK/upgrade-$m.log" | tail -1)"; exit 1
+    fi
+  done
 fi
 
 # ================================================================ probe setup ===================
