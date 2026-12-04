@@ -8,7 +8,7 @@
 
 Exit 0 prints one JSON array of strings — the argv that follows the launcher's name. Exit 2 refuses the unit
 (one line on stderr, nothing on stdout, no read). `argv` reads the repo's worker pods and writes nothing.
-`create` reads the namespace's session pods and issues the gate's delete and create.
+`create` reads the namespace's session pods, issues the gate's delete and create, and waits for the created pod to be Ready.
 `launch` makes no read: it prints `["--launch", "<launch line>"]` or refuses (exit 2).
 """
 
@@ -189,6 +189,14 @@ def create(argv: list[str]) -> int:
     if c.returncode:
         print(f"PREFLIGHT REFUSED (atomic): {c.stderr.strip()}", file=sys.stderr)
         return 3
+    try:
+        w = subprocess.run(["kubectl", "-n", ns, "wait", "--for=condition=Ready", f"pod/{pod}", "--timeout=180s"],
+                           capture_output=True, text=True, check=False)
+        not_ready = bool(w.returncode)
+    except OSError:
+        not_ready = True
+    if not_ready:
+        print(f"scan-island: dispatch: pod not Ready: {pod}", file=sys.stderr)
     print(f"created {ns}/{pod}")
     return 0
 
