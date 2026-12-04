@@ -12,7 +12,8 @@
     "/properties/lane": ["SCAN-LANE-WALK"],
     "/properties/hold": ["SCAN-HOLD-STRUCTURAL", "SCAN-HOLD-TRANSIENT", "SCAN-CLAUSE-QUEUED"],
     "/properties/open_pr_list": ["SCAN-CLAUSE-GOAL"],
-    "/properties/issue_comments_read": ["SCAN-CLAUSE-GOAL"]
+    "/properties/issue_comments_read": ["SCAN-CLAUSE-GOAL"],
+    "/properties/facts_file": ["SCAN-HOLD-TRANSIENT"]
   },
   "properties": {
     "doorbell": {
@@ -100,6 +101,16 @@
         "properties": {
           "body": {"type": "string"}
         }
+      }
+    },
+    "facts_file": {
+      "description": "The facts file `python -m scan_island.scan.facts <owner/repo>` prints and the holds and the pass read as `--facts <file>` (SCAN-HOLD-TRANSIENT): `live_workers` the issue numbers of the live workers (once each), `session_pods` the issue numbers of the live session pods, `live_worker_pods` the number of live worker pods, which the WIP ceiling counts. Other keys are not refused.",
+      "type": "object",
+      "required": ["live_workers", "session_pods"],
+      "properties": {
+        "live_workers": {"type": "array", "items": {"type": "integer"}},
+        "session_pods": {"type": "array", "items": {"type": "integer"}},
+        "live_worker_pods": {"type": "integer", "minimum": 0}
       }
     }
   }

@@ -212,7 +212,8 @@
         "Infisical RENOVATE_GH_APP_PRIVATE_KEY",
         "KeePass github-renovate-app",
         "~/.claude/homelab-github-renovate/",
-        "org Actions secrets RENOVATE_APP_*"
+        "org Actions secrets RENOVATE_APP_* (retiring with homelab#4113)",
+        "`release` environment secrets RENOVATE_APP_* (master-only; tofu/github/actions_secrets.tf)"
       ],
       "bootstrap": {
         "redirect_port": 8770,
@@ -400,7 +401,8 @@
         "Infisical DEPLOY_GH_APP_PRIVATE_KEY",
         "KeePass github-deploy-app",
         "~/.claude/homelab-github-deploy/",
-        "org Actions secrets DEPLOY_APP_*"
+        "org Actions secrets DEPLOY_APP_* (retiring with homelab#4113)",
+        "`release` environment secrets DEPLOY_APP_* (master-only; tofu/github/actions_secrets.tf)"
       ],
       "bootstrap": {
         "redirect_port": 8769,
