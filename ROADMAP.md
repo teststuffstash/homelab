@@ -327,7 +327,7 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    report-only **major trial** on the drill VM first (docs/opnsense-test-vm.md §The major trial). **Test-VM leg built 2026-12-02**
    (`mgmt-router-firmware`, daily; offer → candidate → master's harness → promote | discard; landed
    `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). Next:
-   the first box-run promote, then the BACKUP leg (its fetch path is FU-297 (1): the LAN mirror).
+   the first box-run promote, then the BACKUP leg (its fetch path is FU-297 (1): the LAN mirror on the box, docs/management-box.md §The router package mirror).
 
 Not in the program: Proxmox hosts (attended until FU-306 + compute HA), substrate through Renovate
 (#1988's row). FU-298's ACME register 404 stays a drill workaround.

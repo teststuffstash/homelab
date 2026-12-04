@@ -1150,6 +1150,37 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
   26.7.7 → 26.7.10p1 offered; `candidate` built 26.7.10p1 (os-frr 2.1_1) in 4 min; master@2fcedfe0's
   harness PASS on it (steps 1 2 4 5 all, every play + script); `promote` → `baseline` = 26.7.10p1.
 
+### The router package mirror
+
+The CARP BACKUP has no WAN behind the gate, so it cannot reach `pkg.opnsense.org` (`mgmt_router_firmware_read_ok{node="opnsense-pve"}` 0, read
+2026-12-04 — the firmware belt's `MgmtRouterFirmwareUnread`). Ruled 2026-11-30 (FU-297 (1)): it fetches
+from a LAN mirror on this box — not a route via the peer, not a swap window. The box serves a
+**pull-through cache** of `pkg.opnsense.org` at **`http://192.168.2.53/`** (nginx in
+[`default.nix`](../mgmt/nixos/hosts/mgmt/default.nix), port 80 open to `192.168.2.0/24` only), the
+same paths as upstream (`/FreeBSD:15:amd64/26.7/latest/…`, `…/sets/…`). Every router may use it; the
+nodes share the box's L2.
+
+- **Trust**: packages and sets are signed and the router verifies them (`pkg` fingerprints, the
+  sets' `.sig`), so plain HTTP adds none. Upstream is fetched over verified TLS.
+- **One caching rule for every path**: upstream sends ETag/Last-Modified and no cache headers, so a
+  stored file is re-validated after a minute with a conditional GET (304 when unchanged — the
+  mutable `meta.conf`/`packagesite.pkg`/`changelog.txz` stay current, the versioned `.pkg` and sets
+  cost a header) and served stale while upstream is unreachable. No list of filenames to go stale.
+  `X-Cache-Status` on every reply says which (`MISS`/`HIT`/`REVALIDATED`/`STALE`).
+- **A cache, not storage**: `/var/cache/nginx/opnsense-pkg`, 30 GB cap, 120 d idle eviction; deleting
+  it loses nothing.
+- **It cannot wedge the box**: the upstream name resolves per request, so DNS down at boot or at
+  activation does not fail the unit (a failed unit degrades systemd — what mgmt-confirm's gate reads).
+- **Detection**: no belt of its own. A node that fetches through it reads `firmware/check` through
+  it, so a broken mirror is that node's `MgmtRouterFirmwareUnread` — the existing alert
+  ([§MB2](#mb2-detection--the-drift-belt-and-the-health-probe-are-the-same-probe)).
+- **Proven 2026-12-04** on the box before merge (the built closure's nginx config, on loopback):
+  `meta.conf` MISS → HIT → REVALIDATED after 60 s; `kernel-26.7.10-amd64.txz` (33 MB) MISS 1.9 s →
+  HIT 0.05 s, byte-identical to upstream.
+- **Not yet**: which node points at it, and how — a router's firmware settings are the `firmware`
+  API user's (the ACL that also installs; `automation` never holds it), so the setting rides the
+  box's firmware path, not a converge play (the BACKUP leg, ROADMAP §Deploy paths step 4).
+
 ### The capability ledger — what the box has been TESTED doing on its own (FU-097)
 
 The one answer to "what does the box do on its own, what is attended, and what is still a human at
