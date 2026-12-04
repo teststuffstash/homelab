@@ -1,0 +1,3 @@
+CALL gh pr list --repo teststuffstash/testrepo --state open --limit 100 --json number,isDraft,labels,author,headRefName,headRefOid
+OUT automerge-stamp[testrepo]: #101 NOT STAMPED — carries automerge+dependencies but author '{{author}}' / head '{{ref}}' matches no trust arm (labels select the lane, they do not earn the approval)
+RC 0

@@ -3213,3 +3213,20 @@ Cloudflare-proxy providers — it bypasses ADR-168 (found by the #3768 review, 2
 **Consequences:** a stack's new bucket is a claim edit; a new alias prefix, adoption or Infisical key is a
 line in the Composition (platform PR). Removing a whole entry orphans (no Delete);
 removing one item from an entry that stays destroys that item (an ordinary apply). The Infisical project is the Composition's constant.
+
+### ADR-170 — The automerge stamp runs in-cluster and trusts author + content, never labels (2026-12-04)
+**Status:** Accepted (operator ruling 2026-12-04, "stamp in-cluster"); phase 1 runs beside the hosted reusable.
+Supersedes the hosted `renovate-approve` reusable as the approver of the `automerge` lane.
+**Decision:** the mechanical lane's approval is a deterministic in-cluster pass
+(`agents/automerge-stamp.sh`, exporter edge + `*/15` CronWorkflow, the `homelab-reviewer` token ESO
+already mints) that approves a labelled PR only on a trust arm — a Renovate/deploy App author, a
+byte-for-byte revert restore by the agents App, or the box's lease revert — pinned to the judged head.
+Predicate, arms and phases: [agents/merge-path.md §The automerge stamp](agents/merge-path.md#the-automerge-stamp-mp-t15-adr-170) (FSM MP-T15).
+**Considered:** keep the hosted reusable and tighten its predicate (rejected — an approver key in the
+Actions plane and a rule a branch can edit are what the merge path keeps in-cluster everywhere else); require the
+`iac-sentinel` status for reverts (rejected — four repos only, and green for any head that touches no
+CI-gate path); stamp on the agents App author alone (rejected — that identity is every worker's).
+**Why:** an approval identity belongs where the other merge-path identities already live (ADR-093,
+ADR-111): in-cluster, behind ESO, judged by code only master carries.
+**Consequences:** phase 2 retires the reusable, its callers and the reviewer org Actions secrets
+(operator admin-merges + a `github-tofu` apply). The trust anchor moves to the producer Apps' keys.

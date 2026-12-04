@@ -1,0 +1,3 @@
+CALL gh pr list --repo teststuffstash/testrepo --state open --limit 100 --json number,isDraft,labels,author,headRefName,headRefOid
+OUT automerge-stamp[testrepo]: no mechanical-lane PRs
+RC 0

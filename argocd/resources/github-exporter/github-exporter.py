@@ -118,6 +118,10 @@ SENTINEL_WEBHOOK_URL = os.environ.get("SENTINEL_WEBHOOK_URL", "").strip()
 # Sensor lands a POST connection-refuses, carried by the dispatcher's best-effort try/except —
 # the same ride-ahead-of-its-Sensor contract the sentinel edge shipped under.
 UPDATE_PR_WEBHOOK_URL = os.environ.get("UPDATE_PR_WEBHOOK_URL", "").strip()
+# ADR-170 (MP-T15) stamp edge: /automerge-stamp doorbell — the in-cluster automerge stamp
+# (agents/automerge-stamp.sh via its Sensor) approves the mechanical lane. Empty = disabled (the
+# stamp's */15 cron backstop still serves).
+STAMP_WEBHOOK_URL = os.environ.get("STAMP_WEBHOOK_URL", "").strip()
 # The tofu `protected_repos` four that actually carry the required `iac-sentinel` status check
 # (repo_rulesets.tf, mirrored by scripts/iac-sentinel.sh's own SENTINEL_REPOS) — POSTing for a
 # repo outside this set would wake a Sensor evaluation whose merge wait doesn't depend on it.
@@ -179,6 +183,7 @@ _cired_dispatched = set()   # (repo, number, head_sha, run_attempt) already red-
 _conflict_dispatched = set()  # (repo, number, head_sha) already conflict-doorbelled this lifetime (FU-144)
 _sentinel_dispatched = set()  # (repo, number, head_sha) already sentinel-doorbelled this lifetime (homelab#650)
 _behind_dispatched = set()    # (repo, number, head_sha) already updater-doorbelled this lifetime (ADR-111 #743)
+_stamp_dispatched = set()     # (repo, number, head_sha) already stamp-doorbelled this lifetime (ADR-170)
 _merged_rung = set()          # (repo, number) already merge-doorbelled this lifetime (ADR-106 (6))
 _queued_prev = {}             # repo -> {dispatchable-queued issue numbers last poll} (#459: the appearance-edge's only memory)
 _open_prs_prev = {}           # repo -> open PR numbers last poll; a vanished number is a merge candidate
@@ -821,6 +826,41 @@ def maybe_dispatch_behind(repo, number, head_sha, *, merge_state, ci_state, arme
         print(f"behind-edge: POST failed for {repo}#{number}: {e}", flush=True)
 
 
+def maybe_dispatch_stamp(repo, number, head_sha, *, labels):
+    """ADR-170 (MP-T15) stamp edge: POST /automerge-stamp when a head not seen before appears on a
+    PR in the mechanical lane — labelled `automerge` AND `dependencies`, not `major` — so the
+    in-cluster stamp (agents/automerge-stamp.sh) approves it within a poll instead of the */15
+    cron.
+
+    A DOORBELL, never a verdict: the payload is {repo} (number/head ride along for the log), and
+    the predicate here is the LANE only. Who authored the PR, whether a revert restores, whether
+    the head is already approved — the script re-derives all of it from GitHub with the reviewer
+    token, so an over-ring costs one pr-list read and can never earn an approval. Deduped per
+    (repo, number, head_sha): a new push re-rings (its approval was dismissed with the old head),
+    a quiet poll stays quiet. Best-effort, sibling contract: a POST failure never disturbs the
+    metrics poll, and is NOT remembered, so the next poll retries."""
+    if not STAMP_WEBHOOK_URL or not head_sha:
+        return
+    if not ("automerge" in labels and "dependencies" in labels and "major" not in labels):
+        return
+    key = (repo, str(number), head_sha)
+    if key in _stamp_dispatched:
+        return
+    payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
+    body = json.dumps(payload).encode()
+    try:
+        req = urllib.request.Request(
+            STAMP_WEBHOOK_URL, data=body,
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            resp.read()
+        _stamp_dispatched.add(key)
+        print(f"stamp-edge: POST /automerge-stamp for {repo}#{number} @ {head_sha[:8]}", flush=True)
+    except Exception as e:
+        print(f"stamp-edge: POST failed for {repo}#{number}: {e}", flush=True)
+
+
 def maybe_dispatch_merged(repo, vanished):
     """ADR-106 (6) merge doorbell: a MERGE previously woke nothing anywhere — reviewer rings at
     verdict, the ride at its own exit, but auto-merge completes minutes later and the
@@ -1300,6 +1340,10 @@ def collect_open_prs(lines):
                     ci_state=ci_state,
                     armed=pr.get("autoMergeRequest") is not None,
                 )
+                # ADR-170 (MP-T15) stamp edge: POST /automerge-stamp on a new head of a PR in the
+                # mechanical lane — labels + headRefOid already ride this walk, zero extra calls.
+                maybe_dispatch_stamp(repo["name"], pr["number"], pr.get("headRefOid") or "",
+                                     labels=label_names)
                 # FU-166(a): the codeowner-park vs reflex-wait split, first-class series (was a
                 # 600s direct-gh poll in meta-needs-attention.sh clause 4 — against the one-poller
                 # doctrine and FU-084's API pool). ci green folds INTO the predicate here, so the
@@ -3556,6 +3600,39 @@ def self_test():
     finally:
         urllib.request.urlopen, SENTINEL_WEBHOOK_URL = saved_urlopen, saved_url
 
+    # ── ADR-170 (MP-T15) stamp edge ───────────────────────────────────────────────────────────────
+    # The lane predicate (both labels, never `major`), the {repo, number, head_sha} payload and the
+    # per-head dedup, on the same recorded-urlopen seam. The edge never decides trust: an
+    # agent-authored PR wearing the labels still rings (the script refuses it) — pinned below so a
+    # later "optimization" that reads the author here is a visible change of contract.
+    global STAMP_WEBHOOK_URL
+    saved_urlopen, saved_url = urllib.request.urlopen, STAMP_WEBHOOK_URL
+    urllib.request.urlopen = _record
+    STAMP_WEBHOOK_URL = "http://agent-loop.invalid/automerge-stamp"
+    try:
+        def stamp(repo, number, head_sha, labels):
+            del posted[:]
+            maybe_dispatch_stamp(repo, number, head_sha, labels=set(labels))
+            return list(posted)
+
+        lane = {"automerge", "dependencies"}
+        fired = stamp("homelab", 4100, "a1" * 20, lane)
+        assert len(fired) == 1, fired
+        assert fired[0][0] == STAMP_WEBHOOK_URL
+        assert fired[0][1] == {"repo": "homelab", "number": "4100", "head_sha": "a1" * 20}, fired[0][1]
+        assert stamp("homelab", 4100, "a1" * 20, lane) == [], "repeat head must not re-ring"
+        assert stamp("homelab", 4100, "b2" * 20, lane), "a new head must re-ring (its approval was dismissed)"
+        assert stamp("homelab", 4101, "c3" * 20, {"automerge"}) == [], "one label is not the lane"
+        assert stamp("homelab", 4102, "d4" * 20, {"dependencies"}) == [], "one label is not the lane"
+        assert stamp("homelab", 4103, "e5" * 20, lane | {"major"}) == [], "a major is never stamped"
+        assert stamp("homelab", 4104, "", lane) == [], "no head sha, nothing to dedup on"
+        assert stamp("oracle-fleet", 7, "f6" * 20, lane | {"agent/queued"}), \
+            "the edge rings on the lane alone; trust is the script's call"
+        STAMP_WEBHOOK_URL = ""
+        assert stamp("homelab", 4105, "a7" * 20, lane) == [], "empty URL = the edge is off"
+    finally:
+        urllib.request.urlopen, STAMP_WEBHOOK_URL = saved_urlopen, saved_url
+
     # ── homelab#648: first-poll job-timings skip and flag clearing ────────────────────────────────
     # Test that the _first_successful_poll branch gates job-timing collection and that the flag
     # clears once collect_workflow_runs succeeds, not when all collectors do.
@@ -4432,7 +4509,7 @@ def self_test():
           "runner-pool split + busy-slot gauge (ask-D instrument), issue "
           "lifecycle series with re-queue first-epoch rule, first-poll job-timings skip when "
           "_first_successful_poll flag is set, sentinel head-changed edge-trigger, "
-          "updater behind edge-trigger (ADR-111 #743), armed+BEHIND no-approval detector (homelab#1896), "
+          "automerge-stamp edge-trigger (ADR-170), updater behind edge-trigger (ADR-111 #743), armed+BEHIND no-approval detector (homelab#1896), "
           "cired edge-trigger direct coverage with real run_attempt dedup (homelab#1187), "
           "rollup-path run_attempt propagation through collect_open_prs, "
           "REST-fallback-path run_attempt propagation through collect_open_prs, "

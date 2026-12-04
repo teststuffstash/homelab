@@ -26,6 +26,7 @@ diagram: |
       Behind --> Green: branch_updated (MP-T02) — NOT new content
       Behind --> Conflicted: merge_conflict_422 (MP-T06)
       Green --> BotApproved: review dispatch + APPROVE (MP-T03)
+      Open --> BotApproved: automerge lane, trusted producer → deterministic stamp (MP-T15)
       Green --> ChangesRequested: review dispatch + CHANGES (MP-T03)
       ChangesRequested --> Green: content_pushed, re-reviewable (MP-T04/T07)
       BotApproved --> CodeownerPark: spec-gated (MP-T08)
@@ -47,7 +48,7 @@ axes:
   lane: [worker, automerge, deps_review, major, major_awaiting_human, operator]
 
 events:
-  pr_opened: "worker/renovate/operator opens a PR"
+  pr_opened: "worker/renovate/deploy/revert-chain/operator opens a PR"
   ci_completed: "required checks conclude at head (success | failure)"
   master_moved: "any merge/push to master"
   branch_updated: "updater merge commit — brings currency, IS NOT new content"
@@ -474,6 +475,50 @@ transitions:
       - desc: "the CAUSE — finalize flips the labels at PR-open beside MP-T01 arming (foreign, agent-runtime); this scan belt is the belt over finalize's failures (MP-T01 arm-guard precedent)"
         anchor: { repo: agent-runtime, file: agent-base/agent-finalize, pattern: "agent/review" }
     incidents: ["homelab#501 origin: #477/#450 PRs sat 9-10h with issues never flipped to agent/review — footprints held, #478/#479 blocked by an UNUSED half of a Touches declaration while every PR codeowner-parked"]
+
+  - id: MP-T15
+    name: automerge stamp (the mechanical lane's approval, in-cluster)
+    owner: exporter stamp edge (POST /automerge-stamp → Sensor → automerge-stamp WorkflowTemplate) + */15 CronWorkflow backstop → agents/automerge-stamp.sh as homelab-reviewer via ESO (ADR-170)
+    when: "labels ⊇ {automerge, dependencies} ∧ ¬major ∧ ¬agent_error ∧ ¬draft ∧ no homelab-reviewer
+      APPROVED with commit_id = head ∧ ONE trust arm: author ∈ {Renovate App, deploy App} (bump) |
+      author = agents App ∧ head `revert-<kind>-<sha8>` ∧ every changed file at head is its <sha8>^ blob,
+      <sha8> merged, default branch still at <sha8>'s blob (restore) | author = sentinel App ∧ head
+      `revert-chart-lease-<sha8>` (lease). Labels select the lane; author + content earn the approval.
+      No CI precondition — CI is the merge gate (MP-T05). Until phase 2 the hosted renovate-approve
+      reusable runs beside it; both key on approved-at-head"
+    emits: bot_verdict
+    status: guarded
+    replay:
+      - agents/replay/fixtures/automerge-stamp
+    guards:
+      - desc: "the trust anchors are constants in the script that runs from a homelab master clone —
+          no PR edits the code that judges it, and no env var widens who is stamped"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "THE TRUST ANCHORS" }
+      - desc: "the lane pick: both labels, never `major` (the migration lens runs under the same
+          identity — a stamp at head reads to it as already-reviewed, homelab#2037), never agent/error;
+          anything else wearing the labels is logged NOT STAMPED (rows agents-labelled-refused,
+          agents-unknown-kind-refused, sentinel-non-lease-refused, major-never-stamped)"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "REPLAY:stamp-pick" }
+      - desc: "the restore proof reads by the HEAD SHA the approval pins, over EVERY changed file;
+          a removed file, a second page of files or any failed read declines (rows
+          revert-restore-stamped, restore-file-differs, restore-not-merged). Refined from 'the
+          iac-sentinel status is green': that status exists in four repos only and is green for any
+          head that touches no CI-gate path, so it proves nothing about a revert"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "restore_verified\\(\\)" }
+      - desc: "once per head: a homelab-reviewer APPROVED whose commit_id is the current head skips;
+          a stale-head approval, a DISMISSED one or a human one does not (rows already-stamped,
+          stale-approval-restamped, human-approval-at-head-stamped); an unreadable review list
+          skips (fail-closed, row reviews-unreadable)"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "Once per head" }
+      - desc: "the approval carries commit_id = the judged head, so a push between judging and
+          posting leaves it on a stale commit for dismiss-on-push, never on unjudged content"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "commit_id=\"\\$head\"" }
+      - desc: "burst serialization: ONE mutex across edge + cron submissions"
+        anchor: { file: agents/coordinator/automerge-stamp-argo.yaml, pattern: "synchronization" }
+      - desc: "the exporter edge is a doorbell on the LANE only (labels + new head); trust is
+          re-derived by the script (self-test pins that an agent PR with the labels still rings)"
+        anchor: { file: argocd/resources/github-exporter/github-exporter.py, pattern: "def maybe_dispatch_stamp" }
+    incidents: ["2026-12-04 operator ruling 'stamp in-cluster': the hosted stamp held the reviewer key in Actions and trusted labels (ADR-170)"]
 
   - id: MP-T09
     name: breaker trip and clear

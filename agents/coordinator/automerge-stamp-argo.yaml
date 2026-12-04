@@ -1,0 +1,163 @@
+# The automerge stamp, in-cluster (MP-T15, ADR-170; docs/agents/merge-path.md §The automerge stamp) —
+# the activation machinery around agents/automerge-stamp.sh. The updater's shape (update-pr-argo.yaml),
+# verbatim: exporter edge (maybe_dispatch_stamp) → /automerge-stamp doorbell → Sensor → this
+# WorkflowTemplate for ONE repo; a */15 CronWorkflow sweeps the whole universe as the backstop.
+#
+# THE EVENT IS A DOORBELL, NEVER A WORK ITEM: the payload {repo} only scopes the pass — the script
+# re-derives the whole predicate (author, labels, restore proof, approved-at-head) with the reviewer
+# token. A false wake costs one pr-list read; a lost one waits for the cron.
+#
+# Identity: the homelab-reviewer installation token ESO already mints for the reviewer pods
+# (reviewer-git.yaml) — no new credential. The script and its rules come from a fresh clone of
+# homelab MASTER, so no PR can edit the code that judges it.
+#
+# Serialization: one mutex across edge + cron submissions (Cron `Forbid` cannot see Sensor
+# submissions — the coordinate-argo.yaml lesson). Beyond it, two passes over one head cost at most a
+# duplicate APPROVED (each re-reads approved-at-head first), never a wrong one.
+#
+# Phase 1 (this file's first landing): the hosted renovate-approve reusable still runs beside it; both
+# key on "approved at this head", so whichever posts first wins. Phase 2 retires the hosted one.
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: automerge-stamp
+  namespace: agent-coordinator
+spec:
+  entrypoint: main
+  serviceAccountName: agent-coordinator
+  synchronization:
+    mutexes:
+      - name: automerge-stamp
+  activeDeadlineSeconds: 600
+  ttlStrategy: { secondsAfterCompletion: 21600, secondsAfterFailure: 86400 }
+  arguments:
+    parameters:
+      # cron|edge — the wake source, stated per run (a CRON-SERVICED stamp names a dead edge).
+      - { name: wake, value: "cron" }
+      # one repo short name (edge) or "" = the whole stacks.json universe (cron).
+      - { name: repo, value: "" }
+  volumes:
+    - { name: work, emptyDir: {} }
+  templates:
+    - name: main
+      inputs:
+        parameters:
+          - { name: wake, value: "{{workflow.parameters.wake}}" }
+          - { name: repo, value: "{{workflow.parameters.repo}}" }
+      metadata:
+        labels: { app: automerge-stamp-workflow }
+      container:
+        image: registry.teststuff.net/agent-coordinator
+        command: ["bash", "-lc"]
+        args:
+          - |
+            set -euo pipefail
+            # The parameters arrive as ENV, never spliced into this script: the repo is doorbell
+            # payload, and payload text is data.
+            WAKE="${STAMP_WAKE:-cron}"; ONE="${STAMP_REPO:-}"
+            rm -rf /work/homelab
+            # Preemptive auth on the clone (homelab#1136 / the 2026-09-03 throttle lesson — the
+            # header rides the FIRST request; empty token = anonymous).
+            _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            cd /work/homelab
+            # Bring-up guard: a run landing before the script is on master no-ops loudly.
+            [ -f agents/automerge-stamp.sh ] || { echo "stamp script not on master yet — no-op"; exit 0; }
+            # Universe = the stacks.json MIRROR (review-reflex.sh / the updater derive theirs the same
+            # way). An edge repo outside it is refused: the doorbell scopes, it never widens.
+            UNIVERSE="$(jq -r '.stacks[].repos[]' agents/stacks.json | sort -u)"
+            if [ -n "$ONE" ]; then
+              printf '%s\n' "$UNIVERSE" | grep -qxF "$ONE" || { echo "repo '$ONE' is not in the stacks.json universe — refused"; exit 0; }
+              REPOS="$ONE"
+            else
+              REPOS="$UNIVERSE"
+            fi
+            rc=0
+            for r in $REPOS; do
+              out="$(bash agents/automerge-stamp.sh "teststuffstash/${r}" 2>&1)" || rc=1
+              printf '%s\n' "$out"
+              # CRON-SERVICED detector (the #702 shape): a stamp the cron posted is one the edge missed.
+              if [ "$WAKE" = "cron" ]; then
+                printf '%s\n' "$out" | grep -E ' STAMPED at ' \
+                  | sed "s|^|CRON-SERVICED (${r} — the stamp edge missed this): |" || true
+              fi
+            done
+            exit $rc
+        env:
+          - { name: HOME, value: "/home/node" }
+          - { name: ORG, value: "teststuffstash" }
+          - { name: STAMP_WAKE, value: "{{inputs.parameters.wake}}" }
+          - { name: STAMP_REPO, value: "{{inputs.parameters.repo}}" }
+          # The homelab-reviewer token (reviewer-git.yaml). NOT optional: no token = no stamp — the
+          # pod parks in CreateContainerConfigError, louder than a pass that 401s per repo.
+          - name: GH_TOKEN
+            valueFrom: { secretKeyRef: { name: reviewer-git, key: GH_TOKEN } }
+        volumeMounts:
+          - { name: work, mountPath: /work }
+        resources:
+          requests: { cpu: "50m", memory: "128Mi" }
+          limits: { memory: "256Mi" }
+---
+# Sensor — on an /automerge-stamp doorbell (the exporter's maybe_dispatch_stamp), run one
+# repo-scoped pass. rateLimit is the dumb outer belt; the exporter dedupes per (repo, number, head).
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: automerge-stamp
+  namespace: agent-coordinator
+spec:
+  eventBusName: default
+  template:
+    serviceAccountName: sensor-review # same submit-only Role as the other agent-loop Sensors
+    container:
+      resources:
+        requests: { cpu: "25m", memory: "64Mi" }
+        limits: { memory: "128Mi" }
+  dependencies:
+    - name: automerge-stamp-dep
+      eventSourceName: agent-loop
+      eventName: automerge-stamp
+  triggers:
+    - rateLimit: { unit: Minute, requestsPerUnit: 6 }
+      template:
+        name: submit-automerge-stamp
+        conditions: "automerge-stamp-dep"
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: automerge-stamp-edge-
+                namespace: agent-coordinator
+              spec:
+                workflowTemplateRef: { name: automerge-stamp }
+                arguments:
+                  parameters:
+                    - { name: wake, value: "edge" }
+                    - { name: repo, value: "OVERRIDE" }
+          parameters:
+            - src: { dependencyName: automerge-stamp-dep, dataKey: body.repo }
+              dest: spec.arguments.parameters.1.value
+---
+# The */15 level-triggered backstop over the whole universe. Forbid + the template mutex serialize it
+# against edge runs.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: automerge-stamp-cron
+  namespace: agent-coordinator
+spec:
+  schedules: ["*/15 * * * *"]
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  workflowSpec:
+    workflowTemplateRef: { name: automerge-stamp }
+    arguments:
+      parameters:
+        - { name: wake, value: "cron" }
+        - { name: repo, value: "" }

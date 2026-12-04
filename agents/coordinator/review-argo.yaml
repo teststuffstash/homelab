@@ -166,6 +166,13 @@ spec:
       port: "12000"
       endpoint: /update-pr
       method: POST
+    # ADR-170 (MP-T15): the automerge-stamp doorbell — the github-exporter POSTs {repo} when a new
+    # head appears on a PR labelled automerge+dependencies (maybe_dispatch_stamp). Consumed by the
+    # `automerge-stamp` Sensor (automerge-stamp-argo.yaml); the */15 CronWorkflow there is the backstop.
+    automerge-stamp:
+      port: "12000"
+      endpoint: /automerge-stamp
+      method: POST
     # homelab#1621 (oracle-fleet ADR-OF-004 handoff): the corpus-published doorbell — the
     # oracle-fleet publisher step POSTs {repo, prefix} here when a corpus release is published,
     # and the `corpus-dispatch` Sensor (corpus-dispatch-argo.yaml) turns that ring into a GitHub

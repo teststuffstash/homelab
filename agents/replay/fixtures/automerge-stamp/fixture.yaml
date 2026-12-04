@@ -1,0 +1,30 @@
+# automerge-stamp — agents/automerge-stamp.sh as one decision table (MP-T15, ADR-170; the
+# mechanical lane's approval, moved off GitHub Actions into the cluster).
+#
+# THE CONTRACT (agents/automerge-stamp.sh header; docs/agents/merge-path.md §The automerge stamp):
+# per pass over one `gh pr list` snapshot, a PR labelled automerge+dependencies, not draft, not
+# `major`, not `agent/error`, gets ONE homelab-reviewer APPROVED pinned to its head sha
+# (`commit_id`) iff no homelab-reviewer APPROVED already carries that commit_id AND one trust arm
+# holds: bump (Renovate/deploy App author) · restore (agents App author + `revert-<kind>-<sha8>`
+# head + every changed file at the head == its <sha8>^ blob, <sha8> merged, default branch still at
+# <sha8>'s blob) · lease (sentinel App author + `revert-chart-lease-<sha8>`). The labels select the
+# lane; they never earn the approval.
+#
+# Worlds: `board` is CLEAN (one Renovate PR labelled `dependencies` only — the label-pair witness:
+# it must never be a candidate); `restore` = board + the API reads a two-file revert of 57a92bd9
+# answers (head blob == parent blob, master blob == 57a92bd9 blob, per file). Every row adds
+# PR #101 at head a1a1…a1 by patch; overlays under rows/<id>/ change one read.
+# Expected streams were written from the contract above, not from a run: the read order is the
+# script's (list → reviews-at-head → [restore reads: files, changed_files, default branch, parent,
+# compare, then per file head/parent/sha8/default]) → POST with commit_id = the head.
+# The script under test is INVOKED BY PATH (bridge.sh), never transcribed. The Argo
+# WorkflowTemplate/Sensor/cron (automerge-stamp-argo.yaml), the /automerge-stamp EventSource
+# endpoint and the exporter doorbell are ACTIVATION MACHINERY with no clause logic of their own;
+# this family is their behavior pin (the update-pr disposition, #744).
+pins:
+  - MP-T15
+name: automerge-stamp
+mode: table
+parts:
+  - file:bridge.sh
+rows: rows.psv

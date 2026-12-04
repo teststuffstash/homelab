@@ -10,9 +10,12 @@ transition, and the worked scenarios. The lint-checked state machine is
 ([`../../agents/coordinator/update-pr-argo.yaml`](../../agents/coordinator/update-pr-argo.yaml))
 running [`../../agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) as the
 `homelab-merge` App via ESO ([`updater-git.yaml`](../../agents/coordinator/updater-git.yaml));
-renovate-approve remains a **reusable org workflow**
-([`renovate-approve.reusable.yml`](../../.github/workflows/renovate-approve.reusable.yml)) with
-~3-line callers; auto-merge arming (`gh pr merge --auto --squash`) is in
+the mechanical lane's approval is the in-cluster **automerge stamp**
+([§The automerge stamp](#the-automerge-stamp-mp-t15-adr-170) — an exporter edge + a `*/15`
+CronWorkflow running [`../../agents/automerge-stamp.sh`](../../agents/automerge-stamp.sh) as
+`homelab-reviewer` via ESO); its hosted predecessor, the `renovate-approve` reusable org workflow
+([`renovate-approve.reusable.yml`](../../.github/workflows/renovate-approve.reusable.yml)), runs
+beside it until phase 2 retires it; auto-merge arming (`gh pr merge --auto --squash`) is in
 [`../../agents/agent-session.sh`](../../agents/agent-session.sh); Renovate's shared classification
 is [`../../.github/renovate-global.json`](../../.github/renovate-global.json).
 
@@ -142,6 +145,9 @@ Four deterministic pieces around the existing gates:
    exporter POST with the `*/15` backstop (ADR-093) — the edge+level pattern from
    [`workflow.md`](workflow.md) §Triggers, now live; double-dispatch is safe (see §Concurrent
    triggers). This collapsed the reflex's separate PR-list GraphQL poll (a rate-limit burn).
+3b. **Automerge stamp** — the mechanical lane's approval (`automerge`-labelled PRs, which the
+   review reflex skips): a deterministic pass that approves only what it can prove came from a
+   trusted producer — [§The automerge stamp](#the-automerge-stamp-mp-t15-adr-170), FSM MP-T15.
 4. **GitHub auto-merge** completes the PR the moment approval lands (the PR is already green and
    current — the reflex only reviews PRs in that state). Nobody — human or LLM — clicks merge.
 
@@ -167,6 +173,7 @@ The coordinator **keeps start-to-finish ownership of every issue** as an oversee
 |---|---|---|
 | PR green + behind | reflex (updater workflow) | update-branch API call — EXCEPT an untouched Renovate PR on a grouped Actions branch (`renovate/github-actions`, `renovate/github-actions-major`): those ride `rebaseWhen: behind-base-branch` and Renovate rebases them itself; an updater push would mark the PR edited and stop Renovate maintaining it (ADR-141, PR#2004) |
 | PR green + current + unapproved | reflex (exporter POST → Argo Events → review WorkflowTemplate; `*/15` CronWorkflow backstop) | dispatch reviewer session |
+| PR in the `automerge` lane, new head | reflex (exporter POST → Argo Events → `automerge-stamp` WorkflowTemplate; `*/15` CronWorkflow backstop) | the automerge stamp approves it iff a trust arm holds (MP-T15) — CI stays the gate |
 | approval lands | reflex (GitHub auto-merge) | merge, delete branch |
 | update-branch returns 422 (conflict) | reflex labels → **coordinator decides** | the brief's §The `merge-conflict` clause: resume on the branch (a merge-only fix round; the push dismisses approvals, so the codeowner re-reads the resolution only) when the conflict is confined to the PR's own files or append-only surfaces; close + re-queue when it reaches the diff's substance, the PR was never approved, or a resume already failed; escalate when the conflicting master change is the seat's |
 | reviewer requests changes, rounds left | reflex (the reconciler's `changes-requested → round N+1` transition, `workflow.md`) | spawn a fresh worker with PR + review thread; PR re-enters the queue mechanically |
@@ -403,7 +410,7 @@ floor only policy and scheduling help, which is why the O(N²) options above are
   dispatching a **worker to fix on the `renovate/*` branch**, never a close. See [`../renovate.md`](../renovate.md)
   §"Coordinator × Renovate PRs" (FU-046).
 - **Orphaned dep PR — owned by nobody.** A dep PR that ends up **un-armed AND unclassified** (no
-  `automerge`/`deps-review`/`major` label) matches no owner: not the `renovate-approve` reflex (needs
+  `automerge`/`deps-review`/`major` label) matches no owner: not the automerge stamp (needs
   `automerge`), not the review reflex (needs armed), not the coordinator (needs `major`). Causes: a
   disabled Renovate manager's leftover PRs (disabling a manager doesn't close them), or a PR created before
   a classification rule existed (Renovate arms via `platformAutomerge` at *creation* and won't retroactively
@@ -485,8 +492,9 @@ floor only policy and scheduling help, which is why the O(N²) options above are
   (homelab#986), so a concurrent push causes 422 ("head branch was modified") instead of
   clobbering the commit — the race is safe, the next pass re-lists the new head. Without
   `expected_head_sha` the race could silently overwrite a concurrent author push (seen live on
-  PR#963). ⚠ Its sibling `renovate-approve` — still a hosted reusable workflow — DID need the
-  Actions-`concurrency` treatment: per-PR group + fail-closed dup-check (homelab#114, 2026-08-11).
+  PR#963). The automerge stamp serializes the same way (one mutex across edge + cron) and keys
+  on "homelab-reviewer APPROVED at this head sha", fail-closed on an unreadable review list — the
+  lessons its hosted predecessor learned under Actions `concurrency` (homelab#114, 2026-08-11).
 - **Updater token** — must be an App token, not a workflow `GITHUB_TOKEN` (a `GITHUB_TOKEN` push
   doesn't re-trigger `ci`, so a strict branch never sees green). The identity is the dedicated,
   minimal **`homelab-merge` App**; the grant is contents:write **+ pull_requests:write**
@@ -509,6 +517,47 @@ floor only policy and scheduling help, which is why the O(N²) options above are
   a concurrent push causes 422 instead of clobbering the commit. The updater skips the 422 and
   the next pass re-lists the new head (level-triggered; the commit is preserved).
 
+## The automerge stamp (MP-T15, ADR-170)
+
+The `automerge` lane (Renovate's trivial bumps, the deploy-pin bumps, the revert chain's PRs) is
+CI-only by design, but the repos' rulesets still require an approving review from a distinct
+identity. The **automerge stamp** posts it:
+[`agents/automerge-stamp.sh`](../../agents/automerge-stamp.sh), woken per new head by the
+exporter's `maybe_dispatch_stamp` edge and swept by a `*/15` CronWorkflow
+([`automerge-stamp-argo.yaml`](../../agents/coordinator/automerge-stamp-argo.yaml)), running from
+a fresh homelab-master clone as `homelab-reviewer` with the token ESO already mints for the reviewer
+pods ([`reviewer-git.yaml`](../../agents/coordinator/reviewer-git.yaml)). No GitHub Actions secret
+is involved, and no PR can edit the code that judges it.
+
+**The labels select the lane; they never earn the approval** (any agent token can add a label). A
+PR labelled `automerge` + `dependencies`, not a draft, never `major` (the migration lens runs under
+the same identity — a stamp at head would read to it as already-reviewed, homelab#2037), never
+`agent/error`, with no `homelab-reviewer` APPROVED at its current head sha, is stamped when ONE
+trust arm holds:
+
+| arm | author | proof |
+|---|---|---|
+| bump | the Renovate App or the deploy App | the author is the trust anchor (their PRs are version moves) |
+| restore | the agents App (the revert chain, `deploy-revert-argo.yaml`, `chart-revert`) | head `revert-<wf\|lock\|img\|prov\|chart>-<sha8>` AND every changed file at the head is byte-for-byte its `<sha8>^` blob, `<sha8>` is merged on the default branch, and the default branch still carries `<sha8>`'s blob — a revert restores reviewed history, it never invents |
+| lease | the sentinel App (the [management box](../management-box.md)) | head `revert-chart-lease-<sha8>` (the ADR-150 upgrade lease) |
+
+The approval carries `commit_id` = the head it judged, so a push in between leaves it on a stale
+commit (dismissed on push), never on unjudged content. Why the restore arm proves content instead
+of reading the `iac-sentinel` status: that status exists in four repos only and is green for any
+head that touches no CI-gate path, so it says nothing about whether a branch is a revert. The
+restore proof is the one `scripts/iac-sentinel.sh` and `scripts/governance-lint.sh` apply to their
+revert arms, applied here to every changed file. A shape it cannot prove (a removed file, more
+than one page of files, a failed read) is declined, logged, and left for a human. Replay:
+[`agents/replay/fixtures/automerge-stamp`](../../agents/replay/fixtures/automerge-stamp) (18 rows).
+
+**Phases.** Phase 1 (ADR-170's landing): the in-cluster stamp runs beside the hosted
+`renovate-approve` reusable; both key on "approved at this head", so whichever posts first wins and
+the other skips. Phase 2, once the CRON-SERVICED detector and the stamp's logs show the edge
+serving every lane PR: retire the hosted reusable, its per-repo callers and the reviewer org
+Actions secrets, and point `agents-registration-lint`'s CALLERS check and `new-stack.sh` at the
+in-cluster stamp. The stamp's body keeps the hosted body's prefix until
+`coordinator-scan.sh`'s stale-stamp repair keys on something else.
+
 ## Rollout — COMPLETE
 
 All four phases shipped by 2026-07-17 (ADR-093), per-stack extension FU-080/FU-100 (2026-07-27),
@@ -518,7 +567,7 @@ the CronJob-era wake mechanics and the reusable-workflow era: git history + TICK
 ## Decisions (formerly open questions — all resolved)
 
 - **Dep-bump review = split by class (FU-046):** `automerge`-labelled bumps get mechanical
-  CI-only approval (the reflex SKIPS them); `deps-review` bumps and ARMED `major` bumps ride the LLM
+  CI-only approval (the reflex SKIPS them; the automerge stamp approves them — MP-T15); `deps-review` bumps and ARMED `major` bumps ride the LLM
   review path (the migration lens); an UN-ARMED `major` is the coordinator's human lane. A `deps-review`
   bump that is RED or CHANGES_REQUESTED rides the coordinator's `unarmed-major` unit (2026-10-12: the
   reflex is green-only, so the worker adapts on the Renovate branch; five rides, then a human); so does an
@@ -529,7 +578,8 @@ the CronJob-era wake mechanics and the reusable-workflow era: git history + TICK
   are the human-plan lane). See [`../renovate.md`](../renovate.md).
 - **Squash** for auto-merge (linear master; what the worker arms).
 - **Reflex runs in-cluster** (reviewer secrets stay in ns `agent-coordinator`, never GitHub org
-  secrets; realized as Argo CronWorkflow + Events edge, ADR-093).
+  secrets; realized as Argo CronWorkflow + Events edge, ADR-093). The automerge stamp joined it
+  2026-12 (ADR-170); the reviewer org secrets the hosted stamp needed retire in its phase 2.
 - **Staleness timer T**: red-beyond-T is owned by the ci-red clause (content-based attempts +
   arbitrate cap — MP-T12/T13, shipped 2026-07-28/08-02; **MP-G01** closed); the fix-round bound
   stays the single knob in [`workflow.md`](workflow.md) §Hazards.

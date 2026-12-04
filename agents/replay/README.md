@@ -210,6 +210,7 @@ is stale, so it cannot drift the way the prose register did.
 | `assembly-review-dispatch/child-head` | actions | - | `agents/review-reflex.sh` | - |
 | `assembly-review-dispatch/goal-head` | actions | - | `agents/review-reflex.sh` | - |
 | `asvs` | suite | - | `-` | - |
+| `automerge-stamp` | table | - | `-` | MP-T15 |
 | `base-arm-authoring` | table | - | `agents/agent-session.sh` | - |
 | `base-arm-master` | actions | - | `agents/agent-session.sh` | - |
 | `base-arm-nonprotected` | actions | - | `agents/agent-session.sh` | - |
