@@ -52,8 +52,12 @@ LAN_IP=192.168.1.1                                 # docs/ip-plan.md: 1.0/24, is
 LAN_BITS=24
 LAN_DHCP_START=192.168.1.100
 LAN_DHCP_END=192.168.1.199
-SERIES=26.7                                        # prod's SERIES (docs/opnsense-test-vm.md §Version): the build converges on whatever head the mirror serves today, never an exact point (26.7.5 → 26.7.6_3 broke every build twice)
-NANO_VERSION=26.7                                  # = tofu var.opnsense_test_nano_version (the birth image)
+SERIES="${OPN_TEST_SERIES:-26.7}"                  # prod's SERIES (docs/opnsense-test-vm.md §Version): the build converges on whatever head the mirror serves today, never an exact point (26.7.5 → 26.7.6_3 broke every build twice)
+NANO_VERSION="${OPN_TEST_NANO_VERSION:-26.7}"      # = tofu var.opnsense_test_nano_version (the birth image)
+# An OLDER birth series (the major trial's `--from`, docs/opnsense-test-vm.md §The major trial) is for
+# EPHEMERAL VMs only: 9110's baseline is prod's series by definition.
+[ -z "${OPN_TEST_SERIES:-}${OPN_TEST_NANO_VERSION:-}" ] || [ "${OPN_TEST_VMID:-9110}" != 9110 ] \
+  || { echo "OPN_TEST_SERIES/OPN_TEST_NANO_VERSION are for ephemeral VMs, never 9110" >&2; exit 2; }
 PLUGINS="os-frr os-haproxy os-acme-client os-ddclient"   # what the ansible/opnsense-*.yml plays drive — the plays ASSERT them, installing is root's (FU-013)
 SNAP="${OPN_TEST_SNAPSHOT:-baseline}"      # the harness default (OPN_TEST_SNAPSHOT)
 # The ROUTER REHEARSAL shape (docs/opnsense-test-vm.md §The router rehearsal; ephemeral VMs only):
@@ -452,7 +456,8 @@ cmd_destroy() {
 # SERIES head, the router's own check must offer exactly OPN_TEST_MAJOR (`status: upgrade`), then
 # `firmware/upgrade` — the official path's major: ~3 reboots, API and SSH down for minutes, no prompt
 # (§The official update path). Judged by OUTCOME: firmware/info naming the new series. Then the new
-# series' head + PLUGINS, as `finish` does. Never 9110: its baseline is prod's series (ephemeral_guard).
+# series' head + PLUGINS, as `finish` does, and SNAP re-taken on the result (the harness rolls back to
+# it). Never 9110: its baseline is prod's series (ephemeral_guard).
 cmd_upgrade_major() {
   ephemeral_guard
   local want="${OPN_TEST_MAJOR:-}" st offered v u deadline
@@ -475,12 +480,24 @@ cmd_upgrade_major() {
     # upgradestatus carries raw progress control characters mid-download — strip before parsing
     u="$(api GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\037' | jq -r '.status // empty' 2>/dev/null || true)"
     [ "$u" != reboot ] || { log "upgrade job asks for a reboot"; api POST core/firmware/reboot >/dev/null || true; sleep 60; }
-    [ "$(date +%s)" -lt "$deadline" ] || die "not on $want after 45 min (firmware/info: ${v:-no answer}, job: ${u:-no answer})"
+    if [ "$(date +%s)" -ge "$deadline" ]; then   # the router's own job log says where it stuck (download vs install)
+      api GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\011\013-\037' | jq -r '.log // empty' 2>/dev/null | tail -25 >&2 || true
+      die "not on $want after 45 min (firmware/info: ${v:-no answer}, job: ${u:-no answer}) — job log tail above"
+    fi
   done
   log "on $v — the major landed; settling before the in-series passes"
   sleep 60; wait_api 900
   SERIES="$want"
   update_and_plugins
+  # Re-snapshot SNAP on the upgraded state: the harness's step 1 ROLLS BACK to SNAP, so a SNAP left at
+  # the pre-major build would converge on the OLD series (2026-12-03: both 25.7 → 26.7 runs converged
+  # on 25.7 and read its missing endpoints as the major's). Ephemeral VMs only (the guard above).
+  log "clean shutdown → replace snapshot $SNAP with the upgraded state"
+  nx "qm shutdown $VMID --timeout 180"
+  ! has_snap "$SNAP" || nx "qm delsnapshot $VMID $SNAP"
+  nx "qm snapshot $VMID $SNAP --description 'major trial: $SERIES + $PLUGINS, upgraded in place ($(date -u +%FT%TZ))'"
+  nx "qm start $VMID"
+  wait_api 600
   api GET core/firmware/info | jq -r '"version: \(.product.product_version)", (.plugin[] | select(.installed=="1") | "plugin: \(.name) \(.version)")'
 }
 

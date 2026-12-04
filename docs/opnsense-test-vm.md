@@ -414,8 +414,14 @@ throwaway VM instead — `bash scripts/opnsense-drill.sh --major <X.Y> [--ref <r
   `upgrade-major` (`OPN_TEST_MAJOR`, ephemeral VMs only): the router's own check must offer exactly
   that major (`status: upgrade`), then `firmware/upgrade` by the official path (§The official update
   path: ~3 reboots, API down for minutes), judged by outcome (`firmware/info` names the new series),
-  then the new series' head + `PLUGINS`. Built at 26.7 and UPGRADED — the path prod will walk — never
-  born from the new series' nano image.
+  then the new series' head + `PLUGINS`, and `baseline` RE-TAKEN on the result — the harness's step 1
+  rolls back to it, so a `baseline` left at the build converges on the OLD series (the first two runs
+  did exactly that and read 25.7's missing endpoints as a major's regression). Built at 26.7 and
+  UPGRADED — the path prod will walk — never born from the new series' nano image.
+- `--from X.Y` (with `--major X.Y[,X.Y…]`): born on an OLDER series, majors taken in order — a real
+  major to prove the path on before the next one exists. Needs that series' nano image on nx-02
+  (`local:iso/OPNsense-<X.Y>-nano-amd64.img` — a one-off download, deleted after; tofu holds only the
+  current one). A timeout prints the router's own job log tail (download vs install).
 - then the plain drill's **converge** (every play + script at `<rev>`), **behaviour probes**, and
   **compare** (the score vs prod — the old major, so it reads as information, not a regression).
 - report-only: it never writes the weekly `mgmt_opnsense_drill_*` metrics or score state.
@@ -429,4 +435,10 @@ for both units) — preflight's destroy-by-name would otherwise kill a running d
 **What a PASS means:** master's router code converges, reruns clean and serves (DHCP, DNS, HAProxy TLS,
 BGP) on the major, reached by the in-place upgrade. It does not take the major anywhere: prod stays
 attended until ADR-152's one drill along the path — the trial is that drill's rehearsal, the BACKUP
-under real load its canary. First live run: the next major (27.1); none yet.
+under real load its canary. Box-run trial: the next major (27.1); none yet.
+
+**Proven 2026-12-04 from the jail** (`--from 25.7 --major 26.1,26.7`, master `e96617f9`): 25.7.11_9 →
+26.1.11_10 → 26.7.10p2 in 19 min (each major automatic, ~3 reboots; the upgraded box carries
+`os-isc-dhcp`, a fresh 26.7 does not), converge PASS on every play + script, all six probes pass,
+realism score 21 vs the same-night fresh-26.7 control's 18. One of four runs stalled on 26.1 → 26.7 with the
+job `running` at 26.1.11_10 for 45 min (log lost — hence the job-log dump); the retry passed.
