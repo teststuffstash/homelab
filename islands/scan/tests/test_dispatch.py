@@ -241,6 +241,7 @@ def _atomic_fault(w: KubeWorld, cell: str) -> None:
         "the pod read answers a body that is not JSON": (LIST, "non-json"),
         "the create fails": ("create-pod", "fail"),
         "the delete fails": ("delete-pod", "fail"),
+        "the wait fails": ("wait-ready", "fail"),
     }.get(cell, (None, None))
     if target is None:
         raise ValueError(f"fault cell {cell!r}: no decoder")
@@ -272,7 +273,7 @@ def _atomic_run(tmp_path, item, same_key_pod, fault):
 
 
 def _write_calls(run):
-    return [c for c in run.calls if c.get("kind") == "write"]
+    return [c for c in run.calls if c.get("kind") == "write" and c.get("op") in ("delete-pod", "create-pod")]
 
 
 @rule("SCAN-DISPATCH-ATOMIC")
@@ -317,3 +318,39 @@ def test_atomic_create_is_given_the_manifest_with_the_pod_name(tmp_path):
     run, pod = _atomic_run(tmp_path, "`repo=homelab item=issue-4242 clause=queued-dispatch class=fix`", "none", "—")
     [create] = [c for c in _write_calls(run) if c["op"] == "create-pod"]
     assert json.loads(create["stdin"]) == {**MANIFEST, "metadata": {**MANIFEST["metadata"], "name": "coordinator-homelab-issue-4242"}}
+
+
+READY = "Does the launcher wait for the pod to be Ready?"
+READY_ARGS, READY_ROWS = page_params(tables(PAGE), READY)
+
+
+@rule("SCAN-DISPATCH-ATOMIC")
+@pytest.mark.parametrize(READY_ARGS, READY_ROWS)
+def test_dispatch_atomic_ready(tmp_path, world, item, same_key_pod, fault, expected_wait, expected_stdout,
+                               expected_stderr_starts, expected_exit):
+    with allure.step(f"Given {world}: item {item}; same-key pod {same_key_pod}; fault {fault}"):
+        assert world == SESSIONS
+        run, pod = _atomic_run(tmp_path, item, same_key_pod, fault)
+    assert run.rc == int(expected_exit), run.stderr
+    if expected_stdout == "—":
+        assert run.stdout == ""
+    else:
+        [out] = ticks(expected_stdout)
+        assert run.stdout == out + "\n"
+    if expected_stderr_starts == "—":
+        assert run.stderr == ""
+    else:
+        [start] = ticks(expected_stderr_starts)
+        assert run.stderr.splitlines()[0].startswith(start), run.stderr
+        if start.startswith("scan-island: dispatch: pod not Ready"):
+            assert pod in run.stderr.splitlines()[0]
+    waits = [c for c in run.calls if c.get("op") == "wait-ready"]
+    if expected_wait == "none":
+        assert waits == []
+    else:
+        [name] = ticks(expected_wait.removeprefix("wait "))
+        assert name == pod
+        [w] = waits
+        assert w["name"] == pod
+        assert w["argv"] == ["-n", NS, "wait", "--for=condition=Ready", f"pod/{pod}", "--timeout=180s"]
+        assert run.calls[-1] is w
