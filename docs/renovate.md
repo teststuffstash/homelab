@@ -208,7 +208,9 @@ devbox updates are owned by the weekly **`devbox-update`** job (`scripts/devbox-
 `.github/workflows/devbox-update.yaml`, Mondays 03:00 UTC), which keeps `@latest` but re-resolves
 *all* matrix repos' locks in one pass so the shared toolchain aligns (nix cache + agent-base bake
 hits) — alignment a per-repo Renovate bump can't give. The devbox binary's own version is a
-separate pin, and moving it in step everywhere is FU-240.
+separate pin: the runner image ARG and agent-base's `jetpackio/devbox` tag move as the Renovate
+`devbox CLI` group; claude-jail's `ENV DEVBOX_USE_VERSION`, the operator host and the box follow by
+hand in the same week (FU-240).
 
 - **Non-major lock moves are armed and mechanical.** The PR body carries a second section —
   same-major downgrades + compatibility-line moves of python3/opentofu/kubectl/openssl — that the

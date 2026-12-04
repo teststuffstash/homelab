@@ -142,6 +142,14 @@
       "automerge": true
     },
     {
+      "description": "The devbox CLI is ONE version across every surface that runs a devbox.lock (FU-240): each release bakes its own plugin versions into the lock entries it resolves, so runners that disagree flip-flop the lock. Renovate-tracked surfaces: `ARG DEVBOX_VERSION` in docker/arc-runner/Dockerfile (homelab, the customManager below — the ENV beside it makes the native launcher run exactly that version) and agent-runtime's `FROM jetpackio/devbox:<version>` (agent-base, dockerfile manager). Same `groupName` + both packages = one `devbox CLI` branch per repo, opened by the same run once the version clears the 7-day floor, so the two move together instead of the ARC ARG riding the regex lane alone (it read 0.21.0 beside a jail at 0.18.3). Patch/minor ride the mechanical lane — each repo's image build in `ci` is the gate. Not Renovate-reachable, bumped by hand in the same week: claude-jail's `ENV DEVBOX_USE_VERSION` (the homelab-renovate App is not installed there; takes effect on the operator's jail rebuild), the operator host (`devbox version update`), and the management box (nixpkgs `devbox`). The committed locks follow via the Monday devbox-update, which runs on the runner image's pinned CLI.",
+      "matchPackageNames": ["jetify-com/devbox", "jetpackio/devbox"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "devbox CLI",
+      "addLabels": ["automerge"],
+      "automerge": true
+    },
+    {
       "description": "The VERSION-SET partner's regex member (the crossplane engine digest; cloudflared in tofu/cloudflare was the second until the 2026-10-26 ha retrofit retired that pin) rides the `deps-review` lane WITH automerge, exactly like the chart/image member they are grouped with. Renovate arms a grouped branch only when EVERY upgrade in it has `automerge: true` — the exclusion above alone left these members at the default (false), so the first PR BORN as a group (#2295, cloudflared 2026.10.0, 2026-10-05) came out `Automerge: Disabled by config`, un-armed, and parked on nobody: the review reflex reads armed PRs only, the coordinator's un-armed clause reads `major` only (gap register G15). #2228/#2240 looked proven only because the crossplane branch had been armed by GitHub while it was still a single-member PR and the group rewrite force-pushed onto it. Majors are untouched: the catch-all below sets `automerge: false` on them, so a grouped major stays un-armed as intended.",
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["crossplane/crossplane"],

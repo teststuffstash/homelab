@@ -34,11 +34,18 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 # plugin versions and rewrites them into the lock on ANY `devbox run` (nodejs plugin 0.0.4 up to
 # 0.18.1, 0.0.5 from 0.18.2), and THIS binary writes the committed locks (the Monday devbox-update).
 # Paired with claude-jail's `ENV DEVBOX_USE_VERSION` and the operator host — bump them together, and
-# commit the lock the new version writes in the same PR.
-ARG DEVBOX_VERSION=0.21.0
+# commit the lock the new version writes in the same PR. Renovate groups this ARG with agent-base's
+# jetpackio/devbox tag (the `devbox CLI` group, .github/renovate-global.json).
+# Since 0.19.0 the release binary IS its own launcher: it runs DEVBOX_USE_VERSION, else the version
+# in ~/.cache/devbox/current-version, and with neither it fetches the LATEST release and makes that
+# current. The first `devbox` call in this build (warm-one) did exactly that — the image pinned
+# 0.21.0 but every job ran whatever was latest at build time (0.23.0 on 2026.11.30; some layers
+# cached 0.22.0 too, which broke agent-runtime's devbox-install-action). The ENV makes the pin real.
+ARG DEVBOX_VERSION=0.23.0
 RUN curl -fsSL "https://github.com/jetify-com/devbox/releases/download/${DEVBOX_VERSION}/devbox_${DEVBOX_VERSION}_linux_amd64.tar.gz" \
       | tar -xz -C /usr/local/bin devbox \
  && chmod 0755 /usr/local/bin/devbox
+ENV DEVBOX_USE_VERSION=${DEVBOX_VERSION}
 
 # /nix owned by runner (uid 1001) — required for the single-user install below; /opt/baked holds
 # each warmed closure's realised devbox.{json,lock} (warm-one — the baked lock, see the homelab layer)
