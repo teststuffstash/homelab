@@ -161,7 +161,7 @@ resource "github_actions_organization_secret_repositories" "reviewer_app_private
 
 # ── Master-only release environment (2026-12-04) ──────────────────────────────────────────────────
 # The homelab-renovate and homelab-deploy App keys are trust anchors of the merge path (homelab#4102
-# approves their bump PRs by author), so they are readable only by jobs that run on the default
+# approves their bump PRs by author), so they must be readable only by jobs that run on the default
 # branch: each consuming repo gets a `release` environment whose deployment-branch policy admits
 # `master` alone, and the key pair lives there as ENVIRONMENT secrets. Consuming jobs declare
 # `environment: release`. Custom branch policy, not `protected_branches`: these repos are protected by
@@ -177,10 +177,11 @@ locals {
   # repo name → the App whose key pair its release jobs read. Every repo here has default branch
   # `master` (the policy below names it literally).
   release_repos = merge(
-    var.renovate_app_id != "" ? {
+    var.renovate_app_id != "" && nonsensitive(var.renovate_app_private_key != "") ? {
       (github_repository.homelab.name) = "renovate" # renovate, devbox-update, *-image, version-sets-dispatch
     } : {},
-    var.deploy_app_id != "" ? {
+    # Both values gate, as on the org secrets (an emptiness test reveals nothing about the key).
+    var.deploy_app_id != "" && nonsensitive(var.deploy_app_private_key != "") ? {
       (github_repository.sleep_tracking.name)      = "deploy" # deploy.yaml → sleep-iac bump PR
       (github_repository.openrouter_operator.name) = "deploy" # deploy.yaml → homelab chart pin
       (github_repository.agent_runtime.name)       = "deploy" # build-image.yaml deploy-pin → homelab images.env
