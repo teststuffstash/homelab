@@ -1,0 +1,3 @@
+CALL kubectl -n homelab get pod agent-homelab-issue-42-r1 --ignore-not-found -o jsonpath={.status.phase}
+ERR → already riding — pod homelab/agent-homelab-issue-42-r1 (Pending)
+RC 0
