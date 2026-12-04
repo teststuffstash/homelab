@@ -92,3 +92,10 @@ def test_output_passes_read_facts(tmp_path):  # unverified, no row
     path = tmp_path / "facts.json"
     path.write_text(r.stdout)
     assert read_facts(str(path))["live_workers"] == [3461, 3888]
+
+
+def test_output_satisfies_the_schema():  # unverified, no row
+    import jsonschema
+
+    props = json.loads((SPECS / "scan-decision.schema.json").read_text("utf-8"))["properties"]
+    jsonschema.validate(json.loads(run(*worlds()).stdout), props["facts_file"])
