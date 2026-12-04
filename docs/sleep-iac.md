@@ -226,7 +226,8 @@ app-repo build drives the bump PR instead. Renovate stays in its lane (app deps,
   sleep-iac-scoped token with `actions/create-github-app-token` — no static PAT. tofu then publishes
   `DEPLOY_APP_ID` + `DEPLOY_APP_PRIVATE_KEY` as org Actions secrets **scoped to sleep-tracking only**
   (`tofu/github/actions_secrets.tf`) — this key can deploy anything, so it's *not* readable by the
-  whole org's CI plane.
+  whole org's CI plane. A copy also lives in sleep-tracking's master-only `release` environment
+  (the deploy job declares `environment: release`); the org copy remains until homelab#4113 retires it.
   - *Owner question:* the App is org-owned (create needs an org owner once). To avoid the owner
     day-to-day, either delegate it to a non-owner "sleep admin" via **GitHub App managers**, or create
     it under a **machine-user account** (`OWNER_KIND=user`) — details in the script header. Create +

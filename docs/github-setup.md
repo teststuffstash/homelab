@@ -82,6 +82,11 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   | `RENOVATE_APP_ID` / `RENOVATE_APP_PRIVATE_KEY` | the Renovate App |
   | `REVIEWER_APP_ID` / `REVIEWER_APP_PRIVATE_KEY` | the `homelab-reviewer` App |
 
+  **Transition (homelab#4111 → #4113):** `DEPLOY_APP_*` and `RENOVATE_APP_*` are ALSO published as
+  environment secrets of a per-repo `release` environment whose deployment-branch policy admits
+  `master` only, and their consuming jobs move to `environment: release`. The org copies above remain
+  until #4113 retires them (same file below; the consuming repos are its `release_repos`).
+
   **Managed as code** in [`tofu/github/actions_secrets.tf`](../tofu/github/actions_secrets.tf) (same root
   as the rulesets/repos/labels), and applied via **one wrapper** that loads the org admin token + both
   values — no growing checklist of `export`s:
@@ -118,7 +123,8 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   too, but **not tofu's** — `labels.tf` was retired 2026-08-04 (FU-068); they are claim-owned
   (AgentStack `labels:` → IssueLabels, [`docs/agents/agentstack.md`](agents/agentstack.md)). The admin
   PAT still needs **Issues: R/W** for other repo state and **Organization → Secrets: R/W** for the
-  `DEPLOY_APP_*`/`RENOVATE_APP_*`/`REVIEWER_APP_*` org Actions secrets (`actions_secrets.tf`) — see the scope list in
+  `DEPLOY_APP_*`/`RENOVATE_APP_*`/`REVIEWER_APP_*` org Actions secrets and **Repository → Environments:
+  R/W** for the `release` environment secrets (`actions_secrets.tf`) — see the scope list in
   [`tofu/github/README.md`](../tofu/github/README.md).
 - **Default runner** — repos using homelab CI set `runs-on: homelab-ephemeral`; the rest use
   `ubuntu-latest`.
