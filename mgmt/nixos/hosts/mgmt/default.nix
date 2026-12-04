@@ -247,6 +247,31 @@ in
     '';
   }];
 
+  # FU-240: the devbox CLI is ONE version fleet-wide (each release bakes its own plugin versions
+  # into devbox.lock, so runners that disagree flip-flop the lock). nixos-26.05 ships 0.17.2; this
+  # overlay rebuilds the nixpkgs derivation at the fleet version, so every `pkgs.devbox` below
+  # follows. Moves TOGETHER with docker/arc-runner's `ARG DEVBOX_VERSION` and agent-base's
+  # `jetpackio/devbox` tag (the Renovate `devbox CLI` group, #4100) — but Renovate cannot see or
+  # bump this (the nix manager is disabled, and a bump needs both hashes recomputed by a build),
+  # so it is a hand bump the same week, like the jail's ENV: set `version`, put `lib.fakeHash` in
+  # both hashes, build, paste the reported hashes. 0.23.0's go.mod requires go >= 1.27 while
+  # 26.05's default buildGoModule is go 1.26, hence buildGo127Module (in this same nixpkgs) — drop
+  # that line once the default catches up.
+  nixpkgs.overlays = [
+    (final: prev: {
+      devbox = (prev.devbox.override { buildGoModule = prev.buildGo127Module; }).overrideAttrs (finalAttrs: _: {
+        version = "0.23.0";
+        src = prev.fetchFromGitHub {
+          owner = "jetify-com";
+          repo = "devbox";
+          tag = finalAttrs.version;
+          hash = "sha256-GVUjN3FAxaW63YSDpRd4UdJZb0f9KSmTIgJ3O7GoTvU=";
+        };
+        vendorHash = "sha256-wZ39pbNsdfWhM/5Pw1Tctuj+W/RVQDKiAXg1qg8LFEs=";
+      });
+    })
+  ];
+
   # ── the toolchain: boxTools above for the loops; devbox only for the report-only/attended rest ──
   # devbox stays installed for what is NOT gate machinery: the belt's OPNsense --check
   # (scripts/opnsense-playbook.sh), the weekly rebuild drill, an operator's shell. MGMT_BOX makes
