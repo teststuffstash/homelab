@@ -37,9 +37,11 @@ The dispatch prompt names them:
   FILER's naming (a title cue, or its `Touches`) — a hint: step 0 tests it. A row
   carrying `forwards: <n>` reached you by `n` earlier `forward` outcomes (another island's sitting
   named yours). **Attribution inputs**
-  (`kind: attribution` — the agent-loop sitting's only): bot-filed (§Hard limits) issues no island
-  claims, because the loop's filers leave component attribution to intake. The first act on one is
-  naming its island(s) (step 0 of §The procedure).
+  (`kind: attribution` — the agent-loop sitting's only): issues no island claims — bot-filed ones,
+  because the loop's filers leave component attribution to intake, and human-filed ones the seat
+  adds from the selector's `none` list. The first act on one is naming its island(s) (step 0 of
+  §The procedure); §Hard limits — whose issue it is — bounds every outcome on it (another human's
+  issue is `seat`, entry (f)).
 - `text:` blocks, each with a `source:` line (`FU-NNN`, `meta-state`, `handoff`, `operator`,
   `dig`) — prose someone wrote instead of an issue. **`dig` is the wired source:**
   [`agents/coordinator/island-intake-argo.yaml`](../../../agents/coordinator/island-intake-argo.yaml)

@@ -45,7 +45,10 @@ your wind-down handoff (rule 6); only then do the rules below start (promoted 20
    would have written to one of them goes into your wind-down handoff (rule 6). This list
    is HOMELAB's records; another repo's records (the hardware repo's purchases file, a stack repo's
    trackers) follow that repo's own protocol, not this rule (promoted 2026-10-26, GAPS
-   second-jail-G2).
+   second-jail-G2). **An act the operator orders by name** in the invocation or a typed message
+   (a codeowner read of PR #N, an intake sitting) is admitted for that act only; report it in
+   rule 6's `log`. GitHub issue and label writes are not rule-2 records (promoted 2026-12-04,
+   GAPS second-jail-G5).
 3. **Keeping work = the PR lane.** Branch from `origin/master` in the clone, open a PR, let the
    bot review. Reference only FU ids that already exist. Abandoning is fine — no commit needed.
 4. **Live infrastructure**: a mutation runs inside a
