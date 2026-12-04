@@ -261,6 +261,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       opened unarmed to hold the merge behind a maintenance window, and no review came for 25 min
       (2026-11-22; the reflex reads armed PRs only). Improvised: open the window first (a lease the
       background watch renews), then arm. One sighting.
+- [x] second-jail-G5 — rule 2 bars codeowner reads and shared writes, and the operator ordered acts
+      by name anyway: an intake sitting (issue + label writes, 2026-11-29) and a codeowner read of
+      #3873 (2026-11-30). Improvised both times: the typed order wins for that act. **promoted→**
+      rule 2: an operator-named act is admitted for that act only; issue/label writes are not
+      rule-2 records (2026-12-04, #4098).
 
 ## seat-review
 

@@ -318,6 +318,22 @@ if [ -n "${GW_SESSIONS:-}" ]; then
     issue-[0-9]*|pr-[0-9]*) GW_POD="agent-${PROJECT}-${TASK//[^a-z0-9]/-}-r${ROUND}";;
     *) GW_POD="agent-${PROJECT}-$(date -u +%H%M%S)";;
   esac
+  # The same-key gate's pod half (LAUNCH-ADMIT-LAUNCHER "A live same-key holder", homelab#3713),
+  # BEFORE the request: a re-admission of the same (stack, task, round, attempt, bind) supersedes
+  # the active session (GW-SESSIONS-RETRY), so a relaunch over a live ride would cut that ride's
+  # env pull and then refuse at the atomic pod gate below — both rides lost. A live pod of this
+  # (task, round) is reported and the launch exits 0: no request, no release. Terminal, absent or
+  # unreadable → the request goes out (the atomic gate still reaps / refuses at create). Only a
+  # (task, round)-named launch has a key; a clock-named one reads nothing.
+  case "$TASK" in issue-[0-9]*|pr-[0-9]*)
+    _gw_holder=""
+    # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
+    _gw_holder="$("$KUBECTL" $KUBE -n "$PROJECT" get pod "$GW_POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _gw_holder=""
+    case "$_gw_holder" in
+      ""|Succeeded|Failed) ;;
+      *) echo "→ already riding — pod ${PROJECT}/${GW_POD} (${_gw_holder})" >&2; exit 0;;
+    esac
+  ;; esac
   # harness only when --harness was EXPLICIT (it narrows the walk to its dialect); rail only from
   # the operator knob (an override the gateway logs). Defer and fail-closed are the router-defer
   # exit (stderr line, exit 1): the dispatcher's requeue path is unchanged, and an unusable
