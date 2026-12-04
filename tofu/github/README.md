@@ -57,6 +57,7 @@ owner:
 - **Organization permissions → Secrets: Read and write**  ← for the org Actions secrets (actions_secrets.tf; `REVIEWER_APP_*` — the `MERGE_GH_APP_*` pair retired 2026-08-26, ADR-111, the `DEPLOY_APP_*`/`RENOVATE_APP_*` pairs moved to `release` environments 2026-12; 403 on `/orgs/*/actions/secrets/public-key` without it)
 - **Repository permissions → Administration: Read and write**  ← for the per-repo rulesets + `github_repository` (repos.tf)
 - **Repository permissions → Environments: Read and write**  ← for the `release` environment secrets (actions_secrets.tf; creating the environment + its branch policy rides Administration)
+- **Repository permissions → Actions: Read-only**  ← READING an environment and its branch policies (every plan's refresh) is listed under Actions, not Environments; public repos answer unauthenticated, so the gap shows only as a `403` on the PRIVATE repos' `environments/release` (2026-12-04)
 - **Repository permissions → Contents: Read and write**  ← for `github_repository_file` (security.tf writes `.github/SECURITY.md`)
 - **Repository permissions → Issues: Read and write**  ← historical grant for the retired labels.tf era; labels are claim-owned now (harmless to keep — labels live under Issues, not Administration)
 
