@@ -107,7 +107,7 @@ def test_a_refused_override_is_refused():
         w.add(FILE, ("kind",), copy_of=0)  # not a list
 
 
-@pytest.mark.parametrize("verb", ["create", "apply", "delete", "patch", "label"])
+@pytest.mark.parametrize("verb", ["create", "apply", "delete", "patch", "label", "wait"])
 def test_a_write_verb_exits_2(verb):
     with pytest.raises(UnrecordedCall, match=verb):
         KubeWorld(WORLD).run([sys.executable, "-c", STANDIN, verb, "pod", "x", "-n", "homelab"])
@@ -231,6 +231,39 @@ def test_a_read_after_a_delete_still_lists_the_pod():
     )
     run = KubeWorld(SESS).run([sys.executable, "-c", script])
     assert POD in names(run.stdout)
+
+
+WAIT = ["--for=condition=Ready", "--timeout=180s"]
+POD_WAIT = "pod/coordinator-homelab-issue-4242"
+
+
+@pytest.mark.parametrize("args", [
+    ["-n", "platform-agents", "wait", WAIT[0], POD_WAIT, WAIT[1]],
+    ["wait", POD_WAIT, WAIT[0], "-n", "platform-agents", WAIT[1]],
+])
+def test_a_declared_wait_is_answered_and_records_the_name(args):
+    run, seen = sess(KubeWorld(SESS), args)
+    assert seen["rc"] == 0 and seen["out"] == ""
+    last = run.calls[-1]
+    assert last["kind"] == "write" and last["op"] == "wait-ready" and last["name"] == "coordinator-homelab-issue-4242"
+
+
+def test_a_failed_wait_prints_the_stderr_and_is_recorded():
+    w = KubeWorld(SESS).fault("wait-ready", "fail", stderr="timed out\n")
+    run, seen = sess(w, ["-n", "platform-agents", "wait", WAIT[0], POD_WAIT, WAIT[1]])
+    assert seen["rc"] == 1 and seen["err"] == "timed out\n"
+    assert run.calls[-1]["op"] == "wait-ready"
+
+
+@pytest.mark.parametrize("args", [
+    ["-n", "platform-agents", "wait", WAIT[0], "pods/x", WAIT[1]],
+    ["-n", "platform-agents", "wait", WAIT[0], "pod/", WAIT[1]],
+    ["-n", "homelab", "wait", WAIT[0], "pod/x", WAIT[1]],
+    ["-n", "platform-agents", "wait", WAIT[0], "pod/a", "pod/b", WAIT[1]],
+])
+def test_a_wait_the_world_does_not_declare_fails_the_run(args):
+    with pytest.raises(UnrecordedCall):
+        KubeWorld(SESS).run([sys.executable, "-c", STDIN_STANDIN, *args])
 
 
 @pytest.mark.parametrize("args", [
