@@ -16,7 +16,8 @@
 #   preflight a declared window holds the pass (`held`); the BACKUP's serving-rules `check`, its
 #             hypervisor's pool below `pool_max`, and no live lease — else `refused`, nothing touched
 #   begin     a declared window + the ⚓ lease upgrade-lease-router-firmware-backup (subject
-#             router-firmware/backup, `cap_min`)
+#             router-firmware/backup, `cap_min` — worst case snapshot ~15 + update ≤25 + version ≤16 + carp/check ~11
+#             + rollback ≤27 min ≈ 95, so the policy holds 120 and the fixture refuses below it)
 #   snapshot  clean shutdown → snapshot `fw-pre` → started → its API, and the pair's CARP map as before
 #   update    firmware/update to the series head (+ the reboot it asks for)
 #   confirm   the running version IS the target, the serving-rules `check` passes, the CARP map is
@@ -142,10 +143,15 @@ fwapi() { # <host> GET <path> | <host> POST <path> [json] — the `firmware` pai
   fi
 }
 rnode() { ( cd "$REPO" && OPN_TEST_PVE_KEY="${PVE_SSH_KEY:-/var/lib/mgmt/pve-ssh/id_ed25519}" timeout "${RNODE_TIMEOUT:-600}" bash "$REPO/scripts/opnsense-router-node.sh" "$@" ); }
-fwjob() { # <host> <deadline-s> — wait out a firmware job; a `reboot` ask is honoured. rc 0 done/rebooting, 1 error/timeout
-  local h="$1" end=$(( $(date +%s) + $2 )) st
+# fwjob <host> <deadline-s> [<want version>] — wait out a firmware job; a `reboot` ask is honoured. INFORMATIONAL:
+# the job's status is never the verdict (upgradestatus reported `error` for an update that landed, 2026-09-29 —
+# opnsense-test-vm-bootstrap.sh wait_firmware_job); the confirm judges by outcome. An unreadable status (the
+# node rebooting by itself) keeps waiting; <want> already running ends the wait early.
+fwjob() {
+  local h="$1" end=$(( $(date +%s) + $2 )) want="${3:-}" st
   sleep 10
   while [ "$(date +%s)" -lt "$end" ]; do
+    [ -n "$want" ] && [ "$(version "$h")" = "$want" ] && return 0
     st="$(fwapi "$h" GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\037' | jq -r '.status // empty' 2>/dev/null)" || st=""
     case "$st" in
       done) return 0 ;;
@@ -261,15 +267,14 @@ fi
 
 # ── update → confirm | rollback ──────────────────────────────────────────────────────────────────
 log "update $node $from → $to (firmware/update, the official path)"
-uok=1
-fwapi "$ip" POST core/firmware/update >/dev/null && fwjob "$ip" 2700 || uok=0
+fwapi "$ip" POST core/firmware/update >/dev/null || log "WARN firmware/update POST refused — the confirm decides"
+fwjob "$ip" 1500 "$to" || log "WARN the firmware job did not report done — judged by outcome below"
 sleep 60
 v="$(wait_version "$ip" "$to" 900)"
 sleep 60   # settle: services restart after the boot
 c="$(wait_carp "$carp0" 300)"
 chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
-why="$(mgmt_fwb_confirm "$to" "$v" "$crc" "$carp0" "$c")"
-[ "$uok" = 1 ] || why="the firmware job failed; $why"
+why="$(mgmt_fwb_confirm "$to" "$v" "$crc" "$carp0" "$c")"   # by OUTCOME only — never the job's status
 if [ "$why" = ok ]; then
   rnode vm-delsnapshot "$vnode" "$SNAPN" >/dev/null 2>&1 || log "WARN snapshot $SNAPN not dropped — the next pass replaces it"
   echo "$(date +%s) $to" >"$FDIR/backup-last-update"

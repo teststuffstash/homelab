@@ -112,7 +112,7 @@ done
 bm="$(mgmt_policy_get "$POL" '.router_firmware.backup.mode // ""')"
 case "$bm" in off|shadow|on) ok "policy router_firmware.backup.mode = $bm" ;; *) no "policy router_firmware.backup.mode" "'$bm' is not off|shadow|on" ;; esac
 bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mgmt_policy_get "$POL" '.router_firmware.backup.pool_max // ""')"
-[ "${bc:-0}" -ge 60 ] 2>/dev/null && ok "policy backup.cap_min $bc ≥ 60" || no "policy backup.cap_min" "'$bc' < 60 — snapshot + update + reboot + rollback do not fit"
+[ "${bc:-0}" -ge 120 ] 2>/dev/null && ok "policy backup.cap_min $bc ≥ 120" || no "policy backup.cap_min" "'$bc' < 120 — the worst-case pass (snapshot + update + reboot + rollback, the leg header) does not fit"
 [ "${bp:-0}" -gt 0 ] 2>/dev/null && [ "$bp" -lt 95 ] && ok "policy backup.pool_max $bp" || no "policy backup.pool_max" "'$bp' not in 1..94"
 
 m="$(mgmt_policy_get "$POL" '.router_firmware.mode // ""')"
