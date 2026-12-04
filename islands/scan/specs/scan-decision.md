@@ -449,7 +449,7 @@ Legend: every row runs `python -m scan_island.scan.holds.wip teststuffstash/home
 
 | description | world | the unit's clause | the unit's class | `live_worker_pods` | `REPO_MAX_WIP` | line? | gh calls? | exit? |
 |---|---|---|---|---|---|---|---|---|
-| at-the-ceiling | issue-board | `queued-dispatch` | `build` | 10 | unset | `hold transient wip-ceiling teststuffstash/homelab#3887 live=10 ceiling=10` | 0 | 0 |
+| ⚖ at-the-ceiling | issue-board | `queued-dispatch` | `build` | 10 | unset | `hold transient wip-ceiling teststuffstash/homelab#3887 live=10 ceiling=10` | 0 | 0 |
 | under-the-ceiling | issue-board | `queued-dispatch` | `build` | 9 | unset | the unit | 0 | 0 |
 | over-the-ceiling | issue-board | `queued-dispatch` | `build` | 12 | unset | `hold transient wip-ceiling teststuffstash/homelab#3887 live=12 ceiling=10` | 0 | 0 |
 | ceiling-from-environment | issue-board | `queued-dispatch` | `build` | 2 | `2` | `hold transient wip-ceiling teststuffstash/homelab#3887 live=2 ceiling=2` | 0 | 0 |
@@ -901,7 +901,7 @@ Legend: every row runs `python -m scan_island.scan.run teststuffstash/homelab --
 
 | description | world | #3448 `Touches` | #3448 updated | `live_workers` | `session_pods` | `live_worker_pods` | armed on `goal/x` | fault | lines? | exit? |
 |---|---|---|---|---|---|---|---|---|---|---|
-| dispatches | issue-board | `docs/intake/scan.md` | 2000 s | 3448 | empty | 1 | 0 | none | spawn | 0 |
+| ⚖ dispatches | issue-board | `docs/intake/scan.md` | 2000 s | 3448 | empty | 1 | 0 | none | spawn | 0 |
 | footprint-held | issue-board | `islands/scan/src/scan_island/scan/` | 2000 s | 3448 | empty | 1 | 0 | none | footprint | 0 |
 | released-then-dispatched | issue-board | `islands/scan/src/scan_island/scan/` | 2000 s | empty | empty | 0 | 0 | none | released; spawn | 0 |
 | wip-held | issue-board | `docs/intake/scan.md` | 2000 s | 3448 | empty | 10 | 0 | none | wip | 0 |
