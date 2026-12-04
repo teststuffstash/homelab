@@ -113,7 +113,7 @@ apps:
       statuses: { level: write, why: "renovate reads branch commit statuses + writes renovate/stability-days (the minimumReleaseAge cooldown); missing, every repo aborts — 403 read → integration-unauthorized, 403 write → repository-changed (FU-125, 2026-09-25)" }
       vulnerability_alerts: { level: read, why: "NOT for the data (OSV stays the vulnerability source) — for the WARN's absence: without it every run logs 'Cannot access vulnerability alerts', a Repository Problem, and Renovate ENSURES a Dependency Dashboard on every repo to host it regardless of dependencyDashboard:false (10 open dashboards org-wide 2026-09-27; agent-coordinator#24 re-created within the hour after #1 was deleted; the 08-18 dashboard-OFF ruling was defeated by this one line). Read-only. The 2026-09-27 'DECIDED absent' reading was wrong about the cost of ignoring the warning" }
     installs: selected
-    key_locations: [Infisical RENOVATE_GH_APP_PRIVATE_KEY, KeePass github-renovate-app, "~/.claude/homelab-github-renovate/", "org Actions secrets RENOVATE_APP_* (retiring with homelab#4113)", "`release` environment secrets RENOVATE_APP_* (master-only; tofu/github/actions_secrets.tf)"]
+    key_locations: [Infisical RENOVATE_GH_APP_PRIVATE_KEY, KeePass github-renovate-app, "~/.claude/homelab-github-renovate/", "`release` environment secrets RENOVATE_APP_* (master-only; tofu/github/actions_secrets.tf)"]
     bootstrap: { redirect_port: 8770, cred_dir: "~/.claude/homelab-github-renovate" }
 
   - slug: homelab-sentinel
@@ -205,7 +205,7 @@ apps:
       contents: { level: write, why: "push the bump branch" }
       pull_requests: { level: write, why: "open + auto-merge the bump PR" }
     installs: selected
-    key_locations: [Infisical DEPLOY_GH_APP_PRIVATE_KEY, KeePass github-deploy-app, "~/.claude/homelab-github-deploy/", "org Actions secrets DEPLOY_APP_* (retiring with homelab#4113)", "`release` environment secrets DEPLOY_APP_* (master-only; tofu/github/actions_secrets.tf)"]
+    key_locations: [Infisical DEPLOY_GH_APP_PRIVATE_KEY, KeePass github-deploy-app, "~/.claude/homelab-github-deploy/", "`release` environment secrets DEPLOY_APP_* (master-only; tofu/github/actions_secrets.tf)"]
     bootstrap: { redirect_port: 8769, cred_dir: "~/.claude/homelab-github-deploy", verify_repos: [homelab, sleep-iac, oracle-iac] }
 
   - slug: homelab-arc

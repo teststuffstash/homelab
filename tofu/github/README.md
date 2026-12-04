@@ -54,7 +54,7 @@ owner:
 - **Resource owner:** `teststuffstash`  ← the single-org scoping; the token can reach nothing else
 - **Repository access:** All repositories (or just the agent-target repos)
 - **Organization permissions → Administration: Read and write**  ← unblocks the org ruleset
-- **Organization permissions → Secrets: Read and write**  ← for the org Actions secrets (actions_secrets.tf; `DEPLOY_APP_*`/`RENOVATE_APP_*`/`REVIEWER_APP_*` — the `MERGE_GH_APP_*` pair retired 2026-08-26, ADR-111; 403 on `/orgs/*/actions/secrets/public-key` without it)
+- **Organization permissions → Secrets: Read and write**  ← for the org Actions secrets (actions_secrets.tf; `REVIEWER_APP_*` — the `MERGE_GH_APP_*` pair retired 2026-08-26, ADR-111, the `DEPLOY_APP_*`/`RENOVATE_APP_*` pairs moved to `release` environments 2026-12; 403 on `/orgs/*/actions/secrets/public-key` without it)
 - **Repository permissions → Administration: Read and write**  ← for the per-repo rulesets + `github_repository` (repos.tf)
 - **Repository permissions → Environments: Read and write**  ← for the `release` environment secrets (actions_secrets.tf; creating the environment + its branch policy rides Administration)
 - **Repository permissions → Contents: Read and write**  ← for `github_repository_file` (security.tf writes `.github/SECURITY.md`)
