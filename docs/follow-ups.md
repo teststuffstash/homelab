@@ -196,7 +196,7 @@ six OVERSIZE items pointer-ized into
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
       **Next:** (1) DONE 2026-12-04: every router fetches from the box's LAN mirror (#4096, policy
       `router_firmware.mirror`; [`management-box.md`](management-box.md) §The router package mirror) — both CARP nodes
-      set by the seat 12-04, the leg keeps it; the BACKUP firmware leg is PR #4097 (lands `shadow`); (2) prod behind: 26.7.5 vs
+      set by the seat 12-04, the leg keeps it; the BACKUP firmware leg merged 12-04 (#4097, `shadow` — the operator flips `on`); (2) prod behind: 26.7.5 vs
       the test VM's 26.7.10p1 (promoted 2026-12-02, #4053; reboot; `os-frr` 2.0, FU-298) — should clear 17 of the drill's
       22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)

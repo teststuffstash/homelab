@@ -18,11 +18,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 - **⚑ PICKUP (2026-12-04 — the router build, ADR-152 step 4).** Test-VM leg `on` (#4086). MIRROR: every router
   fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
-  (attended first write) — both read 26.7.5 → 26.7.10p2 offered, 87 pkgs, through it. BACKUP LEG: PR #4097 (lands
-  `shadow`; live shadow smoke from the jail clean: wait on baseline p1, preflight + `shadow` on a forced p2). NEXT:
+  (attended first write) — both read 26.7.5 → 26.7.10p2 offered, 87 pkgs, through it. BACKUP LEG: #4097 MERGED 10:30Z (landed
+  `shadow`, cap_min 120; live shadow smoke from the jail clean: wait on baseline p1, preflight + `shadow` on a forced p2). NEXT:
   (1) read the 04:40Z 2026-12-05 pass (`journalctl -u mgmt-router-firmware`): `mirror: … already on`, test VM offer
-  `firmware.mirror →`, candidate 26.7.10p2 → harness → promote, then the BACKUP leg's line (`shadow` if #4097 merged
-  — read `mgmt_router_firmware_backup_outcome`); pve `MgmtRouterFirmwareUnread` should clear for good. (2) Ask the
+  `firmware.mirror →`, candidate 26.7.10p2 → harness → promote, then the BACKUP leg's line (expect `shadow` on the
+  promoted p2 — `mgmt_router_firmware_backup_outcome`; the box closure needs mgmt-pull first); pve `MgmtRouterFirmwareUnread` should clear for good. (2) Ask the
   operator to flip `router_firmware.backup.mode: on` after a clean shadow pass — the first box-run BACKUP update
   (26.7.5 → 26.7.10p2, reboot) is the `on` path's first live run (snapshot/rollback unproven live). (3) MASTER leg
   (carp-maintenance + dead-man) not built. Prod: nx02 + pve 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
