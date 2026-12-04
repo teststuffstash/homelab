@@ -77,10 +77,15 @@
       }
     },
     "launch": {
-      "description": "The --launch argv of a noop-rerun pod: agents/agent-session.sh's fix-round line, every token shell-inert.",
+      "description": "What the launch entry prints for a noop-rerun pod: two strings, --launch and then agents/agent-session.sh's fix-round line of nine space-separated words, every word shell-inert (a token).",
       "type": "array",
-      "items": {"$ref": "#/$defs/token"},
-      "minItems": 9
+      "prefixItems": [
+        {"const": "--launch"},
+        {"type": "string", "pattern": "^[A-Za-z0-9._/=-]+( [A-Za-z0-9._/=-]+){8}$"}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
     }
   }
 }
