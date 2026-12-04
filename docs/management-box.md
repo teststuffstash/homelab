@@ -1150,6 +1150,41 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
   26.7.7 → 26.7.10p1 offered; `candidate` built 26.7.10p1 (os-frr 2.1_1) in 4 min; master@2fcedfe0's
   harness PASS on it (steps 1 2 4 5 all, every play + script); `promote` → `baseline` = 26.7.10p1.
 
+### The router package mirror
+
+The CARP BACKUP has no WAN behind the gate, so it cannot reach `pkg.opnsense.org` (`mgmt_router_firmware_read_ok{node="opnsense-pve"}` 0, read
+2026-12-04 — the firmware belt's `MgmtRouterFirmwareUnread`). Ruled 2026-11-30 (FU-297 (1)): it fetches
+from a LAN mirror on this box — not a route via the peer, not a swap window. The box serves a
+**pull-through cache** of `pkg.opnsense.org` at **`http://192.168.2.53/`** (nginx in
+[`default.nix`](../mgmt/nixos/hosts/mgmt/default.nix), port 80 open to `192.168.2.0/24` only), the
+same paths as upstream (`/FreeBSD:15:amd64/26.7/latest/…`, `…/sets/…`). Every router may use it; the
+nodes share the box's L2.
+
+- **Trust**: packages and sets are signed and the router verifies them (`pkg` fingerprints, the
+  sets' `.sig`), so plain HTTP adds none. Upstream is fetched over verified TLS.
+- **One caching rule for every path**: upstream sends ETag/Last-Modified and no cache headers, so a
+  stored file is re-validated after a minute with a conditional GET (304 when unchanged — the
+  mutable `meta.conf`/`packagesite.pkg`/`changelog.txz` stay current, the versioned `.pkg` and sets
+  cost a header) and served stale while upstream is unreachable. No list of filenames to go stale.
+  `X-Cache-Status` on every reply says which (`MISS`/`HIT`/`REVALIDATED`/`STALE`).
+- **A cache, not storage**: `/var/cache/nginx/opnsense-pkg`, 30 GB cap, 120 d idle eviction; deleting
+  it loses nothing.
+- **It cannot wedge the box**: the upstream name resolves per request, so DNS down at boot or at
+  activation does not fail the unit (a failed unit degrades systemd — what mgmt-confirm's gate reads).
+- **Detection**: no belt of its own. A node that fetches through it reads `firmware/check` through
+  it, so a broken mirror is that node's `MgmtRouterFirmwareUnread` — the existing alert
+  ([§MB2](#mb2-detection--the-drift-belt-and-the-health-probe-are-the-same-probe)).
+- **Proven 2026-12-04** on the box before merge (the built closure's nginx config, on loopback):
+  `meta.conf` MISS → HIT → REVALIDATED after 60 s; `kernel-26.7.10-amd64.txz` (33 MB) MISS 1.9 s →
+  HIT 0.05 s, byte-identical to upstream. **Live 2026-12-04** (#4091, gate PASS): each router's own
+  `firmware/check` with `firmware.mirror` set to it for the one check, then set back to the default —
+  test VM 9110 `connection ok / repository ok` (26.7.10p2 offered), and the BACKUP `opnsense-pve`,
+  its FIRST reading ever: 26.7.5, 92 updates, 318 MiB, reboot; `pkg/2.8.4` + the sets' HEADs in the
+  access log, 304 revalidations.
+- **Not yet**: which node points at it permanently, and how — a router's firmware settings are the `firmware`
+  API user's (the ACL that also installs; `automation` never holds it), so the setting rides the
+  box's firmware path, not a converge play (the BACKUP leg, ROADMAP §Deploy paths step 4).
+
 ### The capability ledger — what the box has been TESTED doing on its own (FU-097)
 
 The one answer to "what does the box do on its own, what is attended, and what is still a human at
@@ -1190,7 +1225,7 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Router config converge, CARP BACKUP (`apply_ansible.opnsense`, §Router config converge — BACKUP-only) | unattended by policy (`mode: backup-only`); the 2026-10-31 drift refusal ended 2026-11-17 | 2026-10-27 | #2955 CONFIRMED on opnsense-pve; the 2026-10-31 and 2026-11-08 spans REFUSED `ansible-live-drift` (kea-dhcp.py on the BACKUP), cleared 2026-11-17 by the seat's converge of both nodes + `ansible-confirmed-opnsense` seeded to 7126007a (refusal subjects 0 since 23:24Z; `mgmt_apply_ansible_would_change{group="opnsense"}` 0, read 2026-11-23). The node-local restore FIRING is proven on test VM 9110 only | the next router-play change on master — the first confirmed span since 2026-10-27 |
 | Router config converge, CARP MASTER (`scripts/opnsense-router-node.sh converge <node>`) | manual: seat-run per node in a window | 2026-11-17 (seat, both nodes — not a box capability) | the test VM + the weekly rebuild drill are its test surfaces (FU-297) | ADR-152 program step 3's rolling part (through `carp-maintenance` with the dead-man) — ROADMAP §Deploy paths; not ruled, not built |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
-| Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy once `router_firmware.mode: on` (lands `shadow`) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
+| Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
 | Router firmware on the CARP nodes (`core/firmware/check` → `update` → `upgrade`, per node) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's BACKUP → MASTER legs under one lease — ROADMAP §Deploy paths; not built |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |
