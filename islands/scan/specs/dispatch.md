@@ -260,7 +260,11 @@ argv — verbatim the brief's fix-round line — and no LLM, no model, no rail (
 re-run; a refusal is a report line, never a second unit. A no-op round whose directive's re-run is
 already spent is not launched a second time: the scan emits the `arbitrate` unit instead.
 
-**World:** the launch-mode bridge; the `arbitrate/no-op-after-directive*` worlds for the emit side.
+**World:** the launch-mode bridge; the `arbitrate/no-op-after-directive*` worlds for the emit side; [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### Which item does a no-op re-run carry?`; none for `#### What does the scan hand a no-op re-run?` — the `launch` entry makes no read.
+
+- The scan builds the call of a `noop-rerun` unit from two entries of the island. The `--item` comes from the entry `python -m scan_island.dispatch argv` given the three-field unit `noop-rerun|<repo>|<key>`, with the stack arguments of [SCAN-DISPATCH-ITEM](#scan-dispatch-item) and no other flag; it exits 0, and the `--item` of the argv it prints is `repo=<repo> item=<key> clause=noop-rerun`. The `--launch` comes from the entry `python -m scan_island.dispatch launch --repo <repo> --task <key> --round <round> --work-branch <branch> --class <class>`, and the scan appends what that entry prints to the argv. ⚖ The launch line is its own entry; the alternative builds it inside `argv` from a further flag `--round`, and lost because a `noop-rerun` unit would then carry its class and its work branch by rules other than the ones `argv` holds for every other clause.
+- On exit 0 the `launch` entry prints one JSON array of two strings: `--launch`, then the launch line `<repo> --task <key> --round <round> --work-branch <branch> --recipe /work/<repo>/.agents/<class>.yaml`, every value as given. stderr is empty.
+- Exit 2, with one line on stderr that starts `scan-island: dispatch: launch refused`, nothing on stdout and no read made: a flag missing or given the empty text, a `--repo` or `--work-branch` that is not one token of the schema's `token` pattern (`^[A-Za-z0-9._/=-]+$`), a `--task` that is not `issue-<n>` or `pr-<n>`, a `--round` that is not digits, a `--class` outside the item schema's `class` enum (`fix`, `build`, `goal`, `research`). So every token of the launch line is shell-inert, or nothing is printed. ⚖ Every class of the enum is accepted; the recipe is read in the item's own repository, by the brief's mapping (`agents/coordinator/README.md`: "your dispatch unit carries `class=<c>` (from the issue's `task/*` label) → use `.agents/<c>.yaml` VERBATIM"). The alternative accepts only `fix` and `build`, the recipes homelab holds.
 
 #### When does a no-op round re-run without a session?
 
@@ -269,6 +273,31 @@ already spent is not launched a second time: the scan emits the `arbitrate` unit
 | coordinator-launch-mode | coordinator-launch-mode | `--launch` with an inert argv | the pod runs `agent-session.sh <argv>`, no claude |
 | no-op-after-directive-cr-first | arbitrate/no-op-after-directive-cr-first | first no-op after the directive | one `noop-rerun` unit |
 | no-op-after-directive-cr-rerun-spent | arbitrate/no-op-after-directive-cr-rerun-spent | the `kind=noop-rerun` event already written | no second launch — the `arbitrate` unit instead |
+
+#### Which item does a no-op re-run carry?
+
+Legend: the row calls `python -m scan_island.dispatch argv --stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab --unit "<unit>"` and no other flag, over the worker pods as recorded. `item?` is the `--item` value of the argv on stdout.
+
+| description | world | unit | item? | exit? |
+|---|---|---|---|---|
+| noop-rerun-item | kube-workers | `noop-rerun\|homelab\|pr-4243` | `repo=homelab item=pr-4243 clause=noop-rerun` | 0 |
+
+#### What does the scan hand a no-op re-run?
+
+Legend: every row calls `python -m scan_island.dispatch launch` with the five flags; a column's cell is its flag's value, and `—` there means the flag is not given. `launch?` is the second string of the JSON array on stdout, and `—` there means nothing is printed on stdout. `stderr?` is the start of the one line on stderr, and `—` there means stderr is empty. `none` in `world`: the entry reads nothing.
+
+| description | world | repo | task | round | work branch | class | launch? | stderr? | exit? |
+|---|---|---|---|---|---|---|---|---|---|
+| noop-rerun-launch | none | `homelab` | `pr-4243` | `2` | `fix/issue-4242-x` | `fix` | `homelab --task pr-4243 --round 2 --work-branch fix/issue-4242-x --recipe /work/homelab/.agents/fix.yaml` | — | 0 |
+| issue-key-build-recipe | none | `homelab` | `issue-4242` | `3` | `build/issue-4242-y` | `build` | `homelab --task issue-4242 --round 3 --work-branch build/issue-4242-y --recipe /work/homelab/.agents/build.yaml` | — | 0 |
+| branch-with-whitespace | none | `homelab` | `issue-4242` | `2` | `fix/issue-4242-a b` | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
+| branch-with-a-glob | none | `homelab` | `issue-4242` | `2` | `fix/issue-4242-*` | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
+| branch-missing | none | `homelab` | `issue-4242` | `2` | — | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
+| round-not-digits | none | `homelab` | `issue-4242` | `two` | `fix/issue-4242-x` | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
+| round-missing | none | `homelab` | `issue-4242` | — | `fix/issue-4242-x` | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
+| task-without-a-kind | none | `homelab` | `4242` | `2` | `fix/issue-4242-x` | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
+| class-outside-the-enum | none | `homelab` | `issue-4242` | `2` | `fix/issue-4242-x` | `chore` | — | `scan-island: dispatch: launch refused` | 2 |
+| repo-not-one-token | none | `home lab` | `issue-4242` | `2` | `fix/issue-4242-x` | `fix` | — | `scan-island: dispatch: launch refused` | 2 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
