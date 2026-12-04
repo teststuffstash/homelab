@@ -31,6 +31,9 @@ concurrency:
 jobs:
   renovate:
     runs-on: homelab-ephemeral
+    # Master-only: the App key pair is a secret of this repo's `release` environment
+    # (homelab tofu/github/actions_secrets.tf).
+    environment: release
     steps:
       # Check out homelab just for the GLOBAL config file (the supply-chain baseline applied to every
       # autodiscovered repo — cooldown, SHA-pin actions, OSV alerts). See .github/renovate-global.json.

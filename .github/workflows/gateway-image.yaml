@@ -27,6 +27,8 @@ concurrency: gateway-image
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -67,9 +69,19 @@ jobs:
       # every pin. App token: the workflow's homelab-renovate mint (the same App that opens the
       # devbox-update and runner-image pin PRs on homelab).
       # The pin bump is master-only: a workflow_dispatch on a PR branch (the island's first build,
-      # before its manifests exist on master) must build + push the image and stop there.
+      # before its manifests exist on master) must build + push the image and stop there. Hence a
+      # SEPARATE job: the App key pair is a secret of the master-only `release` environment
+      # (homelab tofu/github/actions_secrets.tf), and a branch build must not need it.
+  pin:
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false # same reason as the build job's checkout
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
-        if: github.ref == 'refs/heads/master'
         id: app
         with:
           app-id: ${{ secrets.RENOVATE_APP_ID }}
@@ -77,10 +89,9 @@ jobs:
           owner: teststuffstash
           repositories: homelab
       - name: Bump the kustomize pin (auto-merge PR)
-        if: github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           PIN=argocd/resources/agent-gateway/kustomization.yaml
           # ONLY the newTag line of the agent-gateway image changes — the sed is anchored to the
