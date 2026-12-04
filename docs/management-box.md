@@ -1110,6 +1110,10 @@ any CARP node meets it. [`mgmt/scripts/mgmt-router-firmware.sh`](../mgmt/scripts
 unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
 (`router_firmware.mode`: `off` | `shadow` | `on` — the operator flips it).
 
+- **The mirror step** first: each CARP node's `firmware.mirror` = policy `router_firmware.mirror` (the
+  `firmware` user's pair, `OPN_FIRMWARE_API_*`; read back after the set; never a reset to the default; a
+  failure is a journal WARN — a node that cannot fetch is the belt's `MgmtRouterFirmwareUnread`), and
+  `offer` sets the same on the test VM after its rollback ([§The router package mirror](#the-router-package-mirror)).
 - **The pass**: `offer` rolls the VM back to `baseline` and runs the router's own `firmware/check`
   (the official path's authority — [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update
   path); nothing offered → `current`; a major (`status: upgrade`) → `major`, attended (ADR-152: box-run
@@ -1181,9 +1185,14 @@ nodes share the box's L2.
   test VM 9110 `connection ok / repository ok` (26.7.10p2 offered), and the BACKUP `opnsense-pve`,
   its FIRST reading ever: 26.7.5, 92 updates, 318 MiB, reboot; `pkg/2.8.4` + the sets' HEADs in the
   access log, 304 revalidations.
-- **Not yet**: which node points at it permanently, and how — a router's firmware settings are the `firmware`
-  API user's (the ACL that also installs; `automation` never holds it), so the setting rides the
-  box's firmware path, not a converge play (the BACKUP leg, ROADMAP §Deploy paths step 4).
+- **Every router points at it** (ruled 2026-12-04): both CARP nodes and test VM 9110, so a failover
+  changes nothing and every node installs the bytes the test VM was judged on. The value is policy
+  `router_firmware.mirror`; the firmware leg's `mirror` step sets it daily in mode `on` (a router's
+  firmware settings are the `firmware` API user's — the ACL that also installs, never `automation` —
+  so it rides the box's firmware path, not a converge play). The test VM gets it inside `offer`,
+  after the rollback, and a promote carries it into the baseline: the test VM is the mirror's daily
+  canary ([§Router firmware — the test-VM leg](#router-firmware--the-test-vm-leg)). The cost: with
+  the box down no node can read an offer — `MgmtRouterFirmwareUnread` on both.
 
 ### The capability ledger — what the box has been TESTED doing on its own (FU-097)
 
@@ -1226,6 +1235,7 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Router config converge, CARP MASTER (`scripts/opnsense-router-node.sh converge <node>`) | manual: seat-run per node in a window | 2026-11-17 (seat, both nodes — not a box capability) | the test VM + the weekly rebuild drill are its test surfaces (FU-297) | ADR-152 program step 3's rolling part (through `carp-maintenance` with the dead-man) — ROADMAP §Deploy paths; not ruled, not built |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
 | Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
+| CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | — (the set + read-back proven by hand on 9110 only, 2026-12-04; the CARP nodes READ only) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
 | Router firmware on the CARP nodes (`core/firmware/check` → `update` → `upgrade`, per node) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's BACKUP → MASTER legs under one lease — ROADMAP §Deploy paths; not built |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |

@@ -540,6 +540,18 @@ cmd_rebaseline() {
 # firmware BEFORE the baseline moves: offer → candidate → (harness on `candidate`) → promote | discard.
 # The baseline is never touched until promote, so every failure path leaves the VM's revert intact.
 CAND="${OPN_TEST_CANDIDATE:-candidate}"
+# set_mirror — OPN_FW_MIRROR (the leg passes policy `router_firmware.mirror` in mode on) as the VM's
+# firmware.mirror, before its check: the test VM is the mirror's daily canary, and candidate/promote
+# carry the setting into the baseline. Unset = the VM's own setting. A failed set fails the verb.
+set_mirror() {
+  [ -n "${OPN_FW_MIRROR:-}" ] || return 0
+  local cur; cur="$(api GET core/firmware/get)" || die "firmware/get unreadable"
+  [ "$(jq -r '.firmware.mirror' <<<"$cur")" = "$OPN_FW_MIRROR" ] && return 0
+  api POST core/firmware/set "$(jq -c --arg m "$OPN_FW_MIRROR" '.firmware.mirror = $m' <<<"$cur")" >/dev/null ||
+    die "firmware/set mirror refused"
+  [ "$(api GET core/firmware/get | jq -r '.firmware.mirror')" = "$OPN_FW_MIRROR" ] || die "mirror did not read back"
+  log "firmware.mirror → $OPN_FW_MIRROR"
+}
 # offer: roll back to the baseline, run the router's OWN check (the official path's authority), print
 # ONE JSON line on stdout: {status: none|update|upgrade|<other>, from, to, major, missing: [plugins]}.
 # `to` = the `opnsense` package's new version (26.7.10p1), else product_latest; "" when none.
@@ -548,6 +560,7 @@ cmd_offer() {
   log "roll back to $SNAP and start"
   nx "qm rollback $VMID $SNAP --start 1"
   wait_api 600
+  set_mirror
   api POST core/firmware/check >/dev/null || die "firmware/check refused"
   wait_firmware_job || die "firmware/check job reported error"
   local st p missing=""

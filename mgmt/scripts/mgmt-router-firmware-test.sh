@@ -64,6 +64,18 @@ for r in pass fail error; do
   case " $MGMT_FW_TRIAL_RESULTS " in *" $r "*) ok "trial label $r declared" ;; *) no "trial label $r" "not in MGMT_FW_TRIAL_RESULTS" ;; esac
 done
 
+# the mirror step: never resets a node to the default, never writes outside mode on
+mir() { local got; got="$(mgmt_fw_mirror_action "$1" "$2" "$3")"; [ "$got" = "$4" ] && ok "mirror $1/${2:--}/${3:--} → $4" || no "mirror $1/${2:--}/${3:--}" "want $4, got $got"; }
+M=http://192.168.2.53
+mir on     "" ""                      leave    # no mirror in the policy: leave every node alone
+mir on     "" https://pkg.opnsense.org leave
+mir on     $M $M                      ok
+mir on     $M ""                      set
+mir on     $M https://pkg.opnsense.org set
+mir shadow $M ""                      shadow
+mir off    $M ""                      leave
+mir bogus  $M ""                      leave
+
 # every outcome the script can write is in the label list the metric pre-initialises
 for o in off current major unknown shadow promoted failed error; do
   case " $MGMT_FW_OUTCOMES " in *" $o "*) ok "label $o declared" ;; *) no "label $o" "not in MGMT_FW_OUTCOMES" ;; esac
@@ -71,6 +83,9 @@ done
 
 m="$(mgmt_policy_get "$POL" '.router_firmware.mode // ""')"
 case "$m" in off|shadow|on) ok "policy router_firmware.mode = $m" ;; *) no "policy router_firmware.mode" "'$m' is not off|shadow|on" ;; esac
+u="$(mgmt_policy_get "$POL" '.router_firmware.mirror // ""')"
+case "$u" in ''|http://*|https://*) ok "policy router_firmware.mirror = ${u:-(none)}" ;; *) no "policy router_firmware.mirror" "'$u' is not an http(s) URL" ;; esac
+case "$u" in */) no "policy router_firmware.mirror" "trailing slash — the router appends /<ABI>/…" ;; esac
 
 echo "mgmt-router-firmware-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

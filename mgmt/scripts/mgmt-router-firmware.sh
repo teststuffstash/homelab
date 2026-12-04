@@ -3,6 +3,9 @@
 # step 4; ROADMAP §Deploy paths; docs/management-box.md §MB3 "Router firmware — the test-VM leg").
 # One pass, daily (mgmt-router-firmware.timer):
 #
+#   mirror     every CARP node's firmware.mirror = policy `router_firmware.mirror` (the box's LAN package
+#              cache — docs/management-box.md §The router package mirror), as the `firmware` user; the
+#              test VM gets it inside `offer`, after the rollback. Mode on sets, shadow journals.
 #   offer      roll test VM 9110 back to `baseline`, run the router's OWN firmware/check (the official
 #              path's authority — docs/opnsense-test-vm.md §The official update path), read the answer
 #   judge      mgmt_fw_action (pure, fixture-tested): nothing offered → `current`; a MAJOR (status
@@ -24,14 +27,19 @@
 #              verdict, by design — the router verdict's content key); FAIL / could-not-run → discard:
 #              back on the old `baseline`, nothing moved; the next day retries.
 #
-# The CARP nodes are NOT touched here: the BACKUP and MASTER legs (snapshot, update, check; the MASTER
-# through carp-maintenance) are the program's next legs, and they open the ⚓ lease. This leg takes none:
-# its target is no production state, and its revert is structural (the baseline moves only on PASS).
+# The CARP nodes' FIRMWARE is not touched here. The `mirror` step is this leg's ONE write to a CARP node,
+# the MASTER included: a firmware SETTING (where packages are fetched from), as the `firmware` user, read
+# back, never a reset to the default. It takes no lease: it installs nothing, changes no serving config,
+# reboots nothing, and a wrong value shows as that node's MgmtRouterFirmwareUnread (it can no longer read
+# an offer) — the next pass, or a policy edit, sets it again. The BACKUP and MASTER legs (snapshot,
+# update, check; the MASTER through carp-maintenance) change installed firmware, and they open the ⚓
+# lease. This leg's test-VM half takes none either: its target is no production state, and its revert is
+# structural (the baseline moves only on PASS).
 # It holds the ROUTER VERDICT's flock for the whole pass — one VM; a PR verdict waits a tick.
 #
 # Usage: mgmt/scripts/mgmt-router-firmware.sh      one pass (the unit)
 # Env: mgmt-lib.sh's (the clone's GitHub read), OPN_TESTVM_API_KEY/OPN_TESTVM_API_SECRET (the test
-# VM's own pair), OPN_TEST_PVE_KEY (the hypervisor key), MGMT_ROUTER_DIR (the verdict's dir and lock),
+# VM's own pair), OPN_FIRMWARE_API_KEY/OPN_FIRMWARE_API_SECRET (the nodes' `firmware` user), OPN_TEST_PVE_KEY (the hypervisor key), MGMT_ROUTER_DIR (the verdict's dir and lock),
 # MGMT_ROUTER_RUN_AS (the sandbox user), MGMT_ROUTER_FIRMWARE_TEXTFILE (unset = no metrics).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,6 +78,13 @@ mgmt_fw_trial_due() {
   [ "$lm" = "$want" ] || { echo run; return; }
   [ "$lr" = pass ] && [ $(( now - lt )) -lt $(( 7 * 86400 )) ] && { echo skip; return; }
   echo run
+}
+# mgmt_fw_mirror_action <mode> <wanted mirror> <node's mirror> → leave | ok | set | shadow
+#   no mirror in the policy → leave (the leg never resets a node to the default); already it → ok
+mgmt_fw_mirror_action() {
+  [ -n "$2" ] || { echo leave; return; }
+  [ "$3" = "$2" ] && { echo ok; return; }
+  case "$1" in on) echo set ;; shadow) echo shadow ;; *) echo leave ;; esac
 }
 # mgmt_fw_trial_result <drill rc> → pass | fail | error   (the drill: 0 passed, 1 a stage failed, 2 refused)
 mgmt_fw_trial_result() { case "$1" in 0) echo pass ;; 1) echo fail ;; *) echo error ;; esac; }
@@ -136,6 +151,7 @@ mgmt_clone "$REPO" "$REPO_URL" || { log "PROBE-FAIL: clone/fetch of $REPO_URL fa
 mgmt_tree_path "$REPO" || log "WARN a tree-locked tool is unresolvable from $REPO/devbox.lock"
 POL="$(mgmt_policy_load "$REPO" origin/master)" || { outcome=error; exit 1; }
 mode="$(mgmt_policy_get "$POL" '.router_firmware.mode // "off"')" || mode=off
+mirror="$(mgmt_policy_get "$POL" '.router_firmware.mirror // ""')" || mirror=""
 rm -f "$POL"
 case "$mode" in off|shadow|on) ;; *) log "policy: router_firmware.mode '$mode' unknown — off"; mode=off ;; esac
 [ "$mode" != off ] || { outcome=off; log "router_firmware.mode off — nothing to do"; exit 0; }
@@ -149,11 +165,47 @@ BSHA="$(git -C "$REPO" rev-parse origin/master)"
 trap 'git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1; metrics' EXIT
 
 boot() { # bootstrap verbs with the test VM's own pair (the wallet is never on the box)
-  env OPN_TEST_API_KEY="${OPN_TESTVM_API_KEY:-}" OPN_TEST_API_SECRET="${OPN_TESTVM_API_SECRET:-}" \
+  local m=""; [ "$mode" = on ] && m="$mirror"   # offer sets it after the rollback; shadow journals only
+  env OPN_TEST_API_KEY="${OPN_TESTVM_API_KEY:-}" OPN_TEST_API_SECRET="${OPN_TESTVM_API_SECRET:-}" OPN_FW_MIRROR="$m" \
       OPN_TEST_PVE_KEY="$PVE_KEY" OPN_TEST_HOST="$TVM_HOST" OPN_TEST_VMID="$TVM_VMID" OPN_TEST_PVE="$TVM_PVE" \
       bash "$WT/scripts/opnsense-test-vm-bootstrap.sh" "$@"
 }
 [ -n "${OPN_TESTVM_API_KEY:-}" ] && [ -n "${OPN_TESTVM_API_SECRET:-}" ] || { log "PROBE-FAIL: no OPN_TESTVM_API_* pair"; outcome=error; exit 1; }
+
+# node_mirrors — every CARP node's firmware.mirror = the policy's `mirror` (mode on; shadow journals).
+# The `firmware` user's pair (the only ACL that reaches firmware settings — the belt's identity), never
+# `automation`. Never fails the pass: a node that cannot fetch is the belt's MgmtRouterFirmwareUnread.
+fw_api() { # <host> GET <path> | <host> POST <path> <json> — the pair on stdin as a curl config, never argv
+  local h="$1" m="$2" p="$3"
+  if [ "$m" = POST ]; then
+    printf 'user = "%s:%s"\n' "$OPN_FIRMWARE_API_KEY" "$OPN_FIRMWARE_API_SECRET" |
+      curl -sfk -m 30 -K - -X POST -H 'Content-Type: application/json' -d "$4" "https://$h/api/$p"
+  else
+    printf 'user = "%s:%s"\n' "$OPN_FIRMWARE_API_KEY" "$OPN_FIRMWARE_API_SECRET" | curl -sfk -m 30 -K - "https://$h/api/$p"
+  fi
+}
+node_mirrors() {
+  local inv="$WT/ansible/router-nodes/inventory.yml" name host cur have a
+  [ -n "$mirror" ] || return 0
+  [ -n "${OPN_FIRMWARE_API_KEY:-}" ] && [ -n "${OPN_FIRMWARE_API_SECRET:-}" ] ||
+    { log "WARN mirror: no OPN_FIRMWARE_API_* pair — node mirrors not read"; return 0; }
+  while read -r name host; do
+    [ -n "$host" ] || continue
+    cur="$(fw_api "$host" GET core/firmware/get)" && have="$(jq -er '.firmware.mirror' <<<"$cur")" ||
+      { log "WARN mirror: $name firmware/get unreadable"; continue; }
+    a="$(mgmt_fw_mirror_action "$mode" "$mirror" "$have")"
+    case "$a" in
+      ok) log "mirror: $name already on $mirror" ;;
+      shadow) log "[shadow] mirror: would set $name ${have:-(default)} → $mirror" ;;
+      set)
+        if fw_api "$host" POST core/firmware/set "$(jq -c --arg m "$mirror" '.firmware.mirror = $m' <<<"$cur")" >/dev/null &&
+           [ "$(fw_api "$host" GET core/firmware/get | jq -r '.firmware.mirror')" = "$mirror" ]; then
+          log "mirror: $name ${have:-(default)} → $mirror"
+        else log "WARN mirror: $name set to $mirror failed or did not read back"; fi ;;
+    esac
+  done < <(_yq -r '.all.children.opnsense.hosts | to_entries[] | "\(.key) \(.value.ansible_host)"' "$inv" 2>/dev/null)
+}
+node_mirrors
 
 # major_trial <X.Y> — the MAJOR TRIAL on the drill VM (report-only; see the header's `trial`). Never fails
 # the pass: the leg's outcome stays `major`, the verdict is the trial's own record + metric.
