@@ -502,10 +502,12 @@ transitions:
         anchor: { file: agents/automerge-stamp.sh, pattern: "REPLAY:stamp-pick" }
       - desc: "the restore proof: the head ref's kind bounds the files (checked before any blob read
           — a worker names its own branch, so the prefix proves nothing), the PR's files are exactly
-          the reverted commit's, and each is read by the HEAD SHA the approval pins; a removed file,
+          the reverted commit's, chart/coord/prov commits must be pin-only in the producer's grammar
+          (read off the commit's patches; a missing patch declines), and each is read by the HEAD SHA
+          the approval pins; a removed file,
           a second page of files or any failed read declines (rows revert-restore-stamped,
           restore-file-differs, restore-not-merged, wf-restores-foreign-file, commit-wider-than-pr,
-          coord-restore-stamped). Refined from 'the
+          coord-restore-stamped, chart-non-pin-refused, coord-non-pin-refused). Refined from 'the
           iac-sentinel status is green': that status exists in four repos only and is green for any
           head that touches no CI-gate path, so it proves nothing about a revert"
         anchor: { file: agents/automerge-stamp.sh, pattern: "restore_verified\\(\\)" }
