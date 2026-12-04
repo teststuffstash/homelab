@@ -53,6 +53,16 @@ Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a
 - **No spec gate / join ratchet** over these roots (`gateway/scripts/spec_gate.py` resolves its
   root from its own location — `gateway/specs` only).
 - **Write tier:** `classify_touches islands/…` = `machine-merge` (verified 2026-11-14).
+- **A switch-over edits its member's live callers.** When an island puts a member into production, its
+  own switch-over child edits every live caller line of that member, wherever the line lives (`agents/**`,
+  the coordinator brief, the AgentStack Composition, an Argo manifest). The entry point keeps the old
+  member's interface (argv, exit codes, output), so the caller only repoints. The fallback flag selects the old member, and a
+  stack gate may limit the change to the stacks the Goal names. The child never edits the old member's
+  logic, a replay fixture or another island's component: that is a change to another owner's code,
+  not a caller line, and it goes to that owner's intake. A child whose line sits on a codeowner path
+  parks for that read as usual. When to switch over stays each island's decision (its facts file).
+  A caller is a consumer of the seam ([context-and-autonomy.md §Direction](../docs/spikes/context-and-autonomy.md#direction-operator-2026-10-05--recorded-not-decided-here)),
+  so its owner is not asked first.
 
 ## Built from the specs, never copied
 

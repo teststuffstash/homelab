@@ -58,8 +58,10 @@ Body shape: spec
   (the fallback and the revert drill). Switch-over comes before polish — an unproven remainder
   keeps its `🚧 WIP` mark and is finished against production data
   ([drive brief §The operator's ruling](../../.claude/skills/island-drive/scan.md)). The child
-  that edits the caller is the one place an island item touches `agents/**`: its body says so
-  and its PR parks for the [island drive](../glossary.md)'s codeowner read. Retiring an old
+  that edits the caller edits the member's live caller lines wherever they live
+  ([islands/README.md §What every island shares](../../islands/README.md#what-every-island-shares-and-what-is-not-built)
+  — `agents/**`, the brief, the AgentStack Composition); its body names them, and a line on a
+  codeowner path (`agents/**`, the brief) parks the PR for the [island drive](../glossary.md)'s codeowner read. Retiring an old
   member stays a separate, later change.
 - **The island drive's, while the island is not live**: admitting the Goals a sitting files for
   this island, and re-ruling its own waits
