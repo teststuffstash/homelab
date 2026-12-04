@@ -7,6 +7,9 @@
  "teststuffstash/agent-runtime": {
   "docker/dockerfile": [
    "1"
+  ],
+  "jetpackio/devbox": [
+   "0.23.0"
   ]
  },
  "teststuffstash/allure-behavior-snippets": {
@@ -46,7 +49,7 @@
    "13.2.2"
   ],
   "crossplane/crossplane": [
-   "v2.4.3"
+   "v2.5.0"
   ],
   "docker": [
    "29-dind"
@@ -148,7 +151,7 @@
    "1"
   ],
   "dxflrs/garage": [
-   "v2.5.0"
+   "v2.6.0"
   ],
   "ghcr.io/astral-sh/uv": [
    "0.13.10"
