@@ -24,6 +24,9 @@ permissions: {}
 jobs:
   dispatch:
     runs-on: homelab-ephemeral
+    # Master-only: the App key pair is a secret of this repo's `release` environment
+    # (homelab tofu/github/actions_secrets.tf).
+    environment: release
     strategy:
       fail-fast: false
       matrix:
