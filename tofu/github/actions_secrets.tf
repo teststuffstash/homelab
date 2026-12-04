@@ -10,88 +10,10 @@
 # as the updater's identity; its key's durable source stays Infisical (MERGE_GH_APP_PRIVATE_KEY).
 # The next host-side `devbox run github-tofu apply` destroys the two org secrets.
 
-# homelab-deploy App creds → the sleep-tracking `deploy` workflow (deploy.yaml) mints a sleep-iac-scoped
-# token to open the version-bump PR (FU-025, docs/sleep-iac.md §"Deploy pipeline"). Bootstrap:
-# scripts/github-deploy-app-bootstrap.sh; `count` skips these until the App exists (deploy_app_id set),
-# so the github root applies cleanly before then.
-#
-# ⚠ visibility = SELECTED (sleep-tracking only), NOT "all" like the merge secrets: this key grants
-# contents+PR write on sleep-iac ⇒ it can deploy anything, so it must not be readable by every repo's CI
-# plane (which runs semi-trusted agent-authored code). Only the deploy workflow needs it.
-# The secret + its repo allow-list are split: the inline `selected_repository_ids` on the secret is
-# deprecated, so the allow-list lives in the companion `_repositories` resource below.
-resource "github_actions_organization_secret" "deploy_app_id" {
-  count       = var.deploy_app_id != "" ? 1 : 0
-  secret_name = "DEPLOY_APP_ID"
-  visibility  = "selected"
-  value       = var.deploy_app_id
-}
-
-resource "github_actions_organization_secret" "deploy_app_private_key" {
-  count       = var.deploy_app_private_key != "" ? 1 : 0
-  secret_name = "DEPLOY_APP_PRIVATE_KEY"
-  visibility  = "selected"
-  value       = var.deploy_app_private_key
-}
-
-# Which repos' build/deploy mints a deploy-App token to open a bump PR: sleep-tracking (→ sleep-iac),
-# openrouter-operator + agent-runtime + agent-coordinator (→ homelab: chart pin / agents/images.env).
-# Keep TIGHT — the key can deploy (contents+PR write on homelab / sleep-iac), so only repos that open a
-# deploy PR read it (not every CI plane).
-locals {
-  deploy_repos = [
-    github_repository.sleep_tracking.repo_id,
-    github_repository.openrouter_operator.repo_id,
-    github_repository.agent_runtime.repo_id,
-    github_repository.agent_coordinator.repo_id,
-    github_repository.oracle_fleet.repo_id,   # oracle-fleet deploy.yaml mints a token to open the oracle-iac bump PR
-    github_repository.snore_recorder.repo_id, # build-image.yaml mints a token for the sleep-iac SNORE_IMAGE pin PR (FU-051)
-    github_repository.circles.repo_id,        # deploy.yaml bump PRs + specs-pr-site.yaml preview routes → circles-iac
-    # (missed at new-stack bootstrap — circles' only deploy run failed on the
-    # absent secret 2026-08-03; found via the specs-lane route job 2026-08-04)
-  ]
-}
-
-resource "github_actions_organization_secret_repositories" "deploy_app_id" {
-  count                   = var.deploy_app_id != "" ? 1 : 0
-  secret_name             = github_actions_organization_secret.deploy_app_id[0].secret_name
-  selected_repository_ids = local.deploy_repos
-}
-
-resource "github_actions_organization_secret_repositories" "deploy_app_private_key" {
-  count                   = var.deploy_app_private_key != "" ? 1 : 0
-  secret_name             = github_actions_organization_secret.deploy_app_private_key[0].secret_name
-  selected_repository_ids = local.deploy_repos
-}
-
-# homelab-renovate App creds → the self-hosted Renovate runner (homelab .github/workflows/renovate.yaml)
-# mints a token to open dependency PRs (FU-014). Scoped to the HOMELAB repo only — the key grants
-# contents+PR+issues+workflows write on the repos Renovate manages, so it must not be readable elsewhere.
-resource "github_actions_organization_secret" "renovate_app_id" {
-  count       = var.renovate_app_id != "" ? 1 : 0
-  secret_name = "RENOVATE_APP_ID"
-  visibility  = "selected"
-  value       = var.renovate_app_id
-}
-
-resource "github_actions_organization_secret" "renovate_app_private_key" {
-  count       = var.renovate_app_private_key != "" ? 1 : 0
-  secret_name = "RENOVATE_APP_PRIVATE_KEY"
-  visibility  = "selected"
-  value       = var.renovate_app_private_key
-}
-
-resource "github_actions_organization_secret_repositories" "renovate_app_id" {
-  count                   = var.renovate_app_id != "" ? 1 : 0
-  secret_name             = github_actions_organization_secret.renovate_app_id[0].secret_name
-  selected_repository_ids = [github_repository.homelab.repo_id]
-}
-
-resource "github_actions_organization_secret_repositories" "renovate_app_private_key" {
-  count                   = var.renovate_app_private_key != "" ? 1 : 0
-  secret_name             = github_actions_organization_secret.renovate_app_private_key[0].secret_name
-  selected_repository_ids = [github_repository.homelab.repo_id]
-}
+# RETIRED 2026-12 (master-only key scope): the DEPLOY_APP_* and RENOVATE_APP_* org secrets are gone —
+# the homelab-deploy and homelab-renovate key pairs live only in the per-repo master-only `release`
+# environments at the bottom of this file. The next `devbox run github-tofu apply` destroys the org
+# secrets and their repository lists.
 
 # homelab-reviewer App creds → the reviewer-approves-Renovate reflex (each repo's
 # renovate-approve.yaml) posts an approving review on Bot-authored automerge PRs, satisfying
@@ -167,10 +89,7 @@ resource "github_actions_organization_secret_repositories" "reviewer_app_private
 # `environment: release`. Custom branch policy, not `protected_branches`: these repos are protected by
 # rulesets, and an environment's `protected_branches` mode counts classic branch protection only.
 # `can_admins_bypass = false` — no actor's role widens the branch policy.
-#
-# The org secrets above stay until every consumer declares the environment (an environment secret
-# wins over an org secret of the same name, so both coexist safely); their removal is the follow-up
-# change in the landing order (docs/github-apps.yaml → homelab-renovate / homelab-deploy).
+
 locals {
   release_environment = "release"
 
