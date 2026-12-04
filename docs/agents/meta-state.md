@@ -20,8 +20,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `mgmt-router-firmware` (daily 04:40), `router_firmware.mode: shadow`. Test VM baseline promoted by hand to
   26.7.10p1 (harness PASS). Box shadow tick read 2026-12-02 20:12Z: offer on
   baseline 26.7.10p1 → `current`, metrics published. `mode: on` since 2026-12-04 (#4086, 9b08fabd). NEXT: read the
-  first `on` pass (04:40 UTC, 2026-12-05: `journalctl -u mgmt-router-firmware`, `mgmt_router_firmware_leg_*`). After that the BACKUP leg — blocked on FU-297 (1)
-  (the LAN pull-through mirror on the box). Prod: nx02 + pve still 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
+  first `on` pass (04:40 UTC, 2026-12-05: `journalctl -u mgmt-router-firmware`, `mgmt_router_firmware_leg_*`) — expect it to
+  find 26.7.10p2 offered (read 12-04) and run candidate → harness. After that the BACKUP leg: its fetch path, the LAN mirror,
+  is LIVE (#4091, `http://192.168.2.53/`, proven on the test VM + pve 12-04); no node points at it permanently yet (FU-297 (1)).
+  pve's status cache now holds a good check (12-04 08:17Z), so `MgmtRouterFirmwareUnread` for pve may clear for ~a day,
+  then return when the belt's next own check fails — expected until the leg sets the mirror. Prod: nx02 + pve still 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
   Read set: `docs/management-box.md` §MB3 "Router firmware — the test-VM leg", ROADMAP §Deploy paths step 4.
 
 - **⚑ PICKUP (2026-11-30 14:15Z — after the second scan island drive).** `/island-drive scan` ran 05:48Z→14:15Z
