@@ -31,7 +31,7 @@ BIN = ISLAND / "bin"
 BASH = shutil.which("bash") or "/bin/bash"
 LIVE = "prometheus-pushgateway.monitoring.svc"
 TABLES = tables(SPECS / "switch-over.md")
-ERRED_ENV = ("SCAN_ISLAND_FALLBACK", "AGENT_PUSHGATEWAY_URL", "PYTHONPATH", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")
+ERRED_ENV = ("SCAN_ISLAND_FALLBACK", "AGENT_PUSHGATEWAY_URL", "PYTHONPATH", "SCAN_STACK", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")
 
 # every request any stand-in gateway of this module received, and every stand-in member's record
 ALL_REQUESTS: list[str] = []
