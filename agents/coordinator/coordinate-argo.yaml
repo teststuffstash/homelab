@@ -159,7 +159,7 @@ spec:
                     - { name: rail, value: "" } # issue#779: capacity doorbell rail
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
+                  - { name: work, emptyDir: {} }
                 templates:
                   - name: main
                     container:
@@ -279,7 +279,7 @@ spec:
       - { name: rail, value: "" } # issue#779: capacity doorbell rail
   entrypoint: main
   volumes:
-    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
+    - { name: work, emptyDir: {} }
     - { name: coordinator-git, secret: { secretName: coordinator-git, optional: true } }
   templates:
     - name: main
