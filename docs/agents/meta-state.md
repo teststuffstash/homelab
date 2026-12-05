@@ -16,12 +16,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-05 — automerge stamp phase 2, ADR-170).** Stamp proven (sleep-iac#171, 12-04). MERGED 12-05:
-  #4129 (lint/new-stack, marker-keyed stale-stamp repair), all 9 callers deleted (8 stack repos + homelab #4130 with
-  the reusable — none left on any default branch), #4131 (REVIEWER_APP_* out of tofu/github). NEXT: (1) operator host
-  `devbox run github-tofu apply` (expect 4 destroys: the two org secrets + their repository lists). (2) then
-  merge-path.md "Phase 2 (started …)" → past tense, and drop coordinator-scan.sh's legacy hosted-body arm in
-  ss_stamp_jq once no open PR carries a hosted stamp. Also queued for agent-loop intake from r14: #4109, #4110.
+- **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
+  secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
+  ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted
+  stamp — are closed. Also queued for agent-loop intake from r14: #4109, #4110.
 
 - **⚑ PICKUP (2026-12-04 — the router build, ADR-152 step 4).** Test-VM leg `on` (#4086). MIRROR: every router
   fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
