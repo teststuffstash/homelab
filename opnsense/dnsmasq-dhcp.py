@@ -104,6 +104,12 @@ HOSTS = [  # static reservations preserved from ISC
     # ArgoCD deploy hook (ansible over SSH) has a stable target; mDNS (.local)
     # doesn't resolve from in-cluster pods. FU-051.
     {"host": "snore-recorder", "hwaddr": "b8:27:eb:fc:e8:7c", "ip": "192.168.2.185"},
+    # pop-os — the operator's laptop, the Docker host running the mono jail (machines.yaml). Its WIFI
+    # interface, pinned at the lease it held (inside the pool, like the Tuya set): homelab Prometheus
+    # scrapes its node-exporter at this address (argocd/resources/jail-host-metrics/). The address is
+    # not the identity — the scrape pins the exporter's own certificate, so another device on this IP
+    # fails TLS. The wired side stays a dynamic lease (plugged in only for bulk transfers).
+    {"host": "pop-os", "hwaddr": "e8:2a:ea:09:8a:58", "ip": "192.168.2.165"},
     # named leaf devices referenced by IP elsewhere / worth keeping stable.
     {"host": "lwip0", "hwaddr": "c0:f8:53:db:62:80", "ip": "192.168.2.16"},   # = Tuya "Smart plug 2" (opnsense) — see the tuya block below
     {"host": "rockrobo", "hwaddr": "7c:49:eb:9f:bf:f4", "ip": "192.168.2.26"},
