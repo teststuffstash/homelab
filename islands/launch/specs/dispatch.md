@@ -30,7 +30,7 @@ launcher-owned).
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; no flag but `--max-turns` has a row, nor has a missing or ill-typed value; the `argv-max-turns` family is not run as a comparison) |
-| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; no fixture holds the whole vocabulary — each family pins its own `RC`) · ⚖ the two defer conventions |
+| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3861 (6 of the 8 rows of "Which code a verdict carries" are cases sourced from this page, passing locally in `islands/launch/tests` against the components that meet each verdict — `argv.py`, `base_read.py` with `agents/issue_body.py` called in place, `directive.py` over the recorded world `homelab-1622-issue`, and `launcher_admission.py` over `stack-platform` and `gw-defer`; nothing published; "the ride ran" and "a second open PR for the issue" have no case — no pod create or follow is built in the island, and the open-PR list is not recorded into it; the `pod?` column is not asserted; the codes of the prose's other verdicts have no row) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 4 rows of "Arming by base and recipe" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py`; nothing published; the 4 rows of "A fix round's open PR" have no case — their open-PR list is not recorded into the island; `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines have no row; a work-branch PR over a non-`master` base has no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
@@ -97,7 +97,7 @@ the gateway defer is then the only capacity deferral, and the read deferrals can
 
 Every refusal, every deferral and the already-riding report is met before the launcher creates a pod, so none of them creates one; the already-riding report leaves the holder's pod as it is. A ride that ran leaves its pod, which ends by itself (the pod never restarts).
 
-**World:** `launcher-vars`.
+**World:** each row names its own: `launcher-vars` (the verdict cell is the row's whole condition), `stack-platform` (the recorded platform stack row and `AGENT_GATEWAY=sessions`; with `gw-defer`, the gateway's answer; the pod phase `Running` of the row "the (task, round) is already riding" is its verdict cell's), `homelab-1622-issue` (the recorded issue read, with the comments read failing) and `fu042-guard-a` (the recorded open-PR list).
 
 #### Which code a verdict carries
 
@@ -107,7 +107,7 @@ Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `po
 |---|---|---|---|---|
 | the ride ran | launcher-vars | headless ride followed to its end | 0 | yes (self-terminating) |
 | the (task, round) is already riding ⚖ | stack-platform | `--task issue-42 --round 1`: the pod `agent-<repo>-issue-42-r1` is `Running` before the admission request | 0 | the holder's only (none created) |
-| an unreadable directive defers ⚖ | launcher-vars | `gh api …/issues/<n>/comments` fails | 0 | no |
+| an unreadable directive defers ⚖ | homelab-1622-issue | `gh api …/issues/<n>/comments` fails | 0 | no |
 | a gateway defer ⚖ | stack-platform · gw-defer | `decision: defer` | 1 | no |
 | a malformed machine block | launcher-vars | the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
 | an unknown flag | launcher-vars | `--bogus-flag` | 2 | no |
