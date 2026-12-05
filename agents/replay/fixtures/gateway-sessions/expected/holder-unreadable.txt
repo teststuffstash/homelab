@@ -1,4 +1,5 @@
 CALL kubectl -n homelab get pod agent-homelab-issue-42-r1 --ignore-not-found -o jsonpath={.status.phase}
+CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions?task=issue-42 [auth: Bearer fake-caller-token-projected]
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"worker","task":"issue-42","round":1,"bind":{"namespace":"homelab","serviceaccount":"agentstack-worker","pod":"agent-homelab-issue-42-r1"}}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): dispatch opencode-go/deepseek-v4-flash [rail=opencode,harness=opencode,session=0123abcd,context_tokens=1000000] (task=issue-42, round=1) — bound to homelab/agentstack-worker pod agent-homelab-issue-42-r1; the pod pulls env OPENCODE_CONFIG_CONTENT; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
