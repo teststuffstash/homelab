@@ -1,0 +1,173 @@
+# Behaviour fixture for the storage-ledger recording rules (ADR-171) — the numbers the storage live
+# page renders.
+#
+#   devbox run -- promtool test rules argocd/resources/longhorn-alerts/storage-ledger.promtool-test
+#
+# World: today's std shape in small integers (read 2026-12-05 from the Longhorn Node/Replica/Volume
+# CRs): hp-01 with an unschedulable default disk + hg5d + intel7600p, m70s nvme (reserved) + an
+# untagged pm961, one bulk disk. Four volumes: `prom` and `pg-a` on hg5d + nvme, `colo` with BOTH
+# replicas on hp-01 (the silent co-location the ledger warns about), `reg` single-replica on bulk.
+# Contrasts: the unschedulable disk is left out of every tier total (the 2026-12-01 #4034 body
+# divided by a total that held one); hg5d's headroom at caps is 39 − (15 + 10 + 8) = 6 while its
+# scheduled bytes sit at 146 of 128 — the over-commit alone does not say whether it fits; a disk
+# with no replicas gets headroom = its free space (the `or` leg).
+rule_files:
+  - storage-ledger.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "storage-ledger: tier totals, per-disk headroom at caps, co-location"
+    input_series:
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",tags="[std]",allow_scheduling="false",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "38x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "126x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "52x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "128x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "146x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "39x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "256x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "91x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "220x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "107x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "510x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "424x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "257x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",tags="[]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "256x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "234x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",tags="[bulk]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "107x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "498x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "634x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "228x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="prom",node="hp-01",job="longhorn-backend"}'
+        values: "55x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="prom",node="hp-01",job="longhorn-backend"}'
+        values: "40x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="pg-a",node="hp-01",job="longhorn-backend"}'
+        values: "15x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="pg-a",node="hp-01",job="longhorn-backend"}'
+        values: "5x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="colo",node="hp-01",job="longhorn-backend"}'
+        values: "10x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="colo",node="hp-01",job="longhorn-backend"}'
+        values: "2x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="reg",node="hp-01",job="longhorn-backend"}'
+        values: "300x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="reg",node="hp-01",job="longhorn-backend"}'
+        values: "100x10"
+      - series: 'longhorn_replica_info{volume="prom",node="hp-01",disk_path="/var/lib/longhorn/hg5d",replica="prom-r-0",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="prom",node="m70s",disk_path="/var/lib/longhorn",replica="prom-r-1",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="pg-a",node="hp-01",disk_path="/var/lib/longhorn/hg5d",replica="pg-a-r-2",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="pg-a",node="m70s",disk_path="/var/lib/longhorn",replica="pg-a-r-3",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="colo",node="hp-01",disk_path="/var/lib/longhorn/hg5d",replica="colo-r-4",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="colo",node="hp-01",disk_path="/var/lib/longhorn/intel7600p",replica="colo-r-5",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="reg",node="wk-metal-01",disk_path="/var/lib/longhorn",replica="reg-r-6",job="longhorn-backend"}'
+        values: "1x10"
+    promql_expr_test:
+      - expr: 'storage:tier_allocatable_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_allocatable_bytes{tier="std"}'
+            value: 787
+          - labels: 'storage:tier_allocatable_bytes{tier="bulk"}'
+            value: 391
+          - labels: 'storage:tier_allocatable_bytes{tier="untagged"}'
+            value: 256
+      - expr: 'storage:tier_committed_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_committed_bytes{tier="std"}'
+            value: 661
+          - labels: 'storage:tier_committed_bytes{tier="bulk"}'
+            value: 634
+          - labels: 'storage:tier_committed_bytes{tier="untagged"}'
+            value: 0
+      - expr: 'storage:tier_used_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_used_bytes{tier="std"}'
+            value: 378
+          - labels: 'storage:tier_used_bytes{tier="bulk"}'
+            value: 270
+          - labels: 'storage:tier_used_bytes{tier="untagged"}'
+            value: 22
+      - expr: 'storage:tier_raw_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_raw_bytes{tier="std"}'
+            value: 894
+          - labels: 'storage:tier_raw_bytes{tier="bulk"}'
+            value: 498
+          - labels: 'storage:tier_raw_bytes{tier="untagged"}'
+            value: 256
+      - expr: 'storage:disk_headroom_at_caps_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn"}'
+            value: 52
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d"}'
+            value: 6
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p"}'
+            value: 212
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn"}'
+            value: 232
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961"}'
+            value: 234
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn"}'
+            value: 28
+      - expr: 'storage:volume_nodes:count < 2 and on (volume) storage:volume_replicas:count >= 2 and on (volume) storage:volume_tier:info{tier="std"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:volume_nodes:count{volume="colo"}'
+            value: 1
+      - expr: 'storage:volume_tier:info'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:volume_tier:info{volume="prom",tier="std"}'
+            value: 1
+          - labels: 'storage:volume_tier:info{volume="pg-a",tier="std"}'
+            value: 1
+          - labels: 'storage:volume_tier:info{volume="colo",tier="std"}'
+            value: 1
+          - labels: 'storage:volume_tier:info{volume="reg",tier="bulk"}'
+            value: 1
+      - expr: 'storage:disk_info{disk="pm961"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:disk_info{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",tags="[]",allow_scheduling="true",tier="untagged"}'
+            value: 1
