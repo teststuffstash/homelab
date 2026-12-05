@@ -206,20 +206,3 @@ variable "renovate_app_private_key" {
   default     = ""
 }
 
-# homelab-reviewer App — REUSED (not a new App) for the reviewer-approves-Renovate reflex
-# (sleep-tracking .github/workflows/renovate-approve.yaml). id → REVIEWER_APP_ID, key →
-# REVIEWER_APP_PRIVATE_KEY, both scoped to sleep-tracking. The reviewer bot posts an approving review on
-# Renovate's automerge PRs, SATISFYING required-approval (distinct identity) so auto-merge completes.
-# Injected by scripts/github-tf.sh from ~/.claude/homelab-github-reviewer.
-variable "reviewer_app_id" {
-  description = "homelab-reviewer GitHub App id (drives REVIEWER_APP_ID for the renovate-approve reflex). Empty until wired."
-  type        = string
-  default     = ""
-}
-
-variable "reviewer_app_private_key" {
-  description = "homelab-reviewer GitHub App PEM private key (durable copy: Infisical REVIEWER_GH_APP_PRIVATE_KEY)."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
