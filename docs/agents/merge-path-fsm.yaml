@@ -486,7 +486,7 @@ transitions:
       <sha8> merged, default branch still at <sha8>'s blob (restore) | author = sentinel App ∧ head
       `revert-chart-lease-<sha8>` (lease). Labels select the lane; author + content earn the approval.
       No CI precondition — CI is the merge gate (MP-T05). The hosted renovate-approve reusable
-      that ran beside it retires in ADR-170 phase 2"
+      that ran beside it was retired in ADR-170 phase 2"
     emits: bot_verdict
     status: guarded
     replay:

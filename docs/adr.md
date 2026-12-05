@@ -3215,7 +3215,7 @@ line in the Composition (platform PR). Removing a whole entry orphans (no Delete
 removing one item from an entry that stays destroys that item (an ordinary apply). The Infisical project is the Composition's constant.
 
 ### ADR-170 — The automerge stamp runs in-cluster and trusts author + content, never labels (2026-12-04)
-**Status:** Accepted (operator ruling 2026-12-04, "stamp in-cluster"); phase 1 runs beside the hosted reusable.
+**Status:** Accepted (operator ruling 2026-12-04, "stamp in-cluster"); phase 2 done 2026-12-05 (the hosted reusable, its callers and the `REVIEWER_APP_*` org secrets retired).
 Supersedes the hosted `renovate-approve` reusable as the approver of the `automerge` lane.
 **Decision:** the mechanical lane's approval is a deterministic in-cluster pass
 (`agents/automerge-stamp.sh`, exporter edge + `*/15` CronWorkflow, the `homelab-reviewer` token ESO
