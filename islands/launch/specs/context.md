@@ -35,7 +35,7 @@ GraphQL (the App installation's GraphQL pool is the one that ran dry on homelab#
 | [LAUNCH-BUNDLE-TRUST](#launch-bundle-trust) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixture: `context-prefetch/untrusted-comments`) · ⚖ the newest-verdict readability check reads every review, trusted or not; only issue comments are counted as withheld |
 | [LAUNCH-BUNDLE-FIX-ROUND](#launch-bundle-fix-round) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch/fix-round`, `-with-arbitration`, `-unreadable`, `agent-session-paginated-reviews`) |
 | [LAUNCH-BUNDLE-CI-RED](#launch-bundle-ci-red) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `ci-failure-run-select`, `context-prefetch/ci-red`, `-ci-red-unreadable`) |
-| [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `context-prefetch/fix-round-cm-refused`, `pf-cm-init/*`) |
+| [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page in `launcher-vars`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/delivery.py`; nothing published; the ConfigMap's name and namespace, the mount path, the exit trap that deletes the ConfigMap before the pod exists, its ownerReference, the chained session release and the 128 KiB argv ceiling have no row; the `context-prefetch/fix-round*` and `pf-cm-init` families are not run as a comparison) |
 | [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/ground_rules.py`; nothing published; "on every harness", the block's place at the top of the card, the read from the launcher's own checkout and an undecodable file have no row; the `env-card-ground-rules` families are not run as a comparison) |
 | [LAUNCH-CARD-FACTS](#launch-card-facts) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `env-card-docker-buildkit`, `env-card-context-repos`, `env-card-mcp-present{,/opencode}`, `env-card-issue-context-gate`, `env-card-machine-markers`, `goal-ancestor`) |
 | [LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process) | the card | 🚧 WIP → #4024 (its 5 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/specs_process.py`, with the scan's `fp_conflict` called in place; nothing published; the card's text, the read at the ride's base, a `specs.pin` override, a `specs` field outside the path grammar and a malformed `Touches:` block have no row; the `specs-process` family is not run as a comparison) · ⚑ gap (2026-11-30, PR #4022 → work #4024): one `specs` root pair per repo |
@@ -203,18 +203,17 @@ first), and every optional item that fetched OK is rewritten in the index to
 there. An interactive ride and a pre-flight-off ride render the manifest with empty bundle mount and
 volume (no bundle, no dangling reference).
 
-**World:** `issue-1175-fix-round` with `kubectl create` refused; `launcher-vars` for the two empty
-shapes.
+**World:** `launcher-vars` — the ride's shape, the items' fetch results and the ConfigMap create's result are the row's whole condition; no GitHub read decides how the bundle arrives.
 
 #### How the bundle arrives
 
-Legend: `ride` = the ride's shape; `cm_create` = the ConfigMap create's result; `mount?` = the pod's `/work/context` source;
-`index?` = how optional items read in `index.txt`.
+Legend: `ride` = the ride's shape, and on a fix round the optional items' fetch results (`fix round` alone = any fetch results); `cm_create` = the ConfigMap create's result (`not attempted` = no create is made); `mount?` = the pod's `/work/context` source;
+`index?` = how optional items read in `index.txt` (`as fetched` = every line as the fetch wrote it; `—` = no bundle, so no index).
 
 | description | world | ride | cm_create | mount? | index? |
 |---|---|---|---|---|---|
-| context-prefetch/fix-round | issue-1175-fix-round | fix round | created | the ConfigMap | as fetched |
-| context-prefetch/fix-round-cm-refused ⚖ | issue-1175-fix-round | fix round: `pr.md` and `reviews.md` fetched OK; `arbitration.md` and `ci-failure.md` MISSING | refused | none — argv writes `index.txt` + `issue.md` | `pr.md  MISSING  argv fallback (ConfigMap create refused)` and the same for `reviews.md`; `arbitration.md` and `ci-failure.md` keep their own `MISSING` reasons |
+| context-prefetch/fix-round | launcher-vars | fix round | created | the ConfigMap | as fetched |
+| context-prefetch/fix-round-cm-refused ⚖ | launcher-vars | fix round: `pr.md` and `reviews.md` fetched OK; `arbitration.md` and `ci-failure.md` MISSING | refused | none — argv writes `index.txt` + `issue.md` | `pr.md  MISSING  argv fallback (ConfigMap create refused)` and the same for `reviews.md`; `arbitration.md` and `ci-failure.md` keep their own `MISSING` reasons |
 | pf-cm-init/interactive | launcher-vars | interactive | not attempted | none (empty) | — |
 | pf-cm-init/preflight-off | launcher-vars | `AGENT_PREFLIGHT=0` | not attempted | none (empty) | — |
 
