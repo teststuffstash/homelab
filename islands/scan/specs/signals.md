@@ -126,8 +126,7 @@ metric names, so an edge dispatch never deletes the record of the last cron one)
 source is read off the scan's own Workflow object: a cron-submitted one carries
 `workflows.argoproj.io/cron-workflow`. `AgentDispatchCronWoken` fires on ≥ 2 cron-woken dispatches
 on one (project, base) lane in 24 h — a dead doorbell edge, with an id. The launcher half
-(`coordinator-session.sh`) publishes `agent_dispatch_phase_seconds{phase="coordinator-spinup"}` (pod
-`apply` to `condition=Ready`) and `{phase="coordinator-session"}` (Ready to the end of the headless
+(`coordinator-session.sh`) publishes `agent_dispatch_phase_seconds{phase="coordinator-spinup"}` (from the start of the gate's read, before the pod's `create`, to `condition=Ready`) and `{phase="coordinator-session"}` (Ready to the end of the headless
 tick's log stream) to `job=agent_dispatch_phase/project/<main-repo>/role/coordinator`, the family
 re-pushed whole each time; a detached pod pushes its `coordinator-session` row into its own group
 `role/coordinator-pod`.
@@ -150,9 +149,9 @@ A first request the gateway refuses, or one whose connection fails (unverified, 
 
 What `AgentDispatchCronWoken` sees is unverified here: it is proven by the alert rule's own promtool fixture, outside this island (`argocd/resources/pushgateway/dispatch-cron-woken.promtool-test`). No row states it.
 
-🚧 WIP → #3890: the launcher half has no row; no recorded read holds its intervals.
+The launcher's `coordinator-spinup` row is pushed by the `create` entry of [SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic) when it is given `--main-repo <repo>`. After the wait for Ready has answered — ⚖ a wait that fails pushes as well, since the time was spent (`coordinator-session.sh:805-806`); the alternative pushes on Ready only — it makes one `POST` to `<gateway>/metrics/job/agent_dispatch_phase/project/<repo>/role/coordinator` whose body holds one sample, `agent_dispatch_phase_seconds{phase="coordinator-spinup"}`, the whole seconds from the start of the entry's session-pod read to the wait's answer, preceded by its `# TYPE` and `# HELP` lines as in [SCAN-SIGNAL-PHASE](#scan-signal-phase). ⚖ The interval opens at the gate's read, where the old launcher opens it (`coordinator-session.sh:598`); the alternative opens at the create. ⚖ The body holds the spin-up sample alone: the island's `create` stops at Ready, as the old launcher's detached path does (`coordinator-session.sh:823-828`), and the pod pushes its `coordinator-session` row into its own group `role/coordinator-pod`; the alternative re-pushes a family the entry never accumulates. The gateway is read as SCAN-SIGNAL-PHASE reads it; the pod identity is not read. With `--main-repo` absent or empty, or no gateway, no request is made. A refused item or manifest, a live same-key pod, a failed create and a failed pod read (exits 2, 3 and 4) push nothing — the exits 2 and 4: unverified, no row. A push the gateway refuses is one line on standard error, `scan_island.signals: push to <path> refused: HTTP <status>` with `<path>` the request's path, and changes neither stdout nor the exit; a push whose connection fails is the same — unverified, no row. 🚧 WIP → #3890: the `coordinator-session` row, pushed from inside the pod, has no row: no section of [dispatch.md](dispatch.md) states the pod's command.
 
-**World:** `kube-workflows` ([worlds/README.md](worlds/README.md#recorded-kube-worlds)) and `push-scan` ([worlds/README.md](worlds/README.md#recorded-pushgateway-worlds)).
+**World:** `kube-workflows` ([worlds/README.md](worlds/README.md#recorded-kube-worlds)) and `push-scan` ([worlds/README.md](worlds/README.md#recorded-pushgateway-worlds)) — and the table `#### What does the launcher push for its spin-up?` runs on `kube-sessions` and `push-scan` together, one run serving both; a row's state is the recorded answers with its cells applied.
 
 #### What does a dispatch push for its wake?
 
@@ -195,6 +194,21 @@ Legend: every row calls `dispatch <project> --scan-start 1796008446`, with `--cl
 | no-pod-identity ⚖ | kube-workflows, push-scan | `homelab` | none | answers | none | 0 | 0 | 0 | 0 |
 | refused-push | kube-workflows, push-scan | `homelab` | `coordinate-perstack-bhj9j` | every push is answered 503 | none | 1 | 1 | 1 | 0 |
 | refused-push-with-clause ⚖ | kube-workflows, push-scan | `homelab` | `coordinate-perstack-bhj9j` | every push is answered 503 | `changes-requested` | 1 | 2 | 1 | 0 |
+
+#### What does the launcher push for its spin-up?
+
+Legend: every row calls `create --item "<item>" --loop-ns platform-agents --manifest <file>` as the tables of [SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic) do, with the same manifest, and `--main-repo <main repo>` unless `main repo` is `none`. `same-key pod` reads as there: `none` — the recorded list holds no pod named `coordinator-homelab-issue-4242`; `as recorded` — `coordinator-homelab-pr-3911` is recorded `Running`. In `gateway`, `answers` is the world as recorded. `—` in `fault` means no fault. `request?` is the one request the gateway received, `none` when it received none. `spin-up?` is the value of the `agent_dispatch_phase_seconds{phase="coordinator-spinup"}` sample of that request's body, a whole number from 0 to the case's own duration in seconds, rounded up, and `no request` when there is none. `stdout?` is the whole of stdout and `stderr starts?` the start of the first line on stderr; `—` there means it is empty.
+
+| description | world | item | same-key pod | main repo | gateway | fault | request? | spin-up? | stdout? | stderr starts? | exit? |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| spin-up-pushed | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | `homelab` | answers | — | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator` | 0 to the case's duration | `created platform-agents/coordinator-homelab-issue-4242` | — | 0 |
+| ⚖ not-ready-still-pushes | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | `homelab` | answers | the wait fails | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator` | 0 to the case's duration | `created platform-agents/coordinator-homelab-issue-4242` | `scan-island: dispatch: pod not Ready` | 0 |
+| project-is-the-main-repo | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | `agent-runtime` | answers | — | `POST /metrics/job/agent_dispatch_phase/project/agent-runtime/role/coordinator` | 0 to the case's duration | `created platform-agents/coordinator-homelab-issue-4242` | — | 0 |
+| ⚖ no-main-repo-no-push | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | none | answers | — | none | no request | `created platform-agents/coordinator-homelab-issue-4242` | — | 0 |
+| gateway-disabled | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | `homelab` | `AGENT_PUSHGATEWAY_URL` set and empty | — | none | no request | `created platform-agents/coordinator-homelab-issue-4242` | — | 0 |
+| ⚖ refused-push | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | `homelab` | every push is answered 503 | — | `POST /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator` | 0 to the case's duration | `created platform-agents/coordinator-homelab-issue-4242` | `scan_island.signals: push to /metrics/job/agent_dispatch_phase/project/homelab/role/coordinator refused` | 0 |
+| live-holder-pushes-nothing | kube-sessions, push-scan | `repo=homelab item=pr-3911 clause=changes-requested` | as recorded | `homelab` | answers | — | none | no request | — | `PREFLIGHT REFUSED` | 3 |
+| lost-race-pushes-nothing | kube-sessions, push-scan | `repo=homelab item=issue-4242 clause=queued-dispatch class=fix` | none | `homelab` | answers | the create fails | none | no request | — | `PREFLIGHT REFUSED (atomic)` | 3 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

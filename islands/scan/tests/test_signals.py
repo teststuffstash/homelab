@@ -9,11 +9,14 @@ the cells are decoded here, against the legends of the page. The rows of `When d
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 import time
 
 import pytest
+
+from scan_island import signals
 
 from .kube_world import KubeWorld
 from .page import params, table, tables, ticks
@@ -451,3 +454,74 @@ def test_every_dispatch_metric_name_is_preceded_by_its_type_and_the_help_text_of
             assert f"# HELP {name} {world_help[name]}" in lines[:first]
             seen.add(name)
     assert seen == set(names)
+
+
+SPINUP_ARGS, SPINUP_ROWS = params(TABLES, "What does the launcher push for its spin-up?")
+SPINUP_MANIFEST = {"apiVersion": "v1", "kind": "Pod", "metadata": {"labels": {"app": "agent-coordinator"}}, "spec": {}}
+SPINUP_FAULTS = {"the wait fails": "wait-ready", "the create fails": "create-pod"}
+
+
+@rule("SCAN-SIGNAL-DISPATCH")
+@pytest.mark.parametrize(SPINUP_ARGS, SPINUP_ROWS)
+def test_dispatch_spinup(
+    tmp_path,
+    world,
+    item,
+    same_key_pod,
+    main_repo,
+    gateway,
+    fault,
+    expected_request,
+    expected_spin_up,
+    expected_stdout,
+    expected_stderr_starts,
+    expected_exit,
+):
+    assert world == "kube-sessions, push-scan"
+    mf = tmp_path / "manifest.json"
+    mf.write_text(json.dumps(SPINUP_MANIFEST))
+    argv = [sys.executable, "-m", "scan_island.dispatch", "create", "--item", ticks(item)[0],
+            "--loop-ns", "platform-agents", "--manifest", str(mf)]
+    if main_repo != "none":
+        argv += ["--main-repo", ticks(main_repo)[0]]
+    kw = KubeWorld("kube-sessions")
+    if same_key_pod != "none":
+        assert same_key_pod == "as recorded"
+    if fault != "—":
+        kw.fault(SPINUP_FAULTS[fault], "fail")
+    pw = PushWorld("push-scan")
+    if "answered 503" in gateway:
+        pw.fault("push", "status", status=503)
+    else:
+        assert gateway == "answers" or "set and empty" in gateway, gateway
+    with pw.serve() as served:
+        env = {"AGENT_PUSHGATEWAY_URL": "" if "set and empty" in gateway else served.url}
+        before = time.time()
+        run = kw.run(argv, env=env)
+        after = time.time()
+    requests = served.requests
+    if expected_request == "none":
+        assert requests == []
+        assert expected_spin_up == "no request"
+    else:
+        [call] = requests
+        assert request_line(call) == ticks(expected_request)[0]
+        lines = call["body"].splitlines()
+        assert lines[:2] == [
+            "# TYPE agent_dispatch_phase_seconds gauge",
+            f"# HELP agent_dispatch_phase_seconds {signals.HELP['agent_dispatch_phase_seconds']}",
+        ]
+        [(name, labels, value)] = samples(call["body"])
+        assert (name, labels) == (PHASE_SECONDS, {"phase": "coordinator-spinup"})
+        assert len(lines) == 3 and re.fullmatch(r"\d+", value)
+        assert 0 <= int(value) <= math.ceil(after - before)
+    if expected_stdout == "—":
+        assert run.stdout == ""
+    else:
+        assert run.stdout.splitlines() == [ticks(expected_stdout)[0]]
+    if expected_stderr_starts == "—":
+        assert run.stderr == ""
+    else:
+        first = run.stderr.splitlines()[0]
+        assert first.startswith(ticks(expected_stderr_starts)[0]), run.stderr
+    assert run.rc == int(expected_exit), run.stderr
