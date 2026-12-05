@@ -5,7 +5,8 @@ clause where a case varies the body); `session-belt` (`queued`, `c4c5`) against 
 and against the ownership entry (`python -m scan_island.scan`); `live-worker-pod` (`mode: table`, nine rows) against
 `scan_island.scan.facts`. `tests/replay.py`, `tests/compare.py`, `tests/world.py`, `tests/kube_world.py`,
 `tests/compare_scan_queued.py`, `tests/test_scan_*.py` are imported, not edited. Every input value is read from the family's own
-files (`bridge.sh`, `cases.sh`, `rows/<id>/vars.sh`, `world/…`), never typed in.
+files (`bridge.sh`, `cases.sh`, `rows/<id>/vars.sh`, `world/…`) except what stays typed: the cap `"1"` of the `counts-*`
+cases (the counts fixture has no cap variable), the unit's issue number `3887` and the entry's `--default-branch` `master`.
 
 The decision is computed from each side's own run, never written:
 - `pr-cap-per-base`: `held` / `dispatched` per issue; `counts`: `armed <n>` of the unit's base; `jq-extraction`: `base=<b> <outcome>`.
@@ -63,7 +64,7 @@ CASE_NAMES = {
 CASES: dict[str, list[Case]] = {f: [Case(f, n) for n in names] for f, names in CASE_NAMES.items()}
 LIVE_POD = 1  # the recorded `agent-homelab-issue-3461-r2`, live in every case
 DEFAULT_BRANCH = "master"  # the entry's `--default-branch`, the bridge's `default_branch`
-CAP_UNIT = "unit queued-dispatch|homelab|issue-3887|fix {base}\n"
+CAP_UNIT = "unit queued-dispatch|homelab|issue-3887|{qclass} {base}\n"
 
 
 def rulings_file(family: str) -> Path:
@@ -173,7 +174,17 @@ def old_pod_decision(row_id: str) -> str | None:
 
 
 def counts_base(case: str) -> str:
-    return {"counts-master": "master", "counts-goal": "goal/1-x"}[case]
+    """The base of the counts case, read from the bases of the fixture's own `prsjson`: the default branch, or the other one."""
+    text = (CAP_DIRS["counts"] / "bridge.sh").read_text("utf-8")
+    bases = dict.fromkeys(re.findall(r'"baseRefName": "([^"]*)"', text))
+    [other] = [b for b in bases if b != DEFAULT_BRANCH]
+    return DEFAULT_BRANCH if case == "counts-master" else other
+
+
+def cap_class() -> str:
+    """The class the cap family's own `cases.sh` lines parse to (one class across them)."""
+    [cls] = {c["class"] for d in (CAP_DIRS["849"], CAP_DIRS["collision"]) for c in cases_lines(d).values()}
+    return cls
 
 
 def bridge_table(d: Path, name: str) -> list[tuple[str, int]]:
@@ -263,7 +274,7 @@ def new_cap_run(case: str, subject: list[str] | None = None) -> tuple[object, st
         if clause.rc != 0 or len(lines) != 1:
             return clause, ""
         return _units_run(P.build(cell_of(d)), lines[0] + "\n", bridge_cap(d), subject), lines[0] + "\n"
-    unit = CAP_UNIT.format(base=base)
+    unit = CAP_UNIT.format(qclass=cap_class(), base=base)
     return _units_run(w, unit, cap, subject), unit
 
 
