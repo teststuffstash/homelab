@@ -120,6 +120,20 @@ bounded build); handoff-G4 waits on claude-jail#11.
       ("return findings as text"); the lens prompts should say "write the findings file with a shell heredoc".
       And the seat's own facts PR (#3996) took three rounds because counts were taken from the index, not the
       test tree — a facts-file PR states where each count was read.
+- [ ] island-drive-G14 — 2026-12-05 (third drive, log `island-drive/logs/scan-2026-12-05.jsonl`): G1/G10 re-sighted
+      (every merged goal child and every native blocked wait printed as STALL), G3/G9 re-sighted (5 false
+      `BlockingCodeownerParkWaiting`/codeowner-gate events on goal-base or merged PRs), G5 re-sighted (FAMINE convoy
+      after a hand re-queue, drained in ~5 min), G12 acted on (#4168 → #4170 added to assembly #4165's body). G4's
+      mask recipe ran from a seat script this time (prep-rows: pinned wheel extracted once, `_mask` body per issue,
+      staged `p1-<n>`/`case-<n>` dirs) — the skill should ship it beside `pipeline.sh`.
+- [ ] island-drive-G15 — 2026-12-05: a seat act's PR into a Goal base (`Fixes #4143`, PR #4172) does not close its
+      issue (the keyword is inert off master, and the loop's closeout skips seat-made issues), so its native
+      `blockedBy` dependant (#4144) sat queued 23 min after the merge. The drive closes a seat issue by hand, with a
+      comment, the moment its goal-base PR merges.
+- [ ] island-drive-G16 — 2026-12-05: a ride lost to the gateway 401 `session-released` (#4142 r1) is a branchless
+      strike the scan HOLDS every pass (the #3774 class) — the stall table's "riding, no pod" row should say: read
+      the gateway log for `superseded`, re-queue by hand (in-progress → queued) with the cause, as on #4095. The
+      supersede's admit-to-create window was closed by PR #4161 the same night.
 
 ## onboard-metal-node
 
