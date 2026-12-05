@@ -3292,6 +3292,15 @@ ${DIND_CONTAINER}
           value: "1"
         - name: DEVBOX_DISABLE_TELEMETRY
           value: "1"
+        # The same class, two more tools a ride's pr-gate runs (both DENIED by the egress CNP, both
+        # kept AgentWorkerEgressDropped firing daily in homelab): the allure 2.x CLI (allure generate
+        # in the island specs-site build) posts usage to www.google-analytics.com/mp/collect unless
+        # ALLURE_NO_ANALYTICS is set (read in allure-generator/allure-plugin-api 2.46.1); deno
+        # (scripts/mermaid-lint.sh) checks dl.deno.land for a newer release on every run.
+        - name: ALLURE_NO_ANALYTICS
+          value: "1"
+        - name: DENO_NO_UPDATE_CHECK
+          value: "1"
         # opencode-1.18.18: SDK init fetches to models.opencode.ai + registry.npmjs.org are
         # not suppressible on the pinned build (tested 2026-08-26: no knob found). OPENCODE_DISABLE_AUTOUPDATE
         # silences the periodic autoupdate check only, not one-time SDK init fetches. The CNP Policy DENY
