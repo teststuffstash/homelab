@@ -143,7 +143,7 @@
  },
  "teststuffstash/sleep-iac": {
   "alpine/ansible": [
-   "2.20.0"
+   "2.21.0"
   ]
  },
  "teststuffstash/sleep-tracking": {
