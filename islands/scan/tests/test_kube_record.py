@@ -320,7 +320,81 @@ def test_add_writes_without_the_world_exits_1_and_writes_nothing(tmp_path):
     assert run.rc == 1 and run.stderr.strip() and list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("args", [["kube-workers", "--add", "writes"], ["kube-sessions", "--add", "reads"]])
+@pytest.mark.parametrize("args", [["kube-workers", "--add", "writes"], ["kube-sessions", "--add", "reads"],
+                                  ["kube-reviewers", "--add", "reads"]])
 def test_add_refusals_exit_2_before_any_read(tmp_path, args):
     run = _add(tmp_path, *args)
     assert run.rc == 2 and run.calls == []
+
+
+# ---- kube-reviewers: one live read, one declared write ----
+REVIEWER_READ = (
+    "get.pods.platform-agents.agent-reviewer.live.json",
+    ["-n", "platform-agents", "get", "pods", "-l", "app=agent-reviewer", SELECTOR, "-o", "json"],
+)
+REAP = ["kubectl", "-n", "platform-agents", "delete", "pod", "-l", "app=agent-reviewer",
+        "--field-selector", "status.phase==Succeeded", "--ignore-not-found"]
+
+
+def build_reviewers(root: Path, doc=None) -> KubeWorld:
+    d = root / "reviewers-standin"
+    d.mkdir()
+    file, argv = REVIEWER_READ
+    (d / "provenance.yaml").write_text(
+        "\n".join(["world: \"reviewers-standin\"", "reads:", f"  - argv: {json.dumps(['kubectl', *argv])}",
+                   f"    file: {json.dumps(file)}"]) + "\n")
+    (d / file).write_text(json.dumps(doc or standin_answer()))
+    return KubeWorld("reviewers-standin", root=root)
+
+
+def record_reviewers(w: KubeWorld, out: Path, *extra: str):
+    return w.run([sys.executable, RECORDER, "kube-reviewers", "--out", str(out), *extra])
+
+
+def test_reviewers_success_writes_the_blanked_world(dirs):
+    root, out = dirs
+    run = record_reviewers(build_reviewers(root), out)
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [REVIEWER_READ[1]]
+    world = out / "kube-reviewers"
+    assert sorted(p.name for p in world.iterdir()) == sorted([REVIEWER_READ[0], "provenance.yaml"])
+    doc = json.loads((world / REVIEWER_READ[0]).read_text())
+    for c in containers(doc):
+        assert all(e["value"] == "" for e in c.get("env", []) if "value" in e)
+    prov = (world / "provenance.yaml").read_text()
+    assert f"blanked: {BLANKED}" in prov and "recorded_by_pod" not in prov
+    assert f"  - argv: {json.dumps(['kubectl', *REVIEWER_READ[1]])}\n    file: {json.dumps(REVIEWER_READ[0])}\n" in prov
+    assert [w["argv"] for w in parse_provenance(prov)["writes"]] == [REAP]
+
+
+def test_reviewers_empty_live_list_exits_3(dirs):
+    root, out = dirs
+    doc = standin_answer()
+    doc["items"] = []
+    run = record_reviewers(build_reviewers(root, doc), out)
+    assert run.rc == 3 and len(run.stderr.strip().splitlines()) == 1
+    assert list(out.iterdir()) == []
+
+
+def test_reviewers_unblanked_value_exits_4(dirs):
+    root, out = dirs
+    doc = standin_answer()
+    doc["items"][0]["spec"]["sidecarContainers"] = [{"name": "s", "env": [{"name": "A", "value": "v"}]}]
+    run = record_reviewers(build_reviewers(root, doc), out)
+    assert run.rc == 4 and list(out.iterdir()) == []
+
+
+def test_reviewers_add_writes_appends_the_block_once(dirs):
+    root, out = dirs
+    assert record_reviewers(build_reviewers(root), out).rc == 0
+    prov = out / "kube-reviewers" / "provenance.yaml"
+    recorded = prov.read_text()
+    head = recorded.partition("writes:\n")[0]
+    prov.write_text(head)
+    run = _add(out, "kube-reviewers", "--add", "writes")
+    assert run.rc == 0 and run.calls == []
+    assert prov.read_text() == recorded
+    assert recorded.count("reap-finished") == 1
+    assert [w["op"] for w in parse_provenance(recorded)["writes"]] == ["reap-finished"]
+    assert _add(out, "kube-reviewers", "--add", "writes").rc == 0
+    assert prov.read_text() == recorded
