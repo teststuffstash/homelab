@@ -5,7 +5,7 @@ running code.** The scan island will be written new under `islands/scan/`, besid
 it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router — against the
 pages in [specs/](specs/README.md). The location is **provisional** (the final home is the
 operator's call). The scripts listed under [What this replaces](#what-this-replaces--still-live)
-are the running loop and stay authoritative, except the two members that run from here since Goal #3874: the updater and the major handoff, through [`bin/update-pr-branch.sh`](bin/update-pr-branch.sh) and [`bin/major-handoff.sh`](bin/major-handoff.sh) ([specs/switch-over.md](specs/switch-over.md)); the old scripts stay as the fallback. Carved from the spike PR #3147
+are the running loop and stay authoritative, except the members that run from here through an [entry point](specs/glossary.md#entry-point) under `bin/` — the updater and the major handoff since Goal #3874, and each member [specs/switch-over.md](specs/switch-over.md) names with its caller; the old code stays as the fallback. Carved from the spike PR #3147
 (`agents/islands/scan/`, 2026-11-07/08); index: [islands/README.md](../README.md).
 
 The scan island is the loop's **cheap, deterministic half**: per stack, it re-lists the open
@@ -33,7 +33,7 @@ The old members — the running scan family. A build reads them to explain a dif
 | [`agents/coordinator-scan.sh`](../../agents/coordinator-scan.sh) | the scan — report, `--spawn` (per stack), `--switchboard` (global resolver, [ADR-120](../../docs/adr.md#adr-120--the-global-coordinate-surface-is-the-switchboard-a-sensor-edge-resolver-its-cron-retired-2026-08-31)), the unit fast path, every clause, every hold, the lane walk, the signals |
 | [`agents/coordinator-session.sh`](../../agents/coordinator-session.sh) | the scan's dispatch arm: renders the item-keyed coordinator pod (`--item … --detach`), the atomic `(repo, item)` gate, and the `--launch` no-LLM re-run pod |
 | [`agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) | the updater (legs 1–3 + the Renovate carve-out) — the fallback since Goal #3874; production runs [`bin/update-pr-branch.sh`](bin/update-pr-branch.sh) |
-| [`agents/review-reflex.sh`](../../agents/review-reflex.sh) | the review reflex backstop (pick, breakers, C9 re-arm) |
+| [`agents/review-reflex.sh`](../../agents/review-reflex.sh) | the review reflex backstop (pick, breakers, C9 re-arm) — the fallback for the platform stack since Goal #4140, which runs [`bin/review-reflex.sh`](bin/review-reflex.sh); every other stack still runs it |
 | [`agents/major-handoff.sh`](../../agents/major-handoff.sh) | the `major` handoff gate — the fallback since Goal #3874; production runs [`bin/major-handoff.sh`](bin/major-handoff.sh) |
 | [`agents/goal-findings.sh`](../../agents/goal-findings.sh) | the goal lane's findings-store helpers (sourced by the scan, CLI verbs for the session) |
 | [`agents/renovate-currency.sh`](../../agents/renovate-currency.sh), [`agents/pr-last-edited.sh`](../../agents/pr-last-edited.sh) | predicates shared by the scan and the updater / the reflex only |
@@ -102,7 +102,7 @@ decision logic. Never `docs/agents/` wholesale.
 
 ## Revert class
 
-**The updater and the major handoff run from this directory** in every pod that clones master (the `update-pr-branch` workflow; the coordinator session, step 5 of the brief's §Dependency major bumps), with the image's own `python3` and no install. A bad change to them is reverted by a revert pull request, or at once by `SCAN_ISLAND_FALLBACK` ([specs/switch-over.md](specs/switch-over.md)): the default line in `bin/member.sh`, or `-p fallback=1` on one workflow run. The detector is `ScanIslandMemberErred`. **Everything else here** deploys nothing and is read by nothing live; its detector and drill are unbuilt (⚑ [SCAN-SIGNAL-REVERT](specs/signals.md#scan-signal-revert)).
+**The members [specs/switch-over.md](specs/switch-over.md) names run from this directory** in every pod that clones master (that page names each member's caller), with the image's own `python3` and no install. A bad change to them is reverted by a revert pull request, or at once by `SCAN_ISLAND_FALLBACK`: the default line in `bin/member.sh` for every member, or the variable where a member's caller sets it (that page names each). The detector is `ScanIslandMemberErred`. **Everything else here** deploys nothing and is read by nothing live; its detector and drill are unbuilt (⚑ [SCAN-SIGNAL-REVERT](specs/signals.md#scan-signal-revert)).
 
 ## Open
 
