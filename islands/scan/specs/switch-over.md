@@ -79,13 +79,13 @@ World: none recorded.
 
 #### What does a run push?
 
-`SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is `<gateway>`, `AGENT_PUSHGATEWAY_URL` is `<gateway>`, `SCAN_ISLAND_POD_NAMESPACE_FILE` is `<no file>` and the gateway answers 200 in every row; `SCAN_STACK` is unset, except in a row whose `arguments` cell is `none`, where it is `platform`.
+`SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is `<gateway>`, `AGENT_PUSHGATEWAY_URL` is `<gateway>`, `SCAN_ISLAND_POD_NAMESPACE_FILE` is `<no file>` and the gateway answers 200 in every row; `SCAN_STACK` is unset, except in a row whose `arguments` cell is `none`, where it is `platform`. `not started` — the stand-in is set to exit 1 and is never started: with the old code selected the signals' entry point starts nothing and exits 0 (SCAN-SWITCH-SELECT).
 
 | description | world | entry point | arguments | `SCAN_ISLAND_FALLBACK` | the member exits | request path? | `impl`? | exit code sample? | erred sample? | exit? |
 |---|---|---|---|---|---|---|---|---|---|---|
 | signals-new-ok ⚖ | stand-in | `signals.sh` | `board` | unset | 0 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `new` | 0 | 0 | 0 |
 | signals-usage-erred ⚖ | stand-in | `signals.sh` | `dispatch` | unset | 2 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `new` | 2 | 1 | 2 |
-| signals-fallback-starts-nothing ⚖ | stand-in | `signals.sh` | `board` | `1` | 1 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `old` | 0 | 0 | 0 |
+| signals-fallback-starts-nothing ⚖ | stand-in | `signals.sh` | `board` | `1` | `not started` | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `old` | 0 | 0 | 0 |
 | updater-new-ok | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 0 | `PUT /metrics/job/scan_island_member/member/updater/repo/homelab` | `new` | 0 | 0 | 0 |
 | updater-new-held-erred ⚖ | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 4 | `PUT /metrics/job/scan_island_member/member/updater/repo/homelab` | `new` | 4 | 1 | 4 |
 | updater-old-erred | stand-in | `update-pr-branch.sh` | `teststuffstash/oracle-fleet` | `1` | 1 | `PUT /metrics/job/scan_island_member/member/updater/repo/oracle-fleet` | `old` | 1 | 1 | 1 |
