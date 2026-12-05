@@ -620,6 +620,7 @@ is stale, so it cannot drift the way the prose register did.
 | `stale-armed-retry/rerun-refused` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
 | `stale-armed-retry/retries-exhausted` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
 | `stale-armed-retry/runs-unreadable` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-stamp-repair-incluster-stamp` | actions | - | `agents/coordinator-scan.sh` | - |
 | `stale-stamp-repair-lens-verdict-untouched` | actions | - | `agents/coordinator-scan.sh` | - |
 | `stale-stamp-repair-stamp-and-label` | actions | - | `agents/coordinator-scan.sh` | - |
 | `state-fp/state-fp` | suite | - | `-` | MP-T11 |
