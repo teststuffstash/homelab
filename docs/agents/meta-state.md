@@ -16,16 +16,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-04 evening — automerge stamp in-cluster, phase 2).** #4102 (ADR-170, MP-T15,
-  `agents/automerge-stamp.sh` as homelab-reviewer) is live; phase 3 done (Renovate/deploy keys only in master-only
-  `release` environments, org copies destroyed). NEXT: (1) see the stamp approve a real Renovate/deploy PR (`STAMPED at`
-  in the edge/`automerge-stamp-cron` logs, ns agent-coordinator) — `renovate-approve` still runs beside it until then.
-  (2) Phase 2, in order: PR — `scripts/agents-registration-lint.sh` + `scripts/new-stack.sh` stop requiring/scaffolding the
-  caller, re-key `coordinator-scan.sh`'s stale-stamp repair off the body prefix; seat admin-merges — delete
-  `renovate-approve.yaml` in homelab, sleep-tracking, snore-recorder, oracle-fleet, openrouter-operator, agent-runtime,
-  agent-coordinator, circles, then `renovate-approve.reusable.yml`; PR + host `github-tofu` apply — retire `REVIEWER_APP_*`
-  org secrets (`tofu/github/actions_secrets.tf`) + doc mentions. Keep exposure detail out of public text.
-  Also queued for agent-loop intake from r14: #4109, #4110.
+- **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
+  secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
+  ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted
+  stamp — are closed. Also queued for agent-loop intake from r14: #4109, #4110.
 
 - **⚑ PICKUP (2026-12-04 — the router build, ADR-152 step 4).** Test-VM leg `on` (#4086). MIRROR: every router
   fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
