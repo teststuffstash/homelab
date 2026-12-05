@@ -26,7 +26,7 @@
 #              after it (the body-edit leg, review-reflex.sh's reviewable_again shape; lastEditedAt
 #              via agents/pr-last-edited.sh); or no LIVE homelab-reviewer APPROVED at it (the operator's
 #              "one old reviewer and THEN the new" — a ride is never spent on a PR the code reviewer
-#              bounced; a Renovate PR gets that approval from the renovate-approve reflex, so this
+#              bounced; a Renovate PR gets that approval from the automerge stamp (MP-T15), so this
 #              holds for it too); or CI at head is not green; or label agent/error (touch nothing).
 #   anomaly  — MORE THAN ONE live own verdict at the content commit: ONE comment starting
 #              `AGENT_ERROR:` carrying a machine marker, no label (this identity has no

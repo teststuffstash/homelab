@@ -26,7 +26,7 @@ stayed green through a stretch in which Renovate opened nothing
 | `.github/workflows/renovate.yaml` | A GitHub Actions workflow on the ARC runner tier (`homelab-ephemeral`), every 6 hours (`0 */6 * * *`) or by `workflow_dispatch` (with a `dryRun` input). It mints a token for the `homelab-renovate` App and runs the pinned `renovatebot/github-action` with `RENOVATE_AUTODISCOVER`, so it walks every repo the App is installed on. Not the Mend hosted App. |
 | `.github/renovate-global.json` | The global config (`RENOVATE_CONFIG_FILE`): the supply-chain baseline **and** the lane classification, applied to every repo. `onboarding: false` + `requireConfig: optional` — a repo needs no config of its own to be classified. It also holds homelab's own extraction (the `argocd` / `kubernetes` file patterns, the `customManagers`); homelab has no `renovate.json`. |
 | `<repo>/renovate.json` (optional) | A stack's extraction coverage and automerge preferences (§Scope). |
-| `renovate-approve` (per repo) | The 3-line caller of `renovate-approve.reusable.yml`: the `homelab-reviewer` App approves a bot PR labelled `automerge` + `dependencies` and not `major`, once per head. That satisfies the required approval on repos that have one, and GitHub auto-merge lands the PR on green CI. |
+| automerge stamp (in-cluster, no per-repo file) | [`agents/automerge-stamp.sh`](../agents/automerge-stamp.sh) (MP-T15, ADR-170): the `homelab-reviewer` App approves a Renovate/deploy App PR (or a verified revert) labelled `automerge` + `dependencies` and not `major`, once per head. That satisfies the required approval on repos that have one, and GitHub auto-merge lands the PR on green CI. |
 | the review reflex + the coordinator | Everything that is not mechanical: `deps-review` and `major` PRs ([`agents/merge-path.md`](agents/merge-path.md); §Coordinator × Renovate PRs). |
 
 PR pacing is `prHourlyLimit: 3` per repo per run, so a backlog drains over days instead of landing
@@ -132,12 +132,12 @@ restate them, and a lane question is answered there, cell by cell.**
 
 - **Digest bumps are mechanical** (`@sha256`, SHA-pinned Actions): a human comparing two hashes is
   theatre; the gates are the cooldown, CI on the head and the reviewer reflex (`automerge` label →
-  `renovate-approve` approval → CI-green auto-merge).
+  automerge stamp → CI-green auto-merge).
 - **Reviewable bumps go to the LLM reviewer, not a human** (`deps-review`, armed): the merge-path
   review reflex + the migration lens read the changelog; APPROVED merges, CHANGES_REQUESTED or a
   red head brings a worker to adapt the code on the Renovate branch (§Coordinator × Renovate PRs).
 - **Majors are un-armed by default and ARM per class on evidence** (ADR-141): an armed class keeps
-  the `major` label and gets no `automerge` label, so `renovate-approve` refuses it and the lens's
+  the `major` label and gets no `automerge` label, so the automerge stamp refuses it and the lens's
   APPROVED completes the merge — behind that class's own detector + revert pair (the register's
   columns). An un-armed major is the coordinator's and ends on a human
   ([`agents/coordinator/README.md`](../agents/coordinator/README.md) §Dependency major bumps).

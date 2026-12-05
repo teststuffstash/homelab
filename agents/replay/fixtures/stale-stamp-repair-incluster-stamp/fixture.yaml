@@ -1,0 +1,10 @@
+# stale-stamp repair, the in-cluster stamp's body (ADR-170): case 1 with the review body the
+# automerge stamp posts — recognized by its "(in-cluster automerge stamp" marker ⇒ DISMISSED +
+# label STRIPPED exactly as for the retired hosted reusable's body
+name: stale-stamp-repair-incluster-stamp
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - file:bridge.sh
+  - block:stale-stamp-repair
+  - file:post.sh
