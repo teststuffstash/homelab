@@ -3215,7 +3215,7 @@ line in the Composition (platform PR). Removing a whole entry orphans (no Delete
 removing one item from an entry that stays destroys that item (an ordinary apply). The Infisical project is the Composition's constant.
 
 ### ADR-170 — The automerge stamp runs in-cluster and trusts author + content, never labels (2026-12-04)
-**Status:** Accepted (operator ruling 2026-12-04, "stamp in-cluster"); phase 1 runs beside the hosted reusable.
+**Status:** Accepted (operator ruling 2026-12-04, "stamp in-cluster"); phase 2 done 2026-12-05 (the hosted reusable, its callers and the `REVIEWER_APP_*` org secrets retired).
 Supersedes the hosted `renovate-approve` reusable as the approver of the `automerge` lane.
 **Decision:** the mechanical lane's approval is a deterministic in-cluster pass
 (`agents/automerge-stamp.sh`, exporter edge + `*/15` CronWorkflow, the `homelab-reviewer` token ESO
@@ -3230,3 +3230,21 @@ CI-gate path); stamp on the agents App author alone (rejected — that identity 
 ADR-111): in-cluster, behind ESO, judged by code only master carries.
 **Consequences:** phase 2 retires the reusable, its callers and the reviewer org Actions secrets
 (operator admin-merges + a `github-tofu` apply). The trust anchor moves to the producer Apps' keys.
+
+### ADR-171 — Live pages: requirement pages whose numbers come from Prometheus, synced into the checkout (2026-12-05)
+**Status:** Accepted for a POC (operator, 2026-12-05 second-jail session, "go"); first page: storage.
+**Decision:** a page that states requirements about live state is a markdown TEMPLATE in git holding
+each requirement's PromQL and target, never its numbers. A renderer evaluates every block at one
+instant each minute and writes the result to a Garage bucket; agent pods sync it into
+`<checkout>/live/<page>.md` (gitignored; re-included for ripgrep by `.ignore`), so a reader that only
+greps finds the requirement and its live value side by side. Mechanism: [`live-pages.md`](live-pages.md).
+**Considered:** a hand-typed table with a read date (rejected — the storage ledger's went a month
+stale and fed homelab#4034 a wrong total); a generator committing the numbers to git (rejected — a
+master push per minute resets every open PR); a render-on-request URL (rejected — an agent greps
+the filesystem and never fetches a URL it cannot find); a ConfigMap rewritten every minute (rejected —
+an etcd write per minute); an S3 CSI/FUSE mount (rejected — a privileged node driver Garage's own docs
+advise against, cache-window freshness, and a mount inside the clone path breaks `git clone`).
+**Why:** requirements, test evidence and live metrics are the three sources a decision needs; the
+third only helps if the reader meets it where it already looks.
+**Consequences:** the storage ledger's numbers leave the doc (FU-211's generator, done this way);
+each consumer pod gains a small sync sidecar (intake first); a stale page is an alert (`LivePagesStale`).

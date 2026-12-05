@@ -14,7 +14,7 @@ Body shape: edit
   `longhorn-*`, `talos-substrate`, `postgres`, `pg-backup`, `node-fstrim`, `smartctl-exporter`,
   `pve-metrics`), `ansible/{matchbox*,pve-*,garage-backup*}`, `scripts/{garage-,longhorn-,pg-backup,prometheus-rules-lint}`.
 - **Owning docs to read** (the section the item names, not the whole file):
-  [`controlplane-ha.md`](../controlplane-ha.md), [`storage-ledger.md`](../storage-ledger.md),
+  [`controlplane-ha.md`](../controlplane-ha.md), [`storage-ledger.md`](../storage-ledger.md) (rule + history; its numbers are `live/storage.md`),
   [`garage.md`](../garage.md), [`longhorn-backup.md`](../longhorn-backup.md),
   [`SERVICES.md`](../../SERVICES.md).
 - **Membership** — `island_members substrate` in
@@ -43,8 +43,8 @@ How a sitting runs a Prometheus query or a kube read: the LIVE READS block of
 
 | question | read | note |
 |---|---|---|
-| A storage tier's capacity and what is committed against it (the capacity ledger) | [`storage-ledger.md`](../storage-ledger.md) §The one hard rule and §Current shape | hand-typed, with its read date; a claim that is not in the ledger does not exist |
-| The same, live, per disk | `kubectl -n longhorn-system get nodes.longhorn.io -o json` — `.spec.disks[].tags` for the tier, `.status.diskStatus[]` `storageMaximum` / `storageScheduled` / `storageAvailable`; or Prometheus `longhorn_disk_usage_bytes / longhorn_disk_capacity_bytes` | scheduled above maximum is over-provisioning, not an error (next row); the Prometheus form: **experiment** |
+| A storage tier's capacity, what is committed on it, and whether each disk holds its volumes at their caps (the capacity ledger) | **`live/storage.md`** in the sitting's checkout — the requirements with Prometheus's answers, rendered every 60 s (template: [`argocd/resources/live-pages/pages/storage.md`](../../argocd/resources/live-pages/pages/storage.md), [ADR-171](../adr.md)) | quote the numbers with the file's render time; older than 5 min = stale. A change that grows a volume is checked against every row, per disk for each disk holding one of its replicas — the tier total can pass while one disk fails |
+| Which disk holds each replica of a volume | Prometheus `longhorn_replica_info{volume="<pv name>"}` (labels `node`, `disk_path`); the disk's numbers: the `storage:disk_*` series in [`storage-ledger.yaml`](../../argocd/resources/longhorn-alerts/storage-ledger.yaml) | the same rules the live page reads |
 | Where Longhorn's limits are declared (over-provisioning, replica placement, the storage classes) | [`tofu/longhorn.tf`](../../tofu/longhorn.tf) (`grep -n storageOverProvisioningPercentage tofu/longhorn.tf`) | applied by the management box from master; why the number is what it is: the ledger's §The Longhorn side has a SECOND sum |
 | A volume's size, replica count and health; a claim's size | `kubectl -n longhorn-system get volumes.longhorn.io -o json`; `kubectl get pvc -A` | — |
 | Garage: bucket quotas against the layout, and each node's disk | [`storage-ledger.md`](../storage-ledger.md) §Garage bucket quotas vs the layout; Prometheus `garage_bucket_bytes / garage_bucket_quota_bytes`, `garage_local_disk_avail / garage_local_disk_total`, `cluster_healthy{namespace="garage"}` | SLO and belts: [`garage.md`](../garage.md) §SLO, §Belts; **experiment** |

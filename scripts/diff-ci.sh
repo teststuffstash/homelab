@@ -75,6 +75,8 @@ MAP=(
   "mgmt-policy-test:$MGMT_PATHS"
   "prometheus-rules-lint:$PROM_PATHS"
   "exporter-self-test:^argocd/resources/github-exporter/"
+  # live pages renderer (ADR-171): stdlib unittest over pages/ templates + a fake Prometheus
+  "-- python3 argocd/resources/live-pages/render_test.py:^argocd/resources/live-pages/"
   "edge-probe-self-test:^argocd/resources/cloudflare-exporter/"
   "spend-probe-self-test:^argocd/resources/cloudflare-exporter/"
   # the version-set probe's parsers + exposition (homelab#2014), plus python-set.py: the root devbox python

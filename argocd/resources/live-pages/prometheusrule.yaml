@@ -1,0 +1,30 @@
+# The live pages' own belt (ADR-171): a page that stops updating keeps its old render stamp, and a
+# reader that ignores the stamp reads stale numbers — the failure the hand-typed ledger had. The
+# renderer pushes live_pages_last_success_timestamp_seconds{page} only after a VERIFIED write
+# (render.py s3_put_verified reads the object back) of a page in which EVERY block answered — a
+# block that failed or returned no series withholds the success, so this one rule covers the
+# Prometheus leg, the S3 leg and the read-back.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: live-pages
+  labels:
+    app: live-pages
+spec:
+  groups:
+    - name: live-pages
+      rules:
+        - alert: LivePagesStale
+          expr: |
+            (time() - max by (page) (live_pages_last_success_timestamp_seconds) > 300)
+            or
+            (absent(live_pages_last_success_timestamp_seconds) * 0 + 1e9)
+          for: 10m
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            # triage: the renderer pod's log names the failing leg (Prometheus, the S3 write, the read-back); a daily dig
+            triage: dig
+          annotations:
+            summary: "{{ if $labels.page }}Live page {{ $labels.page }} has not been written for {{ $value | humanizeDuration }}{{ else }}No live page has ever been written (the renderer never pushed){{ end }}"
+            description: 'The live pages renderer (monitoring/live-pages-renderer, ADR-171) has not written a verified copy of {{ if $labels.page }}{{ $labels.page }}.md{{ else }}any page{{ end }} for over 5 minutes. Agents reading live/<page>.md now see an ageing render stamp. Check: kubectl -n monitoring logs deploy/live-pages-renderer --tail 50 — "block(s) failed or returned no series" is a query (LIVE READ FAILED = Prometheus or the block, NO SERIES = a metric absent — read the page), "write of … failed" is the bucket (quota: argocd/resources/live-pages/garage-workspace.yaml max_size).'

@@ -29,7 +29,13 @@
 # launch island, homelab#3713): for an issue-/pr- task the pod the bind names is read BEFORE the
 # request; a live one (any phase but Succeeded / Failed) is one `→ already riding — …` line, exit 0,
 # no POST and no DELETE (a re-admission would supersede the live ride's session, GW-SESSIONS-RETRY —
-# homelab#3309, #4095). Terminal, absent or unreadable → the request goes out (rows holder-*).
+# homelab#3309, #4095). Terminal → the request goes out (rows holder-*). Absent or unreadable → the
+# session-list half: GET /sessions?task=<task> with the caller's token; an active session of this
+# (stack, task, round, attempt, bind) whose created_at is under 300 s before the read (the island's
+# SESSION_GRACE_S) is the holder — `→ already riding — session <id> (admitted <age>s ago)`, exit 0, no
+# POST (homelab#4142 r1: the relaunch landed in the first launch's admit-to-create window). At 300 s
+# it is a leak and the request goes out; a list read that fails falls through to the request (rows
+# holder-session-*, holder-list-*; the bridge pins the clock at GW_NOW_EPOCH).
 #
 # FU-270 transition fallback: AGENT_GATEWAY_FALLBACK_EXIT=<n> (set by a wrapper that keeps an
 # old-proxy path — retro-session.sh, research-fanout.sh) turns the helper's rc 2 (refused before any

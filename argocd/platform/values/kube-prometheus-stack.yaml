@@ -666,7 +666,7 @@ kube-state-metrics:
         resources: [externalsecrets]
         verbs: [list, watch]
       - apiGroups: [longhorn.io]
-        resources: [engineimages, volumes]
+        resources: [engineimages, volumes, nodes]
         verbs: [list, watch]
   customResourceState:
     enabled: true
@@ -739,6 +739,66 @@ kube-state-metrics:
                   gauge:
                     path: [status, refCount]
                     nilIsZero: true
+          # Longhorn DISKS per node (ADR-171, the storage live page): Longhorn's own exporter has no
+          # tier tag and no per-disk scheduled bytes, and it names a disk by NAME while
+          # longhorn_replica_info names it by PATH — the Node CR is the one place all three meet.
+          # Map iteration: `labelFromKey: disk` = the disk key (spec.disks / status.diskStatus share
+          # it). `tags` is a list, rendered by KSM as fmt %v → "[std]" (v2.20 registry_factory.go
+          # addPathLabels); untagged = "[]". Rules: argocd/resources/longhorn-alerts/storage-ledger.yaml.
+          - groupVersionKind:
+              group: longhorn.io
+              version: v1beta2
+              kind: Node
+            metricNamePrefix: kube_longhorn_node
+            labelsFromPath:
+              node: [metadata, name]
+            metrics:
+              - name: disk_reserved_bytes
+                help: "Longhorn Node .spec.disks[].storageReserved, with the disk's path, tier tags and allowScheduling"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [spec, disks]
+                    labelFromKey: disk
+                    valueFrom: [storageReserved]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [path]
+                      tags: [tags]
+                      allow_scheduling: [allowScheduling]
+              - name: disk_maximum_bytes
+                help: "Longhorn Node .status.diskStatus[].storageMaximum (filesystem size)"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, diskStatus]
+                    labelFromKey: disk
+                    valueFrom: [storageMaximum]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [diskPath]
+              - name: disk_scheduled_bytes
+                help: "Longhorn Node .status.diskStatus[].storageScheduled (sum of the sizes of the replicas scheduled on the disk)"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, diskStatus]
+                    labelFromKey: disk
+                    valueFrom: [storageScheduled]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [diskPath]
+              - name: disk_available_bytes
+                help: "Longhorn Node .status.diskStatus[].storageAvailable (filesystem free space)"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, diskStatus]
+                    labelFromKey: disk
+                    valueFrom: [storageAvailable]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [diskPath]
           - groupVersionKind:
               group: longhorn.io
               version: v1beta2
