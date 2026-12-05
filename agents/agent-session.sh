@@ -3293,7 +3293,7 @@ ${DIND_CONTAINER}
         - name: DEVBOX_DISABLE_TELEMETRY
           value: "1"
         # The same class, two more tools a ride's pr-gate runs (both DENIED by the egress CNP, both
-        # kept AgentWorkerEgressDropped firing daily in homelab): the allure 2.x CLI (`allure generate`
+        # kept AgentWorkerEgressDropped firing daily in homelab): the allure 2.x CLI (allure generate
         # in the island specs-site build) posts usage to www.google-analytics.com/mp/collect unless
         # ALLURE_NO_ANALYTICS is set (read in allure-generator/allure-plugin-api 2.46.1); deno
         # (scripts/mermaid-lint.sh) checks dl.deno.land for a newer release on every run.
