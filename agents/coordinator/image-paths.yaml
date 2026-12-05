@@ -23,6 +23,9 @@ images:
     kind: CronWorkflow
   - path: spec/workflowSpec/templates/container/image
     kind: CronWorkflow
+  # A template's sidecars (the island-intake sitting's live-pages sync, ADR-171).
+  - path: spec/workflowSpec/templates/sidecars/image
+    kind: CronWorkflow
   # An Argo Events Sensor embeds a whole Workflow as a trigger payload, so the image sits four
   # levels deeper than any PodSpec. Two of the fourteen references live here (Sensor/coordinator,
   # Sensor/review) and nothing shallower reaches them.
