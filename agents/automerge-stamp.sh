@@ -213,10 +213,9 @@ while read -r pr head arm author ref; do
     restore) why="the revert chain's byte-for-byte restore (${ref})" ;;
     lease)   why="the management box's upgrade-lease revert (${ref})" ;;
   esac
-  # ⚠ The body's PREFIX is load-bearing: coordinator-scan.sh's stale-stamp repair recognizes a stamp
-  # by `startswith("Auto-approved: Renovate automerge dep bump")` (the hosted reusable's body) and
-  # dismisses it if the PR later turns out to be an un-armed `major`. Keep the prefix until that
-  # repair keys on something else.
+  # ⚠ The "(in-cluster automerge stamp" marker is load-bearing: coordinator-scan.sh's stale-stamp
+  # repair (ss_stamp_jq) recognizes a stamp by it and dismisses the stamp if the PR later turns out
+  # to be an un-armed `major`. The rest of the body is free text.
   if gh api -X POST "repos/${SLUG}/pulls/${pr}/reviews" -f event=APPROVE -f commit_id="$head" \
        -f body="Auto-approved: Renovate automerge dep bump lane — ${why}; CI is the gate (in-cluster automerge stamp, docs/agents/merge-path.md MP-T15)." >/dev/null; then
     log "#$pr STAMPED at ${head:0:8} ($arm)"

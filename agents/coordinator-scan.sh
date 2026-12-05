@@ -4506,8 +4506,8 @@ EOF_GTHEMES_OPEN
     done
     # <<<REPLAY:merge-conflict-gate<<<
     # stale-stamp repair (2026-09-28, homelab#2037/#2046/#2047 — cause on #1988): an UN-ARMED `major`
-    # PR that wears the mechanical lane's `automerge` label, or carries the renovate-approve reflex's
-    # rubber stamp ("Auto-approved: Renovate automerge dep bump …") as a LIVE APPROVED of the
+    # PR that wears the mechanical lane's `automerge` label, or carries the automerge stamp's
+    # mechanical approval (MP-T15 — see ss_stamp_jq below) as a LIVE APPROVED of the
     # reviewer's OWN identity at head, is a contradiction the lanes cannot resolve on their own: the
     # label reached majors through a Renovate addLabels merge (fixed at the source the same day), the
     # reflex now refuses `major`, but a stamp that already landed shares the migration lens's identity
@@ -4516,11 +4516,14 @@ EOF_GTHEMES_OPEN
     # headings. Launcher-owned repair (ADR-094: shell ACTS on a deterministic contradiction, no LLM
     # judgment): strip the label, DISMISS the stamp (a DISMISSED review is an ended round the lens
     # does not count — STEP 0(a), homelab#556), one ADR-103 event line; the PR enters `unarmed-major`
-    # below on its own. Only the reflex's literal stamp body qualifies — a real lens verdict (four
-    # headings) is never touched. Rule #6 on every probe; `agent/error` PRs stay human-first (a human
+    # below on its own. Only a stamp's own body qualifies — a real lens verdict (four headings) is
+    # never touched. Rule #6 on every probe; `agent/error` PRs stay human-first (a human
     # un-latches, this clause repairs on the next tick); `major/awaiting-human` is already handed off.
     # >>>REPLAY:stale-stamp-repair>>>
     ss_bot="${REVIEWER_AUTHOR:-homelab-reviewer}"; ss_bot="${ss_bot%\[bot\]}"
+    # A stamp = the in-cluster stamp's marker (agents/automerge-stamp.sh, ADR-170) OR the retired hosted
+    # reusable's exact body (stamps it left on still-open PRs; drop this arm once none are open).
+    ss_stamp_jq='((.body // "") | (contains("(in-cluster automerge stamp") or . == "Auto-approved: Renovate automerge dep bump — CI is the gate."))'
     for u in $(printf '%s' "$prsjson" | jq -r '.[]|(.labels|map(.name)) as $L|select((($L|index("major/awaiting-human"))|not) and (($L|index("agent/error"))|not) and ($L|index("major")) and (.autoMergeRequest==null))|.number'); do
       ss_leaked=0
       printf '%s' "$prsjson" | jq -e --argjson n "$u" '.[]|select(.number==$n)|(.labels|map(.name))|index("automerge")' >/dev/null 2>&1 && ss_leaked=1
@@ -4530,7 +4533,7 @@ EOF_GTHEMES_OPEN
         orphans="${orphans}[$repo] ⏳ stale-stamp repair probe HOLD — PR #${u}: could not list reviews (rule #6). No write; next tick.\n"
         continue
       fi
-      ss_cands="$(printf '%s' "$ss_reviews" | jq -c --arg bot "$ss_bot" '[.[] | select(((.user.login // "") | sub("\\[bot\\]$"; "")) == $bot and .state == "APPROVED" and ((.body // "") | startswith("Auto-approved: Renovate automerge dep bump")))]' 2>/dev/null)" || ss_cands='[]'
+      ss_cands="$(printf '%s' "$ss_reviews" | jq -c --arg bot "$ss_bot" '[.[] | select(((.user.login // "") | sub("\\[bot\\]$"; "")) == $bot and .state == "APPROVED" and '"$ss_stamp_jq"')]' 2>/dev/null)" || ss_cands='[]'
       ss_rid=''
       if [ "$(printf '%s' "$ss_cands" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ]; then
         # "at head" is the reflex's own definition: submitted at or after the newest NON-merge commit
@@ -4546,8 +4549,8 @@ EOF_GTHEMES_OPEN
       [ "$ss_leaked" = 1 ] || [ -n "$ss_rid" ] || continue
       ss_ok=1; ss_what=''
       if [ -n "$ss_rid" ]; then
-        gh api -X PUT "repos/$slug/pulls/$u/reviews/$ss_rid/dismissals" -f event=DISMISS -f message="stale-stamp repair: this APPROVED is the renovate-approve reflex's rubber stamp on an UN-ARMED \`major\` PR — it shares the migration lens's identity and blocks the lens at STEP 0(a); dismissed by the coordinator scan so the lens can review (homelab#2037 class, cause #1988)." >/dev/null 2>&1 \
-          && ss_what="dismissed the reflex's rubber stamp (review ${ss_rid})" || ss_ok=0
+        gh api -X PUT "repos/$slug/pulls/$u/reviews/$ss_rid/dismissals" -f event=DISMISS -f message="stale-stamp repair: this APPROVED is the automerge stamp's mechanical approval on an UN-ARMED \`major\` PR — it shares the migration lens's identity and blocks the lens at STEP 0(a); dismissed by the coordinator scan so the lens can review (homelab#2037 class, cause #1988)." >/dev/null 2>&1 \
+          && ss_what="dismissed the automerge stamp (review ${ss_rid})" || ss_ok=0
       fi
       if [ "$ss_leaked" = 1 ]; then
         gh_label_rm "$slug" "$u" automerge \

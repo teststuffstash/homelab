@@ -70,11 +70,6 @@ if DIR="$(_find_cred homelab-github-renovate)"; then
   export TF_VAR_renovate_app_id TF_VAR_renovate_app_private_key
   echo "github-tf: homelab-renovate App id=$TF_VAR_renovate_app_id loaded (RENOVATE_APP_* secrets) from $DIR" >&2
 fi
-if DIR="$(_find_cred homelab-github-reviewer)"; then
-  TF_VAR_reviewer_app_id="$(cat "$DIR/app-id")"; TF_VAR_reviewer_app_private_key="$(cat "$DIR/private-key.pem")"
-  export TF_VAR_reviewer_app_id TF_VAR_reviewer_app_private_key
-  echo "github-tf: homelab-reviewer App id=$TF_VAR_reviewer_app_id loaded (REVIEWER_APP_* secrets) from $DIR" >&2
-fi
 
 # 3. org admin token → GITHUB_TOKEN (unless already exported). Read from the separate KeePass wallet.
 if [ -z "${GITHUB_TOKEN:-}" ]; then

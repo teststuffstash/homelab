@@ -1,0 +1,10 @@
+# stale-stamp repair, the predicate's narrowing (ADR-170): an APPROVED whose body only STARTS with the
+# legacy hosted prefix — neither the hosted reusable's exact body nor the in-cluster stamp's marker —
+# is not a stamp ⇒ the clause reads and writes NOTHING
+name: stale-stamp-repair-prefix-only-untouched
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - file:bridge.sh
+  - block:stale-stamp-repair
+  - file:post.sh

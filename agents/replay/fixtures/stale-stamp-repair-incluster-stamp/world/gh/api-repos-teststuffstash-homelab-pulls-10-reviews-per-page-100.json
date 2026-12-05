@@ -1,0 +1,12 @@
+[
+  {
+    "id": 555,
+    "user": {
+      "login": "homelab-reviewer[bot]"
+    },
+    "state": "APPROVED",
+    "body": "Approved (in-cluster automerge stamp, docs/agents/merge-path.md MP-T15).",
+    "commit_id": "71686359aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "submitted_at": "2026-09-27T20:44:00Z"
+  }
+]

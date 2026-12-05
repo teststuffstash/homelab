@@ -534,7 +534,7 @@ spec:
 #       to a newer release (one gate for the mechanical and the lens-reviewed lane alike).
 #   (c) the revert PR follows the same pattern as deploy-revert (branch name, commit message, body)
 #       and carries `automerge` + `dependencies`: the platform repos require ONE approving review
-#       (tofu/github protected_repos), and the renovate-approve reflex posts it for exactly that
+#       (tofu/github protected_repos), and the automerge stamp (MP-T15) posts it for exactly that
 #       label pair — without the labels the revert would sit BLOCKED on a human forever.
 #
 # COMPOSITION with the responder lane: Alertmanager routes GithubWorkflowRunFailed to BOTH
@@ -968,9 +968,9 @@ spec:
               | grep -oE '[0-9]+$')"
             # >>>REPLAY:workflow-pin-revert-merge-lane>>>
             # The MECHANICAL lane, same as the deploy-pin job: the platform repos require one
-            # approving review and the renovate-approve reflex posts it ONLY for this label pair
-            # (Bot author + automerge + dependencies). Labels BEFORE arming — the `labeled` event is
-            # what fires the reflex. Fail loudly: an unlabelled revert waits on a human, silently.
+            # approving review and the automerge stamp (MP-T15) posts it ONLY for this label pair
+            # (trusted author + automerge + dependencies). Labels BEFORE arming — the stamp selects
+            # on them. Fail loudly: an unlabelled revert waits on a human, silently.
             gh pr edit "$PR" --repo "$SLUG" --add-label automerge --add-label dependencies \
               || { echo "FATAL: could not label $SLUG#$PR — the reflex will not approve it (a human must)"; exit 1; }
             gh pr merge --auto --squash "$PR" --repo "$SLUG"

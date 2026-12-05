@@ -192,7 +192,7 @@ if [ -n "$FROM" ]; then
     }
     SURFACES_REQ=".github/workflows/ci.yaml .github/workflows/deploy.yaml devbox.json devbox.lock .gitignore"
     SURFACES_OPT=".github/workflows/devbox-cache.yml .github/workflows/ghcr-cleanup.yaml
-      .github/workflows/renovate-approve.yaml .github/workflows/update-pr-branch.yml
+      .github/workflows/update-pr-branch.yml
       .pre-commit-config.yaml .dockerignore
       .agents/fix.yaml .agents/review.md .agents/research.yaml .agents/build.yaml
       scripts/ci.sh scripts/test-chart.sh scripts/validate-chart.sh scripts/package-chart.sh

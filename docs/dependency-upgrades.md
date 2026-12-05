@@ -423,8 +423,8 @@ stands in for a stage is §What is still manual.
 
 ### 2. Review
 
-- **`automerge` lane** — no human, no LLM. The gate *is* cooldown + CI + the `renovate-approve`
-  reflex. A human diffing two SHA-256s is theatre.
+- **`automerge` lane** — no human, no LLM. The gate *is* cooldown + CI + the in-cluster automerge
+  stamp (MP-T15). A human diffing two SHA-256s is theatre.
 - **`deps-review` lane** — the **LLM reviewer** via the merge-path review reflex, not a human.
   Harmless → approve → auto-merge. Needs adaptation → `CHANGES_REQUESTED` → a worker adapts the
   code **on the `renovate/*` branch**. Never close the PR: closing is not a terminal action —
