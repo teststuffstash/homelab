@@ -58,7 +58,7 @@ spec:
       # "" = the scan island's default member; any value but "" or "0" runs agents/update-pr-branch.sh for this run (islands/scan/specs/switch-over.md).
       - { name: fallback, value: "" }
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
   templates:
     - name: main
       inputs:
@@ -130,7 +130,7 @@ spec:
           - { name: work, mountPath: /work }
         resources:
           requests: { cpu: "50m", memory: "128Mi" }
-          limits: { memory: "256Mi" }
+          limits: { memory: "512Mi" } # +256Mi: the tmpfs work volume is charged here
 ---
 # Sensor — on an /update-pr doorbell (the exporter's maybe_dispatch_behind, #743), run one
 # repo-scoped pass. rateLimit is the dumb outer belt; the exporter dedupes per
