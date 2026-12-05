@@ -21,10 +21,11 @@
   },
   "properties": {
     "entry": {
-      "description": "The two entry points under islands/scan/bin/, each with the arguments of the old script it replaces",
+      "description": "The entry points under islands/scan/bin/, one per member, each with the arguments of the old code it replaces",
       "type": "object",
       "properties": {
         "update-pr-branch.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo>"}, "member": {"const": "python3 -m scan_island.updater"}, "old": {"const": "bash agents/update-pr-branch.sh"}}},
+        "review-reflex.sh": {"type": "object", "properties": {"arguments": {"const": ""}, "member": {"const": "python3 -m scan_island.review_tick"}, "old": {"const": "bash agents/review-reflex.sh"}}},
         "major-handoff.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo> <pr>"}, "member": {"const": "python3 -m scan_island.major_handoff"}, "old": {"const": "bash agents/major-handoff.sh"}}}
       }
     },
@@ -37,7 +38,7 @@
     "scan_island_member": {
       "$ref": "#/$defs/family",
       "examples": [{
-        "grouping": "/metrics/job/scan_island_member/member/<updater|major-handoff>/repo/<repo name>",
+        "grouping": "/metrics/job/scan_island_member/member/<member name>/repo/<repo name, or the stack>",
         "metrics": {
           "scan_island_member_last_run_timestamp_seconds": {"type": "gauge", "labels": ["impl"], "value": "unix time of the push"},
           "scan_island_member_last_exit_code": {"type": "gauge", "labels": ["impl"], "value": "the member's exit code"},

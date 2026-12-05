@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The switch-over glue (SCAN-SWITCH-SELECT, SCAN-SWITCH-REPORT; specs/switch-over.md): the ONE place that
 # holds the selection of the island's member or the old script, the run, and the push to the Pushgateway.
-# Sourced by update-pr-branch.sh and major-handoff.sh:  scan_island_run <member> <owner/repo> [args…]
+# Sourced by each entry point under bin/:  scan_island_run <member> [<owner/repo>] [args…]
 # The revert is the next line: set it to 1 and each pod's next clone of master runs the old scripts.
 SCAN_ISLAND_FALLBACK_DEFAULT=0
 
@@ -10,10 +10,11 @@ SCAN_ISLAND_ROOT="$(cd "$SCAN_ISLAND_BIN/../../.." && pwd)"
 
 scan_island_run() {
   local member="$1"; shift
-  local repo_arg="${1:-}" impl module script rc erred gateway ns_file now
+  local repo_arg="${1:-}" repo_label impl module script rc erred gateway ns_file now
   case "$member" in
     updater)       module=scan_island.updater;       script=update-pr-branch.sh ;;
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
+    review-reflex) module=scan_island.review_tick;   script=review-reflex.sh ;;
     *) echo "scan-island: unknown member $member" >&2; return 2 ;;
   esac
 
@@ -28,10 +29,10 @@ scan_island_run() {
   fi
   rc=$?
 
-  # Erred: the updater anything but 0; the major handoff anything but 0, 3, 4 or 5.
+  # Erred: the major handoff anything but 0, 3, 4 or 5; every other member anything but 0.
   erred=1
   case "$member:$rc" in
-    updater:0 | major-handoff:0 | major-handoff:3 | major-handoff:4 | major-handoff:5) erred=0 ;;
+    *:0 | major-handoff:3 | major-handoff:4 | major-handoff:5) erred=0 ;;
   esac
 
   # Report: AGENT_PUSHGATEWAY_URL set (empty = off); unset = the default gateway, in a pod only.
@@ -42,12 +43,13 @@ scan_island_run() {
     gateway=""
     [ -e "$ns_file" ] && gateway="${SCAN_ISLAND_PUSHGATEWAY_DEFAULT:-http://prometheus-pushgateway.monitoring.svc.cluster.local:9091}"
   fi
+  case "$repo_arg" in */*) repo_label="${repo_arg#*/}" ;; *) repo_label="${SCAN_STACK:-global}" ;; esac
   if [ -n "$gateway" ]; then
     now="$(date +%s)"
     if ! printf '# TYPE scan_island_member_last_run_timestamp_seconds gauge\nscan_island_member_last_run_timestamp_seconds{impl="%s"} %s\n# TYPE scan_island_member_last_exit_code gauge\nscan_island_member_last_exit_code{impl="%s"} %s\n# TYPE scan_island_member_erred gauge\nscan_island_member_erred{impl="%s"} %s\n' \
         "$impl" "$now" "$impl" "$rc" "$impl" "$erred" |
       curl -fsS --max-time 10 -X PUT --data-binary @- \
-        "$gateway/metrics/job/scan_island_member/member/$member/repo/${repo_arg#*/}" >/dev/null; then
+        "$gateway/metrics/job/scan_island_member/member/$member/repo/$repo_label" >/dev/null; then
       echo "scan-island: signal push failed ($gateway) — member=$member impl=$impl exit=$rc" >&2
     fi
   fi

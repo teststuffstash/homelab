@@ -86,3 +86,20 @@ tests:
       - eval_time: 120m
         alertname: ScanIslandMemberErred
         exp_alerts: []
+  - name: reflex-erred-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_erred{impl="new",member="review-reflex",repo="platform",job="scan_island_member"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - eval_time: 46m
+        alertname: ScanIslandMemberErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: review-reflex
+              repo: platform
+              job: scan_island_member
