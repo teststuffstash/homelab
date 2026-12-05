@@ -5,9 +5,9 @@ schema: switch-over.schema.json
 ---
 # The switch-over — which member runs in production, and what each run reports
 
-*Which implementation ran the updater or the major handoff, and did it err?* Two entry points under
-`islands/scan/bin/` take the arguments of the old script they replace and start either the island's member
-([updater.md](updater.md), [major-handoff.md](major-handoff.md)) or that old script, chosen by one flag. Each
+*Which implementation ran a member, and did it err?* An entry point per member under
+`islands/scan/bin/` takes the arguments of the old code it replaces and starts either the island's member
+(the updater: [updater.md](updater.md); the major handoff: [major-handoff.md](major-handoff.md); each other member: the page its bullet in SCAN-SWITCH-SELECT names) or that old code, chosen by one flag. Each
 run is reported to the Pushgateway, so the series present name the member that ran last. Terms:
 [glossary.md](glossary.md) — the [entry point](glossary.md#entry-point) and a run that [erred](glossary.md#erred).
 
@@ -25,10 +25,11 @@ the two variables a test sets, and the `scan_island_member` family.
 
 World: none recorded.
 
-- An entry point takes the arguments of the script it replaces and hands them to the selected member unchanged.
+- An entry point takes the arguments of the script it replaces — the signals' entry point, whose old code is functions of another script, takes its member's own (the next bullet) — and hands them to the selected member unchanged.
+- The signals' entry point is `signals.sh <phase|dispatch|board> [args…]`, member name `signals`, with the arguments of `python3 -m scan_island.signals` ([signals.md](signals.md)); its old code is three function bodies of `agents/coordinator-scan.sh` (the blocks `scan-phase`, `item-class`, `dispatch-phase`), with no argv to keep. Its member is `python3 -m scan_island.signals`. It has no old script: with the old code selected it starts nothing and exits 0. Its caller is every coordinate scan: each of the three blocks asks `scan_island_impl` of `islands/scan/bin/member.sh` — which prints `new` or `old` by the flag's rules (the bullet on `SCAN_ISLAND_FALLBACK` below), and which the entry point itself uses — and calls the entry point when it prints `new`, its own old body otherwise (unverified — expected to hold; no row on this page runs the caller: the blocks are pinned by the replay family `signals-switch`). ⚖ Its exit 2 (arguments that do not parse) counts as erred: a caller bug that pushes nothing; the alternative hides it.
 - `SCAN_ISLAND_FALLBACK` unset or empty takes the default, the line `SCAN_ISLAND_FALLBACK_DEFAULT=0` of `islands/scan/bin/member.sh`. The value `0` selects the island's member. ⚖ Any other value selects the old script — a caller that sets the flag wants the fallback, so a mistyped value falls back; the alternative, only `1`, runs the new member on a typo. A default line changed to `1` selects the old script for every caller that sets nothing (unverified — expected to hold; no row edits the file).
 - The island's member is `python3 -m scan_island.updater` / `python3 -m scan_island.major_handoff` with `islands/scan/src` of the entry point's own checkout on `PYTHONPATH`; the old script is `bash agents/update-pr-branch.sh` / `bash agents/major-handoff.sh` of the same checkout. Both are found from the entry point's own location, never from the working directory (unverified — expected to hold; no row runs from another directory).
-- Before the member starts, the entry point prints one line on stderr: `scan-island: member=<updater|major-handoff> impl=<new|old>`. It prints nothing on stdout (unverified — expected to hold).
+- Before the member starts, the entry point prints one line on stderr: `scan-island: member=<name> impl=<new|old>`, where `<name>` is the member's name: `updater`, `major-handoff`, or the name its own bullet in this section gives. It prints nothing on stdout (unverified — expected to hold).
 - The member's stdout and stderr reach the caller unchanged (unverified — expected to hold; the stand-in prints nothing), and the entry point exits with the member's exit code.
 - The revert path: the environment variable where a caller can set it (the `update-pr-branch` workflow's `fallback` parameter), or a one-line pull request that changes the default — each pod clones master, so it holds from the pod's next start.
 - 🚧 WIP — not held by the suite: a member is switched on a comparison whose ruled rows add reads only. Read 2026-11-30 at `dcaa6244`: the major handoff's 12 ruled rows each add one pull-commits read and remove nothing, and its 3 other rows are equal; `tests/compare.py` passes a ruled row on any difference, so the bound is that read, not a gate.
@@ -39,6 +40,8 @@ World: none recorded.
 
 | description | world | entry point | arguments | `SCAN_ISLAND_FALLBACK` | the member exits | starts? | stderr line? | exit? |
 |---|---|---|---|---|---|---|---|---|
+| signals-phase-new | stand-in | `signals.sh` | `phase dispatch` | unset | 0 | `python3 -m scan_island.signals phase dispatch` | `scan-island: member=signals impl=new` | 0 |
+| signals-usage-exit-kept | stand-in | `signals.sh` | `dispatch` | unset | 2 | `python3 -m scan_island.signals dispatch` | `scan-island: member=signals impl=new` | 2 |
 | updater-default-new | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 0 | `python3 -m scan_island.updater teststuffstash/homelab` | `scan-island: member=updater impl=new` | 0 |
 | updater-empty-is-default | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | set, empty | 0 | `python3 -m scan_island.updater teststuffstash/homelab` | `scan-island: member=updater impl=new` | 0 |
 | updater-zero-new | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | `0` | 0 | `python3 -m scan_island.updater teststuffstash/homelab` | `scan-island: member=updater impl=new` | 0 |
@@ -62,8 +65,8 @@ With the flag unset, the entry point starts the island's real member, which deci
 
 World: none recorded.
 
-- After the member exits, the entry point pushes one group to the Pushgateway with `PUT <gateway>/metrics/job/scan_island_member/member/<updater|major-handoff>/repo/<repo>`, where `<repo>` is the first argument after its `/`. The body holds three gauges, each labelled `impl="new"` or `impl="old"` for the member that ran: `scan_island_member_last_run_timestamp_seconds` (the Unix time of the push — unverified, expected to hold; no row fixes the clock), `scan_island_member_last_exit_code` (the member's exit code) and `scan_island_member_erred` (1 or 0). A `PUT` replaces the group, so the series present name the member that ran last.
-- A run has [erred](glossary.md#erred) when the updater exits with anything but 0, or the major handoff exits with anything but 0, 3, 4 or 5 (its exit 5 has no row: unverified — expected to hold). ⚖ The updater's 4 (a snapshot it could not read, the whole pass held) counts as erred: a strict read that never passes is the fault this build can have and the old script cannot. The handoff's 4 and 5 do not: its caller retries a 4 and a human reads a 5 ([major-handoff.md](major-handoff.md)); the alternative, erred on both, pages on a state the brief already routes.
+- After the member exits, the entry point pushes one group to the Pushgateway with `PUT <gateway>/metrics/job/scan_island_member/member/<name>/repo/<repo>`, where `<name>` is the member's name and `<repo>` is the first argument after its `/` when that argument holds a `/`, and otherwise the stack: `SCAN_STACK`, or `global` when it is unset or empty. ⚖ A member with no repository argument is grouped by its stack; the alternative, a grouping label `stack`, changes the family's shape and the alert's labels for every member. The body holds three gauges, each labelled `impl="new"` or `impl="old"` for the member that ran: `scan_island_member_last_run_timestamp_seconds` (the Unix time of the push — unverified, expected to hold; no row fixes the clock), `scan_island_member_last_exit_code` (the member's exit code) and `scan_island_member_erred` (1 or 0). A `PUT` replaces the group, so the series present name the member that ran last.
+- A run has [erred](glossary.md#erred) when the major handoff exits with anything but 0, 3, 4 or 5 (its exit 5 has no row: unverified — expected to hold), or any other member exits with anything but 0. ⚖ The updater's 4 (a snapshot it could not read, the whole pass held) counts as erred: a strict read that never passes is the fault this build can have and the old script cannot. The handoff's 4 and 5 do not: its caller retries a 4 and a human reads a 5 ([major-handoff.md](major-handoff.md)); the alternative, erred on both, pages on a state the brief already routes.
 - The gateway is `AGENT_PUSHGATEWAY_URL`. Unset, it is the default gateway when the entry point runs in a pod, and nothing is pushed outside one. ⚖ Set and empty turns the push off, in a pod too — the alternative, empty takes the default as `SCAN_ISLAND_FALLBACK` does, leaves a caller no way to switch the report off.
 - Two variables exist so that a test sets what production leaves alone. `SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is the default gateway; unset it is `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091`. `SCAN_ISLAND_POD_NAMESPACE_FILE` is the file whose existence means "in a pod"; unset it is `/var/run/secrets/kubernetes.io/serviceaccount/namespace`. No manifest sets either.
 - A push is a report, never a gate: it is bounded to 10 seconds (unverified — expected to hold; no row waits), and when it fails — no answer, or an answer that is not 2xx — the entry point prints one more line on stderr, `scan-island: signal push failed (<gateway>) — member=<member> impl=<impl> exit=<code>`, and still exits with the member's exit code.
@@ -76,10 +79,13 @@ World: none recorded.
 
 #### What does a run push?
 
-`SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is `<gateway>`, `AGENT_PUSHGATEWAY_URL` is `<gateway>`, `SCAN_ISLAND_POD_NAMESPACE_FILE` is `<no file>` and the gateway answers 200 in every row.
+`SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is `<gateway>`, `AGENT_PUSHGATEWAY_URL` is `<gateway>`, `SCAN_ISLAND_POD_NAMESPACE_FILE` is `<no file>` and the gateway answers 200 in every row; `SCAN_STACK` is unset, except in a row whose `arguments` cell is `none`, where it is `platform`. `not started` — the stand-in is set to exit 1 and is never started: with the old code selected the signals' entry point starts nothing and exits 0 (SCAN-SWITCH-SELECT).
 
 | description | world | entry point | arguments | `SCAN_ISLAND_FALLBACK` | the member exits | request path? | `impl`? | exit code sample? | erred sample? | exit? |
 |---|---|---|---|---|---|---|---|---|---|---|
+| signals-new-ok ⚖ | stand-in | `signals.sh` | `board` | unset | 0 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `new` | 0 | 0 | 0 |
+| signals-usage-erred ⚖ | stand-in | `signals.sh` | `dispatch` | unset | 2 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `new` | 2 | 1 | 2 |
+| signals-fallback-starts-nothing ⚖ | stand-in | `signals.sh` | `board` | `1` | `not started` | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `old` | 0 | 0 | 0 |
 | updater-new-ok | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 0 | `PUT /metrics/job/scan_island_member/member/updater/repo/homelab` | `new` | 0 | 0 | 0 |
 | updater-new-held-erred ⚖ | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 4 | `PUT /metrics/job/scan_island_member/member/updater/repo/homelab` | `new` | 4 | 1 | 4 |
 | updater-old-erred | stand-in | `update-pr-branch.sh` | `teststuffstash/oracle-fleet` | `1` | 1 | `PUT /metrics/job/scan_island_member/member/updater/repo/oracle-fleet` | `old` | 1 | 1 | 1 |
@@ -114,6 +120,7 @@ Proven by the promtool fixture `argocd/resources/pushgateway/scan-island-member.
 
 | description | world | series | value over time | read at | fires? |
 |---|---|---|---|---|---|
+| signals-erred-fires | promtool | `scan_island_member_erred{impl="new",member="signals",repo="platform"}` | 1 throughout | 46 minutes | yes — labels `member="signals"`, `repo="platform"` |
 | new-erred-45m-fires | promtool | `scan_island_member_erred{impl="new",member="updater",repo="homelab"}` | 1 throughout | 46 minutes | yes — labels `member="updater"`, `repo="homelab"` |
 | new-erred-44m-quiet | promtool | `scan_island_member_erred{impl="new",member="updater",repo="homelab"}` | 1 throughout | 44 minutes | no |
 | new-erred-recovers-quiet | promtool | `scan_island_member_erred{impl="new",member="updater",repo="homelab"}` | 1 for 30 minutes, then 0 | 46 minutes | no |
