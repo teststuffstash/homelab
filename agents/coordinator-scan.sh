@@ -329,11 +329,16 @@ GOVERNANCE_PATHS="$(governance_paths || true)"
 # before this script runs at all, which is the shape the alert was built for (2026-08-05,
 # homelab#103: zero log bytes, stuck in `git clone`, holding the mutex with twins Pending).
 # >>>REPLAY:scan-phase>>>
+# The scan island's switch for the signals (islands/scan/specs/switch-over.md): scan_island_impl, scan_island_signals.
+# A checkout without the island, or a composition without HERE, keeps both undefined, and every block runs its old body.
+if [ -n "${HERE:-}" ] && [ -f "$HERE/../islands/scan/bin/member.sh" ]; then . "$HERE/../islands/scan/bin/member.sh"; fi
 SCAN_PHASE_PGW="${AGENT_PUSHGATEWAY_URL-http://prometheus-pushgateway.monitoring.svc.cluster.local:9091}"
 SCAN_PHASE_POD="${SCAN_PHASE_POD:-${HOSTNAME:-}}"
 SCAN_PHASE_NS="${SCAN_PHASE_NS:-$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace 2>/dev/null || echo unknown)}"
 sp_now() { date -u +%s; }   # replay seam: the wall clock
 scan_phase() {   # $1 = dispatch | deterministic — record a phase transition for the wedge alert
+  # The scan island's member (Goal #4141; islands/scan/specs/switch-over.md); the body below is the fallback.
+  if [ "$(scan_island_impl 2>/dev/null)" = new ]; then scan_island_signals phase "${1:-}" || true; return 0; fi
   local phase="${1:-}" indet
   case "$phase" in
     dispatch)      indet=0 ;;
@@ -500,6 +505,12 @@ item_class_push() {   # accumulate one item class row for batch push
 }
 
 item_class_flush() {   # batch-push all accumulated rows, carrying first-transition timestamps
+  # The scan island's member (Goal #4141): one `board` call, the rows on standard input; the body below is the fallback.
+  if [ "$(scan_island_impl 2>/dev/null)" = new ]; then
+    [ -z "$ITEM_CLASS_ROWS" ] || printf '%b' "$ITEM_CLASS_ROWS" | tr '|' ' ' | scan_island_signals board || true
+    ITEM_CLASS_ROWS=""
+    return 0
+  fi
   [ -n "$SCAN_PHASE_PGW" ] && [ -n "$SCAN_PHASE_POD" ] || return 0
   [ -z "$ITEM_CLASS_ROWS" ] && return 0
 
@@ -1317,6 +1328,14 @@ dispatch_phase() {   # $1 = the stack's MAIN repo — publish the scan-side rows
                      # $3 = unit class, BARE (`fix` / `goal` — :1642 defaults it; never `task/fix`) — populated on queued-dispatch/c4c5 only
                      # $4 = the dispatched unit's LANE base (ADR-125) — keys the per-lane wake series; empty = unkeyed (the pre-ADR-125 group)
   local project="${1:-}" clause="${2:-}" ukind="${3:-}" ubase="${4:-}" now ring family="" wake="" cseg="" useg="" bseg=""
+  # The scan island's member (Goal #4141): the scan keeps T0 and moves the mark; the body below is the fallback.
+  if [ "$(scan_island_impl 2>/dev/null)" = new ]; then
+    now="$(dp_now)"
+    scan_island_signals dispatch "$project" --scan-start "$DISPATCH_PHASE_T0" --mark "$DISPATCH_PHASE_MARK" \
+      --clause "$clause" --unit "$ukind" --base "$ubase" || true
+    DISPATCH_PHASE_MARK="$now"
+    return 0
+  fi
   now="$(dp_now)"
   # The per-clause breakdown (homelab#459 — the FU-168 emitter hunt) rides a SECOND push below
   # whose GROUPING KEY carries the dimensions. It cannot be body labels on any shared-group
