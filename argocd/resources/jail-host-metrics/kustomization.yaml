@@ -8,8 +8,10 @@
 #   - server identity: the laptop's self-signed cert (SAN DNS:jail-node-exporter), pinned here as the
 #     scrape's CA with serverName jail-node-exporter. The DHCP-pinned address is NOT the identity.
 #   - client identity: pki.yaml — a CA dedicated to signing Prometheus' one client cert for this
-#     scrape (the exporter trusts whatever it signs). Its public cert is committed beside this file
-#     (client-ca.crt) for the laptop's `tools/jail-metrics.sh trust`.
+#     scrape (the exporter trusts whatever it signs). Its public cert gets committed beside this file
+#     as `client-ca.crt` once cert-manager has minted it (part 2 — export with
+#     `kubectl -n monitoring get secret jail-host-scrape-ca -o jsonpath='{.data.ca\.crt}' | base64 -d`),
+#     for the laptop's `tools/jail-metrics.sh trust`.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: monitoring
