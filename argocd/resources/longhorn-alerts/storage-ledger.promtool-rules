@@ -1,0 +1,87 @@
+# The storage-ledger group lifted out of storage-ledger.yaml (no annotations to strip) — the rules
+# file storage-ledger.promtool-test loads. Named .promtool-rules so manifest-lint does not
+# kubeconform it. Re-copy after editing an expr:
+#   yq -o=yaml '{"groups": [.spec.groups[] | .rules |= map(del(.annotations))]}' argocd/resources/longhorn-alerts/storage-ledger.yaml
+groups:
+  - name: storage-ledger
+    rules:
+      # 1 per disk, labelled with its tier and whether Longhorn may schedule onto it.
+      - record: storage:disk_info
+        expr: |
+          label_replace(
+            label_replace(
+              max by (node, disk, disk_path, tags, allow_scheduling) (kube_longhorn_node_disk_reserved_bytes) * 0 + 1,
+              "tier", "$1", "tags", "\\[([a-z0-9-]+).*"),
+            "tier", "untagged", "tags", "\\[\\]")
+      # Filesystem size minus Longhorn's reservation: what replicas may be scheduled against.
+      - record: storage:disk_allocatable_bytes
+        expr: |
+          max by (node, disk, disk_path) (kube_longhorn_node_disk_maximum_bytes)
+          - on (node, disk) group_left ()
+          max by (node, disk) (kube_longhorn_node_disk_reserved_bytes)
+      # Bytes the replicas on a disk may still write before every volume on it reaches its cap
+      # (capacity − actual size, floored at 0: snapshots can push actual above capacity).
+      - record: storage:disk_unwritten_cap_bytes
+        expr: |
+          sum by (node, disk_path) (
+            max by (node, disk_path, volume) (longhorn_replica_info)
+            * on (volume) group_left ()
+            clamp_min(
+              max by (volume) (longhorn_volume_capacity_bytes)
+              - max by (volume) (longhorn_volume_actual_size_bytes),
+              0)
+          )
+      # Free space left on the disk if every volume on it grew to its cap. Negative = the disk
+      # cannot hold what is already promised on it (thin provisioning has spent it). A disk
+      # with no replicas has no unwritten series — the `or` gives it 0.
+      - record: storage:disk_headroom_at_caps_bytes
+        expr: |
+          max by (node, disk, disk_path) (kube_longhorn_node_disk_available_bytes)
+          - on (node, disk_path) group_left ()
+          (
+            storage:disk_unwritten_cap_bytes
+            or on (node, disk_path)
+            max by (node, disk_path) (kube_longhorn_node_disk_available_bytes) * 0
+          )
+      # Per-tier sums over SCHEDULABLE disks.
+      - record: storage:tier_raw_bytes
+        expr: |
+          sum by (tier) (
+            max by (node, disk) (kube_longhorn_node_disk_maximum_bytes)
+            * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+          )
+      - record: storage:tier_allocatable_bytes
+        expr: |
+          sum by (tier) (
+            max by (node, disk) (storage:disk_allocatable_bytes)
+            * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+          )
+      - record: storage:tier_committed_bytes
+        expr: |
+          sum by (tier) (
+            max by (node, disk) (kube_longhorn_node_disk_scheduled_bytes)
+            * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+          )
+      - record: storage:tier_used_bytes
+        expr: |
+          sum by (tier) (
+            (
+              max by (node, disk) (kube_longhorn_node_disk_maximum_bytes)
+              - max by (node, disk) (kube_longhorn_node_disk_available_bytes)
+            )
+            * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+          )
+      # Per volume: its tier (from the disks its replicas sit on), its replica count, and how
+      # many DISTINCT nodes those replicas span.
+      - record: storage:volume_tier:info
+        expr: |
+          max by (volume, tier) (
+            max by (volume, node, disk_path) (longhorn_replica_info)
+            * on (node, disk_path) group_left (tier) storage:disk_info
+          )
+      - record: storage:volume_replicas:count
+        expr: |
+          count by (volume) (max by (volume, node, disk_path) (longhorn_replica_info))
+      - record: storage:volume_nodes:count
+        expr: |
+          count by (volume) (max by (volume, node) (longhorn_replica_info))

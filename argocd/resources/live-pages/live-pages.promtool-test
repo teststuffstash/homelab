@@ -1,0 +1,45 @@
+# Behaviour fixture for LivePagesStale (ADR-171).
+#
+#   devbox run -- promtool test rules argocd/resources/live-pages/live-pages.promtool-test
+#
+# The renderer pushes the last verified write's unix time every 60 s. Cases: a healthy loop stays
+# silent; a loop that stops (the timestamp freezes) fires once 5 min stale + the 10 min `for`; a
+# renderer that never pushed at all (the series absent) fires too — absence is not health.
+rule_files:
+  - live-pages.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "healthy loop: the timestamp advances 60 s a minute — silent"
+    input_series:
+      - series: 'live_pages_last_success_timestamp_seconds{job="live_pages",page="storage"}'
+        values: "0+60x60"
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: LivePagesStale
+        exp_alerts: []
+  - interval: 1m
+    name: "loop stops at t=20m: stale past 5 min at 26m, fires after the 10 min for"
+    input_series:
+      - series: 'live_pages_last_success_timestamp_seconds{job="live_pages",page="storage"}'
+        values: "0+60x20 1200x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LivePagesStale
+        exp_alerts: []
+      - eval_time: 37m
+        alertname: LivePagesStale
+        exp_alerts:
+          - exp_labels: { severity: warning, platform_machinery: "true", triage: dig, page: storage }
+  - interval: 1m
+    name: "never pushed: absent fires"
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LivePagesStale
+        exp_alerts:
+          - exp_labels: { severity: warning, platform_machinery: "true", triage: dig }
