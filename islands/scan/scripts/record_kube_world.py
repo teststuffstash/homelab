@@ -4,11 +4,12 @@
     devbox run -- python3 islands/scan/scripts/record_kube_world.py kube-workers
     KUBECONFIG=<repo>/tofu/kubeconfig devbox run -- python3 islands/scan/scripts/record_kube_world.py kube-sessions
     KUBECONFIG=<repo>/tofu/kubeconfig devbox run -- python3 islands/scan/scripts/record_kube_world.py kube-workflows
+    KUBECONFIG=<repo>/tofu/kubeconfig devbox run -- python3 islands/scan/scripts/record_kube_world.py kube-reviewers
 
 Run from the repository root in the root devbox (it provides `kubectl` and Python); standard library
-only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exactly three worlds (`kube-workers`,
-`kube-sessions`, `kube-workflows`) are accepted, and one optional `--out <dir>` (the directory that receives the world's directory, in place of
-`specs/worlds`). `kube-sessions --add writes` writes the world's declarations (its writes and its wait) as the last block of its `provenance.yaml`, replacing the block it finds there, and performs no read. Any other argument, none, or more than one world exits 2 before any read.
+only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exactly four worlds (`kube-workers`,
+`kube-sessions`, `kube-workflows`, `kube-reviewers`) are accepted, and one optional `--out <dir>` (the directory that receives the world's directory, in place of
+`specs/worlds`). `kube-sessions --add writes` and `kube-reviewers --add writes` write the world's declarations (its writes and its wait) as the last block of its `provenance.yaml`, replacing the block it finds there, and performs no read. Any other argument, none, or more than one world exits 2 before any read.
 
 `kube-workers` (run from a ride; `$HOSTNAME` is required) has one read, the scan's worker-pod list:
 
@@ -27,6 +28,11 @@ only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exac
 
     kubectl -n platform-agents get workflows.argoproj.io -o json
 
+`kube-reviewers` (run from the seat; `$HOSTNAME` is not read) has one read, the live reviewer pods of `platform-agents` as the review reflex's run lists them, and declares one write, the reap of finished reviewer pods (`--add writes`):
+
+    kubectl -n platform-agents get pods -l app=agent-reviewer \
+        --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json
+
 Besides the pod-world blanking (the last-applied annotation of every item) it blanks, keeping each field and
 list length, the env values, args, command, script source, podSpecPatch, resource manifest and parameter
 values of every template (`spec.templates`, `status.storedWorkflowTemplateSpec.templates`,
@@ -43,8 +49,8 @@ container, init container and ephemeral container becomes "", and so does a pod'
 `kubectl.kubernetes.io/last-applied-configuration` annotation (it repeats the manifest, values included).
 `provenance.yaml` names the namespace, the
 reads' argv and file, the recording time, the recorder's commit, the blanked fields, for
-`kube-workers` only `recorded_by_pod`, and for `kube-sessions` the declared writes (`writes`). Nothing is written when a read fails, when the live list of
-`kube-sessions` is empty (exit 3), or when after blanking an `env` value, `args` or `command` string
+`kube-workers` only `recorded_by_pod`, and for `kube-sessions` and `kube-reviewers` the declared writes (`writes`). Nothing is written when a read fails, when the live list of
+`kube-sessions` or `kube-reviewers` is empty (exit 3), or when after blanking an `env` value, `args` or `command` string
 survives anywhere in an answer (exit 4).
 """
 
@@ -77,6 +83,13 @@ WORLD_DEFS = {
              ["-n", "platform-agents", "get", "pods", "-l", "app=agent-coordinator", SELECTOR_FIELD, "-o", "json"]),
         ],
     },
+    "kube-reviewers": {
+        "namespace": "platform-agents",
+        "reads": [
+            ("get.pods.platform-agents.agent-reviewer.live.json",
+             ["-n", "platform-agents", "get", "pods", "-l", "app=agent-reviewer", SELECTOR_FIELD, "-o", "json"]),
+        ],
+    },
     "kube-workflows": {
         "namespace": "platform-agents",
         "reads": [
@@ -86,6 +99,9 @@ WORLD_DEFS = {
     },
 }
 WRITES = {
+    "kube-reviewers": [
+        ("reap-finished", ["kubectl", "-n", "platform-agents", "delete", "pod", "-l", "app=agent-reviewer", "--field-selector", "status.phase==Succeeded", "--ignore-not-found"]),
+    ],
     "kube-sessions": [
         ("create-pod", ["kubectl", "-n", "platform-agents", "create", "-f", "-"]),
         ("delete-pod", ["kubectl", "-n", "platform-agents", "delete", "pod", "{name}", "--ignore-not-found"]),
@@ -306,7 +322,7 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(p.stderr)
             return p.returncode or 1
         docs.append((blank_workflows if world == "kube-workflows" else blank)(json.loads(p.stdout)))
-    if world == "kube-sessions" and not docs[-1].get("items"):
+    if world in ("kube-sessions", "kube-reviewers") and not docs[-1].get("items"):
         print("record_kube_world.py: the live pod list is empty; a world with no live pod gives a row nothing to copy", file=sys.stderr)
         return 3
     if world == "kube-workflows" and not (has_label(docs[0], CRON_LABEL) and has_label(docs[0], SENSOR_LABEL)):
