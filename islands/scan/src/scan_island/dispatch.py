@@ -3,7 +3,7 @@
     python -m scan_island.dispatch argv --stack <name> --repos "<repos>" --main-repo <repo> [--loop-ns <ns>]
         --unit "<clause|repo|item[|class[|parent]]>" [--work-branch <ref>]
         [--goal <n>] [--bucket <n>] [--harvest store|inert] [--bump-class automerge|deps-review]
-    python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file>
+    python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file> [--main-repo <repo>]
     python -m scan_island.dispatch launch --repo <r> --task <key> --round <n> --work-branch <ref> --class <c>
 
 Exit 0 prints one JSON array of strings — the argv that follows the launcher's name. Exit 2 refuses the unit
@@ -20,7 +20,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
+
+from . import signals
 
 TOKEN = re.compile(r"[A-Za-z0-9._/=-]+")
 ITEM = re.compile(r"(issue|pr)-[0-9]+")
@@ -147,6 +150,7 @@ def create(argv: list[str]) -> int:
     ap.add_argument("--item", required=True)
     ap.add_argument("--loop-ns", default="agent-coordinator")
     ap.add_argument("--manifest", required=True)
+    ap.add_argument("--main-repo", default="")
     a = ap.parse_args(argv)
     ns = a.loop_ns
 
@@ -164,6 +168,7 @@ def create(argv: list[str]) -> int:
         return 2
 
     read = ["kubectl", "-n", ns, "get", "pods", "-l", "app=agent-coordinator", "-o", "json"]
+    began = time.time()
     try:
         p = subprocess.run(read, capture_output=True, text=True, check=False)
         if p.returncode:
@@ -197,6 +202,13 @@ def create(argv: list[str]) -> int:
         not_ready = True
     if not_ready:
         print(f"scan-island: dispatch: pod not Ready: {pod}", file=sys.stderr)
+    gateway = os.environ.get("AGENT_PUSHGATEWAY_URL")
+    if gateway is None:
+        gateway = signals.DEFAULT_GATEWAY
+    if a.main_repo and gateway:
+        sample = f'agent_dispatch_phase_seconds{{phase="coordinator-spinup"}} {int(time.time() - began)}'
+        signals.push(gateway, f"/metrics/job/agent_dispatch_phase/project/{a.main_repo}/role/coordinator",
+                     signals.block("agent_dispatch_phase_seconds", [sample]))
     print(f"created {ns}/{pod}")
     return 0
 
