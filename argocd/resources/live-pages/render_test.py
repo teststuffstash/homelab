@@ -5,8 +5,12 @@ The fake Prometheus answers by exact expression, so each case states the world i
 The storage-page case renders the REAL template (pages/storage.md) over the 2026-12-05 shape —
 hg5d's headroom at caps −19.1 GiB — and asserts the page marks it ❌: the finding #4034's body missed.
 """
+import json
 import os
+import re
 import sys
+import tempfile
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -68,11 +72,20 @@ class Blocks(unittest.TestCase):
         self.assertIn("**LIVE READ FAILED** — Prometheus unreachable", md)
         self.assertNotIn("| tier |", md)
 
-    def test_success_with_no_series_is_a_finding_not_a_pass(self):
+    def test_success_with_no_series_is_a_finding_and_counts_as_failed(self):
         md, failed = render.render(self.tpl('by=tier target=">= 0"', "a: q"), fake({"q": []}), AT, "p", "pages/t.md")
-        self.assertEqual(failed, 0)
-        self.assertIn("returned **no series**", md)
+        self.assertEqual(failed, 1, "a block with no series withholds the page's success")
+        self.assertIn("**NO SERIES**", md)
         self.assertNotIn("✅", md)
+
+    def test_a_malformed_answer_fails_its_block_not_the_page(self):
+        md, failed = render.render(
+            self.tpl("by=tier", "a: q") + "\n```promql live by=tier\nb: q2\n```\n",
+            fake({"q": [({"tier": "std"}, "not-a-number-but-a-str")], "q2": [({"tier": "std"}, 1.0)]}),
+            AT, "p", "pages/t.md")
+        self.assertEqual(failed, 1)
+        self.assertIn("**LIVE READ FAILED** — ValueError", md)
+        self.assertIn("| std | 1 |", md)
 
     def test_bare_expression_with_recording_rule_colons_is_one_column(self):
         self.assertEqual(render.parse_columns("storage:tier_committed_bytes / storage:tier_allocatable_bytes"),
@@ -84,6 +97,44 @@ class Blocks(unittest.TestCase):
         md = render.relink("[a](../../../../docs/adr.md#adr-171) [b](../../longhorn-alerts/x.yaml) [c](https://x) [d](#y)",
                            "argocd/resources/live-pages/pages/storage.md")
         self.assertEqual(md, "[a](../docs/adr.md#adr-171) [b](../argocd/resources/longhorn-alerts/x.yaml) [c](https://x) [d](#y)")
+
+
+class Main(unittest.TestCase):
+    """The Deployment's exact command line, and run_once's success rule."""
+
+    def test_deployment_command_parses(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "deployment.yaml"), encoding="utf-8") as f:
+            y = f.read()
+        m = re.search(r"command: (\[[^\]]*\])", y, re.S)
+        cmd = json.loads(m.group(1))
+        self.assertEqual(cmd[:3], ["python3", "-u", "/app/render.py"])
+        args = render.build_parser().parse_args(cmd[3:])  # argparse exits on an unknown flag
+        self.assertFalse(args.once)
+        self.assertEqual(args.interval, 60)
+
+    def test_local_fallback_finds_the_templates(self):
+        os.environ.pop("LIVE_PAGES_DIR", None)
+        if not os.path.isdir("/pages"):
+            self.assertTrue(os.path.isfile(os.path.join(render.default_pages(), "storage.md")))
+
+    def _run(self, world):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "t.md"), "w") as f:
+                f.write("# T\n\n```promql live by=tier\na: q\n```\n")
+            written = {}
+            args = types.SimpleNamespace(pages=d, source="p", template_root="pages", pushgateway="")
+            ok = render.run_once(args, lambda e, at: world[e] if not isinstance(world[e], Exception) else (_ for _ in ()).throw(world[e]),
+                                 lambda n, b: written.__setitem__(n, b))
+            return ok, written
+
+    def test_run_once_success_needs_every_block(self):
+        ok, written = self._run({"q": [({"tier": "std"}, 1.0)]})
+        self.assertTrue(ok)
+        self.assertEqual(sorted(written), ["index.txt", "t.md"])
+        ok, written = self._run({"q": render.LiveReadError("down")})
+        self.assertFalse(ok, "a page full of LIVE READ FAILED is written but is not a success")
+        self.assertIn("t.md", written)
 
 
 class StoragePage(unittest.TestCase):

@@ -29,7 +29,7 @@ spec:
       containers:
         - name: renderer
           image: docker.io/library/python:3.15-slim@sha256:3c5426211a36454d7a58b31e306cfefaac2c63b016e9f1a067b652ec602a4d15
-          command: ["python3", "-u", "/app/render.py", "--loop", "--interval", "60",
+          command: ["python3", "-u", "/app/render.py", "--interval", "60",
                     "--pages", "/pages", "--source", "the in-cluster Prometheus (kube-prometheus-stack)"]
           env:
             - { name: PROMETHEUS, value: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }

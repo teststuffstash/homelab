@@ -2,9 +2,10 @@
 
 <!-- template-note -->
 > **This is the TEMPLATE — it holds no numbers.** The same page with every query answered by
-> Prometheus is **`live/storage.md`** at the root of your checkout (agent pods and jails sync it
-> every 60 s; `grep -r` and ripgrep both find it). No `live/` directory? This session has no sync:
-> run `python3 argocd/resources/live-pages/render.py --once --out live` with `PROMETHEUS` reachable.
+> Prometheus is **`live/storage.md`** at the root of your checkout — the island-intake sitting
+> syncs it every 60 s (other pods and jails: not yet, `docs/live-pages.md` §Open); `grep -r` and
+> ripgrep both find it. No `live/` directory? Render it yourself with `PROMETHEUS` reachable:
+> `python3 argocd/resources/live-pages/render.py --once --out live`.
 > Mechanism: [ADR-171](../../../../docs/adr.md), [`docs/live-pages.md`](../../../../docs/live-pages.md).
 <!-- /template-note -->
 

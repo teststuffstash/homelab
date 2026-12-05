@@ -18,7 +18,8 @@ render() keeps the template text and inserts, after each block, the table Promet
 ONE evaluation instant. A failed query prints LIVE READ FAILED in place of a table, never a
 cached value. The template-note marker block is replaced by the live stamp.
 
-Run: `render.py --once --out DIR` (local files), `render.py --loop` (the Deployment: S3 + pushgateway).
+Run: `render.py --once --out DIR` (local files; templates default to pages/ beside this file), or with no
+`--once` (the Deployment: loops every --interval seconds, S3 + pushgateway).
 Stdlib only, so the container is a plain python image with this file mounted.
 """
 from __future__ import annotations
@@ -99,11 +100,13 @@ def render_block(attrs: dict, cols: list[tuple[str, str]], query, at: float) -> 
                 rows.setdefault(key, {"_labels": labels})[name] = value
     except LiveReadError as e:
         return f"> ⚠ **LIVE READ FAILED** — {e}. No value is shown; never a cached one.\n"
+    except Exception as e:  # noqa: BLE001 — a malformed answer or block fails THIS block, never the page
+        return f"> ⚠ **LIVE READ FAILED** — {type(e).__name__}: {e}. No value is shown; never a cached one.\n"
     if expect == "empty":
         if not rows:
             return "✅ **No series** — the query succeeded and matched nothing (the requirement holds).\n"
     elif not rows:
-        return "> ⚠ The query succeeded and returned **no series** — the metric is absent, which is a finding, not a pass.\n"
+        return "> ⚠ **NO SERIES** — the query succeeded and returned nothing: the metric is absent, which is a finding, not a pass.\n"
     keycols = by or ["series"]
     names = [n for n, _ in cols]
     head = keycols + names + (["target", ""] if target or expect else [])
@@ -117,11 +120,14 @@ def render_block(attrs: dict, cols: list[tuple[str, str]], query, at: float) -> 
         elif target:
             in_scope = True
             if scope:
-                sk, sv = scope.split("=", 1)
+                sk, _, sv = scope.partition("=")
                 in_scope = r["_labels"].get(sk) == sv
             first = r.get(names[0])
             if in_scope and first is not None:
-                cells += [target, "✅" if check(first, target) else "❌"]
+                try:
+                    cells += [target, "✅" if check(first, target) else "❌"]
+                except ValueError as e:
+                    return f"> ⚠ **LIVE READ FAILED** — {e}. No value is shown; never a cached one.\n"
             else:
                 cells += ["—", ""]
         out.append("| " + " | ".join(cells) + " |")
@@ -147,8 +153,11 @@ def render(template: str, query, at: float, source: str, template_path: str) -> 
 
     def block(m: re.Match) -> str:
         nonlocal failed
-        table = render_block(parse_attrs(m.group("attrs")), parse_columns(m.group("body")), query, at)
-        if "LIVE READ FAILED" in table:
+        try:
+            table = render_block(parse_attrs(m.group("attrs")), parse_columns(m.group("body")), query, at)
+        except Exception as e:  # noqa: BLE001 — anything wrong in one block fails THAT block, never the page
+            table = f"> ⚠ **LIVE READ FAILED** — {type(e).__name__}: {e}. No value is shown; never a cached one.\n"
+        if "LIVE READ FAILED" in table or "**NO SERIES**" in table:
             failed += 1
         return m.group(0) + "\n\n" + table
 
@@ -171,6 +180,12 @@ def prom_query(base: str):
         try:
             with urllib.request.urlopen(url, timeout=20) as r:
                 doc = json.load(r)
+        except urllib.error.HTTPError as e:  # a 400 carries Prometheus's parse error in its body
+            try:
+                detail = json.load(e).get("error", "")
+            except (ValueError, OSError):
+                detail = ""
+            raise LiveReadError(f"Prometheus HTTP {e.code}: {detail or e.reason}") from e
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise LiveReadError(f"Prometheus unreachable or bad answer ({e})") from e
         if doc.get("status") != "success":
@@ -219,6 +234,7 @@ def s3_put_verified(cfg: dict, key: str, body: bytes, content_type: str) -> None
 
 
 def push_metrics(gw: str, page: str, ok: bool, failed: int, at: float) -> None:
+    """ok = written AND read back AND no block failed: a stamped page without numbers is not a success."""
     lines = ["# TYPE live_pages_render_failed_blocks gauge", f"live_pages_render_failed_blocks {failed}",
              "# TYPE live_pages_write_ok gauge", f"live_pages_write_ok {1 if ok else 0}"]
     if ok:
@@ -245,7 +261,10 @@ def run_once(args, query, write) -> bool:
         md, failed = render(tpl, query, at, args.source, f"{args.template_root}/{name}")
         try:
             write(name, md.encode())
-            ok = True
+            ok = failed == 0
+            if failed:
+                print(f"live-pages: {name}: {failed} block(s) failed or returned no series — written, NOT counted as a success", file=sys.stderr)
+                all_ok = False
         except Exception as e:  # noqa: BLE001 — any write failure is a stale page; say so and go on
             print(f"live-pages: write of {name} failed: {e}", file=sys.stderr)
             ok = all_ok = False
@@ -259,9 +278,16 @@ def run_once(args, query, write) -> bool:
     return all_ok
 
 
-def main() -> int:
+def default_pages() -> str:
+    """The pod mounts templates at /pages; a checkout reads them from pages/ beside this file."""
+    if os.environ.get("LIVE_PAGES_DIR"):
+        return os.environ["LIVE_PAGES_DIR"]
+    return "/pages" if os.path.isdir("/pages") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages")
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--pages", default=os.environ.get("LIVE_PAGES_DIR", "/pages"))
+    ap.add_argument("--pages", default=None, help="template dir (default: /pages in the pod, else pages/ beside this file)")
     ap.add_argument("--template-root", default="argocd/resources/live-pages/pages")
     ap.add_argument("--prometheus", default=os.environ.get("PROMETHEUS", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"))
     ap.add_argument("--source", default="the in-cluster Prometheus")
@@ -269,7 +295,12 @@ def main() -> int:
     ap.add_argument("--out", help="write rendered pages into this directory instead of S3")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--interval", type=int, default=60)
-    args = ap.parse_args()
+    return ap
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    args.pages = args.pages or default_pages()
     query = prom_query(args.prometheus)
     if args.out:
         os.makedirs(args.out, exist_ok=True)

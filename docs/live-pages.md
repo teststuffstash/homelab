@@ -43,9 +43,9 @@ Worst case a reader's copy is ~2 minutes old; every page opens with its render t
 
 - A query that fails prints **LIVE READ FAILED** in place of its table, never a cached value; a query
   that succeeds with no series says so as a finding (absence is shown only once the query succeeded).
-- A write that does not read back (a bucket over quota) fails loud: `live_pages_write_ok 0`, and
-  `LivePagesStale` fires when a page's last verified write is >5 min old for 10 min, or no page ever
-  wrote ([`prometheusrule.yaml`](../argocd/resources/live-pages/prometheusrule.yaml), promtool fixture beside it).
+- A page counts as a success only when it was written, read back, and EVERY block answered — a
+  block that failed or returned no series withholds it. `LivePagesStale` fires when a page's last
+  success is >5 min old for 10 min, or no page ever succeeded ([`prometheusrule.yaml`](../argocd/resources/live-pages/prometheusrule.yaml), promtool fixture beside it).
 - The sidecar keeps the last good copy when a fetch fails; its render stamp ages visibly.
 
 ## Open — the POC's next legs
