@@ -38,7 +38,7 @@
 # k8s node; it is a normal Linux guest covered by its own systemd fstrim.timer — verify that
 # separately, this CronJob cannot reach it.
 #
-# METAL EXCEPTION — nx-01's EPHEMERAL (SK hynix BC711, DRAM-less 256 GB) carries the fleet's
+# METAL EXCEPTION — nx-01's EPHEMERAL (SK hynix BC711 256 GB, 128 MB DRAM, no HMB) carries the fleet's
 # heaviest scratch churn (ARC runners + rides). Untrimmed it reached flash-GC steady state:
 # NodeDiskIOSaturation daily for 14 days, ~1 s mean write latency and ~80 MB/s while busy under CI
 # load, zero discards in 44 days of uptime. One manual trim → next day's comparable CI load at
@@ -746,7 +746,10 @@ metadata:
   name: fstrim-nx-01
   namespace: node-maintenance
 spec:
-  schedule: "47 3,15 * * *"
+  # EXPERIMENT 2026-12-06 → 2026-12-12 (docs/spikes/ephemeral-trim-cadence.md): HOURLY, to test
+  # whether the BC711's latency cliff is free-block depletion between trims. Revert to
+  # "47 3,15 * * *" when the spike records its verdict.
+  schedule: "47 * * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 2

@@ -39,3 +39,12 @@ holder-running                 |       |       | AGENT_GATEWAY=sessions         
 holder-pending                 |       |       | AGENT_GATEWAY=sessions                    | holder-pending |
 holder-succeeded               |       |       | AGENT_GATEWAY=sessions                    | holder-succeeded |
 holder-unreadable              |       |       | AGENT_GATEWAY=sessions                    | holder-unreadable |
+holder-session-fresh           |       |       | AGENT_GATEWAY=sessions                    | holder-session-fresh |
+holder-session-299             |       |       | AGENT_GATEWAY=sessions                    | holder-session-299 |
+holder-session-300             |       |       | AGENT_GATEWAY=sessions                    | holder-session-300 |
+holder-session-other-bind      |       |       | AGENT_GATEWAY=sessions                    | holder-session-other-bind |
+holder-session-released        |       |       | AGENT_GATEWAY=sessions                    | holder-session-released |
+holder-session-pod-unreadable  |       |       | AGENT_GATEWAY=sessions                    | holder-session-pod-unreadable |
+holder-list-503                |       |       | AGENT_GATEWAY=sessions                    | holder-list-503 |
+holder-list-unreachable        |       |       | AGENT_GATEWAY=sessions                    | holder-list-unreachable |
+holder-session-other-attempt   |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_RAIL=opencode AGENT_GATEWAY_ATTEMPT=2 | holder-session-other-attempt |

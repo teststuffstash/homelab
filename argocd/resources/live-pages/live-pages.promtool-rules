@@ -1,0 +1,17 @@
+# The live-pages group lifted out of prometheusrule.yaml with annotations stripped — the rules file
+# live-pages.promtool-test loads. Re-copy after editing an expr:
+#   yq -o=yaml '{"groups": [.spec.groups[] | .rules |= map(del(.annotations))]}' argocd/resources/live-pages/prometheusrule.yaml
+groups:
+  - name: live-pages
+    rules:
+      - alert: LivePagesStale
+        expr: |
+          (time() - max by (page) (live_pages_last_success_timestamp_seconds) > 300)
+          or
+          (absent(live_pages_last_success_timestamp_seconds) * 0 + 1e9)
+        for: 10m
+        labels:
+          severity: warning
+          platform_machinery: "true"
+          # triage: the renderer pod's log names the failing leg (Prometheus, the S3 write, the read-back); a daily dig
+          triage: dig

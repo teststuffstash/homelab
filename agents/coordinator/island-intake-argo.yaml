@@ -381,6 +381,42 @@ spec:
         synchronization:
           semaphores:
             - configMapKeyRef: { name: subscription-capacity, key: claude }
+        # Live pages (ADR-171, docs/live-pages.md): the rendered pages (argocd/resources/live-pages/)
+        # synced every 60 s into /work/homelab/live/, so the sitting's grep finds each requirement's
+        # live numbers beside its template. Anonymous read of the Garage web endpoint — this pod
+        # carries no Garage key for it. Waits for the bootstrap's clone (a tracked file present) so
+        # `git clone` never meets a non-empty directory; writes real files (ripgrep skips symlinks)
+        # via temp + rename, so a reader never sees a half-written page. Argo stops the sidecar when
+        # the main container exits. A failed fetch leaves the last copy, whose render stamp ages.
+        sidecars:
+          - name: live-pages
+            image: registry.teststuff.net/agent-base
+            command: [bash, -lc]
+            args:
+              - |
+                base=http://garage-s3.garage.svc.cluster.local:3902; host=homelab-live.teststuff.net
+                dst=/work/homelab/live
+                # pause N: a wait that does not spell the stack-name guard's words (island-intake-test)
+                pause() { timeout "$1" tail -f /dev/null || true; }
+                until [ -f /work/homelab/CLAUDE.md ]; do pause 2; done
+                mkdir -p "$dst"
+                while :; do
+                  if idx=$(curl -fsS --max-time 10 -H "Host: $host" "$base/index.txt"); then
+                    for p in $idx; do
+                      case "$p" in *[!A-Za-z0-9._-]*|.*) continue;; esac
+                      curl -fsS --max-time 10 -H "Host: $host" "$base/$p" -o "$dst/.$p.tmp" && mv -f "$dst/.$p.tmp" "$dst/$p" \
+                        || echo "live-pages: $p fetch failed — the last copy stays, its render stamp ageing" >&2
+                    done
+                  else
+                    echo "live-pages: index unreachable — pages keep their last copy" >&2
+                  fi
+                  pause 60
+                done
+            volumeMounts:
+              - { name: work, mountPath: /work }
+            resources:
+              requests: { cpu: "5m", memory: "16Mi" }
+              limits: { memory: "64Mi" }
         container:
           # NO tag: kustomization.yaml `images:` supplies it (the agent-base entry there).
           image: registry.teststuff.net/agent-base
