@@ -16,14 +16,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-05 — automerge stamp phase 2 in flight, ADR-170).** Stamp proven: sleep-iac#171 (no hosted
-  caller there) STAMPED + merged 12-04 15:50Z (Loki ns agent-coordinator). Open, in merge order: #4129 (lint/new-stack
-  stop requiring the caller; stale-stamp repair keys on the `(in-cluster automerge stamp` marker; armed) → operator
-  admin-merges the caller deletions sleep-tracking#249, snore-recorder#89, oracle-fleet#1173, openrouter-operator#128,
-  agent-runtime#204, agent-coordinator#36, circles#152, allure-behavior-snippets#59 → homelab #4130 (caller + reusable,
-  admin-merge) → #4131 (REVIEWER_APP_* tofu, armed) + host `devbox run github-tofu apply` (4 destroys). Then: drop
-  the "Phase 2 (started …)" wording in merge-path.md to past tense, and the scan's legacy hosted-body arm once no
-  open PR carries a hosted stamp. Also queued for agent-loop intake from r14: #4109, #4110.
+- **⚑ PICKUP (2026-12-05 — automerge stamp phase 2, ADR-170).** Stamp proven (sleep-iac#171, 12-04). MERGED 12-05:
+  #4129 (lint/new-stack, marker-keyed stale-stamp repair), all 9 callers deleted (8 stack repos + homelab #4130 with
+  the reusable — none left on any default branch), #4131 (REVIEWER_APP_* out of tofu/github). NEXT: (1) operator host
+  `devbox run github-tofu apply` (expect 4 destroys: the two org secrets + their repository lists). (2) then
+  merge-path.md "Phase 2 (started …)" → past tense, and drop coordinator-scan.sh's legacy hosted-body arm in
+  ss_stamp_jq once no open PR carries a hosted stamp. Also queued for agent-loop intake from r14: #4109, #4110.
 
 - **⚑ PICKUP (2026-12-04 — the router build, ADR-152 step 4).** Test-VM leg `on` (#4086). MIRROR: every router
   fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
