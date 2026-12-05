@@ -1220,7 +1220,7 @@ spec:
                 ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
+                  - { name: work, emptyDir: {} }
                   {{- if or $childRail $parentGw }}
                   # GW-SESSIONS-AUTH: the caller token, audience agent-gateway, pod-bound (the reaper's pod).
                   - name: gateway-token
