@@ -58,7 +58,7 @@
    "v1.22.0"
   ],
   "docker.io/grafana/loki": [
-   "3.7.10"
+   "3.7.11"
   ],
   "docker.io/library/alpine": [
    "3.24"
