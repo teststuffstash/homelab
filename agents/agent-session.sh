@@ -322,8 +322,9 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   # BEFORE the request: a re-admission of the same (stack, task, round, attempt, bind) supersedes
   # the active session (GW-SESSIONS-RETRY), so a relaunch over a live ride would cut that ride's
   # env pull and then refuse at the atomic pod gate below — both rides lost. A live pod of this
-  # (task, round) is reported and the launch exits 0: no request, no release. Terminal, absent or
-  # unreadable → the request goes out (the atomic gate still reaps / refuses at create). Only a
+  # (task, round) is reported and the launch exits 0: no request, no release. Terminal → the request
+  # goes out (the atomic gate reaps it at create); absent or unreadable → the session-list half
+  # below decides. Only a
   # (task, round)-named launch has a key; a clock-named one reads nothing.
   case "$TASK" in issue-[0-9]*|pr-[0-9]*)
     _gw_holder=""
@@ -333,6 +334,33 @@ if [ -n "${GW_SESSIONS:-}" ]; then
       ""|Succeeded|Failed) ;;
       *) echo "→ already riding — pod ${PROJECT}/${GW_POD} (${_gw_holder})" >&2; exit 0;;
     esac
+    # The session-list half (the island's same_key.py, SESSION_GRACE_S = 300): with no pod of the
+    # key (absent or unreadable), a gateway session of this (stack, task, round, attempt, bind)
+    # admitted under 300 s ago is a launch that has not reached its pod create yet — a relaunch in
+    # that admit-to-create window would supersede it (homelab#4142 r1). Reported, exit 0, no
+    # request. Older than 300 s with no pod is a leak, and the request goes out. A list read that
+    # fails (curl error, non-200, a body that does not parse) names no holder: fail-open, as above.
+    if [ -z "$_gw_holder" ]; then
+      _gw_lsf="$(mktemp)"; _gw_lhttp=""; _gw_lhit=""
+      _gw_lhttp="$(curl -sS --max-time 10 -o "$_gw_lsf" -w '%{http_code}' -H @<(gw_auth_header) \
+          -X GET "${GW_URL}/sessions?task=${TASK}" 2>/dev/null)" || _gw_lhttp="000"
+      if [ "$_gw_lhttp" = "200" ]; then
+        _gw_lhit="$(jq -r --arg task "$TASK" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
+            --arg ns "$PROJECT" --arg pod "$GW_POD" --argjson now "$(date -u +%s)" '
+          first(.sessions[]? | objects
+            | select(.state == "active" and .stack == "platform" and .task == $task
+                     and .round == $round and .attempt == $attempt and (.id | type) == "string"
+                     and .bind == {namespace: $ns, serviceaccount: "agentstack-worker", pod: $pod})
+            | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
+               | ($now - $c) | floor) as $age
+            | select($age < 300)
+            | "\(.id) \($age)")' "$_gw_lsf" 2>/dev/null)" || _gw_lhit=""
+      fi
+      rm -f "$_gw_lsf"
+      if [ -n "$_gw_lhit" ]; then
+        echo "→ already riding — session ${_gw_lhit%% *} (admitted ${_gw_lhit##* }s ago)" >&2; exit 0
+      fi
+    fi
   ;; esac
   # harness only when --harness was EXPLICIT (it narrows the walk to its dialect); rail only from
   # the operator knob (an override the gateway logs). Defer and fail-closed are the router-defer
