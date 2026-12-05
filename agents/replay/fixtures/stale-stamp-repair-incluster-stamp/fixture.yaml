@@ -1,6 +1,6 @@
-# stale-stamp repair, the in-cluster stamp's body (ADR-170): case 1 with the review body the
-# automerge stamp posts — recognized by its "(in-cluster automerge stamp" marker ⇒ DISMISSED +
-# label STRIPPED exactly as for the retired hosted reusable's body
+# stale-stamp repair, the in-cluster stamp (ADR-170): a review body carrying the "(in-cluster
+# automerge stamp" marker but NOT the legacy hosted prefix ⇒ DISMISSED + label STRIPPED — pins the
+# marker arm (the pre-ADR-170 startswith predicate leaves this review alone)
 name: stale-stamp-repair-incluster-stamp
 mode: actions
 source: agents/coordinator-scan.sh

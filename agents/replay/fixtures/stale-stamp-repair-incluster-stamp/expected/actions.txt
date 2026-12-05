@@ -4,7 +4,7 @@ CALL gh api -X PUT repos/teststuffstash/homelab/pulls/10/reviews/555/dismissals 
 CALL gh api -X DELETE repos/teststuffstash/homelab/issues/10/labels/automerge
 CALL gh api repos/teststuffstash/homelab/issues/10/comments --paginate
 CALL gh api --method POST repos/teststuffstash/homelab/issues/10/comments -f body=<!-- agent-summary -->\n🤖 **Agent activity** — one machine comment per timeline, appended in place (ADR-103). Run detail lives in the `agent-ride` check-run, the ledger and `s3://agent-transcripts/`; this is the index.\n\n- `2026-09-28T09:00:00Z` · **stale-stamp repair** — un-armed `major` wearing the mechanical lane's marker: dismissed the automerge stamp (review 555); stripped the leaked `automerge` label. The migration lens can now review; `unarmed-major` picks this PR up on the next tick (homelab#2037 class, cause #1988). <!-- agent-event kind=repair ts=2026-09-28T09:00:00Z -->
-OUT REACHED: case 1 — reflex stamp at head + leaked automerge label ⇒ dismissed + stripped
+OUT REACHED: in-cluster stamp (marker only) at head + leaked automerge label ⇒ dismissed + stripped
 OUT [homelab] ✓ stale-stamp repair: PR #10 — dismissed the automerge stamp (review 555); stripped the leaked `automerge` label
 OUT Case 1 complete: review 555 dismissed, automerge stripped, PR #10 left for unarmed-major
 RC 0
