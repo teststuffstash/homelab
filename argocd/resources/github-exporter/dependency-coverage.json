@@ -108,7 +108,7 @@
       "last_proven_pr": 3471,
       "name": "devbox/nix toolchain",
       "owner_may_leave": false,
-      "rows": 43
+      "rows": 44
     },
     {
       "complete": true,
@@ -899,7 +899,7 @@
       "key": "1:argo-workflows",
       "last_proven": "2026-11-13T23:14:39Z",
       "name": "argo-workflows",
-      "version": "2.0.18",
+      "version": "2.0.19",
       "where": [
         "argocd/platform/argo-workflows.yaml"
       ]
@@ -932,7 +932,7 @@
       "key": "1:crossplane",
       "last_proven": "2026-10-24T15:25:17Z",
       "name": "crossplane",
-      "version": "2.4.3",
+      "version": "2.5.0",
       "where": [
         "argocd/platform/crossplane.yaml"
       ]
@@ -999,7 +999,7 @@
       "key": "1:infisical-standalone",
       "last_proven": "2026-11-28T15:01:06Z",
       "name": "infisical-standalone",
-      "version": "1.12.4",
+      "version": "1.12.6",
       "where": [
         "argocd/platform/infisical.yaml"
       ]
@@ -1010,7 +1010,7 @@
       "key": "1:kargo",
       "last_proven": "2026-11-17T01:54:33Z",
       "name": "kargo",
-      "version": "1.12.6",
+      "version": "1.12.7",
       "where": [
         "argocd/platform/kargo.yaml"
       ]
@@ -1021,7 +1021,7 @@
       "key": "1:kube-prometheus-stack",
       "last_proven": "2026-11-24T03:50:49Z",
       "name": "kube-prometheus-stack",
-      "version": "93.3.1",
+      "version": "93.6.1",
       "where": [
         "argocd/platform/kube-prometheus-stack.yaml"
       ]
@@ -1065,7 +1065,7 @@
       "key": "2:cloudflare/cloudflared",
       "last_proven": "2026-11-17T15:48:33Z",
       "name": "cloudflare/cloudflared",
-      "version": "2026.11.1@sha256:e613aadbc2d9",
+      "version": "2026.11.2@sha256:55c7e3e8d89d",
       "where": [
         "argocd/resources/publicroute/composition.yaml"
       ]
@@ -1087,7 +1087,7 @@
       "key": "2:docker.io/grafana/loki",
       "last_proven": "2026-11-13T12:54:35Z",
       "name": "docker.io/grafana/loki",
-      "version": "3.7.10",
+      "version": "3.7.11",
       "where": [
         "argocd/resources/loki/loki.yaml"
       ]
@@ -1297,7 +1297,7 @@
       "key": "3:agent-base",
       "last_proven": "2026-11-28T16:20:12Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.11.28-gdc5b3f403519; 5 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.4-gb3167232cb17; 5 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
         "agents/coordinator/kustomization.yaml",
@@ -1313,8 +1313,9 @@
       "key": "3:agent-coordinator",
       "last_proven": "2026-11-25T18:01:02Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.11.25-gcac2dc85aa38; 34 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.4-g43db95061c83; 35 manifest ref(s)",
       "where": [
+        "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
         "agents/coordinator/corpus-dispatch-argo.yaml",
         "agents/coordinator/deep-dig-argo.yaml",
@@ -1349,7 +1350,7 @@
       "key": "3:agent-gateway",
       "last_proven": "2026-11-28T19:30:40Z",
       "name": "agent-gateway",
-      "version": "2026.11.28-g422c7328403c (×1)",
+      "version": "2026.12.4-g391995406594 (×1)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
         "argocd/resources/agent-gateway/kustomization.yaml"
@@ -1374,7 +1375,7 @@
       "key": "3:homelab/arc-runner",
       "last_proven": "2026-11-27T23:30:13Z",
       "name": "homelab/arc-runner",
-      "version": "2026.11.27-g82a606414ac4 (×3)",
+      "version": "2026.12.4-g391995406594 (×3)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1386,7 +1387,7 @@
       "key": "4:argo-cd",
       "last_proven": "2026-11-26T16:18:36Z",
       "name": "argo-cd",
-      "version": "10.18.2",
+      "version": "10.18.4",
       "where": [
         "tofu/argocd.tf",
         "tofu/variables.tf"
@@ -1398,7 +1399,7 @@
       "key": "4:argocd-apps",
       "last_proven": "2026-11-17T01:34:19Z",
       "name": "argocd-apps",
-      "version": "2.0.8",
+      "version": "2.0.10",
       "where": [
         "tofu/argocd.tf",
         "tofu/variables.tf"
@@ -1421,7 +1422,7 @@
       "key": "5:bpg/proxmox@tofu",
       "last_proven": "2026-11-19T05:36:42Z",
       "name": "bpg/proxmox",
-      "version": "0.122.0 (`~> 0.122`)",
+      "version": "0.123.1 (`~> 0.123`)",
       "where": [
         "tofu/versions.tf",
         "tofu/.terraform.lock.hcl"
@@ -1433,7 +1434,7 @@
       "key": "5:bpg/proxmox@tofu/provisioning",
       "last_proven": "2026-11-19T05:36:42Z",
       "name": "bpg/proxmox",
-      "version": "0.122.0 (`~> 0.122`)",
+      "version": "0.123.1 (`~> 0.123`)",
       "where": [
         "tofu/provisioning/versions.tf",
         "tofu/provisioning/.terraform.lock.hcl"
@@ -2087,6 +2088,17 @@
     {
       "class": 7,
       "gap_columns": [],
+      "key": "7:terraform-providers.hashicorp_http",
+      "last_proven": null,
+      "name": "terraform-providers.hashicorp_http",
+      "version": "3.6.2",
+      "where": [
+        "devbox.lock"
+      ]
+    },
+    {
+      "class": 7,
+      "gap_columns": [],
       "key": "7:wireguard-tools",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "wireguard-tools",
@@ -2134,7 +2146,6 @@
       "where": [
         ".github/workflows/devbox-update.yaml",
         ".github/workflows/gateway-image.yaml",
-        ".github/workflows/renovate-approve.reusable.yml",
         ".github/workflows/renovate.yaml",
         ".github/workflows/runner-image.yaml",
         ".github/workflows/version-sets-dispatch.yaml"
@@ -2171,7 +2182,7 @@
       "key": "8:renovatebot/github-action",
       "last_proven": "2026-11-23T05:15:24Z",
       "name": "renovatebot/github-action",
-      "version": "acdd6bda8b035c99ce59d5675816af2aa65a1774 (v46.3.14)",
+      "version": "ebcbb513d07ead4d9c0c2139064301db05e84a3e (v46.3.15)",
       "where": [
         ".github/workflows/renovate.yaml"
       ]
@@ -2207,7 +2218,7 @@
       "key": "10:jetify-com/devbox",
       "last_proven": "2026-11-20T23:40:29Z",
       "name": "jetify-com/devbox",
-      "version": "0.21.0",
+      "version": "0.23.0",
       "where": [
         "docker/arc-runner/Dockerfile"
       ]
@@ -2278,7 +2289,7 @@
       "key": "14:OPNsense NANO_VERSION (birth image)",
       "last_proven": null,
       "name": "OPNsense NANO_VERSION (birth image)",
-      "version": "26.7",
+      "version": "${OPN_TEST_NANO_VERSION:-26.7}, 26.7",
       "where": [
         "scripts/opnsense-test-vm-bootstrap.sh",
         "tofu/opnsense-test.tf"
@@ -2293,7 +2304,7 @@
       "key": "14:OPNsense SERIES (series head)",
       "last_proven": null,
       "name": "OPNsense SERIES (series head)",
-      "version": "26.7",
+      "version": "${OPN_TEST_SERIES:-26.7}",
       "where": [
         "scripts/opnsense-test-vm-bootstrap.sh"
       ]
