@@ -23,8 +23,10 @@ The hand-typed table that stood here (last read 2026-10-31) is gone: a 2026-12-0
 quoted it a month stale and divided by a total that included an unschedulable disk (homelab#4034).
 Tier membership: `machines/machines.yaml` `longhorn_disks`. The judgments below stay prose.
 
+_Tracked by: FU-211 — the generator is the live page; archive once `live/storage.md` is verified rendering in-cluster._
+
 ⚠ **Only TWO nodes carry schedulable std disks** (hp-01 `hg5d` + `intel7600p`, m70s
-`nvme`): 891G raw / 784G allocatable / 562G committed (2026-10-31). thinkcentre left cluster duty 2026-09-12
+`nvme`; their sums: `live/storage.md` STOR-TIER-SHAPE). thinkcentre left cluster duty 2026-09-12
 (runbook §"Retire a node from cluster duty") and wk-02 left the std tier 2026-09-14, so every r=2 std
 volume must hold one copy on m70s and one on hp-01 — **there is no third zone to rebuild onto, and
 `replica-soft-anti-affinity=true` makes the failure mode silent CO-LOCATION of both copies, not a
@@ -34,10 +36,9 @@ Pending volume.** Check for it after any eviction (the one-liner is in the runbo
 (CI builds and the like) — single-node replica-1 Optane of modest speed; NEVER load-bearing
 data/metadata (Garage-meta migration onto it was proposed and REJECTED).
 
-Two things to read off it (the 2026-09-12 reading). **`bulk`'s ~88% committed is deliberate, not drift** — the registry
-mirrors were oversized on purpose (see homelab#116 below), which spends nominal headroom to buy
-the thing that actually matters, and physical sits at 68% (the 2026-08-25 table above). **`std`'s comfort is new**: it had two zones and
-hp-01 at 105% until wk-02 moved into it the same day.
+**`bulk` committed above 100 % is deliberate, not drift** — the registry mirrors were oversized on
+purpose (see homelab#116 below), which spends nominal headroom to buy the thing that actually
+matters; physical use is what `LonghornDiskFillingUp` watches (today's figures: `live/storage.md`).
 
 **hp-01 was the tight node and no knob fixed it** — 104% of allocatable, 70% physical, 43.3G of
 that the container image store on the smallest disk in the tier, and a reservation that did not

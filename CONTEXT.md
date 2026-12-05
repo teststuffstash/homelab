@@ -118,9 +118,7 @@ when a decision trades one of them away:
 - **No IPMI** on the cheap x86 boxes → remote control via vPro/AMT + WoL + Home Assistant
   smart plugs (see `ROADMAP.md`).
 - Mixed, non-uniform hardware. The Proxmox host is an AliExpress **X99 / Xeon E5-2680 v4**;
-  it has **no iGPU** and, since 2026-09-21, **no GPU at all — it POSTs and boots headless**
- . The general fleet rule
-  stands: GPU-less plug-in nodes need iGPU or BMC video — pve is a verified exception, not a
+  it has **no iGPU** and, since 2026-09-21, **no GPU at all — it POSTs and boots headless**. The general fleet rule stands: GPU-less plug-in nodes need iGPU or BMC video — pve is a verified exception, not a
   precedent.
 - Single-operator lab: optimize for low day-2 toil and easy rebuild over high availability.
 - **Vocabulary is pinned in [`docs/glossary.md`](docs/glossary.md)** (term → one meaning →
