@@ -10,9 +10,22 @@
     "/properties/dispatch/properties/decorrelate_from": ["SCAN-REFLEX-DECORRELATE"],
     "/properties/breaker": ["SCAN-REFLEX-BREAKER"],
     "/properties/rearm": ["SCAN-REFLEX-REARM"],
-    "/properties/reads": ["SCAN-REFLEX-PICK"]
+    "/properties/reads": ["SCAN-REFLEX-PICK"],
+    "/properties/run": ["SCAN-REFLEX-RUN"]
   },
   "properties": {
+    "run": {
+      "description": "One run of the review reflex over a stack's repos: python3 -m scan_island.review_tick, no argument",
+      "type": "object",
+      "properties": {
+        "env": {"type": "object", "properties": {"SCAN_STACK": {"type": "string"}, "AGENT_REPOS": {"type": "string"}, "ORG": {"type": "string", "default": "teststuffstash"}, "REVIEW_CONCURRENCY": {"type": "string", "default": "2"}, "REVIEWER_NS": {"type": "string", "description": "unset: <SCAN_STACK>-agents, or agent-coordinator when SCAN_STACK is unset or empty"}, "SCAN_ISLAND_STACKS_FILE": {"type": "string", "description": "unset: agents/stacks.json of the module's own checkout"}}},
+        "gate": {"const": ["bash agents/slo-teeth.sh --filter <repo>…", "bash agents/reviewer-optout.sh --filter <repo>…"]},
+        "reap": {"const": "kubectl -n <ns> delete pod -l app=agent-reviewer --field-selector status.phase==<Succeeded|Failed> --ignore-not-found"},
+        "live": {"const": "kubectl -n <ns> get pods -l app=agent-reviewer --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json"},
+        "launch": {"const": "bash agents/reviewer-session.sh <repo> <n> [--rubric .agents/review-goal.md] [--loop-ns <SCAN_STACK>-agents]"},
+        "exit": {"enum": [0, 4]}
+      }
+    },
     "tick": {
       "type": "object",
       "properties": {
