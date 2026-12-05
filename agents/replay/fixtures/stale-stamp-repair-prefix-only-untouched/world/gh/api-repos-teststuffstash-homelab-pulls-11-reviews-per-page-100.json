@@ -1,0 +1,12 @@
+[
+  {
+    "id": 556,
+    "user": {
+      "login": "homelab-reviewer[bot]"
+    },
+    "state": "APPROVED",
+    "body": "Auto-approved: Renovate automerge dep bump \u2014 some other approver's text.",
+    "commit_id": "3c497139aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "submitted_at": "2026-09-28T08:00:00Z"
+  }
+]

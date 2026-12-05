@@ -341,8 +341,8 @@ Direction 2026-07-06: the full flow — merge-path auto-merge **and** the fixer 
 PR → review → merge) — should be the **default** for app repos, not bespoke per repo.
 
 A repo needs two layers. **(1) Merge-path**, mostly covered by `new-agent-repo.sh`: a managed
-`github_repository` (allow_auto_merge), agent labels, required-check `ci`, the renovate-approve +
-update-pr-branch callers, a PR-triggered `ci`. **(2) Fixer flow**: the `homelab-agents` App
+`github_repository` (allow_auto_merge), agent labels, required-check `ci`, a PR-triggered `ci` (the merge path's approver and updater are
+in-cluster and need no per-repo caller). **(2) Fixer flow**: the `homelab-agents` App
 installed, an `agent-git-token` ExternalSecret, an `OpenRouterKey` CR, `.agents/` recipes, a worker
 namespace, and the repo in `agents/stacks.json`.
 

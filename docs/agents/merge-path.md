@@ -13,9 +13,8 @@ running [`../../agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) a
 the mechanical lane's approval is the in-cluster **automerge stamp**
 ([§The automerge stamp](#the-automerge-stamp-mp-t15-adr-170) — an exporter edge + a `*/15`
 CronWorkflow running [`../../agents/automerge-stamp.sh`](../../agents/automerge-stamp.sh) as
-`homelab-reviewer` via ESO); its hosted predecessor, the `renovate-approve` reusable org workflow
-([`renovate-approve.reusable.yml`](../../.github/workflows/renovate-approve.reusable.yml)), runs
-beside it until phase 2 retires it; auto-merge arming (`gh pr merge --auto --squash`) is in
+`homelab-reviewer` via ESO); its hosted predecessor, the `renovate-approve` reusable org workflow,
+is retiring in phase 2; auto-merge arming (`gh pr merge --auto --squash`) is in
 [`../../agents/agent-session.sh`](../../agents/agent-session.sh); Renovate's shared classification
 is [`../../.github/renovate-global.json`](../../.github/renovate-global.json).
 
@@ -552,11 +551,12 @@ than one page of files, a failed read) is declined, logged, and left for a human
 
 **Phases.** Phase 1 (ADR-170's landing): the in-cluster stamp runs beside the hosted
 `renovate-approve` reusable; both key on "approved at this head", so whichever posts first wins and
-the other skips. Phase 2, once the CRON-SERVICED detector and the stamp's logs show the edge
-serving every lane PR: retire the hosted reusable, its per-repo callers and the reviewer org
-Actions secrets, and point `agents-registration-lint`'s CALLERS check and `new-stack.sh` at the
-in-cluster stamp. The stamp's body keeps the hosted body's prefix until
-`coordinator-scan.sh`'s stale-stamp repair keys on something else.
+the other skips. Phase 2 (started 2026-12-05, once the stamp had approved a real deploy PR in a
+repo with no hosted caller): `agents-registration-lint` and `new-stack.sh` no longer require or
+scaffold a per-repo caller (the stamp serves the whole stacks.json universe), then the callers,
+the hosted reusable and the reviewer org Actions secrets are deleted. `coordinator-scan.sh`'s
+stale-stamp repair recognizes a stamp by the body's `(in-cluster automerge stamp` marker, plus the
+hosted reusable's exact body for stamps it left on PRs that are still open.
 
 ## Rollout — COMPLETE
 

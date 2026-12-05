@@ -1661,7 +1661,7 @@ like an `agent-fix` issue, but PR-first and keyed on the `major` label:
    (`agent/arbitrate`) a day later — so act, park with a `blocked-on:` marker, or close; never exit silent.
    **And an ARMED `automerge` (mechanical-lane) bump in its RED state only (G12b, operator ruling
    2026-10-28: "S9 needs a new rule" — #2919, the weekly devbox-update PR, sat red and armed two days
-   with no actor).** Green and pending are the auto-merge lane's own (renovate-approve + GitHub
+   with no actor).** Green and pending are the auto-merge lane's own (the automerge stamp + GitHub
    auto-merge); the scan brings it only red at a settled head. No reviewer — there is no lens to read a
    mechanical bump and STEP 0 stands aside on an armed red head: skip step 2 and go straight to a
    **worker on the PR branch** (`--work-branch <renovate branch>`, armed — no `--no-arm`), briefed with

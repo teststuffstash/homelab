@@ -8,7 +8,7 @@ the dependency-cone rule). This receiver is the chain's shape re-hosted as a pla
 Alertmanager POSTs `ArgoControllerSilent` here directly (receiver `chart-revert`, route with
 `continue: true` so the responder still sees the alert), and the revert logic — candidate query,
 pin-only predicate, branch-name ledger, preemptive-auth clone, `git revert --no-edit`, the
-`automerge`+`dependencies` PR the renovate-approve reflex approves — runs in this pod on the
+`automerge`+`dependencies` PR the automerge stamp (MP-T15) approves — runs in this pod on the
 chain's own image and credential (the `coordinator-git` Secret in agent-coordinator, mounted as a
 file: the token lives ~1h and ESO refreshes it, so every run RE-READS the file, never an env
 snapshot). Design: docs/designs/fu-1990-workflow-pin-revert.md Part 4. Operator ruling 2026-10-05
@@ -484,7 +484,7 @@ def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WIND
         if rc != 0 or not m:
             raise RunError(f"gh pr create failed rc={rc}: {(err or out).strip()[:200]}")
         new_pr = m.group(1)
-        # Labels BEFORE arming — the `labeled` event is what fires the renovate-approve reflex.
+        # Labels BEFORE arming — the automerge stamp (MP-T15) selects on this label pair.
         rc, _, err = runner.run(["gh", "pr", "edit", new_pr, "--repo", slug, "--add-label", "automerge", "--add-label", "dependencies"])
         if rc != 0:
             raise RunError(f"revert PR #{new_pr} opened but NOT labelled (rc={rc}: {err.strip()[:200]}) — a human must label it")

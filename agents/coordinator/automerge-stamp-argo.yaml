@@ -15,8 +15,8 @@
 # submissions — the coordinate-argo.yaml lesson). Beyond it, two passes over one head cost at most a
 # duplicate APPROVED (each re-reads approved-at-head first), never a wrong one.
 #
-# Phase 1 (this file's first landing): the hosted renovate-approve reusable still runs beside it; both
-# key on "approved at this head", so whichever posts first wins. Phase 2 retires the hosted one.
+# The hosted renovate-approve reusable that ran beside this in phase 1 retires in phase 2 (ADR-170;
+# docs/agents/merge-path.md §The automerge stamp).
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
