@@ -104,17 +104,16 @@ def test_a_ruling_names_a_case_of_its_family(family):
 
 def test_the_decisions_are_the_computed_ones():
     got = {(c.family, c.name): (result(c).old, result(c).new) for f in FAMILIES for c in CASES[f]}
-    if not any(result(c).differs for f in FAMILIES for c in CASES[f]):
-        assert got == {
-            ("queued-body-tsv", "block-authored"): ("unit build goal/12-slug",) * 2,
-            ("queued-body-tsv", "legacy-line"): ("unit build goal/12-slug",) * 2,
-            ("queued-body-tsv", "block-malformed"): ("fail-closed",) * 2,
-            ("queued-derivation", "no-agent-fix"): ("queued",) * 2,
-            ("scan-lane-walk", "two-lanes"): ("changes-requested pr-3448; queued-dispatch issue-3461",) * 2,
-            ("scan-lane-walk", "aged"): ("goal-decompose issue-3461",) * 2,
-            ("scan-lane-walk", "not-yet"): ("changes-requested pr-3448",) * 2,
-            ("scan-lane-walk", "probe-unreadable"): ("changes-requested pr-3448",) * 2,
-        }
+    assert got == {
+        ("queued-body-tsv", "block-authored"): ("unit build goal/12-slug",) * 2,
+        ("queued-body-tsv", "legacy-line"): ("unit build goal/12-slug",) * 2,
+        ("queued-body-tsv", "block-malformed"): ("fail-closed",) * 2,
+        ("queued-derivation", "no-agent-fix"): ("queued",) * 2,
+        ("scan-lane-walk", "two-lanes"): ("changes-requested pr-3448; queued-dispatch issue-3461",) * 2,
+        ("scan-lane-walk", "aged"): ("goal-decompose issue-3461",) * 2,
+        ("scan-lane-walk", "not-yet"): ("changes-requested pr-3448",) * 2,
+        ("scan-lane-walk", "probe-unreadable"): ("changes-requested pr-3448",) * 2,
+    }
 
 
 # ── controls: the reds ───────────────────────────────────────────────────────────────────────────────

@@ -41,7 +41,6 @@ CASE_NAMES = {
         "no-writer-releases", "running-worker-holds", "open-pr-holds", "session-probe-fail-holds", "recent-holds", "error-label-holds",
     ],
 }
-TOUCHES_OLD = {"test-1": "overlap", "test-2": "disjoint", "test-3": "overlap"}
 SCRUB = ("C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY")
 OLD_WRITERLESS_ISSUE = 50
 OLD_QUEUED_WRITERLESS = 60
@@ -128,10 +127,15 @@ def writerless_stream(row_id: str) -> str:
 
 
 def old_touches_decision(stream: str, name: str) -> str | None:
+    """The decision is the PASS line's own text: the test asserts the call's exit, so each PASS line says what it found."""
     k = name.removeprefix("test-")
-    if not any(ln.startswith(f"OUT TEST {k} PASS") for ln in stream.splitlines()):
-        return None
-    return TOUCHES_OLD[name]
+    for ln in stream.splitlines():
+        if ln.startswith(f"OUT TEST {k} PASS"):
+            if "non-overlapping" in ln or "disjoint" in ln:
+                return "disjoint"
+            if "overlapping touches detected" in ln or "conflicts with everything" in ln:
+                return "overlap"
+    return None
 
 
 def _lines(stream: str) -> list[str]:
