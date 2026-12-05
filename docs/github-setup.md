@@ -72,13 +72,9 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   outside collaborators".** Because the self-hosted runners are inside the cluster, this stops a
   **fork PR** from running untrusted code on a homelab node without an explicit click.
 - **Actions enabled** per repo (usually on by default; the bootstrap `access` step asserts it).
-- **Org Actions secrets** — the workflow-visible App credentials (the `MERGE_GH_APP_*` pair
-  RETIRED 2026-08-26 with the ADR-111 in-cluster updater cutover — the merge App key now reaches
-  its consumer via ESO, never the CI plane):
-
-  | secret | value |
-  |---|---|
-  | `REVIEWER_APP_ID` / `REVIEWER_APP_PRIVATE_KEY` | the `homelab-reviewer` App |
+- **Org Actions secrets** — none left: the `MERGE_GH_APP_*` pair retired 2026-08-26 (ADR-111,
+  in-cluster updater) and the `REVIEWER_APP_*` pair 2026-12 (ADR-170 phase 2, in-cluster automerge
+  stamp); both keys reach their consumers via ESO, never the CI plane.
 
   The **merge-path trust anchors are NOT org secrets**: `DEPLOY_APP_*` (the `homelab-deploy` App,
   deploy-pin PRs) and `RENOVATE_APP_*` (the Renovate App) are **environment secrets** of a per-repo
@@ -121,7 +117,7 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   too, but **not tofu's** — `labels.tf` was retired 2026-08-04 (FU-068); they are claim-owned
   (AgentStack `labels:` → IssueLabels, [`docs/agents/agentstack.md`](agents/agentstack.md)). The admin
   PAT still needs **Issues: R/W** for other repo state, **Organization → Secrets: R/W** for the
-  `REVIEWER_APP_*` org Actions secrets and **Repository → Environments: R/W** for the `release`
+  org Actions secrets (none left; destroying them needs it) and **Repository → Environments: R/W** for the `release`
   environment secrets (`actions_secrets.tf`) — see the scope list in
   [`tofu/github/README.md`](../tofu/github/README.md).
 - **Default runner** — repos using homelab CI set `runs-on: homelab-ephemeral`; the rest use
