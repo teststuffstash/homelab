@@ -99,4 +99,4 @@ A script under `islands/scan/bin/` that takes the arguments of the old script it
 
 ## erred
 
-A run whose exit code is outside its member's contract: the updater anything but 0; the major handoff anything but 0, 3, 4 or 5 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
+A run whose exit code is outside its member's contract: the major handoff anything but 0, 3, 4 or 5; every other member anything but 0 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
