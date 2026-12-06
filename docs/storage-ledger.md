@@ -23,8 +23,6 @@ The hand-typed table that stood here (last read 2026-10-31) is gone: a 2026-12-0
 quoted it a month stale and divided by a total that included an unschedulable disk (homelab#4034).
 Tier membership: `machines/machines.yaml` `longhorn_disks`. The judgments below stay prose.
 
-_Tracked by: FU-211 — the generator is the live page; archive once `live/storage.md` is verified rendering in-cluster._
-
 ⚠ **Only TWO nodes carry schedulable std disks** (hp-01 `hg5d` + `intel7600p`, m70s
 `nvme`; their sums: `live/storage.md` STOR-TIER-SHAPE). thinkcentre left cluster duty 2026-09-12
 (runbook §"Retire a node from cluster duty") and wk-02 left the std tier 2026-09-14, so every r=2 std
@@ -1219,3 +1217,12 @@ Under `LEG3: prepare-only`: open the changes as DRAFT PRs, unarmed, and stop.
 result), update [garage.md](garage.md)'s zone list if leg 3 ran, and leave the morning read at the
 top of the session's last message: which legs finished, what is still degraded, what was stopped.
 
+## FU-093 tracker history (moved from the tracker item 2026-12-06)
+
+2026-10-22, under the 25 % floor (`LonghornDiskBelowSchedulingFloor`, `LonghornDiskFillingUp`): hp-01 75 % (hg5d = a
+Longhorn REBUILD snapshot that merges itself — never clear it; the alert text wrongly blamed the image store, fixed #2895
+10-24), wk-metal-01/mx500 72 %, wk-04/`sn530` 76.6 % (+2 %/day) — `mirror-ghcr-data` held 171 GB actual for 23 GB of
+filesystem: a 133 GB `markRemoved` snapshot (10-13) sat as volume-head's parent and the weekly mirror GC freed blocks no
+trim returned. (a) DONE 2026-10-30 (#3045): weekly `filesystem-trim` RecurringJob + `removeSnapshotsDuringFilesystemTrim`
+— first run took Longhorn actual 859→403 GB (mirror-ghcr 199→31 G), every disk ≥57 % free, all Longhorn alerts clear.
+Metal fstrim: nx-01 done (#3708).

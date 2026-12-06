@@ -271,10 +271,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [x] second-jail-G3 — invoked mid-session after an unpushed primary-seat commit; nothing handed it
       over (2026-10-13). **promoted→** "Invoked mid-session?" block: list prior writes/commits,
       finish under the old role or hand to the primary, then the rules start (2026-10-26).
-- [ ] second-jail-G4 — rule 3 says "open a PR, let the bot review" and not "arm it at open": #3684 was
+- [x] second-jail-G4 — rule 3 says "open a PR, let the bot review" and not "arm it at open": #3684 was
       opened unarmed to hold the merge behind a maintenance window, and no review came for 25 min
       (2026-11-22; the reflex reads armed PRs only). Improvised: open the window first (a lease the
-      background watch renews), then arm. One sighting.
+      background watch renews), then arm. Resight 2026-12-05 (#4175, #4181/#4182, same improvisation).
+      **promoted→** rule 3: a merge that is a live act opens its window before arming (2026-12-06).
 - [x] second-jail-G5 — rule 2 bars codeowner reads and shared writes, and the operator ordered acts
       by name anyway: an intake sitting (issue + label writes, 2026-11-29) and a codeowner read of
       #3873 (2026-11-30). Improvised both times: the typed order wins for that act. **promoted→**
