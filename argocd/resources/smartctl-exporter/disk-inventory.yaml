@@ -1,0 +1,109 @@
+# Every PHYSICAL disk in the fleet, as recording rules (ADR-171): the numbers the disks live page
+# (argocd/resources/live-pages/pages/disks.md) renders, so a drive decision reads what the drives
+# report now instead of a hand-typed table. Fixture: disk-inventory.promtool-test.
+#
+# Sources, all keyed (node, device):
+#   smartctl_device{model_name,protocol|interface} + _capacity_bytes, _power_on_seconds,
+#   _percentage_used, _bytes_written — job smartctl-exporter (the DaemonSet; `node` from the
+#     pod's nodeName, servicemonitor.yaml) and job pve-node (the hypervisors' textfile script,
+#     which writes `node` itself — disk-health.yaml's header). pve-node exports no capacity and no
+#     bytes written; those cells stay empty rather than guessed.
+#   node_disk_written_bytes_total{instance,device} — node_exporter on every Talos node (job
+#     node-exporter) and on pve/nx-02 (job pve-node). Named by node_uname_info{nodename} on the same
+#     instance, never by a typed IP list. Its NVMe devices are namespaces (nvme0n1) where smartctl
+#     names the controller (nvme0): the rule maps nvmeXn1 → nvmeX (one namespace per drive here).
+#
+# Physical = smartctl_device minus the two virtual models it also scrapes: `QEMU QEMU HARDDISK`
+# (a VM's own disk) and `IET VIRTUAL-DISK` (Longhorn's iSCSI frontends). disk:info is that filter;
+# every other rule is multiplied by it, so a virtual disk never reaches the page.
+#
+# smartctl is scraped every 5 m (servicemonitor.yaml), as long as the instant-query lookback, so
+# its reads go through max_over_time(…[15m]): one late scrape must not drop a disk from the page.
+# Every source is collapsed with max by (node, device) first — a pod restart changes pod/instance.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: disk-inventory
+  namespace: node-maintenance
+  labels: { release: kube-prometheus-stack }
+spec:
+  groups:
+    - name: disk-inventory
+      rules:
+        # 1 per physical disk: model and interface (NVMe / ATA / SCSI). The DaemonSet calls the
+        # transport `protocol` (its `interface` is smartctl's -d type: nvme, sat, scsi); the
+        # hypervisors' script writes it as `interface` already.
+        - record: disk:info
+          expr: |
+            max by (node, device, model, interface) (
+              label_replace(
+                label_replace(
+                  max_over_time(smartctl_device{job="smartctl-exporter", model_name!~"QEMU QEMU HARDDISK|IET VIRTUAL-DISK"}[15m]),
+                  "interface", "$1", "protocol", "(.+)")
+                or
+                max_over_time(smartctl_device{job="pve-node", model_name!~"QEMU QEMU HARDDISK|IET VIRTUAL-DISK"}[15m]),
+                "model", "$1", "model_name", "(.+)")
+            )
+        - record: disk:capacity_bytes
+          expr: |
+            max by (node, device) (max_over_time(smartctl_device_capacity_bytes{job=~"smartctl-exporter|pve-node"}[15m]))
+            * on (node, device) group_left (model, interface) disk:info
+        - record: disk:power_on_hours
+          expr: |
+            max by (node, device) (max_over_time(smartctl_device_power_on_seconds{job=~"smartctl-exporter|pve-node"}[15m])) / 3600
+            * on (node, device) group_left (model, interface) disk:info
+        # The drive's own wear indicator, 0–100 (NVMe percentage_used). SATA drives export no
+        # standard field (vendor SSD_Life_Left disagrees with it on the same drive — disk-health.yaml
+        # DiskWearHigh), so they get no row here.
+        - record: disk:percentage_used
+          expr: |
+            max by (node, device) (max_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[15m]))
+            * on (node, device) group_left (model, interface) disk:info
+        # Percentage points gained over 7 d. The field is an integer, so this steps.
+        - record: disk:percentage_used:gain_7d
+          expr: |
+            (
+              max by (node, device) (max_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))
+              - min by (node, device) (min_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))
+            )
+            * on (node, device) group_left (model, interface) disk:info
+        # Host writes per day, averaged over 7 d. increase() per node_exporter pod series, summed:
+        # the counter is the host's (a pod restart splits the series, it does not reset the count).
+        - record: disk:written_bytes:per_day_7d
+          expr: |
+            sum by (node, device) (
+              label_replace(
+                label_replace(
+                  increase(node_disk_written_bytes_total{job=~"node-exporter|pve-node", device=~"sd[a-z]+|nvme[0-9]+n1"}[7d])
+                  * on (instance) group_left (nodename)
+                  max by (instance, nodename) (node_uname_info{job=~"node-exporter|pve-node"}),
+                  "device", "$1", "device", "(nvme[0-9]+)n1"),
+                "node", "$1", "nodename", "(.+)")
+            ) / 7
+            * on (node, device) group_left (model, interface) disk:info
+        # Days until percentage_used reaches 100, two ways:
+        #   written basis — bytes the drive has taken per percent so far (lifetime bytes written ÷
+        #     percentage_used), × the percent left, ÷ this week's bytes per day. Needs the drive's
+        #     own bytes_written (the DaemonSet's NVMe drives) and ≥ 1 % used.
+        #   slope basis — the percent left ÷ the percentage points gained per day over 7 d. Coarse
+        #     (integer steps), but it is the only basis where bytes_written is not exported (pve-node).
+        # Both cap at 36500 d (100 years): a near-idle drive otherwise reads 10^10 days, which says
+        # nothing more than "not wearing".
+        - record: disk:wear_days_to_full:written_basis
+          expr: |
+            clamp_max(
+              (100 - disk:percentage_used)
+              * on (node, device) group_left ()
+              max by (node, device) (max_over_time(smartctl_device_bytes_written{job=~"smartctl-exporter|pve-node"}[15m]))
+              / (disk:percentage_used > 0)
+              / (disk:written_bytes:per_day_7d > 0),
+              36500)
+        - record: disk:wear_days_to_full:slope_basis
+          expr: |
+            clamp_max((100 - disk:percentage_used) / (disk:percentage_used:gain_7d > 0) * 7, 36500)
+        # The page's verdict column: the EARLIER of the two where both exist.
+        - record: disk:wear_days_to_full
+          expr: |
+            min by (node, device, model, interface) (
+              {__name__=~"disk:wear_days_to_full:(written|slope)_basis"}
+            )

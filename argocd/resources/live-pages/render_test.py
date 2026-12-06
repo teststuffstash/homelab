@@ -87,6 +87,12 @@ class Blocks(unittest.TestCase):
         self.assertIn("**LIVE READ FAILED** — ValueError", md)
         self.assertIn("| std | 1 |", md)
 
+    def test_format_list_is_per_column_last_repeating(self):
+        md, _ = render.render(self.tpl("by=d format=bytes,number", "cap: q_a\nhours: q_b\nmore: q_c"),
+                              fake({"q_a": [({"d": "x"}, 2 * GIB)], "q_b": [({"d": "x"}, 6333.0)],
+                                    "q_c": [({"d": "x"}, 7.0)]}), AT, "p", "pages/t.md")
+        self.assertIn("| x | 2.0 GiB | 6333 | 7 |", md)
+
     def test_bare_expression_with_recording_rule_colons_is_one_column(self):
         self.assertEqual(render.parse_columns("storage:tier_committed_bytes / storage:tier_allocatable_bytes"),
                          [("value", "storage:tier_committed_bytes / storage:tier_allocatable_bytes")])
@@ -171,6 +177,38 @@ class StoragePage(unittest.TestCase):
         self.assertIn("](../docs/storage-ledger.md)", md)
         self.assertNotIn("../../../../", md)
         self.assertIn("](../argocd/resources/longhorn-alerts/storage-ledger.yaml)", md)
+
+
+
+class DisksPage(unittest.TestCase):
+    """The real disks template over the 2026-12-06 live shape (smartctl + node_exporter, read 11:38Z)."""
+
+    def world(self):
+        hp = {"node": "hp-01", "device": "nvme0", "model": "WDC PC SN530 SDBPNPZ-256G-1006", "interface": "NVMe"}
+        nx = {"node": "nx-02", "device": "nvme1", "model": "MTFDHBA256TCK-1AS1AABHA", "interface": "NVMe"}
+        sa = {"node": "nx-02", "device": "sda", "model": "KINGSTON SA400S37960G", "interface": "ATA"}
+        return {
+            "disk:capacity_bytes": [(hp, 256060514304.0)],
+            "disk:power_on_hours": [(hp, 6333.0), (nx, 2356.0), (sa, 3619.0)],
+            "disk:wear_days_to_full": [(hp, 36500.0), (nx, 53.67)],
+            "disk:percentage_used": [(hp, 2.0), (nx, 54.0)],
+            "disk:written_bytes:per_day_7d": [(hp, 2.4 * GIB), (nx, 669.6 * GIB), (sa, 51.1 * GIB)],
+            "disk:percentage_used:gain_7d": [(hp, 0.0), (nx, 6.0)],
+            "disk:wear_days_to_full:written_basis": [(hp, 36500.0)],
+            "disk:wear_days_to_full:slope_basis": [(nx, 53.67)],
+        }
+
+    def test_disks_template_renders_and_flags_nx02(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages", "disks.md")
+        with open(path, encoding="utf-8") as f:
+            tpl = f.read()
+        md, failed = render.render(tpl, fake(self.world()), AT, "test-prom", "argocd/resources/live-pages/pages/disks.md")
+        self.assertEqual(failed, 0)
+        self.assertIn("| nx-02 | sda | KINGSTON SA400S37960G | ATA | — | 3619 |", md, "no capacity from pve-node: shown, not guessed")
+        self.assertIn("| hp-01 | nvme0 | WDC PC SN530 SDBPNPZ-256G-1006 | NVMe | 238.5 GiB | 6333 |", md)
+        self.assertIn("| nx-02 | nvme1 | MTFDHBA256TCK-1AS1AABHA | 53.67 d | 54 | 669.6 GiB | 6 | — | 53.67 d | > 180 | ❌ |", md)
+        self.assertIn("| nx-02 | sda | KINGSTON SA400S37960G | — | — | 51.1 GiB | — | — | — | — |  |", md)
+        self.assertIn("](../argocd/resources/smartctl-exporter/disk-inventory.yaml)", md)
 
 
 if __name__ == "__main__":
