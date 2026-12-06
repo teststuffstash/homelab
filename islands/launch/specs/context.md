@@ -142,14 +142,14 @@ per page (homelab#1525).
 #### The fix-round items
 
 Legend: `reviews_read` = the reviews answer; `arbitrate_on` = where a trusted `ARBITRATE` is;
-`items?` = the index lines for pr / reviews / arbitration.
+`items?` = the index lines for pr / reviews / arbitration; `reviews_md?` = the order inside reviews.md.
 
-| description | world | reviews_read | arbitrate_on | items? | rc? |
-|---|---|---|---|---|---|
-| context-prefetch/fix-round | issue-1175-fix-round | readable | nowhere | pr OK, reviews OK, arbitration MISSING | — |
-| context-prefetch/fix-round-with-arbitration | issue-1175-fix-round | readable | the PR conversation | pr OK, reviews OK, arbitration OK | — |
-| context-prefetch/fix-round-unreadable | issue-1175-fix-round | empty | — | — | 0 (deferred) |
-| agent-session-paginated-reviews | issue-1175-fix-round | two pages, newest on page 2 | — | reviews newest-first across pages | — |
+| description | world | reviews_read | arbitrate_on | items? | reviews_md? | rc? |
+|---|---|---|---|---|---|---|
+| context-prefetch/fix-round | issue-1175-fix-round | readable | nowhere | pr OK, reviews OK, arbitration MISSING | — | — |
+| context-prefetch/fix-round-with-arbitration | issue-1175-fix-round | readable | the PR conversation | pr OK, reviews OK, arbitration OK | — | — |
+| context-prefetch/fix-round-unreadable | issue-1175-fix-round | empty | — | — | — | 0 (deferred) |
+| agent-session-paginated-reviews | agent-session-paginated-reviews | two pages, newest on page 2 | nowhere | pr OK, reviews OK, arbitration MISSING | newest first, the page-2 review on top | — |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
