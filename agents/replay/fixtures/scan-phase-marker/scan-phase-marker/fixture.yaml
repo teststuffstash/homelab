@@ -28,3 +28,4 @@ env:
   - AGENT_PUSHGATEWAY_URL=http://prometheus-pushgateway.monitoring.svc.cluster.local:9091
   - SCAN_PHASE_POD=coordinate-circles-1
   - SCAN_PHASE_NS=circles-agents
+  - SCAN_ISLAND_FALLBACK=1

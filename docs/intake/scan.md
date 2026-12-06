@@ -1,7 +1,7 @@
 # Island facts — the scan island (fresh build)
 
 > The §Island facts block for the **scan** island — a component to be BUILT FRESH under
-> [`islands/scan/`](../../islands/scan/README.md) beside the old code it replaces; two of its members, the updater and the major handoff, run in production. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
+> [`islands/scan/`](../../islands/scan/README.md) beside the old code it replaces; the members its [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names run in production. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts, under `## Sources` the island's own rows of its §What you read
 > table, and under `## What a ride can do` the recipe, write tier, gates and reach. Island index:
 > [`islands/README.md`](../../islands/README.md).
@@ -11,7 +11,7 @@ Body shape: spec
 - **Repo** `teststuffstash/homelab`; island root `islands/scan/` (provisional location — the
   operator picks the final home); specs `islands/scan/specs/` (`SCAN-` ids, contract pages +
   sibling `*.schema.json`, worlds under `specs/worlds/`, the spine use case under
-  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and nine recorded worlds (`pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`, `kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`) exist. Two members run in production from `islands/scan/bin/` (the updater and the major handoff, behind `SCAN_ISLAND_FALLBACK`, since Goal #3874); no other member is deployed.
+  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and nine recorded worlds (`pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`, `kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`) exist. The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names run in production from `islands/scan/bin/`, behind `SCAN_ISLAND_FALLBACK` (the first two, the updater and the major handoff, since Goal #3874); no other member is deployed.
 - **Membership** — every `Touches` entry under `islands/scan/`, or a title starting
   `scan island:`. An item on the OLD scan (`coordinator-scan.sh`) — its `Touches` under
   `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one.
@@ -51,7 +51,7 @@ Body shape: spec
   `islands/scan/tests/` exist, undeclared) and the specs site's evidence is for browsing only, so the
   review sees neither: an unproven row needs its `🚧 WIP → #<issue>` or `⚑ gap` mark. `gateway/scripts/spec_gate.py`
   reads `gateway/specs` only (no spec gate or join ratchet here). A worker whose `Touches:`
-  reaches this root gets the pinned spec process mounted, versioned by `islands/scan/specs/README.md`. **Two members are live** (Goal #3874): the `update-pr-branch` workflow and the coordinator brief call `islands/scan/bin/update-pr-branch.sh` and `islands/scan/bin/major-handoff.sh` from each pod's clone of master, with the image's `python3` (3.11) and no install; `SCAN_ISLAND_FALLBACK` selects the old script ([`specs/switch-over.md`](../../islands/scan/specs/switch-over.md)). Nothing else under `islands/` is read live.
+  reaches this root gets the pinned spec process mounted, versioned by `islands/scan/specs/README.md`. **The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names are live**: each caller that page names runs its member's entry point under `islands/scan/bin/` from the pod's clone of master, with the image's `python3` (3.11) and no install; `SCAN_ISLAND_FALLBACK` selects the old code. Nothing else under `islands/` is read live.
 - **Switch-over is a `goal` on its own base**, one member at a time, once that member's replay
   comparison has every difference ruled: an entry point under `islands/scan/bin/` takes the old
   script's argv and exit codes, the live caller calls it, and ONE flag selects the old script
@@ -81,7 +81,7 @@ Body shape: spec
 | What the old member does on the same case | the replay family the requirement's index row names: `bash agents/replay/run.sh agents/replay/fixtures/<family>` (families: [`agents/replay/families.tsv`](../../agents/replay/families.tsv)) | read-only; the old member is `agents/coordinator-scan.sh` and the members the README lists |
 | Where the loop's pods and workflows live | worker pods (`agent-homelab-issue-*`): namespace `homelab`; item session pods (`coordinator-homelab-issue-<n>`) and the `coordinate-*` workflows: namespace `platform-agents` | a ride's kube reads are bound to `homelab`; a `platform-agents` recording is made from the seat |
 | Which Python a live caller runs the island on | the coordinator image (`node:26-bookworm-slim` + apt `python3`): Python 3.11, no `uv`, no devbox | an entry point a pod calls runs from the clone on that Python; the island's own gate runs the `uv.lock` Python |
-| The island's limits, their live values, its alert rules, a capacity or grants ledger | the member report `scan_island_member_*` (group `job=scan_island_member`; `curl -s "$PROMETHEUS/api/v1/query" --data-urlencode 'query=scan_island_member_erred'`) and the alert `ScanIslandMemberErred` in [`argocd/resources/pushgateway/prometheusrule.yaml`](../../argocd/resources/pushgateway/prometheusrule.yaml) — the two live members' only. The old member's are the agent loop's: [agent-loop.md §Sources](agent-loop.md#sources) | an item that turns on a live value is about the old member, and is the agent-loop island's |
+| The island's limits, their live values, its alert rules, a capacity or grants ledger | the member report `scan_island_member_*` (group `job=scan_island_member`; `curl -s "$PROMETHEUS/api/v1/query" --data-urlencode 'query=scan_island_member_erred'`) and the alert `ScanIslandMemberErred` in [`argocd/resources/pushgateway/prometheusrule.yaml`](../../argocd/resources/pushgateway/prometheusrule.yaml) — the live members' only. The old member's are the agent loop's: [agent-loop.md §Sources](agent-loop.md#sources) | an item that turns on a live value is about the old member, and is the agent-loop island's |
 
 No row here is a series an experiment may read: a body on this island carries `Experiment: none` ([intake rules](../../islands/intake/rules/intake.md) §Experiment).
 

@@ -65,7 +65,7 @@ spec:
   activeDeadlineSeconds: 900
   ttlStrategy: { secondsAfterCompletion: 21600, secondsAfterFailure: 86400 }
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
     - { name: specs-reviewer-git, secret: { secretName: specs-reviewer-git, optional: true } }
     # GW-SESSIONS-AUTH (FU-270): the caller token for the gateway's /sessions — this pod's projected
     # ServiceAccount token (specs-review), audience agent-gateway, the shortest expiry the API
@@ -220,7 +220,7 @@ spec:
   activeDeadlineSeconds: 3600
   ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 86400 }
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
     - { name: specs-reviewer-git, secret: { secretName: specs-reviewer-git, optional: true } }
     # GW-SESSIONS-AUTH (FU-270): the caller token for the gateway's /sessions — this pod's projected
     # ServiceAccount token (specs-review), audience agent-gateway, the shortest expiry the API

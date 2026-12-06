@@ -23,7 +23,7 @@
 #               table (a VM/LXC draws no wall power of its own)
 #   label       host-table display name, markdown (README.md + CLAUDE.md "Host" column)
 #   role        one-line role — the "Role" column of BOTH generated tables
-#   ip          primary IPv4; `ip_display` overrides just the rendered text (pop-os is dual-homed)
+#   ip          primary IPv4; `ip_display` overrides just the rendered text
 #   hardware    box/CPU description (power table "Hardware" column)
 #
 # Power / benchmarks (`kind: metal` only; leave null/omit what's not measured yet):
@@ -827,14 +827,14 @@ machines:
     kind: metal
     label: pop-os
     role: the Docker host running this jail
-    hardware: workstation (Pop!_OS)
-    ip: 192.168.2.10
-    ip_display: 192.168.2.10 / .57
-    cpu_cores: null
-    memory_gb: null
+    hardware: ThinkPad T540p, i7-4700MQ 4C/8T (Pop!_OS)
+    ip: 192.168.2.165
+    ip_display: 192.168.2.165 (wifi)
+    cpu_cores: 8
+    memory_gb: 16
     plug: null
     idle_w: null
     load_w: null
     singlecore_bogo_s: null
     multicore_bogo_s: null
-    notes: Not a cluster member — hosts the agent jail; dual-homed (.10 / .57).
+    notes: Not a cluster member — hosts the agent jail. Wifi pinned at .165 (opnsense/dnsmasq-dhcp.py); the wired side is a dynamic lease. node-exporter scraped over mTLS (argocd/resources/jail-host-metrics/).
