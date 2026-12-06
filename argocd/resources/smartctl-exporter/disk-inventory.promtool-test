@@ -1,0 +1,158 @@
+# Behaviour fixture for the disk-inventory recording rules (ADR-171) — the numbers the disks live
+# page renders. `devbox run prometheus-rules-lint` runs it.
+#
+# World (label shapes copied from the live series, 2026-12-06): two DaemonSet NVMe drives (hp-01
+# nvme0, m70s nvme0), the hypervisor nx-02's NVMe + SATA drive from the pve-node textfile, and the
+# two virtual models smartctl also scrapes — a Longhorn iSCSI frontend on hp-01 (sdc) and a VM disk
+# on wk-01 — which must reach no rule. Contrasts:
+#   - the DaemonSet's transport is `protocol`, the hypervisors' is `interface`: both read NVMe/ATA;
+#   - node_exporter names the NVMe namespace (nvme0n1), smartctl the controller (nvme0): joined;
+#   - the iSCSI sdc writes 50× more than anything else and still appears nowhere;
+#   - hp-01 nvme0 projects by bytes: (100 − 2) × 1e13 B ÷ 2 % ÷ 2.88e10 B/d = 17013.9 d;
+#   - nx-02 nvme1 has no bytes counter (pve-node) and steps 48 → 54 % inside 7 d: by slope
+#     (100 − 54) ÷ 6 × 7 = 53.7 d — the 2026-11-22 → 12-05 shape DiskWearRateHigh replays;
+#   - m70s nvme0 is near-idle (288 B/d): its projection caps at 36500 d instead of 10^10.
+rule_files:
+  - disk-inventory.promtool-rules
+
+evaluation_interval: 5m
+
+tests:
+  - interval: 5m
+    input_series:
+      # ── smartctl_exporter DaemonSet (job smartctl-exporter) ──
+      - series: 'smartctl_device{job="smartctl-exporter",instance="10.244.6.135:9633",pod="smartctl-exporter-wdk7h",node="hp-01",device="nvme0",interface="nvme",protocol="NVMe",model_name="WDC PC SN530 SDBPNPZ-256G-1006"}'
+        values: "1x2100"
+      - series: 'smartctl_device{job="smartctl-exporter",instance="10.244.6.135:9633",pod="smartctl-exporter-wdk7h",node="hp-01",device="sdc",interface="scsi",protocol="SCSI",model_name="IET VIRTUAL-DISK"}'
+        values: "1x2100"
+      - series: 'smartctl_device{job="smartctl-exporter",instance="10.244.2.64:9633",pod="smartctl-exporter-lfn7r",node="wk-01",device="sda",interface="scsi",protocol="SCSI",model_name="QEMU QEMU HARDDISK"}'
+        values: "1x2100"
+      - series: 'smartctl_device{job="smartctl-exporter",instance="10.244.9.3:9633",pod="smartctl-exporter-qv6cf",node="m70s",device="nvme0",interface="nvme",protocol="NVMe",model_name="SAMSUNG MZVLW256HEHP-000L7"}'
+        values: "1x2100"
+      - series: 'smartctl_device_capacity_bytes{job="smartctl-exporter",instance="10.244.6.135:9633",node="hp-01",device="nvme0"}'
+        values: "256060514304x2100"
+      - series: 'smartctl_device_capacity_bytes{job="smartctl-exporter",instance="10.244.6.135:9633",node="hp-01",device="sdc"}'
+        values: "16106127360x2100"
+      - series: 'smartctl_device_capacity_bytes{job="smartctl-exporter",instance="10.244.2.64:9633",node="wk-01",device="sda"}'
+        values: "85899345920x2100"
+      - series: 'smartctl_device_capacity_bytes{job="smartctl-exporter",instance="10.244.9.3:9633",node="m70s",device="nvme0"}'
+        values: "256060514304x2100"
+      - series: 'smartctl_device_power_on_seconds{job="smartctl-exporter",instance="10.244.6.135:9633",node="hp-01",device="nvme0"}'
+        values: "22798800x2100"
+      - series: 'smartctl_device_power_on_seconds{job="smartctl-exporter",instance="10.244.9.3:9633",node="m70s",device="nvme0"}'
+        values: "14583600x2100"
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",instance="10.244.6.135:9633",node="hp-01",device="nvme0"}'
+        values: "2x2100"
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",instance="10.244.9.3:9633",node="m70s",device="nvme0"}'
+        values: "3x2100"
+      - series: 'smartctl_device_bytes_written{job="smartctl-exporter",instance="10.244.6.135:9633",node="hp-01",device="nvme0"}'
+        values: "10000000000000x2100"
+      - series: 'smartctl_device_bytes_written{job="smartctl-exporter",instance="10.244.9.3:9633",node="m70s",device="nvme0"}'
+        values: "11000000000000x2100"
+      # ── the hypervisors' textfile script (job pve-node): no capacity, no bytes written ──
+      - series: 'smartctl_device{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1",interface="NVMe",model_name="MTFDHBA256TCK-1AS1AABHA"}'
+        values: "1x2100"
+      - series: 'smartctl_device{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="sda",interface="ATA",model_name="KINGSTON SA400S37960G"}'
+        values: "1x2100"
+      - series: 'smartctl_device_power_on_seconds{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1"}'
+        values: "8481600x2100"
+      - series: 'smartctl_device_power_on_seconds{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="sda"}'
+        values: "13028400x2100"
+      - series: 'smartctl_device_percentage_used{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1"}'
+        values: "48x999 51x499 54x599"
+      # ── node_exporter: host write counters, named by node_uname_info on the same instance ──
+      - series: 'node_uname_info{job="node-exporter",instance="192.168.2.54:9100",pod="kube-prometheus-stack-prometheus-node-exporter-f4gnq",nodename="hp-01"}'
+        values: "1x2100"
+      - series: 'node_uname_info{job="node-exporter",instance="192.168.2.56:9100",pod="kube-prometheus-stack-prometheus-node-exporter-s22qp",nodename="m70s"}'
+        values: "1x2100"
+      - series: 'node_uname_info{job="pve-node",instance="192.168.2.59:9100",host="nx-02",nodename="nx-02"}'
+        values: "1x2100"
+      - series: 'node_disk_written_bytes_total{job="node-exporter",instance="192.168.2.54:9100",pod="kube-prometheus-stack-prometheus-node-exporter-f4gnq",device="nvme0n1"}'
+        values: "1000000000000+100000000x2100"
+      - series: 'node_disk_written_bytes_total{job="node-exporter",instance="192.168.2.54:9100",pod="kube-prometheus-stack-prometheus-node-exporter-f4gnq",device="sdc"}'
+        values: "1000000000000+5000000000x2100"
+      - series: 'node_disk_written_bytes_total{job="node-exporter",instance="192.168.2.56:9100",pod="kube-prometheus-stack-prometheus-node-exporter-s22qp",device="nvme0n1"}'
+        values: "1000000000000+1x2100"
+      - series: 'node_disk_written_bytes_total{job="pve-node",instance="192.168.2.59:9100",host="nx-02",device="nvme1n1"}'
+        values: "1000000000000+2000000000x2100"
+      - series: 'node_disk_written_bytes_total{job="pve-node",instance="192.168.2.59:9100",host="nx-02",device="sda"}'
+        values: "1000000000000+100000000x2100"
+      - series: 'node_disk_written_bytes_total{job="pve-node",instance="192.168.2.59:9100",host="nx-02",device="dm-5"}'
+        values: "1000000000000+2000000000x2100"
+    promql_expr_test:
+      - expr: disk:info
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:info{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 1
+          - labels: 'disk:info{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 1
+          - labels: 'disk:info{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 1
+          - labels: 'disk:info{node="nx-02",device="sda",model="KINGSTON SA400S37960G",interface="ATA"}'
+            value: 1
+      - expr: disk:capacity_bytes
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:capacity_bytes{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 256060514304
+          - labels: 'disk:capacity_bytes{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 256060514304
+      - expr: disk:power_on_hours
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:power_on_hours{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 6333
+          - labels: 'disk:power_on_hours{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 4051
+          - labels: 'disk:power_on_hours{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 2356
+          - labels: 'disk:power_on_hours{node="nx-02",device="sda",model="KINGSTON SA400S37960G",interface="ATA"}'
+            value: 3619
+      - expr: disk:percentage_used:gain_7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:percentage_used:gain_7d{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 0
+          - labels: 'disk:percentage_used:gain_7d{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 0
+          - labels: 'disk:percentage_used:gain_7d{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 6
+      - expr: disk:written_bytes:per_day_7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:written_bytes:per_day_7d{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 2.88e10
+          - labels: 'disk:written_bytes:per_day_7d{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 288
+          - labels: 'disk:written_bytes:per_day_7d{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 5.76e11
+          - labels: 'disk:written_bytes:per_day_7d{node="nx-02",device="sda",model="KINGSTON SA400S37960G",interface="ATA"}'
+            value: 2.88e10
+      - expr: disk:wear_days_to_full:written_basis
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:wear_days_to_full:written_basis{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 17013.888888888889
+          - labels: 'disk:wear_days_to_full:written_basis{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 36500
+      - expr: disk:wear_days_to_full:slope_basis
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:wear_days_to_full:slope_basis{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 53.66666666666667
+      - expr: disk:wear_days_to_full
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:wear_days_to_full{node="hp-01",device="nvme0",model="WDC PC SN530 SDBPNPZ-256G-1006",interface="NVMe"}'
+            value: 17013.888888888889
+          - labels: 'disk:wear_days_to_full{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
+            value: 36500
+          - labels: 'disk:wear_days_to_full{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 53.66666666666667
+      # the 180 d page target fires on nx-02 only
+      - expr: disk:wear_days_to_full <= 180
+        eval_time: 168h
+        exp_samples:
+          - labels: 'disk:wear_days_to_full{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 53.66666666666667

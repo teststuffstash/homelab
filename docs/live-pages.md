@@ -1,8 +1,10 @@
 # Live pages — requirements with their Prometheus numbers, where agents grep
 
-**Decision:** [ADR-171](adr.md). **First page:** storage
+**Decision:** [ADR-171](adr.md). **Pages:** storage
 ([template](../argocd/resources/live-pages/pages/storage.md), rules
-[`storage-ledger.yaml`](../argocd/resources/longhorn-alerts/storage-ledger.yaml)). The spec system's
+[`storage-ledger.yaml`](../argocd/resources/longhorn-alerts/storage-ledger.yaml)); disks — every
+physical drive and its wear horizon ([template](../argocd/resources/live-pages/pages/disks.md), rules
+[`disk-inventory.yaml`](../argocd/resources/smartctl-exporter/disk-inventory.yaml)). The spec system's
 two sources are requirements (the page) and test evidence (the suite); a live page adds the third,
 what production measures now, next to the requirement it measures.
 

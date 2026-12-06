@@ -9,7 +9,8 @@ A page template is markdown with `promql live` fenced blocks. Each block's lines
     ```
 
   by      the labels that key a row (comma-separated); the columns are joined on them
-  format  bytes | percent | days | number   (how the values print)
+  format  bytes | percent | days | number   (how the values print); a comma list gives one per
+          column in order, the last repeating ("bytes,number")
   target  "<op> <number>" checked against the FIRST column; omitted = informational
   scope   "label=value" — the target applies only to rows matching it (others show —)
   expect  "empty" — the block passes when its query SUCCEEDS with no series
@@ -89,7 +90,7 @@ def check(value: float, target: str) -> bool:
 
 def render_block(attrs: dict, cols: list[tuple[str, str]], query, at: float) -> str:
     by = [b for b in attrs.get("by", "").split(",") if b]
-    kind = attrs.get("format", "number")
+    kinds = attrs.get("format", "number").split(",")
     target, expect = attrs.get("target"), attrs.get("expect")
     scope = attrs.get("scope")
     rows: dict[tuple, dict] = {}
@@ -114,7 +115,7 @@ def render_block(attrs: dict, cols: list[tuple[str, str]], query, at: float) -> 
     for key in sorted(rows):
         r = rows[key]
         cells = list(key) if by else [", ".join(f"{k}={v}" for k, v in key if k != "__name__")]
-        cells += [fmt(r[n], kind) if n in r else "—" for n in names]
+        cells += [fmt(r[n], kinds[min(i, len(kinds) - 1)]) if n in r else "—" for i, n in enumerate(names)]
         if expect == "empty":
             cells += ["no series", "❌"]
         elif target:

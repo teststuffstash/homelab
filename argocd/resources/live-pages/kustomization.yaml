@@ -18,3 +18,4 @@ configMapGenerator:
   - name: live-pages-templates
     files:
       - pages/storage.md
+      - pages/disks.md
