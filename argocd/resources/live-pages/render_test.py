@@ -162,7 +162,53 @@ class StoragePage(unittest.TestCase):
             free: [(std("hp-01", "hg5d"), 39.0 * GIB), (std("hp-01", "intel7600p"), 219.7 * GIB), (std("m70s", "nvme"), 256.9 * GIB)],
             floor: [(std("hp-01", "hg5d"), 29.8 * GIB), (std("hp-01", "intel7600p"), 59.6 * GIB), (std("m70s", "nvme"), 118.6 * GIB)],
             "storage:volume_nodes:count < 2 and on (volume) storage:volume_replicas:count >= 2 and on (volume) storage:volume_tier:info{tier=\"std\"}": [],
+            **self.demand(),
         }
+
+    def demand(self):
+        """The demand rows over the 2026-12-06 live shape, keyed (block id, column) → the template's expr."""
+        pod = {"pod": "prometheus-kube-prometheus-stack-prometheus-0"}
+        hg5d, nvme = {"node": "hp-01", "disk": "hg5d"}, {"node": "m70s", "disk": "nvme"}
+        zone = lambda z: {"zone": z}  # noqa: E731
+        disk = lambda n, d: {"node": n, "disk": d}  # noqa: E731
+        zones = lambda a, b, c: [(zone("m70s"), a), (zone("wk-metal-01"), b), (zone("wk-metal-04"), c)]  # noqa: E731
+        gdisks = lambda a, b, c: [(disk("m70s", "nvme"), a), (disk("wk-metal-01", "mx500"), b), (disk("wk-metal-04", "intel1"), c)]  # noqa: E731
+        answers = {
+            ("STOR-PROM-30D-HELD", "days held"): [(pod, 14.73)],
+            ("STOR-PROM-30D-FITS", "volume − 30-day need"): [(pod, -35.3 * GIB)],
+            ("STOR-PROM-30D-FITS", "30-day need"): [(pod, 90.3 * GIB)],
+            ("STOR-PROM-30D-FITS", "volume size"): [(pod, 55.0 * GIB)],
+            ("STOR-PROM-30D-FITS", "on disk now"): [(pod, 41.0 * GIB)],
+            ("STOR-PROM-30D-FITS", "retentionSize"): [(pod, 45.0 * GIB)],
+            ("STOR-PROM-30D-FITS", "blocks per day"): [(pod, 2.7 * GIB)],
+            ("STOR-PROM-30D-GROW-DISKS", "headroom at caps after the grow"): [(hg5d, -54.5 * GIB), (nvme, 0.4 * GIB)],
+            ("STOR-PROM-30D-GROW-DISKS", "headroom at caps now"): [(hg5d, -19.2 * GIB), (nvme, 35.8 * GIB)],
+            ("STOR-PROM-30D-GROW-DISKS", "grow"): [(hg5d, 35.3 * GIB), (nvme, 35.3 * GIB)],
+            ("STOR-GARAGE-PLANNED-ADDITION", "total addition"): [({}, 168.0 * GIB)],
+            ("STOR-GARAGE-PLANNED-ADDITION", "zips"): [({}, 84e9)],
+            ("STOR-GARAGE-PLANNED-ADDITION", "oracle quotas unused"): [({}, 89.8 * GIB)],
+            ("STOR-GARAGE-ZONE-ROOM", "free after the addition"): zones(-90.8 * GIB, -90.8 * GIB, -90.5 * GIB),
+            ("STOR-GARAGE-ZONE-ROOM", "free after the zips only"): zones(-1.0 * GIB, -1.0 * GIB, -0.7 * GIB),
+            ("STOR-GARAGE-ZONE-ROOM", "free now"): zones(77.2 * GIB, 77.2 * GIB, 77.5 * GIB),
+            ("STOR-GARAGE-ZONE-ROOM", "used"): zones(72.7 * GIB, 72.7 * GIB, 72.4 * GIB),
+            ("STOR-GARAGE-ZONE-ROOM", "data volume size"): zones(149.9 * GIB, 149.9 * GIB, 149.9 * GIB),
+            ("STOR-GARAGE-ZONE-DISKS", "free after the addition"): gdisks(81.1 * GIB, 62.5 * GIB, -45.4 * GIB),
+            ("STOR-GARAGE-ZONE-DISKS", "free now"): gdisks(245.4 * GIB, 227.3 * GIB, 120.0 * GIB),
+            ("STOR-GARAGE-ZONE-DISKS", "headroom at caps after the grow"): gdisks(-55.0 * GIB, -277.9 * GIB, -266.8 * GIB),
+            ("STOR-GARAGE-ZONE-DISKS", "headroom at caps now"): gdisks(35.8 * GIB, -187.0 * GIB, -176.3 * GIB),
+        }
+        out = {}
+        for m in render.BLOCK.finditer(self.template()):
+            bid = render.parse_attrs(m.group("attrs")).get("id")
+            for name, expr in render.parse_columns(m.group("body")):
+                if (bid, name) in answers:
+                    out[expr] = answers[(bid, name)]
+        self.assertEqual(len(out), len(answers), "every demand column in the world maps to a template expr")
+        return out
+
+    def template(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages", "storage.md"), encoding="utf-8") as f:
+            return f.read()
 
     def test_storage_template_renders_and_flags_hg5d(self):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages", "storage.md")
@@ -177,6 +223,14 @@ class StoragePage(unittest.TestCase):
         self.assertIn("](../docs/storage-ledger.md)", md)
         self.assertNotIn("../../../../", md)
         self.assertIn("](../argocd/resources/longhorn-alerts/storage-ledger.yaml)", md)
+        # demand rows
+        self.assertIn("| prometheus-kube-prometheus-stack-prometheus-0 | 14.73 d | >= 30 | ❌ |", md)
+        self.assertIn("| prometheus-kube-prometheus-stack-prometheus-0 | -35.3 GiB | 90.3 GiB | 55.0 GiB |", md)
+        self.assertIn("| hp-01 | hg5d | -54.5 GiB | -19.2 GiB | 35.3 GiB | >= 0 | ❌ |", md)
+        self.assertIn("| m70s | nvme | 0.4 GiB | 35.8 GiB | 35.3 GiB | >= 0 | ✅ |", md)
+        self.assertIn("|  | 168.0 GiB | 78.2 GiB | 89.8 GiB |", md)
+        self.assertIn("| wk-metal-04 | -90.5 GiB | -0.7 GiB | 77.5 GiB |", md)
+        self.assertIn("| wk-metal-04 | intel1 | -45.4 GiB | 120.0 GiB |", md)
 
 
 
