@@ -1,0 +1,49 @@
+# The client side of the jail-host scrape's mTLS (kustomization.yaml has the contract). Shape:
+# selfSigned Issuer -> CA Certificate -> CA Issuer -> Prometheus' client Certificate. cert-manager's
+# third consumer (argocd/platform/cert-manager.yaml header).
+#
+# The CA signs exactly ONE thing — the client cert below. Nothing else may reference the CA Issuer:
+# the laptop's exporter accepts any cert it signs. Long-lived, key never rotated (rotationPolicy:
+# Never), so a re-issue keeps the key the laptop trusts and renewing the client needs nothing on the
+# laptop. The CA key and the client key stay in these Secrets, in the cluster.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: jail-host-scrape-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: jail-host-scrape-ca
+spec:
+  isCA: true
+  commonName: jail-host-scrape-client-ca
+  secretName: jail-host-scrape-ca
+  duration: 175200h      # 20 years
+  renewBefore: 8760h
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Never }
+  issuerRef: { kind: Issuer, name: jail-host-scrape-selfsigned }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: jail-host-scrape-ca
+spec:
+  ca: { secretName: jail-host-scrape-ca }
+---
+# Prometheus' client identity for the scrape — the ScrapeConfig reads tls.crt / tls.key from this
+# Secret (same namespace, as the operator requires). Renews itself; the laptop trusts the CA, not it.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: jail-host-scrape-client
+spec:
+  commonName: prometheus-jail-host-scrape
+  secretName: jail-host-scrape-client
+  duration: 2160h        # 90 days
+  renewBefore: 720h
+  usages: [digital signature, client auth]
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  issuerRef: { kind: Issuer, name: jail-host-scrape-ca }

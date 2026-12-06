@@ -52,7 +52,7 @@ this repo (data is the only exception → S3, bucket-id in git). A Talos Linux K
 | `opnsense-nx02` (VM on nx-02) | 192.168.2.70 | CARP-pair router NODE (ADR-144) — serves `.1` since window 1 (2026-10-02; the MASTER by skew); LAN = this IP on vmbr0, WAN = vmbr3 over eno2 |
 | `opnsense-pve` (VM on pve) | 192.168.2.71 | CARP-pair router NODE (ADR-144) — the BACKUP since window 2 (2026-10-08), WAN leg proven 2026-10-09; LAN = this IP on vmbr0, WAN = vmbr3 over enp6s0 (TG-3468) |
 | Droplet (ESP32) | 192.168.2.245 | ESPHome plant-irrigation node |
-| pop-os | 192.168.2.10 / .57 | the Docker host running this jail |
+| pop-os | 192.168.2.165 (wifi) | the Docker host running this jail |
 <!-- END GENERATED hosts -->
 
 <!-- BEGIN GENERATED versions — do not edit; edit machines/machines.yaml and run `devbox run -- python3 machines/generate.py` -->
