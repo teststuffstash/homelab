@@ -477,7 +477,8 @@ SATA link speed are in Prometheus and alerted on — reach for the pod above whe
 exporter does not carry (Opal/PSID state, `nvme id-ctrl` `hmpre`, a full attribute dump), or when
 reading a drive that is not yet in a node. Wear has two belts: `DiskWearHigh` (≥80 % used) and
 `DiskWearRateHigh` (the 7 d slope reaches 80 % within 60 days — a write-volume question; the hypervisors'
-textfile collector exports no bytes-written, so find the writer from `node_disk_written_bytes_total`).
+textfile collector exports bytes written for NVMe only, SATA having no standard counter; to find the
+writer on pve/nx-02, use `node_disk_written_bytes_total` / per-VM Proxmox disk-write metrics).
 
 #### After fitting an NVMe on a PCIe adapter: check the negotiated WIDTH
 
