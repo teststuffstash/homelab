@@ -30,7 +30,7 @@ def digest(value) -> str:
 
 
 def test_the_world_ids() -> None:
-    assert gh_world_ids() == [W]
+    assert gh_world_ids() == [W, "homelab-278-parents"]
 
 
 def test_the_answers_match_the_recorded_digests() -> None:
@@ -82,3 +82,41 @@ def test_no_credential_in_the_recording() -> None:
     for path in GH_WORLDS.rglob("*"):
         if path.is_file():
             assert not token.search(path.read_text(encoding="utf-8")), path
+
+
+P = "homelab-278-parents"
+PARENT = "GET /repos/teststuffstash/homelab/issues/{}/parent"
+PARENT_DIGESTS = {
+    "367": "ecb918dab51d402822cd11451b880271f2704905f0d08e363ae9c28312fab00e",
+    "295": "91e231e3ab3a47bf20549a0a48a55df7629690be09e6710951fe9986a2da33ef",
+    "291": "91e231e3ab3a47bf20549a0a48a55df7629690be09e6710951fe9986a2da33ef",
+}
+
+
+def test_the_parent_answers_match_the_recorded_digests() -> None:
+    world = load_gh_world(P)
+    for n, want in PARENT_DIGESTS.items():
+        assert digest(world.answer(PARENT.format(n))) == want
+
+
+def test_the_parent_of_367_is_the_unlabelled_bucket() -> None:
+    answer = load_gh_world(P).answer(PARENT.format("367"))
+    assert answer["number"] == 295
+    assert answer["labels"] == []
+    assert not any(line.startswith("Budget:") for line in answer["body"].splitlines())
+
+
+def test_the_parent_of_295_is_the_goal() -> None:
+    answer = load_gh_world(P).answer(PARENT.format("295"))
+    assert answer["number"] == 278
+    assert [label["name"] for label in answer["labels"]] == ["agent-fix", "task/goal", "goal/validated"]
+    assert answer["title"] == "Goal: platform FU build-out — the designed-but-unbuilt blitz (FU-165 pilot)"
+    lines = answer["body"].splitlines()
+    assert "Budget: 60" in lines
+    assert "## Acceptance" in lines
+    assert "## Goal" not in lines
+
+
+def test_the_parent_of_the_goal_is_not_recorded() -> None:
+    with pytest.raises(WorldError):
+        load_gh_world(P).answer(PARENT.format("278"))

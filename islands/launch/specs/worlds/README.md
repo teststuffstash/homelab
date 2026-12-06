@@ -38,6 +38,7 @@ Each world is a directory under [`github/`](github/): one JSON file per REST ans
 | world | what it is |
 |---|---|
 | `homelab-1622-issue` | homelab#1622 (closed, label `agent-fix`) and its two comments — `homelab-agents-1234[bot]` (`Bot` / `CONTRIBUTOR`) and `RasmusSoot` (`User` / `COLLABORATOR`): the issue half of a dispatch, the issue read and the comments read |
+| `homelab-278-parents` | the parent reads of the goal #278 tree, recorded 2026-12-06: the parent of homelab#367 is the bucket #295 (no label, no `Budget:` line); the parent of #295 and of homelab#291 is the goal #278 (labels `agent-fix`, `task/goal`, `goal/validated`; a `Budget: 60` line; an `## Acceptance` section and no `## Goal` section) — the issue-tree half of a goal child's dispatch |
 
 ## Launcher-variable worlds
 
