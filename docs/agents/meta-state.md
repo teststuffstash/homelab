@@ -16,6 +16,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-06 — jail-host scrape, the laptop detector).** LANDED: #4177 (PKI in ns monitoring —
+  certs Ready, app `jail-host-metrics` Synced/Healthy; DHCP pin pop-os e8:2a:ea:09:8a:58 → .165) + #4189
+  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). Box applied the pin to the CARP
+  BACKUP .71 only (by policy); MASTER .70 lacks exactly that one reservation (OPN_CHECK from origin/master: 1 diff) —
+  attended: kea-dhcp.py against .70 or `opnsense-router-node.sh converge nx02`. WAITING ON OPERATOR: claude-jail
+  `tools/jail-metrics.sh init` → `/workspace/.node-exporter/server.crt`; `trust argocd/resources/jail-host-metrics/client-ca.crt`; `up`.
+  THEN: ScrapeConfig PR (job `jail-host-node`, host pop-os, 192.168.2.165:9100, HTTPS, ca = server.crt ConfigMap,
+  cert/keySecret = secret jail-host-scrape-client, serverName jail-node-exporter, minVersion TLS13, no alerts; pattern
+  ci-runner-metrics) → verify up == 1 + curl without client cert refused.
+
 - **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
   secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
   ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted

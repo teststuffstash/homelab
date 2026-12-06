@@ -16061,3 +16061,13 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - Operator ask mid-drive ("Worker egress DROPPED by netpol in homelab"): `www.google-analytics.com` = allure 2.46.1's GA telemetry, `dl.deno.land` = deno's update check, both in a ride's pr-gate → PR #4152 (env kill-switches, strace-verified A/B; prompt-transport-lint caught a backtick in an unquoted heredoc, ADR-103 ratchet wanted fixture `tool-phonehome-killswitch/allure-deno`) — proven live, 0 drops through #4147 r2. `api.anthropic.com` (~2/ride) unidentified → #4167.
 - #4142 r1 lost to the gateway 401 `session-released`: the coordinator relaunched under `timeout 590` and the relaunch's admit preceded the first pod (the window #4101 left unported) → PR #4161 (session-list half, fixture +9 rows, red 36/11 on the pre-fix source), merged 21:08Z; #4142 re-queued by hand (branchless-strike hold), r2 merged.
 - GAPS island-drive-G14..G16 written (re-sightings, seat-issue close off master, the 401 re-queue row).
+
+## 2026-12-05 ~22:30Z → 2026-12-06 00:45Z — laptop detector: jail-host scrape, homelab side
+
+- Laptop replacement parked into hardware R13 (pushed there). Operator chose detector-first: node-exporter on pop-os, mTLS only.
+- #4177: dedicated client CA (cert-manager, selfSigned → CA rotationPolicy Never → CA Issuer → 90 d client cert), new app
+  `jail-host-metrics`, Kea pin pop-os → .165 (wifi), machines.yaml corrected (.10/.57 stale). Review CHANGES_REQUESTED on a
+  header claiming client-ca.crt shipped → future tense. Gate opnsense-test-vm errored rc 141 (SIGPIPE in devbox install, one-off);
+  passed on an updater head; merged 00:25Z. Certs Ready, chain verified (`openssl verify -purpose sslclient`).
+- #4189: client-ca.crt committed (merged). Box apply a619b50a CONFIRMED on BACKUP .71; MASTER .70 one reservation short (attended).
+- Note: a kea-dhcp.py OPN_CHECK from the shared checkout read 0 diffs on .70 because the checkout hadn't pulled — run checks from origin/master.
