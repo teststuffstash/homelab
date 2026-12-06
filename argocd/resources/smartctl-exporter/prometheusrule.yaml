@@ -176,9 +176,9 @@ spec:
               {{ with printf "time() + %f * 86400" $value | query }}{{ . | first | value | humanizeTimestamp }}{{ end }}.
               This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's
               node_exporter, `rate(node_disk_written_bytes_total{device=~"{{ $labels.device }}(n1)?"}[1d])`
-              (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` where the in-cluster exporter
-              has it — the hypervisors' textfile collector (job pve-node) does NOT export bytes
-              written, so on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the
+              (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster
+              exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02
+              go per-VM (Proxmox disk-write metrics). Then plan the
               replacement into the hardware register, or cut the writer.
 
         - alert: DiskMediaErrorsGrowing

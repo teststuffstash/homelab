@@ -203,7 +203,7 @@ tests:
           - exp_labels: { severity: "warning", job: "pve-node", node: "nx-02", device: "nvme1", triage: dig }
             exp_annotations:
               summary: "nx-02 nvme1: reaches 80% rated endurance in ~53 days at its 7 d wear rate"
-              description: "Now at 46% used; at the last 7 days' slope it crosses 80% (DiskWearHigh) around 1970-02-26 01:08:34.31 +0000 UTC. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~\"nvme1(n1)?\"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` where the in-cluster exporter has it — the hypervisors' textfile collector (job pve-node) does NOT export bytes written, so on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer."
+              description: "Now at 46% used; at the last 7 days' slope it crosses 80% (DiskWearHigh) around 1970-02-26 01:08:34.31 +0000 UTC. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~\"nvme1(n1)?\"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer."
       # t=312h (13 d — the 2026-12-05 reading): still firing, nx-02 ONLY.
       - eval_time: 312h
         alertname: DiskWearRateHigh
@@ -211,7 +211,7 @@ tests:
           - exp_labels: { severity: "warning", job: "pve-node", node: "nx-02", device: "nvme1", triage: dig }
             exp_annotations:
               summary: "nx-02 nvme1: reaches 80% rated endurance in ~40 days at its 7 d wear rate"
-              description: "Now at 53% used; at the last 7 days' slope it crosses 80% (DiskWearHigh) around 1970-02-22 19:35:52.166 +0000 UTC. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~\"nvme1(n1)?\"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` where the in-cluster exporter has it — the hypervisors' textfile collector (job pve-node) does NOT export bytes written, so on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer."
+              description: "Now at 53% used; at the last 7 days' slope it crosses 80% (DiskWearHigh) around 1970-02-22 19:35:52.166 +0000 UTC. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~\"nvme1(n1)?\"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer."
     promql_expr_test:
       # The guard values at 322 h, every quiet series in one read. Steps in the 7 d window:
       # nx-01 = 2 (so the step guard is NOT what holds it), hp-01 = 1, pve = 0, the 85 % disk = 5.

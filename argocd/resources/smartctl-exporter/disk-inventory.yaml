@@ -6,8 +6,9 @@
 #   smartctl_device{model_name,protocol|interface} + _capacity_bytes, _power_on_seconds,
 #   _percentage_used, _bytes_written — job smartctl-exporter (the DaemonSet; `node` from the
 #     pod's nodeName, servicemonitor.yaml) and job pve-node (the hypervisors' textfile script,
-#     which writes `node` itself — disk-health.yaml's header). pve-node exports no capacity and no
-#     bytes written; those cells stay empty rather than guessed.
+#     which writes `node` itself — disk-health.yaml's header). pve-node exports capacity for every
+#     drive and bytes written for NVMe only (SATA has no standard counter); a missing cell stays
+#     empty rather than guessed.
 #   node_disk_written_bytes_total{instance,device} — node_exporter on every Talos node (job
 #     node-exporter) and on pve/nx-02 (job pve-node). Named by node_uname_info{nodename} on the same
 #     instance, never by a typed IP list. Its NVMe devices are namespaces (nvme0n1) where smartctl
@@ -84,9 +85,9 @@ spec:
         # Days until percentage_used reaches 100, two ways:
         #   written basis — bytes the drive has taken per percent so far (lifetime bytes written ÷
         #     percentage_used), × the percent left, ÷ this week's bytes per day. Needs the drive's
-        #     own bytes_written (the DaemonSet's NVMe drives) and ≥ 1 % used.
+        #     own bytes_written (NVMe drives, both jobs) and ≥ 1 % used.
         #   slope basis — the percent left ÷ the percentage points gained per day over 7 d. Coarse
-        #     (integer steps), but it is the only basis where bytes_written is not exported (pve-node).
+        #     (integer steps), but it is the only basis where bytes_written is not exported (SATA).
         # Both cap at 36500 d (100 years): a near-idle drive otherwise reads 10^10 days, which says
         # nothing more than "not wearing".
         - record: disk:wear_days_to_full:written_basis

@@ -258,7 +258,7 @@ class DisksPage(unittest.TestCase):
             tpl = f.read()
         md, failed = render.render(tpl, fake(self.world()), AT, "test-prom", "argocd/resources/live-pages/pages/disks.md")
         self.assertEqual(failed, 0)
-        self.assertIn("| nx-02 | sda | KINGSTON SA400S37960G | ATA | — | 3619 |", md, "no capacity from pve-node: shown, not guessed")
+        self.assertIn("| nx-02 | sda | KINGSTON SA400S37960G | ATA | — | 3619 |", md, "a missing capacity: shown as —, not guessed")
         self.assertIn("| hp-01 | nvme0 | WDC PC SN530 SDBPNPZ-256G-1006 | NVMe | 238.5 GiB | 6333 |", md)
         self.assertIn("| nx-02 | nvme1 | MTFDHBA256TCK-1AS1AABHA | 53.67 d | 54 | 669.6 GiB | 6 | — | 53.67 d | > 180 | ❌ |", md)
         self.assertIn("| nx-02 | sda | KINGSTON SA400S37960G | — | — | 51.1 GiB | — | — | — | — |  |", md)

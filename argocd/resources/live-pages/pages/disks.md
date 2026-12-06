@@ -24,8 +24,7 @@ Terms on this page:
   (`QEMU QEMU HARDDISK`) and Longhorn's iSCSI frontends (`IET VIRTUAL-DISK`). A VM's disk is
   counted once, as the hypervisor's drive it lives on; a drive passed through to a VM (wk-04's
   NVMe) is listed under the VM, where smartctl reads it.
-- **capacity** — GiB (2^30 bytes): a drive sold as "256 GB" reads 238.5 GiB. The hypervisors'
-  script does not export capacity, so their rows show — (the model name usually carries it).
+- **capacity** — GiB (2^30 bytes): a drive sold as "256 GB" reads 238.5 GiB.
 - **% used** — the drive's own NVMe wear indicator (percentage of rated endurance used; it may pass
   100). SATA drives export no standard field and show —; a vendor `SSD_Life_Left` attribute is not
   substituted (it disagrees with this field on the same drive — `DiskWearHigh` in disk-health).
@@ -61,7 +60,7 @@ row is the planning view before that.
 
 - **by bytes** — the bytes the drive has taken per percent so far (its lifetime bytes written ÷
   % used) × the percent left ÷ this week's written / day. Needs the drive's own bytes-written
-  counter: NVMe drives on Talos nodes only.
+  counter: NVMe drives only (SATA has no standard one).
 - **by 7 d slope** — the percent left ÷ the percentage points gained per day over the last 7 days.
   `% used` is an integer, so a drive that did not step this week has no slope (—), and one step
   reads as 1 point per week.
