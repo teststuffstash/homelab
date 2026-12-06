@@ -9,8 +9,11 @@
 #   - node_exporter names the NVMe namespace (nvme0n1), smartctl the controller (nvme0): joined;
 #   - the iSCSI sdc writes 50× more than anything else and still appears nowhere;
 #   - hp-01 nvme0 projects by bytes: (100 − 2) × 1e13 B ÷ 2 % ÷ 2.88e10 B/d = 17013.9 d;
-#   - nx-02 nvme1 has no bytes counter (pve-node) and steps 48 → 54 % inside 7 d: by slope
-#     (100 − 54) ÷ 6 × 7 = 53.7 d — the 2026-11-22 → 12-05 shape DiskWearRateHigh replays;
+#   - nx-02 nvme1 (pve-node) steps 48 → 54 % inside 7 d: by slope (100 − 54) ÷ 6 × 7 = 53.7 d —
+#     the 2026-11-22 → 12-05 shape DiskWearRateHigh replays; its own bytes counter (the textfile
+#     script's data_units_written × 512000) projects (100 − 54) × 5.4e13 B ÷ 54 % ÷ 5.76e11 B/d =
+#     79.9 d by bytes, so the verdict takes the earlier slope;
+#   - nx-02 sda (pve-node SATA) has capacity but no bytes counter: no projection;
 #   - m70s nvme0 is near-idle (288 B/d): its projection caps at 36500 d instead of 10^10.
 rule_files:
   - disk-inventory.promtool-rules
@@ -49,11 +52,17 @@ tests:
         values: "10000000000000x2100"
       - series: 'smartctl_device_bytes_written{job="smartctl-exporter",instance="10.244.9.3:9633",node="m70s",device="nvme0"}'
         values: "11000000000000x2100"
-      # ── the hypervisors' textfile script (job pve-node): no capacity, no bytes written ──
+      # ── the hypervisors' textfile script (job pve-node): capacity both, bytes written NVMe only ──
       - series: 'smartctl_device{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1",interface="NVMe",model_name="MTFDHBA256TCK-1AS1AABHA"}'
         values: "1x2100"
       - series: 'smartctl_device{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="sda",interface="ATA",model_name="KINGSTON SA400S37960G"}'
         values: "1x2100"
+      - series: 'smartctl_device_capacity_bytes{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1"}'
+        values: "256060514304x2100"
+      - series: 'smartctl_device_capacity_bytes{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="sda"}'
+        values: "960197124096x2100"
+      - series: 'smartctl_device_bytes_written{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1"}'
+        values: "54000000000000x2100"
       - series: 'smartctl_device_power_on_seconds{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="nvme1"}'
         values: "8481600x2100"
       - series: 'smartctl_device_power_on_seconds{job="pve-node",instance="192.168.2.59:9100",host="nx-02",node="nx-02",device="sda"}'
@@ -98,6 +107,10 @@ tests:
             value: 256060514304
           - labels: 'disk:capacity_bytes{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
             value: 256060514304
+          - labels: 'disk:capacity_bytes{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 256060514304
+          - labels: 'disk:capacity_bytes{node="nx-02",device="sda",model="KINGSTON SA400S37960G",interface="ATA"}'
+            value: 960197124096
       - expr: disk:power_on_hours
         eval_time: 168h
         exp_samples:
@@ -136,6 +149,8 @@ tests:
             value: 17013.888888888889
           - labels: 'disk:wear_days_to_full:written_basis{node="m70s",device="nvme0",model="SAMSUNG MZVLW256HEHP-000L7",interface="NVMe"}'
             value: 36500
+          - labels: 'disk:wear_days_to_full:written_basis{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
+            value: 79.86111111111111
       - expr: disk:wear_days_to_full:slope_basis
         eval_time: 168h
         exp_samples:

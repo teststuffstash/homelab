@@ -59,9 +59,9 @@ groups:
       # Days until percentage_used reaches 100, two ways:
       #   written basis — bytes the drive has taken per percent so far (lifetime bytes written ÷
       #     percentage_used), × the percent left, ÷ this week's bytes per day. Needs the drive's
-      #     own bytes_written (the DaemonSet's NVMe drives) and ≥ 1 % used.
+      #     own bytes_written (NVMe drives, both jobs) and ≥ 1 % used.
       #   slope basis — the percent left ÷ the percentage points gained per day over 7 d. Coarse
-      #     (integer steps), but it is the only basis where bytes_written is not exported (pve-node).
+      #     (integer steps), but it is the only basis where bytes_written is not exported (SATA).
       # Both cap at 36500 d (100 years): a near-idle drive otherwise reads 10^10 days, which says
       # nothing more than "not wearing".
       - record: disk:wear_days_to_full:written_basis
