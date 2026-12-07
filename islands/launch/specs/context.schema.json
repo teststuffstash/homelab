@@ -77,7 +77,7 @@
             "round": { "type": "integer" },
             "write_scope": { "enum": ["fix/", "research/"] },
             "base": { "type": "string" },
-            "goal_card": { "type": ["string", "null"] },
+            "goal_card": { "type": ["string", "null"], "description": "the goal lines of a goal child's card: the x-first-line bullet, then the quoted parent Goal; null when the ride has no parent Goal", "x-first-line": "- **This issue is one child of a GOAL.** It was split out so a single ride could finish it — deliver YOUR issue, not the goal. But the goal is what your work is finally judged against, so if finishing your slice would leave the goal's acceptance unreachable, say so in the PR body rather than quietly widening scope (a scope change belongs in a new issue for the owning concern — TRACKS rule 2). The parent, Goal + Acceptance only:" },
             "issue_context": { "type": "boolean", "description": "issue-<N> task and AGENT_PREFLIGHT != 0" },
             "image_volumes": { "type": "array", "items": { "type": "string" } },
             "feedback_tool": { "type": "boolean", "description": "spec.mcp.endpoint declared" }
