@@ -69,7 +69,7 @@ configurations:
 
 images:
   - name: registry.teststuff.net/agent-coordinator
-    newTag: 2026.12.7-g77e2e4a83f32
+    newTag: 2026.12.7-g77e2e4a83f32.51
   # The WORKER BASE image (agent-base) — the island intake sitting's (island-intake-argo.yaml,
   # homelab#3577): the tag the AgentStack Composition pins (argocd/resources/agentstack/
   # composition.yaml, its `agent-base:` literal). ⚠ ONE LINE, flow style, ON PURPOSE: the
