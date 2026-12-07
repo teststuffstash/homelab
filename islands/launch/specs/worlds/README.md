@@ -28,6 +28,7 @@ A launcher world has up to three halves, and a row names the halves its case var
 | `gate-homelab-278-cross` | `agents/replay/fixtures/goal-budget-gate/worlds/` | the same goal with children in two repos (homelab#1001, homelab#1002, agent-runtime#81, agent-runtime#85); the world also records homelab#85 with its own spend, outside the goal's descendants |
 | `gate-homelab-278-no-ledger` | `agents/replay/fixtures/goal-budget-gate/worlds/` | `gate-homelab-278` with the ledger unreachable (the cap-sum fallback) |
 | `issue-1175-fix-round` | `agents/replay/fixtures/context-prefetch/*/world/` | issue #1175 on `test-project` with comments, PR #42 (`fix/issue-1175-test`), its reviews, inline comments, check runs; each `context-prefetch/<case>` carries its own copy with its case's delta (the fixture dir name says which) |
+| `agent-session-paginated-reviews` | `agents/replay/fixtures/agent-session-paginated-reviews/world/` | hand-written: the reviews answer of one PR (`foo/bar` #1) in two pages, all four by `Bot` users on 2026-09-08 — page 1 holds `reviewer1` (10:00) and `reviewer2` (11:00), page 2 holds `reviewer3` (12:00, `CHANGES_REQUESTED`, the newest) and `reviewer4` (09:00, the oldest) — and an empty inline-comment list; it holds no PR read and no comment list |
 | `ci-red-base` | `agents/replay/fixtures/ci-failure-run-select/ci-failure-run-select/worlds/base/` | a fix branch with one run concluded `failure` and a newer skipped run (constructed — its `provenance.yaml` says so) |
 | `fu042-guard-a` | `agents/replay/fixtures/fu042-guard-a/fu042-guard-a/world/` | one open-PR list (#366, #400, #401, #402) read for issues #344, #351, #352 and #353: a prose mention, a closing link, a mid-word mention, two closing links |
 
@@ -37,8 +38,8 @@ Each world is a directory under [`github/`](github/): one JSON file per REST ans
 
 | world | what it is |
 |---|---|
-| `homelab-1622-issue` | homelab#1622 (closed, label `agent-fix`) and its two comments — `homelab-agents-1234[bot]` (`Bot` / `CONTRIBUTOR`) and `RasmusSoot` (`User` / `COLLABORATOR`): the issue half of a dispatch, the issue read and the comments read |
-| `homelab-278-parents` | the parent reads of the goal #278 tree, recorded 2026-12-06: the parent of homelab#367 is the bucket #295 (no label, no `Budget:` line); the parent of #295 and of homelab#291 is the goal #278 (labels `agent-fix`, `task/goal`, `goal/validated`; a `Budget: 60` line; an `## Acceptance` section and no `## Goal` section) — the issue-tree half of a goal child's dispatch |
+| `homelab-1622-issue` | homelab#1622 (closed, label `agent-fix`, title `fleet-strike: error_class=unknown`) and its two comments — `homelab-agents-1234[bot]` (`Bot` / `CONTRIBUTOR`, created `2026-09-13T15:06:24Z`) and `RasmusSoot` (`User` / `COLLABORATOR`, created `2026-09-13T21:22:16Z`): the issue half of a dispatch, the issue read and the comments read |
+| `homelab-278-parents` | the parent reads of the goal #278 tree, recorded 2026-12-06: the parent of homelab#367 is the bucket #295 (no label, no `Budget:` line); the parent of #295 and of homelab#291 is the goal #278 (title `Goal: platform FU build-out — the designed-but-unbuilt blitz (FU-165 pilot)`; labels `agent-fix`, `task/goal`, `goal/validated`; a `Budget: 60` line; an `## Acceptance` section and no `## Goal` section) — the issue-tree half of a goal child's dispatch |
 
 ## Launcher-variable worlds
 
