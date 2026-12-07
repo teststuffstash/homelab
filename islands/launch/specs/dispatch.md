@@ -34,7 +34,7 @@ launcher-owned).
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 4 rows of "Arming by base and recipe" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py`; nothing published; the 4 rows of "A fix round's open PR" have no case — their open-PR list is not recorded into the island; `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines have no row; a work-branch PR over a non-`master` base has no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
-| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3861 (the 5 rows of "The refusal comment" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/budget_refusal.py`; nothing published; the walk's 5 rows and the gate's 12 rows have no case — their worlds are not recorded into the island; a second refusal comment, a failed create or patch, and the refusal's own exit 1 have no row; the `goal-ancestor`, `goal-budget-gate` and `goal-budget-refusal` families are not run as a comparison) |
+| [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3861 (the 5 rows of "The refusal comment" and the 2 `homelab-278-parents` rows of "The walk" are cases sourced from this page, passing locally in `islands/launch/tests` — the refusal comment against `islands/launch/src/launch/budget_refusal.py`, the walk against `islands/launch/src/launch/goal_walk.py` over the recorded world, with `agents/issue_body.py` called in place; nothing published; the walk's 3 `circles-constructed-parents` rows have no case — that world is constructed, not recorded — and the gate's 12 rows have none — their worlds are not recorded into the island; a failed parent read, a malformed machine block on an ancestor (on the `task/goal` ancestor itself the walk stops on the label and does not read the body, so it refuses nothing there), a parent in another repo, a second refusal comment, a failed create or patch, and the refusal's own exit 1 have no row; the `goal-ancestor`, `goal-budget-gate` and `goal-budget-refusal` families are not run as a comparison) |
 | [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3861 (its 6 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/recipe.py`, with `agents/recipe-lint.sh` called in place; nothing published; a splice that breaks the YAML, the selection line, the FATAL line's reproduce command and the base64 ride inside the harness command have no row; no replay family exists for a comparison) |
 
 ## The call
@@ -106,11 +106,11 @@ Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `po
 | description | world | verdict | rc? | pod? |
 |---|---|---|---|---|
 | the ride ran | launcher-vars | headless ride followed to its end | 0 | yes (self-terminating) |
-| the (task, round) is already riding ⚖ | stack-platform | `--task issue-42 --round 1`: the pod `agent-<repo>-issue-42-r1` is `Running` before the admission request | 0 | the holder's only (none created) |
+| the (task, round) is already riding ⚖ | stack-platform | `--task issue-42 --round 1`: the pod `agent-<repo>-issue-42-r1` is `Running` before the admission request | 0 | the holder's only |
 | an unreadable directive defers ⚖ | homelab-1622-issue | `gh api …/issues/<n>/comments` fails | 0 | no |
 | a gateway defer ⚖ | stack-platform · gw-defer | `decision: defer` | 1 | no |
-| a malformed machine block | launcher-vars | the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
-| an unknown flag | launcher-vars | `--bogus-flag` | 2 | no |
+| a malformed machine block | launcher-vars | a malformed machine block: the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
+| an unknown flag | launcher-vars | `--bogus-flag`, a flag the argv grammar does not know | 2 | no |
 | `--model` on a gateway ride | stack-platform | `--model x` with `AGENT_GATEWAY=sessions` | 2 | no |
 | a second open PR for the issue | fu042-guard-a | `--task issue-353`: the open PRs #401 and #402 both say `Fixes #353` | 3 | no |
 
@@ -174,7 +174,7 @@ list is not armed either — the launcher does not arm what it cannot classify
 
 #### Arming by base and recipe
 
-Legend: `base` = the declared/derived base; `recipe` = fix or research; `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms). No row passes `--ref` or `--no-arm`, and no row has a work branch.
+Legend: `base` = the declared/derived base; `recipe` = fix or research; `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms; `1` = set, so the PR is not armed). No row passes `--ref` or `--no-arm`, and no row has a work branch.
 
 | description | world | base | recipe | no_arm? |
 |---|---|---|---|---|
@@ -186,11 +186,11 @@ Legend: `base` = the declared/derived base; `recipe` = fix or research; `no_arm?
 #### A fix round's open PR
 
 Legend: `base` = the declared/derived base; `recipe` = fix or research; `work_branch_pr` = the
-open PR of `--work-branch`; `no_arm?` = the derived `NO_ARM`. No row passes `--ref` or `--no-arm`.
+open PR of `--work-branch`; `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms; `1` = set, so the PR is not armed). No row passes `--ref` or `--no-arm`.
 
 | description | world | base | recipe | work_branch_pr | no_arm? |
 |---|---|---|---|---|---|
-| major-arm-guard-ordinary | major-arm-guard-ordinary | master | fix | an ordinary open PR | empty (armed) |
+| major-arm-guard-ordinary | major-arm-guard-ordinary | master | fix | an open PR not labelled `major` | empty (armed) |
 | major-arm-guard-armed-major | major-arm-guard-armed-major | master | fix | `major`, auto-merge armed | empty (armed) |
 | major-arm-guard-unarmed-major ⚖ | major-arm-guard-unarmed-major | master | fix | `major` #2033, not armed | 1 |
 | major-arm-guard-unreadable ⚖ | major-arm-guard-unreadable | master | fix | the list read fails | 1 |
@@ -217,13 +217,13 @@ bundle rather than deleting what a live pod may have mounted.
 
 #### Duplicates and the cap
 
-A PR **strongly links** an issue when its body carries a closing keyword (`implements`, `close[sd]`,
+A PR **strongly links** an issue when its body carries a closing keyword, in any letter case (`implements`, `close[sd]`,
 `fix(e[sd])`, `resolve[sd]`, optional colon) as a whole word before `#N`; a bare mention, or a
 keyword that is the tail of a longer word (`unresolved #352`), does not.
 
 Legend: `issue` = the dispatched issue; `open_prs` = what the world's open PRs say about it;
 `work_branch` = `--work-branch` (`—` = none); `running` = agent pods Running in the namespace /
-the limit (`—` = the namespace's running agent pods are below `AGENT_WIP_LIMIT`, so the cap does not refuse).
+the limit (`—` = the namespace's running agent pods are below `AGENT_WIP_LIMIT`, so the cap does not refuse); `rc?` = the pre-flight's exit code (`continues` = it refuses nothing and the launch goes on; `continues (resume line)` = the same, and it prints the one resume line).
 One world, six arms. In fu042-wip-cap the `issue` cell names the project namespace the cap counts in (`test-project`), not an issue number.
 
 | description | world | issue | open_prs | work_branch | running | rc? |
@@ -257,17 +257,19 @@ ledger or a degraded descendant walk charges every child its full cap (the conse
 The goal's Goal + Acceptance sections reach the worker through the card
 ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)).
 
-**World:** `homelab-278-tree` / `circles-constructed-parents` for the walk; `gate-homelab-278`
+> **External:** `GET /repos/<owner>/<repo>/issues/<n>/parent` answers the parent issue whole, with its labels and its body (the recorded world `homelab-278-parents`, 2026-12-06). For an issue with no parent it answers 404 `No parent issue found` (read on homelab#278, 2026-12-06 and 2026-12-07; not recorded).
+
+**World:** for the walk, `homelab-278-parents` — the parent reads of the goal #278 tree, recorded into the island ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)) — or `circles-constructed-parents`, as each row names; `gate-homelab-278`
 and its two variants for the gate; `launcher-vars` for the refusal comment (the goal's comment list is the row's input).
 
 #### The walk
 
-Legend: `issue` = the dispatched child; `ancestors` = the parent chain the row's world records above it, nearest first, with what each carries (the two rows that reach #62 patch it differently, as their cells say); `gate_subject?` = the issue the budget gate reads; `hops?` = the ancestors climbed past (`—` = no gate, so none counted).
+Legend: `issue` = the dispatched child; `ancestors` = the parent chain the row's world records above it, nearest first, with what each carries (the two rows that reach #62 patch it differently, as their cells say); `gate_subject?` = the issue the budget gate reads (`#N (card only, no gate)` = the walk found no goal: #N is the direct parent, used for the card only, and the gate reads nothing); `hops?` = the ancestors climbed past (`—` = no gate, so none counted).
 
 | description | world | issue | ancestors | gate_subject? | hops? |
 |---|---|---|---|---|---|
-| bucket-child | homelab-278-tree | homelab#367 | #295 (no `task/goal`, no `Budget:`) → #278 (`task/goal`, `Budget:`) | #278 | 1 |
-| direct-child | homelab-278-tree | homelab#291 | #278 (`task/goal`, `Budget:`) | #278 | 0 |
+| bucket-child | homelab-278-parents | homelab#367 | #295 (no `task/goal`, no `Budget:`) → #278 (`task/goal`, `Budget:`) | #278 | 1 |
+| direct-child | homelab-278-parents | homelab#291 | #278 (`task/goal`, `Budget:`) | #278 | 0 |
 | none-fallback | circles-constructed-parents | circles#88 | #61 (no `task/goal`, no `Budget:`, no parent) | #61 (card only, no gate) | — |
 | unlabelled-budget | circles-constructed-parents | circles#90 | #62 (`Budget:`, no `task/goal`, no parent) | #62 | 0 |
 | child-with-budget-and-parent ⚖ | circles-constructed-parents | circles#92 | #91 (`Budget:`, no `task/goal`) → #62 (`task/goal`, no `Budget:`) | #62 | 1 |
@@ -301,7 +303,7 @@ Legend: `existing` = the goal's prior refusal comment (`none` = no comment on th
 | interleaved | launcher-vars | an older body, other comments since | patch it in place |
 | legacy | launcher-vars | a legacy `AGENT_BUDGET_REFUSED:` comment without the marker | patch it in place |
 | unchanged | launcher-vars | the same body | none |
-| unreadable | launcher-vars | the comment list read fails | none (refusal still stands) |
+| unreadable | launcher-vars | the comment list read fails | none |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

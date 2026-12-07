@@ -31,6 +31,10 @@ A launcher world has up to three halves, and a row names the halves its case var
 | `agent-session-paginated-reviews` | `agents/replay/fixtures/agent-session-paginated-reviews/world/` | hand-written: the reviews answer of one PR (`foo/bar` #1) in two pages, all four by `Bot` users on 2026-09-08 — page 1 holds `reviewer1` (10:00) and `reviewer2` (11:00), page 2 holds `reviewer3` (12:00, `CHANGES_REQUESTED`, the newest) and `reviewer4` (09:00, the oldest) — and an empty inline-comment list; it holds no PR read and no comment list |
 | `ci-red-base` | `agents/replay/fixtures/ci-failure-run-select/ci-failure-run-select/worlds/base/` | a fix branch with one run concluded `failure` and a newer skipped run (constructed — its `provenance.yaml` says so) |
 | `fu042-guard-a` | `agents/replay/fixtures/fu042-guard-a/fu042-guard-a/world/` | one open-PR list (#366, #400, #401, #402) read for issues #344, #351, #352 and #353: a prose mention, a closing link, a mid-word mention, two closing links |
+| `major-arm-guard-ordinary` | `agents/replay/fixtures/major-arm-guard-ordinary/world/` | the work branch's open-PR list: one PR (#1516), labelled `agent/review` and not `major`, with auto-merge armed |
+| `major-arm-guard-armed-major` | `agents/replay/fixtures/major-arm-guard-armed-major/world/` | the work branch's open-PR list: one PR (#2070), labelled `dependencies` and `major`, with auto-merge armed |
+| `major-arm-guard-unarmed-major` | `agents/replay/fixtures/major-arm-guard-unarmed-major/world/` | the work branch's open-PR list: one PR (#2033), labelled `dependencies`, `major` and `agent/in-progress`, with `autoMergeRequest` `null` |
+| `major-arm-guard-unreadable` | `agents/replay/fixtures/major-arm-guard-unreadable/` (it has no `world/` directory: its `fixture.yaml` sets `STUB_GH=fail`) | no list is recorded: the open-PR list read fails |
 
 ## GitHub worlds recorded into the island
 
