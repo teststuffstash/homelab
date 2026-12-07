@@ -26,6 +26,9 @@ metadata:
 spec:
   entrypoint: main
   serviceAccountName: agent-coordinator
+  podSpecPatch: |
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   synchronization:
     mutexes:
       - name: automerge-stamp
