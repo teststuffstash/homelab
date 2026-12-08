@@ -31,6 +31,7 @@ World: none recorded.
 - The island's member is `python3 -m scan_island.updater` / `python3 -m scan_island.major_handoff` with `islands/scan/src` of the entry point's own checkout on `PYTHONPATH`; the old script is `bash agents/update-pr-branch.sh` / `bash agents/major-handoff.sh` of the same checkout. Both are found from the entry point's own location, never from the working directory (unverified — expected to hold; no row runs from another directory).
 - Before the member starts, the entry point prints one line on stderr: `scan-island: member=<name> impl=<new|old>`, where `<name>` is the member's name: `updater`, `major-handoff`, or the name its own bullet in this section gives. It prints nothing on stdout (unverified — expected to hold).
 - The member's stdout and stderr reach the caller unchanged (unverified — expected to hold; the stand-in prints nothing), and the entry point exits with the member's exit code.
+- The review reflex's entry point is `review-reflex.sh`, member name `review-reflex`. It takes no argument, as the old script takes none (its inputs are the environment). Its member is `python3 -m scan_island.review_tick` ([SCAN-REFLEX-RUN](review-reflex.md#scan-reflex-run)); its old script is `bash agents/review-reflex.sh` of the same checkout. Its caller is the `review-platform` CronWorkflow the AgentStack Composition renders (`argocd/resources/agentstack/composition.yaml`, the `review-{{ $stack }}` template, for the platform stack only); that template's `SCAN_ISLAND_FALLBACK` entry reverts this member alone (unverified — expected to hold; no row on this page runs the caller). ⚖ Its exit 4 (an open list it could not read) counts as erred, as the updater's does; the alternative pages on nothing when a strict read never passes. No row starts the real run from the entry point: SCAN-REFLEX-RUN's rows run it directly (unverified — expected to hold).
 - The revert path: the environment variable where a caller can set it (the `update-pr-branch` workflow's `fallback` parameter), or a one-line pull request that changes the default — each pod clones master, so it holds from the pod's next start.
 - 🚧 WIP — not held by the suite: a member is switched on a comparison whose ruled rows add reads only. Read 2026-11-30 at `dcaa6244`: the major handoff's 12 ruled rows each add one pull-commits read and remove nothing, and its 3 other rows are equal; `tests/compare.py` passes a ruled row on any difference, so the bound is that read, not a gate.
 
@@ -51,6 +52,9 @@ World: none recorded.
 | handoff-default-new | stand-in | `major-handoff.sh` | `teststuffstash/homelab 3344` | unset | 0 | `python3 -m scan_island.major_handoff teststuffstash/homelab 3344` | `scan-island: member=major-handoff impl=new` | 0 |
 | handoff-refusal-exit-kept | stand-in | `major-handoff.sh` | `teststuffstash/homelab 3344` | unset | 3 | `python3 -m scan_island.major_handoff teststuffstash/homelab 3344` | `scan-island: member=major-handoff impl=new` | 3 |
 | handoff-fallback-old | stand-in | `major-handoff.sh` | `teststuffstash/homelab 3344` | `1` | 5 | `bash agents/major-handoff.sh teststuffstash/homelab 3344` | `scan-island: member=major-handoff impl=old` | 5 |
+| reflex-default-new | stand-in | `review-reflex.sh` | none | unset | 0 | `python3 -m scan_island.review_tick` | `scan-island: member=review-reflex impl=new` | 0 |
+| reflex-fallback-old | stand-in | `review-reflex.sh` | none | `1` | 0 | `bash agents/review-reflex.sh` | `scan-island: member=review-reflex impl=old` | 0 |
+| reflex-exit-kept | stand-in | `review-reflex.sh` | none | unset | 4 | `python3 -m scan_island.review_tick` | `scan-island: member=review-reflex impl=new` | 4 |
 
 #### Does the island's member start from the entry point?
 
@@ -93,6 +97,9 @@ World: none recorded.
 | handoff-refused-not-erred | stand-in | `major-handoff.sh` | `teststuffstash/homelab 3344` | unset | 3 | `PUT /metrics/job/scan_island_member/member/major-handoff/repo/homelab` | `new` | 3 | 0 | 3 |
 | handoff-unreadable-not-erred ⚖ | stand-in | `major-handoff.sh` | `teststuffstash/homelab 3344` | unset | 4 | `PUT /metrics/job/scan_island_member/member/major-handoff/repo/homelab` | `new` | 4 | 0 | 4 |
 | handoff-crash-erred | stand-in | `major-handoff.sh` | `teststuffstash/homelab 3344` | unset | 1 | `PUT /metrics/job/scan_island_member/member/major-handoff/repo/homelab` | `new` | 1 | 1 | 1 |
+| reflex-new-ok ⚖ | stand-in | `review-reflex.sh` | none | unset | 0 | `PUT /metrics/job/scan_island_member/member/review-reflex/repo/platform` | `new` | 0 | 0 | 0 |
+| reflex-unreadable-erred ⚖ | stand-in | `review-reflex.sh` | none | unset | 4 | `PUT /metrics/job/scan_island_member/member/review-reflex/repo/platform` | `new` | 4 | 1 | 4 |
+| reflex-old-erred | stand-in | `review-reflex.sh` | none | `1` | 1 | `PUT /metrics/job/scan_island_member/member/review-reflex/repo/platform` | `old` | 1 | 1 | 1 |
 
 #### Which gateway does a run push to?
 
@@ -127,3 +134,4 @@ Proven by the promtool fixture `argocd/resources/pushgateway/scan-island-member.
 | old-erred-quiet | promtool | `scan_island_member_erred{impl="old",member="updater",repo="homelab"}` | 1 throughout | 2 hours | no |
 | handoff-erred-fires ⚖ | promtool | `scan_island_member_erred{impl="new",member="major-handoff",repo="oracle-fleet"}` | 1 throughout | 46 minutes | yes — labels `member="major-handoff"`, `repo="oracle-fleet"` |
 | no-series-quiet | promtool | none | — no sample | 2 hours | no |
+| reflex-erred-fires | promtool | `scan_island_member_erred{impl="new",member="review-reflex",repo="platform"}` | 1 throughout | 46 minutes | yes — labels `member="review-reflex"`, `repo="platform"` |

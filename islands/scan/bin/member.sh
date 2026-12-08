@@ -22,6 +22,7 @@ scan_island_run() {
     signals)       module=scan_island.signals;       script= ;;
     updater)       module=scan_island.updater;       script=update-pr-branch.sh ;;
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
+    review-reflex) module=scan_island.review_tick;   script=review-reflex.sh ;;
     *) echo "scan-island: unknown member $member" >&2; return 2 ;;
   esac
 

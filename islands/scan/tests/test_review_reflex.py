@@ -237,7 +237,7 @@ def set_body_edit(b: Board, cell: str) -> None:
 
 
 def inject_fault(b: Board, cell: str) -> None:
-    if cell == "the last-edited call exits 1":
+    if cell == "`#101`'s last-edited call exits 1":
         for pr in b.added:
             b.w.fault(last_edited(b.n(pr)), "fail")
         return

@@ -32,6 +32,7 @@ argv and the breaker actions.
 | [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) | `breaker` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `reflex-breaker`) · appending the `arbitrate` event to an `agent-summary` comment the PR already has → #3448 · ⚑ gap (2026-11-30, PR #3897 → work #3878): the sum of verdicts across every PR of one issue is not read |
 | [SCAN-REFLEX-REARM](#scan-reflex-rearm) | `rearm` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `c9-rearm`) |
 | [SCAN-REFLEX-DECORRELATE](#scan-reflex-decorrelate) | `dispatch.decorrelate_from` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `decorrelate-resolution`) · ⚑ gap (2026-11-15, PR #3418 → work #3448): reads the old proxy's `/report/latest` |
+| [SCAN-REFLEX-RUN](#scan-reflex-run) | `run` | 🚧 WIP → #4140 — rule-labelled tests in `islands/scan/tests/test_review_tick.py` over recorded worlds `pr-board` and `kube-reviewers`; no evidence publisher for this root |
 
 ### SCAN-REFLEX-GATE
 
@@ -80,7 +81,7 @@ The body's edit time is the pull request's `lastEditedAt`, read with `gh api gra
 ⚖ An unreadable last-edited read leaves that candidate not reviewable again this pass, with one warning on stderr; the pass goes on and exits 0. The read is unreadable when the call exits non-zero, or its answer is not JSON, carries a non-empty `errors`, or lacks the pull request's `number` or the key `lastEditedAt` (the three answer shapes: unverified — expected to hold; no row). The old member does the same (`agents/pr-last-edited.sh:54-57`: a warning, the commit rule alone, never an abort); the alternative is exit 4 for the whole pass.
 
 A condition a row does not state holds its passing value: armed, not a draft, none of `automerge`, `agent/error`,
-`agent/arbitrate`, `agent/blocked`, merge state CLEAN, every context green, never reviewed, no live reviewer. Check runs are grouped by
+`agent/arbitrate`, `agent/blocked`, merge state CLEAN, every context green, every required context of the default branch's rules present at head, never reviewed, no live reviewer. Check runs are grouped by
 context name. A context none of whose runs is non-CANCELLED is not green. The required contexts are the `context` values
 under `parameters.required_status_checks` of the elements of type `required_status_checks` in the default branch's rules
 read. An open list one of whose entries lacks a field the schema requires of it (`reads.open_list_entry`: `number`, `createdAt`, `mergeStateStatus`, `autoMergeRequest`, `reviewDecision`, `labels`, `headRefOid`, `baseRefName`, `headRefName`) is unreadable: no pick for any lane, one warning on stderr, exit 4. ⚖ The updater's rule for its snapshot; the
@@ -120,7 +121,7 @@ cell, `—` is "none" (in `body edit`: not read). In `body edit`, `after` = `las
 | cr-body-edit-picked | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | — | `#101` |
 | cr-body-edit-before-verdict-held | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | before | — | none |
 | cr-merge-commit-body-edit-picked ⚖ | pr-board | `#101` → master | BEHIND | green | the reviewer bot's CHANGES_REQUESTED | one commit with two parents | after | — | `#101` |
-| cr-last-edited-unreadable-held ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | the last-edited call exits 1 | none (warning) |
+| cr-last-edited-unreadable-held ⚖ | pr-board | `#101` → master | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | none | after | `#101`'s last-edited call exits 1 | none (warning) |
 | blocked-cr-new-commit-held ⚖ | pr-board | `#101` → master, labelled `agent/blocked` | CLEAN | green | the reviewer bot's CHANGES_REQUESTED | one commit with one parent | — | — | none |
 | blocked-oldest-next-picked ⚖ | pr-board | `#101` → master, created 10:00, labelled `agent/blocked`; `#102` → master, created 11:00 | CLEAN | green | never reviewed | — | — | — | `#102` |
 
@@ -203,7 +204,7 @@ purpose). A draft is not armed, an un-armed PR of another author is not armed, a
 started with (the old member: `agents/review-reflex.sh:209-210`).
 
 **World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here); every row's `#101` is un-armed, not a draft, and its author is overridden to `app/homelab-agents-1234`,
-the worker App's login as `gh pr list` prints it. The default branch is `master`.
+the worker App's login as `gh pr list` prints it. The recorded pull requests a row does not name are not armed in any row: three are un-armed and of another author than the worker, and the fourth is armed. The default branch is `master`.
 
 Legend — `arm?`: `armed` = exactly one `gh pr merge 101 --auto --squash`; `not armed` = none; `arm-failed` = that one call,
 one warning, exit 0.
@@ -253,5 +254,51 @@ expected to become the gateway's `GET /sessions?task=` read or to retire with th
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "SCAN-REFLEX-DECORRELATE.md"
+
+</details>
+
+### SCAN-REFLEX-RUN
+
+The run is `python3 -m scan_island.review_tick`; it takes no argument. Its inputs are the environment: `SCAN_STACK`, `AGENT_REPOS`, `ORG` (unset: `teststuffstash` — unverified — expected to hold; no row names an owner), `REVIEW_CONCURRENCY` (unset: 2 — unverified — expected to hold; no row starts more than one launcher at once), `REVIEWER_NS` (unset: `<SCAN_STACK>-agents` when `SCAN_STACK` is set and non-empty, else `agent-coordinator`), `SCAN_ISLAND_STACKS_FILE` (unset: `agents/stacks.json` of the module's own checkout), and what the decision per repo reads (`REVIEWER_LOGIN`, `WORKER_AUTHOR`, `DEFAULT_BRANCH`, `REVIEW_ROUNDS_MAX`, as [SCAN-REFLEX-PICK](#scan-reflex-pick), [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) and [SCAN-REFLEX-REARM](#scan-reflex-rearm) read them).
+
+The repos: with `SCAN_STACK` set and non-empty, the repos of that stack in the stacks file, sorted, each once; otherwise `AGENT_REPOS` split on spaces when it is set and non-empty (unverified — expected to hold; no row sets it), else every stack's repos, sorted, each once — and then without the repos of every stack whose `graduated` is `true` (the old member: `agents/review-reflex.sh:41-66`).
+
+The gate: the repos go to `bash agents/slo-teeth.sh --filter <repo>…`, and the repos it keeps to `bash agents/reviewer-optout.sh --filter <repo>…`, both of the module's own checkout. Each prints the repos it keeps, one per line, on stdout; its stderr reaches the run's stderr (unverified — expected to hold; no row reads the run's stderr or `reviewer-optout.sh`'s arguments); its exit code is not read — each helper decides its own fail-open or fail-closed (the old member: `:74`, `:142`). When either keeps no repo the run prints `review-tick: no repo is clear to review this pass` on stderr (that line: unverified — expected to hold; no row reads stderr), makes no other call and exits 0.
+
+The reap: then, before any GitHub read (the order against GitHub reads: unverified — expected to hold; no row), `kubectl -n <ns> delete pod -l app=agent-reviewer --field-selector status.phase==Succeeded --ignore-not-found` and the same call with `status.phase==Failed`, `<ns>` being `REVIEWER_NS` as above; the exit of either is not read (the old member: `:153-156`).
+
+The live reviewers: then one read, `kubectl -n <ns> get pods -l app=agent-reviewer --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`; each item's labels `project` and `pr` name a pull request under review. ⚖ An unreadable answer — a non-zero exit, an answer that is not JSON, or one without an `items` list — counts as no pull request under review, with one warning on stderr (the warning: unverified — expected to hold; no row reads stderr), and the run goes on: the launcher itself refuses a live pod of the same pull request and head with exit 3 (`agents/reviewer-session.sh:1342-1350`). The alternative, no launch this pass, stops every lane on a kube fault.
+
+Per repo, in the order above: the review reflex's decision for `<ORG>/<repo>` — [SCAN-REFLEX-REARM](#scan-reflex-rearm), [SCAN-REFLEX-PICK](#scan-reflex-pick), [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) — with the `pr` labels of the live items whose `project` is the repo as `--reviewing`. ⚖ A repo whose open list is unreadable (its `gh pr list` call exits non-zero, or the answer is unreadable as SCAN-REFLEX-PICK states) launches nothing, one warning on stderr names it (the warning: unverified — expected to hold; no row reads stderr; the next repo: no world records a second repo), and the run goes on to the next repo and exits 4 at the end; the alternative, the old member's abort of the whole tick (`:181-185`), leaves every later repo unreviewed.
+
+The launches: each pick that SCAN-REFLEX-PICK prints a `dispatch` line for starts `bash agents/reviewer-session.sh <repo> <n>` of the module's own checkout — `<repo>` the name without the owner — followed by `--rubric .agents/review-goal.md` for a `goal/**` head, then `--loop-ns <SCAN_STACK>-agents` when `SCAN_STACK` is set and non-empty (a launch with `SCAN_STACK` unset, in namespace `agent-coordinator`: unverified — expected to hold; no row, since `kube-reviewers` is recorded in `platform-agents`); in the order of the decisions (repos as above, lanes by base name), with at most `REVIEW_CONCURRENCY` started and not yet exited at once. A launcher's stdout and stderr reach the run's; its exit code does not change the run's; and the run exits only after every launcher it started has exited (the old member: `:527-559`, `:561` `wait`; the last: unverified — expected to hold; no row has a launcher outlive the decisions).
+
+The exit is 0, or 4 when an open list was unreadable. Not carried from the old member: the rail probe ([SCAN-REFLEX-GATE](#scan-reflex-gate)'s `⚑ gap`) and `--decorrelate-from` ([SCAN-REFLEX-DECORRELATE](#scan-reflex-decorrelate)'s `⚑ gap`); no launch carries either (unverified — expected to hold; no row gives a rail or a decorrelation input).
+
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here) serves the reads of `teststuffstash/homelab` and `kube-reviewers` the live read; each row's cells are value overrides on them. `#101` and `#201` are derived elements of `pr-board`'s open list, as in SCAN-REFLEX-PICK (copied from a recorded element, number and cells overridden): armed, not a draft, no label, merge state CLEAN, every context green and every required context of `master`'s rules present at head, never reviewed, head `fix/y`, base `master` unless the row says otherwise; neither trips a breaker. A recorded pull request a row does not name is no candidate, takes no lane and is not armed (three are un-armed and of another author than the worker; the armed one is CHANGES_REQUESTED with no commit after its newest verdict). The live list holds the items the `live reviewer pods` cell names — each derived from a recorded item, labels `project` and `pr` overridden, phase `Running` — and no other. The stacks file holds exactly the stacks the `stacks file` cell names, none graduated unless the cell says so. `slo-teeth.sh`, `reviewer-optout.sh` and `reviewer-session.sh` are stand-in processes that record their arguments; the two filters print the repos the `kept` cell gives, and the launcher exits 0 unless the `fault` cell says otherwise. `REVIEW_CONCURRENCY` is unset unless the row gives it; `AGENT_REPOS` and `REVIEWER_NS` are unset in every row.
+
+Legend — `kept`: `<slo-teeth's repos> / <optout's repos>`; `—` = that helper is not called. `kube calls?`: `reap, live` = the two reap calls, then the live read, in namespace `platform-agents`; `none` = no `kubectl` call. `launches?`: each start's arguments after `bash agents/reviewer-session.sh`, in start order; `none` = no start. In an input cell, `—` is "none".
+
+#### Which repos does a run gate, and what does it start?
+
+| description | world | `SCAN_STACK` | stacks file | kept | `REVIEW_CONCURRENCY` | live reviewer pods | open PRs | fault | slo-teeth argv? | kube calls? | launches? | exit? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| stack-repos-gated | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab`, `agent-runtime`; `sleep` → `sleep-tracking` | none / — | — | — | — | — | `--filter agent-runtime homelab` | none | none | 0 |
+| global-drops-graduated | `pr-board`; `kube-reviewers` | unset | `platform` (graduated) → `homelab`; `sleep` → `sleep-tracking` | none / — | — | — | — | — | `--filter sleep-tracking` | none | none | 0 |
+| optout-keeps-none | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / none | — | — | — | — | `--filter homelab` | none | none | 0 |
+| one-pick-one-launch | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | — | `#101` → master | — | `--filter homelab` | `reap, live` | `homelab 101 --loop-ns platform-agents` | 0 |
+| live-reviewer-holds-lane | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | `project=homelab`, `pr=101` | `#101` → master | — | `--filter homelab` | `reap, live` | none | 0 |
+| live-pod-other-repo | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | `project=agent-runtime`, `pr=101` | `#101` → master | — | `--filter homelab` | `reap, live` | `homelab 101 --loop-ns platform-agents` | 0 |
+| live-read-unreadable-launches ⚖ | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | — | `#101` → master | the live read exits 1 | `--filter homelab` | `reap, live` | `homelab 101 --loop-ns platform-agents` | 0 |
+| goal-head-rubric | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | — | `#101` → master, head `goal/x` | — | `--filter homelab` | `reap, live` | `homelab 101 --rubric .agents/review-goal.md --loop-ns platform-agents` | 0 |
+| two-lanes-one-at-a-time | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | 1 | — | `#101` → master; `#201` → `goal/x` | — | `--filter homelab` | `reap, live` | `homelab 201 --loop-ns platform-agents`, then `homelab 101 --loop-ns platform-agents` started after the first exited | 0 |
+| launcher-refusal-not-read | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | — | `#101` → master | the launcher exits 3 | `--filter homelab` | `reap, live` | `homelab 101 --loop-ns platform-agents` | 0 |
+| open-list-unreadable-exit-4 ⚖ | `pr-board`; `kube-reviewers` | `platform` | `platform` → `homelab` | `homelab` / `homelab` | — | — | `#101` → master | the `gh pr list` call exits 1 | `--filter homelab` | `reap, live` | none | 4 |
+
+The reading of each authored row (description ignored): the repos follow from `SCAN_STACK` and the stacks-file cell by the repos sentence; the gate rows stop at the `kept` cell by the gate sentence; the kube calls follow from the reap and live sentences, the namespace from `REVIEWER_NS` unset and `SCAN_STACK`; each launch follows from the World paragraph (the derived PR is a candidate that trips nothing, every recorded one is not), the `live reviewer pods` cell (`--reviewing` is the live items of the same `project`), the launches sentence and SCAN-REFLEX-PICK's lane order (`goal/x` before `master`); the exit from the exit and per-repo sentences.
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "SCAN-REFLEX-RUN.md"
 
 </details>
