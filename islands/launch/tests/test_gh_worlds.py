@@ -30,7 +30,7 @@ def digest(value) -> str:
 
 
 def test_the_world_ids() -> None:
-    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-4193-fix-round"]
+    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-4193-fix-round", "homelab-open-prs"]
 
 
 def test_the_answers_match_the_recorded_digests() -> None:
@@ -198,3 +198,48 @@ def test_fix_round_issue_arbitrate() -> None:
 def test_fix_round_unrecorded_call_raises() -> None:
     with pytest.raises(WorldError):
         load_gh_world(FR).answer(R + "/pulls/4193/files")
+
+
+OP = "homelab-open-prs"
+OPEN = "GET /repos/teststuffstash/homelab/pulls?state=open&per_page=100"
+
+
+def test_open_prs_provenance_and_digest() -> None:
+    prov = load_gh_world(OP).provenance
+    assert [c["call"] for c in prov["calls"]] == [OPEN]
+    entry = prov["calls"][0]
+    assert entry["file"] == "pulls@state=open&per_page=100.json"
+    assert prov["recorder"] == "islands/launch/scripts/record_gh_world.py"
+    raw = (GH_WORLDS / OP / entry["file"]).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == entry["sha256"]
+
+
+def test_open_prs_is_one_page_with_a_pr() -> None:
+    prs = load_gh_world(OP).answer(OPEN)
+    assert isinstance(prs, list)
+    assert 1 <= len(prs) < 100
+
+
+def test_open_prs_each_pr_has_the_fields_the_rows_read() -> None:
+    for pr in load_gh_world(OP).answer(OPEN):
+        assert isinstance(pr, dict)
+        assert pr["state"] == "open"
+        assert isinstance(pr["number"], int)
+        assert pr["body"] is None or isinstance(pr["body"], str)
+        assert isinstance(pr["head"]["ref"], str)
+        assert isinstance(pr["base"]["ref"], str)
+        assert isinstance(pr["labels"], list)
+        assert isinstance(pr["draft"], bool)
+        assert isinstance(pr["user"]["login"], str)
+        assert "auto_merge" in pr
+        assert pr["auto_merge"] is None or isinstance(pr["auto_merge"], dict)
+
+
+def test_open_prs_numbers_are_distinct() -> None:
+    numbers = [pr["number"] for pr in load_gh_world(OP).answer(OPEN)]
+    assert len(numbers) == len(set(numbers))
+
+
+def test_open_prs_closed_list_is_not_recorded() -> None:
+    with pytest.raises(WorldError):
+        load_gh_world(OP).answer("GET /repos/teststuffstash/homelab/pulls?state=closed&per_page=100")
