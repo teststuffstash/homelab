@@ -1210,11 +1210,16 @@ witem 314 "gateway: a seat on an open issue" OPEN '["agent/blocked"]' "[$(wc_ $'
 witem 315 "gateway: names the full form" OPEN '[]' "[$(wc_ $'intake: seat — after teststuffstash/homelab#903 merges (not other/repo#904)\nblocked-on: human' 2026-10-10T00:00:00Z $B true)]"
 # a pile pr-hold (agent/review, its open PR parked on a human) whose issue's marker target closed: stale too
 witem 316 "gateway: in review, PR parked, its marker target closed" OPEN '["agent-fix","agent/review"]' "[$(wc_ $'waiting on the catalog\nblocked-on: issue=905' 2026-10-15T00:00:00Z $B true)]"
+# a marker target that is a Goal: it stays OPEN after its assembly merges — landed once it carries goal/post-launch
+# (#906, the label applied 10-25); an OPEN Goal without that label is still a wait (#907)
+witem 317 "gateway: waits on a Goal now post-launch" OPEN '["agent/blocked"]' "[$(wc_ $'intake: seat — waits on the Goal\nblocked-on: issue=906' 2026-10-15T00:00:00Z $B true)]"
+witem 318 "gateway: waits on a Goal still assembling" OPEN '["agent/blocked"]' "[$(wc_ $'intake: seat — waits on the Goal\nblocked-on: issue=907' 2026-10-15T00:00:00Z $B true)]"
 jq -s . "$WISS.rows" > "$WISS"
 WREFS="$TMP/wait-refs.json"
 jq -n '{"900": {state: "CLOSED", closed_at: "2026-10-25T00:00:00Z"}, "901": {state: "MERGED", closed_at: "2026-10-25T00:00:00Z"},
         "902": {state: "MERGED", closed_at: "2026-10-05T00:00:00Z"}, "950": {state: "OPEN", closed_at: null},
-        "903": {state: "MERGED", closed_at: "2026-10-25T00:00:00Z"}, "905": {state: "CLOSED", closed_at: "2026-10-25T00:00:00Z"}}' > "$WREFS"
+        "903": {state: "MERGED", closed_at: "2026-10-25T00:00:00Z"}, "905": {state: "CLOSED", closed_at: "2026-10-25T00:00:00Z"},
+        "906": {state: "OPEN", closed_at: null, post_launch_at: "2026-10-25T00:00:00Z"}, "907": {state: "OPEN", closed_at: null, post_launch_at: null}}' > "$WREFS"
 wreceipt() { # <day> <run> <mode> <ts> <ruled-json>
   mkdir -p "$TSW2/homelab/intake-gateway-$1/$2"
   jq -n --arg m "$3" --arg ts "$4" --argjson r "$5" '{schema:"island-intake-receipt/v1", island:"gateway", mode:$m, ts:$ts, session_ran:true, inputs:[], ruled:$r,
@@ -1246,20 +1251,31 @@ esac
   && [ "$(jq -c '.inputs[] | select(.number == 303) | [.parked_at, .unchanged_reads, has("days_parked")]' "$TMP/wsel.json")" = '["2026-10-12T00:00:00Z",1,false]' ] \
   && ok "a row carries the parking TIMESTAMP (never days parked); a label-only wait is dated and authored by its label event" \
   || bad "wait row shape" "$(jq -c '.inputs[] | select(.number == 311 or .number == 303)' "$TMP/wsel.json")"
-[ "$(jq -r '[.inputs[] | select(.kind == "reread") | "\(.number):\(.stale.target):\(.stale.target_state)"] | join(" ")' "$TMP/wsel.json")" = "308:900:CLOSED 309:901:MERGED 315:903:MERGED 316:905:CLOSED" ] \
+[ "$(jq -r '[.inputs[] | select(.kind == "reread") | "\(.number):\(.stale.target):\(.stale.target_state)"] | join(" ")' "$TMP/wsel.json")" = "308:900:CLOSED 309:901:MERGED 315:903:MERGED 316:905:CLOSED 317:906:OPEN" ] \
   && ok "stale: a marker target closed (#308 → issue=900, #316 → issue=905), a #<n> the parking named merged AFTER it (#309 → #901, though a receipt ruled it unchanged before the merge; #315 → the full form teststuffstash/homelab#903, never other/repo#904); not #310 (#902 merged before), not #314 (#950 open)" \
   || bad "wait stale" "$(jq -c '[.inputs[] | select(.kind == "reread")]' "$TMP/wsel.json")"
-jq -e '[.inputs[] | select(.kind == "reread") | .id] == ["'"$H"'#308", "'"$H"'#309", "'"$H"'#315", "'"$H"'#316"]' "$TMP/wsel.json" >/dev/null \
+{ [ "$(jq -c '.inputs[] | select(.number == 317) | .stale | [.target_state, .target_closed_at, .target_post_launch_at]' "$TMP/wsel.json")" = '["OPEN",null,"2026-10-25T00:00:00Z"]' ] \
+    && ! jq -e '.inputs[] | select(.number == 318)' "$TMP/wsel.json" >/dev/null; } \
+  && ok "stale: a marker target that is an OPEN Goal carrying goal/post-launch has landed (#317 → issue=906, dated by the label); an OPEN Goal without it is still a wait (#318 → issue=907)" \
+  || bad "wait stale post-launch" "$(jq -c '[.inputs[] | select(.number == 317 or .number == 318)]' "$TMP/wsel.json")"
+jq -e '[.inputs[] | select(.kind == "reread") | .id] == ["'"$H"'#308", "'"$H"'#309", "'"$H"'#315", "'"$H"'#316", "'"$H"'#317"]' "$TMP/wsel.json" >/dev/null \
   && ok "…a stale row carries the pile's id (<owner/repo>#<n>) so its ruling is the re-read's receipt line" || bad "stale id" "$(jq -c '[.inputs[] | select(.kind == "reread") | .id]' "$TMP/wsel.json")"
 [ "$(jq -c '[(.prior | length), .counts.read]' "$TMP/wsel.json")" = '[1,1]' ] \
   && ok "the APPLY receipts' wait records ride as prior (the ledger's input); the read wait counts as read" || bad "wait prior" "$(jq -c '{p: .prior, c: .counts}' "$TMP/wsel.json")"
-wsel; [ "$(jq -c '[.counts.waits, .counts.over_cap, .counts.stale, .counts.inputs]' "$TMP/wsel.json")" = '[6,4,4,10]' ] \
+wsel; [ "$(jq -c '[.counts.waits, .counts.over_cap, .counts.stale, .counts.inputs]' "$TMP/wsel.json")" = '[6,4,5,11]' ] \
   && [ "$(wids)" = "312@2026-10-10/released 302@2026-10-05/released 302@2026-10-08/released 301@2026-10-10/released 305@2026-10-10/released 309@2026-10-10/standing" ] \
   && ok "INTAKE_WAIT_MAX (default 6) caps the waits, released first; stale rows are not capped" || bad "wait cap" "$(jq -c .counts "$TMP/wsel.json") $(wids)"
 wreceipt 2026-10-26 c apply 2026-10-26T05:00:00Z "[{\"input\":\"$H#308\",\"outcome\":\"unchanged\",\"refs\":[]}]"
-wsel; [ "$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")" = "309 315 316" ] \
+wsel; [ "$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")" = "309 315 316 317" ] \
   && ok "a receipt that listed the item AFTER its target closed ends the stale re-read (#308)" || bad "stale ledger" "$(jq -c '[.inputs[] | select(.kind == "reread")]' "$TMP/wsel.json")"
 rm -rf "$TSW2/homelab/intake-gateway-2026-10-26"
+wreceipt 2026-10-24 d apply 2026-10-24T05:00:00Z "[{\"input\":\"$H#317\",\"outcome\":\"unchanged\",\"refs\":[]}]"
+wsel; r1="$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")"
+wreceipt 2026-10-26 c apply 2026-10-26T05:00:00Z "[{\"input\":\"$H#317\",\"outcome\":\"unchanged\",\"refs\":[]}]"
+wsel; r2="$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")"
+[ "$r1" = "308 309 315 316 317" ] && [ "$r2" = "308 309 315 316" ] \
+  && ok "…for a post-launch Goal the instant is the label's: a receipt BEFORE it does not hide the row, one AFTER it ends the re-read (#317)" || bad "stale ledger post-launch" "before: $r1 / after: $r2"
+rm -rf "$TSW2/homelab/intake-gateway-2026-10-24" "$TSW2/homelab/intake-gateway-2026-10-26"
 WISL=agent-loop wsel; [ "$(wids)" = "306@2026-10-10/released" ] && ok "another island's wait is that island's (#306 → agent-loop)" || bad "wait island" "got: $(wids)"
 jq '{"900": .["900"], "901": .["901"]}' "$WREFS" > "$TMP/wrefs-short.json"
 WREFS_OVR="$TMP/wrefs-short.json" wsel; rc=$?
@@ -1306,6 +1322,11 @@ nrefs OPEN ""
 npile
 { ! jq -e '.inputs[] | select(.number == 401)' "$TMP/npile.json" >/dev/null && jq -e '.counts.reread_recent == 1' "$TMP/npile.json" >/dev/null; } \
   && ok "…and stays hidden while that ref is open" || bad "pile receipt ref open" "$(jq -c '{c: .counts, i: [.inputs[].number]}' "$TMP/npile.json")"
+jq -n --argjson t "$NT" '{($t|tostring): {state: "OPEN", closed_at: null, post_launch_at: "2026-10-25T05:00:00Z"}}' > "$NREFS"
+npile
+{ jq -e --argjson t "$NT" '[.inputs[] | select(.number == 401) | .stale] == [{target: $t, target_state: "OPEN", target_closed_at: null, why: "goal/post-launch after the last re-read", target_post_launch_at: "2026-10-25T05:00:00Z"}]' "$TMP/npile.json" >/dev/null; } \
+  && ok "…an OPEN ref that took goal/post-launch after the receipt re-presents it too (a Goal lands without closing)" \
+  || bad "pile receipt ref post-launch" "$(nstale) $(head -c 300 "$TMP/npile.err")"
 rm -rf "$TSN"
 nrec 2026-10-22 2026-10-22T05:00:00Z unchanged "[\"other/repo#$NT\", \"$H#401\"]"
 echo '{}' > "$NREFS"
@@ -1363,11 +1384,11 @@ WAIT_MAX=6 PILE_JSON="$WISS" PRS_JSON="$TMP/wait-prs.json" REFS_JSON="$WREFS" TS
   && ok "the brief lists \`wait:\` (one row per parking comment) and the stale re-reads under \`reread:\`" || bad "wait brief" "rc=$rc $(tail -3 "$TMP/run.log")"
 # the merge keeps the PILE row (its `wait` and `pr`) and adds only `stale`: #309 stays `seat`, #316 `pr-hold` (PR #920);
 # #315 is the pile's seat too; #308 (agent/blocked + an issue marker) is the pile's `agent/blocked`
-[ "$(jq -c '[.counts.waits, .counts.stale]' "$TMP/up/inputs.json" 2>/dev/null)" = '[6,4]' ] \
+[ "$(jq -c '[.counts.waits, .counts.stale]' "$TMP/up/inputs.json" 2>/dev/null)" = '[6,5]' ] \
   && [ "$(jq '[.inputs[] | select(.id == "'"$H"'#309" or .id == "'"$H"'#316")] | length' "$TMP/up/inputs.json")" = 2 ] \
   && [ "$(jq -c '[.inputs[] | select(.kind == "reread" and .stale != null) | [.number, .wait, .stale.target, (.pr // null)]] | sort' "$TMP/up/inputs.json")" \
-       = '[[308,"agent/blocked",900,null],[309,"seat",901,null],[315,"seat",903,null],[316,"pr-hold",905,920]]' ] \
-  && ok "inputs.json: 6 waits + 4 stale; a stale wait the pile also re-reads is ONE input — the pile's \`wait\` kept (seat, agent/blocked, pr-hold with its PR), only \`stale\` added" \
+       = '[[308,"agent/blocked",900,null],[309,"seat",901,null],[315,"seat",903,null],[316,"pr-hold",905,920],[317,"agent/blocked",906,null]]' ] \
+  && ok "inputs.json: 6 waits + 5 stale; a stale wait the pile also re-reads is ONE input — the pile's \`wait\` kept (seat, agent/blocked, pr-hold with its PR), only \`stale\` added" \
   || bad "wait merge" "$(jq -c '[.counts, [.inputs[] | select(.kind == "reread") | [.number, .wait, .stale.target, .pr]]]' "$TMP/up/inputs.json" 2>/dev/null)"
 [ "$(jq '.counts.inputs as $n | [.counts.dig, .counts.members, .counts.rereads, .counts.gaps, .counts.escapes, .counts.waits, .counts.stale] | add == $n' "$TMP/up/inputs.json")" = true ] \
   && ok "the source split is disjoint: dig + member + reread + gap + escape + wait + stale = inputs" || bad "split sum" "$(jq -c .counts "$TMP/up/inputs.json")"
@@ -1387,7 +1408,7 @@ WAIT_MAX=6 PILE_JSON="$WISS" PRS_JSON="$TMP/wait-prs.json" REFS_JSON="$WREFS" TS
   || bad "wait ledger in receipt" "$(jq -c '{wait_ledger, wait_proposals, wait_proposals_dropped}' "$TMP/up/receipt.json" 2>/dev/null)"
 grep -q '^## Wait records' <(jq -r '.wait_records' "$TMP/up/receipt.json" 2>/dev/null) && [ -s "$TMP/up/wait-ledger.json" ] \
   && ok "the report's \`## Wait records\` section rides the receipt verbatim; wait-ledger.json is uploaded beside it" || bad "wait records md" "$(jq -c .wait_records "$TMP/up/receipt.json" 2>/dev/null | head -c 200)"
-{ grep -qx 'island_intake_source_inputs{source="wait"} 6' "$TMP/pgw.body" && grep -qx 'island_intake_source_inputs{source="stale"} 4' "$TMP/pgw.body" \
+{ grep -qx 'island_intake_source_inputs{source="wait"} 6' "$TMP/pgw.body" && grep -qx 'island_intake_source_inputs{source="stale"} 5' "$TMP/pgw.body" \
     && grep -qx 'island_intake_wait_records{class="R"} 2' "$TMP/pgw.body" && grep -qx 'island_intake_wait_records{class="H"} 1' "$TMP/pgw.body" \
     && grep -qx 'island_intake_false_waits 2' "$TMP/pgw.body" && grep -qx 'island_intake_false_wait_items 2' "$TMP/pgw.body"; } 2>/dev/null \
   && ok "gauges: wait/stale inputs, records by class (intake-written: R=2 H=1), the false-wait KPI (2) and its distinct items" \

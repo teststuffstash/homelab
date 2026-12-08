@@ -104,7 +104,8 @@
 #               other than `deferred`: an unchanged wait is not re-read daily, and the receipt is
 #               the ledger of that (the dig source's pattern) — unless a target the comment that dates
 #               the wait names (`#<n>`, `blocked-on: issue|pr=<n>`), or the newest such receipt line
-#               names in its `refs` (this repo's only), closed or merged AFTER that receipt:
+#               names in its `refs` (this repo's only), closed or merged AFTER that receipt (an OPEN
+#               target labelled `goal/post-launch` landed when the label was applied — landed_at):
 #               the row then re-presents carrying `stale` (ref_states, read only for hidden waits that
 #               name one; seam INTAKE_REFS_JSON). Never a Goal or a container; an
 #               issue carrying any OTHER `agent/*` label is the loop's, not a wait — UNLESS its
@@ -179,14 +180,16 @@
 #   minus     = every wait id an APPLY receipt of the lookback lists (outcome ≠ deferred): read once
 #   cap       = INTAKE_WAIT_MAX (default 6) per sitting: released first (oldest release first), then standing
 #   prior     = the `waits` records of those receipts — the ledger's input (islands/intake/scripts/intake-wait-ledger.py)
-#   stale     = NOT waits to classify: OPEN items whose newest marker names `issue=<n>` / `pr=<n>` that is
-#               closed or merged, or whose unreleased human parking names `#<n>` that closed or merged AFTER it —
+#   stale     = NOT waits to classify: OPEN items whose newest marker names `issue=<n>` / `pr=<n>` that
+#               landed, or whose unreleased human parking names `#<n>` that landed AFTER it —
 #               rows `kind: reread` (id `<owner/repo>#<n>`, the pile's) carrying `stale`, which the sitting
 #               re-reads at once (step R), whatever the age floor; minus an APPLY receipt that listed the id
-#               AFTER the target closed. Target states: ONE batched GraphQL read (ref_states).
+#               AFTER the target landed. Landed (landed_at) = closed or merged, or — a Goal stays OPEN after
+#               its assembly merges — an OPEN issue labelled `goal/post-launch`, at the instant that label
+#               was applied. Target states: ONE batched GraphQL read (ref_states).
 # Exit codes as above (2 = the issue read, the target read or the bucket failed). Seams: INTAKE_ISSUES_JSON
 # (the normalized item array: comments[].author.is_bot, events[]) + INTAKE_REFS_JSON ({"<n>": {state,
-# closed_at}}) + INTAKE_TS_DIR + INTAKE_NOW. The pile's re-read ledger uses the same target read: a receipt
+# closed_at, post_launch_at?}}) + INTAKE_TS_DIR + INTAKE_NOW. The pile's re-read ledger uses the same target read: a receipt
 # that ruled a wait `unchanged` BEFORE a target its parking names closed does not hide it.
 #
 # --list-islands (homelab#3579): the islands the scheduled run holds a sitting for — one name per line,
@@ -885,8 +888,9 @@ blocked_on_def() {
   esac
 }
 
-# ref_states <numbers…> → {"<n>": {state: OPEN|CLOSED|MERGED|missing, closed_at}} — issues and PRs of $REPO in
-# ONE GraphQL read (aliases). Seam INTAKE_REFS_JSON (a number it lacks is a failed read). Return 1 on a failed
+# ref_states <numbers…> → {"<n>": {state: OPEN|CLOSED|MERGED|missing, closed_at, post_launch_at}} — issues and
+# PRs of $REPO in ONE GraphQL read (aliases). post_launch_at: an OPEN issue carrying `goal/post-launch` → the
+# instant that label was last applied (its issue's last update when the event is out of the read), else null. Seam INTAKE_REFS_JSON (a number it lacks is a failed read). Return 1 on a failed
 # read: an unread target is never "still open". A number GitHub does not resolve (deleted) is `missing`.
 ref_states() {
   [ $# -gt 0 ] || { printf '{}'; return 0; }
@@ -898,7 +902,7 @@ ref_states() {
   fi
   q="query { repository(owner: \"${REPO%%/*}\", name: \"${REPO#*/}\") {"
   for n in "$@"; do
-    q="$q r$n: issueOrPullRequest(number: $n) { __typename ... on Issue { state closedAt } ... on PullRequest { state mergedAt closedAt } }"
+    q="$q r$n: issueOrPullRequest(number: $n) { __typename ... on Issue { state closedAt updatedAt labels(first: 50) { nodes { name } } timelineItems(last: 100, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } ... on PullRequest { state mergedAt closedAt } }"
   done
   q="$q } }"
   # a NOT_FOUND alias makes gh exit 1 with the rest of the data intact — the data decides, not the exit
@@ -906,9 +910,17 @@ ref_states() {
   printf '%s' "$out" | jq -e '.data.repository | type == "object"' >/dev/null 2>&1 \
     || { echo "intake-select: the target-state read (GraphQL) failed" >&2; return 1; }
   printf '%s' "$out" | jq -c '.data.repository | to_entries | map({key: (.key | ltrimstr("r")),
-    value: (if .value == null then {state: "missing", closed_at: null}
-            else {state: .value.state, closed_at: (.value.mergedAt // .value.closedAt)} end)}) | from_entries'
+    value: (if .value == null then {state: "missing", closed_at: null, post_launch_at: null}
+            else {state: .value.state, closed_at: (.value.mergedAt // .value.closedAt),
+                  post_launch_at: (.value | if .state == "OPEN" and any(.labels.nodes[]?; .name == "goal/post-launch")
+                    then ([.timelineItems.nodes[]? | select(.label.name == "goal/post-launch") | .createdAt] | last) // .updatedAt
+                    else null end)} end)}) | from_entries'
 }
+
+# landed_at (of one ref_states value) → the instant the work a wait stands on reached master, or null while it
+# has not: closed/merged, or an OPEN issue in `goal/post-launch` (a Goal does not close when its assembly merges).
+# shellcheck disable=SC2016  # a jq program, not a shell expansion
+JQ_LANDED='def landed_at: if .state == "CLOSED" or .state == "MERGED" then (.closed_at // "") elif .state == "OPEN" then .post_launch_at else null end;'
 
 # island_numbers <items json file> → the numbers of the items $ISLAND owns (island_of_issue over title +
 # Touches, the pile's membership), one per line. ONE grep per island over every title, ONE parser run.
@@ -1029,7 +1041,7 @@ cmd_wait() {
   sel="$(jq -n --arg island "$ISLAND" --arg repo "$REPO" --arg repo_re "$re" --arg ts "$ts" --arg today "$today" \
       --argjson now "$now" --argjson lookback "$lookback" --argjson stand "$stand" --argjson wmax "$wmax" --argjson dmax "$dmax" \
       --argjson m "$members" --argjson refs "$refs" --slurpfile items <(printf '%s' "$witems") \
-      --slurpfile r <(printf '%s' "$receipts" | grep -v '^$' || true) "$bod $JQ_REFS $JQ_WAIT $JQ_RECEIPTS"'
+      --slurpfile r <(printf '%s' "$receipts" | grep -v '^$' || true) "$bod $JQ_REFS $JQ_WAIT $JQ_RECEIPTS $JQ_LANDED"'
     ($now - $lookback * 86400) as $cut | ($now - $stand * 86400) as $old
     | ruled_ids($r) as $read
     | [ applied($r) | (.ts // "") as $t | .ruled[]? | select(.outcome != "deferred") | {id: .input, t: ($t | ts), o: .outcome} ] as $lines
@@ -1059,12 +1071,13 @@ cmd_wait() {
       | sort_by(.parked_at | ts) as $standing
     | [ ($released + $standing)[] | select(.id as $i | $read | index($i) | not) ] as $free
     | [ $walked[] | . as $w | targets_of[] | . as $t | ($refs[($t.n | tostring)] // {state: "missing"}) as $s
-        | select($s.state == "CLOSED" or $s.state == "MERGED")
-        | select($t.since == null or (($s.closed_at // "") | ts) > ($t.since | ts))
+        | ($s | landed_at) as $at | select($at != null)
+        | select($t.since == null or ($at | ts) > ($t.since | ts))
         | ($repo + "#" + ($w.i.number | tostring)) as $id
-        | select(any($lines[]; .id == $id and .t > (($s.closed_at // "") | ts)) | not)
+        | select(any($lines[]; .id == $id and .t > ($at | ts)) | not)
         | {id: $id, kind: "reread", number: $w.i.number, title: $w.i.title, wait: "stale",
-           stale: {target: $t.n, target_state: $s.state, target_closed_at: $s.closed_at, why: $t.why}} ]
+           stale: ({target: $t.n, target_state: $s.state, target_closed_at: $s.closed_at, why: $t.why}
+                   + (if $s.state == "OPEN" then {target_post_launch_at: $at} else {} end))} ]
       | unique_by(.id) as $stale
     | {schema: "island-intake-select/v1", island: $island, source: "wait", ts: $ts,
        counts: {released: ($released | length), standing: ($standing | length),
@@ -1076,7 +1089,7 @@ cmd_wait() {
        inputs: ($free[0:$wmax] + $stale), prior: [ applied($r) | (.waits // [])[] ]}')" \
     || { echo "intake-select: wait selection jq failed" >&2; exit 2; }
   printf '%s' "$sel" | jq -r '.inputs[] | if .kind == "wait" then "\(.id)\t\(.writer)\t\(.release // "-")"
-    else "\(.id)\tstale\t\(.stale.why) #\(.stale.target) \(.stale.target_state)" end' >&2
+    else "\(.id)\tstale\t\(.stale.why) #\(.stale.target) \(.stale.target_state)\(if .stale.target_post_launch_at then " goal/post-launch" else "" end)" end' >&2
   emit_sel "$sel" "waits to read or stale waits"
 }
 
@@ -1329,12 +1342,13 @@ if [ "$SOURCE" = pile ]; then
   sel="$(jq -n --arg island "$ISLAND" --arg repo "$REPO" --arg today "$(date -u -d "@$now" +%Y-%m-%d)" \
       --argjson now "$now" --argjson every "$every" --argjson age "$REREAD_AGE_D" --argjson dmax "$dmax" \
       --arg ts "$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ)" --argjson cands "$cands" --argjson rereads "$rereads" --argjson refs "$prefs" \
-      --slurpfile r <(printf '%s' "$receipts" | grep -v '^$' || true) "$JQ_RECEIPTS $JQ_LASTREAD"'
+      --slurpfile r <(printf '%s' "$receipts" | grep -v '^$' || true) "$JQ_RECEIPTS $JQ_LASTREAD $JQ_LANDED"'
     lastread($r) as $lr | lastrefs($r) as $lre
     | [ $rereads[] | . as $w
-        | ([ targets($w; $lre)[] | tostring | . as $n | ($refs[$n] // {}) | select(.state == "CLOSED" or .state == "MERGED")
-             | select(((.closed_at // "") | (try fromdateiso8601 catch 0)) > ($lr[$w.id] // 0))
-             | {target: ($n | tonumber), target_state: .state, target_closed_at: .closed_at, why: "closed after the last re-read"} ] | first) as $moved
+        | ([ targets($w; $lre)[] | tostring | . as $n | ($refs[$n] // {}) | landed_at as $at | select($at != null)
+             | select(($at | (try fromdateiso8601 catch 0)) > ($lr[$w.id] // 0))
+             | {target: ($n | tonumber), target_state: .state, target_closed_at: .closed_at, why: "closed after the last re-read"}
+               + (if .state == "OPEN" then {target_post_launch_at: $at, why: "goal/post-launch after the last re-read"} else {} end) ] | first) as $moved
         | select($lr[.id] == null or $moved != null)
         | del(._refs) + (if $lr[.id] != null then {stale: $moved} else {} end) ] as $rr
     | ($rereads | map(del(._refs))) as $rereads
