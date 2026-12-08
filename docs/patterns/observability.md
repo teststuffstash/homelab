@@ -203,6 +203,10 @@ Prometheus read; a LAN VIP is a `world` destination under the egress policy).
   cap is what binds: on 2026-10-10 the oldest sample was 25 days old, with ~42 GB of blocks
   and ~500k head series. The window shrinks whenever series grow, so read the live
   `(time() - prometheus_tsdb_lowest_timestamp_seconds) / 86400`, never the `31d`.
+  Growing the volume takes two acts: the merged `volumeClaimTemplate` only makes prometheus-operator
+  recreate the StatefulSet (one pod restart); the existing PVC keeps its size until it is patched by
+  hand (`kubectl -n monitoring patch pvc … requests.storage`), after which Longhorn expands it online
+  (seen 2026-09-17 and 2026-12-08). A raised `retentionSize` on an ungrown PVC fills the disk.
 - **There is no long-term metrics store.** Anything that must outlive that window (a business
   number, a ledger, a yearly trend) keeps its record in the stack's own storage (S3, Postgres),
   and Prometheus holds only the recent copy. ADR-108 names the shape if one is ever built: a
