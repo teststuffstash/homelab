@@ -328,7 +328,7 @@ member's \`remediation_would\`; name the class id as the origin.
 label or ruling that parks them (\`wait\`), since when (\`since\`) and the parking line
 (\`parked_by\`). A \`wait: pr-hold\` row is parked by \`blocked-on: human\` on its open PR
 (\`pr\`), not by a label. A row carrying \`stale\` names a target (\`issue=\`/\`pr=\` marker, or a
-\`#<n>\` its parking comment named) that closed or merged since: re-read it now, whatever its age.
+\`#<n>\` its parking comment named) that closed or merged since, or a Goal that reached \`goal/post-launch\` (still open, its work on master): re-read it now, whatever its age.
 Procedure step R: test the ONE fact, then change the ruling or write nothing.
 
 \`gap:\` — \`⚑ gap\` / \`🚧 WIP\` rows of the island's own specs index that no open issue names,
