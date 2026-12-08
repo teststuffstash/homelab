@@ -91,7 +91,7 @@ Never: `docs/agents/` as a corpus, Secrets and ConfigMaps (the sitting's identit
   - baseline: the kube API, kube-dns, the registry mirrors (docker.io, ghcr, mcr, pypi, npm), the
     egress proxy and git-credential broker (`agent-egress`), nix-cache, devbox-search, Garage, the
     `monitoring` namespace (Pushgateway; Prometheus and Alertmanager by service DNS), `github.com`,
-    `*.githubusercontent.com`, `cache.nixos.org`;
+    `api.github.com`, `codeload.github.com`, `*.githubusercontent.com`, `cache.nixos.org`;
   - profile `python`: `pypi.org`, `files.pythonhosted.org`;
   - `extraFQDNs`: `raw.githubusercontent.com`, `ghcr.io`,
     `results-receiver.actions.githubusercontent.com`;
