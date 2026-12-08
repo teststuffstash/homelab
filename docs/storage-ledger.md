@@ -1148,7 +1148,9 @@ holds only the PyPI and npm cache replicas).
    `numberOfReplicas` 2 → 3, wait for the third replica healthy on wk-04, delete the replica on
    `intel1`, set `numberOfReplicas` back to 2. Never below two copies.
 3. Restore `allowScheduling=true` on hp-01 `sn530`. `intel1` stays unschedulable until its tag
-   changes (the fence below).
+   changes (the fence below). ⚠ [`scripts/longhorn-tag-disks.sh`](../scripts/longhorn-tag-disks.sh)
+   hard-codes `allowScheduling: true` + `[bulk]` for wk-metal-04's disks: do not run it before
+   the fence edits it, or it silently undoes this step.
 4. Done when `intel1` carries only `meta-garage-0` + `data-garage-0` and all three mirrors read
    healthy with replicas on wk-metal-01 + wk-04.
 
@@ -1157,18 +1159,23 @@ holds only the PyPI and npm cache replicas).
 zone holds ~73 GiB today; layout capacity is 130.4 GiB per zone (layout v5) — reuse that value.
 
 1. Fresh belt: `garage meta snapshot` finished on garage-0 and garage-2.
-2. Take garage-1 out of the client path (`serve-s3` label, with the recipe's one-pod-out precheck).
+2. Run the recipe's one-pod-out precheck (garage-0 and garage-2 labelled `serve-s3` and Ready).
 3. Fence the disk: `allowScheduling=false` on m70s `nvme` — only until both new replicas show on
    `pm961`, then `true` again at once (28 `std` replicas live there).
 4. Delete `pod/garage-1` + `pvc/meta-garage-1` + `pvc/data-garage-1`; the StatefulSet re-creates
    them. Verify both replicas' `diskPath` is `/var/lib/longhorn/pm961`, then lift the fence.
-5. New node id: `layout assign <new> -z m70s -c <capacity>`, `layout remove <old>`, `apply`,
+5. **As soon as the NEW garage-1 is Running, take it out of the client path** (remove its
+   `serve-s3` label; verify the two client Services list 2 endpoints). The StatefulSet re-creates
+   the pod labelled, so removing the label from the old pod does nothing — the empty pod would
+   coordinate client requests through the whole resync (the 2026-09-12 p99 damage).
+6. New node id: `layout assign <new> -z m70s -c <capacity>`, `layout remove <old>`, `apply`,
    `skip-dead-nodes`; `repair tables` + `repair blocks` on the new pod, workers 8 / tranquility 0
    while it is out of the client path.
-6. Converged = one live layout version, resync queue under 1000 on all three. Then: reset the
-   workers, label the pod back into the client path (3 endpoints), `garage:disruption_allowed`
-   back to 1. The degraded belts fire for the whole resync by design; claim them.
-7. The old volumes' 180 Gi of caps leave m70s `nvme` — read `live/storage.md`
+7. Converged = one live layout version, resync queue under 1000 on all three. Then: reset the
+   workers and label the pod back into the client path (3 endpoints). The leg is finished when
+   the recording rule `garage:disruption_allowed` reads 1 again — a condition to wait for, not a
+   step. The degraded belts fire for the whole resync by design; claim them.
+8. The old volumes' 180 Gi of caps leave m70s `nvme` — read `live/storage.md`
    STOR-STD-FITS-AT-CAPS before and after and record both.
 
 **The fence (after leg 2, same night if time allows; else a PR left open).** Without it the next
