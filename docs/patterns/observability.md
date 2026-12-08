@@ -199,7 +199,7 @@ Prometheus read; a LAN VIP is a `world` destination under the egress policy).
 ## What this page does not promise
 
 - **Retention is best-effort, about one month.** The config says `retention: 31d` *or*
-  `retentionSize: 45GB` (`argocd/platform/values/kube-prometheus-stack.yaml`), and the size
+  `retentionSize: 85GB` (`argocd/platform/values/kube-prometheus-stack.yaml`), and the size
   cap is what binds: on 2026-10-10 the oldest sample was 25 days old, with ~42 GB of blocks
   and ~500k head series. The window shrinks whenever series grow, so read the live
   `(time() - prometheus_tsdb_lowest_timestamp_seconds) / 86400`, never the `31d`.
