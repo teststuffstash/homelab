@@ -16,6 +16,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
+  tests on the disk tomorrow").** Inside a window keep the `garage/*` probe pods and `monitoring/upgrade-*`
+  lease-reader pods off wk-04 for ~1 h and read whether `sda`'s ~200 GB/day floor drops
+  (`rate(node_disk_written_bytes_total{instance=~"192.168.2.64.*",device="sda"}[5m])`).
 - **⚑ PICKUP (2026-12-06 — live pages, from the 12-05 second-jail handoff).** storage (#4159 + demand rows #4194) and
   disks (#4195) pages render in-cluster. OWED: (4) the next island-intake sitting pod has `/work/homelab/live/storage.md`
   (sidecar log `live-pages:` lines); then the TEST: substrate intake re-reads #4034 against `live/storage.md` and its

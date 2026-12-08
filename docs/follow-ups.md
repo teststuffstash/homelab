@@ -320,7 +320,7 @@ six OVERSIZE items pointer-ized into
       homelab#884). **ADR-114** + addendum + 2026-09-07 amendment answer both halves; mechanism and
       numbers live in [`garage.md`](garage.md) and the [ledger](storage-ledger.md). Done: rf=3 across
       three physical zones (09-07); the unattended rotation loop (09-09); garage-1 on its own PM961
-      (09-12 — ⚠ 2026-10-31 read: its volumes sit on m70s's shared `nvme`, `pm961` empty; operator asked); CNPG required zone anti-affinity (09-21, #1840/#1842, oracle-iac#900); CNPG replica-1
+      (09-12; slid onto m70s's shared `nvme` 2026-10-13 — ledger §the selector-less audit, #4218; moved back by the 2026-12-08 night plan, ledger §2026-12-08); CNPG required zone anti-affinity (09-21, #1840/#1842, oracle-iac#900); CNPG replica-1
       (09-21, #1843 — ledger §2026-09-21; stack clusters wait on a zone node label). **Next:** the
       backup CronJob (ADR-114's logical-deletion class). Operator intent: metadata maintenance is
       unattended. Relates FU-013, FU-012, FU-093, FU-223, ADR-031.
@@ -925,10 +925,12 @@ the block needs pruning, not more headings.
 
 - [ ] **FU-328** — **nx-02's VM disk wears out ~Feb 2027.** Used Micron 2200 256 GB (`nvme-thin`), 54 % on 12-06;
       `live/disks.md` DISK-WEAR-HORIZON ~54 d (slope over a pre-fix week); ~350 GB/day after #4175/#4182/#4181
-      (was ~706, wk-04 = 86 %). Belt: `DiskWearRateHigh` (#4171). **Next:** (1) re-read GB/day ~12-08;
+      (was ~706, wk-04 = 86 %). Belt: `DiskWearRateHigh` (#4171). **Next:** (1) done 12-08;
       (2) iac-sentinel `TMPDIR`→tmpfs via the guarded-file route; coordinate-/review-argo tmpfs need an ADR-103
       replay diff; (3) unmeasured: garage-write-probe/-disruption + upgrade-lease-reader pods (~3.6k/day) all land
-      on wk-04; (4) replacement ≥ ~1 TB / ≥ ~1.3 PB rated — hardware repo R2 (operator's buy).
+      on wk-04 — 12-08 read: `sda` 351 GB/day with a flat ~200 GB/day floor, ~175 of it owned by no pod (cause
+      open); next = keep those pods off wk-04 for 1 h in a window and read the floor; (4) replacement ≥ ~1 TB /
+      ≥ ~1.3 PB rated — hardware repo R2 (operator's buy). Wear 55 % on 12-08 (the last 1 % took 51 h).
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every
       per-namespace coordinator/janitor/crashnet pod mounts. Deferred: a design pick. **Next:** cheap leg = the
@@ -939,8 +941,10 @@ the block needs pruning, not more headings.
       drill's counters were already gone when the take-back outage needed them). Deferred: "a bigger problem
       for another day". 2026-12-06 live (`live/storage.md` STOR rows, #4194): holds 14.7 d; 30 d needs 90.4 GiB vs the 55 GiB
       PVC (+35.4) at r=2 on std — hp-01 `hg5d` binds (headroom-at-caps −19.1 → −54.6 GiB), m70s `nvme` +0.4.
-      Corrected means parked as draft #4151 (never merge/arm; #4034 is the intake test input): move the hp-01
-      replica hg5d → intel7600p in a window, then grow. hg5d's same-port swap is a hardware-repo buy.
+      GROWN 2026-12-08 (#4217, closes #4034): PVC 100Gi, `retentionSize` 85 GB, hp-01 replica on intel7600p; the
+      operator patched the PVC by hand (the operator does not expand it — docs/patterns/observability.md). Draft
+      #4151 closed. Read 12-09: `storage:prometheus_days_held` 12.7, PVC 100Gi. **Next:** archive when it reads
+      ≥ 30 (≈ 2026-12-26, ~1 day per day).
 - [ ] **FU-315** — **wk-metal-02's apiserver re-converges on its 3200MiB GOMEMLIMIT and GC-thrashes.**
       2026-10-22: cp-01 burned 3.5/4 cores in GC for two days at the shared limit (live heap ~2.7 GiB);
       the VMs now run 5000MiB (#2807), the X250 (7.45 GiB, `ControlPlaneNodeMemoryLow` standing) cannot
