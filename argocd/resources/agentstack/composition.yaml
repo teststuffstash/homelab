@@ -815,6 +815,8 @@ spec:
                       labelSelector:
                         matchExpressions:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 # Serialize the */10 cron tick against the doorbell edge's inline Workflow (both
                 # take this namespaced mutex) so a graduated stack can't double-scan itself. A
                 # no-op for a non-graduated stack (the cron is the sole contender). Per-stack
@@ -896,6 +898,8 @@ spec:
                       labelSelector:
                         matchExpressions:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
@@ -985,6 +989,8 @@ spec:
                       labelSelector:
                         matchExpressions:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 synchronization:
                   mutexes:
                     - name: coordinator-scan
