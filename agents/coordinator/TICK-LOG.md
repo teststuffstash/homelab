@@ -16106,3 +16106,19 @@ updates or reverts as much as possible — mechanical revert or a responder."
   facts → pointers, R2 restated on the live demand, geizhals new-price baseline. Hypervisor SMART script (capacity +
   bytes written) PR in flight. Filed both 12-05 second-jail handoffs: FU-211 archived, FU-322/FU-093 extended (hg5d
   folded into FU-093), FU-328 + FU-329 minted, second-jail-G4 promoted. #4176 act dropped: already MERGED.
+
+## 2026-12-08 — primary seat: scan island — #4187 landed, verdict sweep, the Goal-wait stall
+- #4187 (Goal #4140 assembly) was DIRTY since 12-05. The coordinator's posted recipe (take master's whole
+  `switch-over.md`) would have dropped the Goal's eight `reflex-*` rows; resolved the one hunk only, island suite
+  1379 passed, pushed `4d355625`. Review CHANGES_REQUESTED on `docs/intake/scan.md` (nine worlds / two members) →
+  fixed on the goal branch (`1aa4afcd`), merged 20:16Z. Acid test: `review-platform` 20:30Z run `impl=new` exit 0, erred 0.
+- Operator: no verdicts on Goals that never run in prod; prod fallout → new Goals. Applied `goal/validated` to 13
+  nothing-deploys Goals (#3490 #3656 #3878 #3879 #3916 #3986 #4071 #4133 #4178 #3946 #3992 #4067 #4134; buckets
+  empty), the sweep closed all 13; later #4141 on the operator's word (signals: 4 stacks, erred 0 since 12-05).
+- Operator: "the loop has been stalled". Read: scans/reflex/updater on schedule, 0 `agent/queued`, 23 `agent/blocked`.
+  #3448 and #3890 waited on Goal ISSUES (#4178, #4141) that close only at verdict. Fix PR #4219 (subagent + seat
+  follow-up on the sitting brief/CONTRACT), merged 21:05Z; intake suite 415 passed.
+- Manual `island-intake-frfl2` (20:45Z): scan sitting re-read both as stale → #4220 cut for #3448; #3890 asked one
+  yes/no (edit inside coordinator-session.sh) → operator YES, ruling posted, `agent/blocked` removed.
+- Estimates given to the operator (seat's reading of #3448, not a plan): scan pass ~12–15 more Goals, reflex on the
+  other stacks 1–2.

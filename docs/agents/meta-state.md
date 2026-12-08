@@ -50,29 +50,25 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (carp-maintenance + dead-man) not built. Prod: nx02 + pve 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
   Read set: `docs/management-box.md` §MB3 "Router firmware — the test-VM leg" / "— the BACKUP leg", ROADMAP §Deploy paths step 4.
 
-- **⚑ PICKUP (2026-12-05 ~23:15Z — after the third scan island drive).** `/island-drive scan` ran 19:25Z→~23:15Z
-  (log: `.claude/skills/island-drive/logs/scan-2026-12-05.jsonl`). Re-run `/island-drive scan` to continue.
-  - **Assembled on master this drive**: Goal #4134 (dispatch spin-up, PR #4163) and Goal #4133 (scan-pass comparison,
-    PR #4165, late child #4170 added to its body). Since 11-30 also Goals #3986/#3992/#4067/#4071; their verdicts are
-    the operator's.
-  - **Signals switch-over (Goal #4141)**: assembly PR #4174 is CODEOWNER-APPROVED by the drive (read in the log:
-    `approve` record) and armed, but BEHIND. When the updater lands it, read the acid test (acceptance 4):
-    `scan-island: member=signals impl=new` in the `coordinate-<stack>` scans and
-    `scan_island_member_last_run_timestamp_seconds{member="signals",impl="new"}` per stack. If the update dismissed
-    the approval, re-read the diff since `214b433f` and approve again. Revert = `SCAN_ISLAND_FALLBACK_DEFAULT=1`.
-  - **Reflex switch-over (Goal #4140)**: #4142 and #4145 and the seat recording #4143 (PR #4172) are merged into
-    `goal/4140`, and #4144 (the run, PR #4176). Left: #4146 (the Composition caller, `Render-change:` line), then the assembly — a codeowner read (`argocd/resources/agentstack/composition.yaml`, the #3936 ruling).
-  - **Next slice (Goal #4178, sitting C)**: #4179 (clause-coverage comparison) and #4180 (scan-decision.md sweep), queued.
-    #3448 `blocked-on: issue=4178`; #3890 `blocked-on: issue=4141` (the dispatch switch-over and its Status sweep
-    come after #4174 and #4180).
-  - **Platform fixes this drive**: PR #4152 (worker env `ALLURE_NO_ANALYTICS` + `DENO_NO_UPDATE_CHECK`, proven live:
-    0 drops through #4147 r2's pr-gate) and PR #4161 (launcher same-key session-list half — the admit-to-create window
-    that lost #4142 r1). Open: #4167, ~2 drops/ride to `api.anthropic.com`, caller unidentified; it alone keeps
-    `AgentWorkerEgressDropped` firing.
-  - **Still untracked platform findings (from the 11-30 drive, re-sighted 12-05; operator's call whether to file)**:
-    `BlockingCodeownerParkWaiting` fires on goal-base and already-merged PRs (5 tonight: #4149, #4155, #4160); an
-    approved PR stays BLOCKED when `cancel-in-progress` cancels the NEWER of two `ci` runs for one head (#4002 — no
-    detector; tonight's #4165 had the safe order); a description-only CHANGES_REQUESTED deadlocks (dismiss by hand).
+- **⚑ PICKUP (2026-12-08 ~21:50Z — scan island, after the verdict sweep; TICK-LOG 12-08).** No drive ran; the loop was
+  left to cook overnight (operator: read in the morning where it still needs a seat, then `/island-drive scan` in a
+  fresh session if the lane idled).
+  - **Goals**: 14 closed `goal/validated` (the 13 "Production-leg: nothing deploys" ones + #4141 signals). OPEN: #4140
+    (reflex switch-over, assembled by PR #4187 at 20:16Z; first island run 20:30Z clean — give it days), #3874
+    (updater + handoff, 7 clean days — verdict is the operator's, recommended validate), #3389 (held: #3448 is its open
+    child — detach or close first). The 13 closed Goals' post-launch buckets are still open and empty.
+  - **Scan pass**: #3448 → `blocked-on: issue=4220` (the structural hold, cut 21:31Z; check it got queued and rode).
+  - **Dispatch switch-over**: operator ruled YES on #3890 (comment 21:4xZ: a caller child may edit
+    `agents/coordinator-session.sh`'s atomic-gate block + create pipe, one `env:` line per replay fixture);
+    `agent/blocked` removed so the 05:00Z island-intake reads it from the pile and cuts the Goal. Verify that happened.
+  - **Stall cause fixed**: waits on a Goal issue never ended (a Goal closes at verdict, not assembly) → PR #4219: the
+    intake selector treats a `goal/post-launch` target as landed. The label→instant derivation is proven by one live read only.
+  - **Unlooked**: intake run `island-intake-frfl2`'s gateway sitting failed once ("pod deleted" after 22 min), retry
+    succeeded. SCAN-REFLEX-BREAKER's rounds-ceiling gap names closed Goal #3878 as owner — needs a new one before the
+    other stacks' reflex switches. Proposal not yet designed: a shadow run of the island's scan pass beside the old scan
+    (unit-difference report; feeds SCAN-SIGNAL-REVERT #3891). 17 other `blocked-on: human` items platform-wide, unread.
+  - Still untracked from the 11-30/12-05 drives: `BlockingCodeownerParkWaiting` on goal-base/merged PRs; #4002
+    (cancel-in-progress cancels the newer `ci`); a description-only CHANGES_REQUESTED deadlocks. Open: #4167.
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).
