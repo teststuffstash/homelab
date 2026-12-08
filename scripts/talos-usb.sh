@@ -20,7 +20,13 @@ OUT="${TALOS_ISO_OUT:-/tmp/talos-${TALOS_VERSION}-metal-amd64.iso}"
 
 echo "Talos metal ISO (${TALOS_VERSION}, schematic ${TALOS_SCHEMATIC:0:12}…)"
 echo "  $ISO_URL"
-curl -fSL --progress-bar "$ISO_URL" -o "$OUT"
+if [ -s "$OUT" ]; then
+  echo "  already downloaded — reusing (delete it to re-fetch)"
+else
+  # .part + mv: an interrupted download never passes for a complete ISO on the next run.
+  curl -fSL --progress-bar "$ISO_URL" -o "$OUT.part"
+  mv "$OUT.part" "$OUT"
+fi
 echo "  -> $OUT ($(du -h "$OUT" | cut -f1))"
 
 if [ -z "${TALOS_USB_DEV:-}" ]; then
