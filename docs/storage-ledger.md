@@ -1117,8 +1117,9 @@ m70s `pm961`, wk-metal-04 `intel1`, and (leg 3) the Intel 7600p fitted in pve's 
 Garage and stays `bulk`. Why: §the selector-less audit above (garage-1 slid onto the shared `std`
 disk on 2026-10-13) and `live/storage.md` (m70s `nvme` is the disk that binds `std`).
 
-**`LEG3: prepare-only`** — the switch for leg 3. As written the night runs legs 1 and 2 and only
-PREPARES leg 3 as draft PRs. The operator flips this line to `LEG3: run` to admit it.
+**`LEG3: run`** — the switch for leg 3, flipped by the operator on 2026-12-08 ("change leg3 to
+run, let it build it all"): the night builds leg 3's prerequisites and runs its rotation too,
+after legs 1 and 2. `LEG3: prepare-only` would stop at draft PRs.
 
 **Rules for the whole night**
 
@@ -1206,9 +1207,13 @@ settles in its PRs, none of them proven:
   assign the new one in the new zone, resync from m70s + wk-metal-04. Leg 2 must have fully
   converged first.
 
-Under `LEG3: prepare-only`: open those changes as DRAFT PRs (unarmed — a merged tofu change is
-applied by the box's loop), and stop. Under `LEG3: run`: land and prove each in order, and run
-the rotation only when the new disk reads schedulable in Longhorn on the chosen VM.
+Under `LEG3: run` (the current setting): land and prove each prerequisite in order — a merged
+tofu change is applied by the box's loop, so each PR is armed only when the session is ready to
+watch its apply inside a window — and run the rotation only when the new disk reads schedulable
+in Longhorn on the chosen VM and a throwaway pod pinned the same way lands on that VM. If a
+prerequisite cannot be proven, stop there: legs 1 and 2 stand on their own, and garage-2 stays on
+wk-metal-01. The 02:00 rule applies to starting the rotation, not to building prerequisites.
+Under `LEG3: prepare-only`: open the changes as DRAFT PRs, unarmed, and stop.
 
 **Close-out.** Record what ran, with times and rates, in this section (replace PLAN with the
 result), update [garage.md](garage.md)'s zone list if leg 3 ran, and leave the morning read at the
