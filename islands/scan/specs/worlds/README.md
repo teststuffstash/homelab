@@ -38,7 +38,7 @@ the recorder's commit. The recorder is
 | `pr-board` | the open pull requests of `teststuffstash/homelab` as the updater and the review reflex read them, with the per-PR reads (the reflex's: the commit and review probe, the pull-commits read, the pull read, the last-edited read), the check runs of `master`'s head and the branch rules of `master`, recorded whole | SCAN-UPDATER-PICK, -UNSTRAND, -CONFLICT, -RENOVATE (from child 4 of the Goal); SCAN-REFLEX-PICK, -BREAKER, -REARM |
 | `pr-merges` | the commits of one pull request of `teststuffstash/homelab` (#3615) as the PR view and the pull-commits read list them, recorded whole: hand-titled two-parent merges beside GitHub-titled ones | the [merge commit](../glossary.md#merge-commit) definition's wire fact; no row |
 | `goal-checkpoint` | Goal #3118 of `teststuffstash/homelab` and its assembly pull request #3270 as the checkpoint decision reads them, recorded whole after the pull request merged; a row's open assembly pull request is a derived element of the recorded open list | SCAN-CLAUSE-GOAL, the trigger (b) hold (from child 2 of the Goal), SCAN-GH-ONE-BLOCK (the issue read) |
-| `issue-board` | the open issues and open pull requests of `teststuffstash/homelab` as the scan pass reads them, with the comments and events of issues #3448 and #3461, recorded whole, and the issue read and the dependency read of #3887 | SCAN-CLAUSE-OWNERSHIP, SCAN-CLAUSE-QUEUED, SCAN-HOLD-TRANSIENT (the footprint overlap, the item session, the WIP ceiling, the per-base PR cap), SCAN-LANE-WALK |
+| `issue-board` | the open issues and open pull requests of `teststuffstash/homelab` as the scan pass reads them, with the comments and events of issues #3448 and #3461, recorded whole, and the issue read and the dependency read of #3887 | SCAN-CLAUSE-OWNERSHIP, SCAN-CLAUSE-QUEUED, SCAN-HOLD-TRANSIENT (the footprint overlap, the item session, the WIP ceiling, the per-base PR cap), SCAN-HOLD-STRUCTURAL (`#### Does a structural set hold a queued unit?`), SCAN-LANE-WALK |
 
 ## Recorded kube worlds
 
@@ -73,6 +73,7 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 | `base` | `c9-rearm` | worker-authored PRs on master/`goal/**`, one un-armed, one witness |
 | `approved` / `recorded-738` | `major-handoff` | oracle-fleet#738 with the bot's APPROVED at head carrying the four headings / as recorded live with `reviews: []` (2026-09-25) |
 | `agent-runtime-guarded`, `agent-runtime-guarded-large`, `oracle-fleet-none` | `scan-guarded` | a remote repo's guard declaration as its `ci.yaml` serves it through the API / a large file / no declaration |
+| `oracle-fleet` | `classify-touches-repo` | a remote repository's `CODEOWNERS` as the API serves it: one entry, owning `.agents/` |
 | `verdict` / `inert` | `c4c5-infeasible` | an `AGENT_INFEASIBLE:` line as the first characters of a comment / quoted mid-body |
 | `line1` | `blocked-on-anchor` | a `blocked-on:` marker on the ruling comment's first line |
 | `open-pre`, `terminal` | `goal` | an open Goal before its checkpoint with bare / dispositioned members / a closed Goal |
