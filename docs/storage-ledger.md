@@ -1107,3 +1107,103 @@ MOVE). The zone list is hand-kept in three places (the two manifests + `tofu/for
 grow it when a std disk joins another untainted zone. hp-01's retirement (fleet-roles direction)
 must move its instances onto the replacement std box first. Stack clusters (oracle-pg) keep the
 default class until the zone list becomes a node label a stack can name (FU-137).
+
+## 2026-12-08 — PLAN, not yet run: Garage onto dedicated disks (the unattended night move)
+
+**For the session that runs it.** Operator order 2026-12-08: run this unattended overnight; a
+breakage waits for the morning. Target: each Garage zone on a disk that holds nothing else —
+m70s `pm961`, wk-metal-04 `intel1`, and (leg 3) the Intel 7600p fitted in pve's x16 slot on
+2026-12-08 (host device `0000:04:00.0`, alone in its IOMMU group, blank). wk-metal-01 then leaves
+Garage and stays `bulk`. Why: §the selector-less audit above (garage-1 slid onto the shared `std`
+disk on 2026-10-13) and `live/storage.md` (m70s `nvme` is the disk that binds `std`).
+
+**`LEG3: prepare-only`** — the switch for leg 3. As written the night runs legs 1 and 2 and only
+PREPARES leg 3 as draft PRs. The operator flips this line to `LEG3: run` to admit it.
+
+**Rules for the whole night**
+
+- One Garage zone in flux at a time. A leg starts only when `garage status` shows 3 healthy
+  nodes, `garage layout history` shows one live version, and `garage:disruption_allowed` has read
+  1 for 30 minutes ([garage.md](garage.md) §Voluntary disruption).
+- Every mutating act runs in a [maintenance window](../.claude/skills/maintenance-window/SKILL.md)
+  with its watch armed; `devbox run maint -- list` first.
+- **Stop rules.** Stop, put any pod back into the client path, leave the window open and write
+  the state down when: a second zone reads unhealthy; a resync makes no progress for 30 minutes;
+  Longhorn shows a degraded volume the leg did not cause; any step answers differently from this
+  plan. Never wipe a second zone to fix the first. Never start a leg after 02:00 local.
+- Before leg 2: no oracle bulk writer may be mid-run (an ERT parse holds the store for hours —
+  §2026-09-05). Read the oracle namespaces' running Jobs/Workflows; if one runs, wait for it.
+- wk-metal-01 is a copy source in legs 1 and 2. Its `NodeNetworkReceiveDropStorm` is 802.3x PAUSE
+  frames from the switch under transmit load (captured 2026-12-08: zero retransmits, zero errors)
+  — expected during the copies, not a stop signal; declare it with `--expect` on the window.
+
+**Leg 1 — bulk off wk-metal-04 `intel1` (no Garage impact).** `intel1` holds one replica each of
+`registry-cache/mirror-ghcr-data` (150 Gi), `mirror-docker-io-data` (40 Gi) and `mirror-mcr-data`
+(40 Gi); the other replica of each is on wk-metal-01. Destination: wk-04 `sn530` (232 GiB free,
+holds only the PyPI and npm cache replicas).
+
+1. Set `allowScheduling=false` on wk-metal-04 `intel1` and on hp-01 `sn530` (so the new replica
+   can only land on wk-04). Existing replicas are untouched by this.
+2. One volume at a time, smallest first (`mirror-mcr-data` proves the method): raise
+   `numberOfReplicas` 2 → 3, wait for the third replica healthy on wk-04, delete the replica on
+   `intel1`, set `numberOfReplicas` back to 2. Never below two copies.
+3. Restore `allowScheduling=true` on hp-01 `sn530`. `intel1` stays unschedulable until its tag
+   changes (the fence below).
+4. Done when `intel1` carries only `meta-garage-0` + `data-garage-0` and all three mirrors read
+   healthy with replicas on wk-metal-01 + wk-04.
+
+**Leg 2 — garage-1 from m70s `nvme` to `pm961`.** A zone rotation, the recipe of
+[garage.md](garage.md) §The build-out step 8 (run three times; 2 h 09 min on 2026-09-12). Each
+zone holds ~73 GiB today; layout capacity is 130.4 GiB per zone (layout v5) — reuse that value.
+
+1. Fresh belt: `garage meta snapshot` finished on garage-0 and garage-2.
+2. Take garage-1 out of the client path (`serve-s3` label, with the recipe's one-pod-out precheck).
+3. Fence the disk: `allowScheduling=false` on m70s `nvme` — only until both new replicas show on
+   `pm961`, then `true` again at once (28 `std` replicas live there).
+4. Delete `pod/garage-1` + `pvc/meta-garage-1` + `pvc/data-garage-1`; the StatefulSet re-creates
+   them. Verify both replicas' `diskPath` is `/var/lib/longhorn/pm961`, then lift the fence.
+5. New node id: `layout assign <new> -z m70s -c <capacity>`, `layout remove <old>`, `apply`,
+   `skip-dead-nodes`; `repair tables` + `repair blocks` on the new pod, workers 8 / tranquility 0
+   while it is out of the client path.
+6. Converged = one live layout version, resync queue under 1000 on all three. Then: reset the
+   workers, label the pod back into the client path (3 endpoints), `garage:disruption_allowed`
+   back to 1. The degraded belts fire for the whole resync by design; claim them.
+7. The old volumes' 180 Gi of caps leave m70s `nvme` — read `live/storage.md`
+   STOR-STD-FITS-AT-CAPS before and after and record both.
+
+**The fence (after leg 2, same night if time allows; else a PR left open).** Without it the next
+replica replacement can move a zone back. Tag `pm961` and `intel1` `garage` (and `mx500`
+`bulk` + `garage` while garage-2 still lives there) through `machines/machines.yaml` +
+[`scripts/longhorn-tag-disks.sh`](../scripts/longhorn-tag-disks.sh); backfill
+`spec.diskSelector: [garage]` on the six volume CRs; drop `bulk` from `intel1`. The tag is a new
+homelab name: it clears [glossary.md](glossary.md) in its coining commit. The `diskSelector` on
+`longhorn-local-xfs` itself is a class REPLACE through the management box and
+`allow-empty-disk-selector-volume=false` follows it — both wait for an attended session; the
+volume-CR backfill is what holds until then.
+
+**Leg 3 — garage-2 from wk-metal-01 to the Intel on pve.** Open points the preparing session
+settles in its PRs, none of them proven:
+
+- **Which VM, and the passthrough.** A Proxmox resource mapping for `0000:04:00.0` (root-only, as
+  for `wk04-sn530`) and `hostpci_mapping` on one pve worker — the pattern is `tofu/nx02.tf` +
+  `tofu/variables.tf`, but the pve VMs' resource has no `hostpci` block yet. It needs a VM
+  stop/start (`node-maintenance down|up`) and a main-root apply through the box — never a
+  targeted apply while another replace is pending.
+- **The zone.** Every pve VM carries zone `proxmox`. The Garage affinity list
+  (`argocd/platform/garage.yaml`) would name `proxmox`, and then the pod may land on ANY pve
+  worker while its volume can only exist on the one with the disk: the pod needs pinning to that
+  node, by a label the inventory sets. Do not rename a zone.
+- **The disk in the VM.** Talos mount + Longhorn registration for a VM disk are declared in
+  `tofu/variables.tf`, not `machines.yaml` (wk-04 is the worked example).
+- **The move itself** is leg 2's rotation with the zone changed: remove wk-metal-01's node id,
+  assign the new one in the new zone, resync from m70s + wk-metal-04. Leg 2 must have fully
+  converged first.
+
+Under `LEG3: prepare-only`: open those changes as DRAFT PRs (unarmed — a merged tofu change is
+applied by the box's loop), and stop. Under `LEG3: run`: land and prove each in order, and run
+the rotation only when the new disk reads schedulable in Longhorn on the chosen VM.
+
+**Close-out.** Record what ran, with times and rates, in this section (replace PLAN with the
+result), update [garage.md](garage.md)'s zone list if leg 3 ran, and leave the morning read at the
+top of the session's last message: which legs finished, what is still degraded, what was stopped.
+
