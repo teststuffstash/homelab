@@ -205,7 +205,7 @@ issue, and never queue a ride, for a fact a subagent can read in this sitting.
    ruled answer intact. Never a `seat` asking for a ruling again or for wording it did not decide.
    **Waits on another item.** No entry holds and the item waits only on an open issue or PR →
    `seat` with `blocked-on: issue=<n>` / `pr=<n>`; the wait ends when that item closes or merges
-   (step R).
+   — a Goal counts as landed once it carries `goal/post-launch` (step R).
    **The parity check.** When part of the wait is a fact the island reads for a sibling
    (§Island facts names the sibling sets) through a facility this member lacks (a view, a read
    leg, a gauge a sibling has under the same page), the facility is a gap the contract implies:
@@ -238,7 +238,8 @@ what stopped it?), the loop-worker PRs merged since (was the blocker that ride's
 or gauge, the spec line, the ruling the tracker called pending, the done-when the body offers
 (has one of them already happened?), and whether the wait still maps to an entry of step 3's
 list — one that maps to none has changed. A `blocked-on: issue=` / `pr=` whose target closed or
-merged has changed. Changed → decide the item afresh through steps 1–5 (`requeue`, `queue` after
+merged has changed — and so has one whose target is a Goal carrying `goal/post-launch`: its work
+is on master though the Goal stays open. Changed → decide the item afresh through steps 1–5 (`requeue`, `queue` after
 a rewrite, `close`, `standing`). Unchanged → no write; the report says which fact you tested and
 where, and the receipt line names in its refs every open issue or PR the wait stands on — the selector re-offers the wait when one of them closes or merges. Never restate a wait in a second comment. A wait that narrows (one of its facts filed as a
 parity gap) has changed, and gets the one comment naming what remains. **A `pr-hold` row is
