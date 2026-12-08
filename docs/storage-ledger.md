@@ -12,30 +12,21 @@ jointly blow the tier — which is exactly what happened.
 > **A tier's committed capacity is the sum of every cap charged against it, across every repo, and
 > exactly one ledger owns that sum.** A claim that doesn't appear in the ledger doesn't exist.
 
-## Current shape (2026-10-31 20:36Z live read; the 2026-09-12 read in parentheses)
+## Current shape — live, not typed here
 
-_Tracked by: FU-211 (these numbers are hand-typed — the `--render` generator is the fix); FU-093 owns the ledger._
+The numbers (each tier's raw / allocatable / committed / used, every disk's headroom at caps, the
+co-location check) are **`live/storage.md`** in any synced checkout: the requirement page
+[`argocd/resources/live-pages/pages/storage.md`](../argocd/resources/live-pages/pages/storage.md)
+rendered from Prometheus every 60 s ([ADR-171](adr.md), [`live-pages.md`](live-pages.md)), from
+the recording rules in [`storage-ledger.yaml`](../argocd/resources/longhorn-alerts/storage-ledger.yaml).
+The hand-typed table that stood here (last read 2026-10-31) is gone: a 2026-12-01 sizing decision
+quoted it a month stale and divided by a total that included an unschedulable disk (homelab#4034).
+Tier membership: `machines/machines.yaml` `longhorn_disks`. The judgments below stay prose.
 
-| tier | zones | raw | allocatable | committed | physically used |
-|---|---|---|---|---|---|
-| `std` | hp-01 **×3 disks** (`default-disk` unschedulable; `hg5d`, `intel7600p`), m70s `nvme` (the Micron 2300 — also garage-1's zone volumes, see the untagged row) — wk-02 left the tier 2026-09-14 | 1019G | 874G | 562G (64%) *(was 294G)* | 366G (36%) *(was 337G)* |
-| `bulk` | wk-metal-01 `mx500`, wk-metal-04 `intel1` (`intel0` retired 2026-10-26 — the x16 slot, not the drive; `machines.yaml`), the SN530s in hp-01 and wk-04 — **four disks on four nodes** | 1265G | 1157G | **1267G (110%)**, of which 300G is the registry's `registry-data` (FU-280) *(was 1160G, 88%)* | 361G (29%) |
-| `slow-bulk` | wk-metal-04 MX500 `sata500` (the install disk since 2026-10-20) — **unschedulable**, holds no replica | 247G | 86G | 0 | 79G |
-| `fast` | **nx-01 `intel7600p`** since 2026-09-24 (replica-1 ride scratch only; the Optane pair is shelved, FU-234) | 255G | 255G | 0 | 5G (2%) |
-| *(untagged)* | m70s `pm961` — garage-1's dedicated spindle, **empty**: garage-1's data+meta volumes sit on `nvme` (std) today, the selector-less placement §the selector-less audit warns about | 255G | 255G | 0 | 5G |
-
-Read from the Longhorn node CRs (`storageMaximum`/`storageScheduled`/`storageAvailable` from
-status, `storageReserved` from spec, summed per tag; allocatable = max − reserved, committed =
-scheduled; physically used = max − available, so it includes whatever else lives on a shared
-partition). `bulk` committed above 100 % is the 200 % `storageOverProvisioningPercentage`
-(§the SECOND sum) at work on thin volumes — per disk, wk-metal-04 `intel1` is scheduled 354G on
-255G and wk-04 `sn530` 279G on 255G; physical use is what `LonghornDiskFillingUp` watches.
-Placement 2026-10-31: the registry mirrors on wk-04 `sn530` + wk-metal-01 `mx500`,
-`registry-data` on hp-01 `sn530` + wk-metal-04 `intel1`, garage-0/garage-2 zone volumes on
-`intel1`/`mx500` — Longhorn's most-free-disk pick, not a choice.
+_Tracked by: FU-211 — the generator is the live page; archive once `live/storage.md` is verified rendering in-cluster._
 
 ⚠ **Only TWO nodes carry schedulable std disks** (hp-01 `hg5d` + `intel7600p`, m70s
-`nvme`): 891G raw / 784G allocatable / 562G committed (2026-10-31). thinkcentre left cluster duty 2026-09-12
+`nvme`; their sums: `live/storage.md` STOR-TIER-SHAPE). thinkcentre left cluster duty 2026-09-12
 (runbook §"Retire a node from cluster duty") and wk-02 left the std tier 2026-09-14, so every r=2 std
 volume must hold one copy on m70s and one on hp-01 — **there is no third zone to rebuild onto, and
 `replica-soft-anti-affinity=true` makes the failure mode silent CO-LOCATION of both copies, not a
@@ -45,10 +36,9 @@ Pending volume.** Check for it after any eviction (the one-liner is in the runbo
 (CI builds and the like) — single-node replica-1 Optane of modest speed; NEVER load-bearing
 data/metadata (Garage-meta migration onto it was proposed and REJECTED).
 
-Two things to read off it (the 2026-09-12 reading). **`bulk`'s ~88% committed is deliberate, not drift** — the registry
-mirrors were oversized on purpose (see homelab#116 below), which spends nominal headroom to buy
-the thing that actually matters, and physical sits at 68% (the 2026-08-25 table above). **`std`'s comfort is new**: it had two zones and
-hp-01 at 105% until wk-02 moved into it the same day.
+**`bulk` committed above 100 % is deliberate, not drift** — the registry mirrors were oversized on
+purpose (see homelab#116 below), which spends nominal headroom to buy the thing that actually
+matters; physical use is what `LonghornDiskFillingUp` watches (today's figures: `live/storage.md`).
 
 **hp-01 was the tight node and no knob fixed it** — 104% of allocatable, 70% physical, 43.3G of
 that the container image store on the smallest disk in the tier, and a reservation that did not
@@ -253,29 +243,11 @@ capacity), then `discard=on` + `ssd=1` on wk-02's scsi0 and a trim:
 253 GB returned. Recipe — including the two ways that do NOT work — in
 [`runbook.md`](runbook.md) §"Reclaiming thin-pool space from a Talos VM".
 
-**pve's physical expansion inventory (operator, counted 2026-09-21, the GPU out):**
-
-| Slot / port | State |
-|---|---|
-| PCIe **x16** (the board's only one) | **free** — the GeForce 9600 GT came out 2026-09-21 |
-| PCIe **x1** | **free** |
-| M.2 | the WD Blue SN580 500 G — the only disk |
-| **3 × SATA** | physically present, **disabled in firmware** — one is a different colour: the SATA3 (6 Gb/s) port |
-
-**pve boots HEADLESS (verified 2026-09-21).** The old "refuses to POST without the GPU" did not
-survive a CMOS clear: at factory defaults (CSM on, video Legacy — nothing changed) it booted with no
-card, `lspci` showing no display device. Setup is only reachable with a card fitted (legacy-ROM
-cards work; none on hand has a UEFI GOP, so CSM stays on), and the clear reset every setting —
-"Restore on AC Power Loss" is unread since. The SATA ports stayed disabled at defaults: no AHCI
-controller enumerates, `ahci` not loaded, `/sys/class/ata_port/` empty (read 2026-08-07, again
-2026-09-21). `lspci -tv` (2026-09-05) also shows a second x16 and an x4 CPU root port
-(`00:02.0`, `00:01.0`) with nothing behind them — CPU silicon this AliExpress `INTEL X99-P4` does
-not break out as slots (the NVMe rides `00:01.1`).
-
-Growth shapes, cheapest first: **(a) a second NVMe on a passive PCIe→M.2 adapter in the free x16 →
-new PV, extend the VG/pool** (no migration, no firmware change — a data disk needs no boot support;
-one shutdown to fit it); (b) replace the 500 G NVMe with a larger one (a migration); (c) enable SATA
-— a BIOS session, so a card fitted and every VM down — then SSDs on the SATA3 port. Wear is not the constraint: the WD Blue SN580 (DRAM-less
+**What pve can physically take is the operator's hardware inventory, not this repo's** (slots and
+ports were copied here and went stale twice). Growth shapes, cheapest first: (a) a second NVMe →
+new PV, extend the VG/pool (no migration — a data disk needs no boot support; one shutdown to fit
+it); (b) replace the 500 G NVMe with a larger one (a migration); (c) SATA SSDs, which need a BIOS
+session first. Wear is not the constraint: the WD Blue SN580 (DRAM-less
 consumer TLC) reads 4 % used at 40 TB written over 2,474 power-on hours — ~390 GB/day, roughly
 seven years to its 300 TBW rating at that rate.
 
@@ -845,7 +817,7 @@ for this document: keep stating the need and its evidence here, and let the supp
 
 | requirement | size | why (evidence) | class | pointer |
 |---|---|---|---|---|
-| **pve thin pool honest** — promised ≤ pool, or the pool grows | today **488 GB promised on a 353.84 GB pool** (`lvs`: <353.84g after the 09-03 +1 GB extend) (wk-02 240, ci-runner-01 80, wk-01 80, cp-01 40, wk-03 40, LXC 8 — 408 only while ci-runner-01 was destroyed, 09-03/04); a second NVMe on pve's free x16 slot extends the pool (cheapest — see §hypervisor), a 1 TB NVMe replaces the 500 GB, or wk-02's 240 GB disk leaves the pool | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
+| **pve thin pool honest** — promised ≤ pool, or the pool grows | today **488 GB promised on a 353.84 GB pool** (`lvs`: <353.84g after the 09-03 +1 GB extend) (wk-02 240, ci-runner-01 80, wk-01 80, cp-01 40, wk-03 40, LXC 8 — 408 only while ci-runner-01 was destroyed, 09-03/04); a second NVMe extends the pool (cheapest — see §hypervisor), a 1 TB NVMe replaces the 500 GB, or wk-02's 240 GB disk leaves the pool | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
 | **bulk scratch for 5 concurrent docker rides per stack** | 100Gi × 4 namespaces (the three stacks + `homelab`, homelab#3563) = 400Gi worst case, replica-1 on the four bulk disks: 714 GiB available, 420 GiB of it above Longhorn's 25 % floor (read 2026-11-20) | 60Gi wedged the fourth dispatch inside an hour (homelab#1321) | need | #1321 (done 2026-09-04) |
 | **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s, nothing of Garage on the pool) | residual **want**: a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
 | **Longhorn in-volume reclaim** | ~41 GiB one-off on wk-02 (Prometheus 12, loki 10, garage-meta 8), then the volumes' own churn | node fstrim cannot reach blocks inside replica sparse files; measured 2026-09-04 | want → built 2026-10-30 | §Second layer above |
@@ -856,6 +828,8 @@ for this document: keep stating the need and its evidence here, and let the supp
 | **`nx-01` and `nx-02` are ONE failure domain, not two** | they are the two nodes of a single NX-6035-G5 2U twin: shared backplane, shared 1+1 PSUs. Both carry `topology.kubernetes.io/zone` labels of their own (`nx-01`, `nx-02`) because they are separate machines for scheduling, and both are declared storage-free, so nothing is misplaced today. ~~**The rule: before any Longhorn replica or Garage zone is placed on either, collapse the two to ONE zone name**~~ — **DEFERRED by operator ruling 2026-09-23.** The two nodes ARE two physically separate machines (separate boards, CPUs, RAM) and the operator wants the scheduler to keep seeing them that way: **for some services two replicas inside the chassis may be an acceptable trade, and that is a per-service call to make when it comes up, not a blanket rule to pre-empt.** Until then the fence is **ROLE, not zone name**: `nx-01` is pure metal ephemeral ARC/kata and nothing important lands on it — ride-local scratch only, never `std` or a service. ⚠ What the deferral does NOT cover, and must be checked before the first Longhorn disk lands on either node: **a selector-less StorageClass can place a replica on any disk regardless of intent** (`longhorn-local-xfs` is selector-less by design; nothing has ever been misplaced, but the hazard was fenced by hand twice — §the selector-less audit, 2026-09-24). Role separation is an intent; a diskSelector is a mechanism. The rename cost still scales with what is on the disk: throwaway scratch costs nothing, a registry replica costs a rebuild from its peer | found in review of the wk-04 onboarding, 2026-09-15; deferred 2026-09-23; the chassis facts are the private hardware register's `docs/nx-6035-g5.md` | **deferred** — decide per service at placement time | `machines/machines.yaml` (both rows carry the note) |
 | **storage spread equally — no box holds more than one zone's share** | a placement rule, not a purchase: Garage places by capacity and Longhorn by free space, so the fattest box becomes the centre of gravity unless the tier is spread | operator direction 2026-09-09 (the fleet-role sitting); the 2026-09-01 collision and the garage-1-on-the-shared-Micron rotation are both this shape | **need** | ROADMAP §Hardware strategy |
 | **`fast` big enough to be the scratch tier** (replica-1) | **MET 2026-09-24**: nx-01's 7600p (238 G) took the tag. The Optane pair (16 GB each, ~13 G usable) is shelved, since no 20Gi ride claim fits one (FU-234) | FU-159 ruling: `fast` = scratch for disk-write-heavy pods, never load-bearing data; it was unused at 1.4 G because nothing fits, which is what made retiring its host node safe | want | FU-234, FU-159 |
+| **Prometheus holds 30 days** — the volume sized for 30 days at today's ingest, never a retention cut | live: the 30-day need, the volume, and the grow's cost on each replica disk ([storage page](../argocd/resources/live-pages/pages/storage.md) STOR-PROM-30D-*, `live/storage.md`) | operator rule (keep ~30 days of metrics/logs; a full disk is resized); the size cap binds before `31d` | need | live page; homelab#4034 |
+| **Garage room for oracle's planned addition** — two 42 GB zips + every oracle bucket at its declared quota, on every zone (rf=3) | live: per-zone free before/after and the disk under each data volume ([storage page](../argocd/resources/live-pages/pages/storage.md) STOR-GARAGE-*); the addition is a parameter in `storage-ledger.yaml` | operator, 2026-12-06 | need — planned | live page; FU-137 (dedicated zone disks) |
 
 What is NOT a requirement: total bytes. Every tier is 42–68 % physically used; the pressure is
 distribution (one thin pool under four VMs, one shared partition per laptop) — the same reading

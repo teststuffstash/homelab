@@ -52,5 +52,5 @@ def test_refusal_comment(case_id: str) -> None:
         elif action == "patch it in place":
             assert answer == "patch" and patched == [(PATCHED[case_id], BODY)] and created == []
         else:
-            assert action in ("none", "none (refusal still stands)")
+            assert action == "none"
             assert answer == "none" and created == [] and patched == []

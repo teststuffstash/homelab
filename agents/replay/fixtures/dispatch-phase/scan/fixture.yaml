@@ -54,3 +54,4 @@ env:
   - SCAN_PHASE_NS=circles-agents
   - KUBECTL=kubectl
   - KUBE=
+  - SCAN_ISLAND_FALLBACK=1

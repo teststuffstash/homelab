@@ -615,7 +615,7 @@ spec:
                         - name: crashnet
                           # The coordinator image (bash + jq + s5cmd), same pin as the loop
                           # CronWorkflows above — the deploy-pin sweep bumps them together.
-                          image: registry.teststuff.net/agent-coordinator:2026.12.4-g43db95061c83
+                          image: registry.teststuff.net/agent-coordinator:2026.12.7-g77e2e4a83f32.51
                           command: ["bash", "-lc"]
                           args:
                             - |
@@ -824,11 +824,11 @@ spec:
                     - name: coordinator-scan
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.4-g43db95061c83
+                      image: registry.teststuff.net/agent-coordinator:2026.12.7-g77e2e4a83f32.51
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -898,7 +898,7 @@ spec:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
                   {{- if eq $stack "platform" }}
                   # FU-270 (GW-SESSIONS-AUTH): the gateway caller token for reviewer-session.sh's
                   # admission (it runs in THIS pod, under review-reflex.sh), audience agent-gateway;
@@ -911,7 +911,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.4-g43db95061c83
+                      image: registry.teststuff.net/agent-coordinator:2026.12.7-g77e2e4a83f32.51
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -990,11 +990,11 @@ spec:
                     - name: coordinator-scan
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.4-g43db95061c83
+                      image: registry.teststuff.net/agent-coordinator:2026.12.7-g77e2e4a83f32.51
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1238,7 +1238,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-base:2026.12.4-gb3167232cb17
+                      image: registry.teststuff.net/agent-base:2026.12.7-g8adf6c117731.145
                       command: ["bash", "-lc"]
                       args:
                         - |

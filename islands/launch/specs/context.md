@@ -37,8 +37,8 @@ GraphQL (the App installation's GraphQL pool is the one that ran dry on homelab#
 | [LAUNCH-BUNDLE-CI-RED](#launch-bundle-ci-red) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `ci-failure-run-select`, `context-prefetch/ci-red`, `-ci-red-unreadable`) |
 | [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page in `launcher-vars`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/delivery.py`; nothing published; the ConfigMap's name and namespace, the mount path, the exit trap that deletes the ConfigMap before the pod exists, its ownerReference, the chained session release and the 128 KiB argv ceiling have no row; the `context-prefetch/fix-round*` and `pf-cm-init` families are not run as a comparison) |
 | [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/ground_rules.py`; nothing published; "on every harness", the block's place at the top of the card, the read from the launcher's own checkout and an undecodable file have no row; the `env-card-ground-rules` families are not run as a comparison) |
-| [LAUNCH-CARD-FACTS](#launch-card-facts) | the card | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `env-card-docker-buildkit`, `env-card-context-repos`, `env-card-mcp-present{,/opencode}`, `env-card-issue-context-gate`, `env-card-machine-markers`, `goal-ancestor`) |
-| [LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process) | the card | 🚧 WIP → #4024 (its 5 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/specs_process.py`, with the scan's `fp_conflict` called in place; nothing published; the card's text, the read at the ride's base, a `specs.pin` override, a `specs` field outside the path grammar and a malformed `Touches:` block have no row; the `specs-process` family is not run as a comparison) · ⚑ gap (2026-11-30, PR #4022 → work #4024): one `specs` root pair per repo |
+| [LAUNCH-CARD-FACTS](#launch-card-facts) | the card | 🚧 WIP → #4024 (the `direct-child` row of "Which lines a ride's card carries" is a case sourced from this page over the recorded world `homelab-278-parents`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/goal_card.py`; nothing published; the table's 6 other rows have no case — no component renders the card's other lines; a Goal with both sections, a Goal with neither, a Goal that cannot be read and the order of the card's lines have no row; the `env-card-docker-buildkit`, `env-card-context-repos`, `env-card-mcp-present`, `env-card-issue-context-gate`, `env-card-machine-markers` and `goal-ancestor` families are not run as a comparison) |
+| [LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process) | the card | 🚧 WIP → #4024 (the 5 rows of "Mounted, unmounted, or nothing" and the 8 rows of "A further root" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/specs_process.py`, with the scan's `fp_conflict` called in place; nothing published; the card's text, the read at the ride's base, a `specs.pin` override, a `specs` field or an `extraSpecs` entry outside the path grammar, a README that cannot be read, a README with two such links, a further root whose image is not published, the pair's `unmounted` on a claim with `extraSpecs` and a malformed `Touches:` block have no row; the `specs-process` family is not run as a comparison) |
 
 ## The bundle
 
@@ -59,8 +59,7 @@ comment carrying the ruling exited `clean` having done nothing). `issue.md` star
 
 #### The required reads
 
-Legend: `issue_read` / `comments_read` = the two REST answers; `issue_md?` = what `issue.md`
-starts with; `rc?` = exit when the dispatch stops here.
+Legend: `issue_read` / `comments_read` = the two REST answers (`error` = the read fails; `—` = the read is not made); `issue_md?` = what `issue.md` starts with (a `no … line` cell = the one line its start lacks; `—` = no `issue.md` is written); `rc?` = exit when the dispatch stops here (`— (continues)` = it does not stop here).
 
 | description | world | issue_read | comments_read | issue_md? | rc? |
 |---|---|---|---|---|---|
@@ -105,8 +104,7 @@ newest verdict.
 
 #### Who reaches the worker
 
-Legend: `source` = the channel (it distinguishes the rows, which share one fixture); `author` =
-`user.type` / `author_association`; `in_bundle?` = whether the text reaches a bundle file.
+Legend: `source` = the channel the text is posted on; `author` = `user.type` / `author_association`; `in_bundle?` = whether the text reaches a bundle file.
 
 | description | world | source | author | in_bundle? |
 |---|---|---|---|---|
@@ -115,8 +113,8 @@ Legend: `source` = the channel (it distinguishes the rows, which share one fixtu
 | context-prefetch/untrusted-comments | issue-1175-fix-round | `ARBITRATE` on the PR, newer | User / NONE | no |
 | context-prefetch/untrusted-comments | issue-1175-fix-round | inline review comment | User / NONE | no (uncounted) |
 | context-prefetch/untrusted-comments | issue-1175-fix-round | review | User / NONE | no (uncounted) |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | the loop's comment | Bot / NONE | yes |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | the operator's `ARBITRATE` | User / MEMBER | yes — `arbitration.md` |
+| context-prefetch/untrusted-comments | issue-1175-fix-round | issue comment | Bot / NONE | yes |
+| context-prefetch/untrusted-comments | issue-1175-fix-round | `ARBITRATE` on the issue | User / MEMBER | yes — `arbitration.md` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -137,19 +135,18 @@ the issue, else on the PR conversation, as `## Coordinator Ruling (<login>, <cre
 `MISSING`. The newest verdict is the newest across every page of the paginated reviews answer, not
 per page (homelab#1525).
 
-**World:** `issue-1175-fix-round` (PR #42 on `fix/issue-1175-test`).
+**World:** `issue-1175-fix-round` (PR #42 on `fix/issue-1175-test`); `agent-session-paginated-reviews` — one PR's reviews answer in two pages and nothing else of a fix round — where a row's `world` cell names it.
 
 #### The fix-round items
 
-Legend: `reviews_read` = the reviews answer; `arbitrate_on` = where a trusted `ARBITRATE` is;
-`items?` = the index lines for pr / reviews / arbitration.
+Legend: `reviews_read` = the reviews answer; `arbitrate_on` = where a trusted `ARBITRATE` is (`—` = it is not looked for: the dispatch deferred first, or the row's world holds no comment list); `items?` = the index lines for pr / reviews / arbitration (`—` = the row states none: no index is written, or the row's world holds only the reviews answer); `reviews_md?` = the order inside reviews.md (`—` = the row states no order); `rc?` = exit when the dispatch stops here (`—` = it continues).
 
-| description | world | reviews_read | arbitrate_on | items? | rc? |
-|---|---|---|---|---|---|
-| context-prefetch/fix-round | issue-1175-fix-round | readable | nowhere | pr OK, reviews OK, arbitration MISSING | — |
-| context-prefetch/fix-round-with-arbitration | issue-1175-fix-round | readable | the PR conversation | pr OK, reviews OK, arbitration OK | — |
-| context-prefetch/fix-round-unreadable | issue-1175-fix-round | empty | — | — | 0 (deferred) |
-| agent-session-paginated-reviews | issue-1175-fix-round | two pages, newest on page 2 | — | reviews newest-first across pages | — |
+| description | world | reviews_read | arbitrate_on | items? | reviews_md? | rc? |
+|---|---|---|---|---|---|---|
+| context-prefetch/fix-round | issue-1175-fix-round | readable | nowhere | pr OK, reviews OK, arbitration MISSING | — | — |
+| context-prefetch/fix-round-with-arbitration | issue-1175-fix-round | readable | the PR conversation | pr OK, reviews OK, arbitration OK | — | — |
+| context-prefetch/fix-round-unreadable | issue-1175-fix-round | empty | — | — | — | 0 (deferred) |
+| agent-session-paginated-reviews | agent-session-paginated-reviews | two pages, newest on page 2 | — | — | newest first across the pages: `reviewer3`, `reviewer2`, `reviewer1`, `reviewer4` | — |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -166,16 +163,16 @@ the newest run on the branch whose run-level status is `failure` — never simpl
 skipped `renovate-approve` run sharing the CI run's timestamp sorted first, homelab#1440); when no run
 has settled to `failure` because a sibling job is still running, the newest run on the branch is taken
 (its failed job's log is already readable, homelab#1940) (`REPLAY:ci-failure-run-select`,
-:1960–1993). The log is **required** once failing checks exist: no run id, or an empty tail, defers
+:1960–1993). The log is **required** once failing checks exist: no run id, a log read that fails, or an empty tail, defers
 with exit 0.
 
 > **External:** verify during implementation — GitHub reports a workflow run `in_progress` until every job settles, so `gh run list --status failure` omits a run whose failed job finished while a sibling runs (stated by homelab#1940's evidence, read off the wire then; not re-read).
 
-**World:** `ci-red-base`; `issue-1175-fix-round` with failing check runs for the `context-prefetch/ci-red*` cases.
+**World:** `ci-red-base` — a row's `runs` cell says how it varies the run list; `issue-1175-fix-round` with failing check runs, where a row's `world` cell names it.
 
 #### Which run's log
 
-Legend: `runs` = the branch's runs as the run list answers; `selected?` = the run whose log is read.
+Legend: `runs` = the branch's runs as the run list answers, and in the `issue-1175-fix-round` rows the failing check and what the run list or the log read answers; `selected?` = the run whose log is read (`—` = none is read); `rc?` = exit when the dispatch stops here (`—` = it continues).
 
 | description | world | runs | selected? | rc? |
 |---|---|---|---|---|
@@ -240,7 +237,7 @@ at runtime from the launcher's own checkout; it is a member of this island and n
 #### The ground-rules block
 
 Legend: `file` = the state of the ground-rules file; `card_block?` = what the card carries in its
-place — a cell ending ` …` is abridged to its lead, and the full line is `card.ground_rules`'s `const` in `context.schema.json`.
+place — a cell ending ` …` is abridged to its lead, and the full line is `card.ground_rules`'s `const` in `context.schema.json`; `stderr?` = the one line stderr carries (`—` = none); `the same WARN line` / `the same` = the cell of the row above.
 
 | description | world | file | card_block? | stderr? |
 |---|---|---|---|---|
@@ -270,11 +267,13 @@ line per declared image volume; the spec-process line
 ([LAUNCH-CARD-SPECS-PROCESS](#launch-card-specs-process)); and, when the claim declares an MCP
 endpoint, the feedback tool — `**Feedback tool: available** (harness: <harness>, model: <model>)`, both launcher-stamped — and the image pin on its own `**Version skew:** …` line.
 
-**World:** `launcher-vars` with the claim knobs as the row's input.
+⚖ **The goal lines.** For a goal child the card carries one bullet and, under it, a quote. The bullet is a list item — the line starts `- ` — whose text starts `**This issue is one child of a GOAL.**`; the full line, its `- ` included, is `card.facts.goal_card`'s `x-first-line` in `context.schema.json`. The quote is the parent Goal's `#<n> — <title>` line and then each `Goal` and `Acceptance` section of its body, in the body's order, with one empty line before every section but the first. A section starts at a heading line — one or more `#`, then spaces — whose text starts with `Goal` or `Acceptance` in any letter case, and it runs to the line before the next heading line, or to the body's last line; a body that ends in a line break has an empty last line, and it is quoted too. Every quoted line, an empty one too, starts with two spaces, `>` and one space. A body with neither section leaves the `#<n> — <title>` line alone under the bullet.
+
+**World:** `launcher-vars` with the claim knobs as the row's input; for a goal child, `homelab-278-parents` — the recorded parent read of the dispatched issue ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)).
 
 #### Which lines a ride's card carries
 
-Legend: `knob` = the varied input; `card_line?` = the line it produces (abridged to its lead).
+Legend: `knob` = the varied input; `card_line?` = the line it produces (abridged to its lead; parts joined by ` + ` = lines that follow one another; a line the cell names without quoting it = whether the card carries that line; a cell that starts `no ` = a property of every fact line).
 
 | description | world | knob | card_line? |
 |---|---|---|---|
@@ -282,9 +281,9 @@ Legend: `knob` = the varied input; `card_line?` = the line it produces (abridged
 | env-card-context-repos | launcher-vars | `--context-repo …/circles.git` | `**Context repos:** read-only reference clones at /work/context-repos/ (circles) …` |
 | env-card-mcp-present | launcher-vars | `spec.mcp.endpoint` set, claude | `**Feedback tool: available** (harness: claude, model: …)` + `**Version skew:** …` |
 | env-card-mcp-present/opencode | launcher-vars | `spec.mcp.endpoint` set, opencode | the same two lines, harness opencode |
-| env-card-issue-context-gate | launcher-vars | `TASK=issue-1175` vs `TASK=research-…` | the issue-context line for the issue task only |
+| env-card-issue-context-gate | launcher-vars | `TASK=issue-1175` vs `TASK=research-…`, pre-flight on in both | the issue-context line for the issue task only |
 | env-card-machine-markers/env-card-machine-markers-capture | launcher-vars | the default claim (claude, egress enforced, no Docker) | no issue link, id or date in any fact line after the ground rules |
-| direct-child | homelab-278-tree | a goal child | `**This issue is one child of a GOAL.** …` + `#278 — Goal: platform FU build-out …` + its quoted `## Acceptance` (the goal's body has no `## Goal` section) |
+| direct-child | homelab-278-parents | `--task issue-291` on `teststuffstash/homelab`: the parent of homelab#291 is the goal #278 | `**This issue is one child of a GOAL.** …` + `#278 — Goal: platform FU build-out …` + its quoted `## Acceptance` (the goal's body has no `## Goal` section) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -299,23 +298,23 @@ When the repo's claim declares `specs: {root, tests, pin?}` (ADR-156) and the is
 (`fp_conflict`), never a launcher regex — the ride gets the repo's pinned spec process mounted
 read-only at `/mnt/snippets/process` as an image volume, and the card points at it (read
 `briefs/author.md` first; list every spec change under `Spec changes:`, ⚖ on judgment rows)
-(`REPLAY:specs-process-volume`, :1193–1243). The version is the one the repo's pin file names
+(`REPLAY:specs-process-volume`, :1193–1243). When the `specs` pair decides, the version is the one the repo's pin file names
 (`SNIPPETS_WHEEL=…/releases/download/v<version>/…`, default `<root's parent>/scripts/lib/snippets.sh`)
 at the ride's base; the image is `ghcr.io/teststuffstash/allure-behavior-snippets-process:v<version>`,
-mounted by digest. A pin that cannot be read, or an image with no anonymously served manifest, makes
+mounted by digest. No version that can be read (for the `specs` pair: a pin that cannot be read), or an image with no anonymously served manifest, makes
 the state `unmounted`: the card says the process could not be mounted (launcher-side, not the
-worker's) and still asks for the `Spec changes:` section — never silence. No `specs` field, or a
-footprint that does not reach it: no line. A `specs` field outside the path grammar is ignored with a
+worker's) and still asks for the `Spec changes:` section — never silence. No `specs` field and no `extraSpecs` entry, or a
+footprint that reaches none of their roots: no line. A `specs` field or an `extraSpecs` entry outside the path grammar is ignored with a
 WARN; a malformed `Touches:` block refuses ([LAUNCH-PREFLIGHT-BODY](dispatch.md#launch-preflight-body)).
 The card's text is static — no version, no rule content: the mount speaks for itself.
 
-**World:** `launcher-vars` with the claim's `specs` and the issue body as inputs (homelab#3030,
-`gateway/specs` + `gateway/tests`, pin v0.6.5 in the `reached` row).
+⚖ **Further roots.** The claim's `extraSpecs: [{root, tests?}]` lists the repo's further spec roots, beside `specs` (a monorepo of islands; the field is declared in `argocd/resources/agentstack/xrd.yaml`). A ride gets one process mount. When the footprint reaches the `specs` pair, the pair decides the state — `mounted` or `unmounted` — and no `extraSpecs` entry is read. Otherwise the first listed entry the footprint reaches decides, by the same predicate over `<root>/**`, and over `<tests>/**` too when the entry declares `tests`. Its version is the one that root's `README.md` names at the ride's base, in its first link to `…/allure-behavior-snippets/blob/v<version>/allure_behavior_snippets/process/RULES.md`. A README that cannot be read, or that has no such link, falls back to the `specs` pair's pin file. When that names no version either, or the claim has no `specs` pair to fall back to, the state is `unmounted`. The image, the mount and the card's line are the same as for the `specs` pair.
+
+**World:** `launcher-vars` with the claim's `specs` and `extraSpecs` and the issue's `Touches:` as inputs (homelab#3030, `gateway/specs` + `gateway/tests`, pin v0.6.5 in the `reached` row; `islands/scan/specs` and `islands/launch/specs` as the further roots).
 
 #### Mounted, unmounted, or nothing
 
-Legend: `specs_field` = the claim's field; `touches` = whether the footprint reaches its roots;
-`pin` = the pin file's state; `specs_process?` = the card's switch.
+Legend: `specs_field` = the claim's `specs` field (`the same` = the field of the row above); `touches` = whether the footprint reaches its roots (`—` = no field, so no root to reach); `pin` = the pin file's state (`—` = the pin is not read); `specs_process?` = the card's switch. No row's claim has `extraSpecs`.
 
 | description | world | specs_field | touches | pin | specs_process? |
 |---|---|---|---|---|---|
@@ -324,6 +323,21 @@ Legend: `specs_field` = the claim's field; `touches` = whether the footprint rea
 | specs-process/field-absent | launcher-vars | absent | — | — | "" (no line) |
 | specs-process/pin-missing ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | reaches | no readable `SNIPPETS_WHEEL=` | unmounted |
 | specs-process/pin-unpublished ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | reaches | a version with no published image | unmounted |
+
+#### A further root
+
+Legend: `specs_field` = the claim's `specs` field (`absent` = the claim has none); `extra_specs` = the claim's `extraSpecs` list, in its order; `touches` = the issue's declared `Touches:`; `readme` = the `README.md` the launcher reads, and the version its link names (`no link` = the file has no such link; `—` = no README is read); `pin` = the `specs` pair's pin file (`v0.6.5` = its `SNIPPETS_WHEEL=` line names that version; `no readable SNIPPETS_WHEEL=` = the file cannot be read; `—` = the pin is not read); `specs_process?` = the card's switch; `version?` = the process version of the mounted image (`—` = nothing is mounted). Every version a row names has a published image.
+
+| description | world | specs_field | extra_specs | touches | readme | pin | specs_process? | version? |
+|---|---|---|---|---|---|---|---|---|
+| specs-process/extra-reached | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | `[{root: islands/scan/specs}, {root: islands/launch/specs}]` | `islands/launch/specs/x.md` | `islands/launch/specs/README.md: v0.6.9` | — | mounted | 0.6.9 |
+| specs-process/extra-and-primary ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | `[{root: islands/scan/specs}, {root: islands/launch/specs}]` | `gateway/specs/endpoints/sessions.md, islands/scan/specs/dispatch.md` | — | v0.6.5 | mounted | 0.6.5 |
+| specs-process/extra-not-reached | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | `[{root: islands/scan/specs}, {root: islands/launch/specs}]` | `islands/launch/README.md, islands/launch/specs-notes.md` | — | — | "" (no line) | — |
+| specs-process/extra-readme-unpinned ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | `[{root: islands/scan/specs}, {root: islands/launch/specs}]` | `islands/launch/specs/x.md` | `islands/launch/specs/README.md: no link` | v0.6.5 | mounted | 0.6.5 |
+| no version anywhere | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | `[{root: islands/scan/specs}, {root: islands/launch/specs}]` | `islands/launch/specs/x.md` | `islands/launch/specs/README.md: no link` | `no readable SNIPPETS_WHEEL=` | unmounted | — |
+| a further root without a specs field ⚖ | launcher-vars | absent | `[{root: islands/launch/specs}]` | `islands/launch/specs/x.md` | `islands/launch/specs/README.md: no link` | — | unmounted | — |
+| a further root's tests ⚖ | launcher-vars | absent | `[{root: islands/launch/specs, tests: islands/launch/tests}]` | `islands/launch/tests/test_x.py` | `islands/launch/specs/README.md: v0.6.9` | — | mounted | 0.6.9 |
+| the first listed entry decides ⚖ | launcher-vars | `{root: gateway/specs, tests: gateway/tests}` | `[{root: islands/scan/specs}, {root: islands/launch/specs}]` | `islands/launch/specs/x.md, islands/scan/specs/y.md` | `islands/scan/specs/README.md: v0.6.8` | — | mounted | 0.6.8 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

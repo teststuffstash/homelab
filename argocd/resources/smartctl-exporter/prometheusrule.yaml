@@ -142,6 +142,45 @@ spec:
               SSD_Life_Left attribute: they disagree on the same drive (Kingston SA400 read 6 vs 5%,
               and the ADATA SU630's raw field is unusable — docs/runbook.md).
 
+        # ── how FAST a drive wears: DiskWearHigh's lead. Value = days until 80 % at the 7 d slope.
+        #    `percentage_used` is an INTEGER that steps 1 % at a time, so the slope needs a multi-day
+        #    window; the series are stitched per (job,node,device) first so a smartctl-exporter pod
+        #    restart (new `pod`/`instance` labels) cannot start a short series whose one step reads
+        #    as a huge rate. Three guards, each a filter: `80 - x > 0` (≥80 is DiskWearHigh's),
+        #    slope `> 0` (flat, or a fresher drive swapped into the slot), and ≥2 steps inside the
+        #    window (one step is quantisation, not a rate). 60 d, not 30 d: the event this replays
+        #    (nx-02's 2200S, 44 → 53 % in 13 d, 2026-11-22 → 12-05) read 34 d to 80 % live — a 30 d
+        #    horizon would have stayed quiet until ~4 weeks out. The slowest drive past the horizon
+        #    then (wk-metal-04's 7600p, 0.17 %/d at 10 %) read 410 d.
+        - alert: DiskWearRateHigh
+          expr: |
+            (
+              (80 - max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}) > 0)
+              /
+              (deriv(max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"})[7d:1h]) * 86400 > 0)
+            ) < 60
+            and on (job, node, device)
+            (
+              max by (job, node, device) (max_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))
+              -
+              min by (job, node, device) (min_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))
+            ) >= 2
+          for: 6h
+          # triage dig: which VM/workload writes the volume is readable from node + Proxmox metrics
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "{{ $labels.node }} {{ $labels.device }}: reaches 80% rated endurance in ~{{ $value | printf \"%.0f\" }} days at its 7 d wear rate"
+            description: >-
+              {{ with printf "max(smartctl_device_percentage_used{node='%s',device='%s'})" $labels.node $labels.device | query }}Now at {{ . | first | value }}% used;{{ end }}
+              at the last 7 days' slope it crosses 80% (DiskWearHigh) around
+              {{ with printf "time() + %f * 86400" $value | query }}{{ . | first | value | humanizeTimestamp }}{{ end }}.
+              This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's
+              node_exporter, `rate(node_disk_written_bytes_total{device=~"{{ $labels.device }}(n1)?"}[1d])`
+              (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster
+              exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02
+              go per-VM (Proxmox disk-write metrics). Then plan the
+              replacement into the hardware register, or cut the writer.
+
         - alert: DiskMediaErrorsGrowing
           expr: |
             (

@@ -25,7 +25,8 @@ the two variables a test sets, and the `scan_island_member` family.
 
 World: none recorded.
 
-- An entry point takes the arguments of the script it replaces and hands them to the selected member unchanged.
+- An entry point takes the arguments of the script it replaces — the signals' entry point, whose old code is functions of another script, takes its member's own (the next bullet) — and hands them to the selected member unchanged.
+- The signals' entry point is `signals.sh <phase|dispatch|board> [args…]`, member name `signals`, with the arguments of `python3 -m scan_island.signals` ([signals.md](signals.md)); its old code is three function bodies of `agents/coordinator-scan.sh` (the blocks `scan-phase`, `item-class`, `dispatch-phase`), with no argv to keep. Its member is `python3 -m scan_island.signals`. It has no old script: with the old code selected it starts nothing and exits 0. Its caller is every coordinate scan: each of the three blocks asks `scan_island_impl` of `islands/scan/bin/member.sh` — which prints `new` or `old` by the flag's rules (the bullet on `SCAN_ISLAND_FALLBACK` below), and which the entry point itself uses — and calls the entry point when it prints `new`, its own old body otherwise (unverified — expected to hold; no row on this page runs the caller: the blocks are pinned by the replay family `signals-switch`). ⚖ Its exit 2 (arguments that do not parse) counts as erred: a caller bug that pushes nothing; the alternative hides it.
 - `SCAN_ISLAND_FALLBACK` unset or empty takes the default, the line `SCAN_ISLAND_FALLBACK_DEFAULT=0` of `islands/scan/bin/member.sh`. The value `0` selects the island's member. ⚖ Any other value selects the old script — a caller that sets the flag wants the fallback, so a mistyped value falls back; the alternative, only `1`, runs the new member on a typo. A default line changed to `1` selects the old script for every caller that sets nothing (unverified — expected to hold; no row edits the file).
 - The island's member is `python3 -m scan_island.updater` / `python3 -m scan_island.major_handoff` with `islands/scan/src` of the entry point's own checkout on `PYTHONPATH`; the old script is `bash agents/update-pr-branch.sh` / `bash agents/major-handoff.sh` of the same checkout. Both are found from the entry point's own location, never from the working directory (unverified — expected to hold; no row runs from another directory).
 - Before the member starts, the entry point prints one line on stderr: `scan-island: member=<name> impl=<new|old>`, where `<name>` is the member's name: `updater`, `major-handoff`, or the name its own bullet in this section gives. It prints nothing on stdout (unverified — expected to hold).
@@ -40,6 +41,8 @@ World: none recorded.
 
 | description | world | entry point | arguments | `SCAN_ISLAND_FALLBACK` | the member exits | starts? | stderr line? | exit? |
 |---|---|---|---|---|---|---|---|---|
+| signals-phase-new | stand-in | `signals.sh` | `phase dispatch` | unset | 0 | `python3 -m scan_island.signals phase dispatch` | `scan-island: member=signals impl=new` | 0 |
+| signals-usage-exit-kept | stand-in | `signals.sh` | `dispatch` | unset | 2 | `python3 -m scan_island.signals dispatch` | `scan-island: member=signals impl=new` | 2 |
 | updater-default-new | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 0 | `python3 -m scan_island.updater teststuffstash/homelab` | `scan-island: member=updater impl=new` | 0 |
 | updater-empty-is-default | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | set, empty | 0 | `python3 -m scan_island.updater teststuffstash/homelab` | `scan-island: member=updater impl=new` | 0 |
 | updater-zero-new | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | `0` | 0 | `python3 -m scan_island.updater teststuffstash/homelab` | `scan-island: member=updater impl=new` | 0 |
@@ -80,10 +83,13 @@ World: none recorded.
 
 #### What does a run push?
 
-`SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is `<gateway>`, `AGENT_PUSHGATEWAY_URL` is `<gateway>`, `SCAN_ISLAND_POD_NAMESPACE_FILE` is `<no file>` and the gateway answers 200 in every row; `SCAN_STACK` is unset, except in a row whose `arguments` cell is `none`, where it is `platform`.
+`SCAN_ISLAND_PUSHGATEWAY_DEFAULT` is `<gateway>`, `AGENT_PUSHGATEWAY_URL` is `<gateway>`, `SCAN_ISLAND_POD_NAMESPACE_FILE` is `<no file>` and the gateway answers 200 in every row; `SCAN_STACK` is unset, except in a row whose `arguments` cell is `none`, where it is `platform`. `not started` — the stand-in is set to exit 1 and is never started: with the old code selected the signals' entry point starts nothing and exits 0 (SCAN-SWITCH-SELECT).
 
 | description | world | entry point | arguments | `SCAN_ISLAND_FALLBACK` | the member exits | request path? | `impl`? | exit code sample? | erred sample? | exit? |
 |---|---|---|---|---|---|---|---|---|---|---|
+| signals-new-ok ⚖ | stand-in | `signals.sh` | `board` | unset | 0 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `new` | 0 | 0 | 0 |
+| signals-usage-erred ⚖ | stand-in | `signals.sh` | `dispatch` | unset | 2 | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `new` | 2 | 1 | 2 |
+| signals-fallback-starts-nothing ⚖ | stand-in | `signals.sh` | `board` | `1` | `not started` | `PUT /metrics/job/scan_island_member/member/signals/repo/global` | `old` | 0 | 0 | 0 |
 | updater-new-ok | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 0 | `PUT /metrics/job/scan_island_member/member/updater/repo/homelab` | `new` | 0 | 0 | 0 |
 | updater-new-held-erred ⚖ | stand-in | `update-pr-branch.sh` | `teststuffstash/homelab` | unset | 4 | `PUT /metrics/job/scan_island_member/member/updater/repo/homelab` | `new` | 4 | 1 | 4 |
 | updater-old-erred | stand-in | `update-pr-branch.sh` | `teststuffstash/oracle-fleet` | `1` | 1 | `PUT /metrics/job/scan_island_member/member/updater/repo/oracle-fleet` | `old` | 1 | 1 | 1 |
@@ -121,6 +127,7 @@ Proven by the promtool fixture `argocd/resources/pushgateway/scan-island-member.
 
 | description | world | series | value over time | read at | fires? |
 |---|---|---|---|---|---|
+| signals-erred-fires | promtool | `scan_island_member_erred{impl="new",member="signals",repo="platform"}` | 1 throughout | 46 minutes | yes — labels `member="signals"`, `repo="platform"` |
 | new-erred-45m-fires | promtool | `scan_island_member_erred{impl="new",member="updater",repo="homelab"}` | 1 throughout | 46 minutes | yes — labels `member="updater"`, `repo="homelab"` |
 | new-erred-44m-quiet | promtool | `scan_island_member_erred{impl="new",member="updater",repo="homelab"}` | 1 throughout | 44 minutes | no |
 | new-erred-recovers-quiet | promtool | `scan_island_member_erred{impl="new",member="updater",repo="homelab"}` | 1 for 30 minutes, then 0 | 46 minutes | no |

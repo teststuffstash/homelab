@@ -81,6 +81,11 @@ for dev in devices:
     if status is not None:
         emit("smartctl_device_smart_status", lbl(**base), 1 if status else 0)
 
+    # Capacity — smartctl's user_capacity, both transports (the exporter's same field).
+    cap = (info.get("user_capacity") or {}).get("bytes")
+    if cap is not None:
+        emit("smartctl_device_capacity_bytes", lbl(**base), cap)
+
     poh = (info.get("power_on_time") or {}).get("hours")
     if poh is not None:
         emit("smartctl_device_power_on_seconds", lbl(**base), int(poh) * 3600)
@@ -121,6 +126,11 @@ for dev in devices:
                           ("num_err_log_entries", "smartctl_device_num_err_log_entries")):
         if nv.get(field) is not None:
             emit(metric, lbl(**base), nv[field])
+    # Bytes written, NVMe only: the spec defines a data unit as 1000 × 512 B, the exporter's
+    # conversion. SATA has no standard counter — attribute 241's unit is per vendor (the nx-02
+    # Kingston names it Lifetime_Writes_GiB, others count LBAs or 32 MiB), so it is not converted.
+    if nv.get("data_units_written") is not None:
+        emit("smartctl_device_bytes_written", lbl(**base), int(nv["data_units_written"]) * 512000)
 
 body = "\n".join([
     "# HELP smartctl_device Device information (labels only; value is always 1).",
@@ -131,6 +141,10 @@ body = "\n".join([
     "# TYPE smartctl_device_attribute gauge",
     "# HELP smartctl_device_interface_speed Negotiated and maximum link speed in bits/second.",
     "# TYPE smartctl_device_interface_speed gauge",
+    "# HELP smartctl_device_capacity_bytes Device capacity in bytes (smartctl user_capacity).",
+    "# TYPE smartctl_device_capacity_bytes gauge",
+    "# HELP smartctl_device_bytes_written NVMe host bytes written (data units x 512000).",
+    "# TYPE smartctl_device_bytes_written counter",
     "# HELP smartctl_devices Number of devices this collector read.",
     "# TYPE smartctl_devices gauge",
 ] + lines + ["smartctl_devices%s %d" % (lbl(node=NODE), len(devices))]) + "\n"

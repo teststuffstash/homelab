@@ -156,3 +156,111 @@ tests:
             exp_annotations:
               summary: "No disk-health metrics from smartctl-exporter for 15m — those drives are unwatched"
               description: "smartctl_devices is absent for a whole half of the fleet. If `job=smartctl-exporter` is missing, the DaemonSet is down, the ServiceMonitor lost its target, or the image cannot start — `kubectl -n node-maintenance get ds,pod`. If `job=pve-node` is missing, the hypervisors' smart-textfile-metrics timer has stopped or node_exporter is down — `systemctl status smart-textfile-metrics.timer` on pve and nx-02. While this fires, the drives on that side are not being watched at all."
+
+  # ── wear RATE: DiskWearRateHigh, replaying nx-02's Micron 2200S (2026-11-22 → 12-05) ───────────
+  #    `percentage_used` is an integer, so each series is a STAIRCASE at the real 5 m cadence.
+  #      FIRES   nx-02 nvme1   44 → 53 % in 13 d, one step every 416 samples (~34.7 h) — the live
+  #                            shape (0.79 %/d on the 7 d slope, 34 d to 80 % on 2026-12-05)
+  #      quiet   nx-01 nvme1   13 → 15 %, one step every 6.67 d (0.15 %/d — the BC711's live rate):
+  #                            the HORIZON holds it (≥2 steps in the window, so not the step guard;
+  #                            a staircase's fitted slope swings with where the window cuts it)
+  #      quiet   wk-metal-01 sda  85 → 94 %, the replay's exact slope: only `80 - x > 0` holds it
+  #                            (≥80 is DiskWearHigh's)
+  #      quiet   pve nvme0     flat 8 %: the `slope > 0` filter
+  #      quiet   hp-01 nvme1   a smartctl-exporter pod restart at 240 h, then one 5 → 6 step 1 h into
+  #                            the NEW pod's series — unstitched, that 1 h series reads ~24 %/d;
+  #                            stitched per (job,node,device) and gated on ≥2 steps it is one step.
+  #    The promql_expr_tests below print each quiet series' guard values at the same instant, so the
+  #    silence is shown to be the named guard, not a window that happened to miss a step.
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device_percentage_used{job="pve-node",node="nx-02",device="nvme1"}'
+        values: '44x415 45x415 46x415 47x415 48x415 49x415 50x415 51x415 52x415 53x300'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-01",device="nvme1"}'
+        values: '13x1919 14x1919 15x300'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="wk-metal-01",device="sda"}'
+        values: '85x415 86x415 87x415 88x415 89x415 90x415 91x415 92x415 93x415 94x300'
+      - series: 'smartctl_device_percentage_used{job="pve-node",node="pve",device="nvme0"}'
+        values: '8x4100'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="hp-01",device="nvme1",pod="smartctl-exporter-a"}'
+        values: '5x2879'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="hp-01",device="nvme1",pod="smartctl-exporter-b"}'
+        values: '_x2880 5x11 6x1200'
+    alert_rule_test:
+      # t=60h: one step so far (44 → 45 at 34.7 h) — a single step is quantisation, not a rate.
+      - eval_time: 60h
+        alertname: DiskWearRateHigh
+        exp_alerts: []
+      # t=77h: the second step landed at 69.3 h; still inside the 6 h `for`.
+      - eval_time: 77h
+        alertname: DiskWearRateHigh
+        exp_alerts: []
+      # t=80h: fires — 46 %, ~53 d to 80 % on the 3 d of staircase so far. (promtool's clock starts
+      # at the Unix epoch, hence the 1970 projected date; live it is a real date.)
+      - eval_time: 80h
+        alertname: DiskWearRateHigh
+        exp_alerts:
+          - exp_labels: { severity: "warning", job: "pve-node", node: "nx-02", device: "nvme1", triage: dig }
+            exp_annotations:
+              summary: "nx-02 nvme1: reaches 80% rated endurance in ~53 days at its 7 d wear rate"
+              description: "Now at 46% used; at the last 7 days' slope it crosses 80% (DiskWearHigh) around 1970-02-26 01:08:34.31 +0000 UTC. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~\"nvme1(n1)?\"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer."
+      # t=312h (13 d — the 2026-12-05 reading): still firing, nx-02 ONLY.
+      - eval_time: 312h
+        alertname: DiskWearRateHigh
+        exp_alerts:
+          - exp_labels: { severity: "warning", job: "pve-node", node: "nx-02", device: "nvme1", triage: dig }
+            exp_annotations:
+              summary: "nx-02 nvme1: reaches 80% rated endurance in ~40 days at its 7 d wear rate"
+              description: "Now at 53% used; at the last 7 days' slope it crosses 80% (DiskWearHigh) around 1970-02-22 19:35:52.166 +0000 UTC. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~\"nvme1(n1)?\"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer."
+    promql_expr_test:
+      # The guard values at 322 h, every quiet series in one read. Steps in the 7 d window:
+      # nx-01 = 2 (so the step guard is NOT what holds it), hp-01 = 1, pve = 0, the 85 % disk = 5.
+      - expr: 'max by (job, node, device) (max_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d])) - min by (job, node, device) (min_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))'
+        eval_time: 322h
+        exp_samples:
+          - labels: '{device="nvme0", job="pve-node", node="pve"}'
+            value: 0
+          - labels: '{device="nvme1", job="pve-node", node="nx-02"}'
+            value: 5
+          - labels: '{device="nvme1", job="smartctl-exporter", node="hp-01"}'
+            value: 1
+          - labels: '{device="nvme1", job="smartctl-exporter", node="nx-01"}'
+            value: 2
+          - labels: '{device="sda", job="smartctl-exporter", node="wk-metal-01"}'
+            value: 5
+      # Slope, %/day ×100 (floored): the 85 % disk wears exactly like the replay (0.70); pve is flat.
+      - expr: 'floor(deriv(max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"})[7d:1h]) * 86400 * 100)'
+        eval_time: 322h
+        exp_samples:
+          - labels: '{device="nvme0", job="pve-node", node="pve"}'
+            value: 0
+          - labels: '{device="nvme1", job="pve-node", node="nx-02"}'
+            value: 70
+          - labels: '{device="nvme1", job="smartctl-exporter", node="hp-01"}'
+            value: 21
+          - labels: '{device="nvme1", job="smartctl-exporter", node="nx-01"}'
+            value: 3
+          - labels: '{device="sda", job="smartctl-exporter", node="wk-metal-01"}'
+            value: 70
+      # Days to 80 % (floored), UNguarded: nx-02 under 60 fires; nx-01 and hp-01 far past the
+      # horizon; pve +Inf (zero slope; clamped to 9999 — promtool YAML cannot spell Inf); the 85 % disk NEGATIVE — only `80 - x > 0` drops it.
+      - expr: 'clamp_max(floor((80 - max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"})) / (deriv(max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"})[7d:1h]) * 86400)), 9999)'
+        eval_time: 322h
+        exp_samples:
+          - labels: '{device="nvme0", job="pve-node", node="pve"}'
+            value: 9999
+          - labels: '{device="nvme1", job="pve-node", node="nx-02"}'
+            value: 38
+          - labels: '{device="nvme1", job="smartctl-exporter", node="hp-01"}'
+            value: 345
+          - labels: '{device="nvme1", job="smartctl-exporter", node="nx-01"}'
+            value: 1633
+          - labels: '{device="sda", job="smartctl-exporter", node="wk-metal-01"}'
+            value: -20
+      # Why the series are stitched: the restarted pod's own series, 1 h old with one step, reads
+      # ~9 %/day — 8 days to 80 % — on its own. The stitched hp-01 series above reads 0.21.
+      - expr: 'floor(deriv(smartctl_device_percentage_used{pod="smartctl-exporter-b"}[7d]) * 86400)'
+        eval_time: 241h
+        exp_samples:
+          - labels: '{device="nvme1", job="smartctl-exporter", node="hp-01", pod="smartctl-exporter-b"}'
+            value: 9

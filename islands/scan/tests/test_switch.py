@@ -101,7 +101,7 @@ class Case:
         log = self.tmp / "member.log"
         for name in ("python3", "bash"):
             f = d / name
-            f.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\necho "PYTHONPATH=$PYTHONPATH" >> "{log}"\nexit {int(code)}\n')
+            f.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\necho "PYTHONPATH=$PYTHONPATH" >> "{log}"\nexit {1 if code.strip("`") == "not started" else int(code)}\n')
             f.chmod(0o755)
         self.env["PATH"] = f"{d}:{self.env.get('PATH', '')}"
         return log

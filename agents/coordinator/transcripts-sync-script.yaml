@@ -30,6 +30,22 @@ data:
     MIRROR = "/mirror"
     CLAUDE_PROJECTS = "/data/claude/projects"
     GOOSE_DB = "/data/goose/sessions/sessions.db"
+    # Per-run-DB stamps of what is already merged (outside sessions/, which cchv reads).
+    GOOSE_STATE = "/data/goose/.sync-state.json"
+    # Matches the bash loop's prune window (transcripts-viewer.yaml, homelab#110).
+    RETENTION_DAYS = 7
+
+    # Skip-unchanged: the sidecar re-runs this every 300 s over the whole 7-day mirror, and an
+    # unconditional rewrite of every JSONL + re-merge of every goose DB wrote ~146 GB/day to wk-04's
+    # disk (cAdvisor, 2026-12-05) for no new content. s5cmd sync leaves an unchanged object's local
+    # file untouched, so the source's mtime is the change signal:
+    #  - a rendered JSONL carries its source's mtime (os.utime), equal mtime = up to date;
+    #  - a merged goose DB is stamped (size, mtime) in GOOSE_STATE, equal stamp = already merged;
+    #  - a source older than the retention window is never re-rendered: the prune would delete the
+    #    output (it now carries the old mtime) and the next tick would write it again;
+    #  - ONE source per output: a session uploaded twice (its run dir + a `-crashnet-` salvage dir)
+    #    maps to the same output name, and rendering both flip-flops its mtime every tick. The
+    #    largest copy wins (the most complete transcript), newest mtime breaks a tie.
 
     def taskkey(m):
         """Stable per-issue key: issue-<N> when the manifest knows the issue, else the raw task."""
@@ -43,8 +59,15 @@ data:
         return "%s--%s" % (m.get("project") or "unknown", taskkey(m))
 
     def rewrite_claude(src, dst_dir, cwd, prefix):
-        os.makedirs(dst_dir, exist_ok=True)
+        """Render one JSONL; returns False when the output is already current (skip-unchanged)."""
         dst = os.path.join(dst_dir, prefix + os.path.basename(src))
+        st = os.stat(src)
+        try:
+            if os.stat(dst).st_mtime_ns == st.st_mtime_ns:
+                return False
+        except FileNotFoundError:
+            pass
+        os.makedirs(dst_dir, exist_ok=True)
         tmp = dst + ".tmp"
         with open(src, errors="replace") as f, open(tmp, "w") as o:
             for line in f:
@@ -58,7 +81,20 @@ data:
                     o.write(json.dumps(obj) + "\n")
                 except Exception:
                     o.write(line + "\n")
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))  # the up-to-date marker
         os.replace(tmp, dst)
+        return True
+
+    def stamp(path):
+        """(size, mtime_ns) of a goose DB and its -wal: the merged-already marker."""
+        out = []
+        for p in (path, path + "-wal"):
+            try:
+                st = os.stat(p)
+                out += [st.st_size, st.st_mtime_ns]
+            except FileNotFoundError:
+                out += [None, None]
+        return out
 
     def merge_goose(src_db, con, working_dir, session_name, new_id):
         """Merge one worker's single-session DB into the shared target. goose reuses the SAME
@@ -113,7 +149,16 @@ data:
         os.makedirs(os.path.dirname(GOOSE_DB), exist_ok=True)
         goose = sqlite3.connect(GOOSE_DB)
         goose.execute("PRAGMA journal_mode=DELETE")  # single-file DB for the viewer (no lingering -wal)
-        claude_n = goose_n = 0
+        try:
+            state = json.load(open(GOOSE_STATE))
+        except Exception:
+            state = {}
+        if not os.path.exists(GOOSE_DB) or os.path.getsize(GOOSE_DB) == 0:
+            state = {}  # fresh target: every stamp is void
+        seen = {}
+        oldest = time.time() - RETENTION_DAYS * 86400
+        claude_n = goose_n = skipped = 0
+        jsonl = {}  # output path -> (size, mtime, src, cwd): the one source rendered per output
         for root, _, files in os.walk(MIRROR):
             if "manifest.json" not in files:
                 continue
@@ -129,25 +174,50 @@ data:
             # 1) claude JSONL (coordinator/reviewer, + any reviewer subagent-*.jsonl)
             for fn in files:
                 if fn.endswith(".jsonl"):
+                    src = os.path.join(root, fn)
                     try:
-                        rewrite_claude(os.path.join(root, fn), os.path.join(CLAUDE_PROJECTS, lbl), cwd, prefix)
-                        claude_n += 1
-                    except Exception:
-                        traceback.print_exc()
+                        st = os.stat(src)
+                    except OSError:
+                        continue
+                    if st.st_mtime < oldest:
+                        skipped += 1
+                        continue
+                    key = os.path.join(CLAUDE_PROJECTS, lbl, prefix + fn)
+                    cand = (st.st_size, st.st_mtime_ns, src, cwd, prefix)
+                    if key in jsonl:
+                        skipped += 1  # the losing duplicate
+                        cand = max(cand, jsonl[key])
+                    jsonl[key] = cand
             # 2) goose worker sessions.db
             gdb = os.path.join(root, "goose-sessions", "sessions.db")
             if os.path.exists(gdb):
+                # the bucket run-dir (e.g. worker-r3-20260709T102555Z) is unique + stable per run
+                run = os.path.basename(root)
                 try:
-                    # the bucket run-dir (e.g. worker-r3-20260709T102555Z) is unique + stable per run
-                    merge_goose(gdb, goose, cwd, "%s · %s-r%s" % (lbl, role, rnd), os.path.basename(root))
-                    goose_n += 1
+                    if os.path.getmtime(gdb) < oldest:
+                        skipped += 1
+                    elif state.get(run) == stamp(gdb):
+                        seen[run] = state[run]
+                        skipped += 1
+                    else:
+                        merge_goose(gdb, goose, cwd, "%s · %s-r%s" % (lbl, role, rnd), run)
+                        goose.commit()
+                        seen[run] = stamp(gdb)  # after the merge: its read-write open may replay a -wal
+                        goose_n += 1
                 except Exception:
                     traceback.print_exc()
+        for key, (_, _, src, cwd, prefix) in sorted(jsonl.items()):
+            try:
+                if rewrite_claude(src, os.path.dirname(key), cwd, prefix):
+                    claude_n += 1
+                else:
+                    skipped += 1
+            except Exception:
+                traceback.print_exc()
         # Prune goose sessions older than retention window (7 days, homelab#110): the cumulative
         # goose DB grows unboundedly as the bucket grows — each merge adds sessions but nothing
         # removes them. Bound the DB by deleting sessions whose created_at is past the window.
         # The S3 bucket (durable record) is untouched; only the local derived DB is pruned.
-        RETENTION_DAYS = 7
         cutoff_iso = time.strftime(
             "%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - RETENTION_DAYS * 86400)
         )
@@ -163,8 +233,12 @@ data:
             pass  # sessions table doesn't exist yet (cold start, homelab#110)
         goose.commit()
         goose.close()
-        print("sync: mapped %d claude jsonl, merged %d goose session db(s), pruned goose sessions >%dd"
-              % (claude_n, goose_n, RETENTION_DAYS), flush=True)
+        tmp = GOOSE_STATE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(seen, f)
+        os.replace(tmp, GOOSE_STATE)
+        print("sync: mapped %d claude jsonl, merged %d goose session db(s), skipped %d unchanged/expired, "
+              "pruned goose sessions >%dd" % (claude_n, goose_n, skipped, RETENTION_DAYS), flush=True)
 
     if __name__ == "__main__":
         try:

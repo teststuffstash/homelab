@@ -1,0 +1,21 @@
+# Live pages (ADR-171, docs/live-pages.md): markdown templates under pages/ rendered against
+# Prometheus every 60 s into the `homelab-live` Garage bucket; agent pods sync it into
+# <checkout>/live/ so grep finds the numbers next to the requirements. configMapGenerator
+# hash-names roll the renderer on a script or template edit — merge IS deploy.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+
+resources:
+  - garage-workspace.yaml
+  - deployment.yaml
+  - prometheusrule.yaml
+
+configMapGenerator:
+  - name: live-pages-renderer
+    files:
+      - render.py
+  - name: live-pages-templates
+    files:
+      - pages/storage.md
+      - pages/disks.md

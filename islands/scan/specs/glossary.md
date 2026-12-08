@@ -95,7 +95,7 @@ A pull request's red that is its base's, not its own: the newest `ci` check run 
 
 ## entry point
 
-A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script ([switch-over.md](switch-over.md)).
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions of another script (the signals), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)).
 
 ## erred
 

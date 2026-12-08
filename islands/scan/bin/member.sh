@@ -8,24 +8,34 @@ SCAN_ISLAND_FALLBACK_DEFAULT=0
 SCAN_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCAN_ISLAND_ROOT="$(cd "$SCAN_ISLAND_BIN/../../.." && pwd)"
 
+# Which implementation the flag selects, `new` or `old` (SCAN-SWITCH-SELECT): unset or empty takes the default;
+# 0 is the island's member, any other value the old code. agents/coordinator-scan.sh asks it before each signal.
+scan_island_impl() { if [ "${SCAN_ISLAND_FALLBACK:-$SCAN_ISLAND_FALLBACK_DEFAULT}" = 0 ]; then echo new; else echo old; fi; }
+
+# The signals' entry point, as the scan calls it (agents/coordinator-scan.sh; specs/switch-over.md).
+scan_island_signals() { bash "$SCAN_ISLAND_BIN/signals.sh" "$@"; }
+
 scan_island_run() {
   local member="$1"; shift
   local repo_arg="${1:-}" repo_label impl module script rc erred gateway ns_file now
   case "$member" in
+    signals)       module=scan_island.signals;       script= ;;
     updater)       module=scan_island.updater;       script=update-pr-branch.sh ;;
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
     review-reflex) module=scan_island.review_tick;   script=review-reflex.sh ;;
     *) echo "scan-island: unknown member $member" >&2; return 2 ;;
   esac
 
-  # Selection: unset or empty takes the default; 0 is the island's member, any other value the old script.
-  if [ "${SCAN_ISLAND_FALLBACK:-$SCAN_ISLAND_FALLBACK_DEFAULT}" = 0 ]; then impl=new; else impl=old; fi
+  # Selection: scan_island_impl (above), the one home of the flag's reading.
+  impl="$(scan_island_impl)"
   echo "scan-island: member=$member impl=$impl" >&2
 
   if [ "$impl" = new ]; then
     PYTHONPATH="$SCAN_ISLAND_ROOT/islands/scan/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m "$module" "$@"
-  else
+  elif [ -n "$script" ]; then
     bash "$SCAN_ISLAND_ROOT/agents/$script" "$@"
+  else
+    true   # no old script (the signals): the caller runs its own old code
   fi
   rc=$?
 

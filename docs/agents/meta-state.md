@@ -16,6 +16,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-06 — jail-host scrape, the laptop detector).** LANDED: #4177 (PKI in ns monitoring —
+  certs Ready, app `jail-host-metrics` Synced/Healthy; DHCP pin pop-os e8:2a:ea:09:8a:58 → .165) + #4189
+  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). Box applied the pin to the CARP
+  BACKUP .71 only (by policy); MASTER .70 lacks exactly that one reservation (OPN_CHECK from origin/master: 1 diff) —
+  attended: kea-dhcp.py against .70 or `opnsense-router-node.sh converge nx02`. WAITING ON OPERATOR: claude-jail
+  `tools/jail-metrics.sh init` → `/workspace/.node-exporter/server.crt`; `trust argocd/resources/jail-host-metrics/client-ca.crt`; `up`.
+  THEN: ScrapeConfig PR (job `jail-host-node`, host pop-os, 192.168.2.165:9100, HTTPS, ca = server.crt ConfigMap,
+  cert/keySecret = secret jail-host-scrape-client, serverName jail-node-exporter, minVersion TLS13, no alerts; pattern
+  ci-runner-metrics) → verify up == 1 + curl without client cert refused.
+
 - **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
   secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
   ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted
@@ -33,33 +43,29 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (carp-maintenance + dead-man) not built. Prod: nx02 + pve 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
   Read set: `docs/management-box.md` §MB3 "Router firmware — the test-VM leg" / "— the BACKUP leg", ROADMAP §Deploy paths step 4.
 
-- **⚑ PICKUP (2026-11-30 14:15Z — after the second scan island drive).** `/island-drive scan` ran 05:48Z→14:15Z
-  (log: `.claude/skills/island-drive/logs/scan-2026-11-30.jsonl`, 30 wakes). Re-run `/island-drive scan` to continue;
-  everything below was read live at wind-down.
-  - **On master since the first drive**: Goal #3916 (first clauses, PR #3944) and Goal #3946 (the launcher's atomic
-    gate, PR #3980) assembled; the reflex comparison complete (#3955, #3973, #3939, #3981); the signals comparison
-    (#3975) and the Status sweeps of `signals.md` (#3995, #4002) and `review-reflex.md` (#4014); `docs/intake/scan.md`
-    corrected (#3996). The switch-over residue of Goal #3874 read clean (updater `impl="new"` on 12 repos, the first
-    real major handoff seen, exit 3 / erred 0).
-  - **In flight**: assembly PR #4007 (Goal #3986, holds — its fix child #4011 is merged and in the description;
-    awaits re-review) and assembly PR #4008 (Goal #3992, dispatch — fix child #4013 = PR #4016 in review on the Goal
-    base; when it merges ADD it to #4008's description, or the code reviewer blocks as on #3944). Then re-rule #3448
-    (`blocked-on: issue=3986`: the next clause Goal) and #3890 (`blocked-on: issue=3992`).
-  - **For the operator — two switch-overs wait on one yes/no each**: #3936 (reflex: may the caller child edit
-    `argocd/resources/agentstack/composition.yaml`, the agent-loop island's path) and #3991 (signals: may a caller
-    child carry `agents/coordinator-scan.sh` + `agents/replay/fixtures/**`). #3891 waits on #3991.
-  - **For the operator — platform findings of the drive** (each a `park` or `error` record in the log):
-    PR #3974 (the launcher's exit-hook fix for the 401 session-release bug, codeowner path — a second ride was lost
-    to it today, #4011 r1); the master merge lane lands ~1 PR per serial `iac-sentinel` run (~15 min) and four
-    approved PRs fill the per-base cap of 3; an approved PR sits BLOCKED forever when CI's `cancel-in-progress`
-    cancels the NEWER of two runs for one head (PR #4002, 50 min, fixed by re-running the cancelled run — no
-    detector); a description-only CHANGES_REQUESTED deadlocks (body-edit leg re-dispatches, the reviewer stands
-    aside on its own verdict — dismissed by the drive on #3944); `BlockingCodeownerParkWaiting` fires on island-only
-    PRs and on merged ones; the scheduled `devbox-update` failed 12:41Z (#4012).
-  - **Island loose ends**: the specs index's evidence column lags the test tree for the pages not yet swept
-    (`scan-decision.md`, `github-grammar.md` — annotated on #3448); no page states the dispatch pod and its
-    container command (kept on #3890); a comparison item must add its replay family to the scan row of
-    `scripts/diff-ci.sh` (outside the island) or its ride stops at `test_gate_selection` (#3994 → PR #4000).
+- **⚑ PICKUP (2026-12-05 ~23:15Z — after the third scan island drive).** `/island-drive scan` ran 19:25Z→~23:15Z
+  (log: `.claude/skills/island-drive/logs/scan-2026-12-05.jsonl`). Re-run `/island-drive scan` to continue.
+  - **Assembled on master this drive**: Goal #4134 (dispatch spin-up, PR #4163) and Goal #4133 (scan-pass comparison,
+    PR #4165, late child #4170 added to its body). Since 11-30 also Goals #3986/#3992/#4067/#4071; their verdicts are
+    the operator's.
+  - **Signals switch-over (Goal #4141)**: assembly PR #4174 is CODEOWNER-APPROVED by the drive (read in the log:
+    `approve` record) and armed, but BEHIND. When the updater lands it, read the acid test (acceptance 4):
+    `scan-island: member=signals impl=new` in the `coordinate-<stack>` scans and
+    `scan_island_member_last_run_timestamp_seconds{member="signals",impl="new"}` per stack. If the update dismissed
+    the approval, re-read the diff since `214b433f` and approve again. Revert = `SCAN_ISLAND_FALLBACK_DEFAULT=1`.
+  - **Reflex switch-over (Goal #4140)**: #4142 and #4145 and the seat recording #4143 (PR #4172) are merged into
+    `goal/4140`, and #4144 (the run, PR #4176). Left: #4146 (the Composition caller, `Render-change:` line), then the assembly — a codeowner read (`argocd/resources/agentstack/composition.yaml`, the #3936 ruling).
+  - **Next slice (Goal #4178, sitting C)**: #4179 (clause-coverage comparison) and #4180 (scan-decision.md sweep), queued.
+    #3448 `blocked-on: issue=4178`; #3890 `blocked-on: issue=4141` (the dispatch switch-over and its Status sweep
+    come after #4174 and #4180).
+  - **Platform fixes this drive**: PR #4152 (worker env `ALLURE_NO_ANALYTICS` + `DENO_NO_UPDATE_CHECK`, proven live:
+    0 drops through #4147 r2's pr-gate) and PR #4161 (launcher same-key session-list half — the admit-to-create window
+    that lost #4142 r1). Open: #4167, ~2 drops/ride to `api.anthropic.com`, caller unidentified; it alone keeps
+    `AgentWorkerEgressDropped` firing.
+  - **Still untracked platform findings (from the 11-30 drive, re-sighted 12-05; operator's call whether to file)**:
+    `BlockingCodeownerParkWaiting` fires on goal-base and already-merged PRs (5 tonight: #4149, #4155, #4160); an
+    approved PR stays BLOCKED when `cancel-in-progress` cancels the NEWER of two `ci` runs for one head (#4002 — no
+    detector; tonight's #4165 had the safe order); a description-only CHANGES_REQUESTED deadlocks (dismiss by hand).
 - **⚑ PICKUP (2026-11-29 — scan-island queueing + codeowner-path unblocks; TICK-LOG 11-28 late).** NEXT:
   - **#3845 (no-actor detector) is QUEUED** for a ride; when it merges, #3846 (merge-conflict takes a pushed-round
     CR PR) re-rules on the next scan sitting. #3826 queued too (`agents/**` → parks for the ADR-110 read).

@@ -598,6 +598,9 @@ is stale, so it cannot drift the way the prose register did.
 | `session-belt/fast-path-probe-fail` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/fast-path` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/queued` | actions | - | `agents/coordinator-scan.sh` | - |
+| `signals-switch/board` | actions | - | `agents/coordinator-scan.sh` | - |
+| `signals-switch/dispatch` | actions | - | `agents/coordinator-scan.sh` | - |
+| `signals-switch/phase` | actions | - | `agents/coordinator-scan.sh` | - |
 | `sigpipe-lint` | suite | - | `-` | - |
 | `slo-teeth/slo-teeth` | suite | - | `-` | - |
 | `specs-process/extra-and-primary` | actions | - | `agents/agent-session.sh` | - |
@@ -645,6 +648,7 @@ is stale, so it cannot drift the way the prose register did.
 | `tofu-provider-revert-ref-pr` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-provider-revert-ref-sha` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tool-gap-surfaces` | table | - | `agents/reviewer-session.sh` | - |
+| `tool-phonehome-killswitch/allure-deno` | suite | - | `-` | - |
 | `touches-check-predicate/touches-check-predicate` | suite | - | `-` | - |
 | `touches-malformed/touches-malformed` | actions | - | `agents/coordinator-scan.sh` | - |
 | `transcript-mirror-probe` | table | - | `agents/agent-session.sh` | - |

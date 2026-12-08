@@ -27,17 +27,17 @@ grammar, the hold report line and the clause enum.
 | Requirement | Governs (schema) | Status |
 |---|---|---|
 | [SCAN-WAKE-DOORBELL](#scan-wake-doorbell) | `doorbell`, `env.SCAN_*` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `doorbell`) |
-| [SCAN-WAKE-FASTPATH](#scan-wake-fastpath) | `doorbell.unit`, `unit` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `unit-fast-path-author`, `unit-fast-path-blocked-on`, `session-belt`) |
-| [SCAN-CLAUSE-OWNERSHIP](#scan-clause-ownership) | `clause` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `clause-coverage`) |
-| [SCAN-CLAUSE-QUEUED](#scan-clause-queued) | `unit` (4/5-field) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `queued-derivation`, `queued-classification`, `review-only-label-combinations`) |
+| [SCAN-WAKE-FASTPATH](#scan-wake-fastpath) | `doorbell.unit`, `unit` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `unit-fast-path-author`, `unit-fast-path-blocked-on`, `fu143-fast-path-goal-head`, `session-belt`) |
+| [SCAN-CLAUSE-OWNERSHIP](#scan-clause-ownership) | `clause` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_scan_ownership.py` over recorded world `issue-board`; no evidence publisher for this root (fixture: `clause-coverage`, not compared yet → #4179) · the "unmoved" half of the frozen-PR predicate → #3448 |
+| [SCAN-CLAUSE-QUEUED](#scan-clause-queued) | `unit` (4/5-field) | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_scan_queued.py` over recorded world `issue-board`; no evidence publisher for this root (comparison: `queued-body-tsv`, `queued-derivation`) · the report-only lines, the context-only report, a queued issue of class `goal`, a blocker closed as not planned or as a duplicate, and the rows its `🚧 WIP — no row yet` sentence lists → #3448 (fixture: `queued-classification`, `review-only-label-combinations`, `unblocked-unlabeled`, `blocked-by-duplicate`) |
 | [SCAN-HOLD-STRUCTURAL](#scan-hold-structural) | `hold.kind = structural` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `scan-guarded`, `scan-governance`, `classify-touches-repo`) |
-| [SCAN-HOLD-TRANSIENT](#scan-hold-transient) | `hold.kind = transient` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `footprint-entry-split`, `footprint-hold-writerless`, `pr-cap-per-base`, `session-belt`, `live-worker-pod`) |
-| [SCAN-CLAUSE-PR](#scan-clause-pr) | `unit` (3-field), `clause` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `changes-requested`, `merge-conflict`, `unarmed-major`) · ⚑ gap (2026-11-29, PR #3859 → work #3448): the old scan's `merge-conflict` filter leaves every CHANGES_REQUESTED PR to `changes-requested`, and no replay row holds the four `merge-conflict-cr-*` rows |
-| [SCAN-CLAUSE-DEBOUNCE](#scan-clause-debounce) | (marker — [github-grammar.schema.json](github-grammar.schema.json) `markers.state_fp`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `state-fp`, `merge-conflict/debounced`) |
-| [SCAN-CLAUSE-PHANTOM](#scan-clause-phantom) | `clause` (`c4c5-redispatch`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `c4c5-infeasible`, `c4c5-pod-liveness`, `c4c5-ambig-decidable`, `done-phantom-belt`) |
-| [SCAN-CLAUSE-FLEET](#scan-clause-fleet) | — | 🚧 WIP → #3448 (fixture: `fleet-reader-rekey`) · ⚑ gap (2026-11-15, PR #3450 → work #3448): reads the old proxy's `/router-status` |
-| [SCAN-CLAUSE-GOAL](#scan-clause-goal) | `unit` (`goal-*`, `merged-closeout`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `goal`, `goal-ancestor`, `harvest`) · trigger (b) hold → #3656 — rule-labelled tests in islands/scan/tests/test_checkpoint_b.py over recorded world `goal-checkpoint` ⚖ |
-| [SCAN-LANE-WALK](#scan-lane-walk) | `clause` (priority order), `lane` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `scan-lane-walk`) |
+| [SCAN-HOLD-TRANSIENT](#scan-hold-transient) | `hold.kind = transient` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_scan_hold_footprint.py`, `islands/scan/tests/test_scan_hold_item_session.py`, `islands/scan/tests/test_scan_hold_wip.py` and `islands/scan/tests/test_scan_hold_pr_cap.py` over recorded world `issue-board`, and in `islands/scan/tests/test_scan_facts.py` over recorded worlds `kube-workers` and `kube-sessions`; no evidence publisher for this root (comparison: `scan-touches-footprint-hold`, `footprint-hold-goal-exempt`, `footprint-hold-writerless`, `pr-cap-per-base`, `session-belt`, `live-worker-pod`) · the tables `#### Does the footprint entry hold?` and `#### Is a worker live?`, a `goal-decompose` unit under the cap, and the codeowner-park cap → #3448 (fixture: `footprint-entry-split`, `footprint-conflict-predicate`) |
+| [SCAN-CLAUSE-PR](#scan-clause-pr) | `unit` (3-field), `clause` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `changes-requested`, `merge-conflict`, `unarmed-major`, `arbitrate`, `ci-red-*`, `unowned-pr-backstop`, `fu124-nudge`) · ⚑ gap (2026-11-29, PR #3859 → work #3448): the old scan's `merge-conflict` filter leaves every CHANGES_REQUESTED PR to `changes-requested`, and no replay row holds the four `merge-conflict-cr-*` rows |
+| [SCAN-CLAUSE-DEBOUNCE](#scan-clause-debounce) | (marker — [github-grammar.schema.json](github-grammar.schema.json) `markers.state_fp`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `state-fp`, `assembly-cr-debounced`, `merge-conflict/debounced`, `unarmed-major/debounced`) |
+| [SCAN-CLAUSE-PHANTOM](#scan-clause-phantom) | `clause` (`c4c5-redispatch`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `c4c5-*`, `review-phantom-belt`, `done-phantom-belt`, `review-flip-belt`) |
+| [SCAN-CLAUSE-FLEET](#scan-clause-fleet) | — | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `fleet-reader-rekey`, `fleet-strike-reader`, `fleet-fault-unlatch-*`, `ci-red-fleet-hold`) · ⚑ gap (2026-11-15, PR #3450 → work #3448): reads the old proxy's `/router-status` |
+| [SCAN-CLAUSE-GOAL](#scan-clause-goal) | `unit` (`goal-*`, `merged-closeout`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `goal`, `goal-ancestor`, `harvest`, `merged-closeout-*`, `fu143-goal-child-closeout`, `assembly-cr-*`, `goal-budget-gate`) · trigger (b) hold → #3656 — rule-labelled tests in `islands/scan/tests/test_checkpoint_b.py` over recorded world `goal-checkpoint` (comparison: `goal`, the trigger (b) rows) ⚖ |
+| [SCAN-LANE-WALK](#scan-lane-walk) | `clause` (priority order), `lane` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_scan_walk.py` and `islands/scan/tests/test_scan_run.py` over recorded world `issue-board`; no evidence publisher for this root (comparison: `scan-lane-walk`) · the units of every clause but the queued clause → #3448 |
 
 ## The wake
 
@@ -49,11 +49,11 @@ the scan re-applies the full predicate (`coordinate-argo.yaml:10-16`). A ring th
 `loop_ns` submits the per-stack scan into that namespace (`--spawn`, `SCAN_STACK`, `LOOP_NS`);
 every other ring submits the [switchboard](../../../docs/glossary.md) (`--switchboard`,
 ADR-120), which lists no GitHub state and spawns no LLM: a capacity ring fans out to every
-graduated stack, a repo-dumb full ring (no `unit`, no `loop_ns`) rings each graduated stack with
-its resolved `{stack, loop_ns}` and `unit: -`, a repo-dumb unit ring resolves its repo to its graduated stack and rings it, a
+graduated stack, each ring carrying the capacity ring's `source` and `rail` and the stack's `loop_ns`, a repo-dumb full ring (no `unit`, no `loop_ns`) rings each graduated stack with
+its resolved `{stack, loop_ns}` and `unit: -`, a repo-dumb unit ring resolves its repo to its graduated stack and rings it with the same `unit`, a
 ring already routed per-stack exits, and a stack that is not graduated is reported as served by
 no scan path, a warning that fires on every switchboard pass that reaches the fan-out of a full
-ring, not on a capacity ring (`coordinator-scan.sh` `switchboard` block, :1456). A starting full scan absorbs
+ring, not on a capacity ring (`coordinator-scan.sh` `switchboard` block, :1456). A starting full scan absorbs (deletes)
 every pending sibling `coordinate*` workflow in its namespace before listing GitHub (the
 `doorbell-collapse` block, ADR-106 (5)), so a burst of rings is one pass.
 
@@ -83,11 +83,11 @@ every pending sibling `coordinate*` workflow in its namespace before listing Git
 A ring whose emitter already knows its unit (a reviewer verdict computes
 `changes-requested|<repo>|pr-N` in script code) skips the multi-repo sweep: the scan re-validates
 that one item — breaker label, capacity, WIP, the item session belt, a goal-head PR's FU-143
-exclusion, a `blocked-on:` marker — and any doubt returns to the full scan, so the compound is
+exclusion, a `blocked-on:` marker — and any doubt returns to the full scan without a fast-path dispatch, so the compound is
 only ever cheaper, never weaker. A `coordinator-<repo>-pr-<n>` session pod already Running for the
 item is not doubt but the item's in-flight work: the fast path holds the unit, dispatching nothing
 and not falling through to the full scan (FU-146) (`fast_unit_dispatch`, the `unit-fast-path` block, :1497). The
-v1 whitelist is `changes-requested`, plus the goal clauses (`doorbell/goal-fast-path`).
+v1 whitelist is `changes-requested`, plus the goal clauses (`doorbell/goal-fast-path`). A whitelisted unit whose re-validation finds no doubt dispatches on the fast path; in the table below, every re-validated condition a row's state does not name passes.
 
 **World:** per-case recorded PR views.
 
@@ -186,7 +186,7 @@ generic `🌱` awaiting-triage line instead — report-only, the same human gate
 The clause's entry is `python -m scan_island.scan.clauses.queued_dispatch <owner/repo> --facts
 <file>`. It prints, per queued issue in number order, one line on standard output:
 `unit <unit> <base>` — `<unit>` the [unit](glossary.md#unit) string
-`queued-dispatch|<repo>|issue-<n>|<class>` with `|<parent>` after it when the issue has a parent,
+`queued-dispatch|<repo>|issue-<n>|<class>` (`<repo>` the name after the `/` of `<owner/repo>`) with `|<parent>` after it when the issue has a parent,
 `<base>` the block's `Base:` value, `-` when it has none — or one `hold` line. It writes nothing.
 
 Each queued issue is read once through the island's one body reader
@@ -210,7 +210,7 @@ ghost=#<a>[,#<b>…]`, naming every ghost in number order. `queued-blocked` is `
 ([hold](glossary.md#hold): open dependency). ⚖ `queued-held-by-ghost` is `transient` too: it
 clears when the ghost's own blocker closes, and the old member reports both under the same `⏳`
 mark (`coordinator-scan.sh:3020`, `:4134`); the alternative is `structural`, a human re-links the
-edge. A block the parser refuses ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)) holds the issue: `hold fail-closed body-block-malformed
+edge. A block the parser refuses ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)) — a block that repeats a key among them — holds the issue: `hold fail-closed body-block-malformed
 <owner/repo>#<n>`. In a hold line `<owner/repo>#<n>` is the schema's `hold.item` `issue-<n>`, and
 the fields after it are the line's own, not the schema's (the schema sweep is #3448's).
 
@@ -229,7 +229,7 @@ member reports the first as a stale premise and follows the second to its canoni
 `coordinator-scan.sh:2956-2990`).
 
 **World:** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)):
-the queued issue is #3887. No recorded world holds its issue read or its dependency read until #3918 adds them.
+the queued issue is #3887, and the world holds its issue read and its dependency read (added by #3918).
 
 #### Does a queued issue become a dispatchable unit?
 
@@ -292,8 +292,8 @@ Three sets, tested before every transient hold so the line reads "route to the o
 `scripts/pin-only-lint.sh`; another repo: the `GUARD_SET:` env of its `ci.yaml`, read through the
 API — the set is read, never re-declared, #1855); homelab's **operator-lane** paths
 (`classify_touches` → `codeowner-author`); homelab's **GOVERNANCE** set (`scripts/governance-lint.sh`).
-An unreadable set HOLDS the issue (rule #6 — never fail into a dispatch). The `*` sentinel (no
-`Touches:`) never matches a guarded set. The operator-lane classification is `classify_touches`'
+An unreadable set HOLDS the issue (rule #6 — never fail into a dispatch), with the report line `⛔ GUARDED-SET PROBE-FAILED`; a footprint of which the pin-only GUARDED set holds paths is held with the report line `⛔ pin-only GUARDED path`, naming as guarded each path of the footprint, or under a directory of it, that the set holds. The `*` sentinel (no
+`Touches:`) matches none of the three sets. The operator-lane classification is `classify_touches`'
 tier for the footprint, the highest across its paths: `machine-merge` (CI gate only),
 `codeowner-merge` (a worker may author, a human merges) or `codeowner-author` (only the codeowner
 may author — homelab's ❌ set, applied to a homelab slug only; a homelab path outside the ❌ set, and every path of any other repo, is classified by the repo's own `CODEOWNERS`: a path whose last matching entry names an owner is `codeowner-merge`, and a path with no matching entry, or whose last matching entry names no owner, is `machine-merge`).
@@ -339,8 +339,8 @@ that still has a writer;
 the repo has `REPO_MAX_WIP` (10) live workers; a `coordinator-<repo>-issue-<n>` session pod is
 Running for it (FU-146); or the repo carries `REPO_PR_CAP` (3) armed PRs whose `reviewDecision` is `APPROVED` on the **same base** as
 the issue's `Base:` (#849 — a master pile never holds a `goal/**` issue; no `Base:` line means the default branch). In-flight recovery
-clauses are exempt from all four (`coordinator-scan.sh:2923-2995`). A footprint entry is split
-and normalized by `fp_split_entries` / `fp_norm_entry` (`footprint.sh`): an annotation
+clauses are exempt from all four (`coordinator-scan.sh:2923-2995`). A footprint is split at each `,` into
+entries, and each entry is normalized by `fp_split_entries` / `fp_norm_entry` (`footprint.sh`): an annotation
 `path (why)` is the path; an entry with internal whitespace is read whole, never split or
 guessed, so a path that is only a prefix of it is not covered. Normalizing an entry trims surrounding whitespace, cuts it at its first `*` and drops a trailing `/`; an entry covers a changed path that equals the result or lies under it as a directory. A declared entry that covers a
 changed path is a *hold* on that path; a changed path no entry covers is an *escape*. A "live
@@ -368,19 +368,19 @@ The facts file is one JSON object with `live_workers` and `session_pods`, each a
 
 The facts file is written by `python -m scan_island.scan.facts <owner/repo>`, which prints it on standard output as one JSON object with a third key, `live_worker_pods`, a number. It makes two reads, `<repo>` being the name after the `/`: the worker pods, `kubectl -n <repo> get pods -l app=agent-session,project=<repo> --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`, and the session pods, `kubectl -n platform-agents get pods -l app=agent-coordinator --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`. `live_worker_pods` is the number of worker pods that are live workers (the first paragraph); `live_workers` is, in ascending order and once each, the `<n>` of every live worker pod named `agent-<repo>-issue-<n>-r<k>` (a live pod with another name counts in `live_worker_pods` only — unverified, no row). ⚖ The count and the list are kept apart because two pods of one issue are two workers against the ceiling and one writer for the footprint; the alternative, one list with a number per pod, makes every reader of `live_workers` deduplicate. `session_pods` is, in ascending order and once each, the `<n>` of every session pod named `coordinator-<repo>-issue-<n>` whose phase is `Running`; a `coordinator-<repo>-pr-<n>` pod and a pod of any other name add nothing. A read that fails, or whose answer is not an object with an `items` list, prints nothing on standard output and one line starting `UNREADABLE: ` on standard error, and exits 4 (the rows hold a failing read; an answer without an `items` list: unverified, no row). It writes nothing — unverified, no row. Otherwise the exit is 0. The entries of this page read `live_workers` and `session_pods` of the file and do not refuse a key they do not read. A worker pod whose `agent` container has terminated, and a `Pending` worker pod that cannot be scheduled and is 30 s old or older, are not live workers and count nowhere — unverified, no row: the recorded world holds no field a row could override to state either (as on [dispatch.md](dispatch.md#scan-dispatch-item)).
 
-The item-session hold's entry is `python -m scan_island.scan.holds.item_session <owner/repo> --facts <file>`. It reads `unit` lines on standard input and prints each one unchanged, or in its place `hold transient item-session-in-flight <owner/repo>#<n>` when the unit is a `queued-dispatch` unit and `<n>` is in the facts file's `session_pods`. It tests a `queued-dispatch` unit of every class (the old member holds a queued Goal the same way, `coordinator-scan.sh:3185`), prints a unit of an in-flight recovery clause unchanged, and prints a line that is not a `unit` line unchanged — the last unverified, no row. It makes no GitHub read. An unreadable facts file is the case above: nothing on standard output, one `UNREADABLE: ` line, exit 4 (the row holds a file without `session_pods`; the other kinds: unverified, no row).
+The item-session hold's entry is `python -m scan_island.scan.holds.item_session <owner/repo> --facts <file>`. It reads `unit` lines on standard input and prints each one unchanged, or in its place `hold transient item-session-in-flight <owner/repo>#<n>` when the unit is a `queued-dispatch` unit and `<n>` is in the facts file's `session_pods`. It tests a `queued-dispatch` unit of every class (the old member holds a queued Goal the same way, `coordinator-scan.sh:3185`), prints a unit of an in-flight recovery clause unchanged, and prints a line that is not a `unit` line unchanged — the last unverified, no row. It makes no GitHub read. An unreadable facts file is the case above: nothing on standard output, one `UNREADABLE: ` line, exit 4 (the row holds a file without `session_pods`; the other kinds: unverified, no row). Otherwise the exit is 0.
 
 The per-base PR cap's entry is `python -m scan_island.scan.holds.pr_cap <owner/repo>
 --default-branch <name>`. It reads `unit <unit> <base>` lines on standard input
 ([SCAN-CLAUSE-QUEUED](#scan-clause-queued)) and prints each one unchanged, or in its place `hold
 transient pr-cap-per-base <owner/repo>#<n> base=<base> armed=<k> cap=<c>`. A base of `-` is the
-default branch. `<k>` is the number of open pull requests whose `baseRefName` is that base, whose
+default branch, and the line names it by its name. `<k>` is the number of open pull requests whose `baseRefName` is that base, whose
 `autoMergeRequest` is set and whose `reviewDecision` is `APPROVED`; the unit is held when `<k>` is
 at least the cap. ⚖ The alternative — count every armed PR, as the base text did — is not taken: the old member counts only machine-flowing PRs, i.e. armed PRs not parked on a codeowner (`reviewDecision` `REVIEW_REQUIRED` waits on the codeowner and never counts against the cap; `coordinator-scan.sh:2427-2431`, cap held at `:3191-3198`). The cap is `REPO_PR_CAP` from the environment, 3 when unset. Only a
 `queued-dispatch` unit is held; a unit of an in-flight recovery clause is printed unchanged (the
 exemption of the first paragraph). A line that is not a `unit` line is printed unchanged —
 unverified, no row. An open pull request list that cannot be read prints nothing on standard
-output, one line starting `UNREADABLE: ` on standard error, and exits 4.
+output, one line starting `UNREADABLE: ` on standard error, and exits 4. Otherwise the exit is 0.
 
 The WIP ceiling's entry is `python -m scan_island.scan.holds.wip <owner/repo> --facts <file>`. It reads `unit` lines on standard input and prints each one unchanged, or in its place `hold transient wip-ceiling <owner/repo>#<n> live=<k> ceiling=<c>` when the unit is a `queued-dispatch` unit and `<k>`, the facts file's `live_worker_pods`, is at least `<c>`. ⚖ `<k>` counts pods, not issues (the old member's live-pod count feeds its ceiling, `coordinator-scan.sh:2475`, held at `:3175`); the alternative counts the issues of `live_workers`. `<c>` is `REPO_MAX_WIP` when that is a whole number of 1 or more, and 10 when it is unset; ⚖ a value that is empty, not a whole number, or less than 1 is read as unset (empty: unverified, no row), as the launcher reads the knob ([SCAN-DISPATCH-ITEM](dispatch.md#scan-dispatch-item)). It tests a `queued-dispatch` unit of every class (the old member tests the ceiling in the same queued loop as the item session, which holds a queued Goal, `:3175-3187`), prints a unit of an in-flight recovery clause unchanged, and prints a line that is not a `unit` line unchanged — the last unverified, no row. It makes no GitHub read. A facts file that is unreadable as above, or that lacks `live_worker_pods` or holds anything but a whole number there, prints nothing on standard output, one `UNREADABLE: ` line on standard error, and exits 4 (the row holds a file without `live_worker_pods`; the other kinds: unverified, no row). Otherwise the exit is 0.
 
@@ -483,7 +483,7 @@ Legend: every row runs `python -m scan_island.scan.holds.wip teststuffstash/home
 
 #### Does the per-base PR cap hold?
 
-Legend: the pull requests a row names are the only open ones on their base; each is armed
+Legend: the pull requests a row names are the only open ones on their base, and every other open pull request is on a base no row names; each is armed
 (`autoMergeRequest` set) and `APPROVED` unless the cell says otherwise. The entry runs as `python -m
 scan_island.scan.holds.pr_cap teststuffstash/homelab --default-branch master`, and standard input
 holds the one line `unit <clause>|homelab|issue-3887|build <base>` with the row's clause and base.
@@ -538,7 +538,7 @@ an un-armed reviewable bump (`unowned-pr-backstop`). ⚖ The `deps-review` and r
 `unarmed-major` unit, five rides then a human (FU-046, G12b): once five rides are recorded the scan
 emits no unit, adds `agent/arbitrate` to the PR and reports one `RIDES EXHAUSTED` line.
 
-**World:** per-case recorded PR lists. A row whose world is — has no replay row: its state is the row's own cell, and no fixture holds it (⚑ gap, the Interface table).
+**World:** per-case recorded PR lists. A `PR state` cell that names no author describes a pull request of the worker App. A row whose world is — has no replay row: its state is the row's own cell, and no fixture holds it (⚑ gap, the Interface table).
 
 #### Does this PR state emit a unit?
 
@@ -584,7 +584,7 @@ wakes `goal-checkpoint` for its Goal instead of a fix round, and is debounced by
 mechanism under its own clause, `state-fp:assembly-cr:<hash>`: while the marker equals the current
 fingerprint the scan reports `DEBOUNCED` and emits no unit.
 
-**World:** per-case recorded PR views and comment timelines.
+**World:** per-case recorded PR views and comment timelines. In every row the condition of the clause whose marker is the last one still holds.
 
 #### Does an unchanged condition re-emit?
 
@@ -612,8 +612,8 @@ strong-link predicate, #2562) emits `c4c5-redispatch`; once that has persisted p
 `C4C5_PERSIST_S` (900 s) with no merged PR mentioning it, the scan puts `agent/queued` back,
 removes `agent/in-progress` and comments the audit (homelab#155, IL-T16). The same shape
 reconciles `agent/review` (IL-T27) and a closed issue's stale `agent/blocked`/`agent/review` →
-`agent/done` (`done-phantom-belt`). A worker's `AGENT_INFEASIBLE:` line — first characters of a
-comment, never a quote — parks the issue `agent/blocked` (IL-T26). Any unreadable probe skips the
+`agent/done` once a merged PR mentions it and the label has persisted past `C4C5_PERSIST_S` (`done-phantom-belt`). A worker's `AGENT_INFEASIBLE:` line — first characters of a
+comment, never a quote — parks the issue `agent/blocked` and writes a park comment (IL-T26). Any unreadable probe skips the
 clause instead of waking.
 
 A **goal child** (`Base: goal/**`) is not reconciled that way, because "no open PR" cannot tell
@@ -630,11 +630,11 @@ commits ahead of the base, or a plain `c4c5-redispatch` when none is ahead. ⚖ 
 head merged into the base holds, with a line naming that PR: it is finished work whose link is
 missing, and re-riding it would put a duplicate armed PR on a protected goal branch; every other
 merged PR into the base is a sibling's and says nothing about this issue. An unreadable merged-PR,
-branch or compare read holds with a `PROBE_FAILED` line.
+branch or compare read holds with a `PROBE_FAILED` line; that line, and the line naming the issue's own merged head, come before the `undecidable` line.
 
 **World:** `verdict` / `inert` (`c4c5-infeasible`), recorded pod lists. A probe that cannot read
 an issue's comments skips the park for that issue: nothing is written, one `PROBE_FAILED` report
-line names it, and the issue keeps its ordinary `c4c5-redispatch` unit.
+line names it, and the issue keeps its ordinary `c4c5-redispatch` unit. No issue in the table `#### What does an abandoned in-progress issue become?` has an open PR referencing it. In the table `#### Is a goal child with no open PR decidable?` #329 has no non-terminal worker pod, a dated `#329 updated` lies more than `C4C5_PERSIST_S` before the pass, and a merged PR carries only the head and body text its cell quotes.
 
 #### What does an abandoned in-progress issue become?
 
@@ -676,8 +676,8 @@ nominated) writes no label. A serving class whose strikes all sit on one (model,
 the PR's CI is green (an issue with no PR: cause closed and the open-PR list read); an unreadable
 cause, PR or list holds the label (rule #6). On the latch side, a strike whose class is not a
 serving class (`unknown`) is attributed to neither a provider nor a model, so it counts as "us";
-an unreadable `/router-status` writes no label, files nothing and reports one `⛔` line (rule #6 —
-never fail into a write); and the `agent/error` label write rides REST, so a drained GraphQL quota
+an unreadable `/router-status` (its `curl` exits non-zero, e.g. `CURL_RC=1`) writes no label, files nothing and reports one `⛔` line (rule #6 —
+never fail into a write); and the `agent/error` label write and the fleet-fault marker ride REST, so a drained GraphQL quota
 does not stop it (`gh_label_add`). The `ci-red` clause holds instead of dispatching when
 master shows the same failing step on several PRs (`ci-red-fleet-hold`).
 
@@ -687,7 +687,7 @@ contract the attribution is the gateway's — the strike store behind
 [`POST /sessions/{id}/outcome`](../../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome)
 — unverified — expected to replace the `/router-status` read one-for-one.
 
-**World:** the `fleet-reader-rekey` strike populations.
+**World:** the `fleet-reader-rekey` strike populations; every strike a row lists lies inside the 24 h window.
 
 #### Whose fault is this strike pattern?
 
@@ -738,11 +738,11 @@ comments, so a marker past the hundredth comment still holds; there is no commen
 with one warning ⚖; this is an exception to "an unreadable probe never becomes a write" below. An open-list read that fails gives no
 decision: exit 4, nothing written.
 
-A checkpoint is due for any of three reasons, and the unit names them: the
+A checkpoint is due for any of three reasons, and the unit names them in the order below, joined by ` + ` (`findings <k> undispositioned`, `child-set complete pre-launch`, `members <k> undispositioned`): the
 [findings store](../../../docs/glossary.md) holds at least `GOAL_CHECKPOINT_N` (default 5) undispositioned findings (fewer wake nothing) (total minus
 dispositioned, e.g. `findings 5 undispositioned` for 6 total / 1 dispositioned); the child set
 is complete pre-launch; a member is undispositioned. The child set is complete pre-launch when the
-Goal has no `goal/post-launch` label, at least one member is closed, and no counted member is open.
+Goal has no `goal/post-launch` label, at least one member is closed, and no counted member is open. The `post-launch:` bucket is neither counted nor undispositioned.
 A counted member is one ruled `adopted`, or one carrying an `agent/*` state label and not ruled
 `deferred`. An open member that is unruled and unlabelled is undispositioned: it wakes the checkpoint
 and is not counted, so it does not stop the set being complete. When the disposition read fails,
@@ -755,13 +755,13 @@ unit) and the refusal names both legal values, `Base: master` and `Base: goal/<b
 PR's issue is closed out by `merged-closeout` (C6, keyed on the pre-merge
 lifecycle label, #2808). At dispatch, `merged-closeout`, `goal-checkpoint`, `arbitrate` and
 `changes-requested` units carry a **harvest disposition**: the Goal ancestor
-(`goal_resolve_ancestor`, `goal-budget.sh`), its `post-launch:` bucket (created and linked by the
+(`goal_resolve_ancestor`, `goal-budget.sh`, which reports `walked <k> hop(s) up to goal #<g>`, `<k>` counting parent links from the item's parent to the Goal), its `post-launch:` bucket (created and linked by the
 scan when missing, its body written through the parser), and `harvest=store|inert` — findings
 from an open Goal append to the [findings store](../../../docs/glossary.md), from a dead one land
 inert (ADR-102, ADR-106 (3); the `harvest-disposition` block, :7061). A unit whose item has no Goal ancestor resolves no Goal and carries none of the three fields. ⚖ The goal clauses defer
 rather than take the Go rail ([SCAN-DISPATCH-ADMISSION](dispatch.md#scan-dispatch-admission)).
 
-**World:** `open-pre`, `terminal` (`goal`); `homelab-278-tree`, `circles-constructed-parents` (`goal-ancestor`); `circles-29-tree`, `deep-sprout`, `master-inert` (`harvest`); [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here) (the trigger (b) table).
+**World:** `open-pre` (an open Goal without the `goal/post-launch` label), `terminal` (`goal`); `homelab-278-tree` (Goal #278 and its `post-launch:` bucket #295), `circles-constructed-parents` (`goal-ancestor`); `circles-29-tree`, `deep-sprout` (a sprout several levels below circles Goal #29), `master-inert` (`harvest`); [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here) (the trigger (b) table).
 Every row of the (b) table starts from Goal #3118 with its pre-launch child set complete (a case
 input); `A` is the derived open element for pull request #3270, `B` a second derived element with
 another number.
@@ -897,7 +897,7 @@ In `lost dispatches`, `—` means the lane holds nothing above the candidate and
 
 #### What does one pass print?
 
-Legend: every row runs `python -m scan_island.scan.run teststuffstash/homelab --default-branch master --facts <file>`. The row's state makes #3887 the only open issue carrying `agent/queued` — labels `agent/queued`, no parent, `issue_dependencies_summary.total_blocked_by` 0, and the block `Class: build`, `Base: goal/x`, `Touches: islands/scan/src/scan_island/scan/walk.py` in its issue read and in the `body` of its open issue list entry — and #3448 the only open issue carrying `agent/in-progress`, labels `agent/in-progress` only, with no open pull request naming it. No open pull request on `goal/x` is armed and `APPROVED` but the ones `armed on goal/x` counts. `#3448 Touches` is the `Touches:` value of its block; `#3448 updated` is how long before the call its `updatedAt` lies. `live_workers`, `session_pods` and `live_worker_pods` are the facts file's keys; `absent` is a file without that key. `REPO_MAX_WIP`, `REPO_PR_CAP` and `C4C5_PERSIST_S` are unset. `lines?` are the lines of standard output in order, separated by `;`: `spawn` is `spawn queued-dispatch|homelab|issue-3887|build goal/x`, `footprint` is `hold transient footprint teststuffstash/homelab#3887 overlaps=#3448`, `released` is `report footprint-released teststuffstash/homelab#3448`, `wip` is `hold transient wip-ceiling teststuffstash/homelab#3887 live=10 ceiling=10`, `session` is `hold transient item-session-in-flight teststuffstash/homelab#3887`, `cap` is `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=goal/x armed=3 cap=3`, and `unreadable` means standard output is empty and standard error holds a line starting `UNREADABLE: `.
+Legend: every row runs `python -m scan_island.scan.run teststuffstash/homelab --default-branch master --facts <file>`. The row's state makes #3887 the only open issue carrying `agent/queued` — labels `agent/queued`, no parent, `issue_dependencies_summary.total_blocked_by` 0, and the block `Class: build`, `Base: goal/x`, `Touches: islands/scan/src/scan_island/scan/walk.py` in its issue read and in the `body` of its open issue list entry — and #3448 the only open issue carrying `agent/in-progress`, labels `agent/in-progress` only, with no open pull request naming it. No open pull request on `goal/x` is armed and `APPROVED` but the ones `armed on goal/x` counts. `#3448 Touches` is the `Touches:` value of its block; `#3448 updated` is how long before the call its `updatedAt` lies. `live_workers`, `session_pods` and `live_worker_pods` are the facts file's keys; `absent` is a file without that key. `REPO_MAX_WIP`, `REPO_PR_CAP` and `C4C5_PERSIST_S` are unset: the ceiling is 10, the cap 3, the persistence 900 s. The queued clause prints one `unit` line, #3887's, on every row but the two that stop. Each hold stage prints every line it is fed that is not a `unit` line, unchanged and in order, and for the `unit` line either that line or, when it holds the unit, its hold line in its place. The footprint hold holds #3887 when a path of one footprint equals a path of the other or lies under it as a directory, and #3448 is not released; #3448 is released (`released`) when it is in neither `live_workers` nor `session_pods` and `#3448 updated` exceeds the persistence. The WIP ceiling holds when `live_worker_pods` (`live=`) is at least the ceiling; the item-session hold holds when `session_pods` lists 3887; the per-base PR cap holds when `armed on goal/x` is at least the cap. A facts file without one of `live_workers`, `session_pods` and `live_worker_pods` is an unreadable read. `lines?` are the lines of standard output in order, separated by `;`: `spawn` is `spawn queued-dispatch|homelab|issue-3887|build goal/x`, `footprint` is `hold transient footprint teststuffstash/homelab#3887 overlaps=#3448`, `released` is `report footprint-released teststuffstash/homelab#3448`, `wip` is `hold transient wip-ceiling teststuffstash/homelab#3887 live=10 ceiling=10`, `session` is `hold transient item-session-in-flight teststuffstash/homelab#3887`, `cap` is `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=goal/x armed=3 cap=3`, and `unreadable` means standard output is empty and standard error holds a line starting `UNREADABLE: `.
 
 | description | world | #3448 `Touches` | #3448 updated | `live_workers` | `session_pods` | `live_worker_pods` | armed on `goal/x` | fault | lines? | exit? |
 |---|---|---|---|---|---|---|---|---|---|---|
