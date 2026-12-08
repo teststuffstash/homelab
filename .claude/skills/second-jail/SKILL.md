@@ -49,8 +49,10 @@ your wind-down handoff (rule 6); only then do the rules below start (promoted 20
    (a codeowner read of PR #N, an intake sitting) is admitted for that act only; report it in
    rule 6's `log`. GitHub issue and label writes are not rule-2 records (promoted 2026-12-04,
    GAPS second-jail-G5).
-3. **Keeping work = the PR lane.** Branch from `origin/master` in the clone, open a PR, let the
-   bot review. Reference only FU ids that already exist. Abandoning is fine — no commit needed.
+3. **Keeping work = the PR lane.** Branch from `origin/master` in the clone, open a PR, arm it (the
+   review reflex reads armed PRs only), let the bot review. A merge that is a live act (ArgoCD applies it)
+   opens its maintenance window (rule 4) BEFORE arming. Reference only FU ids that already exist.
+   Abandoning is fine — no commit needed.
 4. **Live infrastructure**: a mutation runs inside a
    [maintenance window](../maintenance-window/SKILL.md), and `devbox run maint -- list` comes
    first — if the primary has a window open, wait for it. A shared resource visibly in use (the

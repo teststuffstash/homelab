@@ -10,6 +10,10 @@ scrub only the **TODO-shaped** references (`FU: FU-NNN` gap-register cells, `Tra
 the lint reds them as TODO-RETIRED); every other reference is a **provenance name** — a stable
 coordinate in a never-reused namespace — and stays untouched, forever.
 
+- **FU-211** *(archived 2026-12-06)* — **Storage ledger numbers generated: the ADR-171 live page.** `live/storage.md`
+  renders every 60 s from `storage:*` rules (#4159, verified 2026-12-05 22:02Z); demand rows (Prometheus 30 d, Garage
+  per-zone + oracle addition) #4194 and the physical-disk page `live/disks.md` #4195 followed 12-06. The ledger's
+  hand-typed §Current shape table is a pointer. Open leg (checkout sync + the #4034 re-read test) lives in meta-state.
 - **FU-240** *(archived 2026-12-04)* — **devbox version skew: converged on 0.23.0 everywhere.** ARC image runs its pin
   (`ENV DEVBOX_USE_VERSION`, #4100) + Renovate `devbox CLI` rule (runner ARG + agent-base tag, one lane/clock);
   agent-runtime `unit` on the baked CLI (agent-runtime#200/#201); jail ENV + host `.aliases` export (claude-jail#18/#19,
