@@ -54,7 +54,6 @@ scripts/github-runner-bootstrap.sh SC2155 1
 scripts/helm-release-evidence.sh SC2155 1
 scripts/host-maintenance.sh SC2034 1
 scripts/keepass-env.sh SC2155 10
-scripts/longhorn-tag-disks.sh SC2043 1
 scripts/maintenance-window-self-test.sh SC2115 2
 scripts/maintenance-window-self-test.sh SC2209 1
 scripts/maintenance-window.sh SC2034 1

@@ -10,7 +10,9 @@
 <!-- /template-note -->
 
 Longhorn keeps every PersistentVolume as replicas on node disks. Each disk carries one **tier** tag
-(`std`, `bulk`, `slow-bulk`, `fast`, or none); a StorageClass picks a tier. The rule
+(`std`, `bulk`, `slow-bulk`, `fast`, or none); a StorageClass picks a tier. A Garage zone's disk
+carries [`garage`](../../../../docs/glossary.md) — alone it reads here as its own tier, beside
+`bulk` the disk stays in `bulk`. The rule
 ([ADR-089](../../../../docs/adr.md), the [storage ledger](../../../../docs/storage-ledger.md)):
 **a tier's committed capacity is the sum of every cap charged against it, and one place owns that
 sum** — this page. Numbers come from the recording rules in
