@@ -510,7 +510,7 @@ sitting share its requirement (the bullet "Read every row the body touches").
   lists under `x-requirements` when the body edits that file; every requirement whose section links
   a glossary term the body edits. When that is more than one requirement, the reading is a
   subagent's (§What you read — gathering), briefed with the sections, the island's worlds
-  page and this reading, returning the rows it leaves undecided. The requirement prose is the text of the requirement's own section
+  page and this reading, returning the rows it leaves undecided. Each cell of a row, input or expected, is read against its table's legend (the `Legend:` line under the table): an input value the legend leaves undefined (a `—` it gives no meaning to, a literal it does not list) or contradicts decides nothing, an expected value the legend leaves undefined or contradicts (an order in a column the legend says holds lines) is decided by nothing, and a refusal condition the requirement prose states that no input cell of the row places decides nothing either — the row is undecided, and its edit is the cell's new text or the legend's new clause (for an aggregate cell the cell's new text, never the legend: "A total shows its terms"). The world a row names is its `world` cell or, where its table has no such column, the world of the section's World line (`**World:** <world>` or `**World: <world>**`), and it is read against that line and the worlds page: a `world` cell naming a world the section's World line does not name, or a cell stating an input (a read that answers, a list that has items) the worlds page does not describe for the named world, leaves the row undecided; where the section has no World line a `world` cell is read against the worlds page alone, and a row that names no world either way takes no input from that page. The requirement prose is the text of the requirement's own section
   on the page, nothing the section points at: a value only another file holds (a world file, a
   fixture) decides nothing until the body writes it — except, in reading (c), an input the island's worlds
   page describes for the world the row names: the specs reviewer reads a named world as supplying
@@ -529,7 +529,7 @@ sitting share its requirement (the bullet "Read every row the body touches").
   which issue lands them, repeats none of them, puts no file into `Touches` for them (what "Never
   fence the touched requirement" asks of it stands), and waits on that issue by a native
   `blockedBy` edge. A body
-  that asks for none of those edits on a page reads nothing more of it. Reading (c) is a read the
+  that asks for none of those edits on a page reads nothing more of it. Reading (c) is made by the sitting at the base each time: an earlier specs review's approval of the same page text, or an earlier sitting's reading of it, is not a reading, and no body cites one as the reason a row is not named. Reading (c) is a read the
   sitting makes in addition to what the facts file's `## Sources` row for the spec page names: a
   row that bounds that read ("the requirement section + the page's index row, nothing more")
   bounds the gathering for the ruling, and does not rule this reading out.
