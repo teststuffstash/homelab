@@ -292,10 +292,11 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
   rotated onto the new class.
 - **Storage:** each pod's two PVCs on **`longhorn-local-xfs`** (`tofu/longhorn.tf`: replica 1,
   `fsType: xfs`, `strict-local`, `WaitForFirstConsumer`, no diskSelector — the pod's zone
-  affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the fence. The
-  fence is per NODE, not per disk: on m70s garage-1's volumes sit on the std-tagged Micron `nvme`,
-  not its dedicated untagged `pm961` (empty, read 2026-10-31 — [ledger](storage-ledger.md)
-  §the selector-less audit). One pod per zone by required anti-affinity on
+  affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the NODE fence.
+  The DISK fence is the Longhorn tag `garage` on the zone disks plus `diskSelector: [garage]` on
+  the six volume CRs (`scripts/longhorn-tag-disks.sh`, re-run after a rotation): garage-0 on
+  wk-metal-04 `intel1` and garage-1 on m70s `pm961`, each alone on its disk; garage-2 on wk-metal-01
+  `mx500`, shared with `bulk` ([ledger](storage-ledger.md) §2026-12-08/09). One pod per zone by required anti-affinity on
   `topology.kubernetes.io/zone`; a pod whose node is down stays Pending rather than following a
   reschedule into another zone, which is what keeps `layout assign -z` true.
 - **Layout ops discipline** (garagehq layout doc): stage assigns, review `layout show`, ONE
