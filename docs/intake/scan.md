@@ -11,7 +11,7 @@ Body shape: spec
 - **Repo** `teststuffstash/homelab`; island root `islands/scan/` (provisional location — the
   operator picks the final home); specs `islands/scan/specs/` (`SCAN-` ids, contract pages +
   sibling `*.schema.json`, worlds under `specs/worlds/`, the spine use case under
-  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and nine recorded worlds (`pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`, `kube-workers`, `kube-sessions`, `kube-workflows`, `push-scan`) exist. The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names run in production from `islands/scan/bin/`, behind `SCAN_ISLAND_FALLBACK` (the first two, the updater and the major handoff, since Goal #3874); no other member is deployed.
+  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and ten recorded worlds (`pr-handoff`, `pr-board`, `pr-merges`, `goal-checkpoint`, `issue-board`, `kube-workers`, `kube-sessions`, `kube-workflows`, `kube-reviewers`, `push-scan`) exist. The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names run in production from `islands/scan/bin/`, behind `SCAN_ISLAND_FALLBACK` — that page is the one list of them and of each member's caller; a member it does not name is not deployed.
 - **Membership** — every `Touches` entry under `islands/scan/`, or a title starting
   `scan island:`. An item on the OLD scan (`coordinator-scan.sh`) — its `Touches` under
   `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one.

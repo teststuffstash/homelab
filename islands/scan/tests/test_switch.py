@@ -112,7 +112,11 @@ class Case:
         [entry] = ticks(entry_cell)
         assert self.env["SCAN_ISLAND_PUSHGATEWAY_DEFAULT"] == self.gateway.url and "SCAN_ISLAND_POD_NAMESPACE_FILE" in self.env
         ALL_ENVS.append(dict(self.env))
-        [args] = ticks(args_cell)
+        if args_cell == "none":
+            args = ""
+            self.env["SCAN_STACK"] = "platform"
+        else:
+            [args] = ticks(args_cell)
         return subprocess.run([BASH, str(BIN / entry), *args.split()], env=self.env, capture_output=True, text=True, cwd=self.tmp, check=False)
 
 

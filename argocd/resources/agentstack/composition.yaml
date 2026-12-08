@@ -924,7 +924,11 @@ spec:
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
                           timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }}
+                          {{- if eq $stack "platform" }}
+                          exec bash /work/homelab/islands/scan/bin/review-reflex.sh
+                          {{- else }}
                           exec bash /work/homelab/agents/review-reflex.sh
+                          {{- end }}
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
@@ -934,6 +938,9 @@ spec:
                         # reviewer-gateway-admit block, which guards on the same stack name). Env-only
                         # knob, gated here like the worker's (coordinator-session.sh GW_KNOB_ENV).
                         - { name: AGENT_GATEWAY, value: "sessions" }
+                        # The scan island's switch for this member alone (islands/scan/specs/switch-over.md): "" takes
+                        # the default line of islands/scan/bin/member.sh; "1" runs agents/review-reflex.sh.
+                        - { name: SCAN_ISLAND_FALLBACK, value: "" }
                         {{- end }}
                       volumeMounts:
                         - { name: work, mountPath: /work }
