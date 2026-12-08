@@ -510,7 +510,14 @@ would be. The false claim is corrected in both places by this edit.
 
 ⚠ **Overtaken (live read 2026-10-31): the misplacement has since happened.** garage-1's data and
 meta volumes sit on m70s `nvme` (std, the shared Micron) and `pm961` is empty (§Current shape;
-the 2026-10-29 ceilings table above already read it). The record does not say when or how it moved.
+the 2026-10-29 ceilings table above already read it). **When and how (replica CRs, read 2026-12-08):**
+Longhorn created a new replica for both volumes on `nvme` at 2026-10-13T06:10:32Z — the minute m70s's
+switch port wedged and the node went dark for ~6 min (TICK-LOG 2026-10-13) — and they went healthy at
+06:20Z (meta) and 06:38Z (data), a full local copy; the copies on `pm961` were then removed. The trigger
+is inferred from the matching minute (October's Longhorn logs are gone). The disk choice follows from
+the settings: the class has no `diskSelector`, so both m70s disks were eligible, and
+`replica-disk-soft-anti-affinity` prefers a disk the volume has no replica on. Nothing fences it from
+flipping again on the next replica replacement.
 
 **4. The fix is known, and its cost is now known too.** ADR-089 already records the pattern: a
 `diskSelector` on a StorageClass *"turned out to apply only to PVCs created after it (14 legacy
