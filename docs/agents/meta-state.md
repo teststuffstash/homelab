@@ -16,6 +16,17 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-09 — the night Garage move; ledger §2026-12-08/09, FU-137).** Legs 1 + 2 and the fence RAN
+  (garage-0 alone on wk-metal-04 `intel1`, garage-1 alone on m70s `pm961`, tag `garage` + `diskSelector` on the six
+  volume CRs, #4228). Leg 3 (garage-2 → `intel0` on pve via wk-02) is NOT run: drafts #4229 (passthrough; apply
+  runbook in its body) and #4230 (zone change; NEVER merge it outside the rotation — the sync deletes garage-2, and
+  it needs `partition: 2` on the StatefulSet first). OPERATOR decides before an attended run: grant pve's
+  `TerraformProv` `Mapping.Audit` + `Mapping.Use`; accept a hand-staged `talosctl patch` for `machine.disks` (no repo
+  verb) or build the verb first. Nothing is mapped or passed through on pve. Also owed: `diskSelector` on
+  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); re-run
+  `scripts/longhorn-tag-disks.sh` after any zone rotation. Unfixed, seen on the way: island-intake pods end `Failed`
+  because the `live-pages` sidecar exits 143 when main finishes (main exits 0) — it inflates the window's
+  hard-failed-pod count.
 - **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
   tests on the disk tomorrow").** Inside a window keep the `garage/*` probe pods and `monitoring/upgrade-*`
   lease-reader pods off wk-04 for ~1 h and read whether `sda`'s ~200 GB/day floor drops

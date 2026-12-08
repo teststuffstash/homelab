@@ -16156,3 +16156,19 @@ updates or reverts as much as possible — mechanical revert or a responder."
   load (corr(drops, tx) 0.96, retransmits 0, errors 0). Left to the responder, with `KargoVerificationBroken`
   oracle-kargo (21:15Z) and pod `respond-nptm7-window-grace-2715202591` Error (not read).
 - PR #4221 + #4225: storage-ledger PLAN for the unattended Garage move, `LEG3: run`.
+
+## 2026-12-09 (night of 12-08) — primary seat: the unattended Garage move, legs 1 + 2 + the fence
+- Filed both 12-08 second-jail handoffs (hinnavaatlus scan; Prometheus/pve/Garage plan). `intel0` in pve recorded in
+  the hardware repo (8df74ca, local).
+- Leg 1, window seat-1796767502-2778 (22:05–22:16Z): mirror-mcr/docker-io/ghcr replicas intel1 → wk-04 sn530 via
+  numberOfReplicas 2 → 3 → 2; Longhorn dropped the intel1 replica itself on each decrease. Closed `--force` over one
+  named item: island-intake pods `Failed` on the live-pages sidecar's exit 143 (not the move's).
+- Leg 2, window seat-1796768243-9686: snapshots garage-0/garage-2 → 22:26Z delete pod + PVCs with m70s `nvme` fenced
+  ~40 s → both volumes on pm961 → out of the client path → layout v6 (new id 3135ee35b7028947) → converged 23:52Z
+  (85 min) → workers reset, label back 23:53:53Z. Claimed: GarageClusterFlapping, GarageZoneDegraded,
+  GarageClusterDegraded, m70s NodeMemoryMajorPagesFaults / NodeSystemSaturation / NodeDiskIOSaturation. Handed off:
+  RegistryMirrorColdBlobAbandoned (mcr, docker-io) + circles CI #279 — one upstream cold-blob fetch failure at 23:07Z.
+- Fence: PR #4228 (subagent) merged 22:51Z; `scripts/longhorn-tag-disks.sh` applied 23:54Z, second run unchanged.
+- Leg 3 stopped at drafts #4229 / #4230 (subagent): pve role lacks Mapping.Use, the box does not apply VM changes,
+  Talos refuses `machine.disks` under `no_reboot`; the start gate could not be met before 02:00 local anyway.
+- PRs: #4234 (ledger result), #4235 (maintenance-window skill: watch lines through a line monitor, GAPS G8).
