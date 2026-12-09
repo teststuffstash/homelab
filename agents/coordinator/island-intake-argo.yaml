@@ -386,8 +386,12 @@ spec:
         # live numbers beside its template. Anonymous read of the Garage web endpoint — this pod
         # carries no Garage key for it. Waits for the bootstrap's clone (a tracked file present) so
         # `git clone` never meets a non-empty directory; writes real files (ripgrep skips symlinks)
-        # via temp + rename, so a reader never sees a half-written page. Argo stops the sidecar when
-        # the main container exits. A failed fetch leaves the last copy, whose render stamp ages.
+        # via temp + rename, so a reader never sees a half-written page. A failed fetch leaves the last
+        # copy, whose render stamp ages. Argo stops the sidecar with SIGTERM when the main container
+        # exits; bash's default death on it is exit 143, and one failed container makes the POD phase
+        # Failed (the workflow node still reads Succeeded) — so the trap ends it 0, and the pause is a
+        # background child + `wait`, which a trapped signal interrupts at once (a foreground child
+        # would hold the trap for up to 60 s).
         sidecars:
           - name: live-pages
             image: registry.teststuff.net/agent-base
@@ -397,7 +401,8 @@ spec:
                 base=http://garage-s3.garage.svc.cluster.local:3902; host=homelab-live.teststuff.net
                 dst=/work/homelab/live
                 # pause N: a wait that does not spell the stack-name guard's words (island-intake-test)
-                pause() { timeout "$1" tail -f /dev/null || true; }
+                trap 'kill "$!" 2>/dev/null; exit 0' TERM
+                pause() { timeout "$1" tail -f /dev/null & wait "$!" || true; }
                 until [ -f /work/homelab/CLAUDE.md ]; do pause 2; done
                 mkdir -p "$dst"
                 while :; do
