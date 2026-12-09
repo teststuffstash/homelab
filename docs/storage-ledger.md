@@ -398,7 +398,7 @@ placement, so a ride on a node outside the tier gets its scratch **over the netw
 | `nx-01` | RIDE/ARC, 40 vCPU / 64 GB — the biggest ride box | **none** | **remote** |
 | `wk-metal-03` | the last laptop worker, kata/ride tier | **none** | **remote** |
 | `wk-metal-04` | kata + `bulk` | yes | local |
-| `wk-metal-01` | garage-2 + `bulk`, runs no rides | yes | n/a — and it has **no PCIe expansion at all**, so its shared image-store/replica partition cannot be split |
+| `wk-metal-01` | kata/ride + `bulk` (back in the pool 2026-12-09) | yes | local — no PCIe expansion, so its image store and replicas share one partition (the standing exception, below) |
 
 **What ADR-089's addendum actually decided, and what moves.** Its load-bearing claim is
 *replica-1, no redundancy* — "losing the replica kills a ride that dies with it anyway" — and that
