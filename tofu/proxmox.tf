@@ -54,6 +54,22 @@ resource "proxmox_virtual_environment_vm" "node" {
     content {}
   }
 
+  # PCIe passthrough of a host device, by MAPPING NAME — the nx02.tf block, ported 2026-12-09 for
+  # wk-02's Intel 7600p (variables.tf `hostpci_mapping` + the wk-02 entry carry the why; the
+  # root-only mapping is a bootstrap step, tofu/README.md). `pcie = false` for the same reason as
+  # there: these VMs declare no `machine`, so they run i440fx (`qm config 8112` has no `machine:`
+  # line, bios seabios — read 2026-12-09), and pcie=true on i440fx makes the guest refuse to start.
+  # ⚠ Not hot-pluggable, and wk-02's lands with its VM's recreate (variables.tf, the wk-02 entry).
+  # nx02.tf's `numa` blocks are NOT ported: pve is single-socket, there is one host node to land on.
+  dynamic "hostpci" {
+    for_each = each.value.hostpci_mapping == null ? [] : [each.value.hostpci_mapping]
+    content {
+      device  = "hostpci0"
+      mapping = hostpci.value
+      pcie    = false
+    }
+  }
+
   operating_system {
     type = "l26"
   }

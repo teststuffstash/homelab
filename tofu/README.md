@@ -131,8 +131,31 @@ On the host that owns the device (nx-02 for the SN530 — read the BDF and the v
 
 ```bash
 pvesh create /cluster/mapping/pci --id wk04-sn530 \
-  --map "node=nx-02,path=0000:82:00.0,id=15b7:5009,iommugroup=15" \
+  --map "node=nx-02,path=0000:82:00.0,id=15b7:5009,subsystem-id=15b7:5009,iommugroup=15" \
   --description "WD PC SN530 256G (serial 20364B804395) - wk-04 Longhorn bulk disk, FU-280."
+```
+
+On pve, for wk-02's Intel 7600p (the garage-2 zone disk, 2026-12-09 — `tofu/variables.tf`, the
+wk-02 entry):
+
+```bash
+pvesh create /cluster/mapping/pci --id wk02-intel0 \
+  --map "node=pve,path=0000:04:00.0,id=8086:f1a6,subsystem-id=8086:390b,iommugroup=47" \
+  --description "Intel SSD Pro 7600p 256G (serial BTHH829402EZ256B) - wk-02 Garage zone disk (intel0)."
+```
+
+⚠ **`subsystem-id` is part of the mapping.** One written without it passes the config write and
+fails at VM **start** (found 2026-09-24). Read it with `lspci -nnks <bdf>` (the `Subsystem:` line)
+and check the result against a live one: `pvesh get /cluster/mapping/pci --output-format json`.
+
+⚠ **The role's `Mapping.*` half is per HOST.** pve and nx-02 are separate Proxmox installs, each
+with its own `TerraformProv`, and the role block above is what a NEW host gets. Read 2026-12-09:
+nx-02's role carries `Mapping.Audit` + `Mapping.Use`; pve's, created before any passthrough, did
+not. Before the first passthrough on a host, as root there:
+
+```bash
+pveum role modify TerraformProv --privs "Mapping.Audit Mapping.Use" --append 1
+pveum role list --output-format json | grep -o '{[^}]*TerraformProv[^}]*}'   # both privileges listed
 ```
 
 ⚠ The device must be **alone in its IOMMU group**, or passing it through drags its neighbours with

@@ -215,7 +215,9 @@ variable "nodes" {
     # machine.disks by talos.tf; registered + tagged by scripts/longhorn-tag-disks.sh.
     # ⚠ This directive PARTITIONS the device, so name it by /dev/disk/by-id/*, never /dev/nvmeXn1.
     # Until 2026-09-24 only metal nodes could carry one; wk-04 is the first VM to, and only because
-    # its disk is a PASSED-THROUGH physical NVMe (hostpci_mapping above), not pool storage.
+    # its disk is a PASSED-THROUGH physical NVMe (hostpci_mapping above), not pool storage. wk-02
+    # is the second (2026-12-09), on the same terms.
+    # A disk tagged `garage` also gives its node the `homelab.io/garage-disk` label (talos.tf).
     longhorn_disks = optional(list(object({
       device = string
       name   = string
@@ -247,7 +249,26 @@ variable "nodes" {
     # — the apply resource has no attribute keyed on the VM, so it will not re-run on its own),
     # inside a node-maintenance window; 80 G = wk-01's size for the same workload class, image
     # store bounded by the 60/50 kubelet GC (PR#1681). Grow-only from here.
-    wk-02 = { role = "worker", vm_id = 8112, ip_cidr = "192.168.2.62/24", cores = 4, memory_mb = 32768, disk_gb = 80, longhorn = true }
+    # ONE exception to "compute-only, never served" (2026-12-09, docs/storage-ledger.md §"2026-12-08
+    # — PLAN, not yet run: Garage onto dedicated disks", leg 3): wk-02 carries the Intel 7600p 256 GB
+    # `intel0` (serial BTHH829402EZ256B, the tested spare out of wk-metal-04) by PCIe passthrough
+    # from pve's x16 slot (0000:04:00.0, 8086:f1a6, alone in IOMMU group 47, blank when read
+    # 2026-12-08). What PR#1683 ruled out is Longhorn capacity on the pve THIN POOL; this disk is
+    # a real NVMe inside the guest, outside the pool, and it holds one thing: the garage-2 zone's
+    # meta + data volumes. The `garage` tag fences it (no tiered class selects it; a selector-less
+    # volume created on this node could still land there), and it is the only Longhorn disk on the
+    # node, so wk-02 serves no tier. The tag also sets the
+    # `homelab.io/garage-disk` node label (talos.tf), which Garage's affinity uses to pin the pod
+    # to THIS pve VM once the zone-change PR (#4230) merges; nothing reads it before that.
+    # ⚠ Lands by a VM RECREATE, never in place: adding these two attributes to a live wk-02 plans an
+    # in-place update whose Talos half cannot apply (`machine.disks` is refused under the
+    # `no_reboot` apply mode, talos.tf). `node-maintenance recreate wk-02 <plan-id>` is the path
+    # (docs/runbook.md §Recreating a Talos VM): the fresh VM takes the device and the whole config at
+    # first boot. VFIO pins the guest's whole 32 GiB at start: read pve's free memory first.
+    wk-02 = { role = "worker", vm_id = 8112, ip_cidr = "192.168.2.62/24", cores = 4, memory_mb = 32768, disk_gb = 80, longhorn = true,
+      hostpci_mapping = "wk02-intel0",
+      longhorn_disks  = [{ device = "/dev/disk/by-id/nvme-eui.5cd2e42a81a410f6", name = "intel0", tags = ["garage"] }]
+    }
     # Ephemeral CI/runner tier VM (2026-08-18): 8 cores is deliberate CPU overprovision (host was
     # 20/28 vCPU allocated at load ~4; CI is burst work, throttling is safe) — memory is the
     # careful number (host had ~12Gi free; 8Gi leaves ~4Gi buffer). 2026-09-08: 8→16Gi + 8→12
