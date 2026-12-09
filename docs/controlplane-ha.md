@@ -333,3 +333,9 @@ passes through FOUR etcd members (quorum 3), never two. The whole sequence is on
 8. After `Ready`: a full plan shows the worker's taint + zone label (and the new CP's zone label) —
    apply it; re-add the worker to `bgp_node_ips` and run `opnsense-bgp.yml` on BOTH router nodes;
    `cilium bgp peers` on it must read `established` to both.
+9. **Swap the IP in the chart's control-plane scrape lists** — `kubeEtcd`, `kubeScheduler`,
+   `kubeControllerManager` endpoints in `argocd/platform/values/kube-prometheus-stack.yaml`
+   (FU-303): Talos runs these outside anything the chart can discover, so a CP missing there is
+   silently unwatched. A change to `cluster.etcd` args lands in the etcd spec but Talos does not
+   restart etcd for it (and refuses `service etcd restart`) — it takes a reboot per member, one at
+   a time.
