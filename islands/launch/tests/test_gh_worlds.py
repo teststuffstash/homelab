@@ -243,3 +243,25 @@ def test_open_prs_numbers_are_distinct() -> None:
 def test_open_prs_closed_list_is_not_recorded() -> None:
     with pytest.raises(WorldError):
         load_gh_world(OP).answer("GET /repos/teststuffstash/homelab/pulls?state=closed&per_page=100")
+
+
+def test_open_prs_world_facts_the_worlds_page_indexes() -> None:
+    OPEN = "GET /repos/teststuffstash/homelab/pulls?state=open&per_page=100"
+    prs = load_gh_world("homelab-open-prs").answer(OPEN)
+    assert [
+        (p["number"], p["head"]["ref"], p["base"]["ref"], p["draft"], p["auto_merge"] is None, p["labels"])
+        for p in prs
+    ] == [
+        (4226, "fix/issue-4222-fix-round-items", "master", False, False, []),
+        (3147, "spike/agent-loop-subcut", "master", True, True, []),
+        (3056, "fix/class6-kubernetes-1-37", "master", True, True, []),
+        (2798, "exp/kargo-kind", "master", True, True, []),
+    ]
+    assert [p["user"]["login"] for p in prs] == [
+        "homelab-agents-1234[bot]", "RasmusSoot", "RasmusSoot", "RasmusSoot"]
+    bodies = {p["number"]: p["body"] for p in prs}
+    assert bodies[4226].startswith("Refs #4222 ")
+    assert "`Fixes #4222` is withheld" in bodies[4226]
+    assert "Refs FU-319, FU-258, #1988." in bodies[3056]
+    pattern = re.compile(r"(?i)\b(?:implements|close[sd]?|fix(?:e[sd])?|resolve[sd]?):? #\d+")
+    assert [(n, m.group(0)) for n, b in bodies.items() for m in pattern.finditer(b)] == [(4226, "Fixes #4222")]
