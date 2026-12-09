@@ -252,9 +252,9 @@ data "talos_machine_configuration" "node" {
     # Extra Longhorn disks on a VM node — the same patch metal.tf renders from machines.yaml, and
     # for the same reasons (mount under /var/lib/longhorn because longhorn-manager host-mounts only
     # that path; the entry's `name` is ALSO its node.longhorn.io disk key, so never rename one that
-    # holds replicas). Empty for every VM but wk-04, whose disk is a PASSED-THROUGH physical NVMe
-    # (variables.tf `hostpci_mapping`) rather than pool storage — which is the only reason a VM is
-    # allowed to carry one at all. ⚠ Talos refuses a device that already has a partition table;
+    # holds replicas). Empty for every VM but wk-04 and wk-02, whose disks are PASSED-THROUGH
+    # physical NVMes (variables.tf `hostpci_mapping`) rather than pool storage — which is the only
+    # reason a VM is allowed to carry one at all. ⚠ Talos refuses a device that already has a partition table;
     # `talosctl wipe disk <dev>` first.
     length(each.value.longhorn_disks) > 0 ? [yamlencode({
       machine = {
@@ -325,6 +325,16 @@ data "talos_machine_configuration" "node" {
     # own decision (their taint stands regardless via metal.tf).
     contains(local.ephemeral_nodes, each.key) ? [yamlencode({
       machine = { nodeLabels = { "homelab.io/ephemeral" = "true" } }
+    })] : [],
+    # Garage zone-disk node label: a VM carries `homelab.io/garage-disk=true` exactly when one of
+    # its `longhorn_disks` is tagged `garage` (variables.tf) — derived, never a hostname. Why a
+    # label at all: every pve VM shares zone `proxmox`, so Garage's zone affinity alone would let
+    # the pod land on a pve VM that has no such disk, where its strict-local volume cannot exist
+    # (argocd/platform/garage.yaml ANDs this label onto that zone). VM path only: on metal the
+    # zone IS the box, so the zone label already names the node. The label alone applies live; with
+    # its disk it arrives at the VM's recreate (variables.tf, the wk-02 entry).
+    anytrue([for d in each.value.longhorn_disks : contains(d.tags, "garage")]) ? [yamlencode({
+      machine = { nodeLabels = { "homelab.io/garage-disk" = "true" } }
     })] : [],
     # FU-033 (a): Talos 1.14 mounts EPHEMERAL (/var) noexec, which kills Longhorn v1's
     # instance-manager (longhorn.tf). Carried by every VM DECLARED at ≥ v1.14, so it lands (in the

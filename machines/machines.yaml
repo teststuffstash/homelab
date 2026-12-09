@@ -228,7 +228,11 @@ machines:
     kind: vm
     zone: proxmox
     label: "`wk-02` (VM)"
-    role: k8s worker (left the Longhorn std tier 2026-09-14 — compute-only; mounts volumes, serves none)
+    # Since 2026-12-09 it carries ONE Longhorn disk: the Intel 7600p `intel0`, passed through from
+    # pve's x16 slot and tagged `garage` (declared in tofu/variables.tf — VM disks live there, not
+    # here). The pool-backed default disk stays out; the zone stays `proxmox`, and the
+    # `homelab.io/garage-disk` node label (tofu/talos.tf) is what tells this VM from the other pve VMs.
+    role: k8s worker (left the Longhorn std tier 2026-09-14 — compute, plus one passed-through NVMe `intel0` for Garage only)
     hardware: Talos VM on pve
     ip: 192.168.2.62
     reconcile: auto
@@ -608,6 +612,8 @@ machines:
     # already sits on it. by-id (eui) selectors: this directive PARTITIONS what it points at, and
     # /dev/nvme{0,1}n1 is enumeration order. Names are the live Longhorn disk keys — never rename.
     longhorn_disks:
+      # intel0 left the shelf 2026-12-08: fitted in pve's x16 slot and passed through to wk-02 as
+      # its `garage` disk (tofu/variables.tf, the wk-02 entry). How it came off this box:
       # intel0 (eui …410f6, serial BTHH829402EZ256B) OUT 2026-10-26 — the drive is FINE, the x16 SLOT is
       # not: two drives each failed there (intel0 10-20 → EIO + corrupt XFS; intel1 2026-10-26 → probe
       # timeout on one boot, worked on the next, and its XFS came back corrupt), while intel0 passed

@@ -4,7 +4,7 @@
 # tofu-managed; the node CR is the authority).
 #
 # Tiers (tofu/longhorn.tf has the StorageClasses):
-#   std  — hp-01's default disk (wk-02's and thinkcentre's left with their tier exits, below) + hp-01's second SATA
+#   std  — hp-01's default disk (wk-02's own and thinkcentre's left with their tier exits, below) + hp-01's second SATA
 #          (`hg5d`, 2026-08-25) + **m70s's default disk (2026-09-12**, once the Garage zone moved
 #          off it onto the dedicated PM961 — see its block below). The DEFAULT class is fenced to std via
 #          persistence.defaultDiskSelector, so the scheduler can't drop platform replicas onto the
@@ -21,7 +21,8 @@
 #          that is what keeps the replica-2 classes (`longhorn-bulk`) off the RIDE/ARC box while
 #          replica-1 ride scratch still lands locally. Do not add `bulk` to an nx-01 disk.
 #   garage — the Garage zone disks, a FENCE (docs/glossary.md): m70s `pm961` and wk-metal-04
-#          `intel1` carry it ALONE (dedicated — no tier class can select them), wk-metal-01
+#          `intel1` carry it ALONE (dedicated — no tier class can select them), and so does wk-02
+#          `intel0` (2026-12-09, a passed-through NVMe — its block below); wk-metal-01
 #          `mx500` carries `bulk` + `garage` while garage-2 still lives there. The six Garage
 #          volume CRs get `spec.diskSelector: ["garage"]` from the backfill at the end of this
 #          script; the `longhorn-local-xfs` class itself is still selector-less (tofu/longhorn.tf).
@@ -159,8 +160,10 @@ fi
 # 30% reservation fenced off a third of a disk from a tier with 10.5G of scheduling room, and nine
 # std replicas sat PENDING with 67G physically free, 2026-08-07.)
 # wk-02 was in this script (std tag, 30Gi storageReserved, allowScheduling=false) until it left
-# the std tier on 2026-09-14 — the Xeon is compute-only (docs/storage-ledger.md). Like thinkcentre,
-# nothing here refers to it any more, on purpose: these patches address the disk by KEY, so a
+# the std tier on 2026-09-14 — the Xeon's thin pool serves no Longhorn capacity
+# (docs/storage-ledger.md). Like thinkcentre, nothing here refers to that DEFAULT disk any more, on
+# purpose (the one wk-02 block further down registers `intel0`, a passed-through physical NVMe
+# outside the pool, 2026-12-09): these patches address the disk by KEY, so a
 # patch against a removed disk entry would merge it back into the node CR, and a record with no
 # filesystem behind it reads as DiskFilesystemChanged (LonghornDiskNotReady). Its tier history
 # (dual std+bulk → bulk-only → std-only → out) is ADR-089 + the ledger's.
@@ -351,6 +354,30 @@ else
     }
   }'
   echo "  wk-04/sn530 registered (bulk)"
+fi
+
+# wk-02's Intel 7600p `intel0` (2026-12-09), registered **garage** — the garage-2 zone's dedicated
+# disk (docs/storage-ledger.md §"2026-12-08 — PLAN, not yet run: Garage onto dedicated disks",
+# leg 3). The second Longhorn disk on a VM node and allowed on the same terms as wk-04's above: a
+# PCIe-PASSED-THROUGH physical NVMe (tofu/variables.tf `hostpci_mapping`), not a slice of the pve
+# thin pool. It is the ONLY disk on wk-02's node CR — the VM's default disk left with the std tier
+# on 2026-09-14 and stays out (the note further up) — so nothing but the `garage`-selected and the
+# selector-less volumes can land on this node at all.
+# storageReserved 0: Longhorn data only (Talos and the image store are on the VM's root disk).
+# Skip when already registered: re-patching mid disk-sync trips the longhorn validator.
+if kubectl -n longhorn-system get nodes.longhorn.io wk-02 -o jsonpath='{.spec.disks.intel0.path}' 2>/dev/null | grep -q .; then
+  echo "  wk-02/intel0 already registered — skip"
+else
+  lh_patch nodes.longhorn.io wk-02 '{
+    "spec": {
+      "disks": {
+        "intel0": {"path":"/var/lib/longhorn/intel0","allowScheduling":true,"evictionRequested":false,"storageReserved":0,"tags":["garage"],"diskType":"filesystem"}
+      }
+    }
+  }'
+  # the backfill below reads live tags overlaid with the planned ones: a --dry-run judges the end state
+  PLANNED_TAGS="${PLANNED_TAGS}wk-02/intel0=[\"garage\"]"$'\n'
+  echo "  wk-02/intel0 registered (garage)"
 fi
 
 # ---- The Garage fence, volume half: spec.diskSelector ["garage"] on the six zone volume CRs ----
