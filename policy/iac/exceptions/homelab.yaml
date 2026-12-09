@@ -105,6 +105,8 @@ spec:
           'kargo-write-guard', // argocd/resources/kargo/admission-policy.yaml: the belt over every kargo-SA write
           'kargo-stage-reverify-guard', // argocd/resources/kargo/admission-policy.yaml: the prod-diagnose SA may change only the reverify annotation of a Stage
           'workflow-template-start-guard', // homelab#3629 (agents/coordinator/kargo-prod-diagnose-argo.yaml): a guarded starter may create only a bare workflowTemplateRef to an allowed template
+          'workbench-pod-identity', // homelab#4247 (argocd/resources/agentstack/workbench-workflow-guard.yaml): every pod of a stack workbench's wb-* Workflow runs only as agentstack-workbench-run
+          'workbench-workflow-name', // homelab#4247 (same file): a stack workbench's Workflow in its loop home is named wb-*
         ])
         || (object.kind == 'PriorityClass' && object.metadata.name in [
           'jail-clusters', // ADR-167: below every workload, preemptionPolicy Never — jail pods lose to rides and CI
