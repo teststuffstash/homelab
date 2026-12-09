@@ -150,7 +150,10 @@ SECRET_ENTRY="${OPN_TEST_SECRET_ENTRY:-opnsense-test-api-secret}"
 grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' <<< "$OPN_TEST_HOST" || die "OPN_TEST_HOST must be an IPv4 literal"
 # The live router (docs/router-move.md (B): Big Data before window 1, the nx-02 node after) and every
 # router node, live or standing — the test VM is none of them.
-PROD_HOST="$(yq -r '.all.children.opnsense.hosts[]? | select(.opnsense_standby != true) | .ansible_host' "$ROOT/ansible/inventory.yml" "$ROOT/ansible/router-nodes/inventory.yml" | head -1)"
+# `sed -n 1p`, never `head -1`: yq writes each result separately, so `head` exiting after the first
+# line SIGPIPEs yq's second write and pipefail + set -e kill the run with rc 141 and no message
+# (a load-dependent race — the box's could-not-run "(rc 141): " errors of 2026-12-05 and 12-09)
+PROD_HOST="$(yq -r '.all.children.opnsense.hosts[]? | select(.opnsense_standby != true) | .ansible_host' "$ROOT/ansible/inventory.yml" "$ROOT/ansible/router-nodes/inventory.yml" | sed -n 1p)"
 [ -n "$PROD_HOST" ] || die "could not read the prod router address from the ansible inventories"
 NODES="$(yq -r '.all.children.opnsense.hosts[]?.ansible_host' "$ROOT/ansible/router-nodes/inventory.yml" | tr '\n' ' ')"
 [ "$OPN_TEST_HOST" != "$PROD_HOST" ] && [ "$OPN_TEST_HOST" != 192.168.2.1 ] \
@@ -452,7 +455,7 @@ rollback() {
   local name st i code
   name="$(pve_ssh "qm config $OPN_TEST_VMID" | sed -n 's/^name: //p')"
   [ "$name" = "$VMNAME" ] || die "REFUSING rollback: vmid $OPN_TEST_VMID on $PVE is '$name', not '$VMNAME'"
-  pve_ssh "qm listsnapshot $OPN_TEST_VMID" | grep -qw -- "$SNAP" || die "no snapshot '$SNAP' on vmid $OPN_TEST_VMID"
+  pve_ssh "qm listsnapshot $OPN_TEST_VMID" | grep -w -- "$SNAP" >/dev/null || die "no snapshot '$SNAP' on vmid $OPN_TEST_VMID"
   pve_ssh "qm rollback $OPN_TEST_VMID $SNAP" >&2
   AUTO_KEY=''; AUTO_SECRET=''; as_root   # the rolled-back VM has no automation user
   st="$(pve_ssh "qm status $OPN_TEST_VMID")"
