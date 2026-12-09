@@ -317,6 +317,8 @@ for row in "${todo[@]}"; do
     failure) desc="FAIL at ${sha:0:8}: $(grep -m1 '^FAIL: ' "$work.log" | cut -c7-80) — see the PR comment" ;;
     *)       why="$(grep -m1 '^opnsense-test-vm: ' "$work.log" | cut -c19-90)"
              [ -n "$why" ] || why="$(grep -v '^Info:' "$work.log" | tail -1 | sed 's|^.*/scripts/||' | cut -c1-80)"   # a shell error, not the harness's own die
+             # a signal death prints nothing: name the signal (rc 141 = SIGPIPE) instead of an empty reason
+             [ -n "$why" ] || [ "$rc" -le 128 ] || why="killed by SIG$(kill -l $(( rc - 128 )) 2>/dev/null || echo $(( rc - 128 ))), no message"
              desc="could not run (${killed:-rc $rc}): $why — retried"
              e=0; [ -f "$RDIR/done/$sha.errors" ] && e="$(cat "$RDIR/done/$sha.errors")"
              echo $(( e + 1 )) >"$RDIR/done/$sha.errors" ;;
