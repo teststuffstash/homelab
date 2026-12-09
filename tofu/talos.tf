@@ -57,7 +57,7 @@ locals {
       scheduler         = { extraArgs = { "bind-address" = "0.0.0.0" } }
       controllerManager = { extraArgs = { "bind-address" = "0.0.0.0" } }
       # etcd's metrics on plain HTTP :2381 on the node IP (FU-303) — the client port :2379 needs
-      # mTLS, so the chart's kubeEtcd ServiceMonitor scrapes this listener instead. Metrics only,
+      # mTLS, so the kube-etcd ScrapeConfig (argocd/resources/talos-substrate/) scrapes this. Metrics only,
       # no keyspace access; LAN-only like the two above. ⚠ Talos writes a changed etcd arg into the
       # etcd spec but does NOT restart etcd for it (and refuses `service etcd restart`): the arg is
       # live only after a REBOOT of that member — one control plane at a time, quorum checked

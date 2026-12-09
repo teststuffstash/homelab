@@ -25,8 +25,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `no-live-env`; garage.md steps 7–8 still say native `repair tables`, against the 09-09 finding) — the metadata
   phase through the Longhorn v1 engine was this leg's limiter (2 h vs 85 min). Research verdict on the engine cost
   is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
-  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); the "NO rides"
-  ruling for wk-metal-01 now that its zone left; `ci.yaml` has no `node-recreate-self-test` step (operator-direct
+  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is
+  a kata node again by operator order (#4255 merged 20:1xZ) — NOT LIVE YET: the box refuses the root (3 addresses:
+  `kubernetes_node_taint.ephemeral` on wk-03 / wk-metal-01 carry the reconciler's `talos-behind` pressure taints of a
+  fleet rollout in progress, plus wk-metal-01's config apply); do not hand-apply over another seat's rollout — when the
+  taints clear read `mgmt_apply_refused`, else `mgmt-tf plan` → apply, then the reconciler upgrades wk-metal-01 onto
+  the kata schematic (verify `homelab.io/kata=true` + the `kata-containers` extension); `ci.yaml` has no `node-recreate-self-test` step (operator-direct
   file). Not this seat's: `LonghornDiskBelowSchedulingFloor` on hp-01 default disk since 18:24Z (71.5 → 78.8 %,
   flat after) and one failed garage write-probe run at 18:22Z from hp-01 — both coincide with the OTHER seat's
   cp-03 work (FU-315, #4250), untraced. live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read

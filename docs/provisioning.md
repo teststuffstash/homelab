@@ -97,8 +97,8 @@ exactly one place. After **any** edit to the YAML, regenerate the doc tables:
 ## Known-good examples (entries in `machines/machines.yaml`)
 
 - `wk-metal-01` — ThinkPad X240, .182, `/dev/sda` (500GB MX500), ephemeral tier, BIOS/legacy PXE.
-  ⚠ a **Longhorn BULK zone** (ADR-089) and the garage-2 zone — a wipe destroys bulk replicas; drain
-  first. NOT a kata node since 2026-09-16 (no rides — the reason is on its `machines.yaml` entry).
+  ⚠ a **Longhorn BULK zone** (ADR-089) — a wipe destroys bulk replicas; drain first. A kata node
+  again since 2026-12-09 (it was not while it carried the garage-2 zone, 2026-09-16 → 12-09).
 - `wk-metal-02` — ThinkPad X250, .183, `/dev/sda` (128GB SanDisk), legacy PXE; ephemeral tier,
   kata node. Was a CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133); back to a worker when `cp-03`
   took the seat (FU-315) — the demotion recipe is [`controlplane-ha.md`](controlplane-ha.md) §CP10.

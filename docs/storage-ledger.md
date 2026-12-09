@@ -398,7 +398,7 @@ placement, so a ride on a node outside the tier gets its scratch **over the netw
 | `nx-01` | RIDE/ARC, 40 vCPU / 64 GB — the biggest ride box | **none** | **remote** |
 | `wk-metal-03` | the last laptop worker, kata/ride tier | **none** | **remote** |
 | `wk-metal-04` | kata + `bulk` | yes | local |
-| `wk-metal-01` | garage-2 + `bulk`, runs no rides | yes | n/a — and it has **no PCIe expansion at all**, so its shared image-store/replica partition cannot be split |
+| `wk-metal-01` | kata/ride + `bulk` (back in the pool 2026-12-09) | yes | local — no PCIe expansion, so its image store and replicas share one partition (the standing exception, below) |
 
 **What ADR-089's addendum actually decided, and what moves.** Its load-bearing claim is
 *replica-1, no redundancy* — "losing the replica kills a ride that dies with it anyway" — and that
@@ -668,7 +668,8 @@ plan lists as its blocker, which makes that audit a live cleanup rather than hyg
 
 Not "two drives per ride box" but **images and Longhorn never share a spindle on a box that runs
 rides**. `wk-metal-04` already satisfies it; `nx-01` does after 2026-09-24; `wk-metal-01` *cannot*
-(no expansion) and runs no rides, which is the correct resolution for it.
+(no expansion); it ran no rides 2026-09-16 → 2026-12-09, and since the operator put it back in the
+kata pool on 2026-12-09 it is the one standing exception to this rule (`machines.yaml`).
 
 **`wk-metal-03` is the open case** (operator, 2026-09-24): it is the last laptop worker and moves
 **off the ride tier as more machines arrive**. Until then it either splits its single disk — giving

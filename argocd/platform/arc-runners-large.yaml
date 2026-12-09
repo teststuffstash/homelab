@@ -13,7 +13,7 @@
 #     07:15Z eviction — wk-03's root disk is 36 GB shared with the image store, the kubelet's
 #     nodefs floor sat 13 GB under the job's need, and every GB written there is pve thin-pool
 #     growth besides. (The old preference for the laptop without a Garage zone is gone with the
-#     laptops; nx-01 carries no Garage zone — garage-0/1/2 run on wk-metal-04/m70s/wk-metal-01.)
+#     laptops; nx-01 carries no Garage zone — garage-0/1/2 run on wk-metal-04/m70s/wk-02.)
 #   - the runner container REQUESTS `ephemeral-storage: 16Gi` (the layout + the kubelet floor +
 #     slack), so two large jobs cannot co-schedule onto one node's disk beyond what it holds
 #     (nx-01 /var: ~164 GB free). Requests-not-limits for DISK: a limit would evict THIS pod at

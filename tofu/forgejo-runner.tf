@@ -35,8 +35,8 @@ locals {
 # "Terraform", and same-manager SSA applies prune each other's keys on a shared node — this
 # resource silently deleted longhorn_bulk_zone's topology.kubernetes.io/zone off wk-metal-01
 # (found 2026-07-14; a day of bulk-tier anti-affinity blindness).
-# ⚠ wk-metal-01 LEFT this set 2026-09-16: it carries the garage-2 zone, and the storage ledger's
-# zone-node envelope says no rides there. This resource force-applies the label the ARC scale sets
+# ⚠ wk-metal-01 LEFT this set 2026-09-16: it carried the garage-2 zone then (until 2026-12-09), and
+# the storage ledger's zone-node envelope says no rides on a zone node. This resource force-applies the label the ARC scale sets
 # AND the Forgejo runner below both select on, so leaving the node here would have re-asserted it on
 # the next apply and put docker-in-docker CI back on the zone — the same ride class the kata removal
 # evicts (review finding on PR#1729; the management-sentinel plan listed this resource as `update`).
