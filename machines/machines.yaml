@@ -507,7 +507,7 @@ machines:
     kind: metal
     zone: wk-metal-02
     label: "`wk-metal-02` (ThinkPad X250, PXE)"
-    role: k8s worker, ephemeral/compute tier (tainted; kata node) — back from its control-plane stint 2026-12-09 (FU-315)
+    role: k8s worker, ephemeral/compute tier (tainted; kata node) — a control plane 2026-09-20 → 2026-12-09 (FU-315)
     hardware: Lenovo ThinkPad X250
     cpu_cores: 4
     memory_gb: 8
@@ -524,7 +524,7 @@ machines:
     # WORKER AGAIN since 2026-12-09: its 7.45 GiB could not hold the 5000MiB apiserver shape the
     # other control planes run (FU-315), so cp-03 (HP EliteBook 830 G6, 12 GB) took the seat and
     # this box left etcd and was reinstalled as an ephemeral/kata worker — same name, IP and zone.
-    # History of the control-plane stint below.
+    # History of the control-plane role below.
     # Was CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
     # ride disk and ample for a workload-free CP, so the laptop swaps ride duty for etcd. It gets
     # no `ephemeral` flag — Talos's own node-role.kubernetes.io/control-plane:NoSchedule keeps it

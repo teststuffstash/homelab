@@ -8,7 +8,7 @@ Garage, Forgejo, ArgoCD + its bootstrap seeds. Grew out of ROADMAP.md Phases 1â€
 > **Status: APPLIED & LIVE.** Talos `v1.14.1` / Kubernetes `v1.36.1`, Cilium `1.20.4`
 > (kube-proxy-free). Nodes: VMs on **pve** cp-01 `.51` / wk-01 `.61` / wk-02 `.62` / wk-03 `.63`,
 > VMs on **nx-02** (the second hypervisor) cp-02 `.65` / wk-04 `.64`, **+ bare-metal**
-> hp-01 `.54`, nx-01 `.58` (NX-6035-G5 node 1), wk-metal-01 `.182` (X240), wk-metal-02 `.183` (X250, a control plane),
+> cp-03 `.57` (EliteBook 830 G6, a control plane), hp-01 `.54`, nx-01 `.58` (NX-6035-G5 node 1), wk-metal-01 `.182` (X240), wk-metal-02 `.183` (X250),
 > wk-metal-03 `.184`, wk-metal-04 `.186` (kata), m70s `.56` (ThinkCentre M70s SFF, third
 > physical Garage zone).
 > **Longhorn** is the storage; Home Assistant, the **UniFi controller**, and the

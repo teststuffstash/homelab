@@ -99,11 +99,14 @@ exactly one place. After **any** edit to the YAML, regenerate the doc tables:
 - `wk-metal-01` — ThinkPad X240, .182, `/dev/sda` (500GB MX500), ephemeral tier, BIOS/legacy PXE.
   ⚠ a **Longhorn BULK zone** (ADR-089) and the garage-2 zone — a wipe destroys bulk replicas; drain
   first. NOT a kata node since 2026-09-16 (no rides — the reason is on its `machines.yaml` entry).
-- `wk-metal-02` — ThinkPad X250, .183, `/dev/sda` (128GB SanDisk), legacy PXE; kata node.
-  **CONTROL PLANE since 2026-09-20** (ADR-133; left the ride pool in #1814, merged 9b978367 —
-  the prerequisite §CP5 step 1 names): reinstalled rather than
-  flipped, because `machine_type` is baked at install — recipe in
-  [`controlplane-ha.md`](controlplane-ha.md) §CP5. etcd sync-write ~1.6 ms (etcd's dd probe).
+- `wk-metal-02` — ThinkPad X250, .183, `/dev/sda` (128GB SanDisk), legacy PXE; ephemeral tier,
+  kata node. Was a CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133); back to a worker when `cp-03`
+  took the seat (FU-315) — the demotion recipe is [`controlplane-ha.md`](controlplane-ha.md) §CP10.
+- `cp-03` — HP EliteBook 830 G6 (i5-8265U, 8+4 GB), .57, `/dev/sda` (Samsung MZNLN256 SATA M.2),
+  UEFI PXE (BIOS: Secure Boot off, network boot on — F10 setup, Esc → F9/F12 menus; from Windows
+  OOBE `shutdown /r /fw /t 0` lands in setup). **Control plane** since 2026-12-09 (ADR-133,
+  FU-315), joined as a fresh install (no worker life first). etcd sync-write ~6.4 ms (etcd's dd
+  probe, under etcd load) — 4× the X250, under the 10 ms line.
 - `wk-metal-03` — laptop i5-6200U, .184, `/dev/sda`, ephemeral tier, **kata node** (`kata: true`
   → the `metal_kata` install image + `homelab.io/kata` label).
 - `wk-metal-04` — **HP "Big Data" (the retired router) since 2026-10-20**, i5-2500/24GB, .186,

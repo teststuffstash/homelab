@@ -410,7 +410,7 @@ only consumes it).
      s.sendto(p,(\"255.255.255.255\",9))"'
   ```
   Physical NIC MACs (from `opnsense/dnsmasq-dhcp.py` reservations): hp-01 `b4:b5:2f:df:01:bc`,
-  wk-metal-01 `50:7b:9d:01:b3:54`, wk-metal-02 `68:f7:28:80:84:09`,
+  wk-metal-01 `50:7b:9d:01:b3:54`, wk-metal-02 `68:f7:28:80:84:09`, cp-03 `84:2a:fd:3a:e4:a6` (⚠ WoL untested),
   m70s `e0:be:03:3d:8a:d1` (⚠ WoL **untested** on this box; its BIOS is PXE-first, so a wake that
   does reach it netboots — which is the console-free reinstall path, not a fault).
   (NB: a plain `talosctl reboot` keeps the node powered → it returns on its own; WoL is only for an
