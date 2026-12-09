@@ -168,6 +168,9 @@ MAP=(
   # the self-test drives the verb against stubs; mgmt-tf's `summary` line format is its plan-scope input.
   # Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "runner-maint-self-test:^(scripts/runner-maintenance|mgmt/scripts/mgmt-tf\.sh$|tofu/ci-runner\.tf$|machines/machines\.yaml$)"
+  # `node-maintenance.sh recreate` against stubs: the plan-scope input is mgmt-tf's `summary` line, the
+  # declaration it reads is var.nodes. No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
+  "node-recreate-self-test:^(scripts/node-maintenance\.sh$|scripts/node-recreate-self-test\.sh$|mgmt/scripts/mgmt-tf\.sh$|tofu/variables\.tf$)"
   # the jail-cluster verb + its admission policy (ADR-167): render, the policy decision table, the verb vs a
   # fake kubectl. Scoped to the rig's OWN files — the rig is optional (ADR-108), so an edit elsewhere
   # (agents/agent-session.sh, agents/images.env) never runs it; no ci.yaml step.
