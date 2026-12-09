@@ -98,10 +98,10 @@ v1 whitelist is `changes-requested`, plus the goal clauses (`doorbell/goal-fast-
 | description | world | unit ring state | expect? |
 |---|---|---|---|
 | unit-fast-path-author | unit-fast-path-author | `changes-requested` on a worker-authored PR | fast-path dispatch |
-| unit-fast-path-blocked-on | unit-fast-path-blocked-on | the PR's newest ruling carries `blocked-on:` still unresolved | falls through, no dispatch |
-| fu143-fast-path-goal-head | fu143-fast-path-goal-head | the PR's head is `goal/**` (an assembly) | falls through (FU-143 exclusion) |
-| fast-path | session-belt/fast-path | a `coordinator-<repo>-pr-<n>` pod is Running | held (item session in flight) |
-| fast-path-probe-fail | session-belt/fast-path-probe-fail | the session-pod probe fails | falls through to the full scan |
+| unit-fast-path-blocked-on | unit-fast-path-blocked-on | `changes-requested` on a worker-authored PR; the PR's newest ruling carries `blocked-on:` still unresolved | falls through, no dispatch |
+| fu143-fast-path-goal-head | fu143-fast-path-goal-head | `changes-requested` on the assembly PR; the PR's head is `goal/**` | falls through (FU-143 exclusion) |
+| fast-path | session-belt/fast-path | `changes-requested` on a worker-authored PR; a `coordinator-<repo>-pr-<n>` pod is Running | held (item session in flight) |
+| fast-path-probe-fail | session-belt/fast-path-probe-fail | `changes-requested` on a worker-authored PR; the session-pod probe fails | falls through to the full scan |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -615,7 +615,7 @@ fingerprint the scan reports `DEBOUNCED` and emits no unit.
 
 | description | world | state since last marker | expect? |
 |---|---|---|---|
-| state-fp | state-fp | fingerprint equal | report line, no unit |
+| state-fp | state-fp | `arbitrate`, fingerprint equal | report line, no unit |
 | debounced | merge-conflict/debounced | `merge-conflict`, fingerprint equal | report line, no unit |
 | debounced | unarmed-major/debounced | `unarmed-major`, fingerprint equal | report line, no unit |
 | content-push-rearms | unarmed-major/content-push-rearms | a content commit since the marker | unit |
@@ -732,7 +732,7 @@ contract the attribution is the gateway's — the strike store behind
 | fleet-fault-unlatch-cause-closed-green | fleet-fault-unlatch-cause-closed-green | marker · closed · green | `agent/error` removed |
 | fleet-fault-unlatch-cause-open | fleet-fault-unlatch-cause-open | marker · open · — | held |
 | fleet-fault-unlatch-no-marker | fleet-fault-unlatch-no-marker | none | held (human-first) |
-| fleet-fault-unlatch-probe-fail | fleet-fault-unlatch-probe-fail | unreadable | held |
+| fleet-fault-unlatch-probe-fail | fleet-fault-unlatch-probe-fail | marker · cause unread · PR view unreadable | held |
 | fleet-fault-unlatch-issue-no-pr-list-unreadable | fleet-fault-unlatch-issue-no-pr-list-unreadable | marker · closed · PR list unreadable | held, no write |
 
 Legend: `held` means `agent/error` stays and nothing is written; `held, no write` means the same, the second half said in the cell; `(human-first)` marks the row with no fleet-fault marker — the latch did not set that label, so a human clears it.
