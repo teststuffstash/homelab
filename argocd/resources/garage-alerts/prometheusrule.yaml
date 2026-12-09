@@ -561,7 +561,7 @@ spec:
             summary: "Garage has refused voluntary disruption for 2h, so no zone node can be drained"
             description: >-
               The `garage` PodDisruptionBudget has allowed 0 disruptions for 2h. Every drain of a
-              Garage zone node (wk-metal-01, wk-metal-04, m70s) waits, and the node-maintenance
+              Garage zone node (wk-metal-04, m70s, wk-02) waits, and the node-maintenance
               verbs refuse (the reconciler retries them). Check in this order: a garage pod not
               Ready (`kubectl -n garage get pods`); `garage:disruption_allowed` = 0, whose three
               clauses are `min(cluster_healthy)`, `max(block_resync_queue_length)` (above 1000 =

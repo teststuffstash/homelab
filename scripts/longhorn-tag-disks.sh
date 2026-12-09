@@ -22,8 +22,8 @@
 #          replica-1 ride scratch still lands locally. Do not add `bulk` to an nx-01 disk.
 #   garage — the Garage zone disks, a FENCE (docs/glossary.md): m70s `pm961` and wk-metal-04
 #          `intel1` carry it ALONE (dedicated — no tier class can select them), and so does wk-02
-#          `intel0` (2026-12-09, a passed-through NVMe — its block below); wk-metal-01
-#          `mx500` carries `bulk` + `garage` while garage-2 still lives there. The six Garage
+#          `intel0` (2026-12-09, a passed-through NVMe — its block below), where
+#          garage-2 lives since the 2026-12-09 rotation; wk-metal-01 `mx500` is `bulk` alone again. The six Garage
 #          volume CRs get `spec.diskSelector: ["garage"]` from the backfill at the end of this
 #          script; the `longhorn-local-xfs` class itself is still selector-less (tofu/longhorn.tf).
 #
@@ -193,22 +193,22 @@ fi
 # wk-metal-01: register the MX500 (system disk; 100Gi reserved for Talos + compute-tier
 # scratch). The node CR exists even while longhorn-manager is still scheduling onto the
 # tainted node — the disk mounts once the manager pod arrives (taintToleration, longhorn.tf).
-# `bulk` + `garage`: the disk stays in the bulk tier AND holds the garage-2 zone, so the zone's
-# volume CRs can select `garage`. Drop `garage` here when garage-2 leaves the node.
+# `bulk` alone: it also carried `garage` while the garage-2 zone lived here (2026-12-08 → 12-09,
+# until the rotation onto wk-02 `intel0`).
 # Registered already → only the tags are reconciled (a full re-patch mid disk-sync trips the
 # longhorn validator).
 if kubectl -n longhorn-system get nodes.longhorn.io wk-metal-01 -o jsonpath='{.spec.disks.mx500.path}' 2>/dev/null | grep -q .; then
-  tag wk-metal-01 mx500 '["bulk","garage"]'
+  tag wk-metal-01 mx500 '["bulk"]'
 else
 lh_patch nodes.longhorn.io wk-metal-01 '{
   "spec": {
     "allowScheduling": true,
     "disks": {
-      "mx500": {"path":"/var/lib/longhorn","allowScheduling":true,"evictionRequested":false,"storageReserved":107374182400,"tags":["bulk","garage"],"diskType":"filesystem"}
+      "mx500": {"path":"/var/lib/longhorn","allowScheduling":true,"evictionRequested":false,"storageReserved":107374182400,"tags":["bulk"],"diskType":"filesystem"}
     }
   }
 }'
-echo "  wk-metal-01/mx500 registered (bulk+garage, 100Gi reserved)"
+echo "  wk-metal-01/mx500 registered (bulk, 100Gi reserved)"
 fi
 
 # wk-metal-04: the THIRD bulk zone (2026-08-07). Same shape as wk-metal-01 — a tainted,
