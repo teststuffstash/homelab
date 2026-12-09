@@ -16211,4 +16211,12 @@ updates or reverts as much as possible — mechanical revert or a responder."
   was a bad query — instance-manager is 0.9–1.6); research subagent on optimizations (no misconfiguration; peer
   metadata seed is the cheap win, and it was already the 09-07/09-09 conclusion, never built for fresh volumes).
 - PRs: #4229, #4248, #4230, #4254 (close-out).
+- Later the same evening: #4255 (operator order — wk-metal-01 `kata: true`, like the other laptops; one review
+  round on a stale ledger row). NOT live at wind-down: `mgmt_apply_refused` = 1 (the reconciler's `talos-behind`
+  pressure taints read as drift on `kubernetes_node_taint`), no hand apply over a rollout this seat did not start.
+  #4256 (opus subagent): peer metadata seed for fresh-volume rotations; one review round (`order` refused nothing
+  while the controller's rotation was pending); merged, chart render identical, never run live.
+- At wind-down (20:5xZ): Garage 3/3 Running; the reconciler lists nine nodes `pending` incl. wk-02 (schematic
+  drift 1 on wk-02/cp-02/cp-03, untraced — `verify` passed the schematic at 16:55Z); app `garage-meta-rotation`
+  OutOfSync right after the #4256 merge (auto-sync expected, not confirmed).
 

@@ -20,10 +20,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
   ROOT-set `args: -set device.hostpci0.x-msix-relocation=bar2` (tofu ignores `kvm_arguments`, #4248) — a recreate of
-  wk-02 stops at tofu's VM start, hand steps in `tofu/README.md` §PCI passthrough. OPEN, operator's call (asked
-  12-09, unanswered): build the PEER metadata seed for a fresh-volume zone rotation (`meta-rotate` SKIPs on
-  `no-live-env`; garage.md steps 7–8 still say native `repair tables`, against the 09-09 finding) — the metadata
-  phase through the Longhorn v1 engine was this leg's limiter (2 h vs 85 min). Research verdict on the engine cost
+  wk-02 stops at tofu's VM start, hand steps in `tofu/README.md` §PCI passthrough. BUILT 12-09 (#4256, merged, no pod roll): the PEER metadata
+  seed for a fresh-volume zone rotation — `scripts/garage-meta-seed.sh order|send` + a `meta-rotate.sh` branch;
+  garage.md step 8 + §The loop as built carry the recipe. NEVER RUN LIVE: the first real rotation proves the
+  read-only mount of a peer's data volume, the transfer rate, Garage's start on a seeded DB with no layout role
+  (assign new id + remove old in ONE layout version), and the counter tables (`garage bucket info` compare).
+  OPERATOR-LANE: `ci.yaml` steps for `meta-rotate-test.sh` and `garage-meta-seed-test.sh` (PR body has them). Research verdict on the engine cost
   is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
   `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is
   a kata node again by operator order (#4255 merged 20:1xZ) — NOT LIVE YET: the box refuses the root (3 addresses:
