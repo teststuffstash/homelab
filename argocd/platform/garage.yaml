@@ -216,6 +216,10 @@ spec:
         # live LMDB for the pod's latest FINISHED compacted snapshot (its own 6h auto-snapshot on
         # the data volume) and Garage reconciles the delta from its peers. Never the native
         # `repair tables` alone — measured 2026-09-09, that re-bloats the env 3–4× (ledger).
+        # On FRESH volumes (a zone rotation, build-out step 8) a seat order can instead have it
+        # receive a PEER's finished snapshot (the "peer seed", scripts/garage-meta-seed.sh) — the
+        # same container, the same envFrom; the script lives in the ConfigMap below, so changing it
+        # changes no pod template and rolls nothing (it applies at each pod's next start).
         extraVolumes:
           - name: meta-rotate-script
             configMap: { name: garage-meta-rotate-init, defaultMode: 0755 }
@@ -223,8 +227,9 @@ spec:
           - name: meta-rotate
             image: docker.io/library/busybox:stable
             command: ["/bin/sh", "/script/meta-rotate.sh"]
-            # A cp of the compacted LMDB snapshot (GBs): page cache is reclaimable under the cap,
-            # so 512Mi is headroom, not a working-set claim. No CPU limit (house rule).
+            # A cp (or, for a peer seed, an nc receive) of the compacted LMDB snapshot (GBs): page
+            # cache is reclaimable under the cap, so 512Mi is headroom, not a working-set claim. No
+            # CPU limit (house rule).
             resources:
               requests: { cpu: "10m", memory: "32Mi" }
               limits: { memory: "512Mi" }
@@ -233,7 +238,8 @@ spec:
                 valueFrom: { fieldRef: { fieldPath: metadata.name } }
             envFrom:
               # Runtime-owned (the controller creates/patches it; NOT in git, so ArgoCD's selfHeal
-              # cannot revert a rotation order). Keys ROTATE_TARGET / ROTATE_GENERATION.
+              # cannot revert a rotation order). Keys ROTATE_TARGET / ROTATE_GENERATION, plus the
+              # peer seed's SEED_* keys when the seat orders one.
               - configMapRef: { name: garage-meta-rotation-state, optional: true }
             securityContext:
               capabilities: { drop: [ALL] }

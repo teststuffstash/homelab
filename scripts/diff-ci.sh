@@ -184,6 +184,12 @@ MAP=(
   # Fetches the engine/function binaries through the LAN mirrors like xr-render (seconds once cached).
   # No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
   "-- bash scripts/agentstack-provision-test.sh:^(argocd/resources/(agentstack|crossplane)/|argocd/platform/crossplane\.yaml$|scripts/(agentstack-provision-test\.sh|provision-adopt-check\.py|xr-render-lib\.sh)$|scripts/fixtures/agentstack-provision/|devbox\.(json|lock)$)"
+  # Garage metadata peer seed: the init container's script against fixture dirs + a fake nc, and the
+  # seat script against a fake kubectl (which runs the real script's `pick`). No ci.yaml step yet
+  # (ci.yaml is pin-only-guarded; operator-direct) — until then `devbox run diff-ci` and the
+  # pre-push hook's --push-gates run these rows; GitHub's `ci` does not.
+  "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
+  "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
   # the self-test's only inputs are scripts/pr-wait.sh + scripts/pr-wait-test.sh (2026-10-04)
   "pr-wait-test:^scripts/pr-wait"
   # The launch island's gate (islands/launch/scripts/ci.sh: uv sync, ruff, the 12 gateway-admit replay rows
