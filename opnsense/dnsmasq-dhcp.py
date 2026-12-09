@@ -90,6 +90,10 @@ HOSTS = [  # static reservations preserved from ISC
     # address (docs/ip-plan.md: .51-.99) like m70s/hp-01, and maintenance IP == node IP so the
     # tofu apply target is clean.
     {"host": "nx-01", "hwaddr": "ac:1f:6b:60:ed:9a", "ip": "192.168.2.58"},
+    # HP EliteBook 830 G6 — bare-metal Talos CONTROL PLANE `cp-03` (FU-315: replaces wk-metal-02,
+    # the X250 that cannot hold the apiserver). Built-in RJ-45. Always-on infra, so a .5x
+    # cluster-node address; maintenance IP == node IP. .57 cleared 2026-12-09 (git grep + nmap -sn).
+    {"host": "cp-03", "hwaddr": "84:2a:fd:3a:e4:a6", "ip": "192.168.2.57"},
     # NX-6035-G5 node 2 itself (eno1). NOT a Talos node: this is the Proxmox trial box, installed
     # unattended from an answer-file ISO served to the BMC over NFS. .5x cluster-node range like
     # its sibling nx-01 (.58). eno2 deliberately unreserved, same reason as node 1.

@@ -306,3 +306,30 @@ Per-apiserver acceptance, reusable for any admission question: `kubectl --server
 apply --dry-run=server -f <pod>` against each control plane, not the VIP.
 
 **Tracked by:** FU-268 — the belt for the next divergence (nothing fired for ~10 h this time).
+
+## CP10. Replacing a control plane, and demoting the old one to a worker
+
+First run 2026-12-09: `cp-03` (EliteBook 830 G6) took `wk-metal-02`'s seat (FU-315), and the X250
+went back to ride duty under its own name, IP and zone. Join first, leave second — the cluster
+passes through FOUR etcd members (quorum 3), never two. The whole sequence is one
+[declared window](glossary.md).
+
+1. **Onboard the new box as a control plane** — the onboarding skill's steps 1–6 with
+   `controlplane: true` on its `machines.yaml` entry; a fresh install needs no §CP5 reset. Check
+   `talosctl etcd members` grew by one and `etcd status` shows every member on the same raft index.
+2. **Measure etcd fsync on the new member** (§CP5 step 2's probe, a pod pinned to it). With four
+   members a slow disk costs nothing; at three, its fsync is on the commit path whenever it leads.
+   Run the same probe on an existing CP back to back — the load is part of the number.
+3. **Redeclare the old box** in `machines.yaml`: drop `controlplane`, add the worker tier's flags
+   (`ephemeral`, `kata`, …) — the change lands with the reinstall, never on a running CP.
+4. Flag its MAC (gitignored `flags.local.tf`), then `kubectl cordon` + `drain`.
+5. `talosctl -n <ip> reset --graceful=true --reboot --wipe-mode all` — **graceful** is what makes it
+   leave etcd cleanly (≈ 70 s to `members=3`). ⚠ If it held the VIP, the API endpoint is dark until
+   another CP claims it (< 1 min on 2026-12-09) — a `kubectl` call in that gap times out; retry.
+6. `kubectl delete node <name>` once it is in maintenance mode — the worker join creates a fresh
+   object without the control-plane role and taint.
+7. `mgmt-tf plan -target='talos_machine_configuration_apply.metal["<name>"]'` reads as an
+   **in-place update** (a maintenance node takes it as an install); apply, then **unflag at once**.
+8. After `Ready`: a full plan shows the worker's taint + zone label (and the new CP's zone label) —
+   apply it; re-add the worker to `bgp_node_ips` and run `opnsense-bgp.yml` on BOTH router nodes;
+   `cilium bgp peers` on it must read `established` to both.

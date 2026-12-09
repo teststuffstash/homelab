@@ -108,8 +108,8 @@ work survivable.
 0. **The management box as reconciler** (ADR-132, [`docs/management-box.md`](docs/management-box.md) §MB4):
    the declared-vs-live diff (FU-235) → the controller-substrate spike (FU-242) → the pre-merge impact line →
    `reconcile: auto` on the compute tier, one node at a time. Transient PXE flags leave git (FU-244).
-1. **Control-plane HA — three CPs behind a Talos shared VIP** (ADR-133 as amended 2026-09-20, FU-243): `cp-01` (pve), `wk-metal-02`
-   (laptop — a battery is a UPS for etcd), and `cp-02`, a VM on `nx-02` — all three LIVE since 2026-09-22. VIP first on cp-01, then
+1. **Control-plane HA — three CPs behind a Talos shared VIP** (ADR-133 as amended 2026-09-20, FU-243): `cp-01` (pve), a laptop
+   (a battery is a UPS for etcd — `wk-metal-02` until 2026-12-09, `cp-03` since, FU-315), and `cp-02`, a VM on `nx-02` — all three LIVE since 2026-09-22. VIP first on cp-01, then
    the **ServiceAccount-issuer pin** (ADR-136 — the endpoint cutover is an outage without it), then both joins
    back to back, and the endpoint flip last; single OPNsense stays. Mechanism:
    [`docs/controlplane-ha.md`](docs/controlplane-ha.md). The Nutanix twin pays the ride-pool bill counted below.
@@ -157,9 +157,9 @@ hardware register.
 | Class | Job | Today |
 |---|---|---|
 | Xeon-class (`pve`) | untainted production/batch compute + the hypervisor — **never a storage zone beyond ONE zone's share** | ⚠ partly: it holds the fleet's only idle cores (7-day CPU-busy p95 18–23 % vs 80–92 % on the 4-thread boxes, private register §Strategy 2), `wk-02` left the `std` tier on 2026-09-14 and holds exactly that one zone's share since 2026-12-09 (the garage-2 zone, on a passed-through NVMe outside the thin pool); the second hypervisor (nx-02) exists |
-| Laptops | **control planes** — low idle draw, small SSD, no other job | ✅ `wk-metal-02` (X250) is a control plane since 2026-09-22 (ADR-133); the third CP went to a VM (cp-02 on nx-02), so `wk-metal-03` (X260) stays a ride node. ⚠ `wk-metal-01` (X240) is also a laptop but cannot move: it is a Garage zone + the bulk MX500 |
+| Laptops | **control planes** — low idle draw, small SSD, no other job | ✅ `cp-03` (EliteBook 830 G6, 12 GB) is the laptop control plane since 2026-12-09 — `wk-metal-02` (X250, 8 GB) held it 2026-09-22 → 12-09 and could not hold the apiserver (FU-315), so it is a ride node again; the third CP went to a VM (cp-02 on nx-02), so `wk-metal-03` (X260) stays a ride node. ⚠ `wk-metal-01` (X240) is also a laptop but cannot move: it carries the bulk MX500 (its Garage zone left for wk-02 on 2026-12-09) |
 | The **gaming PC** | **rides / ARC / inference**, tainted | ⬜ not in the fleet — it is in `machines.yaml` neither as a node nor as a box, so whether the direction means an existing machine joining the cluster or one to acquire is an **operator question**; the ledger row carries the envelope either way |
-| SFFs (`m70s`, + one more) | `std` + Garage zones, spread equally | ⚠ partly: `thinkcentre` left 2026-09-12 and `hp-01` retires when the next SFF carries `std` — but **two of the three Garage zones are not SFFs** (`wk-metal-01` a laptop, `wk-metal-04` a desktop), which under these same classes means both zones eventually move. Unsequenced |
+| SFFs (`m70s`, + one more) | `std` + Garage zones, spread equally | ⚠ partly: `thinkcentre` left 2026-09-12 and `hp-01` retires when the next SFF carries `std` — but **two of the three Garage zones are not SFFs** (`wk-02` a pve VM with a passed-through NVMe since 2026-12-09, `wk-metal-04` a desktop), which under these same classes means both zones eventually move. Unsequenced |
 | [The management box](docs/management-box.md) (`thinkcentre`) | R12 out-of-band applier — no workloads, no storage (ADR-129) | ✅ live since 2026-09-13 — main's state + applies, the fleet Talos rollout, helm applies (`docs/management-box.md` §MB1); its test surface is the main root's raw-k8s residue, kept in tofu for it (operator, 2026-09-13). Renovate rides through it for provider pins and the argo-cd / argocd-apps and longhorn patch/minor chart bumps (`docs/dependency-upgrades.md` classes 4–5); class 6 stays human-proposed (G-D); the third control plane (ADR-133) and the CARP router pair (ADR-144) it was to operate on are live. |
 
 ⚠ **The three-CP promotion is not free, and its bill is the ride pool, not a hypervisor.** Counted

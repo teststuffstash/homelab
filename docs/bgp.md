@@ -45,7 +45,7 @@ the lowest-addressed peer. Measured 2026-10-13 on both router nodes: all 26 VIP 
 `192.168.2.51`, **cp-01** — every LAN request to the cluster entered through a control plane.
 
 The fix (2026-10-13): **control planes do not peer.** The `CiliumBGPClusterConfig` selects nodes
-without the `node-role.kubernetes.io/control-plane` label (cp-01, cp-02, wk-metal-02 carry it,
+without the `node-role.kubernetes.io/control-plane` label (cp-01, cp-02, cp-03 carry it,
 set by Talos), and `bgp_node_ips` lists no control plane. A CP still runs backends — traffic just
 never enters there. Applied 2026-10-13 16:37Z: all 26 VIP routes moved to the lowest-addressed
 peering worker, hp-01 `.54` — a Longhorn storage node, by accident of address order.
