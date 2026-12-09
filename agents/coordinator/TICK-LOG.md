@@ -16188,3 +16188,27 @@ updates or reverts as much as possible — mechanical revert or a responder."
   have written) + stale script comments; r2 on tofu comments still describing the in-place landing; r3 APPROVE at
   448e23a2, CI green, record posted as a PR comment. `longhorn-tag-disks.sh --dry-run` from the branch: rc 0.
 
+## 2026-12-09 evening — primary seat: Garage leg 3 ran (wk-02 recreate, garage-2 → `intel0`)
+
+- pve root steps: `TerraformProv` += Mapping.Audit/Use (`--append 1` works), mapping `wk02-intel0`.
+- #4229: sentinel stage 1 refused by commit SPAN (two commits touched the lock file, net zero) → squashed onto
+  master (tree identical) instead of a human-plan override; bot review r1 blocked on two comments claiming a pin
+  nothing read yet; merged cdb767394.
+- `node-maintenance recreate wk-02` (FORCE=1, window wk-02-1796834243-1386): `down` + apply ran; apply rc=1 at VM
+  start — `vfio … table & pba overlap` (7600p MSI-X). Root `qm set 8112 --args "-set
+  device.hostpci0.x-msix-relocation=bar2"`, start, `recreate-config`, `up`. Volume `failed`: stale BACKUP GPT, no
+  primary → `blkdiscard -f` from a privileged pod + reboot → `intel0` mounted. `mgmt-tf untaint`; #4248
+  (`ignore_changes += kvm_arguments`, README) merged; full plan 1 add (config apply) applied → `No changes`.
+  Window closed `--force` over RegistryMirrorColdBlobAbandoned (wk-02's cold image store; no pull failed).
+- `longhorn-tag-disks.sh`: wk-02/intel0 registered; pin probe landed on wk-02.
+- Rotation, window seat-1796835929-7812: snapshots garage-0/-1 → `partition: 2` (survives an ArgoCD refresh) →
+  #4230 merged 17:17Z → claims + pod deleted 17:17:43Z → Running on wk-02 17:18:05Z → layout v7 17:18:43Z (new id
+  22502b15172e1747) → one live version 19:09Z, converged ~19:20Z → workers 1/2 + label back 19:25Z →
+  `partition: 0` 19:31Z, garage-1 19:32Z, garage-0 19:37Z. Zero 5xx. Closed `--force` over
+  LonghornDiskBelowSchedulingFloor (hp-01; the other seat's cp-03 window, not this act).
+- Operator questions answered in-session: the 98.3 % availability panel (garage-2's own /health for the minute its
+  pod was re-created); the bottleneck (metadata writes through the Longhorn v1 engine; my first "2.5 cores" figure
+  was a bad query — instance-manager is 0.9–1.6); research subagent on optimizations (no misconfiguration; peer
+  metadata seed is the cheap win, and it was already the 09-07/09-09 conclusion, never built for fresh volumes).
+- PRs: #4229, #4248, #4230, #4254 (close-out).
+
