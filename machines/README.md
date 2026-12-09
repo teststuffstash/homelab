@@ -14,7 +14,7 @@ Benchmark = stress-ng `matrixprod` bogo-ops/s (synthetic, comparable across thes
 | hp-01 | k8s worker + Longhorn (WoL-capable) | HP Compaq Elite 8300 SFF (board 3397), i3-3220 | 4 | 16 | hp | — | — | — | — | — | Wake-on-LAN (PXE-booted); smart plug switch.tuyalocal_hp exists but AC-restore is flaky — prefer WoL |
 | m70s | k8s worker + Longhorn (third physical Garage zone — ADR-114) | Lenovo ThinkCentre M70s SFF | 4 | 16 | — | — | — | — | — | — | PXE-first in BIOS by operator choice — a network wipe+reinstall needs no console. WoL untested; no smart plug yet. |
 | wk-metal-01 | k8s worker, compute tier (tainted, 8GB) + Longhorn bulk tier + the garage-2 zone — NO rides | Lenovo ThinkPad X240 | 4 | 8 | laptop3 | 9.1 | 28.8 | 1182.1 | 1932.2 | 67.1 | — |
-| wk-metal-02 | k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd) | Lenovo ThinkPad X250 | 4 | 8 | laptop4 | — | — | — | — | — | — |
+| wk-metal-02 | retired from cluster duty 2026-12-09 — its control-plane seat went to `cp-03` (FU-315); on the shelf | Lenovo ThinkPad X250 | 4 | 8 | laptop4 | — | — | — | — | — | — |
 | cp-03 | k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd; replaces wk-metal-02, FU-315) | HP EliteBook 830 G6 (i5-8265U) | 8 | 12 | — | — | — | — | — | — | — |
 | wk-metal-03 | k8s worker, ephemeral/compute tier (tainted; kata node) | Lenovo ThinkPad X260 (20F600A2MS), i5-6200U (Skylake, VT-x/KVM + AVX2) | 4 | 8 | — | — | — | — | — | — | — |
 | wk-metal-04 | k8s worker, ephemeral/compute tier (tainted; kata node, no AVX2) + Longhorn bulk tier | HP desktop "Big Data" (the retired router), i5-2500 (Sandy Bridge, VT-x/VT-d, no AVX2) | 4 | 24 | — | — | — | — | — | — | — |
