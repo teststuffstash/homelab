@@ -32,7 +32,20 @@ prometheus:
       # ── now ──
       - {source_labels: [triage, alertname], regex: ';KubePodNotReady', target_label: triage, replacement: now}  # operator ruling 2026-10-03: the kata-handler catch class (nx-01, found in 20 min)
       - {source_labels: [triage, alertname], regex: ';PrometheusNotIngestingSamples', target_label: triage, replacement: now}  # whole alert belt going blind; pod logs/config diagnosable, fast fix matters
+      - {source_labels: [triage, alertname], regex: ';etcdInsufficientMembers', target_label: triage, replacement: now}  # quorum already LOST (up < (n+1)/2): no writes; acute (scraped since FU-303)
+      - {source_labels: [triage, alertname], regex: ';etcdMembersDown', target_label: triage, replacement: now}  # a member down (outside a window) = one failure from no quorum on 3 CPs; acute (scraped since FU-303)
+      - {source_labels: [triage, alertname], regex: ';etcdNoLeader', target_label: triage, replacement: now}  # no leader = no writes cluster-wide; acute (scraped since FU-303)
       # ── dig ──
+      - {source_labels: [triage, alertname], regex: ';etcdDatabaseHighFragmentationRatio', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdDatabaseQuotaLowSpace', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdExcessiveDatabaseGrowth', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdGRPCRequestsSlow', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdHighCommitDurations', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdHighFsyncDurations', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfFailedGRPCRequests', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfFailedProposals', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfLeaderChanges', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
+      - {source_labels: [triage, alertname], regex: ';etcdMemberCommunicationSlow', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterCrashlooping', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterFailedToSendAlerts', target_label: triage, replacement: dig}  # operator ruling 2026-10-03: accepted — it rides the integration that is failing
       - {source_labels: [triage, alertname], regex: ';AlertmanagerFailedReload', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
@@ -47,8 +60,8 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';KubeClientCertificateExpiration', target_label: triage, replacement: dig}  # Talos rotates; standing = find the stale client
       - {source_labels: [triage, alertname], regex: ';KubeClientErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';KubeContainerWaiting', target_label: triage, replacement: dig}  # arc-runners PodInitializing dominates; image/volume waits worth digging
-      - {source_labels: [triage, alertname], regex: ';KubeControllerManagerDown', target_label: triage, replacement: dig}  # absent() over cp-01 only (1 of 3 CPs scraped)
-      - {source_labels: [triage, alertname], regex: ';KubeControllerManagerInstanceUnreachable', target_label: triage, replacement: dig}  # cp-01 only scraped; leaks on cp-01 reboot
+      - {source_labels: [triage, alertname], regex: ';KubeControllerManagerDown', target_label: triage, replacement: dig}  # absent() over all three CPs (FU-303) — a component down cluster-wide; standing = dig
+      - {source_labels: [triage, alertname], regex: ';KubeControllerManagerInstanceUnreachable', target_label: triage, replacement: dig}  # every CP scraped (FU-303); leaks on a CP reboot (window-gated), standing = dig
       - {source_labels: [triage, alertname], regex: ';KubeDaemonSetMisScheduled', target_label: triage, replacement: dig}  # longhorn-manager/arc prepull dominate; standing = taint/selector drift
       - {source_labels: [triage, alertname], regex: ';KubeDaemonSetNotScheduled', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';KubeDaemonSetRolloutStuck', target_label: triage, replacement: dig}  # leaks during reboots (window-gated); stuck >hours worth digging
@@ -66,8 +79,8 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';KubePersistentVolumeInodesFillingUp', target_label: triage, replacement: dig}  # warning variant: capacity trend — dig if it stands
       - {source_labels: [triage, alertname], regex: ';KubePodCrashLooping', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';KubeQuotaExceeded', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
-      - {source_labels: [triage, alertname], regex: ';KubeSchedulerDown', target_label: triage, replacement: dig}  # absent() over cp-01 only (1 of 3 CPs scraped)
-      - {source_labels: [triage, alertname], regex: ';KubeSchedulerInstanceUnreachable', target_label: triage, replacement: dig}  # cp-01 only scraped; leaks on cp-01 reboot
+      - {source_labels: [triage, alertname], regex: ';KubeSchedulerDown', target_label: triage, replacement: dig}  # absent() over all three CPs (FU-303) — a component down cluster-wide; standing = dig
+      - {source_labels: [triage, alertname], regex: ';KubeSchedulerInstanceUnreachable', target_label: triage, replacement: dig}  # every CP scraped (FU-303); leaks on a CP reboot (window-gated), standing = dig
       - {source_labels: [triage, alertname], regex: ';KubeStateMetricsListErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';KubeStateMetricsWatchErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';KubeStatefulSetGenerationMismatch', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
@@ -154,16 +167,3 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';PrometheusRemoteWriteBehind', target_label: triage, replacement: none}  # cannot fire: no remote_write configured
       - {source_labels: [triage, alertname], regex: ';PrometheusRemoteWriteDesiredShards', target_label: triage, replacement: none}  # cannot fire: no remote_write configured
       - {source_labels: [triage, alertname], regex: ';Watchdog', target_label: triage, replacement: none}  # meta heartbeat; routes to null / dead-man
-      - {source_labels: [triage, alertname], regex: ';etcdDatabaseHighFragmentationRatio', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdDatabaseQuotaLowSpace', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdExcessiveDatabaseGrowth', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdGRPCRequestsSlow', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdHighCommitDurations', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdHighFsyncDurations', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfFailedGRPCRequests', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfFailedProposals', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfLeaderChanges', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdInsufficientMembers', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdMemberCommunicationSlow', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdMembersDown', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored
-      - {source_labels: [triage, alertname], regex: ';etcdNoLeader', target_label: triage, replacement: none}  # cannot fire: no etcd scrape job (Talos etcd metrics not scraped); 3-CP etcd unmonitored

@@ -56,6 +56,13 @@ locals {
       # ServiceMonitors at the control-plane IP.
       scheduler         = { extraArgs = { "bind-address" = "0.0.0.0" } }
       controllerManager = { extraArgs = { "bind-address" = "0.0.0.0" } }
+      # etcd's metrics on plain HTTP :2381 on the node IP (FU-303) — the client port :2379 needs
+      # mTLS, so the chart's kubeEtcd ServiceMonitor scrapes this listener instead. Metrics only,
+      # no keyspace access; LAN-only like the two above. ⚠ Talos writes a changed etcd arg into the
+      # etcd spec but does NOT restart etcd for it (and refuses `service etcd restart`): the arg is
+      # live only after a REBOOT of that member — one control plane at a time, quorum checked
+      # before and after (docs/controlplane-ha.md §CP10 step 9).
+      etcd = { extraArgs = { "listen-metrics-urls" = "http://0.0.0.0:2381" } }
       # PSS can't see runtime classes, so privileged-inside-a-microVM (kata dind rides —
       # root in the GUEST only) forced docker-worker namespaces to enforce: privileged
       # wholesale. Exempting the kata runtimeClass lets those namespaces return to
