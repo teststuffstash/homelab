@@ -258,7 +258,8 @@ variable "nodes" {
     # meta + data volumes. The `garage` tag fences it (no tiered class selects it; a selector-less
     # volume created on this node could still land there), and it is the only Longhorn disk on the
     # node, so wk-02 serves no tier. The tag also sets the
-    # `homelab.io/garage-disk` node label (talos.tf), which is what pins the pod to THIS pve VM.
+    # `homelab.io/garage-disk` node label (talos.tf), which Garage's affinity uses to pin the pod
+    # to THIS pve VM once the zone-change PR (#4230) merges; nothing reads it before that.
     # ⚠ Lands by a VM RECREATE, never in place: adding these two attributes to a live wk-02 plans an
     # in-place update whose Talos half cannot apply (`machine.disks` is refused under the
     # `no_reboot` apply mode, talos.tf). `node-maintenance recreate wk-02 <plan-id>` is the path

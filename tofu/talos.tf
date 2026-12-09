@@ -330,7 +330,8 @@ data "talos_machine_configuration" "node" {
     # its `longhorn_disks` is tagged `garage` (variables.tf) — derived, never a hostname. Why a
     # label at all: every pve VM shares zone `proxmox`, so Garage's zone affinity alone would let
     # the pod land on a pve VM that has no such disk, where its strict-local volume cannot exist
-    # (argocd/platform/garage.yaml ANDs this label onto that zone). VM path only: on metal the
+    # (the label is for Garage's affinity to AND onto that zone; its consumer is the zone-change
+    # PR #4230, nothing reads it before that merges). VM path only: on metal the
     # zone IS the box, so the zone label already names the node. The label alone applies live; with
     # its disk it arrives at the VM's recreate (variables.tf, the wk-02 entry).
     anytrue([for d in each.value.longhorn_disks : contains(d.tags, "garage")]) ? [yamlencode({
