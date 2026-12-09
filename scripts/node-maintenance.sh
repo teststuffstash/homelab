@@ -1769,8 +1769,8 @@ recreate_config() {
 }
 
 recreate() { # <plan-id>
-  local plan="$1" scope cfgmode plansha live pool lr disks
-  case "$plan" in -*|*[!A-Za-z0-9._-]*) log "recreate: '$plan' is not a plan id"; return 64 ;; esac
+  local planid="$1" scope cfgmode plansha live pool lr disks
+  case "$planid" in -*|*[!A-Za-z0-9._-]*) log "recreate: '$planid' is not a plan id"; return 64 ;; esac
   # The declaration first: none of these refusals needs the cluster.
   vm_facts || { log "recreate: $NODE is not a VM declared in tofu/variables.tf var.nodes — a metal node is reinstalled (the onboard-metal-node skill), never recreated"; return 3; }
   [ "$VM_ROLE" = worker ] || { log "recreate: $NODE is a $VM_ROLE — refused: a control plane's recreate is an etcd membership change, not this verb"; return 3; }
@@ -1781,9 +1781,9 @@ recreate() { # <plan-id>
   live="$(bash "$SEATWIN" list 2>&1)" \
     || { log "recreate: cannot read the window registry — refusing (an unread registry is not an empty one)"; printf '%s\n' "$live" >&2; return 3; }
   grep -q '^no live seat window' <<<"$live" || { log "recreate: a maintenance window is already open — refusing:"; printf '%s\n' "$live" >&2; return 3; }
-  scope="$(recreate_scope "$plan")" || { log "recreate: plan $plan is not $NODE's recreate — refusing: $scope"; return 3; }
+  scope="$(recreate_scope "$planid")" || { log "recreate: plan $planid is not $NODE's recreate — refusing: $scope"; return 3; }
   cfgmode="$(cut -d' ' -f2 <<<"$scope")"; plansha="$(cut -d' ' -f3 <<<"$scope")"
-  log "recreate: plan $plan (@ $plansha): $(cut -d' ' -f4- <<<"$scope")"
+  log "recreate: plan $planid (@ $plansha): $(cut -d' ' -f4- <<<"$scope")"
   [ "$cfgmode" = tofu ] && log "recreate: the plan re-creates $NODE's config apply — the fresh VM takes its config from tofu" \
     || log "recreate: the plan does not touch $NODE's config apply — the fresh VM will wait in maintenance mode and this verb finishes it (recreate-config)"
   pool="$(recreate_pool)" || { log "recreate: $pool"; return 3; }
@@ -1801,7 +1801,7 @@ recreate() { # <plan-id>
     || { log "recreate: cannot read nodes.longhorn.io/$NODE — refusing"; return 3; }
   [ -z "$disks" ] || log "recreate: ⚠ Longhorn disks registered on $NODE: $disks — one on the VM's own disk returns Ready=False/DiskFilesystemChanged and its record is removed by hand (#3044)"
 
-  [ "$DRY" != 1 ] || { log "DRY=1: every refusal check passed — would now open a window, \`down\` $NODE, apply plan $plan, bring it back and verify; stopping"; return 0; }
+  [ "$DRY" != 1 ] || { log "DRY=1: every refusal check passed — would now open a window, \`down\` $NODE, apply plan $planid, bring it back and verify; stopping"; return 0; }
 
   local dir; dir="${RECREATE_EVIDENCE_DIR:-$HOME/.claude/node-recreate}/$(date -u +%Y%m%dT%H%M%SZ)-$NODE"
   mkdir -p "$dir"; log "evidence → $dir"
@@ -1809,7 +1809,7 @@ recreate() { # <plan-id>
   # A fixed term, like the other self-driving verbs: nothing here renews a lease. Sized from the
   # verb's own bounds (settle + drain + boot + Ready + Longhorn + verify + compare) plus an hour for the apply.
   local secs=$(( SETTLE_TIMEOUT + RECREATE_BOOT_WAIT + READY_TIMEOUT + HEALTHY_TIMEOUT + VERIFY_TIMEOUT + COMPARE_SETTLE + 3600 ))
-  bash "$MAINT" open --reason "Talos VM recreate: $NODE, plan $plan — scripts/node-maintenance.sh recreate" \
+  bash "$MAINT" open --reason "Talos VM recreate: $NODE, plan $planid — scripts/node-maintenance.sh recreate" \
     --node "$NODE" --hours "$(( (secs + 3599) / 3600 ))" > "$dir/window-open.log" 2>&1 \
     || { cat "$dir/window-open.log" >&2; log "recreate: window did not open — nothing touched"; return 3; }
   local wid; wid="$(sed -n 's/^  maintenance-window slot: \([^ ]*\) .*/\1/p' "$dir/window-open.log" | sed -n 1p)"
@@ -1827,7 +1827,7 @@ recreate() { # <plan-id>
   [ "$(node_ready)" != True ] || { log "recreate: ⚠ $NODE still reads Ready after \`down\` — not applying; window $wid LEFT OPEN"; return 1; }
 
   # MGMT_YES=1: passing the plan id to `recreate` is the confirmation (runner-maintenance.sh, same).
-  rc=0; MGMT_YES=1 bash "$MGMT_TF" apply "$plan" 2>&1 | tee "$dir/apply.log" >&2 || rc=${PIPESTATUS[0]}
+  rc=0; MGMT_YES=1 bash "$MGMT_TF" apply "$planid" 2>&1 | tee "$dir/apply.log" >&2 || rc=${PIPESTATUS[0]}
   if [ "$rc" != 0 ]; then
     log "recreate: ⚠ apply rc=$rc — window $wid LEFT OPEN. Read apply.log, then:"
     if in_maintenance; then log "  the VM was replaced and waits in maintenance mode: \`recreate-config $NODE\`, \`up $NODE\`, \`verify $NODE\`, then a full \`mgmt-tf -- plan\`"
