@@ -325,3 +325,10 @@ creds + broker-fetched stack-scoped git tokens, so the namespace-admin workbench
 loop by construction, zero cluster-scoped grant, zero cross-namespace reach. Oracle graduated
 2026-07-18; sleep + platform 2026-07-26; the global belts skip graduated stacks; the per-stack
 review edge (FU-100) closed the last latency gap 2026-07-27.
+
+**The workbench's reach into the loop home** is the Composition's `agentstack-workbench` Role in
+`<stack>-agents`, bound to `<mainRepo>:<stack>-workbench`: submit/watch/delete Workflows (they run
+as `agentstack-loop`, so a hand-driven session passes the same gateway admission as the crons),
+read CronWorkflows/WorkflowTemplates, read pods, their logs and events — no Secrets, no exec, no
+direct pod create. Workflow create still lets a step mount any Secret in the namespace, so the
+loop home is only airlocked while every Secret in it is one the workbench may read.
