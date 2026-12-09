@@ -507,7 +507,7 @@ machines:
     kind: metal
     zone: wk-metal-02
     label: "`wk-metal-02` (ThinkPad X250, PXE)"
-    role: k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd)
+    role: k8s worker, ephemeral/compute tier (tainted; kata node) — a control plane 2026-09-20 → 2026-12-09 (FU-315)
     hardware: Lenovo ThinkPad X250
     cpu_cores: 4
     memory_gb: 8
@@ -521,7 +521,11 @@ machines:
     # ThinkPad X250 — 128GB SanDisk SDSSDHP1 SATA SSD (confirmed via `talosctl get disks`).
     # kata=true 2026-07-14, same talosctl-upgrade path as wk-metal-01. Broadwell → AVX2.
     #
-    # CONTROL PLANE since 2026-09-20 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
+    # WORKER AGAIN since 2026-12-09: its 7.45 GiB could not hold the 5000MiB apiserver shape the
+    # other control planes run (FU-315), so cp-03 (HP EliteBook 830 G6, 12 GB) took the seat and
+    # this box left etcd and was reinstalled as an ephemeral/kata worker — same name, IP and zone.
+    # History of the control-plane role below.
+    # Was CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
     # ride disk and ample for a workload-free CP, so the laptop swaps ride duty for etcd. It gets
     # no `ephemeral` flag — Talos's own node-role.kubernetes.io/control-plane:NoSchedule keeps it
     # workload-free, and the ride taint would be a second, redundant repellent. `kata` stays: the
@@ -533,10 +537,38 @@ machines:
     # etcd wants, so the SATA SSD is not a reason to hold the promotion.
     talos_metal_node: true
     install_disk: /dev/sda
-    controlplane: true
+    ephemeral: true
     kata: true
     avx2: true
-    notes: Control plane since 2026-09-20 (ADR-133); etcd sync-write ~1.6 ms (etcd dd probe).
+    notes: Worker (ephemeral/kata) since 2026-12-09; control plane 2026-09-20 → 2026-12-09 (ADR-133). etcd sync-write ~1.7 ms (etcd dd probe, re-read 2026-12-09 under etcd load).
+
+  - name: cp-03
+    kind: metal
+    zone: cp-03
+    label: "`cp-03` (HP EliteBook 830 G6, PXE)"
+    role: k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd; replaces wk-metal-02, FU-315)
+    hardware: HP EliteBook 830 G6 (i5-8265U)
+    cpu_cores: 8
+    memory_gb: 12
+    ip: 192.168.2.57
+    reconcile: auto
+    plug: null
+    idle_w: null
+    load_w: null
+    singlecore_bogo_s: null
+    multicore_bogo_s: null
+    # HP EliteBook 830 G6 — i5-8265U 4C/8T (Whiskey Lake → AVX2), 12 GB = Ramaxel 8 GB DDR4-2666 +
+    # 4 GB DDR4-2400 (two slots, read from Talos maintenance mode 2026-12-09). One disk: Samsung
+    # MZNLN256 (PM871b) 256 GB SATA M.2, wwid naa.5002538d40332405. Built-in RJ-45 = enp0s31f6.
+    # Broken screen, no charger at purchase (hardware repo purchases.md). Joins as the fourth CP,
+    # then wk-metal-02 leaves etcd and the cluster — the battery-backed CP that can hold the 5000MiB
+    # apiserver shape the X250 (7.45 GiB) could not (FU-315). Workload-free by Talos's own
+    # control-plane NoSchedule taint, so no `ephemeral` flag (wk-metal-02's reasoning).
+    talos_metal_node: true
+    install_disk: /dev/sda
+    controlplane: true
+    avx2: true
+    notes: Control plane since 2026-12-09 (ADR-133); replaces wk-metal-02 (FU-315). etcd sync-write ~6.4 ms (etcd dd probe under etcd load, 2026-12-09) — 4× the X250, under the 10 ms line.
 
   - name: wk-metal-03
     kind: metal
