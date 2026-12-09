@@ -819,28 +819,23 @@ kube-state-metrics:
                       robustness: [status, robustness]
                       state: [status, state]
                       replicas: [spec, numberOfReplicas]
-# The control-plane components run as Talos static pods / a Talos service, so the chart cannot
-# discover them: every control plane's node IP is listed here (cp-01, cp-02, cp-03 — the
-# controlplane: true rows of machines/machines.yaml + the VM CPs). A CP swap edits these three
-# lists (FU-303; docs/controlplane-ha.md §CP10). etcd answers on plain-HTTP :2381 — the listener
-# tofu/talos.tf's cp_cluster_patch opens — which is the chart's default port.
+# Control-plane components: the chart keeps their alert RULES (`enabled: true` gates them) but
+# scrapes nothing itself. Its discovery (a Service selecting kubeadm's `component: etcd` pods, or
+# a hand-listed `endpoints:` → v1 Endpoints) fits Talos badly: etcd is a Talos service, not a pod,
+# and ArgoCD's default resource.exclusions never applies Endpoints. The scrape is three
+# node-discovery ScrapeConfigs in argocd/resources/talos-substrate/scrapeconfig.yaml instead —
+# every node labelled node-role.kubernetes.io/control-plane, so a CP swap needs no edit (FU-303).
 kubeControllerManager:
-  endpoints:
-    - 192.168.2.51
-    - 192.168.2.65
-    - 192.168.2.57
+  service: { enabled: false }
+  serviceMonitor: { enabled: false }
 kubeEtcd:
-  endpoints:
-    - 192.168.2.51
-    - 192.168.2.65
-    - 192.168.2.57
+  service: { enabled: false }
+  serviceMonitor: { enabled: false }
 kubeProxy:
   enabled: false
 kubeScheduler:
-  endpoints:
-    - 192.168.2.51
-    - 192.168.2.65
-    - 192.168.2.57
+  service: { enabled: false }
+  serviceMonitor: { enabled: false }
 prometheus:
   prometheusSpec:
     additionalScrapeConfigs:
