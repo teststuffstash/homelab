@@ -1,9 +1,8 @@
-"""The 6 labelled LAUNCH-DISPATCH-EXIT cases: 6 of the 8 rows of "Which code a verdict carries".
+"""The 7 labelled LAUNCH-DISPATCH-EXIT cases: 7 of the 8 rows of "Which code a verdict carries".
 
 id = the row's description cell; each case runs the island component that meets the row's verdict and
-asserts the exit code it answers equals the row's `rc?`. The rows "the ride ran" and "a second open PR
-for the issue" have no case (no pod create or follow is built in the island; the open-PR list is not
-recorded into it).
+asserts the exit code it answers equals the row's `rc?`. The row "the ride ran" has no case (no pod
+create or follow is built in the island).
 """
 
 from __future__ import annotations
@@ -20,10 +19,13 @@ from launch import base_read, launcher_admission
 from launch.argv import parse_argv
 from launch.base_read import read_base
 from launch.directive import Deferral, comments_call, read_directive
+from launch.duplicate import Refusal as DuplicateRefusal
+from launch.duplicate import check_duplicate
 from launch.launcher_admission import Asked, LauncherAdmission, Riding
 from page import table_under
 from test_admit_cases import Gateway
 from test_base_read_cases import BODIES, parse_in_place
+from test_duplicate_cases import read_for
 from test_launcher_cases import OK_TOKEN
 from worlds import load_stack_world, load_world
 
@@ -36,6 +38,7 @@ CASE_IDS = [
     "a malformed machine block",
     "an unknown flag",
     "--model on a gateway ride",
+    "a second open PR for the issue",
 ]
 ROW_BY_ID = {r.id: r for r in ROWS}
 REPO, N = "teststuffstash/homelab", 1622
@@ -102,6 +105,14 @@ def _model_on_gateway() -> int:
     return got.rc
 
 
+def _second_open_pr() -> int:
+    world = load_gh_world("homelab-open-prs")
+    got = check_duplicate("teststuffstash/homelab", 4222, "", read_for("DUPLICATE_PRS", world))
+    assert isinstance(got, DuplicateRefusal)
+    assert got.stderr.startswith("PREFLIGHT REFUSED: issue #4222 has multiple open PRs")
+    return got.rc
+
+
 RUN = {
     "the (task, round) is already riding": _riding,
     "an unreadable directive defers": _unreadable,
@@ -109,6 +120,7 @@ RUN = {
     "a malformed machine block": _malformed,
     "an unknown flag": _unknown_flag,
     "--model on a gateway ride": _model_on_gateway,
+    "a second open PR for the issue": _second_open_pr,
 }
 
 
