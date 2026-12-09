@@ -18,7 +18,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
-  (ledger, zone set, capability-ledger row) — confirm it merged. wk-02 facts a later session needs: VM 8112 carries a
+  (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
   ROOT-set `args: -set device.hostpci0.x-msix-relocation=bar2` (tofu ignores `kvm_arguments`, #4248) — a recreate of
   wk-02 stops at tofu's VM start, hand steps in `tofu/README.md` §PCI passthrough. OPEN, operator's call (asked
   12-09, unanswered): build the PEER metadata seed for a fresh-volume zone rotation (`meta-rotate` SKIPs on
