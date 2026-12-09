@@ -1,0 +1,13 @@
+# A pod the Argo controller creates for the workbench Workflow wb-x7k2p (named + labelled after it).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: wb-x7k2p-main-1234567890
+  namespace: oracle-agents
+  labels:
+    workflows.argoproj.io/workflow: wb-x7k2p
+spec:
+  serviceAccountName: agentstack-workbench-run
+  containers:
+    - name: main
+      image: registry.teststuff.net/agent-base:2026.12.1-gabc1234

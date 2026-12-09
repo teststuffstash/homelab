@@ -177,6 +177,8 @@ MAP=(
   "jail-cluster-self-test:^(scripts/jail-cluster|scripts/fixtures/jail-cluster/|argocd/resources/jail-clusters/)"
   # the ESO tenancy guards' decision table (ADR-168): kyverno over the policy file, no cluster.
   "-- bash scripts/eso-guard-test.sh:^(scripts/eso-guard-test\.sh$|scripts/fixtures/eso-guard/|argocd/resources/extras/eso-guard\.yaml$)"
+  # the workbench loop-home guards' decision table (workbench Workflows never run as agentstack-loop).
+  "-- bash scripts/workbench-guard-test.sh:^(scripts/workbench-guard-test\.sh$|scripts/fixtures/workbench-guard/|argocd/resources/agentstack/workbench-workflow-guard\.yaml$)"
   # AgentStack repos[].provision (ADR-169): fixtures render through the pinned pipeline, the rendered
   # Terraform parses, every adoption is equivalent to the legacy module it takes over, the guards refuse.
   # Fetches the engine/function binaries through the LAN mirrors like xr-render (seconds once cached).

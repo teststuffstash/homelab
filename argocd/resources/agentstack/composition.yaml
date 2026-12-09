@@ -773,14 +773,16 @@ spec:
             subjects:
               - { kind: ServiceAccount, name: agentstack-loop, namespace: {{ $loopns }} }
             ---
-            # The stack jail's reach into its loop home (platform-and-stacks.md §credential-airlock:
-            # the workbench controls its whole loop). Submit + watch Workflows (they run as the
-            # loop SA, so a hand-driven session passes the same gateway admission as the crons),
-            # read the crons/templates and the pods' logs. Deliberately NO secrets, NO pods/exec,
-            # NO direct pod create, NO RBAC. Workflow create still lets a step mount this ns's
-            # Secrets — the loop home must hold nothing beyond what the workbench may read.
-            # Subject is the stack-iac convention <mainRepo ns>:<stack>-workbench; an absent SA
-            # binds nothing.
+            # The stack jail's reach into its loop home (platform-and-stacks.md §credential-airlock).
+            # Submit + watch Workflows, read the crons and the pods' logs/events. NO secrets, NO
+            # pods/exec, NO direct pod create, NO RBAC. A workbench Workflow NEVER runs as
+            # agentstack-loop (the proxy's /loop-git-token caller — reviewer/coordinator App
+            # tokens): workbench-workflow-guard.yaml admits a workbench Workflow only when named
+            # wb-*, and every pod of a wb-* Workflow only as agentstack-workbench-run (below), which
+            # the gateway admits as the stack's prober and the proxy refuses. Workflow create still
+            # lets a step mount this ns's Secrets — the loop home must hold nothing beyond what the
+            # workbench may read. Subject is the stack-iac convention <mainRepo ns>:<stack>-workbench;
+            # an absent SA binds nothing.
             apiVersion: rbac.authorization.k8s.io/v1
             kind: Role
             metadata:
@@ -794,7 +796,7 @@ spec:
                 resources: [workflows]
                 verbs: [get, list, watch, create, delete]
               - apiGroups: [argoproj.io]
-                resources: [cronworkflows, workflowtemplates]
+                resources: [cronworkflows]
                 verbs: [get, list, watch]
               - apiGroups: [""]
                 resources: [pods, pods/log, events]
@@ -811,6 +813,43 @@ spec:
             roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agentstack-workbench }
             subjects:
               - { kind: ServiceAccount, name: {{ $stack }}-workbench, namespace: {{ $mainRepo }} }
+            ---
+            # The ONLY identity a workbench Workflow's pods run as (the guard pins it). Its sole grant
+            # is the Argo executor's workflowtaskresults; it is a gateway caller for the stack's
+            # prober role only (agent-gateway/policy.json callers) and never a loop-git-token caller.
+            apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: agentstack-workbench-run
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-run-sa
+                gotemplating.fn.crossplane.io/ready: "True"
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata:
+              name: agentstack-workbench-run
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-run-role
+                gotemplating.fn.crossplane.io/ready: "True"
+            rules:
+              - apiGroups: [argoproj.io]
+                resources: [workflowtaskresults]
+                verbs: [create, patch]
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata:
+              name: agentstack-workbench-run
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-run-rolebinding
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agentstack-workbench-run }
+            subjects:
+              - { kind: ServiceAccount, name: agentstack-workbench-run, namespace: {{ $loopns }} }
             ---
             # The stack's OWN coordinate backstop (FU-080 endgame shape): scan scoped to this
             # stack (SCAN_STACK), running in {{ $loopns }} as agentstack-loop, git creds fetched
