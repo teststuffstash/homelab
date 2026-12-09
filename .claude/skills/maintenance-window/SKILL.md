@@ -107,8 +107,9 @@ is a verb: `devbox run maint -- watch --id <id>`, run as a BACKGROUND task (it i
 window — a second refuses, `--replace` stops the old one by its recorded pid; re-arm it after
 `/clear`). **A background task interrupts the session only when it EXITS, so its `NEW` lines must
 also reach you as events:** arm a line monitor on the watch's output file (`tail -n 0 -F <output
-file> | grep --line-buffered -E 'NEW|EXPECTED|BLIND|⚠'`) and re-arm it each time it expires — the
-watch itself stays the long-lived task, because it is what renews the lease. It seeds from the slot's baseline, reads the same alert source `check` reads every 45 s,
+file> | grep --line-buffered -E 'NEW|EXPECTED|BLIND|⚠'`) and re-arm it each time it expires. The
+watch itself stays the long-lived task, because it is what renews the lease (promoted 2026-12-09,
+GAPS maintenance-window-G8). It seeds from the slot's baseline, reads the same alert source `check` reads every 45 s,
 prints each NEW name once (`NEW <name>`; the EXPECTED bins above print once as `EXPECTED <name>
 (…)`; meta-alerts and claims stay silent), says `WATCH BLIND <n> empty reads (probe|parser …)`
 after 3 consecutive failed/empty reads instead of staying silent, renews the lease every tick (a
