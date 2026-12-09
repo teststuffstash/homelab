@@ -16,22 +16,20 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-09 — the night Garage move; ledger §2026-12-08/09, FU-137).** Legs 1 + 2 and the fence RAN
-  (garage-0 alone on wk-metal-04 `intel1`, garage-1 alone on m70s `pm961`, tag `garage` + `diskSelector` on the six
-  volume CRs, #4228). Leg 3 (garage-2 → `intel0` on pve via wk-02) is NOT run: drafts #4229 (passthrough; apply
-  runbook in its body) and #4230 (zone change; NEVER merge it outside the rotation — the sync deletes garage-2, and
-  it needs `partition: 2` on the StatefulSet first). **NEXT SESSION = LEG 3, attended** (operator 12-09):
-  wk-02 is RECREATED through the new verb `node-maintenance recreate <vm> <plan-id>` (#4246, never run against a VM);
-  #4229's body is the runbook (seat-reviewed APPROVE at head 448e23a2, CI green, still draft + unarmed): root steps
-  on pve (role `Mapping.Audit`+`Mapping.Use` per the 09-24 ruling, mapping `wk02-intel0`) → ready + arm + merge →
-  `-replace` plan on the VM AND its config apply → `DRY=1` → the verb → full plan → `longhorn-tag-disks.sh` → pin
-  probe; then #4230 inside the rotation. Close-out owed after it: ledger leg-3 paragraph + `ROADMAP.md`'s "wk-02 is
-  compute-only" line. Nothing is mapped or passed through on pve. `ci.yaml` has no `node-recreate-self-test` step
-  (operator-direct file; pre-push + local diff-ci select it). Also owed: `diskSelector` on
-  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); re-run
-  `scripts/longhorn-tag-disks.sh` after any zone rotation. Seen on the way: island-intake pods ended `Failed`
-  because the `live-pages` sidecar died on Argo's SIGTERM when main finished (Workflow itself `Succeeded`). Fix
-  merged 12-09 (#4245, a TERM trap); OWED: after the 2026-12-10 05:00Z run read
+- **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
+  lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
+  (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
+  ROOT-set `args: -set device.hostpci0.x-msix-relocation=bar2` (tofu ignores `kvm_arguments`, #4248) — a recreate of
+  wk-02 stops at tofu's VM start, hand steps in `tofu/README.md` §PCI passthrough. OPEN, operator's call (asked
+  12-09, unanswered): build the PEER metadata seed for a fresh-volume zone rotation (`meta-rotate` SKIPs on
+  `no-live-env`; garage.md steps 7–8 still say native `repair tables`, against the 09-09 finding) — the metadata
+  phase through the Longhorn v1 engine was this leg's limiter (2 h vs 85 min). Research verdict on the engine cost
+  is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
+  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); the "NO rides"
+  ruling for wk-metal-01 now that its zone left; `ci.yaml` has no `node-recreate-self-test` step (operator-direct
+  file). Not this seat's: `LonghornDiskBelowSchedulingFloor` on hp-01 default disk since 18:24Z (71.5 → 78.8 %,
+  flat after) and one failed garage write-probe run at 18:22Z from hp-01 — both coincide with the OTHER seat's
+  cp-03 work (FU-315, #4250), untraced. live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
   `Succeeded`, then delete this sentence.
 - **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
