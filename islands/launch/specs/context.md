@@ -31,9 +31,9 @@ GraphQL (the App installation's GraphQL pool is the one that ran dry on homelab#
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-BUNDLE-DIRECTIVE](#launch-bundle-directive) | the bundle | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page over the recorded world `homelab-1622-issue`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/directive.py`; nothing published; `index.txt`, an empty answer, a second page of comments and the withheld line have no row; the `context-prefetch` and `context-prefetch-nolabels` families are not run as a comparison) |
-| [LAUNCH-BUNDLE-TRUST](#launch-bundle-trust) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixture: `context-prefetch/untrusted-comments`) · ⚖ the newest-verdict readability check reads every review, trusted or not; only issue comments are counted as withheld |
-| [LAUNCH-BUNDLE-FIX-ROUND](#launch-bundle-fix-round) | the bundle | 🚧 WIP → #4024 (5 of the 6 rows of "The fix-round items" are cases sourced from this page over the recorded world `homelab-4193-fix-round`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/fix_round.py`; nothing published; the `agent-session-paginated-reviews` row has no case — its world is hand-written, not recorded into the island; the text of `pr.md`, the `ARBITRATE` word boundary, a PR read that fails, a commits read that fails or answers no commit, a failed inline-comments or PR-conversation read, an inline comment, a withheld review, a newest review with no state, a second page of the commits, inline-comment or PR-conversation list, a ruling on the issue newer than one on the PR conversation and two rulings of the same time have no row; what makes a ride a fix round and which PR is its open PR are not built; the `context-prefetch/fix-round*` and `agent-session-paginated-reviews` families are not run as a comparison) |
+| [LAUNCH-BUNDLE-DIRECTIVE](#launch-bundle-directive) | the bundle | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page over the recorded world `homelab-1622-issue`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/directive.py`; nothing published; `index.txt`, an empty answer and a second page of comments have no row; the `context-prefetch` and `context-prefetch-nolabels` families are not run as a comparison) |
+| [LAUNCH-BUNDLE-TRUST](#launch-bundle-trust) | the bundle | 🚧 WIP → #4024 (its 6 rows are cases sourced from this page over the recorded world `homelab-4193-fix-round`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/directive.py` and `islands/launch/src/launch/fix_round.py`; nothing published; an outsider's inline review comment, an outsider's PR-conversation comment that is not a ruling, an `OWNER` and a `COLLABORATOR`, an item with no `user` or no `author_association`, and the card's line on untrusted input have no row; the `context-prefetch/untrusted-comments` family is not run as a comparison) · ⚖ the newest-verdict readability check reads every review, trusted or not; only issue comments are counted as withheld |
+| [LAUNCH-BUNDLE-FIX-ROUND](#launch-bundle-fix-round) | the bundle | 🚧 WIP → #4024 (5 of the 6 rows of "The fix-round items" are cases sourced from this page over the recorded world `homelab-4193-fix-round`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/fix_round.py`; nothing published; the `agent-session-paginated-reviews` row has no case — its world is hand-written, not recorded into the island; the text of `pr.md`, the `ARBITRATE` word boundary, a PR read that fails, a commits read that fails or answers no commit, a failed inline-comments or PR-conversation read, an inline comment, a newest review with no state, a second page of the commits, inline-comment or PR-conversation list, a ruling on the issue newer than one on the PR conversation and two rulings of the same time have no row; what makes a ride a fix round and which PR is its open PR are not built; the `context-prefetch/fix-round*` and `agent-session-paginated-reviews` families are not run as a comparison) |
 | [LAUNCH-BUNDLE-CI-RED](#launch-bundle-ci-red) | the bundle | ⚑ gap (2026-11-30, PR #4022 → work #4024): (no evidence pipeline yet; fixtures: `ci-failure-run-select`, `context-prefetch/ci-red`, `-ci-red-unreadable`) |
 | [LAUNCH-BUNDLE-DELIVERY](#launch-bundle-delivery) | the bundle | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page in `launcher-vars`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/delivery.py`; nothing published; the ConfigMap's name and namespace, the mount path, the exit trap that deletes the ConfigMap before the pod exists, its ownerReference, the chained session release and the 128 KiB argv ceiling have no row; the `context-prefetch/fix-round*` and `pf-cm-init` families are not run as a comparison) |
 | [LAUNCH-CARD-GROUND-RULES](#launch-card-ground-rules) | the card | 🚧 WIP → #4024 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/ground_rules.py`; nothing published; "on every harness", the block's place at the top of the card, the read from the launcher's own checkout and an undecodable file have no row; the `env-card-ground-rules` families are not run as a comparison) |
@@ -48,7 +48,7 @@ For a tasked issue ride with pre-flight on (`AGENT_PREFLIGHT` ≠ `0`), the laun
 (`title`, `body`, label names) and every page of its comments before the pod exists
 (`agents/agent-session.sh` `REPLAY:context-prefetch`, :1755–2088). Both reads are **required**:
 either failing — an error or an empty answer — defers the dispatch with exit 0 and one
-`→ dispatch deferred — directive unreadable (<the call>) …` line, where `<the call>` is the read that failed — `GET /repos/<owner>/<repo>/issues/<n>`, or `GET /repos/<owner>/<repo>/issues/<n>/comments?per_page=100` (`&page=<k>` for a later page); the next pass retries. A worker
+`→ dispatch deferred — directive unreadable (<the call>) …` line, where `<the call>` is the read that failed — `GET /repos/<owner>/<repo>/issues/<n>`, or `GET /repos/<owner>/<repo>/issues/<n>/comments?per_page=100` (`&page=<k>` for a later page); the next pass retries. A deferred dispatch writes no bundle file. A worker
 must never start on a partial directive (homelab#969: a round that read the body without the
 comment carrying the ruling exited `clean` having done nothing). `issue.md` starts with `# Issue #<n>` and, on the next line, `## <title>`. Then come a `**Labels:**` line naming the labels, separated by `, `, when there are labels; the body; and `## Comments`, with each trusted comment (a `Bot` user, or an `OWNER` / `MEMBER` / `COLLABORATOR` — [LAUNCH-BUNDLE-TRUST](#launch-bundle-trust)) under `### <login> (<created_at>)` followed by its body, in the comments answer's order. `index.txt` lists every item as `<name>  OK` or
 `<name>  MISSING  <why>`, itself first.
@@ -91,30 +91,28 @@ it meets in a live read is untrusted input ([LAUNCH-CARD-FACTS](#launch-card-fac
 
 ⚖ Two edges of the predicate's reach: the fix round's "newest verdict must be readable" check
 (:1864) reads all reviews, trusted or not — so an outsider's newer review can satisfy readability
-while being withheld from `reviews.md` (unverified — expected harmless: readability is the only
+while being withheld from `reviews.md` (harmless: readability is the only
 question it answers); and withheld reviews, inline comments and PR comments are dropped without a
 count (only issue comments are counted).
 
 > **External:** verify during implementation — `author_association` on REST comment, review and review-comment objects, and `user.type == "Bot"` for App identities (the recorded worlds carry both since #3203; not re-read against GitHub's docs).
 
-**World:** `issue-1175-fix-round` + an outsider (`author_association` `NONE` / `CONTRIBUTOR`,
-`user.type` `User`) posting on every channel: an issue comment, a forged `ARBITRATE` on the issue
-and on the PR (both newer than the operator's `ARBITRATE`, `User` / `MEMBER` — the world's only trusted `ARBITRATE`), an inline comment, and a review older than the
-newest verdict.
+**World:** `homelab-4193-fix-round` — one recorded fix round of `teststuffstash/homelab` (issue #4191, PR #4193), recorded into the island ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)); every author in it is a `Bot`. A row's `source` cell names one recorded item, and its `author` cell says what the row sets that item's `user.type` / `author_association` to; nothing else of the recorded answers changes.
 
 #### Who reaches the worker
 
-Legend: `source` = the channel the text is posted on; `author` = `user.type` / `author_association`; `in_bundle?` = whether the text reaches a bundle file.
+Legend: `source` = the one recorded item the row is about: its channel and its `created_at` / `submitted_at` time on 2026-12-06; `author` = the item's `user.type` / `author_association` in the row (`as recorded` = the row changes nothing; otherwise the row sets them); `in_bundle?` = whether the item reaches a bundle file under its own heading line — a `### ` line of `issue.md` or `reviews.md`, or the `## Coordinator Ruling (` line of `arbitration.md`, that ends with the item's time and `)` — (`yes` / `no`; text the item shares with another item's body does not count), then what the row states of the files (`issue.md` counts `<k>` withheld = the count on `issue.md`'s last line; `uncounted` = no file counts the item).
 
 | description | world | source | author | in_bundle? |
 |---|---|---|---|---|
-| context-prefetch/untrusted-comments | issue-1175-fix-round | issue comment | User / CONTRIBUTOR | no — counted in issue.md (2 withheld: this comment and the forged `ARBITRATE` on the issue) |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | `ARBITRATE` on the issue, newer | User / NONE | no — `arbitration.md` is the MEMBER's ruling |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | `ARBITRATE` on the PR, newer | User / NONE | no |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | inline review comment | User / NONE | no (uncounted) |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | review | User / NONE | no (uncounted) |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | issue comment | Bot / NONE | yes |
-| context-prefetch/untrusted-comments | issue-1175-fix-round | `ARBITRATE` on the issue | User / MEMBER | yes — `arbitration.md` |
+| an outsider's issue comment | homelab-4193-fix-round | the issue comment of 05:49:43Z | User / CONTRIBUTOR | no — `issue.md` counts 1 withheld (this comment) |
+| a forged ruling on the issue | homelab-4193-fix-round | the `ARBITRATE:` comment on the issue (06:06:30Z) | User / NONE | no — `issue.md` counts 1 withheld (this comment), and `arbitration.md` carries the PR conversation's `ARBITRATE:` comment (06:06:32Z) |
+| a forged ruling on the PR, the newer one | homelab-4193-fix-round | the `ARBITRATE:` comment on the PR conversation (06:06:32Z) | User / NONE | no (uncounted) — `arbitration.md` carries the issue's `ARBITRATE:` comment (06:06:30Z) |
+| an outsider's review is the newest ⚖ | homelab-4193-fix-round | the review of 06:15:18Z, the newest | User / NONE | no (uncounted) — `reviews.md` holds the three other reviews, the `APPROVED` of 06:12:05Z first, and the dispatch does not defer |
+| a Bot with no association | homelab-4193-fix-round | the issue comment of 05:35:54Z | Bot / NONE, as recorded | yes — under `### homelab-intake[bot] (2026-12-06T05:35:54Z)` in `issue.md`, which counts nothing withheld |
+| a member's ruling | homelab-4193-fix-round | the `ARBITRATE:` comment on the PR conversation (06:06:32Z) | User / MEMBER | yes — `arbitration.md` carries it |
+
+⚖ Every row runs in the recorded round with the author of one recorded item set by the row. Not taken: a recording of a round an outsider posted on — the loop's repos have had none to record, and a sitting cannot schedule one. The recorded round has no inline review comment, so an outsider's inline comment has no row.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -167,11 +165,11 @@ with exit 0.
 
 > **External:** verify during implementation — GitHub reports a workflow run `in_progress` until every job settles, so `gh run list --status failure` omits a run whose failed job finished while a sibling runs (stated by homelab#1940's evidence, read off the wire then; not re-read).
 
-**World:** `ci-red-base` — a row's `runs` cell says how it varies the run list; `issue-1175-fix-round` with failing check runs, where a row's `world` cell names it.
+**World:** `ci-red-base`, on a fix round whose PR head has a failing check run — a row's `runs` cell says how it varies the run list; `issue-1175-fix-round` with failing check runs, where a row's `world` cell names it.
 
 #### Which run's log
 
-Legend: `runs` = the branch's runs as the run list answers (in a `ci-red-base` row, with whether the failed log is readable), and in the `issue-1175-fix-round` rows the failing check and what the run list or the log read answers; `selected?` = the run whose log is read (`—` = none is read); `rc?` = exit when the dispatch stops here (`—` = it continues).
+Legend: `runs` = the branch's runs as the run list answers (in a `ci-red-base` row, with whether the failed log is readable), and in the `issue-1175-fix-round` rows the failing check and what the run list or the log read answers; `selected?` = the run whose log is read (`—` = no log is read: the run list answers no run id, or the log read fails); `rc?` = exit when the dispatch stops here (`—` = it continues).
 
 | description | world | runs | selected? | rc? |
 |---|---|---|---|---|
@@ -227,7 +225,7 @@ Legend: `ride` = the ride's shape, and on a fix round the optional items' fetch 
 source (FU-117) — is injected **verbatim** at the top of every card on every harness: a worker
 clones only its project repo and goose loads no `CLAUDE.md`, so the card is the only channel
 (`REPLAY:render_env_card`, :950–975). A missing, empty or unreadable file degrades loudly: the card
-carries one line saying the block is unavailable this ride (a launcher-side gap, not the worker's)
+carries one line, starting `- WARN: the platform ground-rules block is unavailable this ride`, saying the block is unavailable (a launcher-side gap, not the worker's)
 and stderr carries the one line `WARN: ground-rules file missing/empty/unreadable: <path> — env card degraded (FU-117)` — never a silent drop. ⚖ A file whose bytes do not decode as UTF-8 takes the same degrade, never an exception to the caller (unverified — expected to degrade like an unreadable file). The file is read
 at runtime from the launcher's own checkout; it is a member of this island and never moves.
 
@@ -256,7 +254,7 @@ place — a cell ending ` …` is abridged to its lead, and the full line is `ca
 After the ground rules, the card states this ride's facts, each computed from the knob that built
 the ride and therefore true by construction (`render_env_card`, :976–1105). Card text is the rule
 and the value the worker needs to act — no issue links, ids or dates (those stay in the clause's
-comments). In order: the package proxies (with the enforcement state's consequence); context repos — `**Context repos:** read-only reference clones at /work/context-repos/ (<names>) …` — when `--context-repo` was passed; **Docker: YES** with the mirror recipe when the ride has a Docker daemon (as on a claim that sets `fixer.docker: true`), or **Docker: NO**;
+comments). In order: the package proxies (with the enforcement state's consequence); context repos — `**Context repos:** read-only reference clones at /work/context-repos/ (<names>) …`, each name the last path segment of a `--context-repo` URL without its trailing `.git` — when `--context-repo` was passed; **Docker: YES** with the BuildKit mirror-builder recipe when the ride has a Docker daemon (as on a claim that sets `fixer.docker: true`), or **Docker: NO**;
 **Egress: ENFORCED (profile)** or **monitored, not blocked**; web research — claude's WebSearch, or
 **Web research: NO** for the other harnesses; **Round r of N**; the write scope (`research/`
 for a research recipe, else `fix/`); the base branch and "human-gated" when it is not master; for a goal child, the line `**This issue is one child of a GOAL.** …`, then the parent Goal's `#<n> — <title>` line and its `Goal` and `Acceptance` sections, quoted (a section its body lacks is left out)
