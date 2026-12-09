@@ -24,9 +24,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `TerraformProv` `Mapping.Audit` + `Mapping.Use`; accept a hand-staged `talosctl patch` for `machine.disks` (no repo
   verb) or build the verb first. Nothing is mapped or passed through on pve. Also owed: `diskSelector` on
   `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); re-run
-  `scripts/longhorn-tag-disks.sh` after any zone rotation. Unfixed, seen on the way: island-intake pods end `Failed`
-  because the `live-pages` sidecar exits 143 when main finishes (main exits 0) — it inflates the window's
-  hard-failed-pod count.
+  `scripts/longhorn-tag-disks.sh` after any zone rotation. Seen on the way: island-intake pods ended `Failed`
+  because the `live-pages` sidecar died on Argo's SIGTERM when main finished (Workflow itself `Succeeded`). Fix
+  merged 12-09 (#4245, a TERM trap); OWED: after the 2026-12-10 05:00Z run read
+  `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
+  `Succeeded`, then delete this sentence.
 - **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
   tests on the disk tomorrow").** Inside a window keep the `garage/*` probe pods and `monitoring/upgrade-*`
   lease-reader pods off wk-04 for ~1 h and read whether `sda`'s ~200 GB/day floor drops
