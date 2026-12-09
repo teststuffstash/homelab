@@ -32,7 +32,8 @@ prometheus:
       # ── now ──
       - {source_labels: [triage, alertname], regex: ';KubePodNotReady', target_label: triage, replacement: now}  # operator ruling 2026-10-03: the kata-handler catch class (nx-01, found in 20 min)
       - {source_labels: [triage, alertname], regex: ';PrometheusNotIngestingSamples', target_label: triage, replacement: now}  # whole alert belt going blind; pod logs/config diagnosable, fast fix matters
-      - {source_labels: [triage, alertname], regex: ';etcdInsufficientMembers', target_label: triage, replacement: now}  # quorum lost or one failure from it; acute (scraped since FU-303)
+      - {source_labels: [triage, alertname], regex: ';etcdInsufficientMembers', target_label: triage, replacement: now}  # quorum already LOST (up < (n+1)/2): no writes; acute (scraped since FU-303)
+      - {source_labels: [triage, alertname], regex: ';etcdMembersDown', target_label: triage, replacement: now}  # a member down (outside a window) = one failure from no quorum on 3 CPs; acute (scraped since FU-303)
       - {source_labels: [triage, alertname], regex: ';etcdNoLeader', target_label: triage, replacement: now}  # no leader = no writes cluster-wide; acute (scraped since FU-303)
       # ── dig ──
       - {source_labels: [triage, alertname], regex: ';etcdDatabaseHighFragmentationRatio', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
@@ -45,7 +46,6 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfFailedProposals', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdHighNumberOfLeaderChanges', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdMemberCommunicationSlow', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
-      - {source_labels: [triage, alertname], regex: ';etcdMembersDown', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterCrashlooping', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterFailedToSendAlerts', target_label: triage, replacement: dig}  # operator ruling 2026-10-03: accepted — it rides the integration that is failing
       - {source_labels: [triage, alertname], regex: ';AlertmanagerFailedReload', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
