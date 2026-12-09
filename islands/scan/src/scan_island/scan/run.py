@@ -3,8 +3,8 @@
     python -m scan_island.scan.run <owner/repo> --default-branch <name> --facts <file>
 
 Runs, each as its own process with the standard output of the one before as standard input: the ownership
-entry, the queued clause, the footprint hold, the WIP ceiling, the item-session hold, the per-base PR cap, then
-the walk. Prints the PR cap's lines that are not `unit` lines, then `spawn <unit> <lane>` per walk winner.
+entry, the queued clause, the structural hold (called with the repository alone), the footprint hold, the WIP ceiling,
+the item-session hold, the per-base PR cap, then the walk. Prints the PR cap's lines that are not `unit` lines, then `spawn <unit> <lane>` per walk winner.
 A stage that exits other than 0 stops the pass: nothing on standard output, its standard error, its exit code.
 Writes nothing to GitHub.
 """
@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     stages = [
         ("scan_island.scan", facts),
         ("scan_island.scan.clauses.queued_dispatch", facts),
+        ("scan_island.scan.holds.structural", []),
         ("scan_island.scan.holds.footprint", facts),
         ("scan_island.scan.holds.wip", facts),
         ("scan_island.scan.holds.item_session", facts),

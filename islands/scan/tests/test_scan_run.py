@@ -37,8 +37,12 @@ LINES = {
     "wip": f"hold transient wip-ceiling {REPO}#{QUEUED} live=10 ceiling=10",
     "session": f"hold transient item-session-in-flight {REPO}#{QUEUED}",
     "cap": f"hold transient pr-cap-per-base {REPO}#{QUEUED} base=goal/x armed=3 cap=3",
+    "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
-ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S")
+ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY")
+FOUR = "GUARDED='argocd/platform/arc-runners\\.yaml|agents/coordinator/reflexes-argo\\.yaml|agents/coordinator/sentinel-argo\\.yaml|argocd/platform/openrouter-operator\\.yaml'\n"
+THREE = "GOVERNANCE='^(\\.agents/|scripts/node-maintenance\\.sh$|policy/)'\n"
+WALK = "islands/scan/src/scan_island/scan/walk.py"
 
 
 def labelled(entry: dict, names: list[str]) -> list[dict]:
@@ -50,7 +54,7 @@ def body_of(touches: str) -> str:
     return f"---\nClass: build\nBase: goal/x\nTouches: {touches}\n---\n"
 
 
-def board(holder_touches: str, age_s: int, armed: int) -> World:
+def board(holder_touches: str, age_s: int, armed: int, queued_touches: str = WALK) -> World:
     w = World(WORLD)
     for i, entry in enumerate(RECORDED):
         names = [x["name"] for x in entry["labels"]]
@@ -59,8 +63,8 @@ def board(holder_touches: str, age_s: int, armed: int) -> World:
             w.set("issue-list.json", (i, "labels"), labelled(entry, [swap.get(n, n) for n in names]))
     q = INDEX[QUEUED]
     w.set("issue-list.json", (q, "labels"), labelled(RECORDED[q], ["agent/queued"]))
-    w.set("issue-list.json", (q, "body"), body_of("islands/scan/src/scan_island/scan/walk.py"))
-    w.set(ISSUE_READ, ("body",), body_of("islands/scan/src/scan_island/scan/walk.py"))
+    w.set("issue-list.json", (q, "body"), body_of(queued_touches))
+    w.set(ISSUE_READ, ("body",), body_of(queued_touches))
     w.set(ISSUE_READ, ("parent_issue_url",), None)
     w.set(ISSUE_READ, ("issue_dependencies_summary", "total_blocked_by"), 0)
     h = INDEX[HOLDER]
@@ -83,20 +87,30 @@ def tick(cell: str) -> str:
     return cell.strip("`")
 
 
-def run(w: World, tmp_path, facts: dict):
+def files(tmp_path, guarded: str = FOUR, governance: str = THREE) -> dict[str, str]:
+    paths = {"SCAN_PIN_ONLY_LINT": ("pin.sh", guarded), "CLASSIFY_GOVERNANCE_LINT": ("gov.sh", governance), "CLASSIFY_CODEOWNERS": ("CODEOWNERS", "")}
+    out = {}
+    for k, (name, text) in paths.items():
+        (tmp_path / name).write_text(text)
+        out[k] = str(tmp_path / name)
+    return out
+
+
+def run(w: World, tmp_path, facts: dict, guarded: str = FOUR):
     f = tmp_path / "facts.json"
     f.write_text(json.dumps(facts))
-    return w.run([sys.executable, "-m", "scan_island.scan.run", REPO, "--default-branch", "master", "--facts", str(f)], scrub=ENV_OFF)
+    argv = [sys.executable, "-m", "scan_island.scan.run", REPO, "--default-branch", "master", "--facts", str(f)]
+    return w.run(argv, env=files(tmp_path, guarded), scrub=ENV_OFF)
 
 
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(",".join(NAMES), [c.values for c in CASES], ids=[c.id for c in CASES])
 def test_one_pass_prints(
-    tmp_path, world, pr3448_touches, pr3448_updated, live_workers, session_pods, live_worker_pods, armed_on_goal_x, fault,
+    tmp_path, world, pr3887_touches, pr3448_touches, pr3448_updated, live_workers, session_pods, live_worker_pods, armed_on_goal_x, fault,
     expected_lines, expected_exit,
 ):
     assert world == WORLD
-    w = board(tick(pr3448_touches), int(pr3448_updated.removesuffix(" s")), int(armed_on_goal_x))
+    w = board(tick(pr3448_touches), int(pr3448_updated.removesuffix(" s")), int(armed_on_goal_x), tick(pr3887_touches))
     if fault != "none":
         assert fault == "#3887's issue read fails"
         w.fault(ISSUE_READ, "fail")
@@ -113,6 +127,12 @@ def test_one_pass_prints(
 # --- unverified, no row ---
 
 GOOD = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
+
+
+def test_unreadable_guarded_set_holds_and_exits_0(tmp_path):
+    w = board("docs/intake/scan.md", 2000, 0, "agents/coordinator/, " + WALK)
+    r = run(w, tmp_path, GOOD, guarded="# no declaration\n")
+    assert (r.rc, r.stdout) == (0, f"hold structural guarded-set-unreadable {REPO}#{QUEUED}\n"), r.stderr
 
 
 def test_live_worker_of_an_unlisted_issue_changes_nothing(tmp_path):
