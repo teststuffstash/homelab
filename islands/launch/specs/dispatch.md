@@ -30,10 +30,10 @@ launcher-owned).
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; no flag but `--max-turns` has a row, nor has a missing or ill-typed value; the `argv-max-turns` family is not run as a comparison) |
-| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3861 (6 of the 8 rows of "Which code a verdict carries" are cases sourced from this page, passing locally in `islands/launch/tests` against the components that meet each verdict — `argv.py`, `base_read.py` with `agents/issue_body.py` called in place, `directive.py` over the recorded world `homelab-1622-issue`, and `launcher_admission.py` over `stack-platform` and `gw-defer`; nothing published; "the ride ran" and "a second open PR for the issue" have no case — no pod create or follow is built in the island, and the open-PR list is not recorded into it; the `pod?` column is not asserted; the codes of the prose's other verdicts have no row) · ⚖ the two defer conventions |
+| [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3861 (7 of the 8 rows of "Which code a verdict carries" are cases sourced from this page, passing locally in `islands/launch/tests` against the components that meet each verdict — `argv.py`, `base_read.py` with `agents/issue_body.py` called in place, `directive.py` over the recorded world `homelab-1622-issue`, `launcher_admission.py` over `stack-platform` and `gw-defer`, and `duplicate.py` over the recorded world `homelab-open-prs`; nothing published; "the ride ran" has no case — no pod create or follow is built in the island; the `pod?` column is not asserted; the codes of the prose's other verdicts have no row) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 4 rows of "Arming by base and recipe" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py`; nothing published; the 4 rows of "A fix round's open PR" have no case — their open-PR list is not recorded into the island; `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines have no row; a work-branch PR over a non-`master` base has no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
-| [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | ⚑ gap (2026-11-29, PR #3860 → work #3861): (no evidence pipeline yet; fixtures: `fu042-guard-a`, `fu042-wip-cap`; the existing-pod and pod-create-race arms have none) |
+| [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | 🚧 WIP → #3861 (7 of the 8 rows of "Duplicates and the cap" are cases sourced from this page over the recorded world `homelab-open-prs`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/duplicate.py`; nothing published; the `fu042-wip-cap` row has no case — no pod list is read in the island, and the cap is not built; an answer that is not a list, a keyword in another letter case or with a colon, the keyword `implements`, a `#N` that is the head of a longer number, a PR with a `null` body, a second page of the list, three or more linking PRs, two linking PRs under a `--work-branch` and which stream the resume line is printed on have no row; the existing-pod and pod-create-race arms have no row and no fixture; the `fu042-guard-a` and `fu042-wip-cap` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3861 (the 5 rows of "The refusal comment" and the 2 `homelab-278-parents` rows of "The walk" are cases sourced from this page, passing locally in `islands/launch/tests` — the refusal comment against `islands/launch/src/launch/budget_refusal.py`, the walk against `islands/launch/src/launch/goal_walk.py` over the recorded world, with `agents/issue_body.py` called in place; nothing published; the walk's 3 `circles-constructed-parents` rows have no case — that world is constructed, not recorded — and the gate's 12 rows have none — their worlds are not recorded into the island; a failed parent read, a malformed machine block on an ancestor (on the `task/goal` ancestor itself the walk stops on the label and does not read the body, so it refuses nothing there), a parent in another repo, a second refusal comment, a failed create or patch, and the refusal's own exit 1 have no row; the `goal-ancestor`, `goal-budget-gate` and `goal-budget-refusal` families are not run as a comparison) |
 | [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3861 (its 6 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/recipe.py`, with `agents/recipe-lint.sh` called in place; nothing published; a splice that breaks the YAML, the selection line, the FATAL line's reproduce command and the base64 ride inside the harness command have no row; no replay family exists for a comparison) |
 
@@ -49,7 +49,7 @@ resumes that PR branch), `--ref <base>`, `--max-turns <n>`, `--context-repo <url
 and the operator overrides `--harness`, `--model`, `--docker`, `--size`, `--no-arm`,
 `--openrouter-secret`, `--no-attach`. A flag the grammar does not know is a usage refusal, never
 swallowed — a bare `--help` used to become the repo name: the parse exits 2 with the one stderr line `unknown arg: <flag>`. A parse that meets no unknown flag refuses nothing and prints nothing. `--max-turns` sets both harnesses' caps
-at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decided after the parse.
+at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decided after the parse. Without `--max-turns` neither cap is exported.
 `--model` is an override on the old path and a refusal on a gateway ride
 ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)).
 
@@ -57,7 +57,7 @@ at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decid
 
 #### What the parse leaves behind
 
-Legend: `argv` = the flags after the repo; `goose_max_turns?` / `claude_max_turns?` = the
+Legend: `argv` = the flags after the repo (`(none)` = no flag); `goose_max_turns?` / `claude_max_turns?` = the
 exported caps (`<unset>` = not exported). `—` in a cap cell = the parse refused before any cap was exported. `rc?` = the parse's own exit (0 = it refused nothing, and the launch goes on). `stderr?` = the line the parse prints (`—` = none).
 
 | description | world | argv | goose_max_turns? | claude_max_turns? | rc? | stderr? |
@@ -77,7 +77,7 @@ exported caps (`<unset>` = not exported). `—` in a cap cell = the parse refuse
 
 The exit code is the caller's whole machine answer; the stderr line is the human one. **0** — the
 ride ran (headless: the launcher followed the pod to its end), or it was deferred by a read the
-launcher could not make (the issue, its comments, the newest review, the CI log, `gh pr list`) or,
+launcher could not make (the issue, its comments, the newest review, the CI log, the open-PR list) or,
 on the old path, by a capacity gate (the Go window, both subscription rails latched, the account
 credit floor); or the (task, round) is already riding — a live holder of the same key found before the admission request ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher), "A live same-key holder"): one `→ already riding — …` line, no request, no new pod. **1** — a refusal about the work: a malformed machine block, a goal over budget, a
 chainless stack without a routed verdict; and a capacity defer from the gateway or the old router.
@@ -97,7 +97,7 @@ the gateway defer is then the only capacity deferral, and the read deferrals can
 
 Every refusal, every deferral and the already-riding report is met before the launcher creates a pod, so none of them creates one; the already-riding report leaves the holder's pod as it is. A ride that ran leaves its pod, which ends by itself (the pod never restarts).
 
-**World:** each row names its own: `launcher-vars` (the verdict cell is the row's whole condition), `stack-platform` (the recorded platform stack row and `AGENT_GATEWAY=sessions`; with `gw-defer`, the gateway's answer; the pod phase `Running` of the row "the (task, round) is already riding" is its verdict cell's), `homelab-1622-issue` (the recorded issue read, with the comments read failing) and `fu042-guard-a` (the recorded open-PR list).
+**World:** each row names its own: `launcher-vars` (the verdict cell is the row's whole condition), `stack-platform` (the recorded platform stack row and `AGENT_GATEWAY=sessions`; with `gw-defer`, the gateway's answer; the pod phase `Running` of the row "the (task, round) is already riding" is its verdict cell's), `homelab-1622-issue` (the recorded issue read, with the comments read failing) and `homelab-open-prs` (the recorded open-PR list, with the one body the row's verdict cell replaces).
 
 #### Which code a verdict carries
 
@@ -112,7 +112,7 @@ Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `po
 | a malformed machine block | launcher-vars | a malformed machine block: the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
 | an unknown flag | launcher-vars | `--bogus-flag`, a flag the argv grammar does not know | 2 | no |
 | `--model` on a gateway ride | stack-platform | `--model x` with `AGENT_GATEWAY=sessions` | 2 | no |
-| a second open PR for the issue | fu042-guard-a | `--task issue-353`: the open PRs #401 and #402 both say `Fixes #353` | 3 | no |
+| a second open PR for the issue | homelab-open-prs | a duplicate PR for the issue: `--task issue-4222`, and two open PRs say `Fixes #4222` — #4226 as recorded, and #3056 with its body replaced by `Fixes #4222` | 3 | no |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -146,7 +146,7 @@ armed — a declared `Base:` that is `master` or a `goal/**` branch arms ([LAUNC
 | description | world | body | arm? | meter? | rc? |
 |---|---|---|---|---|---|
 | block-authored | launcher-vars | `---` block, `Base: goal/12-slug` | armed | none | 0 |
-| legacy-line | launcher-vars | column-0 `Base: goal/12-slug` | armed | `LEGACY-GRAMMAR Base teststuffstash/homelab#1460` | 0 |
+| legacy-line | launcher-vars | the legacy line form: column-0 `Base: goal/12-slug` | armed | `LEGACY-GRAMMAR Base teststuffstash/homelab#1460` | 0 |
 | block-malformed | launcher-vars | `---` block with an unknown key `Nope` | — | — | 1 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
@@ -170,7 +170,7 @@ list is not armed either — the launcher does not arm what it cannot classify
 
 > **External:** verify during implementation — `gh pr list --json autoMergeRequest` returns `null` for a PR without auto-merge enabled (the worlds record it so; not read against GitHub's docs).
 
-**World:** `launcher-vars` for "Arming by base and recipe" — the base and the recipe are the row's whole condition, and no GitHub read decides these rows' arming; one open-PR list per fixture for "A fix round's open PR" (#1515 and the renovate branches).
+**World:** `launcher-vars` for "Arming by base and recipe" — the base and the recipe are the row's whole condition, and no GitHub read decides these rows' arming; for "A fix round's open PR", the world each row names — `major-arm-guard-ordinary`, `major-arm-guard-armed-major`, `major-arm-guard-unarmed-major` or `major-arm-guard-unreadable`: the work branch's open-PR list ([worlds/README.md](worlds/README.md#recorded-github-worlds)).
 
 #### Arming by base and recipe
 
@@ -186,7 +186,7 @@ Legend: `base` = the declared/derived base; `recipe` = fix or research; `no_arm?
 #### A fix round's open PR
 
 Legend: `base` = the declared/derived base; `recipe` = fix or research; `work_branch_pr` = the
-open PR of `--work-branch`; `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms; `1` = set, so the PR is not armed). No row passes `--ref` or `--no-arm`.
+open PR of `--work-branch` (`the list read fails` = the open-PR list read fails, so no PR is known); `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms; `1` = set, so the PR is not armed). No row passes `--ref` or `--no-arm`.
 
 | description | world | base | recipe | work_branch_pr | no_arm? |
 |---|---|---|---|---|---|
@@ -205,36 +205,40 @@ open PR of `--work-branch`; `no_arm?` = the derived `NO_ARM` (`empty (armed)` = 
 
 One ride per (issue, round): the pod name is the idempotency key
 ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)), and before it the launcher reads the repo's
-open PRs. An issue with two open PRs refuses (exit 3); an issue with one open PR refuses a fresh ride (exit 3 — resume
-it with `--work-branch`); a `--work-branch` that is that PR's branch continues and prints one resume line; a `--work-branch` that is not that PR's branch refuses (exit 3); an unreadable PR
-list defers (exit 0). A namespace whose running agent pods number `AGENT_WIP_LIMIT` or more refuses (exit 3,
+open PRs (`GET /repos/<owner>/<repo>/pulls?state=open&per_page=100`, every page). An issue's open PRs are the open PRs that strongly link it ("Duplicates and the cap" says when a PR does). An issue with none continues, and the pre-flight prints no line. An issue with two or more open PRs refuses (exit 3) with the line `PREFLIGHT REFUSED: issue #<n> has multiple open PRs — resolve duplicates before dispatching (FU-042).` An issue with one open PR refuses a fresh ride — a dispatch without `--work-branch` — (exit 3) with the line `PREFLIGHT REFUSED: issue #<n> already has open PR #<pr> (<owner>/<repo>, branch <head>) — resume it with --work-branch <head>, don't fork it (FU-042).` A `--work-branch` that is that PR's head branch continues and prints the one resume line `→ pre-flight: resuming open PR #<pr> on its branch <head> (fix round)`; a `--work-branch` that is not that PR's head branch refuses (exit 3) with the line `PREFLIGHT REFUSED: --work-branch <b> does not match open PR #<pr>'s branch <head> — a resume must land on the PR's own branch (FU-042).` An unreadable PR
+list — the read of a page fails, or its answer is not a list — defers (exit 0) with the line `→ dispatch deferred — open-PR list unreadable (<the call that failed>), cannot run the duplicate-PR guard (FU-042) — the next pass retries`. A namespace whose running agent pods number `AGENT_WIP_LIMIT` or more refuses (exit 3,
 `REPLAY:fu042-wip-cap`, :1725; which phases other than `Running` count is unverified — no row). A pod that already exists for the (task, round) refuses (:3016), and a
 create that loses a race refuses atomically (:3049) — an unreadable race probe keeps the context
 bundle rather than deleting what a live pod may have mounted.
 
-**World:** `fu042-guard-a` (recorded open-PR lists for #344/#351/#352/#353), `launcher-vars` + a
-`kubectl` pod list for the WIP cap.
+⚖ **The open PRs are one REST list.** The launcher reads `GET …/pulls?state=open`, which answers every open PR whole, with its `body` and its `head.ref`. It does not ask `gh pr list`: that is a GraphQL read, and it answers only the fields it is asked for.
+
+⚖ **A keyword links wherever it stands.** The link is read from the body's text alone. A `Fixes #N` inside a code span, inside a quotation, or in a sentence that says the link is withheld, still links. A PR whose body is `null` links nothing.
+
+⚖ **The deferral line names the call.** Its `<the call that failed>` is the REST call of the page that could not be read, as `GET /repos/<owner>/<repo>/pulls?state=open&per_page=100` (`&page=<k>` for a later page).
+
+**World:** `homelab-open-prs` — the open-PR list of `teststuffstash/homelab`, recorded into the island ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)); a row's `open_prs` cell says which one recorded body it replaces, if any, or that the list read fails. `launcher-vars` + a
+`kubectl` pod list for the WIP cap, where a row's `world` cell names it.
 
 #### Duplicates and the cap
 
-A PR **strongly links** an issue when its body carries a closing keyword, in any letter case (`implements`, `close[sd]`,
-`fix(e[sd])`, `resolve[sd]`, optional colon) as a whole word before `#N`; a bare mention, or a
-keyword that is the tail of a longer word (`unresolved #352`), does not.
+A PR **strongly links** issue `N` when its body carries a closing keyword, in any letter case — `implements`, `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves` or `resolved` — as a whole word (no letter, digit or `_` right before it), then an optional colon, one space and `#N`, with no letter, digit or `_` right after `N`. A bare mention, a keyword that is the tail of a longer word (`unresolved #1988`), or a `#N` that is the head of a longer number, does not.
 
-Legend: `issue` = the dispatched issue; `open_prs` = what the world's open PRs say about it;
+Legend: `issue` = the dispatched issue; `open_prs` = what the world's open PRs say about it, and the one recorded body the row replaces, if any (`the read fails` = the open-PR list read fails; `none` = the row reads no open-PR list);
 `work_branch` = `--work-branch` (`—` = none); `running` = agent pods Running in the namespace /
-the limit (`—` = the namespace's running agent pods are below `AGENT_WIP_LIMIT`, so the cap does not refuse); `rc?` = the pre-flight's exit code (`continues` = it refuses nothing and the launch goes on; `continues (resume line)` = the same, and it prints the one resume line).
-One world, six arms. In fu042-wip-cap the `issue` cell names the project namespace the cap counts in (`test-project`), not an issue number.
+the limit (`—` = the namespace's running agent pods are below `AGENT_WIP_LIMIT`, so the cap does not refuse); `rc?` = the pre-flight's exit code (`continues` = it refuses nothing and the launch goes on; `0 (deferred)` = exit 0 with the deferral line); `line?` = the one line the pre-flight prints, whole (`—` = it prints none; `(not stated)` = the row states none).
+In the `launcher-vars` row the `issue` cell names the project namespace the cap counts in (`test-project`), not an issue number.
 
-| description | world | issue | open_prs | work_branch | running | rc? |
-|---|---|---|---|---|---|---|
-| MENTION_ONLY | fu042-guard-a | #344 | #366 mentions it in prose | — | — | continues |
-| STRONG_LINK | fu042-guard-a | #351 | #366 `Fixes #351` | — | — | 3 |
-| RESUME_MATCH | fu042-guard-a | #351 | #366 `Fixes #351` | #366's head | — | continues (resume line) |
-| RESUME_MISMATCH | fu042-guard-a | #351 | #366 `Fixes #351` | another branch | — | 3 |
-| MIDWORD_MENTION ⚖ | fu042-guard-a | #352 | #400 says `unresolved #352` | — | — | continues |
-| DUPLICATE_PRS | fu042-guard-a | #353 | #401 and #402 both `Fixes #353` | — | — | 3 |
-| fu042-wip-cap | launcher-vars | test-project | none | — | 3 / 3 | 3 |
+| description | world | issue | open_prs | work_branch | running | rc? | line? |
+|---|---|---|---|---|---|---|---|
+| MENTION_ONLY | homelab-open-prs | #1988 | #3056 mentions it in prose (`Refs FU-319, FU-258, #1988.`); no PR strongly links it | — | — | continues | — |
+| STRONG_LINK ⚖ | homelab-open-prs | #4222 | #4226 says `Fixes #4222`; no other PR strongly links it | — | — | 3 | `PREFLIGHT REFUSED: issue #4222 already has open PR #4226 (teststuffstash/homelab, branch fix/issue-4222-fix-round-items) — resume it with --work-branch fix/issue-4222-fix-round-items, don't fork it (FU-042).` |
+| RESUME_MATCH ⚖ | homelab-open-prs | #4222 | #4226 says `Fixes #4222`; no other PR strongly links it | `fix/issue-4222-fix-round-items`, #4226's head branch | — | continues | `→ pre-flight: resuming open PR #4226 on its branch fix/issue-4222-fix-round-items (fix round)` |
+| RESUME_MISMATCH ⚖ | homelab-open-prs | #4222 | #4226 says `Fixes #4222`; no other PR strongly links it | `fix/another-branch`, not #4226's head branch | — | 3 | `PREFLIGHT REFUSED: --work-branch fix/another-branch does not match open PR #4226's branch fix/issue-4222-fix-round-items — a resume must land on the PR's own branch (FU-042).` |
+| MIDWORD_MENTION ⚖ | homelab-open-prs | #1988 | #3056's body is replaced by `unresolved #1988`; no PR strongly links it | — | — | continues | — |
+| DUPLICATE_PRS ⚖ | homelab-open-prs | #4222 | #4226 says `Fixes #4222`, and #3056's body is replaced by `Fixes #4222` | — | — | 3 | `PREFLIGHT REFUSED: issue #4222 has multiple open PRs — resolve duplicates before dispatching (FU-042).` |
+| the list read fails ⚖ | homelab-open-prs | #4222 | the read fails | — | — | 0 (deferred) | `→ dispatch deferred — open-PR list unreadable (GET /repos/teststuffstash/homelab/pulls?state=open&per_page=100), cannot run the duplicate-PR guard (FU-042) — the next pass retries` |
+| fu042-wip-cap | launcher-vars | test-project | none | — | 3 / 3 | 3 | (not stated) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -259,8 +263,7 @@ The goal's Goal + Acceptance sections reach the worker through the card
 
 > **External:** `GET /repos/<owner>/<repo>/issues/<n>/parent` answers the parent issue whole, with its labels and its body (the recorded world `homelab-278-parents`, 2026-12-06). For an issue with no parent it answers 404 `No parent issue found` (read on homelab#278, 2026-12-06 and 2026-12-07; not recorded).
 
-**World:** for the walk, `homelab-278-parents` — the parent reads of the goal #278 tree, recorded into the island ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)) — or `circles-constructed-parents`, as each row names; `gate-homelab-278`
-and its two variants for the gate; `launcher-vars` for the refusal comment (the goal's comment list is the row's input).
+**World:** for the walk, `homelab-278-parents` — the parent reads of the goal #278 tree, recorded into the island ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)) — or `circles-constructed-parents`, as each row names; `gate-homelab-278`, `gate-homelab-278-cross` or `gate-homelab-278-no-ledger` for the gate, as each row names; `launcher-vars` for the refusal comment (the goal's comment list is the row's input).
 
 #### The walk
 
@@ -284,7 +287,7 @@ Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whol
 | terminal-reverted | gate-homelab-278 | `goal/reverted` | terminal | 0 |
 | terminal-abandoned | gate-homelab-278 | `goal/abandoned` | terminal | 0 |
 | open-within | gate-homelab-278 | `Budget: $5`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | within | 0 |
-| cross-repo-within ⚖ | gate-homelab-278-cross | `Budget: $5`, $4.5 settled + $0 live caps + $0 this dispatch = Σ $4.5 | within | 0 |
+| cross-repo-within ⚖ | gate-homelab-278-cross | `Budget: $5`, $4.5 settled (homelab#1001 $3.0 + homelab#1002 $0 + agent-runtime#81 $1.5 + agent-runtime#85 $0) + $0 live caps + $0 this dispatch = Σ $4.5 | within | 0 |
 | open-over-budget | gate-homelab-278 | `Budget: $1`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | exhausted | 1 |
 | post-launch-open | gate-homelab-278 | `goal/post-launch`, open, `Budget: $1`, $3.0 settled + $0 live caps + $0 this dispatch = Σ $3.0 | exhausted | 1 |
 | open-over-budget-degraded ⚖ | gate-homelab-278-no-ledger | `Budget: $1`, ledger unreachable: $0 settled + $4.0 live caps (the two children, each at its $2 cap; the dispatch is not one of them) + $0 this dispatch = Σ $4.0 | exhausted | 1 |
@@ -331,7 +334,7 @@ marker itself is unlinted).
 
 #### Selection and splice
 
-Legend: `label` = the issue's `task/*` label; `sibling` = whether `.agents/<class>.yaml` exists (`—` = no `task/*` label, so no sibling is looked for);
+Legend: `label` = the issue's `task/*` label (`none` = it has none); `sibling` = whether `.agents/<class>.yaml` exists (`—` = no `task/*` label, so no sibling is looked for);
 `recipe_shape` = marker / `instructions:` only / neither / unparseable — the shape of the recipe the row chooses (unparseable = `agents/recipe-lint.sh` rejects it); `recipe?` = the recipe the ride rides; `card?` = where the card is spliced (`none (WARN)` = the ride goes without a card and stderr says so); `rc?` = the exit (0 = the launch goes on). `—` in `recipe?` / `card?` = the launch refused before any recipe rides.
 
 | description | world | label | sibling | recipe_shape | recipe? | card? | rc? |
