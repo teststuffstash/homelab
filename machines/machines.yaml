@@ -58,7 +58,9 @@
 #                     node.longhorn.io CR — so renaming one makes Longhorn see a new empty disk
 #                     and declare the old one missing. Never rename an entry that holds replicas.
 #                     `tags` selects the ADR-089 tier (docs/storage-ledger.md); registration is
-#                     scripts/longhorn-tag-disks.sh (std/bulk) or -register-optane.sh (fast).
+#                     scripts/longhorn-tag-disks.sh (std/bulk/fast/garage). `garage` fences a
+#                     Garage zone's disk (docs/glossary.md); a node's DEFAULT disk is not an
+#                     entry here — its tags live in that script only.
 #                     ⚠ Prefer a /dev/disk/by-id/wwn-* device here over /dev/sdX: this directive
 #                     PARTITIONS the device, and on a box with two same-size disks a /dev/sdX that
 #                     re-enumerates would format the wrong one (hp-01, 2026-08-25).
@@ -226,7 +228,11 @@ machines:
     kind: vm
     zone: proxmox
     label: "`wk-02` (VM)"
-    role: k8s worker (left the Longhorn std tier 2026-09-14 — compute-only; mounts volumes, serves none)
+    # Since 2026-12-09 it carries ONE Longhorn disk: the Intel 7600p `intel0`, passed through from
+    # pve's x16 slot and tagged `garage` (declared in tofu/variables.tf — VM disks live there, not
+    # here). The pool-backed default disk stays out; the zone stays `proxmox`, and the
+    # `homelab.io/garage-disk` node label (tofu/talos.tf) is what tells this VM from the other pve VMs.
+    role: k8s worker (left the Longhorn std tier 2026-09-14 — compute, plus one passed-through NVMe `intel0` for Garage only)
     hardware: Talos VM on pve
     ip: 192.168.2.62
     reconcile: auto
@@ -431,7 +437,7 @@ machines:
       # `talosctl wipe disk` first). NOT one of the two shelf 7600p on purpose: garage-0 already
       # rides that batch, so the three zones stay three makers (teststuff/hardware §the lot).
       # by-id, and an `nvme-eui.*` one: NVMe presents no `wwn-*` link in /dev/disk/by-id here.
-      - { device: /dev/disk/by-id/nvme-eui.002538b571b1c443, name: pm961, tags: [] }
+      - { device: /dev/disk/by-id/nvme-eui.002538b571b1c443, name: pm961, tags: [garage] }
     # WHOLE DISK to EPHEMERAL, deliberately. The 2026-09-07 middle state carved a 241GB
     # node-local XFS user volume here for a raw-XFS Garage zone (ADR-114 as written); the operator
     # then took Longhorn instead — placement is a measured per-workload call now, recorded in
@@ -606,12 +612,14 @@ machines:
     # already sits on it. by-id (eui) selectors: this directive PARTITIONS what it points at, and
     # /dev/nvme{0,1}n1 is enumeration order. Names are the live Longhorn disk keys — never rename.
     longhorn_disks:
+      # intel0 left the shelf 2026-12-08: fitted in pve's x16 slot and passed through to wk-02 as
+      # its `garage` disk (tofu/variables.tf, the wk-02 entry). How it came off this box:
       # intel0 (eui …410f6, serial BTHH829402EZ256B) OUT 2026-10-26 — the drive is FINE, the x16 SLOT is
       # not: two drives each failed there (intel0 10-20 → EIO + corrupt XFS; intel1 2026-10-26 → probe
       # timeout on one boot, worked on the next, and its XFS came back corrupt), while intel0 passed
       # a 4 GiB direct write+readback in the x4 slot. intel1 now sits in the x4 slot (PCH root port
       # 00:1c.0); the x16 slot (CPU root port 00:01.0) stays EMPTY. intel0 = tested shelf spare.
-      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a35e16, name: intel1, tags: [bulk] } # serial BTHH817204JW256B
+      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a35e16, name: intel1, tags: [garage] } # serial BTHH817204JW256B; garage-0's zone disk, off `bulk` 2026-12-08
     ephemeral: true
     notes: >-
       The roomy kata node (24GB — Playwright/Chrome gate home); 250GB MX500 system disk; no AVX2 so

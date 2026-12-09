@@ -54,6 +54,22 @@ resource "proxmox_virtual_environment_vm" "node" {
     content {}
   }
 
+  # PCIe passthrough of a host device, by MAPPING NAME — the nx02.tf block, ported 2026-12-09 for
+  # wk-02's Intel 7600p (variables.tf `hostpci_mapping` + the wk-02 entry carry the why; the
+  # root-only mapping is a bootstrap step, tofu/README.md). `pcie = false` for the same reason as
+  # there: these VMs declare no `machine`, so they run i440fx (`qm config 8112` has no `machine:`
+  # line, bios seabios — read 2026-12-09), and pcie=true on i440fx makes the guest refuse to start.
+  # ⚠ Not hot-pluggable, and wk-02's lands with its VM's recreate (variables.tf, the wk-02 entry).
+  # nx02.tf's `numa` blocks are NOT ported: pve is single-socket, there is one host node to land on.
+  dynamic "hostpci" {
+    for_each = each.value.hostpci_mapping == null ? [] : [each.value.hostpci_mapping]
+    content {
+      device  = "hostpci0"
+      mapping = hostpci.value
+      pcie    = false
+    }
+  }
+
   operating_system {
     type = "l26"
   }
@@ -75,8 +91,13 @@ resource "proxmox_virtual_environment_vm" "node" {
   # live VM), because both axes live in this one string. That is why FU-235's declared-vs-live
   # diff had to land first — `mgmt_node_drift{axis="schematic"}` is the detector now. To rebuild a
   # VM on a new image deliberately, plan it with `-replace` and read the plan (mgmt-tf, FU-248).
+  #
+  # `kvm_arguments` (Proxmox `args:`) is ignored because tofu cannot own it: Proxmox lets only
+  # root@pam write `args`, and the provisioner token is not root. wk-02 carries one, set by hand
+  # as root, without which the VM does not start (the 7600p's MSI-X layout — tofu/README.md
+  # §PCI passthrough). Unignored, every plan would try to remove it and fail on the write.
   lifecycle {
-    ignore_changes = [disk[0].file_id]
+    ignore_changes = [disk[0].file_id, kvm_arguments]
   }
 
   # Static IP handed to Talos via the nocloud datasource.

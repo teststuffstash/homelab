@@ -16122,3 +16122,69 @@ updates or reverts as much as possible — mechanical revert or a responder."
   yes/no (edit inside coordinator-session.sh) → operator YES, ruling posted, `agent/blocked` removed.
 - Estimates given to the operator (seat's reading of #3448, not a plan): scan pass ~12–15 more Goals, reflex on the
   other stacks 1–2.
+
+## 2026-12-08 — second jail: hinnavaatlus hardware scan after the fake AliExpress box (filed by the primary 2026-12-09)
+- Operator: `/second-jail hardware scan of hinnavaatlus` + t=876507, "the aliexpress box was a scam" → f=3 (182 topics)
+  + f=59 (43 topics) read by curl; hardware repo market read `market/2026-12-08-hinnavaatlus-f3-f59.md` + README row +
+  STATE dateline + LOG (880a031). Verdicts: Optiplex 3070 SFF (i5-9500, 16 GB, AH/OK 150) fair as a ride/bay box, not
+  the control plane; EliteBook 840 G5 €150 and PN51 5700U AH 225 the stronger fits; local reference €17.5–25/thread.
+- osta.ee earmarks read in the browser MCP: Intel D3-S4510 960 GB cleared €205 (43 bids); two more from the seller end
+  12-13 20:00 (261864177 clean, 261863962 has 8 reallocated sectors); RDIMM 32 GB 2666V sold €50, the 3200AA unsold at €80.
+  Recorded in the hardware repo (e6c9275, operator: "only homelab is off limits to second jail"). Not pushed to Forgejo.
+- FU-328 item (1) read 21:45Z: wk-04 `sda` 351 GB/day, nx-02 `nvme1` 405 GB/day; a flat ~200 GB/day floor on `sda` of
+  which ~175 belongs to no pod (cause not established) — numbers in the FU.
+
+## 2026-12-08 — second jail: Prometheus grow, pve power cycle, Garage disk findings + the night plan (filed by the primary 2026-12-09)
+- `pull_request_target`: blocked by default in PUBLIC repos since 2026-12-02; oracle-fleet is private and its
+  renovate-approve caller was deleted 12-05 — the finding came from a stale local checkout.
+- Org secret-scanning summary (4 generic secrets, 2 public): API 403 for the jail PAT; local history grep points at
+  fixture basic/bearer headers (homelab, fake) and `admin:admin` / `feedback:feedback` strings (oracle-fleet). Unconfirmed.
+- Operator-ordered codeowner read of #4206 (tmpfs var-run-argo): approved 20:06Z, merged 20:31Z; three pod classes seen
+  with `medium: Memory`. Not seen: a per-stack coordinate/review/janitor pod, the wk-04 write drop.
+- #4034 → PR #4217 (Prometheus 55Gi → 100Gi, retentionSize 85GB) merged 20:20:46Z in window seat-1796760653-2728.
+  prometheus-operator recreated the StatefulSet but did NOT expand the PVC; hand `kubectl patch pvc … 100Gi` 20:23Z →
+  Longhorn expanded online, fs 98.25 GiB, targets 227 → 227, closed 20:29Z. The hp-01 replica had already moved
+  hg5d → intel7600p at 18:33Z (not by that session).
+- PR #4218: ledger records garage-1's move off pm961 (replica CRs created on m70s `nvme` 2026-10-13T06:10:32Z, the
+  switch-port blackout minute); observability.md records the PVC hand-patch step.
+- Operator: "Shut it down for maintenance" → `FORCE=1 host-maint down pve` 20:54:48Z; stopped at step 14 (rc 1) on a
+  post-shutdown cilium read that was UNREADABLE for a moment; `maint cilium-check` clean → second `down pve`, host off
+  21:21:31Z. Operator fitted the spare Intel 7600p (intel0) in pve's x16 slot; `host-maint up pve` 21:26 → 21:27:29Z,
+  0 WARN, 13/13 Ready. First recorded run of the host verb against pve. pve sees it at 0000:04:00.0 (nvme1n1, blank,
+  alone in IOMMU group 47); nothing passed through or registered.
+- wk-metal-01 `NodeNetworkReceiveDropStorm` (since 20:52Z) = 802.3x PAUSE frames from the core switch under transmit
+  load (corr(drops, tx) 0.96, retransmits 0, errors 0). Left to the responder, with `KargoVerificationBroken`
+  oracle-kargo (21:15Z) and pod `respond-nptm7-window-grace-2715202591` Error (not read).
+- PR #4221 + #4225: storage-ledger PLAN for the unattended Garage move, `LEG3: run`.
+
+## 2026-12-09 (night of 12-08) — primary seat: the unattended Garage move, legs 1 + 2 + the fence
+- Filed both 12-08 second-jail handoffs (hinnavaatlus scan; Prometheus/pve/Garage plan). `intel0` in pve recorded in
+  the hardware repo (8df74ca, local).
+- Leg 1, window seat-1796767502-2778 (22:05–22:16Z): mirror-mcr/docker-io/ghcr replicas intel1 → wk-04 sn530 via
+  numberOfReplicas 2 → 3 → 2; Longhorn dropped the intel1 replica itself on each decrease. Closed `--force` over one
+  named item: island-intake pods `Failed` on the live-pages sidecar's exit 143 (not the move's).
+- Leg 2, window seat-1796768243-9686: snapshots garage-0/garage-2 → 22:26Z delete pod + PVCs with m70s `nvme` fenced
+  ~40 s → both volumes on pm961 → out of the client path → layout v6 (new id 3135ee35b7028947) → converged 23:52Z
+  (85 min) → workers reset, label back 23:53:53Z. Claimed: GarageClusterFlapping, GarageZoneDegraded,
+  GarageClusterDegraded, m70s NodeMemoryMajorPagesFaults / NodeSystemSaturation / NodeDiskIOSaturation. Handed off:
+  RegistryMirrorColdBlobAbandoned (mcr, docker-io) + circles CI #279 — one upstream cold-blob fetch failure at 23:07Z.
+- Fence: PR #4228 (subagent) merged 22:51Z; `scripts/longhorn-tag-disks.sh` applied 23:54Z, second run unchanged.
+- Leg 3 stopped at drafts #4229 / #4230 (subagent): pve role lacks Mapping.Use, the box does not apply VM changes,
+  Talos refuses `machine.disks` under `no_reboot`; the start gate could not be met before 02:00 local anyway.
+- PRs: #4234 (ledger result), #4235 (maintenance-window skill: watch lines through a line monitor, GAPS G8).
+
+## 2026-12-09 day — primary seat: sidecar fix, the Talos VM recreate verb, leg 3 reshaped
+
+- #4245 (subagent, opus): island-intake `live-pages` sidecar traps Argo's SIGTERM and exits 0. Only pod phase was
+  wrong (Workflow `Succeeded`); 19 sitting pods of the last two runs read `Failed`. Proof = the 12-10 05:00Z run.
+- Operator on leg 3: no hand `talosctl patch`; a VM change lands by RECREATE; build the script, run it by hand,
+  the box taking it over is decided later. The box's only VM path is `apply_vm_recreate` (runners, on since 11-14);
+  no Talos-VM row, no tracking item.
+- #4246 (subagent): `node-maintenance recreate <vm> <plan-id>` + `recreate-config`, self-test
+  `node-recreate-self-test` (102 assertions, stubs). Not run against a VM. Read live: wk-02 Ready, no Longhorn
+  disks, pve pool 56.66 %.
+- #4229: body rewritten around the verb; master merged in (conflict in `longhorn-tag-disks.sh`, both blocks kept).
+  /seat-review ×3 (draft = no bot review): r1 blocked on the wk-02 block bypassing `lh_patch` (`--dry-run` would
+  have written) + stale script comments; r2 on tofu comments still describing the in-place landing; r3 APPROVE at
+  448e23a2, CI green, record posted as a PR comment. `longhorn-tag-disks.sh --dry-run` from the branch: rc 0.
+

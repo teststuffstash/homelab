@@ -27,7 +27,7 @@ the recorder's commit. The recorder is
   `gh pr merge --auto` prints no JSON: its answer is an exit status. A world that declares no write has no `schemas/` and no `writes/` directory, and its `provenance.yaml` names no description.
 - **A row's state is the recorded answer with the row's cells applied as value overrides.** An
   override changes the value of a field that exists, or adds a list element copied from a recorded
-  element of the same list. It never removes a field.
+  element of the same list. It never removes a field. A row's fault is apart from its overrides: it replaces the answer of one read — the read fails, answers text that is not JSON, or answers without one named field.
 - **Reading is strict on both sides.** The world answers only a read it holds: an unrecorded read
   fails the case. A component that reads an answer lacking a field its page's schema requires
   treats the answer as unreadable and issues no write; it never substitutes a default.
@@ -74,6 +74,11 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 | `approved` / `recorded-738` | `major-handoff` | oracle-fleet#738 with the bot's APPROVED at head carrying the four headings / as recorded live with `reviews: []` (2026-09-25) |
 | `agent-runtime-guarded`, `agent-runtime-guarded-large`, `oracle-fleet-none` | `scan-guarded` | a remote repo's guard declaration as its `ci.yaml` serves it through the API / a large file / no declaration |
 | `oracle-fleet` | `classify-touches-repo` | a remote repository's `CODEOWNERS` as the API serves it: one entry, owning `.agents/` |
+| `doorbell/<case>` (`collapse`, `switchboard-capacity`, `switchboard-fanout`, `switchboard-routed`, `switchboard-unit`, `fanout`) | `doorbell` | per case, the ring, the pending `coordinate*` workflow list and the `stacks.json` mirror, as the row's cells state them |
+| `unit-fast-path-author`, `unit-fast-path-blocked-on`, `fu143-fast-path-goal-head` | the family of the same name | one recorded PR view, as the row's state cell states it |
+| `session-belt/fast-path`, `session-belt/fast-path-probe-fail` | `session-belt` | the PR view and the answer of the item session pod probe, as the row's state cell states them |
+| `done-phantom-belt`; `c4c5-ambig-decidable/<case>` (`strike-resumable`, `strike-no-resumable`, `no-strike`, `goal-abandoned-branch`, `goal-own-head-merged`) | `done-phantom-belt`; `c4c5-ambig-decidable` | a closed issue still wearing a stale lifecycle label, with a merged PR that strongly links it / goal child #329 with no open PR: its strike comments, the merged PRs and the refs, as the row's cells state them |
+| `fleet-fault-unlatch-<case>` (`cause-closed-green`, `cause-open`, `no-marker`, `probe-fail`, `issue-no-pr-list-unreadable`) | the family of the same name | an `agent/error` issue, its fleet-fault marker and the cause's state, as the row's cell states them |
 | `verdict` / `inert` | `c4c5-infeasible` | an `AGENT_INFEASIBLE:` line as the first characters of a comment / quoted mid-body |
 | `line1` | `blocked-on-anchor` | a `blocked-on:` marker on the ruling comment's first line |
 | `open-pre`, `terminal` | `goal` | an open Goal before its checkpoint with bare / dispositioned members / a closed Goal |
@@ -82,6 +87,8 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 | `pair`, `across`, `spread`, `unknown`, `keyclass`, `noprovider`, `mixed-provider`, `mixed-model` | `fleet-reader-rekey` | `AGENT_STRIKE` populations: one (model, provider) pair / one model across providers / spread across both / unattributed / key-class / no provider / mixed |
 | the clause-coverage world | `clause-coverage` | one issue per enumerated state, `#80`–`#88` (queued, queued-goal, in-progress, review, review-no-fix, review-frozen, blocked, error, done) |
 | (none — env only) | `scan-lane-walk`, `queued-body-tsv`, `reflex-breaker`, `live-worker-pod` | the row's `env` (`ROW=…`, `IN_V_HEAD=…`) constructs the state inside the bridge |
+
+The rows `doorbell/<case>`, `unit-fast-path-author` …, `session-belt/fast-path` …, `done-phantom-belt` … and `fleet-fault-unlatch-<case>` describe each world by its row's cells: unverified — expected to hold nothing the row's cells leave unsaid.
 
 ## Env conditions (cross-cutting)
 

@@ -131,8 +131,53 @@ On the host that owns the device (nx-02 for the SN530 — read the BDF and the v
 
 ```bash
 pvesh create /cluster/mapping/pci --id wk04-sn530 \
-  --map "node=nx-02,path=0000:82:00.0,id=15b7:5009,iommugroup=15" \
+  --map "node=nx-02,path=0000:82:00.0,id=15b7:5009,subsystem-id=15b7:5009,iommugroup=15" \
   --description "WD PC SN530 256G (serial 20364B804395) - wk-04 Longhorn bulk disk, FU-280."
+```
+
+On pve, for wk-02's Intel 7600p (the garage-2 zone disk, 2026-12-09 — `tofu/variables.tf`, the
+wk-02 entry):
+
+```bash
+pvesh create /cluster/mapping/pci --id wk02-intel0 \
+  --map "node=pve,path=0000:04:00.0,id=8086:f1a6,subsystem-id=8086:390b,iommugroup=47" \
+  --description "Intel SSD Pro 7600p 256G (serial BTHH829402EZ256B) - wk-02 Garage zone disk (intel0)."
+```
+
+⚠ **wk-02's VM also needs a root-set QEMU argument, and its disk must be wiped once** (both found
+at the first passthrough, 2026-12-09):
+
+```bash
+qm set 8112 --args "-set device.hostpci0.x-msix-relocation=bar2"   # as root on pve; then `qm start 8112`
+```
+
+- The 7600p keeps its MSI-X table and PBA in one page of BAR 0 (`lspci -vvs 04:00.0`: table at
+  `0x2000`, PBA at `0x2100`), which QEMU refuses: the start fails with `vfio 0000:04:00.0: failed to
+  add PCI capability 0x11 … table & pba overlap`. The argument moves the emulated table to BAR 2.
+  Proxmox accepts `args` from root@pam only, so tofu cannot set it; `proxmox.tf` ignores the
+  attribute. **A recreate of wk-02 therefore stops at tofu's VM start** (the VM is created, stopped,
+  and tainted in state): set the argument, start the VM, finish with
+  `node-maintenance -- recreate-config wk-02` and `up wk-02`, then
+  `mgmt-tf -- untaint -state=/var/lib/mgmt/state/main/terraform.tfstate 'proxmox_virtual_environment_vm.node["wk-02"]'`
+  and a full plan.
+- A disk that was partitioned in an earlier life can keep the **backup** GPT at its end after its
+  start was overwritten. Talos then reads it as partitioned and never formats it, while the kernel
+  (no primary table) creates no partition device: the volume sits `failed`, `open /dev/nvme0n1p1:
+  no such file or directory`. Discard the whole device (`blkdiscard -f`) before its first boot in
+  a guest, or from a privileged pod on the node followed by a reboot.
+
+⚠ **`subsystem-id` is part of the mapping.** One written without it passes the config write and
+fails at VM **start** (found 2026-09-24). Read it with `lspci -nnks <bdf>` (the `Subsystem:` line)
+and check the result against a live one: `pvesh get /cluster/mapping/pci --output-format json`.
+
+⚠ **The role's `Mapping.*` half is per HOST.** pve and nx-02 are separate Proxmox installs, each
+with its own `TerraformProv`, and the role block above is what a NEW host gets. Read 2026-12-09:
+nx-02's role carries `Mapping.Audit` + `Mapping.Use`; pve's, created before any passthrough, did
+not. Before the first passthrough on a host, as root there:
+
+```bash
+pveum role modify TerraformProv --privs "Mapping.Audit Mapping.Use" --append 1
+pveum role list --output-format json | grep -o '{[^}]*TerraformProv[^}]*}'   # both privileges listed
 ```
 
 ⚠ The device must be **alone in its IOMMU group**, or passing it through drags its neighbours with

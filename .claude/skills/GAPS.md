@@ -205,6 +205,14 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `import`, re-plan); a `proxmox_virtual_environment_vm` apply is checked with `qm config`
       against the plan before `node-maintenance up` (2026-10-26).
 
+## intake
+
+- [ ] intake-G1 — an issue body stated a platform mechanism from an old PR's text ("prometheus-operator expands
+      the PVC from a grown volumeClaimTemplate", #4034 from PR #1756) while the 09-17 TICK-LOG already recorded
+      a hand patch; the window found it live. Sighted 2026-12-08 (second jail). The fact now lives in
+      docs/patterns/observability.md (#4218). Fix shape: a "how it applies" claim in a body is read from the
+      owning doc or a live read, not from a PR description.
+
 ## maintenance-window
 
 - [x] maintenance-window-G1 — a fix that addressed only the instances in view, reported as the
@@ -232,14 +240,15 @@ bounded build); handoff-G4 waits on claude-jail#11.
       (2026-10-17; weak resight 10-22, an ArgoCD sync rolling the single-replica gateway).
       **promoted→** triggers + hard rule: urgent is not exempt — incident restarts, key rotations,
       single-replica sync-restarting merges (2026-10-26).
-- [ ] maintenance-window-G8 — the watch's `NEW <name>` line never reached the seat mid-window:
-      `maint watch` ran as a background shell task, which interrupts only on EXIT, so a NEW
-      `UpgradeLeaseInFlight` (07:04Z) was read after `close` and got its outcome late (benign,
-      info/triage none). Sighted 2026-10-28 (merge window #2916/#2915/#2911). Fix shape: the skill
-      says to arm the watch as a line-streaming monitor (each line = a notification), not a
-      background task read only at exit. Resight 2026-11-19 (FU-315 restart window): armed that way
-      (`maint watch … | grep --line-buffered`), the two EXPECTED lines arrived mid-window and were
-      claimed before `close` — the fix shape works; second date → promote into the skill text.
+- [x] maintenance-window-G8 — the watch's `NEW <name>` line never reached the seat mid-window:
+      `maint watch` ran as a background shell task, which interrupts only on EXIT (2026-10-28,
+      11-19, 12-08, 12-09). **promoted→** §Arm the watch: a line monitor tails the watch's output
+      file and is re-armed on expiry; the watch stays the lease-renewing background task (2026-12-09).
+- [ ] maintenance-window-G9 — `host-maintenance.sh down pve` failed its cp leg (rc 1) on a post-shutdown
+      cilium read that was UNREADABLE for a moment although cp-01 had shut down cleanly; the message used the
+      upgrade path's "after the install" wording. Sighted 2026-12-08 (second jail). Improvised: `maint
+      cilium-check`, then a second `down pve` (it resumed correctly). Fix shape: retry that read before
+      failing the step.
 
 ## opnsense-as-code
 
@@ -265,6 +274,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [x] second-jail-G1 — rule 1 named only `/workspace/homelab`; a session reset and fast-forwarded
       the operator's `/workspace` checkout unasked (~2026-10-17). **promoted→** rule 1 covers every
       operator checkout under `/workspace`; rewriting one needs the operator's say (2026-10-26).
+      Resight 2026-12-08: a hardware-repo market read was parked as a patch under this rule; operator:
+      "do the hardware repo change, only homelab is off limits to second jail" (agrees with G2's promotion).
 - [x] second-jail-G2 — rule 2 over-applied to the hardware repo ("you can edit the hardware repo",
       2026-10-13). **promoted→** rule 2's list is homelab's records; other repos follow their own
       protocol (2026-10-26).
