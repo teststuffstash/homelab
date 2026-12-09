@@ -16172,3 +16172,19 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - Leg 3 stopped at drafts #4229 / #4230 (subagent): pve role lacks Mapping.Use, the box does not apply VM changes,
   Talos refuses `machine.disks` under `no_reboot`; the start gate could not be met before 02:00 local anyway.
 - PRs: #4234 (ledger result), #4235 (maintenance-window skill: watch lines through a line monitor, GAPS G8).
+
+## 2026-12-09 day — primary seat: sidecar fix, the Talos VM recreate verb, leg 3 reshaped
+
+- #4245 (subagent, opus): island-intake `live-pages` sidecar traps Argo's SIGTERM and exits 0. Only pod phase was
+  wrong (Workflow `Succeeded`); 19 sitting pods of the last two runs read `Failed`. Proof = the 12-10 05:00Z run.
+- Operator on leg 3: no hand `talosctl patch`; a VM change lands by RECREATE; build the script, run it by hand,
+  the box taking it over is decided later. The box's only VM path is `apply_vm_recreate` (runners, on since 11-14);
+  no Talos-VM row, no tracking item.
+- #4246 (subagent): `node-maintenance recreate <vm> <plan-id>` + `recreate-config`, self-test
+  `node-recreate-self-test` (102 assertions, stubs). Not run against a VM. Read live: wk-02 Ready, no Longhorn
+  disks, pve pool 56.66 %.
+- #4229: body rewritten around the verb; master merged in (conflict in `longhorn-tag-disks.sh`, both blocks kept).
+  /seat-review ×3 (draft = no bot review): r1 blocked on the wk-02 block bypassing `lh_patch` (`--dry-run` would
+  have written) + stale script comments; r2 on tofu comments still describing the in-place landing; r3 APPROVE at
+  448e23a2, CI green, record posted as a PR comment. `longhorn-tag-disks.sh --dry-run` from the branch: rc 0.
+
