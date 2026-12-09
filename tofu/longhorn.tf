@@ -424,9 +424,9 @@ resource "kubernetes_storage_class" "longhorn_scratch" {
 # an existing volume, so this is a NEW class and consumers migrate by PVC recreation. Binding
 # WAITS for the consumer: with Immediate, Longhorn would place the replica before the scheduler
 # picked a node, and strict-local would then pin the pod to wherever Longhorn guessed. No
-# diskSelector on purpose — the consumer's node affinity is the fence (one disk per zone node),
-# and m70s's disk carries no tier tag (longhorn-tag-disks.sh). Placement rulings + measured
-# engine overhead: docs/storage-ledger.md §2026-09-07.
+# diskSelector on the class YET: the zone disks carry `garage` and the six volume CRs select it
+# (longhorn-tag-disks.sh backfill); the class REPLACE is pending (ledger §2026-12-08/09).
+# Placement rulings + measured engine overhead: docs/storage-ledger.md §2026-09-07.
 resource "kubernetes_storage_class" "longhorn_local_xfs" {
   metadata { name = "longhorn-local-xfs" }
   storage_provisioner    = "driver.longhorn.io"
@@ -445,7 +445,7 @@ resource "kubernetes_storage_class" "longhorn_local_xfs" {
 # ---- Node-local std singles for CNPG (ADR-114: engines replicate, storage stores singles) ------
 # The Postgres sibling of longhorn-local-xfs: replica=1 + strict-local, but FENCED to the std tier.
 # longhorn-local-xfs has no diskSelector (the Garage pods' zone affinity is its fence), which would
-# let a CNPG volume land on m70s's untagged PM961 — the Garage zone's DEDICATED disk. Here the
+# let a CNPG volume land on m70s's PM961 — the Garage zone's DEDICATED disk (tag `garage`). Here the
 # fence is `std`, and the consumer's node affinity must name nodes that have a std disk: a pod
 # scheduled onto a diskless node (wk-01/wk-04 today) gets a volume that can never place. The
 # CNPG Clusters pin `topology.kubernetes.io/zone In [hp-01, m70s]` for exactly that reason —

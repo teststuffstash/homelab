@@ -284,18 +284,20 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
 
 - **Layout:** `wk-metal-01` (500G MX500), `wk-metal-04` (its 256G 7600p `intel1` since the
   2026-09-09 rotation — it was the 500G SATA at build-out), and — since 2026-09-07 —
-  **`m70s`** (512G Micron 2300) as the real third zone; the interim `proxmox`/wk-02 zone was never
+  **`m70s`** (its dedicated 256G `pm961` since the 2026-12-08 rotation — the 512G Micron 2300
+  before) as the real third zone; the interim `proxmox`/wk-02 zone was never
   built. Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone at
-  build-out, 130.4 GiB/zone since (layout v5, read 2026-10-31),
+  build-out, 130.4 GiB/zone since (layout v6 since 2026-12-08 — [ledger](storage-ledger.md) §2026-12-08/09),
   balanced (usable = smallest zone); the reclaimed footprint is Garage's own old
   `longhorn-bulk` 150Gi×2 + the 30Gi std meta volume, freed when the last pre-build-out pod
   rotated onto the new class.
 - **Storage:** each pod's two PVCs on **`longhorn-local-xfs`** (`tofu/longhorn.tf`: replica 1,
   `fsType: xfs`, `strict-local`, `WaitForFirstConsumer`, no diskSelector — the pod's zone
-  affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the fence. The
-  fence is per NODE, not per disk: on m70s garage-1's volumes sit on the std-tagged Micron `nvme`,
-  not its dedicated untagged `pm961` (empty, read 2026-10-31 — [ledger](storage-ledger.md)
-  §the selector-less audit). One pod per zone by required anti-affinity on
+  affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the NODE fence.
+  The DISK fence is the Longhorn tag `garage` on the zone disks plus `diskSelector: [garage]` on
+  the six volume CRs (`scripts/longhorn-tag-disks.sh`, re-run after a rotation): garage-0 on
+  wk-metal-04 `intel1` and garage-1 on m70s `pm961`, each alone on its disk; garage-2 on wk-metal-01
+  `mx500`, shared with `bulk` ([ledger](storage-ledger.md) §2026-12-08/09). One pod per zone by required anti-affinity on
   `topology.kubernetes.io/zone`; a pod whose node is down stays Pending rather than following a
   reschedule into another zone, which is what keeps `layout assign -z` true.
 - **Layout ops discipline** (garagehq layout doc): stage assigns, review `layout show`, ONE
