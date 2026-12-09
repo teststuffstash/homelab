@@ -538,7 +538,8 @@ that wants a window, on the main root, i.e. through the box.
 first Longhorn disk lands on an nx node and wk-04 is untainted (so the nx-01 argument above — "no
 Garage pod tolerates the taint" — does not carry over). Result: **still not a gate.**
 `longhorn-local-xfs` is fenced by its consumer's **required** node affinity, read live — the Garage
-StatefulSet pins `topology.kubernetes.io/zone In [wk-metal-01, wk-metal-04, m70s]`, and wk-04's zone
+StatefulSet pins `topology.kubernetes.io/zone In [wk-metal-01, wk-metal-04, m70s]` (since 2026-12-09:
+`[wk-metal-04, m70s]`, or `proxmox` with the `homelab.io/garage-disk` label), and wk-04's zone
 is `nx-02`, so a zone volume cannot be scheduled there at all. `longhorn-local-std` selects `std`;
 wk-04's disk is `bulk`. `longhorn-static` still has zero consumers fleet-wide. The fence for
 `longhorn-local-xfs` is therefore the one `tofu/longhorn.tf` claims it is — *"the consumer's node
@@ -1106,7 +1107,7 @@ grow it when a std disk joins another untainted zone. hp-01's retirement (fleet-
 must move its instances onto the replacement std box first. Stack clusters (oracle-pg) keep the
 default class until the zone list becomes a node label a stack can name (FU-137).
 
-## 2026-12-08/09 — Garage onto dedicated disks: legs 1 and 2 and the fence ran, leg 3 is two draft PRs
+## 2026-12-08/09 — Garage onto dedicated disks: legs 1 and 2 and the fence ran overnight, leg 3 the next evening
 
 Operator order 2026-12-08: run unattended overnight (the plan: PR #4221, `LEG3: run` #4225). Target:
 each Garage zone on a disk that holds nothing else — m70s `pm961`, wk-metal-04 `intel1`, and the
@@ -1156,7 +1157,7 @@ garage-2 lives there; the six Garage volume CRs carry `spec.diskSelector: [garag
 until it does. Still open, for an attended session: the `diskSelector` on `longhorn-local-xfs`
 itself (a class REPLACE through the management box) and `allow-empty-disk-selector-volume=false`.
 
-**Leg 3 — garage-2 to the Intel on pve: NOT run; two draft PRs.** Leg 2 converged at 01:52 local,
+**Leg 3 — garage-2 to the Intel on pve: not run that night; two draft PRs.** Leg 2 converged at 01:52 local,
 so the start gate (`garage:disruption_allowed` at 1 for 30 minutes) could not be met before the
 plan's 02:00 limit in any case. Building the prerequisites found
 steps the plan did not have, which is the plan's stop condition:
@@ -1174,7 +1175,50 @@ steps the plan did not have, which is the plan's stop condition:
 PR #4229 (wk-02 `hostpci` + `intel0` as a `garage` disk + the node label `homelab.io/garage-disk`)
 carries the apply runbook; PR #4230 (the affinity change) carries the safe order. The disk on pve:
 `0000:04:00.0`, alone in IOMMU group 47, x4 at 8 GT/s, blank, SMART clean; nothing is mapped or
-passed through. garage-2 stays on wk-metal-01 `mx500`.
+passed through. garage-2 stayed on wk-metal-01 `mx500` until the next evening (below).
+
+**Leg 3 as run (2026-12-09, attended; 16:20 → 19:50 UTC).** PRs #4229, #4248 and #4230.
+
+- **wk-02 recreated with the disk** through `node-maintenance recreate` (its first live run). The
+  apply replaced the VM and then failed at VM start: QEMU refuses the 7600p's MSI-X layout under
+  passthrough. Root set `x-msix-relocation=bar2` on VM 8112, the VM started, and the run was
+  finished by hand (`recreate-config`, `up`, `untaint` on the box). Proxmox takes that argument
+  from root@pam only, so `proxmox.tf` ignores `kvm_arguments` (#4248); the root step and what a
+  later recreate of wk-02 looks like are in [`tofu/README.md`](../tofu/README.md) §PCI passthrough.
+- **The disk was not blank.** A backup GPT at its end survived while its start held random data;
+  Talos read it as partitioned and never formatted it, the kernel created no partition device.
+  `blkdiscard -f` from a privileged pod and a reboot: `/var/lib/longhorn/intel0`, xfs, 251 GiB.
+  A 4 MiB write/read-back through the passthrough matched.
+- **Rotation** (recipe: garage.md step 8, fifth run; order: PR #4230's body). `partition: 2` on
+  the StatefulSet survived an ArgoCD refresh. #4230 merged 17:17 → garage-2 Pending, the other two
+  pods untouched → claims + pod deleted 17:17:43 → new pod Running on wk-02 at 17:18:05, both
+  replicas on `intel0` → out of the client path → layout v7 at 17:18:43 (new id
+  `22502b15172e1747` in zone `proxmox`, old id `39495e4eb99d1629` removed, `skip-dead-nodes`),
+  `repair tables` + `repair blocks` at 8 workers / tranquility 0.
+- **Converged in about 2 h** (85 min on leg 2): one live layout version at 19:09, queues under
+  1000 by about 19:20, equal table counts on the three nodes, zero resync errors. Workers back
+  to 1 / 2 and the pod labelled in at 19:25; `partition: 0` at 19:31, garage-1 restarted 19:32
+  and garage-0 19:37 (the ordinary roll). Afterwards: three zones, `Zone redundancy: maximum`,
+  write probe green, the 17 Crossplane Garage resources Ready.
+- **What limited it: the metadata phase through the Longhorn v1 engine, not the disk.** While the
+  tables synced, `meta-garage-2`'s device took 4.4k–6.7k writes/s at 4.4 KiB and sat at 85–90 %
+  busy; the NVMe under it was 9–11 % busy. The block queue fell ~9k per 5 minutes during that
+  phase and ~40k per 5 minutes once the layout had one live version. Bytes: 203.3 GB onto the NVMe
+  in 150 minutes = 158.6 GB metadata + 44.8 GB data, so Longhorn added none and the ~6× is LMDB
+  (one transaction per synced entry, `metadata_fsync = true`). wk-02 (4 vCPU) ran at ~79 % busy;
+  the instance-manager pod at 0.9–1.6 cores. The NVMe saw 0.1 flush/s under those synced writes —
+  counter evidence for FU-223's fsync question, not a crash test. Metadata volume afterwards:
+  2.3 GB (garage-1 2.5 GB, garage-0 11.6 GB).
+- **Client side while two pods served:** zero 5xx; S3 p99 peaked at 1.61 s (garage-0) and 2.41 s
+  (garage-1). One write-probe run failed (PUT and GET) at 18:22–18:23, from a probe pod on
+  hp-01; cause not found. The per-pod availability panel read 98.3 % for an hour: garage-2's own
+  `/health` did not answer for the minute its pod was re-created.
+- Alerts under the window: `GarageClusterFlapping`, `GarageZoneDegraded`, `GarageClusterDegraded`,
+  `GarageDisruptionBlocked`, `KubeStatefulSetUpdateNotRolledOut` (the hold), `NodeRebooted` (wk-02),
+  and `RegistryMirrorColdBlobAbandoned` (wk-02 re-pulling its images; no pull failed).
+- `storage:disk_headroom_at_caps_bytes`: `intel0` 53.7 GiB (the same as `pm961` and `intel1`);
+  wk-metal-01 `mx500` carries `bulk` alone again — garage-2's two volumes are gone from it, and it
+  reads −17.3 GiB at caps with its six remaining `bulk` replicas (410 GiB scheduled).
 
 ## FU-093 tracker history (moved from the tracker item 2026-12-06)
 

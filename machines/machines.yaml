@@ -279,8 +279,8 @@ machines:
                        # replicas of a volume inside the twin. The selector-less classes were
                        # checked too, as the ledger's Requirements row demands before a first disk
                        # lands: `longhorn-local-xfs` is fenced by its consumer's REQUIRED node
-                       # affinity (the Garage StatefulSet pins zone In [wk-metal-01, wk-metal-04,
-                       # m70s] — nx-02 is not in it), `longhorn-local-std` selects `std`, and
+                       # affinity (the Garage StatefulSet pins zone In [wk-metal-04, m70s], or
+                       # `proxmox` with the garage-disk label — nx-02 is not in it), `longhorn-local-std` selects `std`, and
                        # `longhorn-static` has zero consumers fleet-wide.
                        # ⚠ RE-ASK the moment a SECOND `bulk` disk lands on an nx node — that is
                        # when the zone names must collapse. Renaming a zone after replicas land
@@ -461,7 +461,7 @@ machines:
     kind: metal
     zone: wk-metal-01
     label: "`wk-metal-01` (ThinkPad X240, PXE)"
-    role: k8s worker, compute tier (tainted, 8GB) + Longhorn bulk tier + the garage-2 zone — NO rides
+    role: k8s worker, compute tier (tainted, 8GB) + Longhorn bulk tier — NO rides
     hardware: Lenovo ThinkPad X240
     cpu_cores: 4         # 2C / 4T
     memory_gb: 8
@@ -475,7 +475,8 @@ machines:
     # ThinkPad X240 — 500GB Crucial MX500 SATA SSD (confirmed via `talosctl get disks`).
     # Haswell → AVX2.
     #
-    # ⚠ NO RIDES ON THIS BOX — it carries the garage-2 zone. `kata: true` was set 2026-07-14
+    # ⚠ NO RIDES ON THIS BOX — it carried the garage-2 zone until 2026-12-09 (now on wk-02), and
+    # the ruling has not been re-asked since. `kata: true` was set 2026-07-14
     # (docker-capable agent workers on all 3 laptops) and REMOVED 2026-09-16: docs/storage-ledger.md
     # §"a Garage zone node's envelope" requires >= 4 threads at desktop clocks, ~2 cores free at
     # peak and 16 GB, and names "no rides on the node" — this box is 2C/4T ULV with 8 GB and fails

@@ -12,7 +12,7 @@ go to a separate single-node backup Garage outside Longhorn ([`longhorn-backup.m
   tunnel, no public LoadBalancer. Admin (3903) + RPC (3901) never leave the cluster.
 - **Region:** `garage` (S3 clients must set this). **Addressing:** path-style.
 
-> **rf=3 across three physical zones** (wk-metal-04 / m70s / wk-metal-01, one pod each on replica-1
+> **rf=3 across three physical zones** (wk-metal-04 / m70s / `proxmox` = wk-02's passed-through NVMe, one pod each on replica-1
 > `longhorn-local-xfs`) since 2026-09-07 (ADR-114; §Target architecture below). The bytes are data;
 > the layout/config is code. (It began as a single-node rf=1 trial.)
 
@@ -282,12 +282,14 @@ engines replicate; storage stores singles — the same ruling moves CNPG to
 replica-1 storage + *required* zone anti-affinity). Zones come from `machines.yaml`'s `zone`
 field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM = `proxmox`.
 
-- **Layout:** `wk-metal-01` (500G MX500), `wk-metal-04` (its 256G 7600p `intel1` since the
-  2026-09-09 rotation — it was the 500G SATA at build-out), and — since 2026-09-07 —
-  **`m70s`** (its dedicated 256G `pm961` since the 2026-12-08 rotation — the 512G Micron 2300
-  before) as the real third zone; the interim `proxmox`/wk-02 zone was never
-  built. Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone at
-  build-out, 130.4 GiB/zone since (layout v6 since 2026-12-08 — [ledger](storage-ledger.md) §2026-12-08/09),
+- **Layout:** `wk-metal-04` (its 256G 7600p `intel1` since the 2026-09-09 rotation — it was the
+  500G SATA at build-out), **`m70s`** (the real third zone since 2026-09-07; its dedicated 256G
+  `pm961` since the 2026-12-08 rotation — the 512G Micron 2300 before), and — since the 2026-12-09
+  rotation — **`proxmox`**, which is wk-02 alone: the second 256G 7600p `intel0`, passed through
+  from pve's x16 slot (the zone was `wk-metal-01`'s 500G MX500 until then; the affinity ANDs the
+  node label `homelab.io/garage-disk` onto the zone, so no other pve VM qualifies).
+  Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone at
+  build-out, 130.4 GiB/zone since (layout v7 since 2026-12-09 — [ledger](storage-ledger.md) §2026-12-08/09),
   balanced (usable = smallest zone); the reclaimed footprint is Garage's own old
   `longhorn-bulk` 150Gi×2 + the 30Gi std meta volume, freed when the last pre-build-out pod
   rotated onto the new class.
@@ -296,8 +298,8 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
   affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the NODE fence.
   The DISK fence is the Longhorn tag `garage` on the zone disks plus `diskSelector: [garage]` on
   the six volume CRs (`scripts/longhorn-tag-disks.sh`, re-run after a rotation): garage-0 on
-  wk-metal-04 `intel1` and garage-1 on m70s `pm961`, each alone on its disk; garage-2 on wk-metal-01
-  `mx500`, shared with `bulk` ([ledger](storage-ledger.md) §2026-12-08/09). One pod per zone by required anti-affinity on
+  wk-metal-04 `intel1`, garage-1 on m70s `pm961` and garage-2 on wk-02 `intel0`, each alone on its
+  disk ([ledger](storage-ledger.md) §2026-12-08/09). One pod per zone by required anti-affinity on
   `topology.kubernetes.io/zone`; a pod whose node is down stays Pending rather than following a
   reschedule into another zone, which is what keeps `layout assign -z` true.
 - **Layout ops discipline** (garagehq layout doc): stage assigns, review `layout show`, ONE
