@@ -91,8 +91,13 @@ resource "proxmox_virtual_environment_vm" "node" {
   # live VM), because both axes live in this one string. That is why FU-235's declared-vs-live
   # diff had to land first — `mgmt_node_drift{axis="schematic"}` is the detector now. To rebuild a
   # VM on a new image deliberately, plan it with `-replace` and read the plan (mgmt-tf, FU-248).
+  #
+  # `kvm_arguments` (Proxmox `args:`) is ignored because tofu cannot own it: Proxmox lets only
+  # root@pam write `args`, and the provisioner token is not root. wk-02 carries one, set by hand
+  # as root, without which the VM does not start (the 7600p's MSI-X layout — tofu/README.md
+  # §PCI passthrough). Unignored, every plan would try to remove it and fail on the write.
   lifecycle {
-    ignore_changes = [disk[0].file_id]
+    ignore_changes = [disk[0].file_id, kvm_arguments]
   }
 
   # Static IP handed to Talos via the nocloud datasource.
