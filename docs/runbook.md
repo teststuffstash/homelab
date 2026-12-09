@@ -645,6 +645,33 @@ recreated (a pending `proxmox_virtual_environment_vm` replace — a new seed `fi
 change), do it one VM at a time, and **apply exactly the plan you read**: `mgmt-tf apply` takes a
 plan id only (#1827), so the scope rides inside the plan.
 
+**A worker VM goes through the verb** (attended, since 2026-12-09; its status is in
+[`management-box.md` §The capability ledger](management-box.md#the-capability-ledger--what-the-box-has-been-tested-doing-on-its-own-fu-097)):
+
+```bash
+# 1. plan it (either shape below), READ it, keep the id
+devbox run mgmt-tf -- plan '-replace=proxmox_virtual_environment_vm.node["wk-02"]' \
+                           '-replace=talos_machine_configuration_apply.node["wk-02"]'
+# 2. every refusal check, nothing touched
+DRY=1 devbox run node-maintenance -- recreate wk-02 <plan-id>
+# 3. the run: window → down → apply → config → up → verify → close
+devbox run node-maintenance -- recreate wk-02 <plan-id>
+# 4. afterwards: `No changes`, or only in-place no_reboot config updates; its apply restamps the box
+devbox run mgmt-tf -- plan
+```
+
+The plan shapes it accepts, what it refuses, its exit codes and env are in the verb's own comment
+([`scripts/node-maintenance.sh`](../scripts/node-maintenance.sh) §recreate). Two shapes: **`-replace`
+on the VM and on its config apply** when nothing else is pending in the root (an nx-02 VM's address
+is `.nx02_node["<vm>"]`), or the **`-exclude` shape of step 2 below** when the VM's replace is
+already pending beside other changes — then also exclude the VM's own
+`talos_machine_configuration_apply`, and the verb finishes the fresh VM out of maintenance mode
+itself. A control plane is refused: its recreate is an etcd membership change and has no verb. A
+run that stops after acting leaves its window open and prints the hand step that is left;
+`node-maintenance -- recreate-config <vm>` is step 5 below as code.
+
+**By hand** — what the verb does, and the fallback when it stops:
+
 1. **Read placement first** — Longhorn replicas and CNPG instances on the VM (the
    `node-maintenance.sh preflight <vm>` output), and the hypervisor's thin pool
    (`pve_lvm_thin_pool_data_percent`, §Reclaiming thin-pool space below). Open a window
@@ -661,7 +688,8 @@ plan id only (#1827), so the scope rides inside the plan.
    `-replace` beside `-exclude` is ignored silently.
 4. `MGMT_YES=1 devbox run mgmt-tf -- apply <plan-id>`.
 5. **If the fresh VM sits in maintenance mode** (the config apply did not land): finish it outside
-   the tofu graph. Render its config on the box —
+   the tofu graph — `devbox run node-maintenance -- recreate-config <vm>`, or by hand: render its
+   config on the box —
    `echo 'nonsensitive(data.talos_machine_configuration.node["<vm>"].machine_configuration)' | devbox run mgmt-tf -- console > <scratch>/<vm>.yaml`
    (0600; strip the console's `<<EOT`/`EOT` lines; never print it: it carries the cluster's keys) — then
    `talosctl apply-config --insecure -n <ip> -e <ip> -f <scratch>/<vm>.yaml`, then shred the file.

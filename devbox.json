@@ -361,6 +361,9 @@
       "runner-maint-self-test": [
         "bash scripts/runner-maintenance-self-test.sh"
       ],
+      "node-recreate-self-test": [
+        "bash scripts/node-recreate-self-test.sh"
+      ],
       "jail-cluster": [
         "bash scripts/jail-cluster.sh \"$@\""
       ],

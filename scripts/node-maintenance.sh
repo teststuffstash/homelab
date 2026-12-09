@@ -23,6 +23,15 @@
 #                                                        pass; 1 = any fails or cannot be read. Never cordons,
 #                                                        drains or opens a window: the reconciler's health
 #                                                        gate for clearing a failed-verb park (FU-276, #1884)
+#   bash scripts/node-maintenance.sh recreate  <vm> <plan-id>   # ATTENDED: one worker VM through a tofu
+#                                                        REPLACE, end to end — the saved plan must be
+#                                                        exactly that VM's recreate; window → down →
+#                                                        apply → config → up → verify → close. Plan
+#                                                        shapes, refusals, exit codes, env: §recreate
+#                                                        below; docs/runbook.md §Recreating a Talos VM
+#   bash scripts/node-maintenance.sh recreate-config <vm>   # a fresh VM found in Talos maintenance mode
+#                                                        gets its config (rendered on the box, never
+#                                                        printed or kept) — `recreate` calls it
 #   bash scripts/node-maintenance.sh workload-health   # READ-ONLY, fleet-wide, no node: one JSON line per
 #                                                        workload (top owner) — key, class, revision,
 #                                                        healthy, reason, since. The fleet rollout's
@@ -816,7 +825,7 @@ assert_wip1() {
   fail "WIP 1: another window looks open — $(tr '\n' ' ' <<<"$busy")"; return 1
 }
 
-prom() { curl -sS --max-time 15 --data-urlencode "query=$1" "$PROM/api/v1/query"; }  # `order` only
+prom() { curl -sS --max-time 15 --data-urlencode "query=$1" "$PROM/api/v1/query"; }  # `order` + `recreate`'s pool read
 
 # ── Disruption budgets, read generically ─────────────────────────────────────────────────────────
 # ADR-132 §4's fleet floor, as far as budgets carry it. A service that must not lose a member right
@@ -1603,6 +1612,273 @@ upgrade_behind() {
   ok "upgrade-behind ($scope): all ${total} node(s) at their declared version"
 }
 
+# ---------------------------------------------------------------- recreate
+# ATTENDED: one Talos WORKER VM through a tofu replace, end to end (operator ruling 2026-12-09) —
+# the hand recipe of docs/runbook.md §"Recreating a Talos VM" as one verb, in the shape
+# scripts/runner-maintenance.sh `run` took for the ci-runner VMs. REPORT-ONLY: it never reverts.
+#
+# WHY a recreate at all, when nocloud VMs upgrade in place (ADR-014 as amended): some changes only
+# a fresh VM takes — a root-disk shrink (wk-02, 2026-09-14), a new seed image, and `machine.disks`,
+# which Talos refuses under the `no_reboot` config apply (tofu/talos.tf) but a first boot takes
+# whole. And the hand recipe is where 2026-09-16 went wrong
+# (docs/incidents/2026-09-16-targeted-apply-replaced-three-vms.md).
+#
+# THE PLAN IS THE OPERATOR'S; the verb judges its CONTENT, never its flags (`mgmt-tf summary`).
+# Two plan shapes pass, both made on the box and read before the id is handed over:
+#   A. `-replace` BOTH the VM and its config apply, nothing else pending in the root:
+#        devbox run mgmt-tf -- plan '-replace=proxmox_virtual_environment_vm.node["<vm>"]' \
+#                                   '-replace=talos_machine_configuration_apply.node["<vm>"]'
+#      (`.nx02_node["<vm>"]` for an nx-02 VM.) The fresh VM takes its config from tofu's own create —
+#      the shape of the 2026-09-14 wk-02 recreate. NEVER beside `-exclude` (the `-replace` is then
+#      silently ignored) and never with `-target` (it drags in every other VM's pending replace).
+#   B. the runbook's `-exclude` shape, for a VM whose replace is ALREADY pending from the
+#      declaration while other resources have pending changes too: exclude all of those, and the
+#      VM's own config apply. The plan then replaces the VM alone, the fresh VM boots into Talos
+#      maintenance mode, and the verb finishes it (`recreate-config`, below).
+# Refused (3), before anything is touched:
+#   - no VM replace, a second VM changed in any way, another VM's name, an update instead of a replace
+#   - any change that is not keyed `["<vm>"]` (RECREATE_ALLOW=<address regex> admits one the
+#     operator has read, e.g. the seed image file a schematic change re-downloads)
+#   - the VM's config apply UPDATED in place rather than replaced: tofu would run an authenticated
+#     in-place apply against a machine that has no config yet — add the second `-replace` (shape A)
+#     or exclude it (shape B)
+#   - a control plane (etcd membership is its own problem), a metal node, an undeclared name
+#   - another live declared window; the hypervisor's thin pool at or above RECREATE_POOL_MAX (80 %,
+#     the PveThinPool warning line — a recreate writes a new VM disk before the old one is trimmed
+#     away) or unreadable; a Longhorn volume whose LAST replica is on the node (a recreate destroys
+#     the VM's disk; RECREATE_REPLICAS_OK=1 asserts each one sits on a passed-through disk)
+# Then: its own maintenance window (`--node`, a fixed term) → `down` (preflight, settle, drain,
+# shutdown; FORCE=1 passes through) → `MGMT_YES=1 mgmt-tf apply <plan-id>` → the fresh VM: Ready, or
+# found in maintenance mode and finished by `recreate-config` → `up` (uncordon, Longhorn back, the
+# node silences closed) → `verify` until it passes (≤ VERIFY_TIMEOUT) → the window's own `check`
+# until clean (≤ COMPARE_SETTLE) → `close`. A failure after `down` leaves the window open and says
+# what to run by hand. Passing the plan id IS the confirmation.
+#
+# The Node object is KEPT, never deleted: the fresh kubelet re-registers under the same name and IP
+# (2026-09-14, wk-02; 2026-09-16, three VMs), and `kubernetes_node_taint` / the zone labels live on
+# that object. ⚠ A Longhorn disk that lived on the VM's own root disk comes back
+# Ready=False/DiskFilesystemChanged (a new disk UUID under the old record — #3044); the verb prints
+# the node's registered disks before it acts, and removing a stale record is a hand step.
+#
+# `recreate-config <node>` is runbook step 5 as code, callable alone after a failed run: only when
+# the VM ANSWERS in maintenance mode (`talosctl get disks --insecure` — a configured node refuses
+# that with "certificate required"), render its config on the box (`mgmt-tf console`, at MGMT_REF),
+# into a 0600 file under a 0700 temp dir, check it (a worker config, `talosctl validate`), apply it
+# `--insecure`, shred the file. The config carries the cluster's keys: never printed, never kept.
+#
+# Exit: 0 ok · 1 failed after acting (window left open) · 2 `down` refused (window closed, nothing
+# applied) · 3 refused before any window · 64 usage. DRY=1 runs the refusal checks and stops (0).
+# Env: RECREATE_POOL_MAX, RECREATE_ALLOW, RECREATE_REPLICAS_OK, RECREATE_BOOT_WAIT (600 s),
+#      VERIFY_TIMEOUT (900 s), COMPARE_SETTLE (900 s), RECREATE_EVIDENCE_DIR (~/.claude/node-recreate),
+#      MGMT_REF (recreate-config alone: the ref to render from), and `down`/`up`'s own (FORCE, SETTLE_TIMEOUT, …).
+RECREATE_POOL_MAX="${RECREATE_POOL_MAX:-80}"     # % — refuse at or above
+RECREATE_ALLOW="${RECREATE_ALLOW:-}"             # extended regex of extra plan addresses the operator admits
+RECREATE_BOOT_WAIT="${RECREATE_BOOT_WAIT:-600}"  # s — the fresh VM: Ready or maintenance mode, before `up` takes over
+RECREATE_POLL="${RECREATE_POLL:-10}"
+VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-900}"          # s — `verify` green after `up`
+COMPARE_SETTLE="${COMPARE_SETTLE:-900}"          # s — the window's check clean after verify
+MGMT_TF="${MGMT_TF:-$REPO/mgmt/scripts/mgmt-tf.sh}"
+MAINT="${MAINT_WINDOW:-$REPO/scripts/maintenance-window.sh}"
+SEATWIN="${SEAT_WINDOW:-$REPO/agents/seat-window.sh}"
+NM_SELF="${NM_SELF:-$0}"                         # the acting sub-verbs (down/up/verify) run as their own process
+
+# The declaration's facts for $NODE → VM_ROLE VM_IP VM_HV. Non-zero = not a declared VM.
+vm_facts() {
+  local decl; decl="$(vm_decl)"; [ -n "$decl" ] || return 1
+  VM_ROLE="$(grep -oE 'role *= *"[^"]+"' <<<"$decl" | sed 's/.*"\(.*\)"/\1/' | sed -n 1p)"
+  VM_IP="$(grep -oE 'ip_cidr *= *"[^"/]+' <<<"$decl" | sed 's/.*"//' | sed -n 1p)"
+  VM_HV="$(grep -oE 'hypervisor *= *"[^"]+"' <<<"$decl" | sed 's/.*"\(.*\)"/\1/' | sed -n 1p)"; VM_HV="${VM_HV:-pve}"
+  [ -n "$VM_ROLE" ] && [ -n "$VM_IP" ]
+}
+
+# The saved plan must be exactly this VM's recreate. Prints one line: "ok <config-mode> <plan-sha> …"
+# or the refusal. <config-mode>: tofu = the plan re-creates the node's config apply; maintenance =
+# it does not touch it, so the fresh VM waits in maintenance mode for `recreate-config`, which
+# renders at <plan-sha> (the commit the plan was made from; "-" when the summary names none).
+recreate_scope() { # <plan-id>
+  local out j line
+  out="$(bash "$MGMT_TF" summary "$1" 2>&1)" || { echo "plan $1 unreadable: $(tail -n 2 <<<"$out" | tr '\n' ' ')"; return 1; }
+  j="$(sed -n 's/^MGMT_SUMMARY //p' <<<"$out" | tr -d '\r')"
+  jq -e '.changes | type == "array"' >/dev/null 2>&1 <<<"$j" || { echo "plan $1: no readable summary"; return 1; }
+  line="$(jq -r --arg n "$NODE" --arg allow "$RECREATE_ALLOW" '
+    def mine: .address | endswith("[\"" + $n + "\"]");
+    def show: map("\(.address)=\(.actions | join("+"))") | join(", ");
+    [.changes[] | select(.type == "proxmox_virtual_environment_vm")] as $v
+    | [.changes[] | select(.type != "proxmox_virtual_environment_vm")] as $o
+    | [$o[] | select(mine | not) | select($allow == "" or (.address | test($allow) | not))] as $x
+    | [$o[] | select(.type == "talos_machine_configuration_apply" and mine)] as $c
+    | if ($v | length) == 0 then "plan replaces no VM — plan it with -replace on the VM and on its talos_machine_configuration_apply (docs/runbook.md)"
+      elif ($v | length) > 1 then "plan changes \($v | length) VMs (\($v | map("\(.name)=\(.actions | join("+"))") | join(", "))) — one VM per run, and no other VM may change"
+      elif $v[0].name != $n then "plan changes VM \($v[0].name) (\($v[0].address)), not \($n)"
+      elif ($v[0].actions | sort) != ["create", "delete"] then "plan does not REPLACE \($n) (actions: \($v[0].actions | join("+")))"
+      elif ($x | length) > 0 then "plan carries \($x | length) change(s) outside \($n): \($x | show) — only resources keyed [\"\($n)\"] ride a recreate (RECREATE_ALLOW admits an address you have read)"
+      elif ($c | length) > 0 and ([$c[] | select(.actions | index("create"))] | length) == 0
+        then "plan UPDATES \($c[0].address) in place — tofu would run that against a VM with no config yet; plan with -replace on it too, or -exclude it"
+      else "ok \(if ($c | length) > 0 then "tofu" else "maintenance" end) \(.plan_sha // "" | if test("^[0-9a-f]{7,40}$") then . else "-" end) \($v[0].address) replace; \(.changes | length) change(s): \(.changes | show)"
+      end' <<<"$j")" || { echo "plan $1: summary did not parse"; return 1; }
+  echo "$line"
+  [ "${line%% *}" = ok ]
+}
+
+# The hypervisor's thin pool(s), fail closed: no sample is not "has room".
+recreate_pool() { # → 0 below the bound; prints the reading or why not
+  local out v
+  out="$(prom "max(pve_lvm_thin_pool_data_percent{host=\"$VM_HV\"})" 2>/dev/null)" \
+    && jq -e '.status == "success"' >/dev/null 2>&1 <<<"$out" || { echo "thin pool on $VM_HV UNREADABLE ($PROM) — refusing"; return 1; }
+  v="$(jq -r '.data.result[0].value[1] // ""' <<<"$out")"
+  [ -n "$v" ] || { echo "no pve_lvm_thin_pool_data_percent sample for host=$VM_HV — refusing (the meter is the gate)"; return 1; }
+  if jq -en --arg v "$v" --arg m "$RECREATE_POOL_MAX" '($v | tonumber) < ($m | tonumber)' >/dev/null 2>&1; then
+    echo "thin pool on $VM_HV at ${v}% (< ${RECREATE_POOL_MAX}%)"
+  else echo "thin pool on $VM_HV at ${v}% — at or above RECREATE_POOL_MAX=${RECREATE_POOL_MAX}% (trim first: docs/runbook.md §Reclaiming thin-pool space)"; return 1; fi
+}
+
+# 0 = the VM answers the insecure (maintenance) API: it has booted and holds no machine config.
+in_maintenance() { timeout 20 talosctl -n "$VM_IP" -e "$VM_IP" get disks --insecure >/dev/null 2>&1; }
+
+recreate_config() {
+  vm_facts || { log "recreate-config: $NODE is not a VM declared in tofu/variables.tf var.nodes"; return 3; }
+  [ "$VM_ROLE" = worker ] || { log "recreate-config: $NODE is a $VM_ROLE — workers only"; return 3; }
+  in_maintenance || { log "recreate-config: $NODE ($VM_IP) does not answer in maintenance mode (configured already, still booting, or stopped) — nothing applied"; return 1; }
+  local d f rc=0
+  d="$(umask 077; mktemp -d)" || return 1
+  f="$d/$NODE.yaml"
+  # shellcheck disable=SC2064  # expand now: the paths are this call's
+  trap "shred -u '$f' '$f.raw' 2>/dev/null; rm -rf '$d'" EXIT
+  log "rendering $NODE's machine config on the box (${MGMT_REF:-origin/master}) — never printed, shredded after"
+  ( umask 077
+    printf 'nonsensitive(data.talos_machine_configuration.node["%s"].machine_configuration)\n' "$NODE" \
+      | bash "$MGMT_TF" console > "$f.raw" 2> "$d/err" ) || rc=$?
+  if [ "$rc" = 0 ]; then ( umask 077; sed -e '1{/^<<EOT$/d}' -e '${/^EOT$/d}' "$f.raw" > "$f" ) || rc=$?
+  else log "recreate-config: mgmt-tf console rc=$rc: $(tail -n 3 "$d/err" | tr '\n' ' ')"; fi
+  # A worker config and a valid one, or nothing is sent: a console error message is not a config.
+  if [ "$rc" = 0 ]; then
+    [ "$(yq -r 'select(.machine != null) | .machine.type' "$f" 2>/dev/null)" = worker ] \
+      && talosctl validate -m cloud -c "$f" >/dev/null 2>&1 || rc=9
+  fi
+  if [ "$rc" = 0 ]; then
+    log "talosctl apply-config --insecure → $NODE ($VM_IP)"
+    talosctl apply-config --insecure -n "$VM_IP" -e "$VM_IP" -f "$f" || rc=10
+  fi
+  shred -u "$f" "$f.raw" 2>/dev/null; rm -rf "$d"; trap - EXIT
+  case "$rc" in
+    0) ;;
+    10) log "recreate-config: apply-config failed — the render was valid; re-run \`recreate-config $NODE\`"; return 1 ;;
+    *) log "recreate-config: no valid worker config rendered for $NODE (rc=$rc) — nothing applied; by hand: docs/runbook.md §Recreating a Talos VM, step 5"; return 1 ;;
+  esac
+  log "config applied — $NODE installs and reboots into the cluster"
+}
+
+recreate() { # <plan-id>
+  local plan="$1" scope cfgmode plansha live pool lr disks
+  case "$plan" in -*|*[!A-Za-z0-9._-]*) log "recreate: '$plan' is not a plan id"; return 64 ;; esac
+  # The declaration first: none of these refusals needs the cluster.
+  vm_facts || { log "recreate: $NODE is not a VM declared in tofu/variables.tf var.nodes — a metal node is reinstalled (the onboard-metal-node skill), never recreated"; return 3; }
+  [ "$VM_ROLE" = worker ] || { log "recreate: $NODE is a $VM_ROLE — refused: a control plane's recreate is an etcd membership change, not this verb"; return 3; }
+  [ -f "$KUBECONFIG" ] || { log "recreate: no kubeconfig at $KUBECONFIG"; return 3; }
+  if ! live="$(kubectl get node "$NODE" -o json 2>/dev/null)"; then log "recreate: cannot read node $NODE — refusing (an unread node is not a worker)"; return 3; fi
+  jq -e '.metadata.labels | has("node-role.kubernetes.io/control-plane") | not' >/dev/null <<<"$live" \
+    || { log "recreate: $NODE carries the control-plane label — refused"; return 3; }
+  live="$(bash "$SEATWIN" list 2>&1)" \
+    || { log "recreate: cannot read the window registry — refusing (an unread registry is not an empty one)"; printf '%s\n' "$live" >&2; return 3; }
+  grep -q '^no live seat window' <<<"$live" || { log "recreate: a maintenance window is already open — refusing:"; printf '%s\n' "$live" >&2; return 3; }
+  scope="$(recreate_scope "$plan")" || { log "recreate: plan $plan is not $NODE's recreate — refusing: $scope"; return 3; }
+  cfgmode="$(cut -d' ' -f2 <<<"$scope")"; plansha="$(cut -d' ' -f3 <<<"$scope")"
+  log "recreate: plan $plan (@ $plansha): $(cut -d' ' -f4- <<<"$scope")"
+  [ "$cfgmode" = tofu ] && log "recreate: the plan re-creates $NODE's config apply — the fresh VM takes its config from tofu" \
+    || log "recreate: the plan does not touch $NODE's config apply — the fresh VM will wait in maintenance mode and this verb finishes it (recreate-config)"
+  pool="$(recreate_pool)" || { log "recreate: $pool"; return 3; }
+  log "recreate: $pool"
+  # last_replicas() answers empty on a failed read, so prove the read first.
+  kubectl -n longhorn-system get replicas.longhorn.io -o name >/dev/null 2>&1 \
+    || { log "recreate: cannot read the Longhorn replicas — refusing (an unread list is not an empty one)"; return 3; }
+  lr="$(last_replicas)" || { log "recreate: cannot read the Longhorn replicas — refusing"; return 3; }
+  if [ -n "$lr" ]; then
+    log "recreate: the LAST replica of these volume(s) is on $NODE — a recreate destroys the VM's disk:"; sed 's/^/  /' <<<"$lr" >&2
+    [ "${RECREATE_REPLICAS_OK:-0}" = 1 ] || { log "recreate: refusing — move them (\`move $NODE <volume>\`), or RECREATE_REPLICAS_OK=1 if every one sits on a passed-through disk"; return 3; }
+    log "recreate: RECREATE_REPLICAS_OK=1 — going on"
+  fi
+  disks="$(kubectl -n longhorn-system get nodes.longhorn.io "$NODE" --ignore-not-found -o json | jq -r '(.spec.disks // {}) | to_entries | map("\(.key)=\(.value.path)") | join(" ")')" \
+    || { log "recreate: cannot read nodes.longhorn.io/$NODE — refusing"; return 3; }
+  [ -z "$disks" ] || log "recreate: ⚠ Longhorn disks registered on $NODE: $disks — one on the VM's own disk returns Ready=False/DiskFilesystemChanged and its record is removed by hand (#3044)"
+
+  [ "$DRY" != 1 ] || { log "DRY=1: every refusal check passed — would now open a window, \`down\` $NODE, apply plan $plan, bring it back and verify; stopping"; return 0; }
+
+  local dir; dir="${RECREATE_EVIDENCE_DIR:-$HOME/.claude/node-recreate}/$(date -u +%Y%m%dT%H%M%SZ)-$NODE"
+  mkdir -p "$dir"; log "evidence → $dir"
+  printf '%s\n' "$scope" > "$dir/plan-scope.txt"
+  # A fixed term, like the other self-driving verbs: nothing here renews a lease. Sized from the
+  # verb's own bounds (settle + drain + boot + Ready + Longhorn + verify + compare) plus an hour for the apply.
+  local secs=$(( SETTLE_TIMEOUT + RECREATE_BOOT_WAIT + READY_TIMEOUT + HEALTHY_TIMEOUT + VERIFY_TIMEOUT + COMPARE_SETTLE + 3600 ))
+  bash "$MAINT" open --reason "Talos VM recreate: $NODE, plan $plan — scripts/node-maintenance.sh recreate" \
+    --node "$NODE" --hours "$(( (secs + 3599) / 3600 ))" > "$dir/window-open.log" 2>&1 \
+    || { cat "$dir/window-open.log" >&2; log "recreate: window did not open — nothing touched"; return 3; }
+  local wid; wid="$(sed -n 's/^  maintenance-window slot: \([^ ]*\) .*/\1/p' "$dir/window-open.log" | sed -n 1p)"
+  [ -n "$wid" ] || { log "recreate: could not read the window id from 'open' — nothing touched ('devbox run maint -- list')"; return 3; }
+  log "window $wid open"
+
+  local rc=0
+  bash "$NM_SELF" down "$NODE" 2>&1 | tee "$dir/down.log" >&2 || rc=${PIPESTATUS[0]}
+  if [ "$rc" = 2 ]; then
+    log "recreate: \`down\` refused — closing the window, nothing applied"
+    bash "$MAINT" close --id "$wid" --force > "$dir/window-close.log" 2>&1 || true; return 2
+  elif [ "$rc" != 0 ]; then
+    log "recreate: ⚠ \`down\` failed (rc=$rc) — window $wid LEFT OPEN, nothing applied; read down.log, then \`up $NODE\` and 'devbox run maint -- close --id $wid'"; return 1
+  fi
+  [ "$(node_ready)" != True ] || { log "recreate: ⚠ $NODE still reads Ready after \`down\` — not applying; window $wid LEFT OPEN"; return 1; }
+
+  # MGMT_YES=1: passing the plan id to `recreate` is the confirmation (runner-maintenance.sh, same).
+  rc=0; MGMT_YES=1 bash "$MGMT_TF" apply "$plan" 2>&1 | tee "$dir/apply.log" >&2 || rc=${PIPESTATUS[0]}
+  if [ "$rc" != 0 ]; then
+    log "recreate: ⚠ apply rc=$rc — window $wid LEFT OPEN. Read apply.log, then:"
+    if in_maintenance; then log "  the VM was replaced and waits in maintenance mode: \`recreate-config $NODE\`, \`up $NODE\`, \`verify $NODE\`, then a full \`mgmt-tf -- plan\`"
+    else log "  the VM does not answer in maintenance mode. Nothing destroyed (a stale plan is refused whole): \`up $NODE\` and re-plan. Destroyed and not created: re-plan, the VM's create is pending"; fi
+    log "  close: 'devbox run maint -- close --id $wid'"
+    return 1
+  fi
+
+  # The fresh VM: Ready on its own (tofu applied the config), or waiting for one.
+  local t=0 configured=0
+  log "applied; waiting for the fresh $NODE (≤ ${RECREATE_BOOT_WAIT}s before \`up\` takes over)"
+  until [ "$(node_ready)" = True ] || [ "$t" -ge "$RECREATE_BOOT_WAIT" ]; do
+    if [ "$configured" = 0 ] && in_maintenance; then
+      log "$NODE answers in maintenance mode — no config landed"
+      [ "$plansha" = - ] || export MGMT_REF="$plansha"   # the config of the commit the plan was made from
+      recreate_config \
+        || { log "recreate: ⚠ could not configure the fresh VM — window $wid LEFT OPEN; fix, then \`recreate-config $NODE\`, \`up $NODE\`, \`verify $NODE\`, 'devbox run maint -- close --id $wid'"; return 1; }
+      configured=1
+    fi
+    sleep "$RECREATE_POLL"; t=$((t + RECREATE_POLL))
+  done
+
+  rc=0; bash "$NM_SELF" up "$NODE" 2>&1 | tee "$dir/up.log" >&2 || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || { log "recreate: ⚠ \`up\` failed (rc=$rc) — window $wid LEFT OPEN; read up.log (in maintenance mode: \`recreate-config $NODE\`), re-run \`up $NODE\`"; return 1; }
+
+  local end ok=0
+  end=$(( $(date +%s) + VERIFY_TIMEOUT ))
+  while :; do
+    if bash "$NM_SELF" verify "$NODE" > "$dir/verify.txt" 2>&1; then ok=1; break; fi
+    [ "$(date +%s)" -lt "$end" ] || break
+    sleep 30
+  done
+  cat "$dir/verify.txt" >&2
+  [ "$ok" = 1 ] || { log "recreate: ⚠ $NODE did not verify within ${VERIFY_TIMEOUT}s — window $wid LEFT OPEN"; return 1; }
+
+  end=$(( $(date +%s) + COMPARE_SETTLE )); ok=0
+  while :; do
+    if bash "$MAINT" check --id "$wid" > "$dir/window-check.txt" 2>&1; then ok=1; break; fi
+    [ "$(date +%s)" -lt "$end" ] || break
+    sleep 30
+  done
+  cat "$dir/window-check.txt" >&2
+  [ "$ok" = 1 ] || { log "recreate: ⚠ the window's check still regressed after ${COMPARE_SETTLE}s — window $wid LEFT OPEN"; return 1; }
+  if bash "$MAINT" close --id "$wid" > "$dir/window-close.log" 2>&1; then
+    log "recreate: $NODE recreated and verified; window $wid closed. Next: a full \`devbox run mgmt-tf -- plan\` must read No changes (or only in-place no_reboot config updates), and its apply restamps the box's baseline"
+  else
+    cat "$dir/window-close.log" >&2
+    log "recreate: ⚠ window $wid LEFT OPEN — its close check is not clean; read it, then 'devbox run maint -- close --id $wid'"; return 1
+  fi
+}
+
 # A control plane's down/up/upgrade run through controlplane-upgrade.sh (the etcd quorum, snapshot,
 # leadership and Cilium gates), which re-enters here with CONTROLPLANE_GUARDED=1.
 case "$cmd" in down|up|upgrade)
@@ -1626,5 +1902,7 @@ case "$cmd" in
   upgrade-behind) upgrade_behind ;;
   silence-open) silence_open; declare_open ;;
   silence-close) silence_close; declare_close ;;
+  recreate) [ -n "${3:-}" ] || usage; rc=0; recreate "$3" || rc=$?; exit "$rc" ;;
+  recreate-config) rc=0; recreate_config || rc=$?; exit "$rc" ;;
   *) usage ;;
 esac
