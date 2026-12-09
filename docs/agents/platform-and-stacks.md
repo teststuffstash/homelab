@@ -325,3 +325,15 @@ creds + broker-fetched stack-scoped git tokens, so the namespace-admin workbench
 loop by construction, zero cluster-scoped grant, zero cross-namespace reach. Oracle graduated
 2026-07-18; sleep + platform 2026-07-26; the global belts skip graduated stacks; the per-stack
 review edge (FU-100) closed the last latency gap 2026-07-27.
+
+**The workbench's reach into the loop home** is the Composition's `agentstack-workbench` Role in
+`<stack>-agents`, bound to `<mainRepo>:<stack>-workbench`: submit/watch/delete Workflows, read
+CronWorkflows, read pods, their logs and events — no Secrets, no exec, no direct pod create. A
+workbench Workflow never runs as `agentstack-loop`, the identity the proxy's `/loop-git-token`
+serves the reviewer and coordinator App tokens to (a stack would approve its own PRs):
+`argocd/resources/agentstack/workbench-workflow-guard.yaml` admits a workbench Workflow only when
+named `wb-*` and every pod of a `wb-*` Workflow only as `agentstack-workbench-run`. That SA holds
+only the Argo executor grant, and the gateway's `callers` admit it as the stack's prober alone. A
+stack gets a hand-driven prober once its run SA has a `callers` entry (oracle first). Workflow
+create still lets a step mount any Secret in the namespace, so the loop home is only airlocked
+while every Secret in it is one the workbench may read.
