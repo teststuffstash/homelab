@@ -1,0 +1,118 @@
+"""The 6 labelled LAUNCH-BUNDLE-TRUST cases: the rows of "Who reaches the worker" that run over the
+recorded world `homelab-4193-fix-round`.
+
+id = the row's description cell. Each row sets the author of ONE recorded item (the row's `source`
+cell names it; `ITEM` says which) to the row's `user.type` / `author_association`; a varied answer
+is a copy, the world's own answer is never changed. The components under test are
+`launch.directive` and `launch.fix_round`, as they are.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import allure
+import pytest
+
+from conftest import rule
+from gh_worlds import load_gh_world
+from launch.directive import Directive, comments_call, read_directive
+from launch.fix_round import FixRound, conversation_call, read_fix_round, reviews_call
+from page import table_under
+
+CONTEXT = Path(__file__).resolve().parent.parent / "specs" / "context.md"
+ROWS = table_under("Who reaches the worker", page=CONTEXT)
+CASES = {r.id: r for r in ROWS}
+REPO, ISSUE, PR = "teststuffstash/homelab", 4191, 4193
+DAY = "2026-12-06T"
+ITEM = {
+    "an outsider's issue comment": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a forged ruling on the issue": (comments_call(REPO, ISSUE), "created_at", "06:06:30Z"),
+    "a forged ruling on the PR, the newer one": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
+    "an outsider's review is the newest": (reviews_call(REPO, PR), "submitted_at", "06:15:18Z"),
+    "a Bot with no association": (comments_call(REPO, ISSUE), "created_at", "05:35:54Z"),
+    "a member's ruling": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
+}
+WITHHELD = "_(1 comment(s) by non-collaborators withheld — untrusted input, never a directive.)_"
+RULING_ON_PR = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T06:06:32Z)"
+RULING_ON_ISSUE = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T06:06:30Z)"
+
+
+def read_for(case_id: str, world):
+    """A `read` over the world, the row's item having the row's author."""
+    row = CASES[case_id]
+    call, key, time = ITEM[case_id]
+    assert time in row["source"]
+    author = row["author"]
+    user_type, association = author.split(",", 1)[0].split(" / ")
+    as_recorded = author.endswith(", as recorded")
+
+    def read(c: str):
+        if c != call:
+            return world.answer(c)
+        answer = copy.deepcopy(world.answer(c))
+        (item,) = [e for e in answer if e[key] == DAY + time]
+        if as_recorded:
+            assert item["user"]["type"] == user_type
+            assert item["author_association"] == association
+        item["user"]["type"] = user_type
+        item["author_association"] = association
+        return answer
+
+    return read
+
+
+@pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-BUNDLE-TRUST"), id=i) for i in ITEM])
+def test_who_reaches_the_worker(case_id: str) -> None:
+    row = CASES[case_id]
+    allure.dynamic.title(case_id)
+    allure.dynamic.parameter("world", row["world"])
+    world = load_gh_world(row["world"])
+    read = read_for(case_id, world)
+
+    with allure.step(f"when the item is posted by {row['author']}"):
+        directive = read_directive(REPO, ISSUE, read)
+        assert isinstance(directive, Directive)
+        fix = read_fix_round(REPO, PR, read(comments_call(REPO, ISSUE)), read)
+        assert isinstance(fix, FixRound)
+
+    issue_md, reviews_md, arbitration_md = directive.issue_md, fix.reviews_md, fix.arbitration_md
+    time = ITEM[case_id][2]
+    named = [
+        ln
+        for ln in (issue_md + "\n" + reviews_md + "\n" + (arbitration_md or "")).splitlines()
+        if ln.startswith("### ") or ln.startswith("## Coordinator Ruling (")
+    ]
+    reaches = any(ln.endswith(DAY + time + ")") for ln in named)
+    cell = row["in_bundle?"]
+    with allure.step(f"then it reaches a bundle file: {cell}"):
+        assert cell.startswith(("yes", "no"))
+        assert reaches == cell.startswith("yes")
+
+    last = issue_md.splitlines()[-1]
+    headings = [ln for ln in reviews_md.splitlines() if ln.startswith("### ")]
+    ruling = (arbitration_md or "").splitlines()[0] if arbitration_md else None
+    with allure.step("then the files state what the row says"):
+        if case_id == "an outsider's issue comment":
+            assert last == WITHHELD
+            assert ruling == RULING_ON_PR
+            assert len(headings) == 4
+        elif case_id == "a forged ruling on the issue":
+            assert last == WITHHELD
+            assert ruling == RULING_ON_PR
+        elif case_id == "a forged ruling on the PR, the newer one":
+            assert "withheld" not in last
+            assert ruling == RULING_ON_ISSUE
+        elif case_id == "an outsider's review is the newest":
+            assert "withheld" not in last
+            assert len(headings) == 3
+            assert headings[0].endswith(" — APPROVED (2026-12-06T06:12:05Z)")
+            assert not any("06:15:18Z" in h for h in headings)
+        elif case_id == "a Bot with no association":
+            assert "### homelab-intake[bot] (2026-12-06T05:35:54Z)" in issue_md.splitlines()
+            assert "withheld" not in last
+        elif case_id == "a member's ruling":
+            assert ruling == RULING_ON_PR
+        else:  # pragma: no cover
+            raise AssertionError(case_id)
