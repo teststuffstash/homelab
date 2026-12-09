@@ -23,7 +23,8 @@
 # the value here then stays put, docs/garage.md §Durability carries the live numbers.
 #
 # rf=3 across physical zones since 2026-09-07 (ADR-114 + amendment, FU-137): three pods, one per
-# zone (wk-metal-01, wk-metal-04, m70s), each on its own replica-1 XFS Longhorn volume — engines
+# zone (wk-metal-04, m70s, and `proxmox` = wk-02's passed-through Intel 7600p — it was wk-metal-01
+# until the 2026-12 rotation), each on its own replica-1 XFS Longhorn volume — engines
 # replicate, storage stores singles. Before any SUBSTANTIAL change here (replication, storage,
 # engine, snapshots): read docs/garage.md §Target architecture — it carries ADR-114, the executed
 # build-out and the upstream garagehq reading list that grounded the posture (the fsync/snapshot
@@ -160,7 +161,16 @@ spec:
         # One pod per physical zone, ONLY on the three zone nodes. Required anti-affinity on the
         # zone key is what keeps a pod from following a dead node into another zone (it stays
         # Pending until its zone returns — correct for a zone-pinned store whose volume is
-        # strict-local anyway). Zone list = machines.yaml `zone` of the three ADR-114 nodes.
+        # strict-local anyway). Zone list = machines.yaml `zone` of the three zone nodes.
+        # The two terms are ORed, the expressions inside one are ANDed. A metal zone is one box, so
+        # its zone label names the node. Zone `proxmox` is EVERY pve VM, and the zone's disk exists
+        # on one of them only — so that zone is admitted only together with
+        # `homelab.io/garage-disk`, the label tofu/talos.tf sets on a VM whose `longhorn_disks`
+        # has a `garage`-tagged entry (wk-02, tofu/variables.tf). Without the second expression
+        # the pod could bind a fresh strict-local volume on a pve VM with no such disk.
+        # ⚠ A change to this block is a pod-template change: it rolls the StatefulSet, highest
+        # ordinal first. Dropping a zone a pod's volumes live in leaves that pod Pending (its PVs
+        # carry node affinity) — that IS the rotation, docs/garage.md §The build-out step 8.
         affinity:
           nodeAffinity:
             requiredDuringSchedulingIgnoredDuringExecution:
@@ -168,7 +178,14 @@ spec:
                 - matchExpressions:
                     - key: topology.kubernetes.io/zone
                       operator: In
-                      values: [wk-metal-01, wk-metal-04, m70s]
+                      values: [wk-metal-04, m70s]
+                - matchExpressions:
+                    - key: topology.kubernetes.io/zone
+                      operator: In
+                      values: [proxmox]
+                    - key: homelab.io/garage-disk
+                      operator: In
+                      values: ["true"]
           podAntiAffinity:
             requiredDuringSchedulingIgnoredDuringExecution:
               - topologyKey: topology.kubernetes.io/zone
@@ -176,7 +193,7 @@ spec:
                   matchLabels:
                     app.kubernetes.io/name: garage
                     app.kubernetes.io/instance: garage
-        # wk-metal-01/-04 carry the compute-tier taint (metal.tf).
+        # wk-metal-04 carries the compute-tier taint (metal.tf); m70s and wk-02 carry none.
         tolerations:
           - key: homelab.io/ephemeral
             operator: Equal
