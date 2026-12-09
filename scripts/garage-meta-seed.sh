@@ -42,12 +42,27 @@ die() { echo "garage-meta-seed: $*" >&2; exit 1; }
 drop_helper() { "${K[@]}" delete pod "$HELPER" --ignore-not-found --wait=false >/dev/null 2>&1 || true; }
 die_helper() { drop_helper; die "$@"; }   # a failure after the helper exists takes it down too
 say() { echo "garage-meta-seed: $*"; }
-kv() { [[ " $2 " =~ \ $1=([^ ]*) ]] && echo "${BASH_REMATCH[1]}"; }   # kv <key> <line> → value
+# kv <key> <line> → value; prints nothing (rc 0) for a missing key, so the caller's validation
+# — not `set -e` — handles it and takes the helper down.
+kv() { if [[ " $2 " =~ \ $1=([^ ]*) ]]; then echo "${BASH_REMATCH[1]}"; fi; }
+
+# Refuse while the rotation controller has a rotation in flight. Its CronJob run keeps the state in
+# memory from writing STATE=pending until its terminal finish(), which PUTs the whole ConfigMap back:
+# a seed order written in between would be erased (and would itself break the controller's order).
+refuse_if_pending() {
+  local st tgt started
+  st="$("${K[@]}" get configmap "$STATE_CM" -o jsonpath='{.data.STATE}' 2>/dev/null || true)"
+  [ "$st" = pending ] || return 0
+  tgt="$("${K[@]}" get configmap "$STATE_CM" -o jsonpath='{.data.ROTATE_TARGET}' 2>/dev/null || true)"
+  started="$("${K[@]}" get configmap "$STATE_CM" -o jsonpath='{.data.STARTED_AT}' 2>/dev/null || true)"
+  "$1" "a controller rotation is in flight (STATE=pending, ROTATE_TARGET=$tgt, STARTED_AT=$started) — wait until it ends (STATE done/failed; the controller marks a run stale after READY+CONVERGE timeouts, 90 min), then order again"
+}
 
 order() {
   local target="$1" source="$2"
   [[ "$target" =~ ^garage-[0-9]+$ && "$source" =~ ^garage-[0-9]+$ ]] || die "pods are named garage-N"
   [ "$target" != "$source" ] || die "the source must be a PEER of the target"
+  refuse_if_pending die
   if "${K[@]}" get pod "$HELPER" -o name >/dev/null 2>&1; then
     die "helper pod $HELPER already exists — finish or 'cleanup' the previous seed first"
   fi
@@ -118,9 +133,13 @@ EOF
   gen="$("${K[@]}" get configmap "$STATE_CM" -o jsonpath='{.data.ROTATE_GENERATION}' 2>/dev/null || true)"
   gen=$(( ${gen:-0} + 1 ))
   now=$(date +%s)
+  # Checked again here: the pick above can take a while, and a controller run may have started.
+  refuse_if_pending die_helper
   # A full replace, not a merge: no key of an earlier order survives into this one. FINISHED_AT=now
-  # holds the rotation controller off for its COOLDOWN (it treats a non-pending STATE as history and
-  # cools down from FINISHED_AT), so it cannot overwrite this order or delete a pod mid-rotation.
+  # makes the controller's NEXT runs refuse for its COOLDOWN (it treats a non-pending STATE as history
+  # and cools down from FINISHED_AT), so no later run writes over this order. What it does not cover:
+  # a controller run already past its gate when this replace lands (seconds between its gate and its
+  # pending write) — the seed then fails closed (empty start), `send` reports no SEED-LISTENING.
   local verb=replace
   "${K[@]}" get configmap "$STATE_CM" -o name >/dev/null 2>&1 || verb=create
   "${K[@]}" "$verb" -f - <<EOF

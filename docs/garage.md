@@ -744,7 +744,8 @@ Two halves, both in git, nothing attended:
   for the log, `SEED_PORT` 3990). The script's `order` starts a helper pod on the PEER's node with
   the peer's data volume mounted read-only (the 2026-09-07 same-node mount), runs
   `meta-rotate.sh pick` there — the same "finished" rule as above, then a sha256 — and writes the
-  order with the helper's pod IP and a one-hour deadline. After the seat deletes the claims and the
+  order with the helper's pod IP and a one-hour deadline (refusing while a controller rotation is
+  pending — "By hand" below says what that does and does not cover). After the seat deletes the claims and the
   pod, the new pod's init container listens ONCE, accepting a connection from that IP only, for at
   most the time left to the deadline (≤30 min), receives into `db.lmdb.seeding/`, and installs it
   as `db.lmdb/` only if size and sha256 equal the order's: `SEEDED`, else `SEED-FAIL reason=…` and
@@ -791,8 +792,14 @@ Two halves, both in git, nothing attended:
 `kubectl -n garage delete pod garage-N`, read `kubectl logs garage-N -c meta-rotate`, then
 `garage repair --yes tables` on that pod and watch `garage stats -a` converge. The controller's
 next run sees `STATE` unset and treats the ConfigMap as history. A step-8 zone rotation (fresh
-volumes, new node id) takes the **peer seed** above (`garage-meta-seed.sh order` writes the order,
-with `FINISHED_AT` = now so the controller's cooldown keeps it from writing over it). Without an
+volumes, new node id) takes the **peer seed** above. What protects the seed order from the
+controller, exactly: `order` **refuses while a controller rotation is pending** (`STATE=pending` —
+that CronJob run holds the state in memory until its terminal `finish()`, a full PUT that would
+erase every `SEED_*` key), checked before the helper starts and again just before the write; the
+order it writes carries `FINISHED_AT` = now, so the controller's **next** runs refuse for their
+12 h cooldown and none writes over it. Not covered: a controller run already past its gate in the
+seconds before it writes `pending` — then the seed fails closed (empty start, `send` reports no
+`SEED-LISTENING`) and the native path runs. Without an
 order it still coexists with the loop: the fresh meta volume has no live env, so the init
 container logs `SKIP reason=no-live-env` and records the generation, and the controller's gate
 refuses for the resync's whole duration (queues) — verified on the 2026-09-09 20:05Z rotation of
