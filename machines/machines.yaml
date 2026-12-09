@@ -505,12 +505,14 @@ machines:
 
   - name: wk-metal-02
     kind: metal
-    label: "`wk-metal-02` (ThinkPad X250, OUT of the cluster)"
-    role: retired from cluster duty 2026-12-09 — its control-plane seat went to `cp-03` (FU-315); on the shelf
+    zone: wk-metal-02
+    label: "`wk-metal-02` (ThinkPad X250, PXE)"
+    role: k8s worker, ephemeral/compute tier (tainted; kata node) — back from its control-plane stint 2026-12-09 (FU-315)
     hardware: Lenovo ThinkPad X250
     cpu_cores: 4
     memory_gb: 8
     ip: 192.168.2.183
+    reconcile: auto
     plug: sensor.plug_laptop4_power
     idle_w: null
     load_w: null
@@ -519,13 +521,11 @@ machines:
     # ThinkPad X250 — 128GB SanDisk SDSSDHP1 SATA SSD (confirmed via `talosctl get disks`).
     # kata=true 2026-07-14, same talosctl-upgrade path as wk-metal-01. Broadwell → AVX2.
     #
-    # ⚠ NO LONGER A CLUSTER MEMBER (2026-12-09). Its 7.45 GiB could not hold the 5000MiB apiserver
-    # shape the VM control planes run; it GC-thrashed on a days-long refill clock (FU-315). cp-03
-    # (HP EliteBook 830 G6, 12 GB) joined as the fourth etcd member, then this box left etcd
-    # (graceful reset) and the cluster. The Talos flags (talos_metal_node / install_disk /
-    # controlplane / kata / zone) were REMOVED, not commented out — tofu derives membership from
-    # their presence. History of the role below.
-    # Was CONTROL PLANE since 2026-09-20 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
+    # WORKER AGAIN since 2026-12-09: its 7.45 GiB could not hold the 5000MiB apiserver shape the
+    # other control planes run (FU-315), so cp-03 (HP EliteBook 830 G6, 12 GB) took the seat and
+    # this box left etcd and was reinstalled as an ephemeral/kata worker — same name, IP and zone.
+    # History of the control-plane stint below.
+    # Was CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
     # ride disk and ample for a workload-free CP, so the laptop swaps ride duty for etcd. It gets
     # no `ephemeral` flag — Talos's own node-role.kubernetes.io/control-plane:NoSchedule keeps it
     # workload-free, and the ride taint would be a second, redundant repellent. `kata` stays: the
@@ -535,8 +535,12 @@ machines:
     # etcd fsync measured BEFORE the join (the ADR amendment asked for it): etcd's own dd probe,
     # 1000 × 2300B oflag=dsync, ran in 1.60 s = ~1.6 ms per sync write — well inside the 10 ms
     # etcd wants, so the SATA SSD is not a reason to hold the promotion.
+    talos_metal_node: true
+    install_disk: /dev/sda
+    ephemeral: true
+    kata: true
     avx2: true
-    notes: Control plane 2026-09-20 → 2026-12-09 (ADR-133); etcd sync-write ~1.7 ms (etcd dd probe, re-read 2026-12-09 under etcd load).
+    notes: Worker (ephemeral/kata) since 2026-12-09; control plane 2026-09-20 → 2026-12-09 (ADR-133). etcd sync-write ~1.7 ms (etcd dd probe, re-read 2026-12-09 under etcd load).
 
   - name: cp-03
     kind: metal
