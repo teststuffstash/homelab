@@ -515,7 +515,7 @@ switch port wedged and the node went dark for ~6 min (TICK-LOG 2026-10-13) — a
 is inferred from the matching minute (October's Longhorn logs are gone). The disk choice follows from
 the settings: the class has no `diskSelector`, so both m70s disks were eligible, and
 `replica-disk-soft-anti-affinity` prefers a disk the volume has no replica on. Nothing fences it from
-flipping again on the next replica replacement.
+flipping again on the next replica replacement. (Fenced 2026-12-08 — §2026-12-08/09.)
 
 **4. The fix is known, and its cost is now known too.** ADR-089 already records the pattern: a
 `diskSelector` on a StorageClass *"turned out to apply only to PVCs created after it (14 legacy

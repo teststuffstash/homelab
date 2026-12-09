@@ -284,9 +284,10 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
 
 - **Layout:** `wk-metal-01` (500G MX500), `wk-metal-04` (its 256G 7600p `intel1` since the
   2026-09-09 rotation — it was the 500G SATA at build-out), and — since 2026-09-07 —
-  **`m70s`** (512G Micron 2300) as the real third zone; the interim `proxmox`/wk-02 zone was never
+  **`m70s`** (its dedicated 256G `pm961` since the 2026-12-08 rotation — the 512G Micron 2300
+  before) as the real third zone; the interim `proxmox`/wk-02 zone was never
   built. Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone at
-  build-out, 130.4 GiB/zone since (layout v5, read 2026-10-31),
+  build-out, 130.4 GiB/zone since (layout v6 since 2026-12-08 — [ledger](storage-ledger.md) §2026-12-08/09),
   balanced (usable = smallest zone); the reclaimed footprint is Garage's own old
   `longhorn-bulk` 150Gi×2 + the 30Gi std meta volume, freed when the last pre-build-out pod
   rotated onto the new class.

@@ -424,9 +424,9 @@ resource "kubernetes_storage_class" "longhorn_scratch" {
 # an existing volume, so this is a NEW class and consumers migrate by PVC recreation. Binding
 # WAITS for the consumer: with Immediate, Longhorn would place the replica before the scheduler
 # picked a node, and strict-local would then pin the pod to wherever Longhorn guessed. No
-# diskSelector on purpose — the consumer's node affinity is the fence (one disk per zone node),
-# and the zone disks carry the `garage` tag, selected per volume CR (longhorn-tag-disks.sh). Placement rulings + measured
-# engine overhead: docs/storage-ledger.md §2026-09-07.
+# diskSelector on the class YET: the zone disks carry `garage` and the six volume CRs select it
+# (longhorn-tag-disks.sh backfill); the class REPLACE is pending (ledger §2026-12-08/09).
+# Placement rulings + measured engine overhead: docs/storage-ledger.md §2026-09-07.
 resource "kubernetes_storage_class" "longhorn_local_xfs" {
   metadata { name = "longhorn-local-xfs" }
   storage_provisioner    = "driver.longhorn.io"
