@@ -668,7 +668,8 @@ plan lists as its blocker, which makes that audit a live cleanup rather than hyg
 
 Not "two drives per ride box" but **images and Longhorn never share a spindle on a box that runs
 rides**. `wk-metal-04` already satisfies it; `nx-01` does after 2026-09-24; `wk-metal-01` *cannot*
-(no expansion) and runs no rides, which is the correct resolution for it.
+(no expansion); it ran no rides 2026-09-16 → 2026-12-09, and since the operator put it back in the
+kata pool on 2026-12-09 it is the one standing exception to this rule (`machines.yaml`).
 
 **`wk-metal-03` is the open case** (operator, 2026-09-24): it is the last laptop worker and moves
 **off the ride tier as more machines arrive**. Until then it either splits its single disk — giving
