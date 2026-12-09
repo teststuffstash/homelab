@@ -45,6 +45,7 @@ INTAKE = "system:serviceaccount:agent-coordinator:island-intake"   # the island 
 RESPONDER = "system:serviceaccount:agent-coordinator:responder"   # the respond template's own SA: `responder` only, no bind
 JUDGE = "system:serviceaccount:agent-coordinator:outcome-judge"   # the fixture AND deployed judge (`outcome: any`, admits nothing)
 ORACLE_LOOP = "system:serviceaccount:oracle-agents:agentstack-loop"   # not a fixture caller: an oracle session's recorded admitter
+ORACLE_WORKBENCH = "system:serviceaccount:oracle-agents:agentstack-workbench-run"   # deployed only: the oracle jail's hand-driven prober (workbench-workflow-guard.yaml)
 UNLISTED = "system:serviceaccount:platform-agents:default"
 # Fixture caller tokens: plain strings, never JWT-shaped (the masking row lives in test_redact.py).
 TOKENS = {
@@ -422,7 +423,7 @@ MUTATIONS = {
     "callers absent": lambda d: d.pop("callers"),
 }
 DEPLOYED = "argocd/resources/agent-gateway/policy.json"
-DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the specs-review tick, "
+DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the oracle workbench prober, the specs-review tick, "
                  "the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge")
 SHAPE_ROWS = [
     pytest.param("policy-default", "callers key system:serviceaccount:platform-agents:*", "PolicyError", id="a caller key that is not a ServiceAccount username refuses the load"),
@@ -430,12 +431,13 @@ SHAPE_ROWS = [
     pytest.param("policy-default", "the platform loop without bind_namespaces", "PolicyError", id="a caller entry missing a key refuses the load"),
     pytest.param("policy-default", "control_plane_auth absent", "PolicyError", id="a policy without control_plane_auth refuses the load ⚖"),
     pytest.param("policy-default", "callers absent", "PolicyError", id="a policy without callers refuses the load ⚖"),
-    pytest.param("policy-default", DEPLOYED, DEPLOYED_LOAD, id="the deployed callers are today's six dispatchers and the judge, under enforce ⚖"),
+    pytest.param("policy-default", DEPLOYED, DEPLOYED_LOAD, id="the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖"),
 ]
 DEPLOYED_CALLERS = {
     LOOP: {"stacks": ["platform"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
            "bind_namespaces": ["agent-runtime", "homelab", "openrouter-operator", "platform-agents"], "outcome": "own"},
     ORACLE_LOOP: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
+    ORACLE_WORKBENCH: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
     DEPLOYED_SPECS: {"stacks": ["platform"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
     COORDINATOR_NS: {"stacks": ["platform"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator"], "outcome": "own"},
     INTAKE: {"stacks": ["platform"], "roles": ["coordinator"], "bind_namespaces": [], "outcome": "own"},

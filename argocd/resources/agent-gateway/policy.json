@@ -144,6 +144,11 @@
       "roles": ["prober"],
       "bind_namespaces": []
     },
+    "system:serviceaccount:oracle-agents:agentstack-workbench-run": {
+      "stacks": ["oracle"],
+      "roles": ["prober"],
+      "bind_namespaces": []
+    },
     "system:serviceaccount:agent-coordinator:specs-review": {
       "stacks": ["platform"],
       "roles": ["reviewer", "worker"],

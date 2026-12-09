@@ -1854,18 +1854,26 @@ Legend: `policy` = the one change to `policy-default`'s control-plane keys, or t
 | a caller entry missing a key refuses the load | policy-default | the platform loop without bind_namespaces | PolicyError |
 | a policy without control_plane_auth refuses the load ⚖ | policy-default | control_plane_auth absent | PolicyError |
 | a policy without callers refuses the load ⚖ | policy-default | callers absent | PolicyError |
-| the deployed callers are today's six dispatchers and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
+| the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
 
 The deployed entries are today's in-cluster callers, named by the SA they run as, and the deployed
 row holds exactly: `system:serviceaccount:platform-agents:agentstack-loop` (stacks `[platform]`, roles
 `[coordinator, prober, researcher, reviewer, worker]`, bind namespaces `[agent-runtime, homelab,
 openrouter-operator, platform-agents]`, outcome `own`), `system:serviceaccount:oracle-agents:agentstack-loop`
+(`[oracle]`, `[prober]`, `[]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
 (`[oracle]`, `[prober]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:specs-review`
 (`[platform]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
 (`[platform]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
 `system:serviceaccount:agent-coordinator:island-intake` (`[platform]`, `[coordinator]`, `[]`, `own`),
 `system:serviceaccount:agent-coordinator:responder` (`[platform]`, `[responder]`, `[]`, `own`) and
 `system:serviceaccount:agent-coordinator:outcome-judge` (`[platform]`, `[]`, `[]`, outcome **`any`**).
+**The oracle workbench prober** is `oracle-agents:agentstack-workbench-run`: the identity the
+oracle stack jail's hand-driven prober sessions run as. ⚖ It gets `prober` only and no bind
+namespace because a hand-driven session is one unbound probe, and it must never reach what
+`agentstack-loop` reaches (the proxy's loop git tokens for the reviewer and coordinator). So the
+jail's Workflows run as this SA, never as `agentstack-loop`, which an admission guard enforces
+(`argocd/resources/agentstack/workbench-workflow-guard.yaml`). It runs sessions by hand and
+dispatches nothing, so it is not counted among the dispatchers.
 The platform
 stack's graduated coordinator pod (`agents/coordinator-session.sh --loop-ns`, SA `agentstack-loop`)
 is the one in-cluster caller of `agents/agent-session.sh`; the jail's `canary-entrants.sh` mints
