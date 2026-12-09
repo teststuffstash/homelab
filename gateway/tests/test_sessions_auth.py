@@ -431,7 +431,7 @@ SHAPE_ROWS = [
     pytest.param("policy-default", "the platform loop without bind_namespaces", "PolicyError", id="a caller entry missing a key refuses the load"),
     pytest.param("policy-default", "control_plane_auth absent", "PolicyError", id="a policy without control_plane_auth refuses the load ⚖"),
     pytest.param("policy-default", "callers absent", "PolicyError", id="a policy without callers refuses the load ⚖"),
-    pytest.param("policy-default", DEPLOYED, DEPLOYED_LOAD, id="the deployed callers are today's seven dispatchers and the judge, under enforce ⚖"),
+    pytest.param("policy-default", DEPLOYED, DEPLOYED_LOAD, id="the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖"),
 ]
 DEPLOYED_CALLERS = {
     LOOP: {"stacks": ["platform"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],

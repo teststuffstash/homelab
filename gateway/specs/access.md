@@ -90,7 +90,7 @@ unbound session (the fix-debounce set-pass's `dispatch-unit` class maps to `coor
 platform retro's ride namespace) and, unbound, the island rules digest; the island intake sitting's own SA (`agent-coordinator:island-intake`)
 `coordinator` only, no bind — it admits its sessions one at a time; the responder's own SA
 (`agent-coordinator:responder`) `responder` only, no bind — one unbound triage session per alert; the oracle loop's SA (`oracle-agents:agentstack-loop`) `prober` only, no bind —
-the `probe-oracle` tick's nested mission child on the codex rail (operator ruling 2026-10-24); the specs reviewer's SA (`agent-coordinator:specs-review`) `reviewer` +
+the `probe-oracle` tick's nested mission child on the codex rail (operator ruling 2026-10-24); the oracle workbench prober's SA (`oracle-agents:agentstack-workbench-run`) `prober` only, no bind — the oracle jail's hand-driven prober sessions, never as `agentstack-loop` ([GW-SESSIONS-AUTH](endpoints/sessions.md#gw-sessions-auth)); the specs reviewer's SA (`agent-coordinator:specs-review`) `reviewer` +
 `worker` — the tick and its shadow cell; the [judge](glossary.md#judge)'s SA
 (`agent-coordinator:outcome-judge`, the deploy-revert chain's judge step, FU-270 (b)) no role at
 all — `outcome: any`, so it lists a task's sessions and reports `wrong-verdict` on them
