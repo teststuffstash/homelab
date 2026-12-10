@@ -487,6 +487,78 @@ tests:
         alertname: MgmtReconcileSyncStuck
         exp_alerts: []
 
+  # ── the 2026-12-09 shape: the same node synced again and again off a flapping live read ───────
+  # An ended verb attempt is the start stamp falling back to 0. Syncs end at 45m, 1h30m and 2h15m: the
+  # third makes 3 in 6h → pending at 2h15m, firing 5m later; the first leaves the 6h window after
+  # 6h40m (its last non-zero sample is at 40m), so 2 remain and it clears.
+  - interval: 5m
+    name: "three finished syncs of one node in 6h fire SyncLoop; it clears 6h after the first"
+    input_series:
+      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01"}'
+        values: "0x5 1800x2 0x5 4500x2 0x5 7200x2 0x80"
+      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02"}'
+        values: "0x100"
+    alert_rule_test:
+      - eval_time: 2h10m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 2h17m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 2h25m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, triage: none }
+      - eval_time: 6h30m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, triage: none }
+      - eval_time: 7h
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+
+  # The other shape the expression counts: a gate REFUSES the node (a drain held by a budget for the
+  # verb's 10-minute drain timeout), the stamp falls back to 0, the next tick retries. Nothing is
+  # rebooted, and it still fires — the alert names the symptom, not a cause. Attempts end at 20m,
+  # 40m and 1h: pending at 1h, firing 5m later.
+  - interval: 5m
+    name: "a gate refusal retried every tick also fires SyncLoop (ended attempts, not only syncs)"
+    input_series:
+      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02"}'
+        values: "0x1 600x1 0x1 1800x1 0x1 3000x1 0x40"
+      - series: 'mgmt_reconcile_node_state{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",state="pending"}'
+        values: "1x1 0x1 1x1 0x1 1x1 0x1 1x40"
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 1h10m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-02, triage: none }
+
+  # A fleet rollout is one sync per node; a second declared target the same day (a schematic order
+  # behind a version rollout) is two. A long sync is one however long it runs. None is a loop.
+  - interval: 5m
+    name: "one sync per node, two syncs of one node in 6h, and one long sync never fire SyncLoop"
+    input_series:
+      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01"}'
+        values: "0x5 1800x2 0x90"
+      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03"}'
+        values: "0x5 1800x2 0x5 4500x2 0x80"
+      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-04"}'
+        values: "0x5 1800x30 0x60"
+    alert_rule_test:
+      - eval_time: 1h40m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+
   - interval: 1m
     name: "exporter up with no mgmt_reconcile series fires after 1h"
     input_series:

@@ -205,7 +205,7 @@ check_talos() {
   local tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}"
   [ -f "$tc" ] || { skipped talos no-input "no talosconfig at $tc"; return; }
   local out
-  out="$(tool talosctl --talosconfig "$tc" -n "$TALOS_NODE" version --short)" || {
+  out="$(tool talosctl --talosconfig "$tc" -e "$TALOS_NODE" -n "$TALOS_NODE" version --short)" || {
     failed talos failed "talosctl version failed: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"; return; }
   # `version --short` prints "Talos vX.Y.Z" under Client: and a "Tag: vX.Y.Z" line under Server:.
   # Unanchored + ANSI/CR-stripped: under the systemd unit the first run's captured output carried
@@ -242,6 +242,13 @@ check_talos() {
 # box every time a node is mid-upgrade teaches everyone to ignore it. The judgement of "too long"
 # belongs to the alerts with a `for:` that read mgmt_node_drift (argocd/resources/mgmt-metrics/;
 # the version axis stays with the fleet-split rule in argocd/resources/talos-substrate/).
+#
+# ⚠ Every Talos read here is endpointed AT THE NODE IT READS (`-e <ip> -n <ip>`), never left to the
+# talosconfig's `endpoints:` list. Each node's apid answers for itself (a worker refuses only to
+# FORWARD), so a per-node read needs no control plane and no third machine. The box's talosconfig
+# is a provision-time copy; when wk-metal-02 left the control plane (2026-12-09) its list kept a
+# worker in it, a third of these reads failed at random, and the reconciler re-synced healthy
+# nodes for 12.5 h on the resulting false drift. The file now supplies the client cert only.
 check_nodes() {
   skip_requested nodes && { skipped nodes requested "SKIP requested"; return; }
   local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
@@ -296,7 +303,7 @@ check_nodes() {
   while IFS=$'\t' read -r node ip dver dsch; do
     [ -n "$node" ] || continue
     n=$((n+1))
-    clean="$(tool talosctl --talosconfig "$tc" -n "$ip" version --short | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
+    clean="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" version --short | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
     live_v="$(printf '%s' "$clean" | awk '/Tag:/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
     if [ -z "$live_v" ]; then
       # A declared node that does not answer at all is the EXTREME case of this diff, and the one
@@ -306,7 +313,7 @@ check_nodes() {
     fi
     DRIFT_OK+=("$node reachable")
     [ "$live_v" = "$dver" ] && DRIFT_OK+=("$node version") || { DRIFT+=("$node version"); drift=$((drift+1)); }
-    live_s="$(tool talosctl --talosconfig "$tc" -n "$ip" get extensions | awk '$(NF-1)=="schematic"{print $NF; exit}')"
+    live_s="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get extensions | awk '$(NF-1)=="schematic"{print $NF; exit}')"
     if [ -z "$live_s" ]; then
       DRIFT+=("$node schematic"); drift=$((drift+1))
     elif [ "$live_s" = "$dsch" ]; then
@@ -366,8 +373,8 @@ node_declared_k8s() {
 node_ephemeral_disk() {
   local node="$1" ip="$2" sel="$3" tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}" parent sysd field want got
   EPH_GAP=0
-  parent="$(tool talosctl --talosconfig "$tc" -n "$ip" get volumestatus EPHEMERAL -o jsonpath='{.spec.parentLocation}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
-  sysd="$(tool talosctl --talosconfig "$tc" -n "$ip" get systemdisk -o jsonpath='{.spec.devPath}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
+  parent="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get volumestatus EPHEMERAL -o jsonpath='{.spec.parentLocation}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
+  sysd="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get systemdisk -o jsonpath='{.spec.devPath}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
   if [ -z "$parent" ] || [ -z "$sysd" ]; then
     log "nodes: $node EPHEMERAL/system disk unreadable — ephemeral_disk not checked"; return 1
   fi
@@ -382,7 +389,7 @@ node_ephemeral_disk() {
   fi
   if [[ "$sel" =~ ^[[:space:]]*disk\.([a-z_]+)[[:space:]]*==[[:space:]]*\"([^\"]*)\"[[:space:]]*$ ]]; then
     field="${BASH_REMATCH[1]}"; want="${BASH_REMATCH[2]}"
-    got="$(tool talosctl --talosconfig "$tc" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}" | tail -1 | tr -d '\r')"
+    got="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}" | tail -1 | tr -d '\r')"
     if [ "$got" = "$want" ]; then DRIFT_OK+=("$node ephemeral_disk")
     else log "nodes: $node EPHEMERAL on $parent ($field=$got), declared $sel"; DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; fi
   else

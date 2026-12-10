@@ -427,5 +427,54 @@ n=$((n+1)); if [ "$(cat "$T/fw.res")" = "firmware skip no-input" ] && [ ! -s "$F
   echo "FAIL automation-only: $(cat "$T/fw.res") calls=$(cat "$FWS/calls") series=$(grep -c '^mgmt_router_firmware_' "$prom")"; fails=$((fails+1)); fi
 unset -f _fw_curl
 
+# ── check_nodes: the Talos reads do not depend on the talosconfig's `endpoints:` list ───────────
+# The 2026-12-09 condition: the box's provision-time talosconfig lists an endpoint that no longer
+# proxies (a control plane that became a worker). The fake models talosctl's endpoint choice: no
+# `-e` → the file's first endpoint; an endpoint in FAKE_TALOS_NOPROXY answers only for ITSELF
+# ("no request forwarding" otherwise — apid's real refusal, read live from a worker); any other
+# endpoint that is not the node itself is a control plane and proxies. Expected rows follow from
+# the declaration below: both nodes answer v1.14.1 + their declared schematic, wk-a declares
+# EPHEMERAL on the system disk and the fake reports parent == system disk; wk-b declares no
+# `.ephemeral` (not checked). So: no DRIFT row, and DRIFT_OK = 3 axes per node + wk-a's disk.
+NB="$T/nodes-bin"; mkdir -p "$NB"
+cat >"$NB/talosctl" <<'EOF'
+#!/usr/bin/env bash
+tc="" e="" node="" rest=()
+while [ $# -gt 0 ]; do case "$1" in
+  --talosconfig) tc="$2"; shift 2 ;; -e) e="$2"; shift 2 ;; -n) node="$2"; shift 2 ;;
+  *) rest+=("$1"); shift ;; esac; done
+[ -n "$e" ] || e="$(awk '$1=="-"{print $2; exit}' "$tc")"
+echo "$e $node ${rest[*]}" >>"$FAKE_TALOS_CALLS"
+if [ "$e" != "$node" ]; then case " $FAKE_TALOS_NOPROXY " in *" $e "*)
+  echo "error: rpc error: code = PermissionDenied desc = no request forwarding" >&2; exit 1 ;; esac; fi
+case "${rest[*]}" in
+  "version --short") printf 'Client:\n\tTalos v1.14.1\nServer:\n\tNODE:        %s\n\tTag:         v1.14.1\n' "$node" ;;
+  "get extensions")  printf 'NODE NAMESPACE TYPE ID VERSION NAME VERSION\n%s runtime ExtensionStatus 0 1 schematic sch-%s\n' "$node" "$node" ;;
+  "get volumestatus EPHEMERAL"*|"get systemdisk"*) echo /dev/sda ;;
+  *) echo "fake talosctl: unexpected '${rest[*]}'" >&2; exit 99 ;;
+esac
+EOF
+chmod +x "$NB/talosctl"
+printf 'context: t\ncontexts:\n  t:\n    endpoints:\n      - 10.9.0.183\n' >"$T/talosconfig.stale"
+echo '{"wk-a":{"ip":"10.9.0.61","version":"v1.14.1","schematic":"sch-10.9.0.61","ephemeral":{"disk_selector":null}},
+       "wk-b":{"ip":"10.9.0.62","version":"v1.14.1","schematic":"sch-10.9.0.62"}}' >"$T/targets.json"
+reset; DRIFT=(); DRIFT_OK=()
+export FAKE_TALOS_CALLS="$T/talos.calls" FAKE_TALOS_NOPROXY="10.9.0.183 10.9.0.61 10.9.0.62"; : >"$FAKE_TALOS_CALLS"
+_p="$PATH"; PATH="$NB:$PATH"
+TALOSCONFIG="$T/talosconfig.stale" NODE_TARGETS_JSON="$T/targets.json" SKIP="" check_nodes >"$T/nodes.log" 2>&1
+PATH="$_p"
+n=$((n+1)); want="wk-a reachable|wk-a version|wk-a schematic|wk-a ephemeral_disk|wk-b reachable|wk-b version|wk-b schematic|"
+got="$(printf '%s|' "${DRIFT_OK[@]}")"
+if [ "${#DRIFT[@]}" -eq 0 ] && [ "$got" = "$want" ] && [ "${RESULTS[0]:-}" = "nodes pass ok" ]; then
+  echo "ok   check_nodes: a talosconfig whose only endpoint no longer proxies still reads every node"; else
+  echo "FAIL check_nodes under a stale endpoint list: DRIFT='${DRIFT[*]:-}' DRIFT_OK='$got' RESULTS='${RESULTS[*]:-}'
+$(cat "$T/nodes.log")"; fails=$((fails+1)); fi
+# every read was endpointed at the node it read — none rode the file's list (6 reads: version +
+# extensions per node, volumestatus + systemdisk for wk-a)
+n=$((n+1)); if [ "$(wc -l <"$FAKE_TALOS_CALLS")" -eq 6 ] && ! awk '$1 != $2 {f=1} END {exit !f}' "$FAKE_TALOS_CALLS"; then
+  echo "ok   check_nodes: all 6 Talos reads endpointed at their own node"; else
+  echo "FAIL check_nodes endpoints: $(cat "$FAKE_TALOS_CALLS")"; fails=$((fails+1)); fi
+unset FAKE_TALOS_CALLS FAKE_TALOS_NOPROXY
+
 echo "mgmt-probe-test: $((n-fails))/$n passed"
 [ "$fails" -eq 0 ]
