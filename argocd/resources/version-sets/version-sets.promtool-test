@@ -203,3 +203,76 @@ tests:
             exp_annotations:
               summary: version-set-probe has never pushed its pins group
               description: 'No `pins` group from agent-coordinator/version-set-probe for a day — the belt is blind. Check that the version-sets ArgoCD Application synced and the CronWorkflow ran.'
+
+  # ── ImagePinDrift — the 2026-12-10 state (FU-328 dig) ───────────────────────────────────────────
+  # images.env pins agent-base 2026.12.7; the island-intake CronWorkflow's hand-moved kustomize line
+  # still runs 2026.11.16 (a 4.5 GB image kept beside the current one on every node it lands on).
+  # chart-revert's coordinator tag lags ON PURPOSE and carries the pin-lag label; python is not a
+  # pinned first-party repo. Interval 4m like the tests above (an instant pin read needs a sample inside the 5m lookback); a sitting pod present 6 h a day: the 1 d lookback keeps
+  # it continuous, so it fires after 3 d and not before.
+  - interval: 4m
+    name: "a forgotten agent-base pin fires after 3 d; a deliberate lag and an unpinned image never do"
+    input_series:
+      - series: 'version_set_image_pin_info{job="version_set_probe",consumer="pins",repo="registry.teststuff.net/agent-base",image_spec="registry.teststuff.net/agent-base:2026.12.7-g8adf6c117731.145"}'
+        values: "1x1800"
+      - series: 'version_set_image_pin_info{job="version_set_probe",consumer="pins",repo="registry.teststuff.net/agent-coordinator",image_spec="registry.teststuff.net/agent-coordinator:2026.12.7-g77e2e4a83f32.51"}'
+        values: "1x1800"
+      # the island-intake sitting: 6 h on, 18 h gone, every day (a new pod name each day)
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="island-intake-d1",container="main",image_spec="registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135"}'
+        values: "1x90 _x1710"
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="island-intake-d2",container="main",image_spec="registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135"}'
+        values: "_x360 1x90 _x1350"
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="island-intake-d3",container="main",image_spec="registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135"}'
+        values: "_x720 1x90 _x990"
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="island-intake-d4",container="main",image_spec="registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135"}'
+        values: "_x1080 1x90 _x630"
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="island-intake-d5",container="main",image_spec="registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135"}'
+        values: "_x1440 1x90 _x270"
+      # chart-revert: deliberate, labelled
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="chart-revert-x",container="receiver",image_spec="registry.teststuff.net/agent-coordinator:2026.10.5-gca94f4a2dd99"}'
+        values: "1x1800"
+      - series: 'kube_pod_labels{namespace="agent-coordinator",pod="chart-revert-x",label_homelab_io_pin_lag="deliberate"}'
+        values: "1x1800"
+      # a weekly Job's kept Completed pod on an old tag: history, never a consumer
+      - series: 'kube_pod_container_info{namespace="registry-cache",pod="gc-mirrors-old",container="gc",image_spec="registry.teststuff.net/agent-coordinator:2026.12.4-g43db95061c83"}'
+        values: "1x1800"
+      - series: 'kube_pod_completion_time{namespace="registry-cache",pod="gc-mirrors-old"}'
+        values: "0x1800"
+      # a coordinator pod on the pin, and a pod on an image nobody pins
+      - series: 'kube_pod_container_info{namespace="agent-coordinator",pod="coord-y",container="main",image_spec="registry.teststuff.net/agent-coordinator:2026.12.7-g77e2e4a83f32.51"}'
+        values: "1x1800"
+      - series: 'kube_pod_container_info{namespace="garage",pod="probe-z",container="probe",image_spec="docker.io/library/python:3.15-slim@sha256:fd69"}'
+        values: "1x1800"
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: ImagePinDrift
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: ImagePinDrift
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: none
+              repo: registry.teststuff.net/agent-base
+              image_spec: registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135
+            exp_annotations:
+              summary: '2 pod(s) in the last day ran registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135, not the pinned registry.teststuff.net/agent-base tag'
+              description: 'Pods ran registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135 within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="registry.teststuff.net/agent-base"}`). Find the pinner: `kube_pod_container_info{image_spec="registry.teststuff.net/agent-base:2026.11.16-g7296793e6ee9.135"}` names namespace/pod. Check what keeps that tag running: the owner''s manifest (a hand-written or forgotten tag, another repo''s manifest included), a rollout that has not completed (the old ReplicaSet still serving), or an ArgoCD app that has not synced. Move the pinner onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'
+
+  # A normal deploy: the pin moves at hour 10; the old-tag pods stop at hour 10 and age out of the
+  # 1 d lookback by hour 34 — the drift lasts a day, under `for: 3d`, so it never fires.
+  - interval: 4m
+    name: "a deploy-pin bump never fires ImagePinDrift"
+    input_series:
+      - series: 'version_set_image_pin_info{job="version_set_probe",consumer="pins",repo="registry.teststuff.net/agent-coordinator",image_spec="registry.teststuff.net/agent-coordinator:2026.12.7-new"}'
+        values: "_x150 1x1650"
+      - series: 'version_set_image_pin_info{job="version_set_probe",consumer="pins",repo="registry.teststuff.net/agent-coordinator",image_spec="registry.teststuff.net/agent-coordinator:2026.12.6-old"}'
+        values: "1x135 _x1665"
+      - series: 'kube_pod_container_info{namespace="platform-agents",pod="coordinate-a",container="main",image_spec="registry.teststuff.net/agent-coordinator:2026.12.6-old"}'
+        values: "1x150 _x1650"
+      - series: 'kube_pod_container_info{namespace="platform-agents",pod="coordinate-b",container="main",image_spec="registry.teststuff.net/agent-coordinator:2026.12.7-new"}'
+        values: "_x150 1x1650"
+    alert_rule_test:
+      - eval_time: 4d
+        alertname: ImagePinDrift
+        exp_alerts: []

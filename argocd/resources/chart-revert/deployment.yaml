@@ -28,6 +28,9 @@ spec:
     metadata:
       labels:
         app: chart-revert
+        # ImagePinDrift (argocd/resources/version-sets/prometheusrule.yaml) skips this pod: its
+        # coordinator tag lags the pin ON PURPOSE (kustomization.yaml — it reverts that pin).
+        homelab.io/pin-lag: deliberate
     spec:
       automountServiceAccountToken: false # no kubectl: the ledger is the branch name, not a ConfigMap
       securityContext:

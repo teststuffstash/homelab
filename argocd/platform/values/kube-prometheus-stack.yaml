@@ -650,6 +650,11 @@ kube-state-metrics:
     requests:
       cpu: 20m
       memory: 128Mi
+  # Pod label exported as kube_pod_labels{label_homelab_io_pin_lag} — the ImagePinDrift belt's
+  # declared-lag opt-out (argocd/resources/version-sets/prometheusrule.yaml). One label, one
+  # resource: the allowlist bounds the series KSM emits.
+  metricLabelsAllowlist:
+    - pods=[homelab.io/pin-lag]
   # AgentStack XR health as a metric (homelab#1620 closeout, 2026-09-14): a Composition branch
   # that has never executed carries no evidence its RBAC exists, and the failure mode is the
   # WHOLE claim parked at Synced=False ("failed waiting for Informer to sync") — found five times

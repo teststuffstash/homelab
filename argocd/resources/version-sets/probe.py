@@ -13,7 +13,9 @@ Two modes, one script (mounted from a ConfigMap into every step of version-set-p
         reads homelab MASTER: agents/images.env (which images the cluster runs), the stamp file
         version-sets/devbox.lock (the set's ONE source once #2014's stamp lands — absent until then,
         pushed as version_set_pin_present 0), and devbox.lock (the jail's kubectl: the seat runs
-        homelab's devbox toolchain). Reads the LIVE apiserver /version for the fleet minor. Writes
+        homelab's devbox toolchain). Reads the LIVE apiserver /version for the fleet minor. Also pushes
+        every pinned image (images.env `*_IMAGE` + the arc-runner pin in argocd/platform/arc-runners.yaml)
+        as version_set_image_pin_info{repo,image_spec} — the image-pin drift belt's reference. Writes
         the consumer list (the next step's withParam) and pushes the `pins` + `jail` groups.
   probe CONSUMER                 (runs INSIDE the consumer's own pinned image)
         `claude --version`, `kubectl version --client`, `kind version` (when bundled) — the binaries
@@ -46,6 +48,10 @@ STAMP_PATH = "version-sets/devbox.lock"
 # images.env variable → consumer name. The coordinator image serves BOTH the coordinator and the
 # reviewer roles (one image, two launchers); agent-base is every worker ride.
 CONSUMERS = {"AGENT_COORDINATOR_IMAGE": "coordinator", "AGENT_BASE_IMAGE": "worker"}
+# The image-pin drift belt's second pin home: the ARC runner image is pinned in the runner-set
+# values (auto-bumped with its siblings), not in images.env. First match is the pin.
+ARC_PIN_PATH = "argocd/platform/arc-runners.yaml"
+ARC_IMAGE_RE = r"ghcr\.io/teststuffstash/homelab/arc-runner:[A-Za-z0-9._-]+"
 
 HELP = {
     "version_set_running_info": ("gauge", "A tool version a consumer actually ships (1 per consumer/tool/version) — version-set-probe"),
@@ -53,6 +59,7 @@ HELP = {
     "version_set_pin_info": ("gauge", "The version SET's stamped version per tool, from homelab master version-sets/devbox.lock"),
     "version_set_pin_present": ("gauge", "1 when homelab master carries the version-set stamp file, 0 before #2014's stamp lands"),
     "version_set_fleet_kubernetes_minor": ("gauge", "The live apiserver's Kubernetes MINOR (the skew rule's reference)"),
+    "version_set_image_pin_info": ("gauge", "A first-party image's pinned reference on homelab master (repo, image_spec) — the image-pin drift belt's reference"),
     "version_set_probe_generated_timestamp_seconds": ("gauge", "Unix time this version-set-probe group was last pushed (freshness)"),
 }
 
@@ -70,6 +77,24 @@ def parse_env(text):
 def consumers_from_images_env(text):
     env = parse_env(text)
     return [{"consumer": name, "image": env[var]} for var, name in sorted(CONSUMERS.items()) if env.get(var)]
+
+
+def image_repo(ref):
+    """`host/path:tag@sha256:…` → `host/path` (a registry port's colon sits before the last slash)."""
+    ref = ref.split("@", 1)[0]
+    head, _, tail = ref.rpartition("/")
+    return f"{head}/{tail.split(':', 1)[0]}" if head else tail.split(":", 1)[0]
+
+
+def image_pins(images_env_text, arc_text):
+    """Every pinned first-party image → [{repo, image_spec}]: each `*_IMAGE=` line of images.env and
+    the ARC runner pin. image_spec is the reference as written, which is what kube-state-metrics'
+    kube_pod_container_info{image_spec} carries for a pod built from it."""
+    refs = [v for k, v in sorted(parse_env(images_env_text).items()) if k.endswith("_IMAGE") and v]
+    m = re.search(ARC_IMAGE_RE, arc_text or "")
+    if m:
+        refs.append(m.group(0))
+    return [{"repo": image_repo(r), "image_spec": r} for r in refs]
 
 
 def lock_versions(lock_text, tools=None):
@@ -178,6 +203,11 @@ def mode_pins(consumers_out):
     fleet = apiserver_version()
     samples = [("version_set_pin_present", {}, 1 if stamp else 0)]
     samples += [("version_set_pin_info", {"tool": t, "version": v}, 1) for t, v in pins.items()]
+    arc = fetch(ARC_PIN_PATH)
+    if not arc or not re.search(ARC_IMAGE_RE, arc):
+        # loud, not fatal: the tool-version sets still measure; the drift rule simply has no arc-runner reference
+        print(f"  {ARC_PIN_PATH}: no arc-runner pin found — image-pin drift for arc-runner is unmeasured", file=sys.stderr)
+    samples += [("version_set_image_pin_info", p, 1) for p in image_pins(images_env, arc)]
     if minor_of(fleet) is not None:
         samples.append(("version_set_fleet_kubernetes_minor", {}, minor_of(fleet)))
     push("pins", samples)
@@ -220,6 +250,17 @@ def self_test():
     check("consumers", consumers_from_images_env(env), [
         {"consumer": "worker", "image": "ghcr.io/x/agent-base:2026.10.9-gaaa"},
         {"consumer": "coordinator", "image": "ghcr.io/x/agent-coordinator:2026.10.5-gbbb"}])
+    check("repo tag", image_repo("registry.teststuff.net/agent-base:2026.12.7-g8adf.145"), "registry.teststuff.net/agent-base")
+    check("repo digest", image_repo("ghcr.io/k3d-io/k3d:5-dind@sha256:ee38"), "ghcr.io/k3d-io/k3d")
+    check("repo port", image_repo("registry.local:5000/a/b:1"), "registry.local:5000/a/b")
+    check("repo bare", image_repo("busybox"), "busybox")
+    arc = "  image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.7-g2d1f\n  image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.7-g2d1f\n"
+    check("pins", image_pins(env, arc), [
+        {"repo": "ghcr.io/x/agent-base", "image_spec": "ghcr.io/x/agent-base:2026.10.9-gaaa"},
+        {"repo": "ghcr.io/x/agent-coordinator", "image_spec": "ghcr.io/x/agent-coordinator:2026.10.5-gbbb"},
+        {"repo": "ghcr.io/k3d", "image_spec": "ghcr.io/k3d:5"},
+        {"repo": "ghcr.io/teststuffstash/homelab/arc-runner", "image_spec": "ghcr.io/teststuffstash/homelab/arc-runner:2026.12.7-g2d1f"}])
+    check("pins no arc", len(image_pins(env, None)), 3)
     lock = json.dumps({"packages": {"claude-code@latest": {"version": "2.1.291"}, "kubectl@1.36": {"version": "1.36.3"},
                                     "github:NixOS/nixpkgs/abc#talosctl": {}, "kind@latest": {"version": "0.31.0"}}})
     # the pin key carries a bounded spec (`kubectl@1.36`) — the base name is what the set compares
