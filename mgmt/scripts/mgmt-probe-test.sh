@@ -524,7 +524,7 @@ if [ "$(rows "${DRIFT[@]}")" = "$want_drift" ]; then
 $(cat "$T/nodes.log")"; fails=$((fails+1)); fi
 n=$((n+1)); bad=""
 for ax in "wk-a schematic" "wk-b schematic" "wk-e ephemeral_disk"; do
-  printf '%s\n' "${DRIFT[@]}" "${DRIFT_OK[@]}" | grep -qxF "$ax" && bad+=" [$ax]"; done
+  grep -qxF "$ax" <<<"$(printf '%s\n' "${DRIFT[@]}" "${DRIFT_OK[@]}")" && bad+=" [$ax]"; done
 if [ -z "$bad" ]; then
   echo "ok   check_nodes: a failed read (extensions error, extensions empty, disks error) publishes NO row — neither drift nor ok"; else
   echo "FAIL check_nodes R1: a failed read published a row:$bad

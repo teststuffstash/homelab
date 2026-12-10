@@ -29,7 +29,9 @@
 #                first} in state.json) and the node is `pending` ("install diff seen once"); the next
 #                tick confirms it (`.seen.confirmed`) and only then is the node a candidate — for a
 #                sync, for a rollout's start, for a rollout's pressure taint. Any tick that does not
-#                read that same diff (clean, other axes, another key, unreadable) drops the sighting.
+#                read that same diff (clean, other axes, another key, unreadable) drops the sighting,
+#                and so does a sync attempt: a diff read after the verb ran starts from one again. (A
+#                tick that could not evaluate at all — exit 1 — read nothing and changes nothing.)
 #                Every node's sighting is recorded on the tick it is first seen, so a fleet confirms
 #                together: one tick of delay per declaration, not per node.
 #   one attempt  keyed on the DECLARED target (version/schematic). A verb exit 2 is a REFUSAL
@@ -921,6 +923,8 @@ if [ "$verb" = controlplane-upgrade.sh ]; then
   else ( cd "$REPO" && bash scripts/controlplane-upgrade.sh "$n" ) || rc=$?; fi
 elif [ -n "${RECONCILE_VERB:-}" ]; then $RECONCILE_VERB upgrade "$n" || rc=$?
 else ( cd "$REPO" && bash scripts/node-maintenance.sh upgrade "$n" ) || rc=$?; fi
+# The verb ran: the sighting that led to it is used up — a diff read after it is a first sighting.
+[ "$rc" = 2 ] || drop "$n" seen
 case "$rc" in
   0)
     # Completion is the DIFF, not the verb's word: re-read this node the same way the tick did.

@@ -315,6 +315,10 @@ check "R2: …confirmation ran in parallel: two nodes cost three ticks, not four
 # ── R3 + R5: the incident replayed. Declared v2/s, one honest sync, then the read lies on and off ──
 reset; machines "[$W]"; targets "$D2"; live "$V1"; tick2
 check "replay 12-09: the declared sync runs once; attempt on record, counter ok=1" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ] && [ "$(att wk-03)" = "v2/s ok" ] && [ "$(attempts wk-03 ok)" = 1 ]'
+check "R2: the sighting that led to a sync is used up by it" eval '[ "$(seen wk-03)" = none ]'
+live "$V1"; tick
+check "replay: one bad read right after the sync — the SAME diff the sync answered (version) — is a first sighting: pending, not parked, no verb" eval '[ "$(st wk-03)" = pending ] && [ "$(cause wk-03)" = "" ] && [ "$(calls)" = 1 ] && [ "$(seen wk-03 confirmed)" = none ]'
+live "$L2"; tick
 live "$L2BAD"; tick
 check "replay: one bad read → pending (seen once), no verb" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 1 ]'
 live "$L2"; tick
