@@ -859,6 +859,51 @@ spec:
             summary: "Worker PR {{ $labels.repo }}#{{ $labels.number }} has had no event from any actor for 3h+"
             description: "PR {{ $labels.repo }}#{{ $labels.number }} (issue #{{ $labels.issue }}) is an open, undrafted worker PR that nothing has touched for {{ $value | humanizeDuration }}: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}"
 
+        # The event that never arrived. GitHub's 2026-12-02 incident (16:26-20:51Z) did not
+        # process some push and pull_request events, and its own advice was to push a new commit.
+        # A PR head whose event was lost has NO workflow run: nothing is queued (CiDispatchStalled
+        # reads queued runs), nothing failed (the ci-red lane), and the ADR-162 retry has no run
+        # to re-run. `ci_state="none"` is what the exporter already publishes for exactly that:
+        # no run at the head.
+        # Cause-agnostic on purpose: it reads our own PRs, not the vendor's status page. On
+        # 2026-12-02 Webhooks never left degraded_performance while events were being dropped, so
+        # a rule keyed on the vendor's reading would have been wrong for the whole incident. The
+        # description only QUOTES that reading as context (the `with query` below) and attributes
+        # nothing to it: a trigger filter or a broken workflow file leaves the same state.
+        # Sizing, measured 2026-11-10 -> 12-10 over every repo: on repos with CI a head read
+        # `none` for under 20 minutes at most (the gap between a push and the run appearing),
+        # four PRs in the month. `for: 1h` is 3x that, so the honest gap cannot ring.
+        # The `and on (owner, repo)` half keeps repos that run no CI on PRs silent without a list
+        # of them: a repo is in scope when one of its PRs showed a run in the last 14 days
+        # (claude-jail has no workflows and its PRs read `none` for days). The price: a repo with
+        # no PR at all for 14 days is out of scope for its next one.
+        # Not covered: a head where one workflow's event arrived and another's did not (the state
+        # is then whatever the arrived one says), and a dropped `push` on a default branch.
+        # `max_over_time([5m])` bridges an exporter roll, as on the rules above; a run that does
+        # appear resolves the alert up to 7m late.
+        - alert: PrHeadWithoutCiRun
+          expr: >-
+            max by (owner, repo, number) (max_over_time(github_pull_request_open{ci_state="none",draft="false"}[5m]))
+            and on (owner, repo) max by (owner, repo) (max_over_time(github_pull_request_open{ci_state!="none"}[14d]))
+          for: 1h
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: "PR {{ $labels.repo }}#{{ $labels.number }} has had no workflow run at its head for 1h+"
+            description: >-
+              PR {{ $labels.repo }}#{{ $labels.number }} is open and undrafted, and no workflow run
+              exists at its head commit after an hour, on a repo whose PRs normally get one. The
+              alert reads the PR only and names no cause.{{ with query `max(max_over_time(github_vendor_component_status{component=~"Actions|Webhooks|Pull Requests"}[6h]))` }}{{ if gt (. | first | value) 0.0 }}
+              githubstatus.com reported Actions, Webhooks or Pull Requests at status index {{ . | first | value }} within the last 6h (1=degraded_performance, 2=partial_outage, 3=major_outage).{{ end }}{{ end }}
+              Check: (1) whether the PR matches a workflow's triggers at all: its base branch
+              against `on.pull_request.branches` (a stacked PR on another base gets no run by
+              design), any `paths` filter, and that the workflow file parses and Actions is enabled
+              on the repo; (2) if it does match, the event may not have arrived, and nothing
+              retries it because there is no run to re-run: close and reopen the PR or push an
+              empty commit to fire a new one.
+              https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}
+
     # ── ADR-107 flip-acceptance 1: the requested≠served model drift belt (homelab#515) ──────────
     # PR#407's class — every claude/haiku worker ride silently running the CLI default
     # (opus-5[1m]) for 23 days — was visible in data already collected, and nothing joined the two
