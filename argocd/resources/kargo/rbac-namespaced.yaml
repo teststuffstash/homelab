@@ -51,6 +51,10 @@
 #    No narrower verb exists: Kargo's own reverify API writes the same annotation through `patch`.
 #    RBAC cannot scope a patch to one annotation; `kargo-stage-reverify-guard`
 #    (admission-policy.yaml) refuses any other change to the Stage from this SA.
+#    prod-hold-lift (oracle-iac#1223; oracle-fleet#1095 ruling of 2026-11-30): the third fixed
+#    workflow, the step-back's counterpart. It promotes the CANDIDATE to prod, which lifts the hold
+#    the step-back set. The prod-step-back grant plus AnalysisRuns read (it checks that the
+#    candidate's shadow verdict is a fresh run); its own Role, so neither grant moves with the other.
 #
 # Names carry `platform-` so they never collide with the RoleBindings Kargo itself creates in the
 # Project namespace (kargo-project-admin, kargo-*-read-secrets, kargo-admin/viewer/promoter).
@@ -334,4 +338,38 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: prod-step-back
+    namespace: oracle-fleet
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-prod-hold-lift
+  namespace: oracle-kargo
+rules:
+  - apiGroups: [kargo.akuity.io]
+    resources: [stages, freights, promotions]
+    verbs: [get, list, watch]
+  - apiGroups: [argoproj.io]
+    resources: [analysisruns]
+    verbs: [get, list, watch]
+  - apiGroups: [kargo.akuity.io]
+    resources: [stages]
+    resourceNames: [prod]
+    verbs: [promote]
+  - apiGroups: [kargo.akuity.io]
+    resources: [promotions]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-prod-hold-lift
+  namespace: oracle-kargo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-prod-hold-lift
+subjects:
+  - kind: ServiceAccount
+    name: prod-hold-lift
     namespace: oracle-fleet
