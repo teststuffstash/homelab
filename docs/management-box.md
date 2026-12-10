@@ -220,6 +220,9 @@ is not an error and the timestamp is fresh. Two properties make it worth its own
   baseline, so every later master commit touching the root joins its residue to the same pending
   apply. The human apply grows monotonically and gets less reviewable the longer it stands — the
   cost of tolerating it is not flat.
+  The marker names ONE sha: a tick that finds master moved past it removes it before re-judging
+  (a refusal of the new head is written again), so `mgmt_apply_refused` never describes a head
+  that is no longer master — an `apply_split` step or a deferral used to leave the old reason up.
 - **Its GitHub surface is a commit status, and a status is not a check-run.**
   `GET /commits/<sha>/check-runs` does not return it; a reader that wants the truth asks
   `GET /commits/<sha>/status`.
