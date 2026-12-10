@@ -278,6 +278,14 @@ if [ "$sha" = "$refused" ]; then
 fi
 
 [ "${MGMT_SHADOW:-0}" = 1 ] || rm -f "$ADIR/apply-unexercised"   # a new master sha re-judges; the old verdict's attribution goes with it
+# … and so does a refusal of an OLDER sha: it said "master's head is refused", and that head is no longer
+# master. Without this a tick that ends without a verdict of its own — an apply_split step (no stamp), a
+# deferral — left mgmt_apply_refused = 1 with the old reason on the dashboard (2026-12-10: "REFUSED · 4
+# addresses" beside a step that had just applied). A refusal of THIS sha is rewritten by refuse() below.
+if [ "${MGMT_SHADOW:-0}" != 1 ] && [ -n "$refused" ] && [ "$refused" != "$sha" ]; then
+  log "the standing refusal was of ${refused:0:8}, master is ${sha:0:8} — its marker goes, this tick re-judges"
+  rm -f "$ADIR/refused-rev" "$ADIR/refused-addresses" "$ADIR/refused-desc" "$ADIR/refused-outside"
+fi
 POL="$(mgmt_policy_load "$REPO" "${MGMT_POLICY_REF:-origin/master}")" || exit 1  # MGMT_POLICY_REF: a TEST knob only (a branch's policy before it lands) — production reads master
 trap 'rc=$?; rm -f "$POL"; emit_metrics $rc' EXIT
 # FAIL CLOSED, no stamp (the #1631 third round): a failed diff or classifier read must never look

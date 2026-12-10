@@ -1771,8 +1771,11 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   `mgmt_reconcile_rollout_canary_timed_out` = 1 and **`MgmtRolloutCanaryTimedOut`**.
 - **Stage `fleet`.** The rest in `node-maintenance.sh order`'s ranking, workers first; a control
   plane only when no worker of the rollout is left to sync, one at a time, through
-  `controlplane-upgrade.sh <node>` (which now keeps the same 2/4/1 exit contract: its gates refuse
-  with 2, the shared verb's 4 passes through, a failure after the install is 1). A parked node does
+  `controlplane-upgrade.sh <node>` (which now keeps the same 2/4/5/1 exit contract: its gates refuse
+  with 2, the shared verb's 4 and 5 pass through, a failure after the install is 1). Exit 5 is the
+  verb's schematic guard — a sync that would add or remove extensions needs a human's
+  `ALLOW_SCHEMATIC_CHANGE=1`, so the node parks with cause `needs-human` (nothing touched, no attempt
+  on record) and clears on diff zero, after the attended re-image. A parked node does
   not block the stages — the verb's own WIP 1 does, live.
 - **`halted`.** Before any rollout sync the loop reads `ALERTS{alertname="MgmtRolloutDifferential"}`;
   firing — or unreadable (an unreadable gate is a no; **`MgmtRolloutHaltUnreadable`** after 1 h) —

@@ -178,6 +178,15 @@ check "verb exit 4 → PARKED (impossible path), not pending" eval '[ "$(st wk-0
 FAKE_RC=4 tick
 check "…and not retried on the same key" eval '[ "$(calls)" = 1 ]'
 
+# ── the schematic guard (verb exit 5: a human's flag is needed) parks with that reason, no attempt on record ──
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=5 tick2
+check "verb exit 5 → PARKED, cause needs-human, the reason names the flag" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = needs-human ] && [ "$(calls)" = 1 ] && grep -q "ALLOW_SCHEMATIC_CHANGE=1" "$RECONCILE_DIR/state.json"'
+check "…nothing was touched: no attempt record, no attempt counted" eval '[ "$(att wk-03)" = none ] && [ "$(attempts wk-03 ok)$(attempts wk-03 failed)$(attempts wk-03 impossible)$(attempts wk-03 interrupted)" = 0000 ]'
+FAKE_RC=5 tick; FAKE_RC=5 tick
+check "…and not retried on the same key" eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 1 ]'
+live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"; tick
+check "…the attended re-image brings the diff to zero → the park clears" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ]'
+
 # ── the diff reaching zero by other means clears a FAILED-VERB park only with the health check ──
 reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=1 tick2
 live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"; tick

@@ -200,6 +200,11 @@ else fail=$((fail+1)); echo "FAIL apply:toggle-committed — committed apply_con
 W_NR="$(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"no_reboot"')"
 apply_case worker-no-reboot     allowed            "$POL"    "[$W_NR]"
 apply_case metal-worker-no-reboot allowed          "$POL"    "[$(talos_rc talos_machine_configuration_apply.metal nx-01 '["update"]' '"no_reboot"')]"
+# the ephemeral taint is the box's (2026-12-10); any other node taint resource stays a human's
+taint_rc() { jq -cn --arg a "$1" --argjson act "$2" '{address:$a, type:"kubernetes_node_taint", change:{actions:$act, before:null, after:{}, after_unknown:{}}}'; }
+apply_case taint-ephemeral-create allowed          "$POL"    "[$(taint_rc 'kubernetes_node_taint.ephemeral["wk-metal-01"]' '["create"]')]"
+apply_case taint-ephemeral-delete allowed          "$POL"    "[$(taint_rc 'kubernetes_node_taint.ephemeral["wk-metal-01"]' '["delete"]')]"
+apply_case taint-other            outside          "$POL"    "[$(taint_rc 'kubernetes_node_taint.other["wk-01"]' '["create"]')]"
 # the ordering point: before package A declares apply_mode the plan carries the provider default
 # (or nothing) — the loop keeps refusing
 apply_case worker-auto          talos-apply-mode   "$POL"    "[$(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"auto"')]"

@@ -41,7 +41,12 @@
 #                together: one tick of delay per declaration, not per node.
 #   one attempt  keyed on the DECLARED target (version/schematic). A verb exit 2 is a REFUSAL
 #                (a gate said no, nothing was touched) and is retried on the next tick; exit 4 is an
-#                impossible declared path; any other non-zero exit — or a zero exit that leaves the
+#                impossible declared path; exit 5 is the verb's schematic guard — the sync would change
+#                the node's extensions, which only a human's flag admits (ALLOW_SCHEMATIC_CHANGE=1 /
+#                KEEP_SCHEMATIC=1): nothing was touched, no retry passes it, so the node PARKS with
+#                cause `needs-human` and that reason, with NO attempt on record (2026-12-10:
+#                wk-metal-01 gained kata, exit 2, refused every tick). It clears like `impossible`
+#                — on diff zero, i.e. after the attended re-image; any other non-zero exit — or a zero exit that leaves the
 #                diff non-zero, or a sync the loop died in the middle of — PARKS the node on that key.
 #                A parked node is never retried for the same key: a bad disk must not become a
 #                reinstall loop. A NEW declared key (the next commit) un-parks it. The park records
@@ -203,7 +208,7 @@ save() {
   local t; t="$(mktemp "$DIR/.state.XXXXXX")" && printf '%s\n' "$ST" >"$t" && mv -f "$t" "$STATE"
   if [ -n "$RO" ]; then t="$(mktemp "$DIR/.state.XXXXXX")" && printf '%s\n' "$RO" >"$t" && mv -f "$t" "$RO_FILE"; fi
 }
-set_node() {  # <node> <state> <key> <reason> [cause — parks only: verb-failed|interrupted|diff-disagrees|impossible|attempt-spent|unconfirmed|guard]
+set_node() {  # <node> <state> <key> <reason> [cause — parks only: verb-failed|interrupted|diff-disagrees|impossible|needs-human|attempt-spent|unconfirmed|guard]
   ST="$(jq -c --arg n "$1" --arg s "$2" --arg k "$3" --arg r "$4" --arg c "${5:-}" --argjson t "$(now)" \
     '.[$n] = ((.[$n] // {}) + {state:$s, key:$k, reason:$r, cause:$c}
               + (if (.[$n].state // "") != $s then {since:$t} else {} end))' <<<"$ST")"
@@ -994,6 +999,9 @@ case "$rc" in
     attempt_record "$n" "$key" impossible
     set_node "$n" parked "$key" "the declared version path is impossible (verb exit 4: a cross-minor downgrade or a skipped minor) — across a minor Talos rolls back only via talosctl rollback (while the fallback entry exists, i.e. shortly after the upgrade reboot) or a reinstall; fix the declaration or roll back by hand" impossible
     log "$n: PARKED — the declared path is impossible (exit 4); retrying cannot fix it" ;;
+  5)
+    set_node "$n" parked "$key" "the sync would change the node's schematic (extensions added/removed) and the verb refuses that without a human's flag (exit 5, nothing touched) — attended: ALLOW_SCHEMATIC_CHANGE=1 node-maintenance.sh upgrade $n inside a window (KEEP_SCHEMATIC=1 keeps the live one); clears on diff zero" needs-human
+    log "$n: PARKED — the schematic change needs a human's flag (exit 5); retrying cannot pass it" ;;
   2)
     set_node "$n" pending "$key" "refused by a gate (verb exit 2, nothing touched) — retried next tick"
     log "$n: refused by a gate (exit 2) — nothing touched, retried next tick" ;;

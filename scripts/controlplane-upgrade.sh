@@ -61,6 +61,8 @@ if [ ! -d /var/lib/mgmt ]; then SNAPSHOT_DIR="${CP_SNAPSHOT_DIR:-/tmp/controlpla
 #      the snapshot, or the shared verb's own preflight/floors); a later attempt may pass
 #   4  IMPOSSIBLE — the declared version path (the shared verb's cross-minor downgrade / skipped
 #      minor); no retry passes it
+#   5  NEEDS A HUMAN FLAG — the shared verb's schematic guard (KEEP_SCHEMATIC / ALLOW_SCHEMATIC_CHANGE);
+#      nothing was touched, no retry passes it
 #   1  FAILED AFTER TOUCHING — the shared verb failed mid-window, or a post-install check (etcd
 #      membership, the cilium repair) failed on a node that was already upgraded; read it by hand
 # `die` is phase-aware: a refusal (2) until the shared verb has run, a post-install failure (1)

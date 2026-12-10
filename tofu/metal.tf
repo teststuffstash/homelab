@@ -263,6 +263,14 @@ resource "kubernetes_node_taint" "ephemeral" {
   # conflict on a node cilium-operator has already untainted is unsolved here — the taint's proper
   # home is the Talos machine config (machine.nodeTaints), FU-235.
   field_manager = "tofu-node-taint"
+  # The provider reads the node's WHOLE taint list into `taint`, so every taint this resource did
+  # not declare — the reconciler's `homelab.io/talos-behind` rollout pressure, a cordon, cilium's
+  # startup taint, a memory-pressure taint — planned as an in-place update here, and the box
+  # refused the whole root for the length of every rollout (2026-12-09/10). Presence is still
+  # tracked: a node that LOSES the ephemeral taint drops out of state on refresh and plans a
+  # create. What this gives up: an edit to the taint block above is ignored until the resource is
+  # replaced (`-replace`), so change it together with this line.
+  lifecycle { ignore_changes = [taint] }
 }
 
 # State moves for the four resources the for_each above replaces (same node, same taint, same
