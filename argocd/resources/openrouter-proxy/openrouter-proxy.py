@@ -387,6 +387,15 @@ MAX_TOKENS_FLOOR = int(os.environ.get("MAX_TOKENS_FLOOR", "16384"))
 # Only Secrets carrying SESSION_KEY_LABEL are honored — the label check keeps the proxy's
 # get-secret RBAC from becoming a generic secret oracle. Short cache = revocation latency.
 SESSION_KEY_LABEL = "openrouter.teststuff.net/session-key"
+# ADR-087: a credential kept in the PLATFORM namespace (this proxy's own) instead of a stack's
+# namespace says, on the Secret itself, which namespace it stands for. Stack attribution and the
+# role (ADR-096 P3) read the ref's namespace as the caller's identity; for a platform-namespace
+# ref that namespace is IDENTITY_NS_LABEL's value. The label is honoured ONLY on Secrets in
+# PLATFORM_REF_NS — no stack identity can write there, so a stack cannot label a Secret of its
+# own into another stack's attribution or into the probe role. Every other ref: the ref's own
+# namespace, as before.
+IDENTITY_NS_LABEL = "openrouter.teststuff.net/identity-namespace"
+PLATFORM_REF_NS = os.environ.get("PLATFORM_REF_NS", "agent-egress")
 REF_CACHE_TTL_S = int(os.environ.get("REF_CACHE_TTL_S", "60"))
 # FU-069 addendum 4 / homelab#1004: a failed resolve must not poison the cache for the full
 # REF_CACHE_TTL_S — a single transient k8s API blip would serve the stale failure for 60 s and
@@ -475,7 +484,8 @@ def _resolve_ref(ref: str) -> dict | None:
             # NOT every OSError: a missing SA token file is the proxy misconfigured — definitive.
             transient = True
             raise
-        if (secret.get("metadata", {}).get("labels") or {}).get(SESSION_KEY_LABEL) == "true":
+        labels = secret.get("metadata", {}).get("labels") or {}
+        if labels.get(SESSION_KEY_LABEL) == "true":
             data = secret.get("data") or {}
             # OPENROUTER_API_KEY = the standing/session OpenRouter keys; AUTH_TOKEN = the
             # claude-tier session secrets (FU-066 — the Anthropic subscription oauth token).
@@ -494,6 +504,9 @@ def _resolve_ref(ref: str) -> dict | None:
                     # ADR-096 P2: which rail this ref belongs to — OpenRouter keys enroll for
                     # the headroom poll; anthropic oauth refs must never hit /api/v1/auth/key.
                     "kind": "openrouter" if data.get("OPENROUTER_API_KEY") else "anthropic",
+                    # The namespace this credential stands for (_ref_identity_ns) — read off
+                    # the Secret only when it lives in the platform namespace.
+                    "identity_ns": (labels.get(IDENTITY_NS_LABEL) or "") if ns == PLATFORM_REF_NS else "",
                 }
                 if resolved["kind"] == "openrouter":
                     router.enroll_key_ref(ref)
@@ -703,20 +716,46 @@ def _resolve_git_token(ns: str) -> str | None:
     return token_value
 
 
+def _ref_identity_ns(ref: str) -> str:
+    """The namespace a credential ref stands for — the identity stack attribution and the role
+    are read from. A ref into a stack's namespace: that namespace. A ref into the platform
+    namespace (PLATFORM_REF_NS): the value of IDENTITY_NS_LABEL on the Secret it names, which
+    the proxy reads anyway to resolve the ref (cached, _resolve_ref); a platform Secret without
+    the label, or one that does not resolve, stands for the platform namespace itself.
+    "" for a malformed ref."""
+    try:
+        ns, _ = ref.split("/", 1)
+    except (ValueError, AttributeError):
+        return ""
+    if ns == PLATFORM_REF_NS:
+        resolved = _resolve_ref(ref)
+        if resolved and resolved.get("identity_ns"):
+            return resolved["identity_ns"]
+    return ns
+
+
+def _ref_consumer(ref: str) -> str:
+    """FU-109 consumer bucket: the Secret's name. A platform-namespace Secret is named
+    `<consumer>-<identity namespace>` (one per identity), so the identity suffix is dropped —
+    every stack's `claude-session-<ns>` stays the one `claude-session` series."""
+    name = ref.split("/")[-1]
+    ident = _ref_identity_ns(ref)
+    if ident and ref.split("/", 1)[0] == PLATFORM_REF_NS and name.endswith("-" + ident):
+        return name[: -len(ident) - 1]
+    return name
+
+
 def _resolve_role_from_ref(ref: str) -> str:
     """Determine the agent role from a credential ref string.
 
-    Convention: refs in loop namespaces (<stack>-agents) are probe-class sessions.
-    All other refs are worker-class sessions. This is a proxy-side mapping table
-    (the -agents suffix convention), keeping the launcher out of the identity
-    decision — the caller cannot assert a role it does not hold.
+    Convention: refs whose identity namespace (_ref_identity_ns — the ref's own namespace, or
+    for a platform-namespace Secret the namespace its label names) is a loop namespace
+    (<stack>-agents) are probe-class sessions. All other refs are worker-class sessions. This
+    is a proxy-side mapping table (the -agents suffix convention), keeping the launcher out of
+    the identity decision — the caller cannot assert a role it does not hold.
     """
-    try:
-        ns, _ = ref.split("/", 1)
-        if ns.endswith("-agents"):
-            return "probe"
-    except (ValueError, AttributeError):
-        pass
+    if _ref_identity_ns(ref).endswith("-agents"):
+        return "probe"
     return "worker"
 
 
@@ -2411,7 +2450,7 @@ class Proxy(BaseHTTPRequestHandler):
             # window is attributable on the dashboard. Direct-token traffic buckets as such.
             raw_auth = next((v for k, v in self.headers.items()
                              if k.lower() == "authorization"), "")
-            consumer = (raw_auth[len("Bearer ref:"):].strip().split("/")[-1]
+            consumer = (_ref_consumer(raw_auth[len("Bearer ref:"):].strip())
                         if raw_auth.startswith("Bearer ref:") else "direct")
             with _consumers_lock:
                 _consumers[consumer] = _consumers.get(consumer, 0) + 1
@@ -2770,10 +2809,12 @@ class Proxy(BaseHTTPRequestHandler):
                     log(f"WARN zen model '{bare_model}' lacks the -free suffix and is not "
                         "big-pickle — assuming free (opencode/ rail, homelab#445); re-check "
                         "metering when paid models ride it")
-            # Stack attribution: ref:<ns>/<name> -> stack=<ns>, else "jail"
+            # Stack attribution: ref:<ns>/<name> -> stack=<the namespace the ref stands for>
+            # (_ref_identity_ns: <ns>, or a platform Secret's identity label), else "jail"
             auth_hdr = next((v for k, v in self.headers.items() if k.lower() == "authorization"), "")
             if auth_hdr.startswith("Bearer ref:"):
-                stack = auth_hdr[len("Bearer ref:"):].strip().split("/")[0]
+                _ref = auth_hdr[len("Bearer ref:"):].strip()
+                stack = _ref_identity_ns(_ref) or _ref.split("/")[0]
             else:
                 stack = "jail"
             if merged["input_tokens"] or merged["output_tokens"]:
@@ -5986,6 +6027,96 @@ data: [DONE]
           "worker role from empty ref")
     check(_resolve_role_from_ref("no-slash") == "worker",
           "worker role from ref without slash")
+
+    # ── ADR-087: platform-namespace credentials carry their identity namespace as a label ──
+    # The refs the AgentStack Composition's platform ExternalSecrets make resolvable
+    # (composition.yaml: `claude-session-<loopns>` for a stack's prober, `claude-session-<repo>`
+    # for a claudeTier repo's worker rides, both in agent-egress, labelled session-key +
+    # identity-namespace). Served through the kube seam in exactly that shape, so the
+    # classifier is exercised on refs that are really sent, not on a literal nobody emits.
+    print("\n=== Platform-namespace refs: stack + role from the Secret's identity label (ADR-087) ===")
+
+    def _platform_secret(identity_ns=None, session_key=True):
+        labels = {}
+        if session_key:
+            labels["openrouter.teststuff.net/session-key"] = "true"
+        if identity_ns is not None:
+            labels["openrouter.teststuff.net/identity-namespace"] = identity_ns
+        return {"metadata": {"labels": labels},
+                "data": {"AUTH_TOKEN": base64.b64encode(b"sk-ant-oat01-selftest").decode()}}
+
+    _id_secrets = {
+        ("agent-egress", "claude-session-platform-agents"): _platform_secret("platform-agents"),
+        ("agent-egress", "claude-session-oracle-fleet"): _platform_secret("oracle-fleet"),
+        # a platform Secret with no identity label stands for the platform namespace itself
+        ("agent-egress", "claude-session"): _platform_secret(),
+        # a STACK-namespace Secret claiming a loop namespace: the label is not honoured there
+        ("oracle-fleet", "claude-session-forged"): _platform_secret("oracle-agents"),
+        # the pre-ADR-087 in-namespace copies: no label, identity = the ref's own namespace
+        ("oracle-agents", "claude-session"): _platform_secret(),
+        ("oracle-fleet", "claude-session"): _platform_secret(),
+    }
+    _id_real_get = globals()["_kube_get_secret"]
+
+    def _id_get(ns, name):
+        if (ns, name) in _id_secrets:
+            return _id_secrets[(ns, name)]
+        raise urllib.error.HTTPError("https://kube/", 404, "Not Found", {}, None)
+
+    globals()["_kube_get_secret"] = _id_get
+    with _refs_lock:
+        _id_saved_refs = dict(_refs)
+        _refs.clear()
+    try:
+        # (ref, identity namespace, role, FU-109 consumer) — identity is derived from the label
+        # for agent-egress refs and from the ref's namespace for every other ref; role is probe
+        # iff the identity ends in -agents (ADR-096 P3); consumer is the Secret name minus the
+        # identity suffix a platform Secret carries.
+        for _ref, _want_ns, _want_role, _want_consumer in (
+            ("agent-egress/claude-session-platform-agents", "platform-agents", "probe", "claude-session"),
+            ("agent-egress/claude-session-oracle-fleet", "oracle-fleet", "worker", "claude-session"),
+            ("agent-egress/claude-session", "agent-egress", "worker", "claude-session"),
+            ("agent-egress/claude-session-absent-agents", "agent-egress", "worker", "claude-session-absent-agents"),
+            ("oracle-fleet/claude-session-forged", "oracle-fleet", "worker", "claude-session-forged"),
+            ("oracle-agents/claude-session", "oracle-agents", "probe", "claude-session"),
+            ("oracle-fleet/claude-session", "oracle-fleet", "worker", "claude-session"),
+        ):
+            check(_ref_identity_ns(_ref) == _want_ns,
+                  f"identity: {_ref} stands for {_want_ns} (got {_ref_identity_ns(_ref)})")
+            check(_resolve_role_from_ref(_ref) == _want_role,
+                  f"identity: {_ref} is role {_want_role} (got {_resolve_role_from_ref(_ref)})")
+            check(_ref_consumer(_ref) == _want_consumer,
+                  f"identity: {_ref} counts as consumer {_want_consumer} (got {_ref_consumer(_ref)})")
+        # End to end on the Go leg: the ledger row's stack is the identity namespace — the
+        # value the in-namespace ref gave (go_usage.stack = the repo namespace, the homelab#575
+        # join's term), never the platform namespace.
+        _go_response["type"] = "json"
+        _go_response["body"] = json.dumps({
+            "id": "gen-identity", "model": "mimo-v2.5",
+            "usage": {"input_tokens": 1000000, "output_tokens": 1000000}}).encode()
+        _id_before = router.go_usage_window(60)["by_stack"]
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+        c.request("POST", "/api/v1/chat/completions",
+                  body=json.dumps({"model": "opencode-go/mimo-v2.5",
+                                   "messages": [{"role": "user", "content": "hi"}]}),
+                  headers={"Content-Type": "application/json",
+                           "Authorization": "Bearer ref:agent-egress/claude-session-oracle-fleet"})
+        _id_r = c.getresponse()
+        _id_r.read()
+        c.close()
+        _id_after = router.go_usage_window(60)["by_stack"]
+        # mimo-v2.5 list 0.14/0.28 $/M, 1M in + 1M out = $0.42 (Test 12's arithmetic)
+        check(abs(_id_after.get("oracle-fleet", 0) - _id_before.get("oracle-fleet", 0) - 0.42) < 0.01,
+              f"identity: a Go call on the platform ref is ledgered under oracle-fleet "
+              f"(before {_id_before.get('oracle-fleet')}, after {_id_after.get('oracle-fleet')})")
+        check(_id_after.get("agent-egress", 0) == _id_before.get("agent-egress", 0),
+              "identity: …and nothing is ledgered under the platform namespace")
+    finally:
+        globals()["_kube_get_secret"] = _id_real_get
+        with _refs_lock:
+            _refs.clear()
+            _refs.update(_id_saved_refs)
+            _refs_transient.clear()
 
     # ── Request-path role threading (issue #1057) ──────────────────────────────────────
     # Verify that do_POST passes the determined role to _forward by monkeypatching.
