@@ -596,6 +596,18 @@ tc_run; rc=$?
 tc_ok "no file yet → created 0600" $? "rc=$rc log: $(cat "$TC/log")"
 unset FAKE_TOFU_CALLS FAKE_TOFU_OUT
 
+# 6. both apply paths call it. mgmt-tf.sh's box half is a single-quoted STRING — nothing parses it
+# until it runs on the box — so it is extracted (mgmt-tools-test.sh's way) and parsed here, and
+# the call must sit behind the full-apply condition and be unable to change rc.
+grep -qE '^\s*\[ "\$root" = main \] && mgmt_refresh_talosconfig "\$REPO/\$rel" "\$MGMT_STATE_DIR/\$root/terraform.tfstate"$' "$HERE/mgmt-apply.sh"
+tc_ok "mgmt-apply.sh refreshes after a successful apply of main" $? "call not found"
+awk "/^remote='/{f=1} f{print} f && /^   exit \\\$rc'/{exit}" "$HERE/mgmt-tf.sh" | sed -e "1s/^remote='//" -e "\$s/'\$//" >"$TC/remote.sh"
+[ -s "$TC/remote.sh" ] && ! grep -q "'" "$TC/remote.sh" && bash -n "$TC/remote.sh"
+tc_ok "mgmt-tf.sh: the box-side script parses (no stray quote)" $? "$(bash -n "$TC/remote.sh" 2>&1 | head -3)"
+grep -A3 -F 'if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then' "$TC/remote.sh" \
+  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" /var/lib/mgmt/state/main/terraform.tfstate ) >&2 \'
+tc_ok "mgmt-tf.sh: a successful FULL apply refreshes, in a subshell that cannot change rc" $? "call not found behind the full-apply condition"
+
 # ── mgmt_talosconfig_vs_git: the provisioning refusal's comparison (mgmt-provision-secrets.sh) ──
 # A fixture checkout declaring THREE control planes two ways: cp-a and cp-b are VMs whose role is
 # in tofu/variables.tf (cp-b's row also carries a trailing field), cp-c is a metal node flagged in
