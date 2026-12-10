@@ -13,7 +13,10 @@
 # In order, cheapest first; the first refusal prints what to fix and exits 1:
 #   1. the body references its issue with a closing keyword or Refs (`Fixes|Closes|Resolves|Refs #N`)
 #   2. no uncommitted change to a tracked file (the PR is HEAD — an edit not committed is not in it)
-#   3. HEAD is pushed: origin/<branch> == HEAD (`git push -u origin HEAD` first)
+#   3. this commit has not already landed: a MERGED PR from this branch whose head is HEAD ends the
+#      call with exit 0 and no push hint (a PR that merges during a fix round deletes its branch — an
+#      absent origin/<branch> is then the merge, not a lost push). Then HEAD is pushed:
+#      origin/<branch> == HEAD (`git push -u origin HEAD` first)
 #   4. THE GATE: `devbox run pr-gate` — each repo's one declared pre-PR gate (its devbox.json maps it
 #      to `ci`, `diff-ci`, …), run with PR_OPEN_BASE=<base> in its env so a diff-scoped gate compares
 #      against the PR's real base. No `pr-gate` script = refusal. A GREEN run stamps HEAD + the tree under
@@ -21,7 +24,9 @@
 #   5. the repo's own body checks, when it has them: `scripts/pr-open-check --base B --body-file F`
 #      (optional hook; non-zero = refusal)
 #   6. `gh pr create --base B --head <branch>` (head explicit: a worker clone's master-only refspec
-#      leaves `@{u}` unresolved and gh's own branch detection fails even after a push)
+#      leaves `@{u}` unresolved and gh's own branch detection fails even after a push) — unless the
+#      branch's PR merged at HEAD while the gate ran (as 3), or is already OPEN (a fix round: the
+#      push updated it; exit 0, nothing created)
 # The base defaults to $PR_OPEN_BASE (the launcher exports the ride's base), else master.
 # Exit: 0 = done / all green, 1 = refused (the message says why), 2 = usage.
 set -euo pipefail
@@ -37,6 +42,19 @@ stamp_key() {
   head="$(git rev-parse HEAD)"
   st="$(git status --porcelain=v1 -uall | grep -vF -- " ${BODY_REL:-/dev/null}" || true)"
   printf '%s-%s' "$head" "$(printf '%s' "$st" | sha256sum | cut -c1-16)"
+}
+
+# branch_prs <branch> → this branch's PRs as JSON (scoped by head: a merged listing sorts by
+# creation, so an unscoped one misses). A failed read prints `[]`: the lookup never blocks a PR.
+branch_prs() {
+  gh pr list --head "$1" --state all --json number,state,mergedAt,headRefOid,url 2>/dev/null || echo '[]'
+}
+# landed <prs-json> <branch> <head> → when a MERGED PR's head is this commit, say so and return 0.
+landed() {
+  local hit
+  hit="$(printf '%s' "$1" | jq -r --arg h "$3" 'first(.[] | select(.state == "MERGED" and .headRefOid == $h)) | "#\(.number) (\(.url)) merged at \(.mergedAt)"' 2>/dev/null)" || hit=""
+  [ -n "$hit" ] || return 1
+  say "PR ${hit} with this commit (${3:0:12}) as its head — your work has LANDED. Nothing to push and nothing to open: if origin/${2} is absent, the merge deleted it. Do NOT push the branch again; end the run and report the merged PR."
 }
 
 main() {
@@ -74,6 +92,8 @@ main() {
   branch="$(git rev-parse --abbrev-ref HEAD)"; head="$(git rev-parse HEAD)"
   [ "$branch" != HEAD ] || refuse "detached HEAD — work on your branch"
   [ "$branch" != "$base" ] || refuse "you are on the base branch '$base' — commit to your own branch"
+  local prs; prs="$(branch_prs "$branch")"
+  if landed "$prs" "$branch" "$head"; then return 0; fi
   remote="$(git ls-remote origin "refs/heads/${branch}" 2>/dev/null | cut -f1)"
   [ "$remote" = "$head" ] || refuse "origin/${branch} is ${remote:-absent}, HEAD is ${head:0:12} — push first: git push -u origin HEAD"
   # 4. the gate
@@ -101,7 +121,11 @@ main() {
     bash scripts/pr-open-check --base "$base" --body-file "$body" || refuse "scripts/pr-open-check refused the PR (its message above) — fix the body or the branch, then call pr-open again"
   fi
   if [ -n "$check_only" ]; then say "check-only: every check passed — no PR opened"; return 0; fi
-  # 6. open it
+  # 6. open it — unless the PR merged while the gate ran, or is already open
+  prs="$(branch_prs "$branch")"
+  if landed "$prs" "$branch" "$head"; then return 0; fi
+  local open; open="$(printf '%s' "$prs" | jq -r 'first(.[] | select(.state == "OPEN")) | "#\(.number) (\(.url))"' 2>/dev/null)" || open=""
+  if [ -n "$open" ]; then say "PR ${open} is already open for ${branch} and your push at ${head:0:12} updated it — nothing to create"; return 0; fi
   gh pr create --base "$base" --head "$branch" --title "$title" --body-file "$body" "${extra[@]}"
 }
 
@@ -124,7 +148,9 @@ self_test() {
   mkdir -p "$t/bin"
   # devbox stub: counts gate runs; red when $t/red exists
   printf '#!/bin/sh\necho "run base=$PR_OPEN_BASE" >> "%s/gate.count"\n[ -f "%s/red" ] && { echo "1 test FAILED"; exit 1; }\necho "all green"\n' "$t" "$t" > "$t/bin/devbox"
-  printf '#!/bin/sh\necho "$@" >> "%s/gh.calls"\n' "$t" > "$t/bin/gh"
+  # gh stub: `pr list` answers $t/prs.json (absent = no PR for the branch) and is counted apart;
+  # every other call (the `pr create`) is recorded in gh.calls
+  printf '#!/bin/sh\nif [ "$1 $2" = "pr list" ]; then echo "$@" >> "%s/gh.lists"; cat "%s/prs.json" 2>/dev/null || echo "[]"; exit 0; fi\necho "$@" >> "%s/gh.calls"\n' "$t" "$t" "$t" > "$t/bin/gh"
   chmod +x "$t/bin/devbox" "$t/bin/gh"
   git init -q --bare "$t/origin.git"
   git init -q -b master "$t/repo"
@@ -173,6 +199,29 @@ self_test() {
   check "base from PR_OPEN_BASE"                  1 "$( (cd "$t/repo" && printf '{"shell":{"scripts":{"pr-gate":["echo"]}}}\n' > devbox.json && git commit -qam gate && git push -q); (cd "$t/repo" && PATH="$t/bin:$PATH" PR_OPEN_BASE=goal/1-x bash "$me" --title y --body-file "$t/body.md") >/dev/null 2>&1; grep -c -- '--base goal/1-x --head fix/x --title y' "$t/gh.calls")"
   check "the gate saw the PR's base"               1 "$(grep -c 'base=goal/1-x' "$t/gate.count")"
   check "usage: no body → 2"                      2 "$(run --title x)"
+  # The PR merged during the round (oracle-fleet#1166 → #1167): the merge deleted origin/<branch>.
+  # Expected from the contract in the header (step 3 / step 6): exit 0, no `pr create`, no push hint.
+  local h creates; h="$(cd "$t/repo" && git rev-parse HEAD)"; creates="$(wc -l < "$t/gh.calls" | tr -d ' ')"
+  pr_json() { printf '[{"number":66,"state":"%s","mergedAt":"2026-12-03T08:39:33Z","headRefOid":"%s","url":"https://example.test/pull/66"}]\n' "$1" "$2" > "$t/prs.json"; }
+  (cd "$t/repo" && git push -q origin --delete fix/x)
+  pr_json MERGED "$h"
+  check "merged at HEAD, branch deleted → exit 0"  0 "$(run --title x --body-file "$t/body.md")"
+  check "…says the work landed"                    1 "$(grep -c 'PR #66 .* merged at 2026-12-03T08:39:33Z .* LANDED' "$t/out")"
+  check "…and never says push first"               0 "$(grep -c 'push first' "$t/out")"
+  check "…the lookup is scoped by head branch"     1 "$(tail -n 1 "$t/gh.lists" | grep -c -- '--head fix/x --state all')"
+  (cd "$t/repo" && git push -q -u origin fix/x)
+  check "merged at HEAD, branch re-pushed → exit 0" 0 "$(run --title x --body-file "$t/body.md")"
+  check "…no second PR"                            "$creates" "$(wc -l < "$t/gh.calls" | tr -d ' ')"
+  (cd "$t/repo" && git push -q origin --delete fix/x)
+  pr_json MERGED 0000000000000000000000000000000000000000
+  check "merged at ANOTHER commit, branch absent → the push refusal stands" 1 "$(run --title x --body-file "$t/body.md")"
+  check "…with the push hint"                      1 "$(grep -c 'push first' "$t/out")"
+  (cd "$t/repo" && git push -q -u origin fix/x)
+  check "merged at another commit, pushed → a new PR opens" $((creates+1)) "$(run --title x --body-file "$t/body.md" >/dev/null; wc -l < "$t/gh.calls" | tr -d ' ')"
+  pr_json OPEN "$h"
+  check "PR already open (a fix round) → exit 0"   0 "$(run --title x --body-file "$t/body.md")"
+  check "…nothing created"                         $((creates+1)) "$(wc -l < "$t/gh.calls" | tr -d ' ')"
+  check "…and says which PR"                       1 "$(grep -c 'PR #66 .* is already open for fix/x' "$t/out")"
   rm -rf "$t"
   [ "$fails" -eq 0 ] && { echo "pr-open self-test: ok"; return 0; }
   echo "pr-open self-test: $fails FAILED"; return 1

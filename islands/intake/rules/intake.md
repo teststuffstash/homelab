@@ -255,6 +255,15 @@ systems; they say nothing about this pod.
    human's or the coordinator's override, never an intake write. A
    `seat` whose body now argues for an option the operator ruled out gets its body rewritten to
    what stays open (§Hard limits — whose issue it is).
+   **How deep to cut.** When the input orders further parts after the one you cut (a tracker
+   whose body names its next steps), keep cutting until the queued work outlasts the next
+   scheduled sitting: the following parts as items ordered by native `blockedBy` edges — a
+   Goal's children within the ceiling, or queue-shaped items on the default branch, each
+   `blockedBy` the part it follows (the scan holds a queued issue while its blocker is open), so
+   the loop runs them back to back without a sitting between. Leave a part for a later sitting
+   only when a fact its body needs exists only once an earlier part merges; the parent's
+   `blocked-on` comment names that fact. "Its shape is clearer after" is not such a fact: pin ⚖
+   (step 3). Depth never turns one ride's part into a Goal.
 5. **Is it worth a ride now?** A gap row that is honest, read by nobody live, and whose fix would
    buy the contract nothing it uses this month is `standing`, not `queue`. Say why in one line.
    "Worth it" is the island's contract gaining a row it relies on or losing a gap a consumer hits;
