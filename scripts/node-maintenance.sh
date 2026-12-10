@@ -809,7 +809,7 @@ resolve_schematic() {
   fail "refusing: this upgrade would also change the schematic (extensions added/removed)" >&2
   fail "  KEEP_SCHEMATIC=1        version only, keep the live schematic  (the drift-preserving choice)" >&2
   fail "  ALLOW_SCHEMATIC_CHANGE=1  re-image to the declaration          (a deliberate extension change)" >&2
-  return 1
+  return 5   # a HUMAN picks the flag: no retry passes this, so `upgrade` exits 5 and an unattended caller parks
 }
 vminor() { printf '%s' "${1#v}" | cut -d. -f1,2; }
 
@@ -1148,7 +1148,10 @@ upgrade() {
   # Resolve the schematic BEFORE anything else: it can rewrite the image, and the post-check must
   # verify against what we actually install, not against what the declaration happened to say.
   if [ -z "$TARGET_IMAGE" ]; then
-    image="$(resolve_schematic "$image" "$schematic")" || return 2
+    # 5 = the schematic guard wants a human's flag (passed through: the reconciler parks on it instead
+    # of retrying a refusal forever); an unreadable live schematic stays a plain refusal (2).
+    local rs=0; image="$(resolve_schematic "$image" "$schematic")" || rs=$?
+    [ "$rs" = 5 ] && return 5; [ "$rs" = 0 ] || return 2
     schematic="${image##*/}"; schematic="${schematic%%:*}"
   fi
   log "$NODE ($class) -> $version, endpoint $ENDPOINT"
@@ -1179,7 +1182,8 @@ upgrade() {
   # NOT FORCE-able either: a cross-minor downgrade is impossible, a skipped minor is untested config
   # migration, and the FU-033 gate is "storage dies on the post-upgrade reboot".
   # Exit 4 = the declared path itself is impossible (cross-minor downgrade, skipped minor): no retry can pass it,
-  # so an unattended caller parks instead of re-trying a refusal (mgmt-reconcile.sh). Exit 2 = a
+  # so an unattended caller parks instead of re-trying a refusal (mgmt-reconcile.sh). Exit 5 (above) is
+  # its sibling: the schematic guard, which only a human's KEEP_SCHEMATIC / ALLOW_SCHEMATIC_CHANGE passes. Exit 2 = a
   # refusal that a later tick can pass (the FU-033 gate once the patch lands, the floors).
   if [ -n "$version" ]; then local sr=0; assert_upgrade_sane "$version" || sr=$?
     [ "$sr" = 4 ] && return 4; [ "$sr" = 0 ] || return 2; fi

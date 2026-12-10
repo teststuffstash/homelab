@@ -61,6 +61,8 @@ if [ ! -d /var/lib/mgmt ]; then SNAPSHOT_DIR="${CP_SNAPSHOT_DIR:-/tmp/controlpla
 #      the snapshot, or the shared verb's own preflight/floors); a later attempt may pass
 #   4  IMPOSSIBLE — the declared version path (the shared verb's cross-minor downgrade / skipped
 #      minor); no retry passes it
+#   5  NEEDS A HUMAN FLAG — the shared verb's schematic guard (KEEP_SCHEMATIC / ALLOW_SCHEMATIC_CHANGE);
+#      nothing was touched, no retry passes it
 #   1  FAILED AFTER TOUCHING — the shared verb failed mid-window, or a post-install check (etcd
 #      membership, the cilium repair) failed on a node that was already upgraded; read it by hand
 # `die` is phase-aware: a refusal (2) until the shared verb has run, a post-install failure (1)
@@ -174,7 +176,7 @@ fi
 # This is deliberately set only after the CP-specific endpoint, quorum, health, and snapshot
 # gates above have all passed. The shared maintenance preflight otherwise refuses CP nodes.
 export CONTROLPLANE_GUARDED=1
-bash "$REPO/scripts/node-maintenance.sh" "$VERB" "$NODE"   # its 2/4/1 pass through (set -e)
+bash "$REPO/scripts/node-maintenance.sh" "$VERB" "$NODE"   # its 2/4/5/1 pass through (set -e)
 PHASE=after   # from here every failure is on an upgraded node: exit 1, never a retryable 2
 if [ "${DRY:-0}" = 1 ]; then
   echo "OK: dry run complete; no control-plane $VERB was attempted"

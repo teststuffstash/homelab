@@ -55,7 +55,9 @@ carry each row's reason. It holds every `kubernetes_deployment.*` (a roll is rea
 old ReplicaSet stays until the new one is Ready), every `kubernetes_pod_disruption_budget_v1.*`
 (a PDB changes nothing running — ADR-140), `kubernetes_config_map.*`, `kubernetes_namespace.*`, the
 **named** Services and PVCs of Home Assistant, UniFi and Mongo (a Service change can move a VIP, a
-PVC change can re-create, so these never become a glob), `proxmox_download_file.*`, and the Talos
+PVC change can re-create, so these never become a glob), `proxmox_download_file.*`,
+`kubernetes_node_taint.ephemeral[*]` (the resource ignores changes to its taint list, so its only
+plans are the declaration's own create or destroy — `tofu/metal.tf`), and the Talos
 config applies behind their own gate (§Talos config applies). One address outside the list refuses
 the root whole to a human apply (§When the box refuses).
 
@@ -220,6 +222,9 @@ is not an error and the timestamp is fresh. Two properties make it worth its own
   baseline, so every later master commit touching the root joins its residue to the same pending
   apply. The human apply grows monotonically and gets less reviewable the longer it stands — the
   cost of tolerating it is not flat.
+  The marker names ONE sha: a tick that finds master moved past it removes it before re-judging
+  (a refusal of the new head is written again), so `mgmt_apply_refused` never describes a head
+  that is no longer master — an `apply_split` step or a deferral used to leave the old reason up.
 - **Its GitHub surface is a commit status, and a status is not a check-run.**
   `GET /commits/<sha>/check-runs` does not return it; a reader that wants the truth asks
   `GET /commits/<sha>/status`.
@@ -1771,8 +1776,11 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   `mgmt_reconcile_rollout_canary_timed_out` = 1 and **`MgmtRolloutCanaryTimedOut`**.
 - **Stage `fleet`.** The rest in `node-maintenance.sh order`'s ranking, workers first; a control
   plane only when no worker of the rollout is left to sync, one at a time, through
-  `controlplane-upgrade.sh <node>` (which now keeps the same 2/4/1 exit contract: its gates refuse
-  with 2, the shared verb's 4 passes through, a failure after the install is 1). A parked node does
+  `controlplane-upgrade.sh <node>` (which now keeps the same 2/4/5/1 exit contract: its gates refuse
+  with 2, the shared verb's 4 and 5 pass through, a failure after the install is 1). Exit 5 is the
+  verb's schematic guard — a sync that would add or remove extensions needs a human's
+  `ALLOW_SCHEMATIC_CHANGE=1`, so the node parks with cause `needs-human` (nothing touched, no attempt
+  on record) and clears on diff zero, after the attended re-image. A parked node does
   not block the stages — the verb's own WIP 1 does, live.
 - **`halted`.** Before any rollout sync the loop reads `ALERTS{alertname="MgmtRolloutDifferential"}`;
   firing — or unreadable (an unreadable gate is a no; **`MgmtRolloutHaltUnreadable`** after 1 h) —
