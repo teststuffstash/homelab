@@ -252,6 +252,8 @@ is stale, so it cannot drift the way the prose register did.
 | `ci-red-stale-sha-escalates` | actions | - | `agents/coordinator-scan.sh` | MP-T13 |
 | `ci-red-stale-sha-hold` | actions | - | `agents/coordinator-scan.sh` | MP-T13 |
 | `classify-touches-repo` | table | - | `-` | - |
+| `claude-session-ref/gateway-ride` | actions | - | `agents/agent-session.sh` | - |
+| `claude-session-ref/proxy-ride` | actions | - | `agents/agent-session.sh` | - |
 | `clause-coverage` | actions | - | `agents/coordinator-scan.sh` | IL-T05 IL-T06 IL-T27 |
 | `clause-replay-pairing/clause-replay-pairing` | table | - | `agents/coordinator-scan.sh` | - |
 | `context-prefetch-nolabels` | actions | - | `agents/agent-session.sh` | - |

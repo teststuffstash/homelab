@@ -1266,8 +1266,8 @@ spec:
             # claim carries prober.enabled (no XRD default on the object: an omitted defaulted
             # object is API-server-stamped and OutOfSyncs every claim — the 2026-07-16 lesson).
             # SUBSCRIPTION rail by operator direction 2026-08-07 (platform roles ride the
-            # subscription): claude/<model, default haiku> via ref:<loopns>/claude-session — the
-            # ES below renders it into the loop ns. REPORT-ONLY BY CONSTRUCTION: the pod holds no
+            # subscription): claude/<model, default haiku> via the platform-namespace ref
+            # agent-egress/claude-session-<loopns> (the ES below). REPORT-ONLY: the pod holds no
             # git/gh credential at all, so the session can read prod and write nothing; 🌱 issue
             # filing is flip-time work once a brief exists (roles.md §prober). The brief lives at
             # .agents/probe.md in mainRepo — LOCATION is the only contract; content shape waits
@@ -1436,7 +1436,7 @@ spec:
                         - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
                         {{- end }}
                         - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:{{ $loopns }}/claude-session" }
+                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-egress/claude-session-{{ $loopns }}" }
                         - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
                         - { name: AGENT_TS_ENDPOINT, value: "http://garage.garage.svc.cluster.local:3900" }
                         - name: WRITER_ID
