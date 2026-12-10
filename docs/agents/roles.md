@@ -27,8 +27,8 @@ machinery are really **one machinery family × N briefs** — see §Lenses. Rend
 per-stack means the AgentStack Composition renders the *whole* machinery set (FU-080's
 coordinate leg, FU-100's review leg — both changed zero prompts, zero images).
 
-Three platform-wide design rules bound every brief (operator, 2026-07-27; the third
-2026-09-01):
+Four platform-wide design rules bound every brief (operator, 2026-07-27; the third
+2026-09-01; the fourth 2026-11-23):
 
 - **Elicit, don't inject.** Judgment roles get question-shaped briefs ("what breaks when this
   ships?"), not opinion checklists — keeps worker context lean and the model comparison
@@ -44,6 +44,23 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
   and — when it fails — an error-recovery turn, and a REQUIRED read that fails is a deferral
   before dispatch, never a ride that starts on half its directive (the #969 no-op, homelab#1069).
   A recipe's "first read X" line names a file, not a command.
+- **The boundary is the permission; a brief's rule binds; silence forbids nothing** (ADR-172).
+  The source, the operator verbatim (2026-11-23): *"read-only means you dont push. What you do in
+  your own pod is your own business - if the platform has given you a writable disk then it is
+  meant for writing. if devbox add works through a proxy then it is allowed because anything not
+  allowed is forbidden. It should be in the platform principles."* Three statements:
+  - **An explicit rule in a brief binds, even where no mechanism enforces it.** GitHub and
+    Kubernetes permissions are too coarse to express every rule, and a proxy per rule is not
+    wanted; the brief carries the rest, and a role obeys it.
+  - **What neither a mechanism nor an explicit brief rule forbids is allowed.** The platform
+    blocks what it does not allow, so a step the role's boundary lets through is an allowed
+    step. A narrow word ("read-only", "GET") is read as narrow as it is written; a brief that
+    says nothing about a thing has not forbidden it.
+  - **"Read-only" on a role means it writes to no shared system** — no push, merge, label or
+    other write to a repo, a cluster, a bucket or a tracker. It says nothing about the role's own
+    pod: a writable disk there is for writing, and an install or a fetch that the pod's egress
+    lets through is an allowed one. A step the boundary refuses is the answer; the role reports
+    the step and does not route around it.
 
 ## Machinery families
 

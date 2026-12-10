@@ -275,7 +275,7 @@ schedule wk-metal-04 sata500 off
 # 58.1G today (Talos + containerd image store + logs, with Longhorn at 0 scheduled after the
 # rotation), so the reserve still covers them with ~42G of image-store growth before it binds —
 # runner-image-prepull's working set + the kubelet's 10% nodefs floor (51G), with the imageGC
-# 60/50 floor (metal.tf, longhorn_default_disk) keeping the rest honest. Revisit if the prepull
+# 60/50 floor (metal.tf, every metal node) keeping the rest honest. Revisit if the prepull
 # set grows: the number to compare is `storageMaximum - storageAvailable - storageScheduled`.
 if kubectl -n longhorn-system get nodes.longhorn.io m70s -o jsonpath='{.spec.disks.nvme.path}' 2>/dev/null | grep -q .; then
   echo "  m70s/nvme already registered — skip"

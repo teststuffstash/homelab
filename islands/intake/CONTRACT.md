@@ -133,7 +133,7 @@ the model never picks its own.
 | Source | What it is | Stack island |
 |---|---|---|
 | pile | the undecided open issues (§Membership above) | yes |
-| re-reads | issues an earlier sitting parked (`agent/blocked`, or a latest `intake: seat`), re-tested once the wait is 3 days old and then at most every 7 days — sooner when an issue or PR the wait names, or the last re-read's receipt line named in its refs, has closed or merged (a Goal: reached `goal/post-launch`) since that re-read | yes |
+| re-reads | issues an earlier sitting parked (`agent/blocked`, or a latest `intake: seat`), re-tested once the wait is 3 days old and then at most every 7 days — sooner when an issue or PR the wait names, or the last re-read's receipt line named in its refs, has closed or merged (a Goal: reached `goal/post-launch`) since that re-read. Also an issue whose latest ruling is `intake: standing` once a person (a comment whose author is an owner, member or collaborator of the repo) has commented after that ruling: the next sitting re-reads it, whatever its age | yes |
 | escapes | PRs of issues this island's intake queued that drew a changes-requested review | yes |
 | dig findings, responder classes | the platform's deep dig and alert responder | no |
 | gap rows | `⚑ gap` / `🚧 WIP` rows of an island's spec index | no |
@@ -177,6 +177,12 @@ plus the island's own [`devbox.json`](devbox.json). It clones your repo's defaul
 1 with the push URL disabled, and its sessions run in that clone
 ([`scripts/sitting.sh`](scripts/sitting.sh), step 0). Its live reads are GETs: Alertmanager,
 Prometheus, Loki, the kube API, the ride records, the gateway's views (the same file, LIVE READS).
+Inside its own pod it may run a bounded experiment to make a deciding fact no read holds — a
+scratch copy of your tree, a throwaway test, a package installed for the run, a public file
+fetched ([`rules/intake.md`](rules/intake.md) §A fact nothing holds;
+[ADR-172](../../docs/adr.md)). What the pod's egress reaches is declared in
+[`agents/coordinator/egress-cnp.yaml`](../../agents/coordinator/egress-cnp.yaml); a local recipe
+for such an experiment in your repo belongs in your facts file's `## Sources`.
 
 **Who pays.** The platform. Every session of a sitting is admitted as stack `platform`, role
 `coordinator` ([`scripts/sitting.sh`](scripts/sitting.sh), `_admit`;
@@ -335,6 +341,7 @@ The platform's read covers the platform repo's issues only; it is not run over a
 - [ADR-160](../../docs/adr.md) — a stack island's facts live in the stack repo.
 - [ADR-163](../../docs/adr.md) — whose issue a sitting may close or rewrite, and the re-reads.
 - [ADR-164](../../docs/adr.md) — the closed list.
+- [ADR-172](../../docs/adr.md) — what a role may do in its own pod; the experiments a sitting runs.
 - The review trial: [`docs/spikes/island-intake.md`](../../docs/spikes/island-intake.md) §Run 4.
 - The stack-island decisions (identity, live claims, no dig source, who pays, the name):
   [homelab#3580](https://github.com/teststuffstash/homelab/issues/3580) §Decision.
