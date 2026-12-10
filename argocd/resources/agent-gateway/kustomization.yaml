@@ -31,8 +31,8 @@ resources:
 # every OpenRouter key is `<repo>/<repo>-openrouter` (no loop-ns OpenRouter key exists).
 # `anthropic_ref` points into THIS namespace: `agent-egress/claude-session-<mainRepo>`, the
 # platform copy of the subscription credential the AgentStack Composition renders for that repo
-# (fixer.claudeTier). The in-namespace `claude-session` copies still render; nothing here names
-# them and the next change retires them. `loop_ns` is the stack's loop namespace (`<stack>-agents`).
+# (fixer.claudeTier — ADR-087: never a Secret in a stack's namespace). `loop_ns` is the stack's
+# loop namespace (`<stack>-agents`).
 # models: DERIVED (GW-MODEL-TIERS, operator rulings 2026-10-18 + 2026-10-19) — the four rails'
 # tier lists are the output of `devbox run tiers -- apply` over benchmarks.json beside this file
 # (the committed tier evidence: every candidate per rail with its Artificial Analysis row, its

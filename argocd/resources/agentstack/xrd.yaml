@@ -879,8 +879,8 @@ spec:
                               credential as agent-egress/claude-session-<name> (a
                               platform-namespace Secret labelled with this namespace as
                               its identity; Infisical COORDINATOR_CLAUDE_OAUTH_TOKEN →
-                              data key AUTH_TOKEN, session-key-labeled) and, until it
-                              is retired, a `claude-session` copy in the namespace. A
+                              data key AUTH_TOKEN, session-key-labeled); nothing
+                              renders into the repo's own namespace for it. A
                               claude ride's pod holds only
                               ref:agent-egress/claude-session-<name>; the egress proxy's /anthropic
                               upstream resolves it and injects the oauth token + beta
