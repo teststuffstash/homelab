@@ -16237,4 +16237,20 @@ updates or reverts as much as possible — mechanical revert or a responder."
   not depend on the copied endpoint list + a re-sync-loop alert.
 - Probably explained, not proven: yesterday's hp-01 `LonghornDiskBelowSchedulingFloor` (18:24Z) and the failed
   garage write probe (18:22Z) sit 17–19 min after the loop's start.
+- Later the same morning (operator rulings in-session): all five root-cause options built — #4269 (per-node direct
+  Talos reads + `MgmtReconcileSyncLoop`; merged 07:19Z, belt 14/14 on the box), #4270 (box regenerates its talosconfig
+  from state after a main apply, `check_talosconfig`, provisioning guard, controlplane-ha.md §CP10 step; merged 07:52Z),
+  #4272 (reconciler: unreadable ≠ drift, a diff seen twice, one attempt per node+key → `attempt-spent`, rollout
+  `.cause`, `mgmt_reconcile_sync_attempts_total`; open). Jail `tofu/talosconfig` refreshed (was stale since 09-22).
+- Operator: "should the box apply changes one at a time itself" → #4271 (`apply_split: on` for main: a plan failing only
+  `helm-not-alone` is applied in steps). LIVE TEST: merged 07:41Z, pulled 07:41:41Z; tick 07:42Z split, applied
+  wk-metal-01's kata config alone (scope check exact, post-check clean, no stamp). Tick 07:48Z REFUSED again:
+  step 1 changed wk-metal-01's declared schematic → reconciler rollout → `talos-behind` taint → taint drift (1 address);
+  and the reconciler's upgrade was refused by the verb's schematic guard (exit 2, forever). Attended window
+  wk-metal-01-1796888970-8579: `ALLOW_SCHEMATIC_CHANGE=1 node-maintenance upgrade wk-metal-01` rc 0 — kata-containers
+  3.32.0, schematic f1aa29f1, `homelab.io/kata=true`; closed clean 08:04Z (244 targets, no new alerts). 08:07Z the box
+  planned argocd ALONE, bracket + lease, APPLIED 08:09Z, CONFIRMED 08:20Z (10.19.1 → 10.20.0, verdict clean).
+- 08:23Z master then refused on `ansible opnsense: ansible-live-drift`: the BACKUP router's Kea holds cp-03's
+  reservation (.57) live-only against the last box-applied declaration a619b50a (a hand apply of #4250's half), and
+  master's dnsmasq side lacks it on .71 (1 difference). Not converged by this seat.
 

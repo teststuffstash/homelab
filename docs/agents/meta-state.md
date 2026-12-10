@@ -27,13 +27,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (assign new id + remove old in ONE layout version), and the counter tables (`garage bucket info` compare).
   OPERATOR-LANE: `ci.yaml` steps for `meta-rotate-test.sh` and `garage-meta-seed-test.sh` (PR body has them). Research verdict on the engine cost
   is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
-  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is
-  a kata node again by operator order (#4255) — NOT LIVE YET at 2026-12-10 07:00Z: the box's refusal of master was the
-  phantom rollout's pressure taints (TICK-LOG §2026-12-10 morning; rollout DONE 06:54Z, taints gone). The box re-plans on
-  the next master commit and the config apply is inside its allowlist: read `mgmt_apply_refused` after the next merge,
-  then the reconciler upgrades wk-metal-01 onto the kata schematic (verify `homelab.io/kata=true` + the
-  `kata-containers` extension). After #4268 merges: mgmt-pull on the box, then READ the dashboard's new first row in
-  Grafana (never rendered yet). `ci.yaml` has no `node-recreate-self-test` step (operator-direct
+  `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is a kata node again, LIVE 2026-12-10 08:03Z (#4255; attended re-image, TICK-LOG §2026-12-10 morning).
+  BOX STATE 08:25Z: master refused on `ansible opnsense: ansible-live-drift` — BACKUP opnsense-pve: Kea has cp-03's .57
+  reservation live-only vs a619b50a, dnsmasq lacks it (1 diff at master); a human reads then converges the BACKUP
+  (`opnsense/dnsmasq-dhcp.py` against .71; MASTER .70 is the same attended act as the pop-os pin below). OPEN PR #4272
+  (reconciler rules) — after merge mgmt-pull and read one reconcile tick. OWED, operator not yet ruled: the taint fix
+  (`kubernetes_node_taint.ephemeral` reads the reconciler's `talos-behind` taint as drift → the box refuses main during
+  every rollout; recommend the resource ignores foreign taints). OWED small: a split step should clear a stale
+  `refused-rev`; a verb refusal that needs `ALLOW_SCHEMATIC_CHANGE=1` should PARK with that reason, not retry forever;
+  the "Management box — now" first row was never seen rendered (Grafana login). `ci.yaml` has no `node-recreate-self-test` step (operator-direct
   file). Not this seat's: `LonghornDiskBelowSchedulingFloor` on hp-01 default disk since 18:24Z (71.5 → 78.8 %,
   flat after) and one failed garage write-probe run at 18:22Z from hp-01 — both coincide with the OTHER seat's
   cp-03 work (FU-315, #4250), untraced. live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
