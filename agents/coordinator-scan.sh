@@ -3530,7 +3530,7 @@ EOF_GOVERNANCE
             # the remainder forever, with nothing reporting it. Closing the goal last means a
             # partial pass is simply re-run by the next scan, which is also what makes the per-pass
             # cap below safe rather than a silent truncation.
-            gcap="${GOAL_TERMINAL_MAX:-20}"; gdone=0; gleft=0; gswept=""
+            gcap="${GOAL_TERMINAL_MAX:-20}"; gdone=0; gleft=0; gswept=""; gbuck=0
             # TITLE LAST, and that is not cosmetic: `read` with IFS='|' puts every remaining field
             # into the final variable, so a title containing a pipe (they do) can only widen the
             # column that already absorbs the rest. Any other position would shift `dlabels` and
@@ -3542,6 +3542,39 @@ EOF_GOVERNANCE
               [ -n "$dn" ] || continue
               [ "$dstate" = "OPEN" ] || continue
               dslug="$ORG/${drepo:-$repo}"; dref="#${dn}"; [ "${drepo:-$repo}" = "$repo" ] || dref="${drepo}#${dn}"
+              # ── AN EMPTY BUCKET CLOSES WITH ITS GOAL (validated, abandoned) ───────────────────
+              # The `post-launch:` container is machinery this scan minted, and it holds work only
+              # through its sub-issues. With none open it is nobody's item, and a closed goal
+              # leaves `openall`, so no later pass would ever come back for it (oracle-fleet#1069
+              # sat ten days open under a validated goal). Closing it is not a disposition of
+              # WORK — the report-first rule below still owns every descendant that is work.
+              # TWO READS MUST AGREE before the write: the stack fetch (a 300-issue window, so
+              # "no open child seen" is not yet "none") and the bucket's own live sub-issue list.
+              # An unreadable list is not an empty one (rule #6) — the bucket then stays a report
+              # line. `reverted` is not here: that leg closes every open descendant already.
+              if [ "$gverdict" != "reverted" ]; then
+                case "$dtitle" in
+                  post-launch:*)
+                    gbkids="$(printf '%s' "$kidsall" | jq -r --arg k "${drepo:-$repo}#${dn}" \
+                      '[.[] | select(.parentKey == $k and .state == "OPEN")] | length' 2>/dev/null || echo "")"
+                    gbsub=""
+                    [ "$gbkids" = 0 ] && gbsub="$(gh api "repos/${dslug}/issues/${dn}/sub_issues?per_page=100" --paginate 2>/dev/null \
+                      | jq -rs 'if length > 0 and all(.[]; type == "array") then [.[][] | select(.state == "open")] | length else "unread" end' 2>/dev/null || echo "")"
+                    if [ "$gbsub" = 0 ]; then
+                      if [ $((gdone + gbuck)) -lt "$gcap" ]; then
+                        if gh issue close "$dn" --repo "$dslug" --reason completed --comment "🤖 empty post-launch bucket closed with goal #${g} (\`goal/${gverdict}\`, ADR-102 terminal). It has no open sub-issue, and a closed goal harvests nothing more into it. Work found later is a new issue or a new goal, not this container. Written by \`agents/coordinator-scan.sh\`." >/dev/null 2>&1; then
+                          gbuck=$((gbuck+1))
+                        else
+                          gleft=$((gleft+1))
+                          orphans="${orphans}[$repo] ⚠ goal #${g} goal/${gverdict}: could not close the empty post-launch bucket ${dref} (gh write refused?) — the goal stays OPEN so the next scan retries\n"
+                        fi
+                      else
+                        gleft=$((gleft+1))
+                      fi
+                      continue
+                    fi ;;
+                esac
+              fi
               case "$gverdict" in
                 reverted)
                   # "the tree stays readable history" (ADR-102): CLOSE with an audit comment, never
@@ -3581,9 +3614,10 @@ EOF_GOVERNANCE
                   # ── THE CLOSE SWEEP, REPORT-FIRST (⚖ pre-decided on homelab#208) ──────────────
                   # Batch disposition of the bucket's leftovers becomes LEGAL exactly here — and it
                   # stays a PROPOSAL until the goal registry panel exists, because "close 14 issues"
-                  # is the one batch act nobody can undo by reading a diff. So: no descendant write
-                  # at all on this leg. List what survives, propose a disposition per item from the
-                  # labels already in hand, and let the operator confirm.
+                  # is the one batch act nobody can undo by reading a diff. So: no write to any
+                  # descendant that is WORK on this leg (the empty bucket above is a container, and
+                  # it never reaches here). List what survives, propose a disposition per item from
+                  # the labels already in hand, and let the operator confirm.
                   case "$dtitle" in
                     post-launch:*) gswept="${gswept}    ${dref} — ${dtitle} → CONTAINER: close with the goal\n" ;;
                     *) case " $dlabels " in
@@ -3625,7 +3659,7 @@ EOF_GOVERNANCE
                     "🤖 goal terminal: ${gnote}" \
                     "" \
                     "Applied deterministically by \`agents/coordinator-scan.sh\` in reaction to the \`goal/${gverdict}\` label a human placed here — the loop reacts to the verdict, it never rules one (ADR-102, homelab#208)." )" >/dev/null 2>&1; then
-                echo "  [$repo] ADR-102 terminal: goal #${g} → ${gverdict}, closed (${greason}); ${gdone} descendant(s) actioned"
+                echo "  [$repo] ADR-102 terminal: goal #${g} → ${gverdict}, closed (${greason}); ${gdone} descendant(s) actioned$([ "$gbuck" -gt 0 ] && printf '; %s empty bucket(s) closed' "$gbuck")"
                 gacted="terminal"
               else
                 orphans="${orphans}[$repo] ⚠ goal #${g}: descendants actioned for goal/${gverdict} but the goal itself could not be CLOSED (gh write refused?) — close it by hand; the next scan is idempotent on the descendants\n"
