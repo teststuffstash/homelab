@@ -26,6 +26,7 @@ RECORDED = json.loads((World(WORLD).dir / "issue-list.json").read_text("utf-8"))
 INDEX = {e["number"]: i for i, e in enumerate(RECORDED)}
 HOLDER, QUEUED = 3448, 3887
 ISSUE_READ = f"api.issues.{QUEUED}.json"
+HOLDER_READ = f"api.issues.{HOLDER}.json"
 NAMES, CASES = params(TABLES, QUESTION)
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 PR_NUMBER = 910001
@@ -37,11 +38,14 @@ LINES = {
     "wip": f"hold transient wip-ceiling {REPO}#{QUEUED} live=10 ceiling=10",
     "session": f"hold transient item-session-in-flight {REPO}#{QUEUED}",
     "cap": f"hold transient pr-cap-per-base {REPO}#{QUEUED} base=goal/x armed=3 cap=3",
+    "redispatch": "spawn c4c5-redispatch|homelab|issue-3448|fix master",
+    "undecidable": f"report c4c5-undecidable {REPO}#{HOLDER}",
     "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
 ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY")
 FOUR = "GUARDED='argocd/platform/arc-runners\\.yaml|agents/coordinator/reflexes-argo\\.yaml|agents/coordinator/sentinel-argo\\.yaml|argocd/platform/openrouter-operator\\.yaml'\n"
 THREE = "GOVERNANCE='^(\\.agents/|scripts/node-maintenance\\.sh$|policy/)'\n"
+FAULTS = {"#3887's issue read fails": ISSUE_READ, "#3448's issue read fails": HOLDER_READ}
 WALK = "islands/scan/src/scan_island/scan/walk.py"
 
 
@@ -54,7 +58,7 @@ def body_of(touches: str) -> str:
     return f"---\nClass: build\nBase: goal/x\nTouches: {touches}\n---\n"
 
 
-def board(holder_touches: str, age_s: int, armed: int, queued_touches: str = WALK) -> World:
+def board(holder_touches: str, age_s: int, armed: int, queued_touches: str = WALK, holder_base: str = "none") -> World:
     w = World(WORLD)
     for i, entry in enumerate(RECORDED):
         names = [x["name"] for x in entry["labels"]]
@@ -69,7 +73,10 @@ def board(holder_touches: str, age_s: int, armed: int, queued_touches: str = WAL
     w.set(ISSUE_READ, ("issue_dependencies_summary", "total_blocked_by"), 0)
     h = INDEX[HOLDER]
     w.set("issue-list.json", (h, "labels"), labelled(RECORDED[h], ["agent/in-progress"]))
-    w.set("issue-list.json", (h, "body"), f"---\nTouches: {holder_touches}\n---\n")
+    block = f"---\nTouches: {holder_touches}\n" + ("" if holder_base == "none" else f"Base: {holder_base}\n") + "---\n"
+    w.set("issue-list.json", (h, "body"), block)
+    w.set(HOLDER_READ, ("body",), block)
+    w.set(HOLDER_READ, ("parent_issue_url",), None)
     w.set("issue-list.json", (h, "updatedAt"), time.strftime(STAMP, time.gmtime(time.time() - age_s)))
     for k in range(armed):
         w.add(
@@ -106,14 +113,14 @@ def run(w: World, tmp_path, facts: dict, guarded: str = FOUR):
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(",".join(NAMES), [c.values for c in CASES], ids=[c.id for c in CASES])
 def test_one_pass_prints(
-    tmp_path, world, pr3887_touches, pr3448_touches, pr3448_updated, live_workers, session_pods, live_worker_pods, armed_on_goal_x, fault,
+    tmp_path, world, pr3887_touches, pr3448_touches, pr3448_base, pr3448_updated, live_workers, session_pods, live_worker_pods, armed_on_goal_x, fault,
     expected_lines, expected_exit,
 ):
     assert world == WORLD
-    w = board(tick(pr3448_touches), int(pr3448_updated.removesuffix(" s")), int(armed_on_goal_x), tick(pr3887_touches))
+    w = board(tick(pr3448_touches), int(pr3448_updated.removesuffix(" s")), int(armed_on_goal_x), tick(pr3887_touches), pr3448_base)
     if fault != "none":
-        assert fault == "#3887's issue read fails"
-        w.fault(ISSUE_READ, "fail")
+        assert fault in FAULTS
+        w.fault(FAULTS[fault], "fail")
     facts = {k: v for k, v in (("live_workers", numbers(live_workers)), ("session_pods", numbers(session_pods)), ("live_worker_pods", int(live_worker_pods))) if v is not None}
     r = run(w, tmp_path, facts)
     assert r.rc == int(expected_exit), r.stderr
@@ -127,6 +134,48 @@ def test_one_pass_prints(
 # --- unverified, no row ---
 
 GOOD = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
+ABANDONED = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
+OVERLAP = "islands/scan/src/scan_island/scan/"
+RELEASED = f"report footprint-released {REPO}#{HOLDER}"
+SPAWN = LINES["spawn"]
+
+
+def released_row(tmp_path, body=None, parent=None):
+    w = board(OVERLAP, 2000, 0)
+    if body is not None:
+        w.set(HOLDER_READ, ("body",), body)
+    if parent is not None:
+        w.set(HOLDER_READ, ("parent_issue_url",), parent)
+    return w, run(w, tmp_path, ABANDONED)
+
+
+def test_malformed_block_is_reported_through_the_pass(tmp_path):
+    _, r = released_row(tmp_path, "---\nTouches: a.md\nTouches: a.md\n---\n")
+    assert r.rc == 0, r.stderr
+    assert r.stdout.splitlines() == [RELEASED, f"report c4c5-block-malformed {REPO}#{HOLDER}", SPAWN]
+
+
+def test_recovery_unit_with_a_parent_and_class_through_the_pass(tmp_path):
+    parent = "https://api.github.com/repos/teststuffstash/homelab/issues/3389"
+    _, r = released_row(tmp_path, "---\nClass: build\nTouches: islands/scan/src/scan_island/scan/\n---\n", parent)
+    assert r.rc == 0, r.stderr
+    assert r.stdout.splitlines() == [RELEASED, "spawn c4c5-redispatch|homelab|issue-3448|build|3389 master", SPAWN]
+
+
+def test_two_issue_reads_in_order(tmp_path):
+    _, r = released_row(tmp_path)
+    assert r.rc == 0, r.stderr
+    calls = [" ".join(a) for a in r.argvs if a[0] == "api"]
+    assert calls == [f"api repos/{REPO}/issues/{HOLDER}", f"api repos/{REPO}/issues/{QUEUED}"]
+
+
+def test_abandoned_read_failure_never_reads_the_queued_issue(tmp_path):
+    w = board("docs/intake/scan.md", 2000, 0)
+    w.fault(HOLDER_READ, "fail")
+    r = run(w, tmp_path, ABANDONED)
+    assert r.rc == 4
+    assert not any(f"issues/{QUEUED}" in x for a in r.argvs for x in a)
+
 
 
 def test_unreadable_guarded_set_holds_and_exits_0(tmp_path):
