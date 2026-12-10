@@ -11,7 +11,8 @@
 roots:                      # what the box plans; a PR path under the root's dir selects it
   main:         { dir: tofu,              apply: true,     # everything under tofu/ not claimed by another entry
                   inputs: [machines/machines.yaml],
-                  apply_controlplane_config: true }
+                  apply_controlplane_config: true,
+                  apply_split: on }
                   # `apply_controlplane_config` — the FU-097 auto-apply TOGGLE for Talos config applies on
                   # nodes whose declared role (node_install_targets, from the plan) is controlplane. false =
                   # a CP config change stays a human `mgmt-tf apply` even when it passes every other part
@@ -20,6 +21,12 @@ roots:                      # what the box plans; a PR path under the root's dir
                   # FLIPPED ON 2026-09-22 (operator: "toggle the control plane to on, let it do everything" —
                   # a Talos version bump is ONE atomic commit the box applies and the reconciler rolls; the
                   # health gate brackets every apply).
+                  # `apply_split` — off | on (absent = off). ON 2026-12-10 (operator): a plan that fails only
+                  # `helm-not-alone` is applied in steps, one bracket each, instead of waiting for a human —
+                  # first everything except the helm releases, then each release alone; a step is a re-plan
+                  # with -exclude whose changed set must equal the expected one, it never stamps, and the
+                  # last unscoped apply does (mgmt_split_step; docs/management-box.md §MB3 "Helm release
+                  # applies"). No later commit can un-mix such a plan, so the refusal only ratchets.
                   # `inputs`: files OUTSIDE the dir the root reads at plan time (locals.tf yamldecodes the
                   # inventory — every metal node, flag, zone and taint). A PR touching only one of these
                   # selected NO root before 2026-09-21 and got "no box-held surface touched" — #1716
