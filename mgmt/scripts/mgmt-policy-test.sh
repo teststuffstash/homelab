@@ -522,6 +522,7 @@ bk() { if eval "$2"; then pass=$((pass+1)); echo "PASS blocked:$1"; else fail=$(
 B="$(mktemp -d)"; BA="$B/apply"; mkdir -p "$BA" "$B/r/tofu" "$B/r/docs"
 git -C "$B/r" init -q -b master
 echo a >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m base; b0="$(git -C "$B/r" rev-parse HEAD)"
+# shellcheck disable=SC2034  # read inside the eval strings bk runs
 echo 1 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'wk-metal-01: "kata" — back in the pool (#4255)'; b1="$(git -C "$B/r" rev-parse HEAD)"
 echo b >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'docs only (#4300)'
 echo 2 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'a direct push to the main root'; b3="$(git -C "$B/r" rev-parse HEAD)"
@@ -537,6 +538,7 @@ printf '%s' "$b3" >"$BA/refused-rev"
 echo 'main: 2 address(es) outside the apply allowlist — human apply' >"$BA/refused-desc"
 printf 'kubernetes_node_taint.ephemeral["wk-03"]\ntalos_machine_configuration_apply.metal["wk-metal-01"]\nkubernetes_node_taint.ephemeral["wk-03"]\n' >"$BA/refused-outside"
 { echo "#$b0..$b3"; printf '%s\n' "$rows"; } >"$BA/unapplied.tsv"
+# shellcheck disable=SC2034  # read inside the eval strings bk runs
 prom="$(mgmt_apply_blocked_prom "$BA" "$b0" "$b3")"
 bk prom-refused-info 'grep -q "^mgmt_apply_refused_info{sha=\"${b3:0:8}\",reason=\"main: 2 address(es) outside the apply allowlist - human apply\",next=\"human apply in a window: devbox run mgmt-tf -- plan, " <<<"$prom"'
 bk prom-addresses-deduped '[ "$(grep -c "^mgmt_apply_refused_address{" <<<"$prom")" = 2 ] && grep -q "address=\"kubernetes_node_taint.ephemeral\[wk-03\]\"} 1" <<<"$prom"'
