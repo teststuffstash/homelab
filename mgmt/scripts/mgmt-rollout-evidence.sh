@@ -141,8 +141,8 @@ has_type() { [[ ",$TYPES," == *",$1,"* ]]; }
 # ── cp: etcd member healthy + apiserver serving ─────────────────────────────────────────────────
 if has_type cp; then
   if [ -z "$IP" ]; then cant cp "no InternalIP on the node"
-  elif ! svc="$($TALOSCTL -n "$IP" service etcd 2>/dev/null)"; then cant cp "talosctl service etcd on $IP failed"
-  elif ! st="$($TALOSCTL -n "$IP" etcd status 2>/dev/null)"; then cant cp "talosctl etcd status on $IP failed"
+  elif ! svc="$($TALOSCTL -e "$IP" -n "$IP" service etcd 2>/dev/null)"; then cant cp "talosctl service etcd on $IP failed"
+  elif ! st="$($TALOSCTL -e "$IP" -n "$IP" etcd status 2>/dev/null)"; then cant cp "talosctl etcd status on $IP failed"
   else
     state="$(awk '$1 == "STATE" {print $2}' <<<"$svc")"; health="$(awk '$1 == "HEALTH" {print $2}' <<<"$svc")"
     # Columns by HEADER POSITION — values contain spaces ("97 MB (34.02%)"), and ERRORS is the

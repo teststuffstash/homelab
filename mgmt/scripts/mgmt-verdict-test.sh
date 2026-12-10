@@ -60,10 +60,13 @@ case "$a" in
   *) echo "fake kubectl: unhandled: $a" >&2; exit 1 ;;
 esac
 EOF
-# FAKE talosctl: FAKE_TALOS_DOWN = space-separated IPs that do not answer.
+# FAKE talosctl: FAKE_TALOS_DOWN = space-separated IPs that do not answer. A read not endpointed at
+# the node it reads (`-e <ip> -n <ip>`) fails: the talosconfig's own endpoint list is treated as
+# dead, the 2026-12-09 condition (a provision-time copy naming a node that left the control plane).
 cat >"$T/bin/talosctl" <<'EOF'
 #!/usr/bin/env bash
-ip=""; while [ $# -gt 0 ]; do [ "$1" = -n ] && ip="$2"; shift; done
+ip="" e=""; while [ $# -gt 0 ]; do [ "$1" = -n ] && ip="$2"; [ "$1" = -e ] && e="$2"; shift; done
+[ "$e" = "$ip" ] || { echo "error: rpc error: code = PermissionDenied desc = no request forwarding" >&2; exit 1; }
 echo "Client:"; echo "Talos v1.14.1"; echo "Server:"
 case " ${FAKE_TALOS_DOWN:-} " in *" $ip "*) echo "error getting version from node $ip: connect: no route to host" >&2; exit 1 ;; esac
 printf '\tNODE:        %s\n\tTag:         v1.14.1\n' "$ip"

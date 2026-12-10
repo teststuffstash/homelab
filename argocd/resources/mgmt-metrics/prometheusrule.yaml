@@ -450,6 +450,30 @@ spec:
               unit's hard stop is 5h; the next tick then parks it). The node is likely cordoned,
               draining, or waiting on a floor. `journalctl -fu mgmt-reconcile` on 192.168.2.53;
               `kubectl get node {{ $labels.node }}`.
+        # A sync ENDS when the start stamp falls back to 0, so resets() counts finished syncs. One
+        # attempt per declared target is the reconciler's rule: two in 6h is two declaration
+        # changes the same day (a version rollout, then a schematic order), three is not a
+        # declaration at all — it is the diff flapping under the loop (2026-12-09: 13 syncs of
+        # wk-01 in 12.5h off a failing live read; Parked cleared itself each time, nothing fired).
+        - alert: MgmtReconcileSyncLoop
+          expr: |
+            resets(mgmt_reconcile_sync_started_timestamp_seconds[6h]) >= 3
+          for: 5m
+          # triage none: the flapping read is the box's own (its talosconfig, its probe); cause only in its journal
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The reconciler has synced {{ $labels.node }} {{ $value }} times in 6h — a drain + reboot loop"
+            description: >-
+              The node reconciler finished {{ $value }} syncs (`node-maintenance.sh upgrade`: cordon,
+              drain, reboot) of {{ $labels.node }} within 6 hours. It makes one attempt per declared
+              target, so this many means the node diff keeps re-appearing after a sync that ended
+              clean: the LIVE read is flapping (reachable / schematic / version read sometimes
+              failing), or the declaration is. Stop the loop first — `systemctl stop
+              mgmt-reconcile.timer` on 192.168.2.53 — then read why the diff flaps: `journalctl -u
+              mgmt-reconcile --since -6h | grep -E 'PARKED|sync|drift'`, and the node diff itself,
+              `mgmt_node_drift{node="{{ $labels.node }}"}` over the same span (an axis going 0/1/0
+              with no change on the node is the read, not the node). Stays up for 6h after the last
+              sync. docs/management-box.md §MB4.
         # The loop does not tick while a sync runs (a oneshot), so staleness is judged only when
         # no sync is open — the stuck alert above owns the long-sync case.
         - alert: MgmtReconcileLoopStale

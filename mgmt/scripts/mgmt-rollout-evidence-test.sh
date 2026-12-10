@@ -29,6 +29,8 @@ EOF
 cat >"$T/talosctl" <<'EOF'
 #!/usr/bin/env bash
 [ -f "$F/talos-fail" ] && exit 1
+# Endpointed at the node it reads, never the talosconfig's endpoint list (2026-12-09).
+[ "$1" = -e ] && [ "$3" = -n ] && [ "$2" = "$4" ] || { echo "fake talosctl: not endpointed at its own node: '$*'" >&2; exit 98; }
 case "$*" in
   *"service etcd") cat "$F/etcd-service" ;;
   *"etcd status")  cat "$F/etcd-status" ;;

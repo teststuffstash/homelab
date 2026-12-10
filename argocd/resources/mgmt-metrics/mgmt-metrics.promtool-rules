@@ -166,6 +166,13 @@ groups:
         labels:
           severity: warning
           triage: dig
+      - alert: MgmtReconcileSyncLoop
+        expr: |
+          resets(mgmt_reconcile_sync_started_timestamp_seconds[6h]) >= 3
+        for: 5m
+        labels:
+          severity: warning
+          triage: none
       - alert: MgmtReconcileLoopStale
         expr: |
           (time() - mgmt_reconcile_last_run_timestamp_seconds) > 3600
