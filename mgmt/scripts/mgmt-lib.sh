@@ -366,6 +366,81 @@ mgmt_roots_touched() {
     if [ -n "$best" ]; then printf '%s\n' "$best"; fi
   done | sort -u
 }
+# ── what is blocked, said in series — the "Management box — now" dashboard's top row reads these ──
+# A refusal used to reach Prometheus as a 1 and a count: which addresses, which merged PRs wait behind
+# it and what a human does next lived only in the box journal (2026-12-10: "refused, 4 addresses" for
+# 10.8 h told the reader nothing). Label values are ASCII, quote-free and bounded — one bad byte in a
+# textfile drops EVERY series in it.
+_mgmt_lbl() {  # <text> [max] → a safe label value
+  printf '%s' "$1" | tr '\n\t' '  ' | sed -e 's/—/-/g' -e 's/→/->/g' | LC_ALL=C tr -cd '\40-\176' | tr -d '\\"' | cut -c1-"${2:-160}"
+}
+# mgmt_refusal_next <refusal description> → the next step for a human, by the refusal's shape
+mgmt_refusal_next() {
+  case "$1" in
+    *"helm applies STOPPED"*) echo "read the helm record on the box, then rm /var/lib/mgmt/apply/helm-stopped" ;;
+    ansible\ *) echo "a human reads live against master for that group, then converges or lands a PR (docs/management-box.md)" ;;
+    *errored*|*"see the box journal"*) echo "read the box journal (journalctl -u mgmt-apply) and fix forward with a PR" ;;
+    *"outside the apply allowlist"*|"stage 1:"*|*"human apply"*)
+      echo "human apply in a window: devbox run mgmt-tf -- plan, read it, apply <plan-id>. Node taints of a running fleet rollout clear when it ends" ;;
+    *) echo "docs/management-box.md, section: When the box refuses" ;;
+  esac
+}
+# mgmt_unapplied_rows <repo> <policy> <base> <head> → one TSV row per commit of base..head that touches
+# a surface the box applies (an apply:true root, an apply_ansible group), newest first, at most 40:
+# sha8, commit time, PR number (- = none in the subject), surface, subject. rc 1 = a read failed.
+mgmt_unapplied_rows() {
+  local repo="$1" pol="$2" base="$3" head="$4" c ct subj files roots groups surf pr r ap
+  while IFS=$'\t' read -r c ct subj; do
+    [ -n "$c" ] || continue
+    files="$(git -C "$repo" show --name-only --format= "$c" --)" || return 1
+    roots="$(printf '%s\n' "$files" | mgmt_roots_touched "$pol")" || return 1
+    surf=""
+    for r in $roots; do
+      ap="$(mgmt_root_apply "$pol" "$r")" || return 1
+      if [ "$ap" = true ]; then surf+="${surf:+ }$r"; fi
+    done
+    if declare -F ans_groups_touched >/dev/null; then
+      groups="$(printf '%s\n' "$files" | ans_groups_touched "$pol")" || return 1
+      for r in $groups; do surf+="${surf:+ }ansible:$r"; done
+    fi
+    [ -n "$surf" ] || continue
+    pr="$(grep -o '(#[0-9]*)' <<<"$subj" | tail -1 | tr -d '(#)')"
+    printf '%s\t%s\t%s\t%s\t%s\n' "${c:0:8}" "$ct" "${pr:--}" "$surf" "$subj"
+  done < <(git -C "$repo" log -n 40 --format='%H%x09%ct%x09%s' "$base..$head" --)
+}
+# mgmt_apply_blocked_prom <apply-dir> <applied-rev> <master-sha> → the series, from the files the loop
+# keeps: refused-rev + refused-desc (every refusal), refused-outside (an allowlist refusal's addresses),
+# unapplied.tsv (mgmt_unapplied_rows under a "#<base>..<head>" line — read only while it names THIS span,
+# so a human stamp retires it without a write).
+mgmt_apply_blocked_prom() {
+  local adir="$1" a="$2" sha="$3" r desc c ct pr surf subj
+  r="$(cat "$adir/refused-rev" 2>/dev/null)"
+  echo "# HELP mgmt_apply_refused_info 1 while a refusal stands: the refused sha, the box's reason, the next step for a human."
+  echo "# TYPE mgmt_apply_refused_info gauge"
+  if [ -n "$r" ]; then
+    desc="$(sed -n 1p "$adir/refused-desc" 2>/dev/null)"
+    printf 'mgmt_apply_refused_info{sha="%s",reason="%s",next="%s"} 1\n' \
+      "$(_mgmt_lbl "$r" 8)" "$(_mgmt_lbl "${desc:-not recorded}")" "$(_mgmt_lbl "$(mgmt_refusal_next "$desc")" 200)"
+  fi
+  echo "# HELP mgmt_apply_refused_address 1 per address outside the apply allowlist in the standing refusal (at most 25)."
+  echo "# TYPE mgmt_apply_refused_address gauge"
+  if [ -n "$r" ] && [ -s "$adir/refused-outside" ]; then
+    while IFS= read -r c; do
+      [ -n "$c" ] && printf 'mgmt_apply_refused_address{address="%s"} 1\n' "$(_mgmt_lbl "$c")"
+    done <"$adir/refused-outside" | sort -u | head -n 25
+  fi
+  echo "# HELP mgmt_apply_unapplied_commit_timestamp_seconds Commit time of each master commit past the applied baseline that touches a surface the box applies (at most 40)."
+  echo "# TYPE mgmt_apply_unapplied_commit_timestamp_seconds gauge"
+  if [ -n "$a" ] && [ -n "$sha" ] && [ "$a" != "$sha" ] && [ "$(sed -n 1p "$adir/unapplied.tsv" 2>/dev/null)" = "#$a..$sha" ]; then
+    sed 1d "$adir/unapplied.tsv" | while IFS=$'\t' read -r c ct pr surf subj; do
+      case "$ct" in ''|*[!0-9]*) continue ;; esac
+      printf 'mgmt_apply_unapplied_commit_timestamp_seconds{sha="%s",pr="%s",surface="%s",subject="%s"} %s\n' \
+        "$(_mgmt_lbl "$c" 8)" "$(_mgmt_lbl "$pr" 8)" "$(_mgmt_lbl "$surf" 60)" "$(_mgmt_lbl "$subj" 110)" "$ct"
+    done
+  fi
+  return 0
+}
+
 # mgmt_roots_touched_at <repo-dir> <ref> <files…via stdin> → mgmt_roots_touched over the policy AT
 # <ref> (a temp copy, cleaned up); the classifier's rc survives the cleanup — never end a subshell
 # in `rm -f` and read its status (the #1631 fail-open).

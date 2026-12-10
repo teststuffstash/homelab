@@ -258,8 +258,12 @@ applies (11-11, 11-14) read as cleared, and every status-less head published not
 status cannot show — a loop or box that stopped posting: `MgmtApplyLoopStale`,
 `MgmtApplyMetricsAbsent`, `MgmtBoxDown`. The operator's at-a-glance PROGRESS view is the Grafana
 dashboard **"Management box — now"** (`https://grafana.teststuff.net`,
-`argocd/resources/mgmt-metrics/dashboard-mgmt-box.json`): in-flight leases and the box's lifecycle
-stats on top, progress from cluster truth below (ArgoCD app health, running versions, the
+`argocd/resources/mgmt-metrics/dashboard-mgmt-box.json`): the first row says what is BLOCKED and what to
+do — the refusal's reason and next step (`mgmt_apply_refused_info`, the next step by the refusal's shape:
+`mgmt_refusal_next`), the addresses outside the allowlist (`mgmt_apply_refused_address`), the merged PRs
+that wait behind it (`mgmt_apply_unapplied_commit_timestamp_seconds`, PR links) and every node the
+reconciler is not idle on with its reason (`mgmt_reconcile_node_info`); then in-flight leases and the
+box's lifecycle stats, progress from cluster truth below (ArgoCD app health, running versions, the
 `management-apply` status on master), the Mgmt*/UpgradeLease* alerts as a 7-day timeline — not a
 belt, a read.
 

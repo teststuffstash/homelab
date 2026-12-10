@@ -517,5 +517,37 @@ printf 'a.v\tupdate\n' | mgmt_plan_default_backfill "$T/bf" >/dev/null 2>"$T/bf.
 if grep -q $'^a.v\t' "$T/bf.err" && ! grep -q 'true\|false' "$T/bf.err"; then pass=$((pass+1)); echo "PASS backfill:offender-named-no-values"
 else fail=$((fail+1)); echo "FAIL backfill:offender-named-no-values — stderr: $(cat "$T/bf.err")"; fi
 
+# ── what is blocked, said in series (mgmt_unapplied_rows / mgmt_apply_blocked_prom) ─────────────────
+bk() { if eval "$2"; then pass=$((pass+1)); echo "PASS blocked:$1"; else fail=$((fail+1)); echo "FAIL blocked:$1"; fi; }
+B="$(mktemp -d)"; BA="$B/apply"; mkdir -p "$BA" "$B/r/tofu" "$B/r/docs"
+git -C "$B/r" init -q -b master
+echo a >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m base; b0="$(git -C "$B/r" rev-parse HEAD)"
+echo 1 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'wk-metal-01: "kata" — back in the pool (#4255)'
+# shellcheck disable=SC2034  # read inside the eval strings bk runs
+b1="$(git -C "$B/r" rev-parse HEAD)"
+echo b >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'docs only (#4300)'
+echo 2 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'a direct push to the main root'; b3="$(git -C "$B/r" rev-parse HEAD)"
+rows="$(mgmt_unapplied_rows "$B/r" "$POL" "$b0" "$b3")"; rrc=$?
+bk rows-rc0 '[ $rrc = 0 ]'
+bk rows-only-box-surfaces '[ "$(wc -l <<<"$rows")" = 2 ] && ! grep -q 4300 <<<"$rows"'
+bk rows-pr-and-surface 'grep -q "^${b1:0:8}	[0-9]*	4255	main	" <<<"$rows"'
+bk rows-no-pr-is-dash 'grep -q "^${b3:0:8}	[0-9]*	-	main	" <<<"$rows"'
+bk rows-unreadable-policy-rc1 '! mgmt_unapplied_rows "$B/r" "$B/nope.yaml" "$b0" "$b3" >/dev/null 2>&1'
+prom="$(mgmt_apply_blocked_prom "$BA" "$b0" "$b3")"
+bk prom-quiet-when-not-refused '! grep -q "^mgmt_" <<<"$prom"'
+printf '%s' "$b3" >"$BA/refused-rev"
+echo 'main: 2 address(es) outside the apply allowlist — human apply' >"$BA/refused-desc"
+printf 'kubernetes_node_taint.ephemeral["wk-03"]\ntalos_machine_configuration_apply.metal["wk-metal-01"]\nkubernetes_node_taint.ephemeral["wk-03"]\n' >"$BA/refused-outside"
+{ echo "#$b0..$b3"; printf '%s\n' "$rows"; } >"$BA/unapplied.tsv"
+# shellcheck disable=SC2034  # read inside the eval strings bk runs
+prom="$(mgmt_apply_blocked_prom "$BA" "$b0" "$b3")"
+bk prom-refused-info 'grep -q "^mgmt_apply_refused_info{sha=\"${b3:0:8}\",reason=\"main: 2 address(es) outside the apply allowlist - human apply\",next=\"human apply in a window: devbox run mgmt-tf -- plan, " <<<"$prom"'
+bk prom-addresses-deduped '[ "$(grep -c "^mgmt_apply_refused_address{" <<<"$prom")" = 2 ] && grep -q "address=\"kubernetes_node_taint.ephemeral\[wk-03\]\"} 1" <<<"$prom"'
+bk prom-unapplied-pr 'grep -q "^mgmt_apply_unapplied_commit_timestamp_seconds{sha=\"${b1:0:8}\",pr=\"4255\",surface=\"main\",subject=\"wk-metal-01: kata - back in the pool (#4255)\"} [0-9]*$" <<<"$prom"'
+bk prom-ascii-and-wellformed '! LC_ALL=C grep -q "[^ -~]" <<<"$prom" && ! grep -v "^#" <<<"$prom" | grep -qv "^[a-z_]*{[^{}]*} [0-9]*$"'
+bk prom-stale-span-not-read '! mgmt_apply_blocked_prom "$BA" "$b1" "$b3" | grep -q "^mgmt_apply_unapplied_commit"'
+bk next-by-shape '[[ "$(mgmt_refusal_next "main: apply errored — see the box journal (half-applied? human)")" == "read the box journal"* ]] && [[ "$(mgmt_refusal_next "main: helm applies STOPPED since a bad verdict")" == *helm-stopped ]] && [[ "$(mgmt_refusal_next "ansible opnsense: ansible-live-drift")" == "a human reads live"* ]]'
+rm -rf "$B"
+
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"
 [ $fail = 0 ]
