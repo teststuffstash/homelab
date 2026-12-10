@@ -522,8 +522,9 @@ bk() { if eval "$2"; then pass=$((pass+1)); echo "PASS blocked:$1"; else fail=$(
 B="$(mktemp -d)"; BA="$B/apply"; mkdir -p "$BA" "$B/r/tofu" "$B/r/docs"
 git -C "$B/r" init -q -b master
 echo a >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m base; b0="$(git -C "$B/r" rev-parse HEAD)"
+echo 1 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'wk-metal-01: "kata" — back in the pool (#4255)'
 # shellcheck disable=SC2034  # read inside the eval strings bk runs
-echo 1 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'wk-metal-01: "kata" — back in the pool (#4255)'; b1="$(git -C "$B/r" rev-parse HEAD)"
+b1="$(git -C "$B/r" rev-parse HEAD)"
 echo b >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'docs only (#4300)'
 echo 2 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'a direct push to the main root'; b3="$(git -C "$B/r" rev-parse HEAD)"
 rows="$(mgmt_unapplied_rows "$B/r" "$POL" "$b0" "$b3")"; rrc=$?
