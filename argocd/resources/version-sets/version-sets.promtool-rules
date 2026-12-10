@@ -61,6 +61,28 @@ groups:
         annotations:
           summary: '{{ $labels.consumer }} kubectl is {{ $value }} minors away from the fleet'
           description: The kubectl {{ $labels.consumer }} ships is {{ $value }} minors from the live apiserver — outside the supported ±1 skew. Cluster images take kubectl from the version-set stamp bounded by the fleet minor (homelab#2014); `jail` is homelab devbox.lock's kubectl@latest.
+      - alert: ImagePinDrift
+        expr: |
+          count by (repo, image_spec) (
+            label_replace(
+              max by (namespace, pod, image_spec) (
+                last_over_time(kube_pod_container_info[1d])
+                  unless on (namespace, pod) (time() - kube_pod_completion_time > 86400)
+              )
+                unless on (namespace, pod)
+              max by (namespace, pod) (last_over_time(kube_pod_labels{label_homelab_io_pin_lag="deliberate"}[1d])),
+              "repo", "$1", "image_spec", "^(.*?/[^:/@]+|[^:/@]+)(:[^/@]*)?(@.*)?$"
+            )
+          )
+            unless on (repo, image_spec) version_set_image_pin_info{job="version_set_probe"}
+            and on (repo) version_set_image_pin_info{job="version_set_probe"}
+        for: 3d
+        labels:
+          severity: warning
+          triage: none
+        annotations:
+          summary: '{{ $value }} pod(s) in the last day ran {{ $labels.image_spec }}, not the pinned {{ $labels.repo }} tag'
+          description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod; its owner''s manifest holds a hand-written or forgotten tag (another repo''s manifest counts). Move it onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'
       - alert: VersionSetProbeStale
         expr: time() - max by (consumer) (version_set_probe_generated_timestamp_seconds{job="version_set_probe"}) > 86400
         for: 30m

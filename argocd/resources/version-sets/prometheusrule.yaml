@@ -95,6 +95,41 @@ spec:
             summary: '{{ $labels.consumer }} kubectl is {{ $value }} minors away from the fleet'
             description: 'The kubectl {{ $labels.consumer }} ships is {{ $value }} minors from the live apiserver — outside the supported ±1 skew. Cluster images take kubectl from the version-set stamp bounded by the fleet minor (homelab#2014); `jail` is homelab devbox.lock''s kubectl@latest.'
 
+        # A pod runs a first-party pinned image at a tag homelab master does not pin. The reference is
+        # version_set_image_pin_info (images.env `*_IMAGE` + the arc-runner pin, pushed by the probe's
+        # pins step); the running side is kube-state-metrics' image_spec over the last day, minus pods that
+        # completed over a day ago (a weekly Job's kept pod is history, not a consumer), so a
+        # once-a-day or every-few-minutes CronJob reads as continuous and a just-merged pin bump's
+        # old-tag pods age out inside the window (`for: 3d` > the 1 d lookback: a normal deploy
+        # never fires). Catches what no repo lint sees: a hand-moved copy of a pin that a deploy-pin
+        # moves elsewhere, and another repo's manifest pinning a platform image. A DELIBERATE lag
+        # (chart-revert must never ride the coordinator pin it reverts) is declared on the pod:
+        # label `homelab.io/pin-lag: deliberate` (kube-state-metrics allowlists that label).
+        # Each stale tag costs a whole extra image in every node's store — the image-GC churn of
+        # FU-328.
+        - alert: ImagePinDrift
+          expr: |
+            count by (repo, image_spec) (
+              label_replace(
+                max by (namespace, pod, image_spec) (
+                  last_over_time(kube_pod_container_info[1d])
+                    unless on (namespace, pod) (time() - kube_pod_completion_time > 86400)
+                )
+                  unless on (namespace, pod)
+                max by (namespace, pod) (last_over_time(kube_pod_labels{label_homelab_io_pin_lag="deliberate"}[1d])),
+                "repo", "$1", "image_spec", "^(.*?/[^:/@]+|[^:/@]+)(:[^/@]*)?(@.*)?$"
+              )
+            )
+              unless on (repo, image_spec) version_set_image_pin_info{job="version_set_probe"}
+              and on (repo) version_set_image_pin_info{job="version_set_probe"}
+          for: 3d
+          labels:
+            severity: warning
+            triage: none
+          annotations:
+            summary: '{{ $value }} pod(s) in the last day ran {{ $labels.image_spec }}, not the pinned {{ $labels.repo }} tag'
+            description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod; its owner''s manifest holds a hand-written or forgotten tag (another repo''s manifest counts). Move it onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'
+
         # Probe health. The gateway re-serves the last push forever, so freshness is the only
         # signal the verdicts above are current (docs/patterns/observability.md §Batch jobs push).
         - alert: VersionSetProbeStale
