@@ -538,7 +538,9 @@ for root in "${apply_roots[@]}"; do
       # post-check-failed marker (→ mgmt_apply_post_check_failed → MgmtApplyPostCheckFailed) — and
       # does NOT revert (FU-273: default forward; a revert is a human commit). The apply HAPPENED,
       # so the sha is still stamped below.
-      if regress="$(mgmt_post_check "$hbase" "$vbase")"; then
+      # The nodes this plan configured ride along: their own consequence-class alerts are the apply's
+      # fallout, any other node's are a regression (mgmt_post_check, `compare --node`).
+      if regress="$(mgmt_post_check "$hbase" "$vbase" "$(mgmt_talos_nodes "$out")")"; then
         rm -f "$ADIR/post-check-failed"
         mgmt_post_status "$sha" "$CTX" success "$root: $adesc · post-check clean"
       else
