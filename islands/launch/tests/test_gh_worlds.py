@@ -30,7 +30,7 @@ def digest(value) -> str:
 
 
 def test_the_world_ids() -> None:
-    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-4193-fix-round", "homelab-open-prs"]
+    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-3147-ci-red", "homelab-4193-fix-round", "homelab-open-prs"]
 
 
 def test_the_answers_match_the_recorded_digests() -> None:
@@ -265,3 +265,90 @@ def test_open_prs_world_facts_the_worlds_page_indexes() -> None:
     assert "Refs FU-319, FU-258, #1988." in bodies[3056]
     pattern = re.compile(r"(?i)\b(?:implements|close[sd]?|fix(?:e[sd])?|resolve[sd]?):? #\d+")
     assert [(n, m.group(0)) for n, b in bodies.items() for m in pattern.finditer(b)] == [(4226, "Fixes #4222")]
+
+
+CR = "homelab-3147-ci-red"
+CR_SHA = "dd452d85dc02f12d0fbfd5c794eeec51bbe96770"
+CR_BRANCH = "spike/agent-loop-subcut"
+CR_PR = R + "/pulls/3147"
+CR_CHECKS = R + f"/commits/{CR_SHA}/check-runs?per_page=100"
+CR_RUNS = R + f"/actions/runs?branch={CR_BRANCH}&per_page=100"
+CR_JOBS = R + "/actions/runs/42514820511/jobs?per_page=100"
+CR_NOTES = R + "/check-runs/128835415197/annotations?per_page=100"
+
+
+def test_ci_red_provenance() -> None:
+    prov = json.loads((GH_WORLDS / CR / "provenance.json").read_text())
+    assert [c["call"] for c in prov["calls"]] == [CR_PR, CR_CHECKS, CR_RUNS, CR_JOBS, CR_NOTES]
+    assert prov["recorder"] == "islands/launch/scripts/record_gh_world.py"
+    for entry in prov["calls"]:
+        data = (GH_WORLDS / CR / entry["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+
+
+def test_ci_red_pr() -> None:
+    pr = load_gh_world(CR).answer(CR_PR)
+    assert pr["number"] == 3147
+    assert pr["state"] == "open"
+    assert pr["draft"] is True
+    assert pr["head"]["ref"] == CR_BRANCH
+    assert pr["head"]["sha"] == CR_SHA
+    assert pr["base"]["ref"] == "master"
+    assert pr["user"]["login"] == "RasmusSoot"
+
+
+def test_ci_red_check_runs() -> None:
+    ans = load_gh_world(CR).answer(CR_CHECKS)
+    assert ans["total_count"] == 2
+    assert len(ans["check_runs"]) == 2
+    assert [(c["id"], c["name"], c["status"], c["conclusion"]) for c in ans["check_runs"]] == [
+        (128835415197, "ci", "completed", "failure"),
+        (128835409876, "approve / approve", "completed", "skipped"),
+    ]
+    assert [c["head_sha"] for c in ans["check_runs"]] == [CR_SHA, CR_SHA]
+    assert ans["check_runs"][0]["html_url"] == (
+        "https://github.com/teststuffstash/homelab/actions/runs/42514820511/job/128835415197")
+
+
+def test_ci_red_run_list() -> None:
+    ans = load_gh_world(CR).answer(CR_RUNS)
+    runs = ans["workflow_runs"]
+    assert ans["total_count"] == 10
+    assert len(runs) == 10
+    assert all(r["head_branch"] == CR_BRANCH and r["status"] == "completed" for r in runs)
+    assert [(r["id"], r["name"], r["conclusion"], r["head_sha"][:8], r["created_at"]) for r in runs] == [
+        (42514820511, "CI", "failure", "dd452d85", "2026-11-08T19:23:42Z"),
+        (42514817988, "renovate-approve", "skipped", "dd452d85", "2026-11-08T19:23:40Z"),
+        (42509882186, "CI", "failure", "f0d7d45f", "2026-11-08T18:24:47Z"),
+        (42509879946, "renovate-approve", "skipped", "f0d7d45f", "2026-11-08T18:24:45Z"),
+        (42418628796, "renovate-approve", "skipped", "f07fd57d", "2026-11-07T22:01:37Z"),
+        (42418628791, "CI", "failure", "f07fd57d", "2026-11-07T22:01:37Z"),
+        (42418546568, "renovate-approve", "skipped", "5dcbee8c", "2026-11-07T22:00:41Z"),
+        (42418546609, "CI", "cancelled", "5dcbee8c", "2026-11-07T22:00:41Z"),
+        (41344967716, "renovate-approve", "skipped", "c440d6ee", "2026-11-01T20:04:46Z"),
+        (41344967595, "CI", "success", "c440d6ee", "2026-11-01T20:04:46Z"),
+    ]
+
+
+def test_ci_red_jobs() -> None:
+    ans = load_gh_world(CR).answer(CR_JOBS)
+    assert ans["total_count"] == 1
+    assert len(ans["jobs"]) == 1
+    job = ans["jobs"][0]
+    assert (job["id"], job["run_id"], job["name"], job["conclusion"]) == (
+        128835415197, 42514820511, "ci", "failure")
+    assert [(s["number"], s["name"]) for s in job["steps"] if s["conclusion"] == "failure"] == [
+        (38, "shellcheck-lint (devbox run shellcheck-lint)")]
+
+
+def test_ci_red_annotations() -> None:
+    notes = load_gh_world(CR).answer(CR_NOTES)
+    assert [(n["annotation_level"], n["message"]) for n in notes] == [
+        ("failure", "Process completed with exit code 1."),
+        ("failure", "shellcheck-lint: agents/islands/scan/pilot/updater/family/bridge.sh SC2148 1 > baseline 0"),
+    ]
+
+
+def test_ci_red_log_is_not_recorded() -> None:
+    with pytest.raises(WorldError):
+        load_gh_world(CR).answer(R + "/actions/jobs/128835415197/logs")

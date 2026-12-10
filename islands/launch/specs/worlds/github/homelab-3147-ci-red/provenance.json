@@ -1,0 +1,33 @@
+{
+  "recorded_at": "2026-12-10T06:11:57Z",
+  "source": "api.github.com via gh api, a read of the public repo teststuffstash/homelab, made by islands/launch/scripts/record_gh_world.py",
+  "credentials": "none: the answers of a public repo's issues and pull requests carry no credential",
+  "recorder": "islands/launch/scripts/record_gh_world.py",
+  "calls": [
+    {
+      "call": "GET /repos/teststuffstash/homelab/pulls/3147",
+      "file": "pulls.3147.json",
+      "sha256": "7a36beb6c02bb44796ee3e1077ddba773472af72cedc65eed6c9400ed79fccc3"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/commits/dd452d85dc02f12d0fbfd5c794eeec51bbe96770/check-runs?per_page=100",
+      "file": "commits.dd452d85dc02f12d0fbfd5c794eeec51bbe96770.check-runs@per_page=100.json",
+      "sha256": "c1c0b285f211cf7808527762925670b6d0f89b410208af212c48b6e1a8908ebd"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/actions/runs?branch=spike/agent-loop-subcut&per_page=100",
+      "file": "actions.runs@branch=spike.agent-loop-subcut&per_page=100.json",
+      "sha256": "3385cc619215340cf4de75cb572b83d953d77f13604a1f67fc623af5e6805a9e"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/actions/runs/42514820511/jobs?per_page=100",
+      "file": "actions.runs.42514820511.jobs@per_page=100.json",
+      "sha256": "0c18269ea8f3b073fb9c9497975691b4561443a1b9197a1eed43ed8e69da9308"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/check-runs/128835415197/annotations?per_page=100",
+      "file": "check-runs.128835415197.annotations@per_page=100.json",
+      "sha256": "060fa6f9e75c389d641ad3776e597fcef5a6b9dda01008d17f3394358bc57f9b"
+    }
+  ]
+}
