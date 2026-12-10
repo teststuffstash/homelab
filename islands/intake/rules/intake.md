@@ -58,7 +58,8 @@ The dispatch prompt names them:
   (`agent/blocked`, or a standing `intake: seat`) for `INTAKE_REREAD_AGE_D` days or more
   (`scripts/intake-select.sh --source pile`). A row with `wait: standing` is a `standing` outcome a
   person has commented on since (`answered` = that comment's date; ADR-163), offered at the next
-  sitting whatever its age. A row with `wait: pr-hold` is an issue the loop still
+  sitting whatever its age; an `agent/blocked` or `seat` row carrying `answered` is a wait a person
+  answered after it was parked, offered the same way — read that comment first. A row with `wait: pr-hold` is an issue the loop still
   holds whose open PR (`pr`) carries `blocked-on: human` as its newest marker: the wait was
   written on the PR, by a PR lane, and no label shows it (offered only under `INTAKE_PR_HOLDS=1`). A wait is a claim about ONE fact; step R
   re-tests it, and a re-read that changes nothing writes nothing. The morning sitting gets these

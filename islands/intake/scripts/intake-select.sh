@@ -126,6 +126,10 @@
 #               ledger hides it only behind a receipt NEWER than the comment (for
 #               INTAKE_REREAD_EVERY_D days, as every wait); the `standing` ruling's own receipt,
 #               older than the comment, never does. A new `intake:` ruling ends it.
+#               The same holds for an `agent/blocked` or `seat` wait: a person's comment NEWER than
+#               the comment that dates the wait (the latest `intake:` / `blocked-on:` one) is
+#               `answered` (F_person — no `intake:` anchor needed: a worker-parked wait counts), offered whatever its age — a person's own `blocked-on:` re-mark dates the
+#               wait and so is never its own answer.
 #   id        = `<owner/repo>#<n>` — what the receipt's `ruled` lines carry
 #   cap, fire = the dig's: ≥ 1 input and fewer than INTAKE_DAILY_MAX apply sittings today
 # Exit codes as above (2 = the issue list, the open-PR list or the bucket could not be read). Seams:
@@ -1182,9 +1186,10 @@ JQ_FIELDS='def r: if type == "string" then . else tojson end | until(endswith("\
       | ([$c | to_entries[] | select((.value.body // "") | split("\n")[0] | startswith("intake:")) | .key] | last) as $k
       | if $k == null then "" else ([$c[$k + 1:][] | select((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))
           | .createdAt // empty] | max // "") end) catch "") | @sh); "
+  + "F_person[\($i)]=\((try ([.comments[]? | select((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | .createdAt // empty] | max // "") catch "") | @sh); "
   + "F_fwd[\($i)]=\([.comments[]? | (.body // "") | split("\n")[0] | select(test("^intake:\\s*forward\\b"))] | length); "
   + "F_author[\($i)]=\(lazy(.author.login) | @sh); F_created[\($i)]=\(.createdAt | r | @sh)"'
-F_num=(); F_title=(); F_life=(); F_bot=(); F_ruling=(); F_since=(); F_author=(); F_created=(); F_touches=(); F_fwd=(); F_refs=(); F_answer=()
+F_num=(); F_title=(); F_life=(); F_bot=(); F_ruling=(); F_since=(); F_author=(); F_created=(); F_touches=(); F_fwd=(); F_refs=(); F_answer=(); F_person=()
 fields="$(printf '%s' "$issues" | jq -r --arg repo_re "$REPO_RE" "$JQ_REFS $JQ_FIELDS")"
 eval "$fields"
 eval "$(printf '%s' "$issues" | python3 -I -c "$PY_TOUCHES" "$ROOT/agents" 2>/dev/null || true)"
@@ -1305,6 +1310,10 @@ while [ "$i" -lt "$count" ]; do
     fi
     [ -n "$wait_kind" ] || continue
     if [ -n "$pr" ]; then since="${PRHOLD_SINCE[$num]}"; else since="$(lazy "${F_since[$ix]}")" || exit 5; fi
+    # …and an `agent/blocked` / `seat` wait a person answered after the comment that dates it (the header)
+    case "$wait_kind" in
+      seat|agent/blocked) [ -n "${F_person[$ix]:-}" ] && [[ "${F_person[$ix]}" > "$since" ]] && answered="${F_person[$ix]}";;
+    esac
     sts="$(date -u -d "$since" +%s 2>/dev/null || echo "$now")"
     wait_d=$(( (now - sts) / 86400 ))
     [ -n "$answered" ] || [ "$wait_d" -ge "$REREAD_AGE_D" ] || continue
@@ -1382,7 +1391,7 @@ if [ "$SOURCE" = pile ]; then
        reread_age_d: $age, reread_every_d: $every, sittings_today: sittings($r; $today), daily_max: $dmax, inputs: $inputs}')" \
     || { echo "intake-select: selection jq failed" >&2; exit 2; }
   if [ -n "$OUT" ]; then printf '%s\n' "$sel" > "$OUT"; else printf '%s\n' "$sel"; fi
-  printf '%s' "$sel" | jq -r '.inputs[] | "\(.id)\t\(.kind)\t\(if .kind == "reread" then "\(.wait) \(.wait_d)d" else "\(.age_h)h" end)\t\(.title | .[0:70])"' >&2
+  printf '%s' "$sel" | jq -r '.inputs[] | "\(.id)\t\(.kind)\t\(if .kind == "reread" then "\(.wait) \(.wait_d)d\(if .answered then " answered" else "" end)" else "\(.age_h)h" end)\t\(.title | .[0:70])"' >&2
   n="$(printf '%s' "$sel" | jq '.counts.inputs')"; sittings="$(printf '%s' "$sel" | jq '.sittings_today')"
   if [ "$n" -eq 0 ]; then
     echo "hold: nothing in island $ISLAND's pile to rule or re-read ($(printf '%s' "$sel" | jq -c .counts))" >&2; exit 1
