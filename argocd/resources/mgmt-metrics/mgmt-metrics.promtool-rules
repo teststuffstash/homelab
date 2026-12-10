@@ -98,6 +98,13 @@ groups:
         labels:
           severity: warning
           triage: dig
+      - alert: MgmtNodeReadFailing
+        expr: |
+          mgmt_node_read_failed == 1
+        for: 2h
+        labels:
+          severity: warning
+          triage: dig
   - name: mgmt-runner-seed
     rules:
       - alert: MgmtRunnerSeedDrift

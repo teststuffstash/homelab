@@ -261,6 +261,35 @@ spec:
               construction — Talos honours it only at the next install — so only a maintenance window
               (reinstall or upgrade with the declared image) resolves it. The 2026-09-16 case: nx-01
               after #1717, plain schematic and EPHEMERAL on the SATA disk. docs/management-box.md §MB4.
+        # "Unreadable is never drift" (mgmt-probe.sh check_nodes): a per-node Talos read that FAILS
+        # publishes no mgmt_node_drift for its axis, so the three alerts above cannot see it — and an
+        # axis nobody reads is an axis whose drift nobody judges. The probe therefore publishes the
+        # read itself: mgmt_node_read_failed{node,axis} = 1 failed this run, 0 read (axes schematic
+        # and ephemeral_disk; a node that does not answer at all is the `reachable` axis above).
+        # 2h = MgmtNodeMissing's window (a reinstall takes a node's API away for well under an
+        # hour), 8 belt runs in a row; one good read resets it. A fleet-wide cause — a talosctl bump
+        # that changes the `get extensions` table, a broken client cert — fails the read on every
+        # node, and this fires once per node: that is the fleet-wide signal, no separate rule.
+        - alert: MgmtNodeReadFailing
+          expr: |
+            mgmt_node_read_failed == 1
+          for: 2h
+          # triage dig: the node's Talos API state, events and kmsg are readable in-cluster; the failing call's error is in the box journal
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "The box cannot read {{ $labels.axis }} on {{ $labels.node }} — for 2h"
+            description: >-
+              Every run of the management box's node diff for 2 hours failed the Talos read behind
+              the {{ $labels.axis }} axis of {{ $labels.node }}
+              ({{ if eq $labels.axis "schematic" }}`talosctl get extensions`{{ else }}`talosctl get volumestatus EPHEMERAL` / `systemdisk` / `disks`{{ end }}),
+              while the node still answers `talosctl version`. A failed read is not reported as
+              drift, so for as long as this fires nobody is judging {{ $labels.axis }} drift on this
+              node, and the reconciler takes no action on it (a sync waiting for its completion
+              read parks as `unconfirmed` after 1h). The failing call and its error are in the
+              box's belt log: `journalctl -u mgmt-belt | grep '{{ $labels.node }} .*unreadable'` on
+              192.168.2.53; the same read by hand is `talosctl -e <ip> -n <ip> get extensions`. If
+              this fires for every node at once, look at what they share (the box's talosctl, its
+              talosconfig) before any one node. docs/management-box.md §MB2.
     # The ci-runner LOST TRIGGER (docs/management-box.md §Non-Talos VMs). A runner template edit
     # re-creates only the snippet file (the VMs ignore user_data_file_id), and the box recreates the
     # VM on that pending snippet — unless a human apply re-created the snippet first, after which
@@ -413,8 +442,12 @@ spec:
     # ADR-132 §MB4 layers 3–5 — the node reconciler (mgmt/scripts/mgmt-reconcile.sh, a box loop every
     # 10 min). mgmt_reconcile_node_state{node,state} is one-hot per `reconcile: auto` node over
     # idle|pending|syncing|parked; mgmt_reconcile_sync_started_timestamp_seconds{node} is the
-    # running sync's start (0 = none). PENDING (a gate refused, nothing touched) has no alert of
-    # its own: a diff that never syncs is already MgmtNodeInstallDrift / TalosFleetVersionSplit at 24h.
+    # running sync's start (0 = none). PENDING has no alert of its own, because each way to stay
+    # pending already has one: a diff that never syncs (a gate keeps refusing) is
+    # MgmtNodeInstallDrift / TalosFleetVersionSplit at 24h; a node the box cannot READ publishes
+    # no drift at all and is MgmtNodeReadFailing at 2h (mgmt_node_read_failed, above); and a sync
+    # whose completion read stays unreadable does not stay pending — after 1h the reconciler
+    # parks it (cause `unconfirmed`), which is MgmtReconcileParked below.
     - name: mgmt-reconcile
       rules:
         - alert: MgmtReconcileParked

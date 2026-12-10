@@ -359,6 +359,29 @@ check "R3/R5: a gate refusal (exit 2) is retried EVERY tick, leaves no attempt r
 tick
 check "R3/R5: …and the sync behind the refusals is the one attempt (ok=1)" eval '[ "$(calls)" = 5 ] && [ "$(st wk-03)" = idle ] && [ "$(attempts wk-03 ok)" = 1 ]'
 
+# ── the attempt record outlives the node's time out of scope (reconcile: manual and back) ──
+reset; machines "[$W]"; targets "$D2"; live "$V1"; tick2   # the one sync on v2/s
+machines "[$M]"; tick                                       # wk-03 is no longer auto
+check "scope: a node leaving scope loses its state and its series — and keeps its attempt record and counter" eval '[ "$(st wk-03)" = none ] && ! grep -q "wk-03" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom" && [ "$(att wk-03)" = "v2/s ok" ] && [ "$(jq -c ".[\"wk-03\"] | keys" "$RECONCILE_DIR/state.json")" = "[\"attempt\",\"attempts\"]" ]'
+machines "[$W]"; live "$V1"; tick2                          # back in scope, the same key's diff, confirmed
+check "scope: …back in scope, a confirmed diff on the SAME key → no second verb call, PARKED attempt-spent, the counter did not restart" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(calls)" = 1 ] && [ "$(attempts wk-03 ok)" = 1 ]'
+
+# ── an unconfirmed sync has a deadline: unreadable past it → PARKED `unconfirmed`, cleared like verb-failed ──
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_POST_NULL=1 tick2
+tick
+check "unconfirmed: inside the deadline an unreadable completion read stays pending" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 1 ]'
+RECONCILE_UNCONFIRMED_TIMEOUT=-1 tick                        # the deadline has passed (any age is over -1 s)
+check "unconfirmed: still unreadable past the deadline → PARKED, cause unconfirmed, the reason says since when and how it clears" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = unconfirmed ] && [ "$(calls)" = 1 ] && grep -q "unconfirmed: the verb exited 0 at 20[0-9-]*T[0-9:]*Z and the completion read has been unreadable for [0-9]* min" "$RECONCILE_DIR/state.json" && grep -q "Clears like a verb-failed park: diff zero AND node-maintenance.sh verify passes" "$RECONCILE_DIR/state.json" && [ "$(metric "mgmt_reconcile_node_state{node=\"wk-03\",state=\"parked\"}")" = 1 ] && [ "$(jq -r ".[\"wk-03\"].unconfirmed // \"none\"" "$RECONCILE_DIR/state.json")" = none ]'
+tick
+check "unconfirmed: …stays parked while it cannot be read" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = unconfirmed ] && [ "$(vcalls)" = 0 ]'
+live "$L2"; FAKE_VERIFY_RC=1 tick
+check "unconfirmed: diff zero alone does not clear it — verify is asked, and failing keeps it parked" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = unconfirmed ] && [ "$(vcalls)" = 1 ]'
+tick
+check "unconfirmed: diff zero AND verify passing → idle; one verb call in all" eval '[ "$(st wk-03)" = idle ] && [ "$(vcalls)" = 2 ] && [ "$(calls)" = 1 ]'
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 FAKE_POST_NULL=1 tick2
+RECONCILE_UNCONFIRMED_TIMEOUT=-1 tick; live "$V1"; tick; tick
+check "unconfirmed: a parked unconfirmed node that then reads a NON-zero diff stays parked and is never re-synced" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = unconfirmed ] && [ "$(calls)" = 1 ]'
+
 # ── guards ──
 reset; machines '[{"name":"cp-01","reconcile":"auto"}]'; targets '{"cp-01":{"version":"v2","schematic":"s","role":"controlplane"}}'
 live '{"cp-01":{"version":"v1","schematic":"s"}}'; tick
@@ -527,6 +550,7 @@ fleet_targets v3; tick
 check "a newer target seen ONCE: the v2 rollout is neither done nor superseded yet, nothing synced" eval '[ "$(ro .target)" = v2 ] && [ "$(ro .stage)" = canary ] && [ "$(calls)" = 2 ] && [ "$(st wk-02)" = pending ] && grep -q "not judged this tick" "$T/out"'
 tick
 check "newer target → SUPERSEDED, recorded, back to canary" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .stage)" = canary ] && [ "$(ro ".superseded[0].from")" = v2 ] && [ "$(ro ".superseded[0].to")" = v3 ]'
+check "supersede: .cause and the cause series name the NEW target's diffs; the v2 cause stays in superseded[0]" eval '[ "$(ro ".cause.nodes | length")" = 8 ] && [ "$(ro ".cause.nodes[0] | \"\(.node) \(.key)\"")" = "wk-03 v3/L" ] && [ "$(ro ".superseded[0].cause.nodes[0].key")" = v2/L ] && [ "$(metric "mgmt_reconcile_rollout_cause_info{node=\"wk-02\",axes=\"version\",key=\"v3/L\"}")" = 1 ] && ! grep -q "^mgmt_reconcile_rollout_cause_info{.*key=\"v2/" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom" && grep -q "SUPERSEDED v2 → v3 .* cause: wk-03 version → v3/L" "$T/out"'
 check "the not-yet nodes skip v2: the new vm/L/compute canary is wk-02 (wk-03 is deferred)" eval '[ "$(lastcall)" = "upgrade wk-02" ] && [ "$(ro ".canaries[\"vm/worker/L/compute\"]")" = wk-02 ] && [ "$(jq -r ".[\"wk-02\"].version" $LIVE)" = v3 ]'
 check "nodes already on v2 wait for the NEXT rollout" eval '[ "$(st wk-03)" = pending ] && grep -q "gets v3 in the next one" "$RECONCILE_DIR/state.json" && [ "$(behind wk-03)" = v3 ]'
 echo 0 | tee "$EVID/wk-02" "$EVID/wk-01" "$EVID/hp-01" >/dev/null
@@ -609,6 +633,19 @@ setlive wk-03 '"L"'; tick
 # shellcheck disable=SC2034  # read inside the eval string check runs
 want_at="$uat"
 check "R1 (rollout): …the next clean read settles it: idle, the rollout's synced record carries the VERB's time, wk-03 not re-synced, the next canary goes" eval '[ "$(st wk-03)" = idle ] && [ "$(ro ".nodes[\"wk-03\"].synced_at")" = "$want_at" ] && [ "$(ro ".nodes[\"wk-03\"].target")" = v2 ] && [ "$(ncalls wk-03)" = 1 ] && [ "$(lastcall)" = "upgrade nx-01" ]'
+
+# ── the attempt record outlives the switch going off and on ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2    # wk-03 synced on v2/L
+fleet_machines '"reconcile_rollout":{"enabled":false,"pilot":["nx-01"]}'; tick   # off: only the pilot is in scope
+check "scope (rollout): switch off → wk-03 out of scope: no state, no series, the rollout record retired — its attempt record kept" eval '[ "$(st wk-03)" = none ] && ! grep -q "wk-03" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom" && [ ! -f "$RECONCILE_DIR/rollout.json" ] && [ "$(att wk-03)" = "v2/L ok" ]'
+fleet_machines; setlive wk-03 '"X"'; tick2                         # on again; a diff on wk-03's SAME key, confirmed
+check "scope (rollout): switch back on, wk-03's diff confirmed twice → NOT synced again on v2/L: parked attempt-spent, counter still 1" eval '[ "$(ncalls wk-03)" = 1 ] && [ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(attempts wk-03 ok)" = 1 ] && [ "$(ro .target)" = v2 ]'
+
+# ── a first sighting that is NOT a newer target does not hold a rollout open ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v2; tick
+setlive wk-01 '"X"'; tick2                                         # a rollout started by wk-01, which is synced: nothing left
+setlive wk-02 '"X"'; tick                                          # an unrelated node, same version, seen once
+check "guard: a first sighting at the rollout's OWN version does not keep it open — done, no talos-behind taint left" eval '[ "$(ro .stage)" = done ] && [ "$(st wk-02)" = pending ] && [ "$(jq "[.[][] | select(.key == \"homelab.io/talos-behind\")] | length" "$TAINTS")" = 0 ] && ! grep -q "not judged" "$T/out"'
 
 fi
 

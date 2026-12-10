@@ -14,7 +14,7 @@ export MGMT_TEXTFILE_DIR="$T/text" DRY_RUN=0 MODE=belt
 
 fails=0 n=0
 # shellcheck disable=SC2034  # read by the sourced probe (passed/failed/skipped, publish)
-reset() { RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SEEDS=(); FIRMWARE=(); DISK=(); }
+reset() { RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SEEDS=(); FIRMWARE=(); DISK=(); READ_FAILED=(); READ_OK=(); }
 check() {  # check <name> <expected "status reason"> — against the single RESULTS row
   n=$((n+1))
   local got="${RESULTS[0]#* }"
@@ -543,6 +543,20 @@ $(cat "$T/nodes.log")"; fails=$((fails+1)); fi
 n=$((n+1)); if grep -q "6 declared, 3 axis-level gap(s)" "$T/nodes.log"; then
   echo "ok   check_nodes: the verdict counts 3 gaps — an unreadable axis is not a gap"; else
   echo "FAIL check_nodes R1 gap count: $(grep 'declared,' "$T/nodes.log")"; fails=$((fails+1)); fi
+# The failed reads are SEEN: one (node, axis) pair per read behind a silent axis, failed or read —
+# from the table above: failed = wk-a + wk-b schematic, wk-e ephemeral_disk; read = the four other
+# schematic reads and wk-f's disk (wk-a..d declare no `.ephemeral`: no disk read, no pair).
+n=$((n+1)); want_f="wk-a schematic|wk-b schematic|wk-e ephemeral_disk|"; want_o="wk-c schematic|wk-d schematic|wk-e schematic|wk-f ephemeral_disk|wk-f schematic|"
+if [ "$(rows "${READ_FAILED[@]}")" = "$want_f" ] && [ "$(rows "${READ_OK[@]}")" = "$want_o" ]; then
+  echo "ok   check_nodes: every read behind a silent axis is recorded — failed (3) or read (5), never both, never neither"; else
+  echo "FAIL check_nodes read record: failed='$(rows "${READ_FAILED[@]}")' ok='$(rows "${READ_OK[@]}")'"; fails=$((fails+1)); fi
+# …and published: mgmt_node_read_failed 1 / 0 in the belt's textfile, beside mgmt_node_drift.
+publish >/dev/null 2>&1
+rf="$(grep '^mgmt_node_read_failed{' "$prom" | sort | tr '\n' '|')"
+n=$((n+1)); want_rf='mgmt_node_read_failed{node="wk-a",axis="schematic"} 1|mgmt_node_read_failed{node="wk-b",axis="schematic"} 1|mgmt_node_read_failed{node="wk-c",axis="schematic"} 0|mgmt_node_read_failed{node="wk-d",axis="schematic"} 0|mgmt_node_read_failed{node="wk-e",axis="ephemeral_disk"} 1|mgmt_node_read_failed{node="wk-e",axis="schematic"} 0|mgmt_node_read_failed{node="wk-f",axis="ephemeral_disk"} 0|mgmt_node_read_failed{node="wk-f",axis="schematic"} 0|'
+if [ "$rf" = "$want_rf" ] && ! grep -q '^mgmt_node_drift{node="wk-a",axis="schematic"}' "$prom" && grep -q '^mgmt_node_drift{node="wk-c",axis="schematic"} 1$' "$prom"; then
+  echo "ok   publish: mgmt_node_read_failed{node,axis} = 1 per failed read, 0 per read that worked; still no drift series for a failed axis"; else
+  echo "FAIL publish mgmt_node_read_failed: got '$rf'"; fails=$((fails+1)); fi
 unset FAKE_TALOS_CALLS FAKE_TALOS_NOPROXY
 
 # ── check_talosconfig: the box's copy names the DECLARED control planes ─────────────────────────

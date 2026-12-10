@@ -325,6 +325,76 @@ tests:
         alertname: MgmtNodeMissing
         exp_alerts: []
 
+  # ── a read that keeps failing is seen, not reported as drift (MgmtNodeReadFailing) ────────────
+  # wk-01's extensions read fails on every belt run: no mgmt_node_drift{axis="schematic"} exists
+  # for it, so MgmtNodeInstallDrift has nothing to read — this alert is what sees it, after 2h.
+  # wk-02 fails ONE run (samples at 30m and 35m) and reads again: silent. wk-03 reads every run
+  # (all 0): silent — 0 is the healthy state, not "no series".
+  - interval: 5m
+    name: "a per-node read failing for 2h fires ReadFailing; one failed run and an all-0 node stay silent; InstallDrift cannot see it"
+    input_series:
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",axis="schematic"}'
+        values: "1x40"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",axis="schematic"}'
+        values: "0x5 1x1 0x33"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03",axis="schematic"}'
+        values: "0x40"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03",axis="ephemeral_disk"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 1h55m
+        alertname: MgmtNodeReadFailing
+        exp_alerts: []
+      - eval_time: 2h5m
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, axis: schematic, triage: dig }
+      - eval_time: 3h
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, axis: schematic, triage: dig }
+      - eval_time: 3h
+        alertname: MgmtNodeInstallDrift
+        exp_alerts: []
+
+  # A read that recovers resets the clock: failing for 1h30m, one good run, failing again — the 2h
+  # count starts over at the second failure (1h40m), so nothing at 3h30m, firing after 3h40m.
+  - interval: 5m
+    name: "one good read resets ReadFailing's 2h"
+    input_series:
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="nx-01",axis="ephemeral_disk"}'
+        values: "1x18 0x1 1x40"
+    alert_rule_test:
+      - eval_time: 2h30m
+        alertname: MgmtNodeReadFailing
+        exp_alerts: []
+      - eval_time: 3h35m
+        alertname: MgmtNodeReadFailing
+        exp_alerts: []
+      - eval_time: 3h45m
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: nx-01, axis: ephemeral_disk, triage: dig }
+
+  # The fleet-wide shape: a talosctl bump changes the `get extensions` table and the read fails on
+  # EVERY node. No separate rule — the per-node alert fires once per node, which is the signal.
+  - interval: 5m
+    name: "the extensions read failing on every node fires ReadFailing once per node"
+    input_series:
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",axis="schematic"}'
+        values: "1x30"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",axis="schematic"}'
+        values: "1x30"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="cp-01",axis="schematic"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 2h10m
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, axis: schematic, triage: dig }
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-02, axis: schematic, triage: dig }
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: cp-01, axis: schematic, triage: dig }
+
   # ── the ci-runner lost trigger (MgmtRunnerSeedDrift) ──────────────────────────────────────────
   # The 2026-11-14 shape: the state holds a newer snippet than the one ci-runner-01 booted (sha
   # prefixes shortened). 6h is two drained recreates with headroom; past it the alert fires.

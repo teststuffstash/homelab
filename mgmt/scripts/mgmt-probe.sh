@@ -96,6 +96,10 @@ declare -a RESULTS=()
 # The node diff publishes per-node gauges rather than one pass/fail, so it accumulates its own
 # (node, axis) pairs: DRIFT = declared and live disagree, DRIFT_OK = they match.
 declare -a DRIFT=() DRIFT_OK=()
+# (node, axis) pairs of the per-node reads BEHIND an axis that publishes nothing when its read
+# fails (schematic, ephemeral_disk): READ_FAILED = the read failed this run, READ_OK = it was read.
+# Published as mgmt_node_read_failed 1/0 — "unreadable is never drift" must not mean "unseen".
+declare -a READ_FAILED=() READ_OK=()
 # The substrate-currency check (FU-254) accumulates one "<component> <behind> <supported> <fetched>"
 # row per component it could actually compare; a component it could not fetch contributes none.
 declare -a SUBSTRATE=()
@@ -259,6 +263,9 @@ check_talos() {
 # drift. A consumer (the reconciler) reads an absent axis as "not read this tick — no action".
 # The `version` read itself stays the `reachable` axis: a node that does not answer at all IS that
 # axis's finding (MgmtNodeMissing judges how long), and the reconciler acts on nothing without it.
+# A failed read is still SEEN: every read behind the schematic and ephemeral_disk axes publishes
+# mgmt_node_read_failed{node,axis} — 1 failed this run, 0 read — and MgmtNodeReadFailing judges how
+# long (an axis nobody can read is an axis whose drift nobody judges).
 check_nodes() {
   skip_requested nodes && { skipped nodes requested "SKIP requested"; return; }
   local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
@@ -327,7 +334,9 @@ check_nodes() {
     if [ "$ext_rc" != 0 ] || ! printf '%s\n' "$ext" | awk '$1 == "NODE" && $2 == "NAMESPACE" {f=1} END {exit !f}'; then
       # The read failed: no row for the axis (the rule above). Not counted as a gap either.
       log "nodes: $node extensions unreadable (talosctl exit $ext_rc, $([ -n "$ext" ] && echo "no resource table" || echo "no output")) — schematic not checked: $(printf '%s' "$ext" | tail -1 | cut -c1-160)"
+      READ_FAILED+=("$node schematic")
     else
+      READ_OK+=("$node schematic")
       live_s="$(printf '%s\n' "$ext" | awk 'NF >= 2 && $(NF-1) == "schematic" {print $NF; exit}')"
       if [ "$live_s" = "$dsch" ]; then
         DRIFT_OK+=("$node schematic")
@@ -397,29 +406,37 @@ node_ephemeral_disk() {
   parent="$(printf '%s\n' "$parent" | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
   sysd="$(printf '%s\n' "$sysd" | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
   if [ "$prc" != 0 ] || [ "$src" != 0 ] || [ -z "$parent" ] || [ -z "$sysd" ]; then
-    log "nodes: $node EPHEMERAL/system disk unreadable (talosctl exit $prc/$src) — ephemeral_disk not checked"; return 1
+    log "nodes: $node EPHEMERAL/system disk unreadable (talosctl exit $prc/$src) — ephemeral_disk not checked"
+    READ_FAILED+=("$node ephemeral_disk"); return 1
   fi
+  # Every path below that needs no further read records the pair as READ; the selector form has one
+  # more read and records its own outcome.
   if [ -z "$sel" ]; then
+    READ_OK+=("$node ephemeral_disk")
     [ "$parent" = "$sysd" ] && { DRIFT_OK+=("$node ephemeral_disk"); return 0; }
     log "nodes: $node EPHEMERAL on $parent, declared on the system disk ($sysd)"
     DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; return 0
   fi
   if [ "$parent" = "$sysd" ]; then
     log "nodes: $node EPHEMERAL on the system disk $sysd, declared off it ($sel)"
+    READ_OK+=("$node ephemeral_disk")
     DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; return 0
   fi
   if [[ "$sel" =~ ^[[:space:]]*disk\.([a-z_]+)[[:space:]]*==[[:space:]]*\"([^\"]*)\"[[:space:]]*$ ]]; then
     field="${BASH_REMATCH[1]}"; want="${BASH_REMATCH[2]}"
     got="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}")" || grc=$?
     if [ "$grc" != 0 ]; then
-      log "nodes: $node disk ${parent#/dev/} unreadable (talosctl exit $grc) — ephemeral_disk not checked"; return 1
+      log "nodes: $node disk ${parent#/dev/} unreadable (talosctl exit $grc) — ephemeral_disk not checked"
+      READ_FAILED+=("$node ephemeral_disk"); return 1
     fi
+    READ_OK+=("$node ephemeral_disk")
     got="$(printf '%s\n' "$got" | tail -1 | tr -d '\r')"
     if [ "$got" = "$want" ]; then DRIFT_OK+=("$node ephemeral_disk")
     else log "nodes: $node EPHEMERAL on $parent ($field=$got), declared $sel"; DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; fi
   else
     # A selector this parser does not model: the off-system-disk half above is all it asserts.
     log "nodes: $node selector '$sel' not modelled — asserted only that EPHEMERAL is off the system disk"
+    READ_OK+=("$node ephemeral_disk")
     DRIFT_OK+=("$node ephemeral_disk")
   fi
   return 0
@@ -1267,6 +1284,15 @@ publish() {
     local d
     for d in "${DRIFT[@]:-}";    do [ -n "$d" ] && body+="mgmt_node_drift{node=\"${d% *}\",axis=\"${d##* }\"} 1"$'\n'; done
     for d in "${DRIFT_OK[@]:-}"; do [ -n "$d" ] && body+="mgmt_node_drift{node=\"${d% *}\",axis=\"${d##* }\"} 0"$'\n'; done
+  fi
+  # The reads behind the axes that publish nothing when their read fails. Both states present, as
+  # above: 0 says the read worked, so MgmtNodeReadFailing never reads "no series" as healthy.
+  if [ ${#READ_FAILED[@]} -gt 0 ] || [ ${#READ_OK[@]} -gt 0 ]; then
+    body+="# HELP mgmt_node_read_failed 1 = the box's per-node Talos read behind this axis failed this run (the axis publishes no mgmt_node_drift then), 0 = it was read."$'\n'
+    body+="# TYPE mgmt_node_read_failed gauge"$'\n'
+    local rf
+    for rf in "${READ_FAILED[@]:-}"; do [ -n "$rf" ] && body+="mgmt_node_read_failed{node=\"${rf% *}\",axis=\"${rf##* }\"} 1"$'\n'; done
+    for rf in "${READ_OK[@]:-}";     do [ -n "$rf" ] && body+="mgmt_node_read_failed{node=\"${rf% *}\",axis=\"${rf##* }\"} 0"$'\n'; done
   fi
   # The runner seed the main state declares, one series per runner VM (check_seeds). No series
   # when the state was unreadable — MgmtRunnerSeedDrift then has no declared side and stays silent.

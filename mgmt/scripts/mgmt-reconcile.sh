@@ -23,7 +23,12 @@
 #                state.json (the attempt is on record, the verb's own verify passed, nothing is
 #                parked); the next READABLE tick settles it: diff zero → idle, and the rollout gets
 #                its synced record with the verb's time; a readable non-zero diff → the
-#                `diff-disagrees` park the same read would have given a tick earlier.
+#                `diff-disagrees` park the same read would have given a tick earlier. It has a
+#                DEADLINE: still unreadable RECONCILE_UNCONFIRMED_TIMEOUT (1h) after the verb
+#                returned → PARKED, cause `unconfirmed` (nobody can say what the node runs), which
+#                MgmtReconcileParked reports; it clears like a `verb-failed` park — diff zero AND
+#                `node-maintenance.sh verify` passes. Unreadable is never unseen either: the probe
+#                publishes mgmt_node_read_failed{node,axis} and MgmtNodeReadFailing judges how long.
 #   seen twice   a diff is acted on only when the SAME diff (node, declared key, drifting axes) was
 #                read on two consecutive ticks. The first reading is recorded (`.seen` {key, axes,
 #                first} in state.json) and the node is `pending` ("install diff seen once"); the next
@@ -57,7 +62,9 @@
 #                bad read synced it again, thirteen times). Like `diff-disagrees` that park goes back
 #                to idle when the diff reads zero, but the record stays, so the next confirmed diff
 #                on the key parks again. The record goes only when the DECLARED key changes, or by
-#                hand. This is also "never twice in one rollout"; a node the rollout marked `already`
+#                hand — a node LEAVING the reconciler's scope (reconcile: manual, a smaller pilot,
+#                the rollout switch off) loses its state, never its `.attempt` or its counter, so
+#                coming back in scope does not buy a second sync on the key. This is also "never twice in one rollout"; a node the rollout marked `already`
 #                (on the target at its start) has no attempt on record and may be synced once.
 #                By hand: `rm /var/lib/mgmt/reconcile/state.json` (or edit the node's entry) — that
 #                drops the parks, the attempt records, the sightings and the attempt counters.
@@ -89,7 +96,9 @@
 #                among the nodes with a CONFIRMED diff (seen twice, above) — one reading never starts
 #                one. rollout.json's `.cause` records which nodes' diffs started it (node, axes, key,
 #                first seen, confirmed), the START line logs it, and
-#                mgmt_reconcile_rollout_cause_info{node,axes,key} carries it until the rollout is done. Its members are the auto nodes declared at it (a canary
+#                mgmt_reconcile_rollout_cause_info{node,axes,key} carries it until the rollout is done.
+#                A supersede records the NEW target's cause there and keeps the one it replaces in
+#                its `superseded[]` entry. Its members are the auto nodes declared at it (a canary
 #                override that already runs it is a member, already done). One rollout at a time: a
 #                node declared at another version waits for this one to finish.
 #   canary       stage 1: one canary per node TYPE (class × role × schematic from node_install_targets,
@@ -150,6 +159,7 @@
 #   RECONCILE_DIR  RECONCILE_MACHINES_JSON  RECONCILE_TARGETS_JSON  RECONCILE_WINDOWS_JSON
 #   RECONCILE_DIFF_CMD "<cmd> <targets-file> <drift-out>"   RECONCILE_VERB "<cmd> upgrade <node>"
 #   RECONCILE_VERIFY "<cmd> <node>" (the health check; 0 = pass)
+#   RECONCILE_UNCONFIRMED_TIMEOUT (s — how long a sync's completion read may stay unreadable)
 #   RECONCILE_WINDOW_CLOSE "<cmd> <node>" (closes the verb's own window records)   MGMT_TEXTFILE_DIR
 #   rollout: RECONCILE_CP_VERB "<cmd> <node>"   RECONCILE_ORDER_CMD "<cmd>" (order's TSV rows)
 #            RECONCILE_EVIDENCE <path> (run as `bash <path> <node> <since>`)
@@ -166,6 +176,7 @@ RO_FILE="$DIR/rollout.json"   # its own file: `rm state.json` (clearing a park) 
 TEXTDIR="${MGMT_TEXTFILE_DIR:-/var/lib/node-exporter-textfile}"
 MAIN_STATE="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
 CANARY_TIMEOUT="${RECONCILE_CANARY_TIMEOUT:-14400}"
+UNCONFIRMED_TIMEOUT="${RECONCILE_UNCONFIRMED_TIMEOUT:-3600}"
 EVIDENCE="${RECONCILE_EVIDENCE:-$REPO/mgmt/scripts/mgmt-rollout-evidence.sh}"
 PROM="${NM_PROM:-http://192.168.40.13:9090}"
 TAINT_KEY=homelab.io/talos-behind
@@ -192,7 +203,7 @@ save() {
   local t; t="$(mktemp "$DIR/.state.XXXXXX")" && printf '%s\n' "$ST" >"$t" && mv -f "$t" "$STATE"
   if [ -n "$RO" ]; then t="$(mktemp "$DIR/.state.XXXXXX")" && printf '%s\n' "$RO" >"$t" && mv -f "$t" "$RO_FILE"; fi
 }
-set_node() {  # <node> <state> <key> <reason> [cause — parks only: verb-failed|interrupted|diff-disagrees|impossible|attempt-spent|guard]
+set_node() {  # <node> <state> <key> <reason> [cause — parks only: verb-failed|interrupted|diff-disagrees|impossible|attempt-spent|unconfirmed|guard]
   ST="$(jq -c --arg n "$1" --arg s "$2" --arg k "$3" --arg r "$4" --arg c "${5:-}" --argjson t "$(now)" \
     '.[$n] = ((.[$n] // {}) + {state:$s, key:$k, reason:$r, cause:$c}
               + (if (.[$n].state // "") != $s then {since:$t} else {} end))' <<<"$ST")"
@@ -239,24 +250,26 @@ emit() {  # [stamp]
   [ "${1:-}" = stamp ] && now >"$DIR/last-run"
   local lr body tmp; lr="$(cat "$DIR/last-run" 2>/dev/null)"
   body="$(jq -r --argjson lr "${lr:-0}" '
+    # in scope = has a state; an out-of-scope node keeps only its attempt record and publishes nothing
+    (to_entries | map(select(.value.state != null))) as $e |
     "# HELP mgmt_reconcile_last_run_timestamp_seconds Last tick of the node reconciler that evaluated (any verdict).",
     "# TYPE mgmt_reconcile_last_run_timestamp_seconds gauge",
     "mgmt_reconcile_last_run_timestamp_seconds \($lr)",
     "# HELP mgmt_reconcile_node_state 1 for the state a reconcile:auto node is in (idle|pending|syncing|parked).",
     "# TYPE mgmt_reconcile_node_state gauge",
-    (to_entries[] | .key as $n | .value.state as $s
+    ($e[] | .key as $n | .value.state as $s
       | ("idle","pending","syncing","parked") as $x
       | "mgmt_reconcile_node_state{node=\"\($n)\",state=\"\($x)\"} \(if $s == $x then 1 else 0 end)"),
     "# HELP mgmt_reconcile_sync_started_timestamp_seconds When the running sync of this node began (0 = none running).",
     "# TYPE mgmt_reconcile_sync_started_timestamp_seconds gauge",
-    (to_entries[] | "mgmt_reconcile_sync_started_timestamp_seconds{node=\"\(.key)\"} \(if .value.state == "syncing" then .value.since else 0 end)"),
+    ($e[] | "mgmt_reconcile_sync_started_timestamp_seconds{node=\"\(.key)\"} \(if .value.state == "syncing" then .value.since else 0 end)"),
     "# HELP mgmt_reconcile_node_info Per node that is not idle: since when (the value), its state and the reason the reconciler gives (ASCII, at most 160 chars).",
     "# TYPE mgmt_reconcile_node_info gauge",
-    (to_entries[] | select(.value.state != "idle")
+    ($e[] | select(.value.state != "idle")
       | "mgmt_reconcile_node_info{node=\"\(.key)\",state=\"\(.value.state)\",reason=\"\((.value.reason // "") | gsub("—"; "-") | gsub("→"; "->") | gsub("[^ -~]"; "") | gsub("[\"\\\\]"; "") | .[0:160])\"} \(.value.since // 0)"),
     "# HELP mgmt_reconcile_sync_attempts_total Real sync attempts of this node, by how the verb ended (ok|failed|impossible|interrupted). A gate refusal (verb exit 2, nothing touched) is not an attempt. Kept in state.json: clearing that file restarts it at 0.",
     "# TYPE mgmt_reconcile_sync_attempts_total counter",
-    (to_entries[] | .key as $n | .value.attempts as $a | ("ok","failed","impossible","interrupted") as $o
+    ($e[] | .key as $n | .value.attempts as $a | ("ok","failed","impossible","interrupted") as $o
       | "mgmt_reconcile_sync_attempts_total{node=\"\($n)\",outcome=\"\($o)\"} \($a[$o]? // 0)")
   ' <<<"$ST")" || return 0
   # The rollout's series exist only while the switch is on — switch off, the file is what it was.
@@ -324,9 +337,15 @@ if [ "$rollout_on" != true ]; then
   auto="$(jq -r --arg a "$auto" '.reconcile_rollout.pilot as $p | $a | split("\n")[] | select(length > 0)
                                  | . as $n | select($p == null or ($p | index($n)) != null)' <<<"$mj")"
 fi
-# A node that left `auto` (or the inventory) leaves the state and the metrics with it.
+# A node that left `auto` (or the inventory) leaves the STATE and the metrics with it — but not the
+# record of what was done to it: `.attempt` (the one-attempt rule) and `.attempts` (the counter)
+# stay, so a node that comes back in scope (manual → auto, the pilot widened, the switch back on)
+# is not synced a second time on the same key and its counter does not restart. An entry without
+# a `state` is such a record; emit publishes nothing for it.
 ST="$(jq -c --argjson keep "$(printf '%s\n' "$auto" | jq -R . | jq -sc 'map(select(length > 0))')" \
-      'with_entries(select(.key as $k | $keep | index($k)))' <<<"$ST")"
+      'with_entries(if (.key as $k | $keep | index($k)) then .
+                    else .value |= with_entries(select(.key == "attempt" or .key == "attempts")) end
+                    | select(.value | length > 0))' <<<"$ST")"
 
 # kubectl from the box, for the pressure taints (the windows read below keeps its own call).
 kube() {
@@ -456,9 +475,11 @@ ax_load
 # ── 5. per node: idle / unreadable / seen once / parked-on-this-key / candidate ─────────────────
 # INSYNC (diff zero) and BEHIND (a readable, non-zero, CONFIRMED diff — parked ones included) feed the
 # rollout. A diff seen once is in neither: one reading acts on nothing, the pressure taint included.
-# SEEN1 = the nodes with such a first sighting: while one is waiting for its second tick the rollout
-# is not declared done (a newer declared target re-keys EVERY node at once — without this the tick
-# between the two readings would end the rollout and the supersede would start as a fresh one).
+# SEEN1 = the nodes with such a first sighting. While one DECLARED AT A VERSION NEWER than the
+# rollout's target waits for its second tick, the rollout is not declared done (a newer declared
+# target re-keys EVERY node at once — without this the tick between the two readings would end the
+# rollout and the supersede would start as a fresh one). Any other first sighting — a node of the
+# same or an older version, a read that comes and goes — holds nothing open.
 cands=(); INSYNC=(); BEHIND=(); SEEN1=()
 # What the LAST tick left per node, read in one pass: the sighting, the attempt on record, a sync
 # whose completion read is still owed. The sightings are then dropped from the state — only a tick
@@ -496,6 +517,13 @@ for n in $auto; do
   if [ "$r" != ok ] || [ -z "$v" ] || [ -z "$s" ]; then
     log "$n: live state unreadable (reachable=${r:-?} version=${v:-?} schematic=${s:-?}) — no action (MgmtNodeMissing owns an absent node)"
     [ -n "$(field "$n" state)" ] || set_node "$n" idle "$key" "live unreadable"
+    # A sync still waiting for its completion read: that wait has an end (header: unreadable).
+    uk="${UNC_K[$n]-}"; uat="${UNC_AT[$n]-}"
+    if [ -n "$uk" ] && [ "$uk" = "$key" ] && [ $(( $(now) - ${uat:-0} )) -gt "$UNCONFIRMED_TIMEOUT" ]; then
+      drop "$n" unconfirmed
+      set_node "$n" parked "$key" "unconfirmed: the verb exited 0 at $(iso "$uat") and the completion read has been unreadable for $(( ($(now) - uat) / 60 )) min since (reachable=${r:-?} version=${v:-?} schematic=${s:-?}) - nobody can say the node runs $key. Clears like a verb-failed park: diff zero AND node-maintenance.sh verify passes" unconfirmed
+      log "$n: PARKED (unconfirmed) — synced $(iso "$uat"), completion read unreadable for over ${UNCONFIRMED_TIMEOUT}s; clears once it reads zero AND node-maintenance.sh verify passes"
+    fi
     continue
   fi
   # A sync whose completion read was unreadable (header: unreadable). This tick reads: settle it.
@@ -505,7 +533,7 @@ for n in $auto; do
   if [ "$v" = ok ] && [ "$s" = ok ]; then
     if [ "$(field "$n" state)" = parked ]; then
       pc="$(park_cause "$n")"
-      if [ "$pc" = verb-failed ] || [ "$pc" = interrupted ]; then
+      if [ "$pc" = verb-failed ] || [ "$pc" = interrupted ] || [ "$pc" = unconfirmed ]; then
         # The version was never what failed: diff zero says nothing about health (FU-276).
         if ! node_verify "$n"; then
           log "$n: diff is zero but the park is $pc and node-maintenance.sh verify FAILS (or cannot read) — stays PARKED, not counted synced"
@@ -680,14 +708,19 @@ set_stage() {  # <stage>
   [ "$(ro .stage)" = "$1" ] && return 0
   ro_set --arg s "$1" --argjson t "$(now)" '.stage = $s | .stage_since = $t'
 }
-rollout_start() {  # <target> — only ever reached with cands, i.e. CONFIRMED diffs
-  local t="$1" prev="" kind=forward stage=canary prior='[]' c starters=() cause
-  [ -n "$RO" ] && prev="$(ro .target)"
-  # Why it starts: the candidates declared at the target, each with the sighting that confirmed it.
-  for c in "${cands[@]}"; do [ "$(decl "$c" version)" = "$t" ] && starters+=("$c"); done
-  cause="$(jq -c --argjson w "$(printf '%s\n' "${starters[@]}" | jq -R . | jq -sc 'map(select(length > 0))')" --argjson now "$(now)" \
+# Why a rollout moves <target>: the candidates declared at it, each with the sighting that confirmed it.
+rollout_cause() {  # <target> → JSON
+  local c starters=()
+  for c in "${cands[@]}"; do [ "$(decl "$c" version)" = "$1" ] && starters+=("$c"); done
+  jq -c --argjson w "$(printf '%s\n' "${starters[@]}" | jq -R . | jq -sc 'map(select(length > 0))')" --argjson now "$(now)" \
     '. as $st | {confirmed_at: $now, nodes: [$w[] | . as $n | ($st[$n].seen // {})
-       | {node: $n, axes: (.axes // ""), key: (.key // ""), first_seen: (.first // null), confirmed_at: (.confirmed // null)}]}' <<<"$ST")"
+       | {node: $n, axes: (.axes // ""), key: (.key // ""), first_seen: (.first // null), confirmed_at: (.confirmed // null)}]}' <<<"$ST"
+}
+cause_line() { ro '[.cause.nodes[] | "\(.node) \(.axes) → \(.key) (first seen \(.first_seen // 0 | todate), confirmed \(.confirmed_at // 0 | todate))"] | join("; ")'; }
+rollout_start() {  # <target> — only ever reached with cands, i.e. CONFIRMED diffs
+  local t="$1" prev="" kind=forward stage=canary prior='[]' cause
+  [ -n "$RO" ] && prev="$(ro .target)"
+  cause="$(rollout_cause "$t")"
   if [ -n "$prev" ] && volder "$t" "$prev"; then
     # A declared target OLDER than the last rollout's is a human revert commit: no canary (the
     # version ran before), never halted by the differential (that is what asked for it), and the
@@ -702,15 +735,18 @@ rollout_start() {  # <target> — only ever reached with cands, i.e. CONFIRMED d
       halt_reason:"", halted_from:"", nodes:{}, superseded:[],
       wh:{baseline:null, baseline_at:0, acked:[], logged:{}, held:[]}}')"
   ro_set --argjson c "$cause" '.cause = $c'
-  log "rollout: START $t ($kind) — stage $stage${prev:+ (previous rollout: $prev)} — cause: $(ro '[.cause.nodes[] | "\(.node) \(.axes) → \(.key) (first seen \(.first_seen // 0 | todate), confirmed \(.confirmed_at // 0 | todate))"] | join("; ")')"
+  log "rollout: START $t ($kind) — stage $stage${prev:+ (previous rollout: $prev)} — cause: $(cause_line)"
   # FU-278: the workload-health baseline, before the first window. Not on a revert (never held).
   [ "$kind" = revert ] || wh_snapshot || true
 }
 rollout_supersede() {  # <newer target>
   local old; old="$(ro .target)"
-  log "rollout: SUPERSEDED $old → $1 — the not-yet nodes skip $old; those already on it get $1 in the next rollout; back to the canary stage"
-  ro_set --arg t "$1" --arg o "$old" --argjson now "$(now)" \
-    '.superseded += [{from:$o, to:$t, at:$now}] | .target = $t | .kind = "forward" | .stage = "canary" | .stage_since = $now
+  # The cause moves with the target: the superseded one stays on record in its superseded[] entry.
+  ro_set --arg t "$1" --arg o "$old" --argjson now "$(now)" --argjson c "$(rollout_cause "$1")" \
+    '.superseded += [{from:$o, to:$t, at:$now, cause:(.cause // null)}] | .cause = $c'
+  log "rollout: SUPERSEDED $old → $1 — the not-yet nodes skip $old; those already on it get $1 in the next rollout; back to the canary stage — cause: $(cause_line)"
+  ro_set --arg t "$1" --argjson now "$(now)" \
+    '.target = $t | .kind = "forward" | .stage = "canary" | .stage_since = $now
      | .canaries = {} | .canaries_picked = false | .evidence = {} | .canary_wait_started = 0 | .canary_timed_out = false
      | .halt_reason = "" | .halted_from = ""'
 }
@@ -763,12 +799,18 @@ halt_rollout() {  # <target> <why> — stage halted, the reason recorded + logge
   reconcile_taints "$T"   # no node listed: while the fleet looks worse, push no more work onto it
 }
 
+seen1_newer() {  # <target> → SEEN1_NEWER: the first sightings declared at a version newer than it
+  local c; SEEN1_NEWER=()
+  for c in "${SEEN1[@]}"; do volder "$1" "$(decl "$c" version)" && SEEN1_NEWER+=("$c"); done
+  [ ${#SEEN1_NEWER[@]} -gt 0 ]
+}
+SEEN1_NEWER=()
 PICK=""
 rollout_plan() {
   local T c n work=() behind_t=() pend=() waiting=() ordered=() workers=() cps=() since ws f frc why
   if [ ${#cands[@]} -eq 0 ]; then
-    if [ -n "$RO" ] && [ "$(ro .stage)" != "done" ] && [ ${#SEEN1[@]} -gt 0 ]; then
-      log "rollout: $(ro .target) not judged this tick — ${#SEEN1[@]} node(s) with a diff seen once (${SEEN1[*]}); confirmed or dropped on the next tick"
+    if [ -n "$RO" ] && [ "$(ro .stage)" != "done" ] && seen1_newer "$(ro .target)"; then
+      log "rollout: $(ro .target) not judged this tick — ${#SEEN1_NEWER[@]} node(s) with a NEWER declared version seen once (${SEEN1_NEWER[*]}); confirmed or dropped on the next tick"
     elif [ -n "$RO" ]; then rollout_done "no node of the rollout is left to sync"; reconcile_taints "$(ro .target)"; fi
     return 0
   fi
@@ -787,7 +829,7 @@ rollout_plan() {
   done
   for n in "${BEHIND[@]}"; do [ "$(decl "$n" version)" = "$T" ] && behind_t+=("$n"); done
   if [ ${#work[@]} -eq 0 ]; then
-    if [ ${#SEEN1[@]} -gt 0 ]; then log "rollout: $T has no confirmed node to sync, ${#SEEN1[@]} with a diff seen once (${SEEN1[*]}) — not judged done this tick"; return 0; fi
+    if seen1_newer "$T"; then log "rollout: $T has no confirmed node to sync, ${#SEEN1_NEWER[@]} with a NEWER declared version seen once (${SEEN1_NEWER[*]}) — not judged done this tick"; return 0; fi
     rollout_done "every node of $T is synced or parked"; reconcile_taints "$T"; return 0
   fi
 
