@@ -636,6 +636,13 @@ state is detected, not yet retried: `PrHeadWithoutCiRun`
 (`argocd/resources/github-exporter/prometheusrule.yaml`) fires after an hour on any open, undrafted
 PR in a repo whose PRs normally get a run.
 
+Ruled 2026-12-10 (operator), on that incident's evidence: the retry for a no-run head (close and
+reopen, bounded) is built only after `PrHeadWithoutCiRun` has fired on a real event; no belt,
+strike or responder is gated on GitHub's own status (`GithubVendorOutage` stays report-only context —
+on 2026-12-02 the status page showed the dropped-event components as merely degraded and went green
+100 minutes before the incident closed); a detector for a dropped `push` on a default branch waits
+for one sighting on the platform.
+
 ## Post-merge-push hazard (homelab#1212)
 
 **Auto-merge can land a PR while that PR's own worker pod is still running.** A push the pod makes
