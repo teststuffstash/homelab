@@ -28,11 +28,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
   OPERATOR-LANE: `ci.yaml` steps for `meta-rotate-test.sh` and `garage-meta-seed-test.sh` (PR body has them). Research verdict on the engine cost
   is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
   `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is
-  a kata node again by operator order (#4255 merged 20:1xZ) — NOT LIVE YET: the box refuses the root (3 addresses:
-  `kubernetes_node_taint.ephemeral` on wk-03 / wk-metal-01 carry the reconciler's `talos-behind` pressure taints of a
-  fleet rollout in progress, plus wk-metal-01's config apply); do not hand-apply over another seat's rollout — when the
-  taints clear read `mgmt_apply_refused`, else `mgmt-tf plan` → apply, then the reconciler upgrades wk-metal-01 onto
-  the kata schematic (verify `homelab.io/kata=true` + the `kata-containers` extension); `ci.yaml` has no `node-recreate-self-test` step (operator-direct
+  a kata node again by operator order (#4255) — NOT LIVE YET at 2026-12-10 07:00Z: the box's refusal of master was the
+  phantom rollout's pressure taints (TICK-LOG §2026-12-10 morning; rollout DONE 06:54Z, taints gone). The box re-plans on
+  the next master commit and the config apply is inside its allowlist: read `mgmt_apply_refused` after the next merge,
+  then the reconciler upgrades wk-metal-01 onto the kata schematic (verify `homelab.io/kata=true` + the
+  `kata-containers` extension). After #4268 merges: mgmt-pull on the box, then READ the dashboard's new first row in
+  Grafana (never rendered yet). `ci.yaml` has no `node-recreate-self-test` step (operator-direct
   file). Not this seat's: `LonghornDiskBelowSchedulingFloor` on hp-01 default disk since 18:24Z (71.5 → 78.8 %,
   flat after) and one failed garage write-probe run at 18:22Z from hp-01 — both coincide with the OTHER seat's
   cp-03 work (FU-315, #4250), untraced. live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read

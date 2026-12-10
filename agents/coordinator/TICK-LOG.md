@@ -16220,3 +16220,21 @@ updates or reverts as much as possible — mechanical revert or a responder."
   drift 1 on wk-02/cp-02/cp-03, untraced — `verify` passed the schematic at 16:55Z); app `garage-meta-rotation`
   OutOfSync right after the #4256 merge (auto-sync expected, not confirmed).
 
+## 2026-12-10 morning — the phantom fleet rollout (a stale Talos endpoint on the box), dashboard "what is blocked"
+
+- Operator: the "Management box — now" dashboard said only `REFUSED · 10.8 h · 4 addresses`. Traced by hand
+  (`mgmt-tf plan` 20261210T064505Z-3fe9c3ff, box journal, `state.json`): the 4–6 addresses were the reconciler's own
+  `talos-behind` pressure taints read as drift by `kubernetes_node_taint.ephemeral` + wk-metal-01's config apply (#4255).
+- Root cause of the rollout: `/var/lib/mgmt/talosconfig` (a Nov 17 copy) still listed 192.168.2.183 (wk-metal-02,
+  a worker since FU-315 / #4250) as an endpoint. `check_nodes` reads with no `-e`, so about a third of reads failed:
+  nodes flapped `reachable`/`schematic` drift, the rollout STARTED on a bad read at 18:05Z and re-ran
+  `node-maintenance.sh upgrade` on nodes already at their declared install for 12.5 h (wk-01 ≥ 10 times) —
+  PARKED "the verb said done, the diff disagrees", un-parked on the next clean read, synced again.
+- Un-wedge 06:50Z (direct on the box, backup `talosconfig.bak-20261210-endpoint183`): endpoint .183 → .57 (cp-03).
+  12/12 reads clean; the 06:54Z tick read 14/14 in sync, `rollout: v1.14.1 DONE`, every pressure taint removed.
+- PR #4268: box series for the refusal's reason + next step, the refused addresses, the merged PRs waiting, the
+  reconciler's per-node reasons; a "Blocked right now" row on the dashboard. Subagent PR (class fix): reads that do
+  not depend on the copied endpoint list + a re-sync-loop alert.
+- Probably explained, not proven: yesterday's hp-01 `LonghornDiskBelowSchedulingFloor` (18:24Z) and the failed
+  garage write probe (18:22Z) sit 17–19 min after the loop's start.
+
