@@ -243,6 +243,19 @@ goal-checkpoint-c-ruled | open-pre | openall.json @ patches/add-c-members.jq | I
 nonassembly-merge-inert | open-pre |                                       | IN_SLUG=teststuffstash/circles IN_REPO=circles | nonassembly-merge-inert
 reverted           | terminal | openall.json @ patches/verdict-reverted.jq | IN_SLUG=teststuffstash/circles IN_REPO=circles | reverted
 validated          | terminal |                                            | IN_SLUG=teststuffstash/circles IN_REPO=circles | validated
+# ── the EMPTY post-launch bucket closes with its goal (oracle-fleet#1069: ten days open under a
+#    validated goal) — the same terminal tree with sprout #95 CLOSED, so bucket #77 has no open child.
+# validated-empty-bucket     = both reads agree (the stack fetch and #77's live sub-issue list show
+#                              no open child) → #77 CLOSES first, then the goal; no sweep line is left
+# abandoned-empty-bucket     = the same under ABANDONED: nothing is queued, #77 closes, goal not-planned
+# validated-bucket-unread    = #77's live sub-issue list cannot be read → NO close of #77; it stays
+#                              the sweep's report line (an unreadable list is not an empty one)
+# validated-bucket-live-open = the stack fetch sees no open child but the live list holds an open
+#                              one (#96, outside the fetch's window) → NO close of #77; report line
+validated-empty-bucket     | terminal |                                             | IN_SLUG=teststuffstash/circles IN_REPO=circles | validated-empty-bucket
+abandoned-empty-bucket     | terminal | openall.json @ patches/verdict-abandoned.jq | IN_SLUG=teststuffstash/circles IN_REPO=circles | abandoned-empty-bucket
+validated-bucket-unread    | terminal |                                             | IN_SLUG=teststuffstash/circles IN_REPO=circles STUB_GH_api_repos_teststuffstash_circles_issues_77_sub_issues_per_page_100=fail | validated-bucket-unread
+validated-bucket-live-open | terminal |                                             | IN_SLUG=teststuffstash/circles IN_REPO=circles | validated-bucket-live-open
 master-goal-tree-empty          | open-pre | openall.json @ patches/base-master-tree-empty.jq      | IN_SLUG=teststuffstash/circles IN_REPO=circles | master-goal-tree-empty
 master-goal-post-launch-quiet   | open-pre | openall.json @ patches/base-master-post-launch.jq     | IN_SLUG=teststuffstash/circles IN_REPO=circles | master-goal-post-launch-quiet
 goal-branch-tree-empty-unchanged | open-pre | openall.json @ patches/base-goal-branch-tree-empty.jq | IN_SLUG=teststuffstash/circles IN_REPO=circles | goal-branch-tree-empty-unchanged

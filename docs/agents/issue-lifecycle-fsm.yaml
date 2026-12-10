@@ -749,10 +749,12 @@ transitions:
       SURFACE the close sweep as a report line: every open descendant with a proposed disposition."
     status: guarded
     replay:
-      - agents/replay/fixtures/goal   # THE TABLE (move-2 rollout): row validated — closes the goal, touches NO descendant
+      - agents/replay/fixtures/goal   # THE TABLE (move-2 rollout): row validated — closes the goal, touches NO descendant that is work
     guards:
       - desc: "the sweep is REPORT-first — batch disposition becomes legal here and stays operator-confirmed until the goal registry panel exists (replay: goal row validated pins zero descendant writes)"
         anchor: { file: agents/coordinator-scan.sh, pattern: "THE CLOSE SWEEP, REPORT-FIRST" }
+      - desc: "an EMPTY `post-launch:` bucket closes with the goal, here and on IL-T21 — a container this scan minted, with no open child in the stack fetch AND none in its own live sub-issue list; an unreadable list is not an empty one (replay: goal rows validated-empty-bucket / abandoned-empty-bucket / validated-bucket-unread / validated-bucket-live-open)"
+        anchor: { file: agents/coordinator-scan.sh, pattern: "AN EMPTY BUCKET CLOSES WITH ITS GOAL" }
       - desc: "the panel already reads the verdict labels — it needed no code change the day they landed"
         anchor: { file: argocd/resources/github-exporter/github-exporter.py, pattern: "_VERDICT_LABELS" }
 
