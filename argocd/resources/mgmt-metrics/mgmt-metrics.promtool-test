@@ -325,6 +325,76 @@ tests:
         alertname: MgmtNodeMissing
         exp_alerts: []
 
+  # ── a read that keeps failing is seen, not reported as drift (MgmtNodeReadFailing) ────────────
+  # wk-01's extensions read fails on every belt run: no mgmt_node_drift{axis="schematic"} exists
+  # for it, so MgmtNodeInstallDrift has nothing to read — this alert is what sees it, after 2h.
+  # wk-02 fails ONE run (samples at 30m and 35m) and reads again: silent. wk-03 reads every run
+  # (all 0): silent — 0 is the healthy state, not "no series".
+  - interval: 5m
+    name: "a per-node read failing for 2h fires ReadFailing; one failed run and an all-0 node stay silent; InstallDrift cannot see it"
+    input_series:
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",axis="schematic"}'
+        values: "1x40"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",axis="schematic"}'
+        values: "0x5 1x1 0x33"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03",axis="schematic"}'
+        values: "0x40"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03",axis="ephemeral_disk"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 1h55m
+        alertname: MgmtNodeReadFailing
+        exp_alerts: []
+      - eval_time: 2h5m
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, axis: schematic, triage: dig }
+      - eval_time: 3h
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, axis: schematic, triage: dig }
+      - eval_time: 3h
+        alertname: MgmtNodeInstallDrift
+        exp_alerts: []
+
+  # A read that recovers resets the clock: failing for 1h30m, one good run, failing again — the 2h
+  # count starts over at the second failure (1h40m), so nothing at 3h30m, firing after 3h40m.
+  - interval: 5m
+    name: "one good read resets ReadFailing's 2h"
+    input_series:
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="nx-01",axis="ephemeral_disk"}'
+        values: "1x18 0x1 1x40"
+    alert_rule_test:
+      - eval_time: 2h30m
+        alertname: MgmtNodeReadFailing
+        exp_alerts: []
+      - eval_time: 3h35m
+        alertname: MgmtNodeReadFailing
+        exp_alerts: []
+      - eval_time: 3h45m
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: nx-01, axis: ephemeral_disk, triage: dig }
+
+  # The fleet-wide shape: a talosctl bump changes the `get extensions` table and the read fails on
+  # EVERY node. No separate rule — the per-node alert fires once per node, which is the signal.
+  - interval: 5m
+    name: "the extensions read failing on every node fires ReadFailing once per node"
+    input_series:
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",axis="schematic"}'
+        values: "1x30"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",axis="schematic"}'
+        values: "1x30"
+      - series: 'mgmt_node_read_failed{job="mgmt-node",instance="192.168.2.53:9100",node="cp-01",axis="schematic"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 2h10m
+        alertname: MgmtNodeReadFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, axis: schematic, triage: dig }
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-02, axis: schematic, triage: dig }
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: cp-01, axis: schematic, triage: dig }
+
   # ── the ci-runner lost trigger (MgmtRunnerSeedDrift) ──────────────────────────────────────────
   # The 2026-11-14 shape: the state holds a newer snippet than the one ci-runner-01 booted (sha
   # prefixes shortened). 6h is two drained recreates with headroom; past it the alert fires.
@@ -487,17 +557,24 @@ tests:
         alertname: MgmtReconcileSyncStuck
         exp_alerts: []
 
-  # ── the 2026-12-09 shape: the same node synced again and again off a flapping live read ───────
-  # An ended verb attempt is the start stamp falling back to 0. Syncs end at 45m, 1h30m and 2h15m: the
-  # third makes 3 in 6h → pending at 2h15m, firing 5m later; the first leaves the 6h window after
-  # 6h40m (its last non-zero sample is at 40m), so 2 remain and it clears.
+  # ── MgmtReconcileSyncLoop reads the exact attempt counter (one series per node and outcome) ───
+  # Three REAL attempts of wk-01, summed across outcomes: ok at 45m, failed at 1h30m, ok at 2h15m.
+  # The third makes 3 in 6h → pending at 2h15m, firing 5m later. The first increment sits between
+  # the 40m and 45m samples, so it leaves the 6h window after 6h40m: 2 remain and it clears.
+  # wk-02 never syncs (every outcome flat at 0) and never fires.
   - interval: 5m
-    name: "three finished syncs of one node in 6h fire SyncLoop; it clears 6h after the first"
+    name: "three real attempts on one node in 6h (any outcomes) fire SyncLoop; it clears 6h after the first"
     input_series:
-      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01"}'
-        values: "0x5 1800x2 0x5 4500x2 0x5 7200x2 0x80"
-      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02"}'
-        values: "0x100"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",outcome="ok"}'
+        values: "0x8 1x17 2x80"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",outcome="failed"}'
+        values: "0x17 1x90"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",outcome="impossible"}'
+        values: "0x110"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",outcome="interrupted"}'
+        values: "0x110"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",outcome="ok"}'
+        values: "0x110"
     alert_rule_test:
       - eval_time: 2h10m
         alertname: MgmtReconcileSyncLoop
@@ -517,35 +594,64 @@ tests:
         alertname: MgmtReconcileSyncLoop
         exp_alerts: []
 
-  # The other shape the expression counts: a gate REFUSES the node (a drain held by a budget for the
-  # verb's 10-minute drain timeout), the stamp falls back to 0, the next tick retries. Nothing is
-  # rebooted, and it still fires — the alert names the symptom, not a cause. Attempts end at 20m,
-  # 40m and 1h: pending at 1h, firing 5m later.
+  # A gate REFUSES the node (a drain held by a budget for the verb's 10-minute drain timeout) and
+  # every tick retries: the sync-start stamp rises and falls back to 0 again and again — what the
+  # first expression (resets() of that stamp) counted, firing on a legitimate retry — while the
+  # attempt counter stays flat, because exit 2 is not an attempt. Silent for the whole span.
   - interval: 5m
-    name: "a gate refusal retried every tick also fires SyncLoop (ended attempts, not only syncs)"
+    name: "a gate refusal retried every tick never fires SyncLoop (exit 2 is not an attempt)"
     input_series:
       - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02"}'
-        values: "0x1 600x1 0x1 1800x1 0x1 3000x1 0x40"
+        values: "0x1 600x1 0x1 1800x1 0x1 3000x1 0x1 4200x1 0x1 5400x1 0x70"
       - series: 'mgmt_reconcile_node_state{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",state="pending"}'
-        values: "1x1 0x1 1x1 0x1 1x1 0x1 1x40"
+        values: "1x1 0x1 1x1 0x1 1x1 0x1 1x1 0x1 1x1 0x1 1x70"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",outcome="ok"}'
+        values: "0x90"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-02",outcome="failed"}'
+        values: "0x90"
     alert_rule_test:
       - eval_time: 55m
         alertname: MgmtReconcileSyncLoop
         exp_alerts: []
       - eval_time: 1h10m
         alertname: MgmtReconcileSyncLoop
-        exp_alerts:
-          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-02, triage: none }
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
 
-  # A fleet rollout is one sync per node; a second declared target the same day (a schematic order
+  # The counter lives in the box's state.json, so a human clearing that file restarts it. That is
+  # the one way left to sync a node again on the same key, and the alert must see it: attempts at
+  # 30m and 1h (ok = 2), the file cleared at 1h30m (ok = 0 — a counter reset), the next attempt at
+  # 2h (ok = 1). increase() adds across the reset: 3 → pending at 2h, firing 5m later.
+  - interval: 5m
+    name: "attempts that continue after a human cleared the state (a counter reset) still add up to SyncLoop"
+    input_series:
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",outcome="ok"}'
+        values: "0x5 1x5 2x5 0x5 1x60"
+    alert_rule_test:
+      - eval_time: 1h55m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: MgmtReconcileSyncLoop
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", node: wk-01, triage: none }
+
+  # A fleet rollout is one attempt per node; a second declared key the same day (a schematic order
   # behind a version rollout) is two. A long sync is one however long it runs. None is a loop.
   - interval: 5m
-    name: "one sync per node, two syncs of one node in 6h, and one long sync never fire SyncLoop"
+    name: "one attempt per node, two attempts on one node in 6h, and one long sync never fire SyncLoop"
     input_series:
-      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01"}'
-        values: "0x5 1800x2 0x90"
-      - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03"}'
-        values: "0x5 1800x2 0x5 4500x2 0x80"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-01",outcome="ok"}'
+        values: "0x7 1x90"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-03",outcome="ok"}'
+        values: "0x7 1x6 2x80"
+      - series: 'mgmt_reconcile_sync_attempts_total{job="mgmt-node",instance="192.168.2.53:9100",node="wk-04",outcome="ok"}'
+        values: "0x35 1x60"
       - series: 'mgmt_reconcile_sync_started_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",node="wk-04"}'
         values: "0x5 1800x30 0x60"
     alert_rule_test:

@@ -14,7 +14,7 @@ export MGMT_TEXTFILE_DIR="$T/text" DRY_RUN=0 MODE=belt
 
 fails=0 n=0
 # shellcheck disable=SC2034  # read by the sourced probe (passed/failed/skipped, publish)
-reset() { RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SEEDS=(); FIRMWARE=(); DISK=(); }
+reset() { RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SEEDS=(); FIRMWARE=(); DISK=(); READ_FAILED=(); READ_OK=(); }
 check() {  # check <name> <expected "status reason"> — against the single RESULTS row
   n=$((n+1))
   local got="${RESULTS[0]#* }"
@@ -449,8 +449,29 @@ if [ "$e" != "$node" ]; then case " $FAKE_TALOS_NOPROXY " in *" $e "*)
   echo "error: rpc error: code = PermissionDenied desc = no request forwarding" >&2; exit 1 ;; esac; fi
 case "${rest[*]}" in
   "version --short") printf 'Client:\n\tTalos v1.14.1\nServer:\n\tNODE:        %s\n\tTag:         v1.14.1\n' "$node" ;;
-  "get extensions")  printf 'NODE NAMESPACE TYPE ID VERSION NAME VERSION\n%s runtime ExtensionStatus 0 1 schematic sch-%s\n' "$node" "$node" ;;
-  "get volumestatus EPHEMERAL"*|"get systemdisk"*) echo /dev/sda ;;
+  "get extensions")
+    # FAKE_TALOS_EXT: "<ip>=<mode> …" — fail (the call errors), empty (exit 0, nothing printed),
+    # none (a table with no schematic row), other (a schematic row with another id); default = declared.
+    mode=""; for kv in ${FAKE_TALOS_EXT:-}; do [ "${kv%%=*}" = "$node" ] && mode="${kv#*=}"; done
+    case "$mode" in
+      fail)  echo "error: rpc error: code = Unavailable desc = connection error" >&2; exit 1 ;;
+      empty) : ;;
+      none)  printf 'NODE NAMESPACE TYPE ID VERSION NAME VERSION\n%s runtime ExtensionStatus 0 1 iscsi-tools v0.2.0\n' "$node" ;;
+      other) printf 'NODE NAMESPACE TYPE ID VERSION NAME VERSION\n%s runtime ExtensionStatus 0 1 schematic sch-somebody-else\n' "$node" ;;
+      *)     printf 'NODE NAMESPACE TYPE ID VERSION NAME VERSION\n%s runtime ExtensionStatus 0 1 schematic sch-%s\n' "$node" "$node" ;;
+    esac ;;
+  "get volumestatus EPHEMERAL"*)
+    case " ${FAKE_TALOS_NVME:-} " in *" $node "*) echo /dev/nvme0n1 ;; *) echo /dev/sda ;; esac ;;
+  "get systemdisk"*) echo /dev/sda ;;
+  "get disks nvme0n1"*)
+    # FAKE_TALOS_DISK: "<ip>=<mode> …" — fail (the call errors, and its message even names the wanted
+    # value), sata (another transport); default = nvme.
+    mode=""; for kv in ${FAKE_TALOS_DISK:-}; do [ "${kv%%=*}" = "$node" ] && mode="${kv#*=}"; done
+    case "$mode" in
+      fail) echo "error: rpc error: code = Unavailable desc = nvme" >&2; exit 1 ;;
+      sata) echo sata ;;
+      *)    echo nvme ;;
+    esac ;;
   *) echo "fake talosctl: unexpected '${rest[*]}'" >&2; exit 99 ;;
 esac
 EOF
@@ -474,6 +495,68 @@ $(cat "$T/nodes.log")"; fails=$((fails+1)); fi
 n=$((n+1)); if [ "$(wc -l <"$FAKE_TALOS_CALLS")" -eq 6 ] && ! awk '$1 != $2 {f=1} END {exit !f}' "$FAKE_TALOS_CALLS"; then
   echo "ok   check_nodes: all 6 Talos reads endpointed at their own node"; else
   echo "FAIL check_nodes endpoints: $(cat "$FAKE_TALOS_CALLS")"; fails=$((fails+1)); fi
+
+# ── check_nodes: unreadable is never drift (the 2026-12-09 hole) ────────────────────────────────
+# Six nodes, every one answering `version` at the declared tag, so reachable + version are ok for
+# all. What differs is the SECOND read. Expected rows, from the rule in check_nodes' header
+# (failed read → no row; succeeded and absent/different → drift; matches → ok):
+#   wk-a  extensions call errors (exit 1)             → NO schematic row
+#   wk-b  extensions exit 0, nothing printed          → NO schematic row (no resource table)
+#   wk-c  a table with no `schematic` row             → schematic DRIFT (genuine absence)
+#   wk-d  a schematic row with another id             → schematic DRIFT
+#   wk-e  declared schematic; declares disk.transport == "nvme", EPHEMERAL on nvme0n1, the
+#         `get disks` call errors                     → schematic ok, NO ephemeral_disk row
+#   wk-f  the same, the disk answers sata             → schematic ok, ephemeral_disk DRIFT
+nodes_decl() { local i=0 n out="{"; for n in a b c d e f; do i=$((i+1))
+    out+="\"wk-$n\":{\"ip\":\"10.9.1.$i\",\"version\":\"v1.14.1\",\"schematic\":\"sch-10.9.1.$i\"},"; done; printf '%s' "${out%,}}"; }
+nodes_decl | jq -c '.["wk-e"].ephemeral = {disk_selector: "disk.transport == \"nvme\""} | .["wk-f"].ephemeral = .["wk-e"].ephemeral' >"$T/targets-r1.json"
+reset; DRIFT=(); DRIFT_OK=(); : >"$FAKE_TALOS_CALLS"
+PATH="$NB:$PATH"
+FAKE_TALOS_EXT="10.9.1.1=fail 10.9.1.2=empty 10.9.1.3=none 10.9.1.4=other" FAKE_TALOS_NVME="10.9.1.5 10.9.1.6" \
+  FAKE_TALOS_DISK="10.9.1.5=fail 10.9.1.6=sata" FAKE_TALOS_NOPROXY="" \
+  TALOSCONFIG="$T/talosconfig.stale" NODE_TARGETS_JSON="$T/targets-r1.json" SKIP="" check_nodes >"$T/nodes.log" 2>&1
+PATH="$_p"
+rows() { printf '%s\n' "$@" | sort | tr '\n' '|'; }
+n=$((n+1)); want_drift="wk-c schematic|wk-d schematic|wk-f ephemeral_disk|"
+if [ "$(rows "${DRIFT[@]}")" = "$want_drift" ]; then
+  echo "ok   check_nodes: drift is only what a SUCCESSFUL read showed (no schematic row, another id, another transport)"; else
+  echo "FAIL check_nodes R1 drift rows: got '$(rows "${DRIFT[@]}")' want '$want_drift'
+$(cat "$T/nodes.log")"; fails=$((fails+1)); fi
+n=$((n+1)); bad=""
+for ax in "wk-a schematic" "wk-b schematic" "wk-e ephemeral_disk"; do
+  grep -qxF "$ax" <<<"$(printf '%s\n' "${DRIFT[@]}" "${DRIFT_OK[@]}")" && bad+=" [$ax]"; done
+if [ -z "$bad" ]; then
+  echo "ok   check_nodes: a failed read (extensions error, extensions empty, disks error) publishes NO row — neither drift nor ok"; else
+  echo "FAIL check_nodes R1: a failed read published a row:$bad
+$(cat "$T/nodes.log")"; fails=$((fails+1)); fi
+n=$((n+1)); ok_rows="$(rows "${DRIFT_OK[@]}")"
+if [ "$(printf '%s\n' "${DRIFT_OK[@]}" | grep -c ' reachable$')" = 6 ] && [ "$(printf '%s\n' "${DRIFT_OK[@]}" | grep -c ' version$')" = 6 ] \
+   && [[ "$ok_rows" == *"wk-e schematic|"* ]] && [[ "$ok_rows" == *"wk-f schematic|"* ]]; then
+  echo "ok   check_nodes: the axes that WERE read still publish (reachable + version on all six, schematic where it matched)"; else
+  echo "FAIL check_nodes R1 ok rows: '$ok_rows'"; fails=$((fails+1)); fi
+n=$((n+1)); if grep -q "wk-a extensions unreadable (talosctl exit 1" "$T/nodes.log" && grep -q "wk-b extensions unreadable (talosctl exit 0, no output)" "$T/nodes.log" \
+   && grep -q "wk-e disk nvme0n1 unreadable (talosctl exit 1)" "$T/nodes.log" && [ "${RESULTS[0]:-}" = "nodes pass ok" ]; then
+  echo "ok   check_nodes: each unreadable axis is logged with talosctl's exit; the check still passes (it reports, never fails)"; else
+  echo "FAIL check_nodes R1 log lines / verdict: RESULTS='${RESULTS[*]:-}'
+$(cat "$T/nodes.log")"; fails=$((fails+1)); fi
+# the gap count in the verdict line counts DRIFT rows only: 3, not 6
+n=$((n+1)); if grep -q "6 declared, 3 axis-level gap(s)" "$T/nodes.log"; then
+  echo "ok   check_nodes: the verdict counts 3 gaps — an unreadable axis is not a gap"; else
+  echo "FAIL check_nodes R1 gap count: $(grep 'declared,' "$T/nodes.log")"; fails=$((fails+1)); fi
+# The failed reads are SEEN: one (node, axis) pair per read behind a silent axis, failed or read —
+# from the table above: failed = wk-a + wk-b schematic, wk-e ephemeral_disk; read = the four other
+# schematic reads and wk-f's disk (wk-a..d declare no `.ephemeral`: no disk read, no pair).
+n=$((n+1)); want_f="wk-a schematic|wk-b schematic|wk-e ephemeral_disk|"; want_o="wk-c schematic|wk-d schematic|wk-e schematic|wk-f ephemeral_disk|wk-f schematic|"
+if [ "$(rows "${READ_FAILED[@]}")" = "$want_f" ] && [ "$(rows "${READ_OK[@]}")" = "$want_o" ]; then
+  echo "ok   check_nodes: every read behind a silent axis is recorded — failed (3) or read (5), never both, never neither"; else
+  echo "FAIL check_nodes read record: failed='$(rows "${READ_FAILED[@]}")' ok='$(rows "${READ_OK[@]}")'"; fails=$((fails+1)); fi
+# …and published: mgmt_node_read_failed 1 / 0 in the belt's textfile, beside mgmt_node_drift.
+publish >/dev/null 2>&1
+rf="$(grep '^mgmt_node_read_failed{' "$prom" | sort | tr '\n' '|')"
+n=$((n+1)); want_rf='mgmt_node_read_failed{node="wk-a",axis="schematic"} 1|mgmt_node_read_failed{node="wk-b",axis="schematic"} 1|mgmt_node_read_failed{node="wk-c",axis="schematic"} 0|mgmt_node_read_failed{node="wk-d",axis="schematic"} 0|mgmt_node_read_failed{node="wk-e",axis="ephemeral_disk"} 1|mgmt_node_read_failed{node="wk-e",axis="schematic"} 0|mgmt_node_read_failed{node="wk-f",axis="ephemeral_disk"} 0|mgmt_node_read_failed{node="wk-f",axis="schematic"} 0|'
+if [ "$rf" = "$want_rf" ] && ! grep -q '^mgmt_node_drift{node="wk-a",axis="schematic"}' "$prom" && grep -q '^mgmt_node_drift{node="wk-c",axis="schematic"} 1$' "$prom"; then
+  echo "ok   publish: mgmt_node_read_failed{node,axis} = 1 per failed read, 0 per read that worked; still no drift series for a failed axis"; else
+  echo "FAIL publish mgmt_node_read_failed: got '$rf'"; fails=$((fails+1)); fi
 unset FAKE_TALOS_CALLS FAKE_TALOS_NOPROXY
 
 # ── check_talosconfig: the box's copy names the DECLARED control planes ─────────────────────────

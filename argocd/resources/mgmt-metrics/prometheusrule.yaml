@@ -261,6 +261,35 @@ spec:
               construction — Talos honours it only at the next install — so only a maintenance window
               (reinstall or upgrade with the declared image) resolves it. The 2026-09-16 case: nx-01
               after #1717, plain schematic and EPHEMERAL on the SATA disk. docs/management-box.md §MB4.
+        # "Unreadable is never drift" (mgmt-probe.sh check_nodes): a per-node Talos read that FAILS
+        # publishes no mgmt_node_drift for its axis, so the three alerts above cannot see it — and an
+        # axis nobody reads is an axis whose drift nobody judges. The probe therefore publishes the
+        # read itself: mgmt_node_read_failed{node,axis} = 1 failed this run, 0 read (axes schematic
+        # and ephemeral_disk; a node that does not answer at all is the `reachable` axis above).
+        # 2h = MgmtNodeMissing's window (a reinstall takes a node's API away for well under an
+        # hour), 8 belt runs in a row; one good read resets it. A fleet-wide cause — a talosctl bump
+        # that changes the `get extensions` table, a broken client cert — fails the read on every
+        # node, and this fires once per node: that is the fleet-wide signal, no separate rule.
+        - alert: MgmtNodeReadFailing
+          expr: |
+            mgmt_node_read_failed == 1
+          for: 2h
+          # triage dig: the node's Talos API state, events and kmsg are readable in-cluster; the failing call's error is in the box journal
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "The box cannot read {{ $labels.axis }} on {{ $labels.node }} — for 2h"
+            description: >-
+              Every run of the management box's node diff for 2 hours failed the Talos read behind
+              the {{ $labels.axis }} axis of {{ $labels.node }}
+              ({{ if eq $labels.axis "schematic" }}`talosctl get extensions`{{ else }}`talosctl get volumestatus EPHEMERAL` / `systemdisk` / `disks`{{ end }}),
+              while the node still answers `talosctl version`. A failed read is not reported as
+              drift, so for as long as this fires nobody is judging {{ $labels.axis }} drift on this
+              node, and the reconciler takes no action on it (a sync waiting for its completion
+              read parks as `unconfirmed` after 1h). The failing call and its error are in the
+              box's belt log: `journalctl -u mgmt-belt | grep '{{ $labels.node }} .*unreadable'` on
+              192.168.2.53; the same read by hand is `talosctl -e <ip> -n <ip> get extensions`. If
+              this fires for every node at once, look at what they share (the box's talosctl, its
+              talosconfig) before any one node. docs/management-box.md §MB2.
     # The ci-runner LOST TRIGGER (docs/management-box.md §Non-Talos VMs). A runner template edit
     # re-creates only the snippet file (the VMs ignore user_data_file_id), and the box recreates the
     # VM on that pending snippet — unless a human apply re-created the snippet first, after which
@@ -413,8 +442,12 @@ spec:
     # ADR-132 §MB4 layers 3–5 — the node reconciler (mgmt/scripts/mgmt-reconcile.sh, a box loop every
     # 10 min). mgmt_reconcile_node_state{node,state} is one-hot per `reconcile: auto` node over
     # idle|pending|syncing|parked; mgmt_reconcile_sync_started_timestamp_seconds{node} is the
-    # running sync's start (0 = none). PENDING (a gate refused, nothing touched) has no alert of
-    # its own: a diff that never syncs is already MgmtNodeInstallDrift / TalosFleetVersionSplit at 24h.
+    # running sync's start (0 = none). PENDING has no alert of its own, because each way to stay
+    # pending already has one: a diff that never syncs (a gate keeps refusing) is
+    # MgmtNodeInstallDrift / TalosFleetVersionSplit at 24h; a node the box cannot READ publishes
+    # no drift at all and is MgmtNodeReadFailing at 2h (mgmt_node_read_failed, above); and a sync
+    # whose completion read stays unreadable does not stay pending — after 1h the reconciler
+    # parks it (cause `unconfirmed`), which is MgmtReconcileParked below.
     - name: mgmt-reconcile
       rules:
         - alert: MgmtReconcileParked
@@ -450,36 +483,38 @@ spec:
               unit's hard stop is 5h; the next tick then parks it). The node is likely cordoned,
               draining, or waiting on a floor. `journalctl -fu mgmt-reconcile` on 192.168.2.53;
               `kubectl get node {{ $labels.node }}`.
-        # The start stamp falls back to 0 when a verb attempt ENDS — however it ends — so resets()
-        # counts ended attempts: a sync that ran (rc 0, then idle or parked) and a gate refusal
-        # (rc 2, nothing touched, retried next tick) alike. The alert therefore states the symptom
-        # and both shapes; the reader tells them apart in the journal. 2026-12-09 was the second
-        # shape: 13 syncs of wk-01 in 12.5h off a failing live read, and nothing fired.
+        # An exact count: mgmt_reconcile_sync_attempts_total{node,outcome} rises once per REAL sync
+        # attempt (the verb got past its refusals: ok | failed | impossible | interrupted). A gate
+        # refusal (verb exit 2, nothing touched, retried every tick) is not an attempt and cannot
+        # fire this — the first expression, resets() of the sync-start stamp, counted those too.
+        # The reconciler keeps one attempt per node and declared key on record and parks
+        # (`attempt-spent`) rather than sync that key again, so the 2026-12-09 loop (13 syncs of
+        # wk-01 in 12.5h off a failing live read) cannot recur by construction; this alert is the
+        # belt behind that guard. The counter lives in the box's state.json: a human clearing the
+        # file restarts it, which increase() reads as a counter reset and still counts across.
         - alert: MgmtReconcileSyncLoop
           expr: |
-            resets(mgmt_reconcile_sync_started_timestamp_seconds[6h]) >= 3
+            sum by (job, instance, node) (increase(mgmt_reconcile_sync_attempts_total[6h])) >= 3
           for: 5m
-          # triage none: which shape it is (a gate refusing, or repeated syncs) is only in the box's journal
+          # triage none: why a node got a third attempt (keys moved, state cleared, a bypass) is only in the box's journal and state
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "The reconciler ended {{ $value }} verb attempts on {{ $labels.node }} in 6h"
+            summary: "The reconciler made {{ $value | printf \"%.0f\" }} real sync attempts on {{ $labels.node }} in 6h"
             description: >-
-              The node reconciler started and ended {{ $value }} attempts of `node-maintenance.sh
-              upgrade` on {{ $labels.node }} within 6 hours. Two shapes produce this; the journal on
-              192.168.2.53 says which: `journalctl -u mgmt-reconcile --since -6h | grep -E
-              '{{ $labels.node }}: (SYNC|PARKED|refused by a gate)'`. (1) Repeated `refused by a
-              gate (exit 2)`: a gate keeps refusing the node — typically a drain held by a
-              PodDisruptionBudget or a floor; nothing was rebooted and the retry every tick is
-              legitimate. Read which budget or floor (the verb's own lines just above the refusal)
-              and whether it should clear; each attempt does cordon and uncordon the node. (2)
-              Repeated `SYNC →` followed by `PARKED — the verb said done, the diff disagrees`: the
-              node is being synced (drained and rebooted) again and again because its diff
-              re-appears — the live read or the declaration is flapping; compare
-              `mgmt_node_drift{node="{{ $labels.node }}"}` over the same span (an axis going 0/1/0
-              with no change on the node is the read, not the node). Only in shape 2 stop the loop
-              (`systemctl stop mgmt-reconcile.timer`) while you find the cause. Clears once fewer
-              than 3 attempts ended in the last 6h, i.e. 6h after the third-to-last one.
-              docs/management-box.md §MB4.
+              `mgmt_reconcile_sync_attempts_total` counted {{ $value | printf "%.0f" }} sync
+              attempts on {{ $labels.node }} within 6 hours — each one `node-maintenance.sh
+              upgrade` past its gates (cordon, drain, usually a reboot); a gate refusal is not
+              counted. The reconciler allows ONE attempt per node and declared key and parks the
+              node (`attempt-spent`) instead of syncing that key again, so three attempts mean one
+              of three things. (1) The declared install of this node changed three times in 6h (a
+              bump, a revert, a re-bump): legitimate, read `git log` for `machines/` and
+              `tofu/variables.tf`. (2) Someone keeps clearing `/var/lib/mgmt/reconcile/state.json`
+              on 192.168.2.53, which drops the attempt record. (3) The one-attempt guard was
+              bypassed — a bug in `mgmt/scripts/mgmt-reconcile.sh`. The journal says which:
+              `journalctl -u mgmt-reconcile --since -6h | grep -E '{{ $labels.node }}: (SYNC|SYNCED|PARKED|the declared key moved)'`
+              (three `SYNC →` lines with the same key are case 2 or 3). In case 2 or 3 stop the
+              loop while you read it: `systemctl stop mgmt-reconcile.timer`. Clears 6h after the
+              third-to-last attempt. docs/management-box.md §MB4.
         # The loop does not tick while a sync runs (a oneshot), so staleness is judged only when
         # no sync is open — the stuck alert above owns the long-sync case.
         - alert: MgmtReconcileLoopStale

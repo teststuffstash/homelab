@@ -379,6 +379,21 @@ mgmt_refusal_next() {
   case "$1" in
     *"helm applies STOPPED"*) echo "read the helm record on the box, then rm /var/lib/mgmt/apply/helm-stopped" ;;
     ansible\ *) echo "a human reads live against master for that group, then converges or lands a PR (docs/management-box.md)" ;;
+    # The helm gate's refusals (mgmt_helm_gate's rules, as mgmt-apply.sh words them) — BEFORE the
+    # `*errored*` arm (a split refusal can say "the step's plan errored") and before the generic
+    # "human apply" line: nothing here waits on a fleet rollout's taints. With
+    # `apply_split: on` a plan whose only hit is helm-not-alone is applied in steps and never gets
+    # here; what does is a split that came out wrong, or a root with the switch off.
+    *"the split is not clean"*|*"apply_split unreadable"*)
+      echo "the box could not split the mixed plan into clean steps: read the box journal (journalctl -u mgmt-apply); a human applies the non-helm addresses, the box then takes the helm release alone" ;;
+    *": helm-not-alone "*)
+      echo "the plan mixes a helm release with other changes: a human applies the other addresses (scoped plan, read, apply), the box then takes the helm release alone on the next master commit" ;;
+    *": helm-action "*)
+      echo "the plan installs, replaces or removes a helm release, the box only updates one in place: a human applies it in a window (docs/management-box.md, section: Helm release applies)" ;;
+    *": helm-not-listed "*)
+      echo "that helm release has no apply_helm row (policy/mgmt/plan-input.yaml): a human applies it in a window, or a PR adds the row (docs/management-box.md, section: Helm release applies)" ;;
+    *"helm precondition unreadable"*)
+      echo "the box could not read the helm changes of the plan, or the policy: read the box journal (journalctl -u mgmt-apply), then docs/management-box.md, section: Helm release applies" ;;
     *errored*|*"see the box journal"*) echo "read the box journal (journalctl -u mgmt-apply) and fix forward with a PR" ;;
     *"outside the apply allowlist"*|"stage 1:"*|*"human apply"*)
       echo "human apply in a window: devbox run mgmt-tf -- plan, read it, apply <plan-id>. Node taints of a running fleet rollout clear when it ends" ;;
