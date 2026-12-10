@@ -381,7 +381,11 @@ mgmt_refusal_next() {
     ansible\ *) echo "a human reads live against master for that group, then converges or lands a PR (docs/management-box.md)" ;;
     *errored*|*"see the box journal"*) echo "read the box journal (journalctl -u mgmt-apply) and fix forward with a PR" ;;
     # The helm gate's refusals (mgmt_helm_gate's rules, as mgmt-apply.sh words them) — BEFORE the
-    # generic "human apply" line: nothing here waits on a fleet rollout's taints.
+    # generic "human apply" line: nothing here waits on a fleet rollout's taints. With
+    # `apply_split: on` a plan whose only hit is helm-not-alone is applied in steps and never gets
+    # here; what does is a split that came out wrong, or a root with the switch off.
+    *"the split is not clean"*|*"apply_split unreadable"*)
+      echo "the box could not split the mixed plan into clean steps: read the box journal (journalctl -u mgmt-apply); a human applies the non-helm addresses, the box then takes the helm release alone" ;;
     *": helm-not-alone "*)
       echo "the plan mixes a helm release with other changes: a human applies the other addresses (scoped plan, read, apply), the box then takes the helm release alone on the next master commit" ;;
     *": helm-action "*)
