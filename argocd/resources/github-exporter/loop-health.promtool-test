@@ -1159,6 +1159,7 @@ tests:
           - exp_labels:
               severity: warning
               triage: none
+              scope: vendor
               component: Actions
             exp_annotations:
               summary: "GitHub-side outage: Actions"
@@ -1228,6 +1229,7 @@ tests:
           - exp_labels:
               severity: warning
               triage: none
+              scope: vendor
               component: Actions
             exp_annotations:
               summary: "GitHub-side outage: Actions"
@@ -1270,6 +1272,7 @@ tests:
           - exp_labels:
               severity: warning
               triage: none
+              scope: vendor
               component: Claude API (api.anthropic.com)
             exp_annotations:
               summary: "Anthropic-side degraded: Claude API (api.anthropic.com)"
@@ -1281,6 +1284,7 @@ tests:
           - exp_labels:
               severity: warning
               triage: none
+              scope: vendor
               component: Claude API (api.anthropic.com)
             exp_annotations:
               summary: "Anthropic-side degraded: Claude API (api.anthropic.com)"
@@ -1303,6 +1307,7 @@ tests:
           - exp_labels:
               severity: warning
               triage: none
+              scope: vendor
               component: Claude Code
             exp_annotations:
               summary: "Anthropic-side degraded: Claude Code"
