@@ -2372,12 +2372,13 @@ fi
 # ── claude harness (FU-066): the SUBSCRIPTION worker tier — Haiku by default ──
 # Auth is ADR-087 leg A through the proxy's /anthropic upstream: the pod holds ONLY
 # `ref:agent-egress/claude-session-<ns>` — a Secret in the PLATFORM namespace (session-key-labeled,
-# data key AUTH_TOKEN; the AgentStack Composition renders one per fixer.claudeTier repo), never
-# a copy in the ride's namespace; the proxy resolves the ref, injects the subscription oauth
-# token + the oauth beta header. The ref is not just a pointer: the Secret's identity-namespace
-# label (= this ride's namespace) is what the proxy reads stack attribution and the role from
-# (openrouter-proxy.py _ref_identity_ns). The unscoped ~1y token NEVER sits in a worker pod or
-# a stack namespace (ADR-087).
+# data key AUTH_TOKEN; the AgentStack Composition renders one per fixer.claudeTier repo); the ref
+# no longer names a Secret in the ride's namespace. The proxy resolves the ref, injects the
+# subscription oauth token + the oauth beta header. The ref is not just a pointer: the Secret's
+# identity-namespace label (= this ride's namespace) is what the proxy reads stack attribution
+# and the role from (openrouter-proxy.py _ref_identity_ns). The unscoped ~1y token NEVER sits
+# in a worker pod (ADR-087); the in-namespace `claude-session` Secret still renders beside it
+# and is retired by the next change.
 # Image = agent-base, same as goose/opencode (it ships the claude CLI + the pre-seeded
 # onboarding/trust files since agent-runtime#14): the entrypoint preps the repo, the project
 # devbox toolchain (`devbox run ci`) works, and `--docker` (kata+dind) is structurally valid —

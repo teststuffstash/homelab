@@ -98,7 +98,7 @@ Every requirement of this page, in reading order; the flow overview above links 
 The `anthropic` [rail](../glossary.md#rail) is the operator's Claude subscription: upstream
 `https://api.anthropic.com/v1/messages`, credential `Authorization: Bearer <AUTH_TOKEN>` (the
 OAuth token from the `claude-session` Secret the stack's `anthropic_ref` names — deployed: a Secret
-in the platform namespace, `agent-egress/claude-session-<mainRepo>`, never one in a stack's namespace). claude-code sends the beta
+in the platform namespace, `agent-egress/claude-session-<mainRepo>`, not the copy in a stack's namespace). claude-code sends the beta
 `oauth-2025-04-20` only when IT holds the OAuth token; through the gateway it does not, so the
 gateway **adds** `anthropic-beta: oauth-2025-04-20`, merged with any inbound beta list (the old
 proxy's `OAUTH_BETA` precedent). The rail speaks the anthropic [dialect](../glossary.md#dialect)

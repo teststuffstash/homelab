@@ -12,9 +12,10 @@
 #     (GW-CRED-RESOLVE, a policy without `anthropic_ref`); the deployed policy does not lean on it;
 #   * the stack's mainRepo namespace — where every OpenRouter key (`<repo>-openrouter`) lives.
 #     The policy (policy.json, the configMapGenerator source) points there.
-# The subscription credential lives in NO stack namespace: every `anthropic_ref` names a
-# platform Secret `agent-egress/claude-session-<mainRepo>` (rendered by the AgentStack
-# Composition), read through the agent-egress Role at the end of this file.
+# No `anthropic_ref` names a Secret in a stack namespace: each names a platform Secret
+# `agent-egress/claude-session-<mainRepo>` (rendered by the AgentStack Composition), read through
+# the agent-egress Role at the end of this file. The in-namespace `claude-session` copies still
+# render until the next change retires them.
 # get-only: a Secret is read, never listed or watched. No openrouterkeys grant — v0 does not read
 # the guardrail CR (ADR-096 ladder is out of v0 scope).
 #

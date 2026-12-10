@@ -1454,8 +1454,8 @@ spec:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "1Gi" }
             ---
-            # The probe session's subscription rail: claude-session in the LOOP ns (the per-repo
-            # copies render off fixer.claudeTier; the prober is stack-scoped, so it gets its own).
+            # The in-namespace copy of the probe's subscription credential (LOOP ns). The prober no
+            # longer names it (its ref is the agent-egress Secret below); the next change retires it.
             apiVersion: external-secrets.io/v1
             kind: ExternalSecret
             metadata:
@@ -1478,7 +1478,7 @@ spec:
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
             ---
             # ADR-087: the same credential as ONE-PER-IDENTITY Secret in the PLATFORM namespace —
-            # the copy refs move to (`ref:agent-egress/claude-session-{{ $loopns }}`), so the
+            # the copy the prober's ref names (`ref:agent-egress/claude-session-{{ $loopns }}`), so the
             # in-namespace copy above can go. The prober's identity: a loop namespace = probe role.
             # The identity-namespace label is what the egress proxy reads stack attribution and
             # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
@@ -1508,8 +1508,8 @@ spec:
             ---
             # ADR-087 leg A (loop-ns variant): the egress proxy resolves ref:<loopns>/<secret> by
             # reading LABELED session Secrets here. Same Role+RoleBinding as the fixer-ns variant
-            # below, but rendered into {{ $loopns }} so the prober's ref:{{ $loopns }}/claude-session
-            # resolves (homelab#1085 — the fixer-ns variant never renders into the loop ns).
+            # below, but rendered into {{ $loopns }} (homelab#1085 — the fixer-ns variant never renders
+            # here). The prober's own ref is ref:agent-egress/claude-session-{{ $loopns }}, not a Secret here.
             apiVersion: rbac.authorization.k8s.io/v1
             kind: Role
             metadata:
@@ -1865,10 +1865,10 @@ spec:
                 gotemplating.fn.crossplane.io/ready: "True"
             {{- if default false (get $fx "claudeTier") }}
             ---
-            # FU-066 leg (a): the claude-tier session secret — the subscription oauth token,
-            # Infisical → Secret, session-key-labeled so the egress proxy's /anthropic upstream
-            # resolves ref:<ns>/claude-session and injects it (ADR-087 leg A; the pod never holds
-            # the token). Replaced the operator-imperative `kubectl create secret` (oracle-fleet
+            # FU-066 leg (a): the IN-NAMESPACE copy of the claude-tier session secret (Infisical →
+            # Secret, session-key-labeled). Rides no longer name it — their ref is the agent-egress
+            # Secret below (ADR-087 leg A; the pod never holds the token); the next change retires
+            # this copy. Replaced the operator-imperative `kubectl create secret` (oracle-fleet
             # was the only one) — observed on the 2026-07-16 cutover: ESO creationPolicy Owner
             # ADOPTED the pre-existing hand-made Secret in place (ownerRef + managed label set,
             # no deletion needed) — unlike Crossplane, which refuses to adopt (agentstack.md
@@ -1896,7 +1896,7 @@ spec:
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
             ---
             # ADR-087: the same credential as ONE-PER-IDENTITY Secret in the PLATFORM namespace —
-            # the copy refs move to (`ref:agent-egress/claude-session-{{ $r.name }}`), so the
+            # the copy a ride's ref names (`ref:agent-egress/claude-session-{{ $r.name }}`), so the
             # in-namespace copy above can go. A worker ride's identity: its repo namespace.
             # The identity-namespace label is what the egress proxy reads stack attribution and
             # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
