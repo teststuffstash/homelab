@@ -45,7 +45,9 @@ cd "$(dirname "$0")/.."
 # Single-line assignments — ci.yaml `eval "$(grep -m1 '^PROM_PATHS=' scripts/diff-ci.sh)"`s
 # these verbatim (the #518 flip, live 2026-08-31); keep them one line, single-quoted, eval-safe.
 PROM_PATHS='^(argocd/|tofu/|scripts/prometheus-rules-lint\.sh|devbox\.(json|lock)$)'
-CLAUSE_PATHS='^(agents/|devbox\.(json|lock)$)'
+# CLAUSE_PATHS carries the agent-images pin pair (FU-328): the images-env-concurrent-pins and
+# agent-images-not-public replays read it, and a deploy-pin PR touches nothing under agents/.
+CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|devbox\.(json|lock)$)'
 # The agent-gateway island's suite + everything it feeds (gateway-ci, gateway-evidence and its
 # bucket publish): gateway/ plus the two JSON files outside it the tests read. ONE copy — the
 # PR-close purge (gateway-specs-pr-purge.yaml) deliberately has no paths filter so it cannot drift.
@@ -173,7 +175,7 @@ MAP=(
   "node-recreate-self-test:^(scripts/node-maintenance\.sh$|scripts/node-recreate-self-test\.sh$|mgmt/scripts/mgmt-tf\.sh$|tofu/variables\.tf$)"
   # the jail-cluster verb + its admission policy (ADR-167): render, the policy decision table, the verb vs a
   # fake kubectl. Scoped to the rig's OWN files — the rig is optional (ADR-108), so an edit elsewhere
-  # (agents/agent-session.sh, agents/images.env) never runs it; no ci.yaml step.
+  # (agents/agent-session.sh, argocd/components/agent-images/images.env) never runs it; no ci.yaml step.
   "jail-cluster-self-test:^(scripts/jail-cluster|scripts/fixtures/jail-cluster/|argocd/resources/jail-clusters/)"
   # the ESO tenancy guards' decision table (ADR-168): kyverno over the policy file, no cluster.
   "-- bash scripts/eso-guard-test.sh:^(scripts/eso-guard-test\.sh$|scripts/fixtures/eso-guard/|argocd/resources/extras/eso-guard\.yaml$)"

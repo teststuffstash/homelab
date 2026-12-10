@@ -10,7 +10,8 @@ what RUNS, never what a build was asked for.
 Two modes, one script (mounted from a ConfigMap into every step of version-set-probe-argo.yaml):
 
   pins  [--consumers-out FILE]   (python:3.15-slim, the workflow's first step)
-        reads homelab MASTER: agents/images.env (which images the cluster runs), the stamp file
+        reads homelab MASTER: argocd/components/agent-images/images.env (which images the cluster
+        runs), the stamp file
         version-sets/devbox.lock (the set's ONE source once #2014's stamp lands — absent until then,
         pushed as version_set_pin_present 0), and devbox.lock (the jail's kubectl: the seat runs
         homelab's devbox toolchain). Reads the LIVE apiserver /version for the fleet minor. Writes
@@ -167,12 +168,12 @@ def run(cmd):
 
 
 def mode_pins(consumers_out):
-    images_env = fetch("agents/images.env")
+    images_env = fetch("argocd/components/agent-images/images.env")
     if images_env is None:
-        sys.exit("agents/images.env not found on homelab master — refusing to probe nothing")
+        sys.exit("argocd/components/agent-images/images.env not found on homelab master — refusing to probe nothing")
     consumers = consumers_from_images_env(images_env)
     if not consumers:
-        sys.exit("no consumer image in agents/images.env — refusing to probe nothing")
+        sys.exit("no consumer image in argocd/components/agent-images/images.env — refusing to probe nothing")
     stamp = fetch(STAMP_PATH)
     pins = lock_versions(stamp) if stamp else {}
     fleet = apiserver_version()

@@ -21,11 +21,15 @@ pin. A deploy-pin of `registry.teststuff.net/agent-coordinator` that breaks the 
 reddens every loop workflow (`AgentLoopWorkflowsFailing`, the per-loop-namespace failure belt) —
 and the four chain templates RUN ON that image, so the chain would revert itself out of existence.
 This receiver does not: its own image tag is pinned in ITS kustomization, which the deploy-pin
-never writes, so it keeps running the tag it ran before the bump. The revert is `git revert` of the
-deploy-pin squash commit (every changed line an agent-coordinator pin: kustomize `newTag:`,
+never writes (it does not list the agent-images Component), so it keeps running the tag it ran
+before the bump. The revert is `git revert` of the deploy-pin squash commit (every changed line an
+agent-coordinator pin: the Component's `- { name: …agent-coordinator, newTag: <tag> }` line,
 `AGENT_COORDINATOR_IMAGE=`, `image: …agent-coordinator:<tag>`), which restores exactly the PREVIOUS
-tag the bump replaced. Memory: `reverted-coordinator: <tag>` → pin-only-lint check (k), keyed on
-the tag's `-g<sha>` source commit (a weekly rebuild of the same source is the same version).
+tag the bump replaced. The Component's file carries the agent-base pin too, so an agent-base
+deploy-pin also touches it: a candidate that moved only ANOTHER image's pin line there is passed
+over for the next older one (pick_image_candidate). Memory: `reverted-coordinator: <tag>` →
+pin-only-lint check (k), keyed on the tag's `-g<sha>` source commit (a weekly rebuild of the same
+source is the same version).
 Design: docs/designs/fu-1990-workflow-pin-revert.md Part 7.
 
 Runs from a ConfigMap (the repo's DIY pattern — github-exporter, openrouter-proxy; kustomize's
@@ -83,12 +87,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # alertname → the pin it guards. kind=chart: the file ArgoCD reads the pin from and the chart name
 # the `reverted-charts:` memory line names (pin-only-lint reads exactly that line from merged
-# `revert-chart-*` PRs — check (h)). kind=image: the coordinator image's ONE pin file (kustomize
-# `newTag`, FU-152) — a candidate must touch it — and the image every changed line must name; the
-# memory line is `reverted-coordinator:` on `revert-coord-*` PRs (check (k)).
+# `revert-chart-*` PRs — check (h)). kind=image: the agent images' kustomize pin file (the
+# agent-images Component, FU-328/FU-152 — one flow-style line per image) — a candidate must touch it
+# — and the image every changed line must name; the memory line is `reverted-coordinator:` on
+# `revert-coord-*` PRs (check (k)).
 TARGETS = {
     "ArgoControllerSilent": {"kind": "chart", "file": "argocd/platform/argo-workflows.yaml", "chart": "argo-workflows"},
-    "AgentLoopWorkflowsFailing": {"kind": "image", "file": "agents/coordinator/kustomization.yaml",
+    "AgentLoopWorkflowsFailing": {"kind": "image", "file": "argocd/components/agent-images/kustomization.yaml",
                                   "image": "registry.teststuff.net/agent-coordinator", "chart": "agent-coordinator"},
 }
 OUTCOMES = ("reverted", "already", "no_candidate", "not_pin_only", "conflict", "error")
@@ -97,7 +102,6 @@ BRANCH_PREFIX = "revert-chart-"
 BRANCH_PREFIXES = {"chart": BRANCH_PREFIX, "image": "revert-coord-"}
 PIN_LINE_RE = re.compile(r"^targetRevision:\s*(\S+)\s*(#.*)?$")
 TAG = r"([A-Za-z0-9._-]+)"
-NEWTAG_LINE_RE = re.compile(r"^newTag:\s*" + TAG + r"$")
 PR_URL_RE = re.compile(r"/pull/(\d+)\s*$")
 
 REPO_SLUG = os.environ.get("REPO_SLUG", "teststuffstash/homelab")
@@ -213,12 +217,22 @@ def classify_commit(files, target_file):
     return "pin_only", removed[0], added[0]
 
 
+def flow_pin_re(image):
+    """The Component's pin line for `image` — `- { name: <image>, newTag: <tag> }`, the one-line
+    flow shape the deploy-pins rewrite by name (argocd/components/agent-images/kustomization.yaml)."""
+    return re.compile(r"^-\s*\{\s*name:\s*" + re.escape(image) + r",\s*newTag:\s*" + TAG + r"\s*\}$")
+
+
+ANY_FLOW_PIN_RE = re.compile(r"^-\s*\{\s*name:\s*\S+,\s*newTag:\s*" + TAG + r"\s*\}$")
+
+
 def image_line_tag(content, filename, target):
     """The tag a deploy-pin line names, or None. The three shapes the deploy-pin sweep writes:
-    `newTag: <tag>` (only in the target's kustomization — another app's newTag is not this image),
-    `AGENT_COORDINATOR_IMAGE=<image>:<tag>` (agents/images.env) and `[- ]image: <image>:<tag>`."""
+    the Component's `- { name: <image>, newTag: <tag> }` (only in the target's pin file — another
+    app's newTag is not this image, nor is the agent-base line beside it),
+    `AGENT_COORDINATOR_IMAGE=<image>:<tag>` (images.env) and `[- ]image: <image>:<tag>`."""
     if filename == target["file"]:
-        m = NEWTAG_LINE_RE.match(content)
+        m = flow_pin_re(target["image"]).match(content)
         if m:
             return m.group(1)
     img = re.escape(target["image"])
@@ -267,6 +281,41 @@ def classify_image_commit(files, target):
     return "pin_only", old, new
 
 
+def other_image_pin(files, target):
+    """True when the commit moved ANOTHER image's pin through the shared pin file (an agent-base
+    deploy-pin: a `- { name: <other>, newTag: … }` line changed in the target's file) and names no
+    tag of the target image anywhere — not this target's candidate at all. A mixed commit, or any
+    other edit of the pin file, stays a candidate and classifies as not_pin_only (a human reads it)."""
+    other = mine = False
+    for f in files if isinstance(files, list) else []:
+        if not isinstance(f, dict) or not isinstance(f.get("patch"), str):
+            continue
+        for line in f["patch"].splitlines():
+            if not line or line[0] not in "+-" or line[1:].strip().startswith("#"):
+                continue
+            content = line[1:].strip()
+            if image_line_tag(content, f.get("filename"), target) is not None:
+                mine = True
+            elif f.get("filename") == target["file"] and ANY_FLOW_PIN_RE.match(content):
+                other = True
+    return other and not mine
+
+
+def pick_image_candidate(prs, target, cutoff, commit_files):
+    """The image-target pick_candidate: walk the merged PRs touching the pin file newest-first and
+    return (pr, files) for the first that is not another image's pin (other_image_pin) —
+    `commit_files(sha)` reads the squash commit's files[]. (None, None) = no candidate."""
+    rest = list(prs)
+    while True:
+        pr = pick_candidate(rest, target["file"], cutoff)
+        if pr is None:
+            return None, None
+        files = commit_files(pr["mergeCommit"]["oid"])
+        if not other_image_pin(files, target):
+            return pr, files
+        rest = [p for p in rest if p is not pr]
+
+
 def revert_branch(sha, kind="chart"):
     return BRANCH_PREFIXES[kind] + sha[:8]
 
@@ -279,11 +328,12 @@ def pin_in_file(text):
     return pins[0]
 
 
-def newtag_in_file(text):
-    """The kustomize `newTag:` of the coordinator's kustomization (one image entry by design)."""
-    tags = [m.group(1) for m in (NEWTAG_LINE_RE.match(line.strip()) for line in text.splitlines()) if m]
+def image_tag_in_file(text, image):
+    """The Component's newTag for `image` (exactly one flow-style pin line per image by design)."""
+    rx = flow_pin_re(image)
+    tags = [m.group(1) for m in (rx.match(line.strip()) for line in text.splitlines()) if m]
     if len(tags) != 1:
-        raise RunError(f"expected exactly one newTag in the file, found {len(tags)}")
+        raise RunError(f"expected exactly one `{{ name: {image}, newTag: … }}` line in the file, found {len(tags)}")
     return tags[0]
 
 
@@ -413,6 +463,7 @@ def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WIND
     target = TARGETS.get(alertname)
     if not target:
         return "no_candidate", f"no target for alertname {alertname!r}"
+    cand_files = None
     try:
         drill_pr = drill_target(alert)
         token = runner.read_token()
@@ -428,7 +479,11 @@ def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WIND
         else:
             cutoff = (now - timedelta(minutes=window_min)).strftime("%Y-%m-%dT%H:%M:%SZ")
             prs = gh_json(runner, ["pr", "list", "--repo", slug, "--state", "merged", "--limit", "30", "--json", fields])
-            cand = pick_candidate(prs, target["file"], cutoff)
+            if target.get("kind") == "image":
+                cand, cand_files = pick_image_candidate(
+                    prs, target, cutoff, lambda oid: gh_json(runner, ["api", f"repos/{slug}/commits/{oid}"]).get("files"))
+            else:
+                cand = pick_candidate(prs, target["file"], cutoff)
             if cand is None:
                 raise Outcome("no_candidate", f"no merged PR since {cutoff} touched {target['file']} — not a rollback case")
         sha = cand["mergeCommit"]["oid"]
@@ -443,10 +498,12 @@ def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WIND
             raise Outcome("already", f"branch {branch} exists — #{number} @ {sha[:8]} already handled")
         if rc != 2:
             raise RunError(f"git ls-remote failed rc={rc}: {err.strip()[:200]}")
-        commit = gh_json(runner, ["api", f"repos/{slug}/commits/{sha}"])
         if kind == "image":
-            _, old, new = classify_image_commit(commit.get("files"), target)
+            if cand_files is None:
+                cand_files = gh_json(runner, ["api", f"repos/{slug}/commits/{sha}"]).get("files")
+            _, old, new = classify_image_commit(cand_files, target)
         else:
+            commit = gh_json(runner, ["api", f"repos/{slug}/commits/{sha}"])
             _, old, new = classify_commit(commit.get("files"), target["file"])
         repo = os.path.join(workdir, "repo")
         runner.fresh_dir(repo)
@@ -462,8 +519,8 @@ def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WIND
             if rc != 0:
                 raise RunError(f"git {args[0]} failed: {err.strip()[:200]}")
         # Stale-alert guard: master must still pin the version the candidate introduced.
-        read_pin = newtag_in_file if kind == "image" else pin_in_file
-        current = read_pin(runner.read_file(os.path.join(repo, target["file"])))
+        text = runner.read_file(os.path.join(repo, target["file"]))
+        current = image_tag_in_file(text, target["image"]) if kind == "image" else pin_in_file(text)
         if current != new:
             raise Outcome("already", f"master pins {target['chart']} at {current}, not {new} — already reverted or bumped again")
         rc, _, err = runner.run(["git", "checkout", "-b", branch], cwd=repo)

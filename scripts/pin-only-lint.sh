@@ -105,15 +105,17 @@
 #       (`.pull_request.user.login` / `.head.ref`), else PIN_ONLY_PR_AUTHOR / PIN_ONLY_PR_BRANCH; unknown = FAIL.
 #       Proof after merge: the box's own `mgmt-confirm` gate + `mgmt-tools-test` (docs/management-box.md §Two pins).
 #   (k) 2026-10-31 (homelab#1988, the base-image post-merge half): the coordinator-image memory. A
-#       diff that ADDS an agent-coordinator pin (`AGENT_COORDINATOR_IMAGE=…agent-coordinator:<tag>` in
-#       agents/images.env, `newTag: <tag>` in agents/coordinator/kustomization.yaml — the two lines
-#       every deploy-pin writes) is keyed on the tag's SOURCE, its `-g<hex>` commit (a tag without one
-#       keys on itself), and refused when a merged `revert-coord-*` PR of the last REVERT_MEMORY_DAYS
-#       names a tag of that source on its `reverted-coordinator: <tag>` body line (the chart-revert
-#       receiver's image target, driven by `AgentLoopWorkflowsFailing`). The tag is a build DATE plus
-#       the source, so the weekly rebuild of an unchanged agent-coordinator re-proposes the same
-#       version under a new date — keying on the full tag would let it straight back in. A new
-#       agent-coordinator commit is a new source and passes. Fail-closed on the read.
+#       diff that ADDS an agent-coordinator pin (`AGENT_COORDINATOR_IMAGE=…agent-coordinator:<tag>`
+#       and `- { name: …agent-coordinator, newTag: <tag> }` in
+#       argocd/components/agent-images/{images.env,kustomization.yaml} — the two lines every
+#       coordinator deploy-pin writes, FU-328; the agent-base line beside them is not this memory's)
+#       is keyed on the tag's SOURCE, its `-g<hex>` commit (a tag without one keys on itself), and
+#       refused when a merged `revert-coord-*` PR of the last REVERT_MEMORY_DAYS names a tag of that
+#       source on its `reverted-coordinator: <tag>` body line (the chart-revert receiver's image
+#       target, driven by `AgentLoopWorkflowsFailing`). The tag is a build DATE plus the source, so
+#       the weekly rebuild of an unchanged agent-coordinator re-proposes the same version under a new
+#       date — keying on the full tag would let it straight back in. A new agent-coordinator commit
+#       is a new source and passes. Fail-closed on the read.
 # Seams for the self-test and the reusable caller workflow (never a REPLAY_* branch):
 #   PIN_ONLY_REPO   the repo root to lint (default: this script's parent dir)
 #   PIN_ONLY_GH     the `gh` to call for (d) (default: `gh`)
@@ -322,10 +324,10 @@ for lf in $(grep -E '(^|/)devbox\.lock$' <<< "$all_changed" || true); do
 done
 added_locks="$(printf '%s\n' $added_locks | grep . | sort -u || true)"
 # (k): the ADDED agent-coordinator tags, one per line, from the two pin lines every deploy-pin writes.
-COORD_PIN_ADDED='^\+(AGENT_COORDINATOR_IMAGE=registry\.teststuff\.net/agent-coordinator:|[[:space:]]*newTag:[[:space:]]*)([A-Za-z0-9._-]+)[[:space:]]*$'
+COORD_PIN_ADDED='^\+(AGENT_COORDINATOR_IMAGE=registry\.teststuff\.net/agent-coordinator:|[[:space:]]*-[[:space:]]*\{[[:space:]]*name:[[:space:]]*registry\.teststuff\.net/agent-coordinator,[[:space:]]*newTag:[[:space:]]*)([A-Za-z0-9._-]+)([[:space:]]*\})?[[:space:]]*$'
 coord_source() { sed -E 's/^.*-(g[0-9a-f]{7,})([^0-9a-f].*)?$/\1/'; }  # tag → its -g<hex> source (else the tag)
 added_coord=""
-for cf in $(grep -xE 'agents/images\.env|agents/coordinator/kustomization\.yaml' <<< "$all_changed" || true); do
+for cf in $(grep -xE 'argocd/components/agent-images/(images\.env|kustomization\.yaml)' <<< "$all_changed" || true); do
   added_coord="$added_coord $(pr_diff "$cf" | grep -E "$COORD_PIN_ADDED" | sed -E "s#$COORD_PIN_ADDED#\2#" | tr '\n' ' ' || true)"
 done
 added_coord="$(printf '%s\n' $added_coord | grep . | sort -u || true)"

@@ -1182,7 +1182,7 @@ render_env_card() {
 # the card, splice it into the recipe at the marker, base64-carry the augmented recipe, and wrap the
 # harness-specific invocation. Both harnesses read the SAME augmented recipe (goose natively; claude
 # as an appended system prompt — it parses the goose YAML fine, agent-runtime#14).
-[ -f "$HERE/images.env" ] && . "$HERE/images.env" # pinned agent image versions (no :latest) — sourced before the env card is rendered so ${AGENT_BASE_IMAGE} is available (homelab#1041)
+[ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest) — sourced before the env card is rendered so ${AGENT_BASE_IMAGE} is available (homelab#1041)
 if [ -n "${RECIPE:-}" ]; then
   # FU-114 L3: deterministic task-type recipe selection (docs/agents/fixer-context.md). The
   # dispatcher passes the DEFAULT recipe (.agents/fix.yaml); if the issue carries a `task/<class>`

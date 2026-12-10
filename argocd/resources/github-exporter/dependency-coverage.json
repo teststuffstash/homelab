@@ -34,7 +34,7 @@
     {
       "complete": false,
       "gap_cells": [],
-      "gap_rows": 3,
+      "gap_rows": 2,
       "human_cells": [
         "canary"
       ],
@@ -899,7 +899,7 @@
       "key": "1:argo-workflows",
       "last_proven": "2026-11-13T23:14:39Z",
       "name": "argo-workflows",
-      "version": "2.0.19",
+      "version": "2.0.20",
       "where": [
         "argocd/platform/argo-workflows.yaml"
       ]
@@ -999,7 +999,7 @@
       "key": "1:infisical-standalone",
       "last_proven": "2026-11-28T15:01:06Z",
       "name": "infisical-standalone",
-      "version": "1.12.6",
+      "version": "1.12.10",
       "where": [
         "argocd/platform/infisical.yaml"
       ]
@@ -1021,7 +1021,7 @@
       "key": "1:kube-prometheus-stack",
       "last_proven": "2026-11-24T03:50:49Z",
       "name": "kube-prometheus-stack",
-      "version": "93.6.1",
+      "version": "93.9.0",
       "where": [
         "argocd/platform/kube-prometheus-stack.yaml"
       ]
@@ -1132,7 +1132,7 @@
       "key": "2:docker.io/library/python",
       "last_proven": "2026-11-24T17:01:39Z",
       "name": "docker.io/library/python",
-      "version": "3.15-slim, 3.15-slim@sha256:3c5426211a36",
+      "version": "3.15-slim, 3.15-slim@sha256:fd698d23392d",
       "where": [
         "argocd/resources/cloudflare-exporter/credential-expiry-probe-deployment.yaml",
         "argocd/resources/cloudflare-exporter/edge-probe-deployment.yaml",
@@ -1141,6 +1141,7 @@
         "argocd/resources/garage-meta-rotation/rotation.yaml",
         "argocd/resources/garage-write-probe/cronjob.yaml",
         "argocd/resources/github-exporter/deployment.yaml",
+        "argocd/resources/live-pages/deployment.yaml",
         "argocd/resources/openrouter-proxy/deployment.yaml",
         "argocd/resources/opnsense-config-backup/cronjob.yaml",
         "argocd/resources/pg-backup/cronjob.yaml",
@@ -1183,7 +1184,7 @@
       "key": "2:docker.io/otel/opentelemetry-collector-contrib",
       "last_proven": "2026-11-07T12:21:37Z",
       "name": "docker.io/otel/opentelemetry-collector-contrib",
-      "version": "0.165.0",
+      "version": "0.166.0",
       "where": [
         "argocd/resources/otel-collector/deployment.yaml"
       ]
@@ -1220,7 +1221,7 @@
       "name": "ghcr.io/k3d-io/k3d",
       "version": "5-dind@sha256:ee3872700ed0",
       "where": [
-        "agents/images.env"
+        "argocd/components/agent-images/images.env"
       ]
     },
     {
@@ -1291,17 +1292,15 @@
     },
     {
       "class": 3,
-      "gap_columns": [
-        "deploy_edge"
-      ],
+      "gap_columns": [],
       "key": "3:agent-base",
       "last_proven": "2026-11-28T16:20:12Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.12.4-gb3167232cb17; 5 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.7-g8adf6c117731.145; 6 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
-        "agents/coordinator/kustomization.yaml",
-        "agents/images.env",
+        "argocd/components/agent-images/images.env",
+        "argocd/components/agent-images/kustomization.yaml",
         "argocd/resources/agentstack/composition.yaml"
       ]
     },
@@ -1313,7 +1312,7 @@
       "key": "3:agent-coordinator",
       "last_proven": "2026-11-25T18:01:02Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.4-g43db95061c83; 35 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.7-g77e2e4a83f32.51; 35 manifest ref(s)",
       "where": [
         "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
@@ -1322,7 +1321,6 @@
         "agents/coordinator/deploy-revert-argo.yaml",
         "agents/coordinator/fix-debounce-argo.yaml",
         "agents/coordinator/island-rules-digest-argo.yaml",
-        "agents/coordinator/kustomization.yaml",
         "agents/coordinator/reflexes-argo.yaml",
         "agents/coordinator/responder-argo.yaml",
         "agents/coordinator/retro-activity-argo.yaml",
@@ -1332,16 +1330,15 @@
         "agents/coordinator/transcripts-sync.yaml",
         "agents/coordinator/transcripts-viewer.yaml",
         "agents/coordinator/update-pr-argo.yaml",
-        "agents/images.env",
+        "argocd/components/agent-images/images.env",
+        "argocd/components/agent-images/kustomization.yaml",
         "argocd/resources/agentstack/composition.yaml",
         "argocd/resources/chart-revert/deployment.yaml",
         "argocd/resources/chart-revert/kustomization.yaml",
-        "argocd/resources/kube-prometheus-stack-lease/hooks/kustomization.yaml",
         "argocd/resources/kube-prometheus-stack-lease/hooks/postsync-job.yaml",
         "argocd/resources/kube-prometheus-stack-lease/hooks/presync-job.yaml",
         "argocd/resources/registry-cache/gc-mirrors.yaml",
-        "argocd/resources/upgrade-lease-reader/cronjob.yaml",
-        "argocd/resources/upgrade-lease-reader/kustomization.yaml"
+        "argocd/resources/upgrade-lease-reader/cronjob.yaml"
       ]
     },
     {
@@ -1350,7 +1347,7 @@
       "key": "3:agent-gateway",
       "last_proven": "2026-11-28T19:30:40Z",
       "name": "agent-gateway",
-      "version": "2026.12.4-g391995406594 (×1)",
+      "version": "2026.12.10-gefcb7822e1f8 (×1)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
         "argocd/resources/agent-gateway/kustomization.yaml"
@@ -1375,7 +1372,7 @@
       "key": "3:homelab/arc-runner",
       "last_proven": "2026-11-27T23:30:13Z",
       "name": "homelab/arc-runner",
-      "version": "2026.12.4-g391995406594 (×3)",
+      "version": "2026.12.7-g2d1f3fa85262 (×3)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1387,7 +1384,7 @@
       "key": "4:argo-cd",
       "last_proven": "2026-11-26T16:18:36Z",
       "name": "argo-cd",
-      "version": "10.18.4",
+      "version": "10.20.0",
       "where": [
         "tofu/argocd.tf",
         "tofu/variables.tf"
@@ -1662,7 +1659,7 @@
       "key": "7:argo-workflows",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "argo-workflows",
-      "version": "4.0.5",
+      "version": "4.1.6",
       "where": [
         "devbox.lock"
       ]
@@ -1673,7 +1670,7 @@
       "key": "7:argocd",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "argocd",
-      "version": "3.5.6",
+      "version": "3.6.2",
       "where": [
         "devbox.lock"
       ]
@@ -1695,7 +1692,7 @@
       "key": "7:bind",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "bind",
-      "version": "9.20.30",
+      "version": "9.20.31",
       "where": [
         "devbox.lock"
       ]
@@ -1706,7 +1703,7 @@
       "key": "7:cilium-cli",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "cilium-cli",
-      "version": "0.19.7",
+      "version": "0.20.3",
       "where": [
         "devbox.lock"
       ]
@@ -1717,7 +1714,7 @@
       "key": "7:claude-code@version-sets",
       "last_proven": null,
       "name": "claude-code",
-      "version": "2.1.322",
+      "version": "2.1.332",
       "where": [
         "version-sets/devbox.lock"
       ]
@@ -1728,7 +1725,7 @@
       "key": "7:cloudflared",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "cloudflared",
-      "version": "2026.10.7",
+      "version": "2026.11.1",
       "where": [
         "devbox.lock"
       ]
@@ -1772,7 +1769,7 @@
       "key": "7:gh",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "gh",
-      "version": "2.104.0",
+      "version": "2.106.0",
       "where": [
         "devbox.lock"
       ]
@@ -1805,7 +1802,7 @@
       "key": "7:infisical",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "infisical",
-      "version": "0.44.11",
+      "version": "0.45.14",
       "where": [
         "devbox.lock"
       ]
@@ -1893,7 +1890,7 @@
       "key": "7:kubernetes-helm",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "kubernetes-helm",
-      "version": "4.3.1",
+      "version": "4.3.2",
       "where": [
         "devbox.lock"
       ]
@@ -1904,7 +1901,7 @@
       "key": "7:kyverno",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "kyverno",
-      "version": "1.19.2",
+      "version": "1.20.0",
       "where": [
         "devbox.lock"
       ]
@@ -1926,7 +1923,7 @@
       "key": "7:nixpkgs-unstable",
       "last_proven": null,
       "name": "nixpkgs-unstable",
-      "version": "nixpkgs@5d2b81a7a3be",
+      "version": "nixpkgs@9166c1c574e3",
       "where": [
         "devbox.lock"
       ]
@@ -1937,7 +1934,7 @@
       "key": "7:nixpkgs-unstable@version-sets",
       "last_proven": null,
       "name": "nixpkgs-unstable",
-      "version": "nixpkgs@5d2b81a7a3be",
+      "version": "nixpkgs@9166c1c574e3",
       "where": [
         "version-sets/devbox.lock"
       ]
@@ -1981,7 +1978,7 @@
       "key": "7:opentofu",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "opentofu",
-      "version": "1.13.9",
+      "version": "1.13.11",
       "where": [
         "devbox.lock"
       ]
@@ -2025,7 +2022,7 @@
       "key": "7:renovate",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "renovate",
-      "version": "44.236.2",
+      "version": "44.247.1",
       "where": [
         "devbox.lock"
       ]
@@ -2058,7 +2055,7 @@
       "key": "7:talosctl",
       "last_proven": "2026-11-16T10:50:44Z",
       "name": "talosctl",
-      "version": "1.14.5",
+      "version": "1.14.7",
       "where": [
         "devbox.lock"
       ]
@@ -2264,7 +2261,7 @@
       "key": "13:nix-community/disko",
       "last_proven": null,
       "name": "nix-community/disko",
-      "version": "1dd30c29c88d",
+      "version": "b4b178f363e2",
       "where": [
         "mgmt/nixos/flake.lock"
       ]
@@ -2275,7 +2272,7 @@
       "key": "13:NixOS/nixpkgs",
       "last_proven": null,
       "name": "NixOS/nixpkgs",
-      "version": "nixos-26.05@f1e5c356f35d",
+      "version": "nixos-26.05@3c1b4aef12b6",
       "where": [
         "mgmt/nixos/flake.lock"
       ]

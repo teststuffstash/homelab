@@ -10,10 +10,10 @@
 #   (b) nodeSelector hostname == nx-01                (nodeName, if set, must be nx-01 too)
 #   (c) an initContainer `dind` with the pinned image the docker-mode ride's sidecar
 #   (d) every image ∈ {pinned dind, agent-base:<release tag>} — agent-base is NOT pinned to one
-#       tag: its pin in agents/images.env is bumped by the auto-merging deploy-pin lane, and CEL
-#       cannot read that file, so a copy here would refuse every jail pod after each bump. The
-#       tag SHAPE is pinned (YYYY.M.D-g<sha>[.N]: no :latest, no digest-less floating tag), and
-#       only the releaser identity can push to registry.teststuff.net
+#       tag: its pin in argocd/components/agent-images/images.env is bumped by the auto-merging
+#       deploy-pin lane, and CEL cannot read that file, so a copy here would refuse every jail pod
+#       after each bump. The tag SHAPE is pinned (YYYY.M.D-g<sha>[.N]: no :latest, no digest-less
+#       floating tag), and only the releaser identity can push to registry.teststuff.net
 #   (e) privileged / added capabilities only on the pinned dind image
 #   (f) no hostNetwork / hostPID / hostIPC, no hostPort
 #   (g) volumes ⊆ emptyDir, ephemeral, configMap, downwardAPI — no hostPath (kata shares a
@@ -36,9 +36,9 @@
 # ADR-147's pg-backup-default); there is no Kyverno controller. failurePolicy Fail: a broken policy
 # blocks only jail-cluster pods. Pods/ephemeralcontainers are matched so (h) cannot be added later.
 #
-# ⚠ The dind pin below is a SECOND copy of agents/images.env AGENT_DIND_IMAGE (CEL cannot read a
-# file). scripts/jail-cluster-test.sh fails when they differ; a dind bump edits both. A stale pin
-# here fails closed (jail pods refused), never open.
+# ⚠ The dind pin below is a SECOND copy of argocd/components/agent-images/images.env
+# AGENT_DIND_IMAGE (CEL cannot read a file). scripts/jail-cluster-test.sh fails when they differ;
+# a dind bump edits both. A stale pin here fails closed (jail pods refused), never open.
 # Fixtures: scripts/fixtures/jail-cluster/ (run by scripts/jail-cluster-test.sh).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

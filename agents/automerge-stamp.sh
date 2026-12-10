@@ -97,8 +97,9 @@ PIN_GRAMMAR_JQ='
       elif $kind == "coord" then
         [ $fs[] | .filename as $f | lines(.patch)[] | .c |= gsub("^\\s+|\\s+$"; "")
           | select(.c | startswith("#") | not)
-          | .t = ( if $f == "agents/coordinator/kustomization.yaml" and (.c | test("^newTag:\\s*[A-Za-z0-9._-]+$"))
-                   then (.c | capture("^newTag:\\s*(?<t>[A-Za-z0-9._-]+)$").t)
+          | .t = ( if $f == "argocd/components/agent-images/kustomization.yaml"
+                      and (.c | test("^-\\s*\\{\\s*name:\\s*registry\\.teststuff\\.net/agent-coordinator,\\s*newTag:\\s*[A-Za-z0-9._-]+\\s*\\}$"))
+                   then (.c | capture("newTag:\\s*(?<t>[A-Za-z0-9._-]+)\\s*\\}$").t)
                    elif (.c | test("^((-\\s*)?image:\\s*|AGENT_COORDINATOR_IMAGE=)registry\\.teststuff\\.net/agent-coordinator:[A-Za-z0-9._-]+$"))
                    then (.c | capture(":(?<t>[A-Za-z0-9._-]+)$").t)
                    else null end) ] as $ls
@@ -140,8 +141,8 @@ restore_verified() {
     img)   files_re='^tofu/.*\.tf$' ;;
     prov)  files_re='(^|/)(\.terraform\.lock\.hcl|versions\.tf)$' ;;
     chart) files_re='^argocd/platform/[^/]+\.ya?ml$' ;;
-    coord) files_re='^(agents/coordinator/kustomization\.yaml|agents/images\.env|argocd/resources/agentstack/composition\.yaml|argocd/resources/registry-cache/gc-mirrors\.yaml)$'
-           must='agents/coordinator/kustomization.yaml' ;;
+    coord) files_re='^(argocd/components/agent-images/(kustomization\.yaml|images\.env)|argocd/resources/agentstack/composition\.yaml|argocd/resources/registry-cache/gc-mirrors\.yaml)$'
+           must='argocd/components/agent-images/kustomization.yaml' ;;
     *)     return 1 ;;
   esac
   files="$(gh api "repos/${SLUG}/pulls/${pr}/files?per_page=100" --jq '.[] | select(.status != "removed") | .filename' 2>/dev/null)" || return 1

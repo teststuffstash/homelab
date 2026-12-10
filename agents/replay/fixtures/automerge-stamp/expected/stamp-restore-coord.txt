@@ -5,14 +5,14 @@ CALL gh api repos/teststuffstash/testrepo/pulls/101 --jq .changed_files
 CALL gh api repos/teststuffstash/testrepo --jq .default_branch
 CALL gh api repos/teststuffstash/testrepo/commits/57a92bd9
 CALL gh api repos/teststuffstash/testrepo/compare/master...57a92bd9 --jq .status
-CALL gh api repos/teststuffstash/testrepo/contents/agents/coordinator/kustomization.yaml?ref=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/coordinator/kustomization.yaml?ref=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/coordinator/kustomization.yaml?ref=57a92bd9 --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/coordinator/kustomization.yaml?ref=master --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/images.env?ref=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/images.env?ref=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/images.env?ref=57a92bd9 --jq .sha
-CALL gh api repos/teststuffstash/testrepo/contents/agents/images.env?ref=master --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/images.env?ref=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/images.env?ref=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/images.env?ref=57a92bd9 --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/images.env?ref=master --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/kustomization.yaml?ref=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/kustomization.yaml?ref=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/kustomization.yaml?ref=57a92bd9 --jq .sha
+CALL gh api repos/teststuffstash/testrepo/contents/argocd/components/agent-images/kustomization.yaml?ref=master --jq .sha
 CALL gh api -X POST repos/teststuffstash/testrepo/pulls/101/reviews -f event=APPROVE -f commit_id=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 -f body=Auto-approved: Renovate automerge dep bump lane — the revert chain's byte-for-byte restore (revert-coord-57a92bd9); CI is the gate (in-cluster automerge stamp, docs/agents/merge-path.md MP-T15).
 OUT automerge-stamp[testrepo]: #101 STAMPED at a1a1a1a1 (restore)
 RC 0

@@ -6,12 +6,14 @@
 # registry.teststuff.net (ADR-121 — reachable from the LAN only). A pin, a launcher fallback or a
 # manifest that names the ghcr package again would send a pod to a public copy, or to nothing.
 #
-# mode: suite — reads the COMMITTED tree: the two pins in agents/images.env, the launchers'
-# fallback defaults, and every reference under agents/ and argocd/. Fixtures (frozen worlds) and
+# mode: suite — reads the COMMITTED tree: the two pins in argocd/components/agent-images/
+# (images.env + the Component's `images:` names), the launchers' fallback defaults, and every
+# reference under agents/ and argocd/. Fixtures (frozen worlds) and
 # the TICK-LOG (a journal) are out of scope.
 name: agent-images-not-public
 mode: suite
-source: agents/images.env
+source: argocd/components/agent-images/images.env
 entrypoint: agents/replay/fixtures/agent-images-not-public/suite.sh
 requires:
   - git
+  - yq

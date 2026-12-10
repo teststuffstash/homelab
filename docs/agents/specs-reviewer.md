@@ -209,7 +209,7 @@ intent, the lens and the wheel are today's, and each record says so.
 
 **Where.** The `specs-review-shadow` WorkflowTemplate (`agents/coordinator/specs-review-argo.yaml`)
 runs one cell per submission. It has its own mutex and a 1 h deadline, and the records come back
-as its `shadow` artifact. Its `image` is a runtime parameter from `agents/images.env`: agent-base
+as its `shadow` artifact. Its `image` is a runtime parameter from `argocd/components/agent-images/images.env`: agent-base
 for the opencode/goose cells (the harness image), agent-coordinator for the claude cells (the live
 reviewer's image).
 

@@ -2,10 +2,11 @@
 # Self-test for scripts/jail-cluster.sh — no cluster. A fake `kubectl` on PATH records every call
 # (argv + stdin) and plays the apiserver/pod; the real verb runs against it. Three parts:
 #   1. render   — `run --dry-run` against the contract (ADR-167): kata, nx-01, the pinned dind from
-#                 agents/images.env, the standard ride dind envelope, priority class, deadline bounds
+#                 argocd/components/agent-images/images.env, the standard ride dind envelope, priority
+#                 class, deadline bounds
 #   2. policy   — the rendered pod and every row of scripts/fixtures/jail-cluster/vap-cases.tsv
 #                 through `kyverno apply` of the live admission policy; the policy's dind pin must
-#                 equal agents/images.env
+#                 equal argocd/components/agent-images/images.env
 #   3. verb     — run ships the right files, returns the gate's exit code, copies evidence back and
 #                 deletes the pod (on failure too); create refusals; list / reap / token
 #
@@ -25,9 +26,9 @@ nogrep() { ! grep -q "$@"; }
 all() { local c; for c in "$@"; do eval "$c" || return 1; done; }   # all '<test>' '<test>' … (each one shell test)
 export JAIL_CLUSTER_SESSION=selftest
 
-# The pinned dind, read from its home (not from the verb): agents/images.env.
-PIN="$(sed -n 's/^AGENT_DIND_IMAGE=//p' "$ROOT/agents/images.env")"
-[ -n "$PIN" ] || { echo "jail-cluster-test: no AGENT_DIND_IMAGE in agents/images.env"; exit 1; }
+# The pinned dind, read from its home (not from the verb): argocd/components/agent-images/images.env.
+PIN="$(sed -n 's/^AGENT_DIND_IMAGE=//p' "$ROOT/argocd/components/agent-images/images.env")"
+[ -n "$PIN" ] || { echo "jail-cluster-test: no AGENT_DIND_IMAGE in argocd/components/agent-images/images.env"; exit 1; }
 
 echo "1. render"
 M="$TMP/pod.yaml"
@@ -45,7 +46,7 @@ check "no SA token in the pod"                      [ "$(y .spec.automountServic
 check "runs as the empty SA jail-cluster-runner"    [ "$(y .spec.serviceAccountName)" = "jail-cluster-runner" ]
 check "every emptyDir has a sizeLimit"              [ "$(y '[.spec.volumes[] | select(has("emptyDir")) | select(.emptyDir.sizeLimit == null)] | length')" = "0" ]
 check "runner bounds its ephemeral-storage"         [ "$(y '.spec.containers[0].resources.limits."ephemeral-storage"')" = "10Gi" ]
-check "dind image = agents/images.env pin"          [ "$(y '.spec.initContainers[] | select(.name == "dind") | .image')" = "$PIN" ]
+check "dind image = the images.env pin"              [ "$(y '.spec.initContainers[] | select(.name == "dind") | .image')" = "$PIN" ]
 check "dind is a native sidecar"                    [ "$(y '.spec.initContainers[] | select(.name == "dind") | .restartPolicy')" = "Always" ]
 # the standard docker ride's dind envelope — 2560Mi request == limit (docs/agents/agentstack.md, rideSize)
 check "dind memory 2560Mi request == limit"         [ "$(y '.spec.initContainers[] | select(.name == "dind") | .resources.requests.memory + "/" + .resources.limits.memory')" = "2560Mi/2560Mi" ]
@@ -62,7 +63,7 @@ bash "$SUT" run --name 'Sub Agent_7!' --dry-run > "$TMP/c.yaml"
 check "name sanitized to a DNS label"               [ "$(yq -r .metadata.name "$TMP/c.yaml")" = "jc-selftest-sub-agent-7" ]
 
 echo "2. policy"
-check "policy dind pin == agents/images.env"        grep -qF "'$PIN'" "$POLICY"
+check "policy dind pin == the images.env pin"        grep -qF "'$PIN'" "$POLICY"
 verdict() {  # verdict <pod-file> → $GOT = pass|fail|skip|error, the kyverno output in $KOUT (no subshell)
   KOUT="$(kyverno apply "$POLICY" --resource "$1" 2>&1)"
   local sum p f e

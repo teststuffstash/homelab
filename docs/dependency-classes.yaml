@@ -43,9 +43,9 @@ classes:
     name: In-cluster images, GitOps
     extract: images_gitops
     where: "`image:` in `argocd/resources/**/*.yaml` + `agents/coordinator/*.yaml` (third-party refs; first-party = class 3)"
-    manager: "kubernetes (`managerFilePatterns` over `argocd/resources/**/*.yaml` since 2026-10-04) / none for `agents/coordinator/*.yaml` (codeowner-gated `/agents/`, kept out of the pattern) or agents/images.env (class 3)"
+    manager: "kubernetes (`managerFilePatterns` over `argocd/resources/**/*.yaml` since 2026-10-04) / none for `agents/coordinator/*.yaml` (codeowner-gated `/agents/`, kept out of the pattern) or argocd/components/agent-images/images.env (class 3)"
     proof_head_prefixes: ["renovate/"]
-    proof_paths: ["argocd/resources/", "agents/coordinator/", "agents/images.env"]
+    proof_paths: ["argocd/resources/", "agents/coordinator/", "argocd/components/agent-images/"]
     proposer: {status: ok, text: "Renovate `kubernetes` manager over `argocd/resources/**` (renovate-global.json, 2026-10-04): digest → `automerge`, patch/minor → `deps-review`, majors → the un-armed catch-all; first-party `ghcr.io/teststuffstash/**` refs disabled (class 3's deploy-pin PR owns them). `agents/coordinator/*.yaml` is outside the pattern (`/agents/` is codeowner-gated — a PR there would park on the human the lane removes; no third-party ref lives there today)"}
     merge_gate: {status: ok, text: "digest → `automerge` (reflex), version minor → `deps-review`, major → un-armed (renovate-global.json)"}
     deploy_edge: {status: ok, text: "ArgoCD auto-sync of the manifest — path-scoped per resource dir"}
@@ -56,10 +56,10 @@ classes:
   - id: 3
     name: First-party images
     extract: first_party_images
-    where: "`agents/images.env` (agent-base, agent-coordinator) + every `image: ghcr.io/teststuffstash/…` or `registry.teststuff.net/agent-…` ref the deploy-pin sweep must reach (`argocd/**`, `agents/coordinator/*.yaml`)"
+    where: "`argocd/components/agent-images/` (agent-base, agent-coordinator: images.env + the kustomize Component every in-cluster consumer lists, FU-328) + every `image: ghcr.io/teststuffstash/…` or `registry.teststuff.net/agent-…` ref the deploy-pin sweep must reach (`argocd/**`, `agents/coordinator/*.yaml`)"
     manager: "n/a — the deploy-pin PR (ADR-084); Renovate never touches our own artifacts (a `2026.<m>.<d>-g<sha>` tag does not order)"
     proof_head_prefixes: ["deploy/", "runner-image-pin"]
-    proof_paths: ["agents/images.env", "argocd/platform/arc-runners", "agents/coordinator/", "argocd/resources/agent-gateway/"]
+    proof_paths: ["argocd/components/agent-images/", "agents/images.env", "argocd/platform/arc-runners", "agents/coordinator/", "argocd/resources/agent-gateway/"]
     proposer: {status: ok, text: "the image repo's `deploy-pin` job (agent-runtime → agent-base, agent-coordinator), `runner-image.yaml` (arc-runner) and `gateway-image.yaml` (agent-gateway — the kustomize `newTag` in argocd/resources/agent-gateway/, `deploy/agent-gateway`) open `deploy/*` / `runner-image-pin` PRs; weekly `schedule` rebuilds since 2026-09-27"}
     merge_gate: {status: ok, text: "`automerge`+`dependencies` → automerge stamp (MP-T15) → CI-green auto-merge (`pin-only-lint` guards the diff shape)"}
     deploy_edge: {status: ok, text: "ArgoCD auto-sync; the deploy-pin sweep bumps every mirrored literal by git-grep (images.env header) — a ref with a DIFFERENT tag than images.env is one the sweep missed (⚠ on the row)"}

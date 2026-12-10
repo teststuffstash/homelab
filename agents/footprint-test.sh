@@ -173,8 +173,11 @@ expect_classify "codeowner-merge"  "tofu-github"             "tofu/github/main.t
 expect_classify "machine-merge"    "tofu-cloudflare"         "tofu/cloudflare/dns.tf"
 
 # Carve-outs (unowned in CODEOWNERS — machine-merge)
-expect_classify "machine-merge"    "images-env"              "agents/images.env"
 expect_classify "machine-merge"    "kustomization"           "agents/coordinator/kustomization.yaml"
+# … and the agent-images pin pair (FU-328): unowned with no carve-out — no CODEOWNERS rule names
+# argocd/components/, so the deploy-pin lane keeps auto-merging
+expect_classify "machine-merge"    "images-env"              "argocd/components/agent-images/images.env"
+expect_classify "machine-merge"    "agent-images-pin"        "argocd/components/agent-images/kustomization.yaml"
 
 # Mixed footprint — highest tier wins
 expect_classify "codeowner-author" "mixed-author-wins"       "docs/agents/, .github/workflows/"

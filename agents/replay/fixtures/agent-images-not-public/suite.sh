@@ -8,13 +8,22 @@ bad() { echo "✗ $*"; rc=1; }
 HOME_REG='registry.teststuff.net/'
 PUBLIC_RE='ghcr\.io/teststuffstash/agent-(base|coordinator)'
 
-# ── 1. the two pins every launcher sources.
+PINS=argocd/components/agent-images
+
+# ── 1. the two pins every launcher sources, and the Component every kustomize consumer reads.
 for var in AGENT_BASE_IMAGE AGENT_COORDINATOR_IMAGE; do
-  val="$(grep -m1 "^${var}=" agents/images.env | cut -d= -f2-)"
+  val="$(grep -m1 "^${var}=" "$PINS/images.env" | cut -d= -f2-)"
   case "$val" in
     "${HOME_REG}"agent-*:*) ok "$var is pinned on ${HOME_REG%/} ($val)" ;;
-    "") bad "$var has no pin in agents/images.env" ;;
+    "") bad "$var has no pin in $PINS/images.env" ;;
     *)  bad "$var is pinned outside ${HOME_REG%/}: $val" ;;
+  esac
+done
+names="$(yq -r '.images[].name' "$PINS/kustomization.yaml" 2>/dev/null)" || names=""
+for img in agent-base agent-coordinator; do
+  case $'\n'"$names"$'\n' in
+    *$'\n'"${HOME_REG}${img}"$'\n'*) ok "the Component pins ${HOME_REG}${img}" ;;
+    *) bad "$PINS/kustomization.yaml has no images: entry named ${HOME_REG}${img} (names: ${names:-<unreadable>})" ;;
   esac
 done
 

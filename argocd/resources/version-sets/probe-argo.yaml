@@ -3,7 +3,8 @@
 #   1. `pins`  reads homelab master (images.env, the version-set stamp, the jail's devbox.lock) and
 #              the live apiserver version, pushes the reference groups, emits the consumer list;
 #   2. `probe` runs ONCE PER CONSUMER IMAGE, inside that image (`image: {{item.image}}` from
-#              agents/images.env — the exact tags the launchers pin), and pushes what it ships.
+#              argocd/components/agent-images/images.env — the exact tags the launchers pin), and
+#              pushes what it ships.
 # No first-party tag is written here: the pinned images arrive as a runtime parameter, so this file
 # never needs a deploy-pin sweep and never drifts from what the cluster runs.
 #

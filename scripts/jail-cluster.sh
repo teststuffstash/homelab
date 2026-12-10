@@ -67,7 +67,7 @@ render() {   # render <pod> <name> <deadline> → manifest on stdout
   dock="$(awk 'f && $0 == "# >>>REPLAY:fu088-gates>>>" {exit} f {print} $0 == "ride_size_envelope" {f = 1}' "$SRC")"
   [ -n "$ride" ] && [ -n "$dock" ] || die "cannot extract the docker-mode fragments from $SRC (sentinels moved?)"
   # shellcheck disable=SC1091
-  . "$ROOT/agents/images.env"
+  . "$ROOT/argocd/components/agent-images/images.env"
   # shellcheck disable=SC2034  # inputs read (and outputs written) by the eval'd agent-session.sh spans
   local DOCKER=1 RIDE_SIZE=standard AFFINITY="" AGENT_REQUESTS="" AGENT_LIMITS="" DIND_REQUESTS="" DIND_LIMITS=""
   local KATA_BLOCK="" DOCKER_ENV="" DOCKER_MOUNT="" DOCKER_VOLUMES="" DIND_CONTAINER=""

@@ -120,43 +120,47 @@ for kdir in agents/coordinator; do
   echo "manifest-lint: kustomization completeness OK (${kdir})"
 done
 
-# ── agent-coordinator image-pin equality (FU-152 ruling, homelab#2566) ───────────────────────
-# FU-152's ruling: the coordinator image has TWO homes, held equal by a rule. Kustomize supplies the
-# tag for everything under agents/coordinator/ (those manifests reference the image UNTAGGED), but it
-# cannot reach the literals OUTSIDE that directory — the per-stack loop CronWorkflows in
-# argocd/resources/agentstack/composition.yaml and the registry-cache gc-mirrors CronJob — nor
-# agents/images.env. Those are hand-written pins, and they drifted: on 2026-10-14 the Composition sat
-# at 2026.8.7 and gc-mirrors at 2026.7.25 while the kustomize newTag was 2026.10.12, because the
+# ── agent image-pin equality (FU-152 ruling, homelab#2566; both images since FU-328) ──────────
+# FU-152's ruling: an agent image has more than one home, held equal by a rule. The agent-images
+# Component (argocd/components/agent-images/kustomization.yaml — one flow-style `newTag` line per
+# image) supplies the tag to every kustomize consumer (agents/coordinator/, the lease reader + hooks
+# reference the images UNTAGGED), but kustomize cannot reach the literals OUTSIDE them — the
+# per-stack loop CronWorkflows in argocd/resources/agentstack/composition.yaml and the
+# registry-cache gc-mirrors CronJob — nor images.env beside the Component, which the launchers
+# source. Those are hand-written pins, and they drifted: on 2026-10-14 the Composition sat at
+# 2026.8.7 and gc-mirrors at 2026.7.25 while the kustomize newTag was 2026.10.12, because the
 # deploy-pin sweep rewrote only the two kustomize-reachable files. A stale literal is invisible:
-# ArgoCD reports Synced+Healthy and the CronWorkflow runs a two-month-old toolchain.
+# ArgoCD reports Synced+Healthy and the CronWorkflow runs a two-month-old toolchain. FU-328 made
+# the Component's line and images.env TWO files one deploy-pin writes per image — the same rule
+# holds them equal, for agent-base exactly as for agent-coordinator.
 #
-# The rule: every TAGGED `registry.teststuff.net/agent-coordinator:<tag>` literal in the repo's
-# manifests equals agents/coordinator/kustomization.yaml's newTag for that image. Scope is the
-# manifests (*.yaml/*.yml) plus any images.env — the pin homes the sweep writes. Deliberately NOT in
-# scope, each for a reason:
+# The rule, per image in AGENT_PIN_IMAGES: every TAGGED `<image>:<tag>` literal in the repo's
+# manifests equals the Component's newTag for that image. Scope is the manifests (*.yaml/*.yml)
+# plus any images.env — the pin homes the sweep writes. Deliberately NOT in scope, each for a
+# reason:
 #   * `*/fixtures/*` — frozen test worlds (gate-drift.sh's is_test() convention); a fixture that pins
 #     an old tag is the POINT of the fixture.
 #   * the `:latest` fallback default in agents/{coordinator,reviewer}-session.sh — a runtime default,
 #     not a pin, and not a manifest.
-#   * UNTAGGED references (agents/coordinator/*.yaml, chart-revert, the lease hooks) — kustomize
-#     supplies those tags; there is no literal to compare.
-COORD_IMAGE='registry.teststuff.net/agent-coordinator'
-COORD_IMAGE_RE='registry\.teststuff\.net/agent-coordinator'
-COORD_KUSTOMIZATION='agents/coordinator/kustomization.yaml'
+#   * UNTAGGED references (agents/coordinator/*.yaml, chart-revert, the lease reader + hooks) —
+#     kustomize supplies those tags; there is no literal to compare. (chart-revert's own
+#     deliberately lagging `newTag` is a block-style kustomize entry, not a literal: not compared.)
+AGENT_PIN_COMPONENT='argocd/components/agent-images/kustomization.yaml'
+AGENT_PIN_IMAGES='registry.teststuff.net/agent-coordinator registry.teststuff.net/agent-base'
 
-# coord_pin_newtag <root> — the kustomize newTag for the coordinator image (empty if absent).
-coord_pin_newtag() {
-  yq -r ".images[]? | select(.name == \"${COORD_IMAGE}\") | .newTag" \
-    "$1/$COORD_KUSTOMIZATION" 2>/dev/null | head -1
+# agent_pin_newtag <root> <image> — the Component's newTag for <image> (empty if absent).
+agent_pin_newtag() {
+  yq -r ".images[]? | select(.name == \"$2\") | .newTag" "$1/$AGENT_PIN_COMPONENT" 2>/dev/null | head -1
 }
 
-# coord_pin_check <root> — paths relative to <root> on stdin. Prints one `file:line: tag` line per
-# literal that disagrees with the newTag; returns 1 if any (0 when every literal agrees).
-coord_pin_check() {
-  local root="$1" want f hit ln tag bad=0
-  want="$(coord_pin_newtag "$root")"
-  if [ -z "$want" ]; then
-    echo "manifest-lint: FAIL — no newTag for ${COORD_IMAGE} in ${COORD_KUSTOMIZATION}: the pin's" >&2
+# agent_pin_check <root> <image> — paths relative to <root> on stdin. Prints one `file:line: tag`
+# line per literal of <image> that disagrees with the newTag; returns 1 if any (0 when all agree).
+agent_pin_check() {
+  local root="$1" image="$2" image_re want f hit ln tag bad=0
+  image_re="$(printf '%s' "$image" | sed 's/[.]/\\./g')"
+  want="$(agent_pin_newtag "$root" "$image")"
+  if [ -z "$want" ] || [ "$want" = null ]; then
+    echo "manifest-lint: FAIL — no newTag for ${image} in ${AGENT_PIN_COMPONENT}: the pin's" >&2
     echo "  source of truth is missing or unreadable, so equality cannot be checked (fail closed)." >&2
     return 1
   fi
@@ -170,72 +174,86 @@ coord_pin_check() {
         printf '    %s:%s: %s (newTag is %s)\n' "$f" "$ln" "$tag" "$want"
         bad=1
       fi
-    done < <(grep -nEo "${COORD_IMAGE_RE}:[^\"'[:space:]]+" "$root/$f" || true)
+    done < <(grep -nEo "${image_re}:[^\"'[:space:]]+" "$root/$f" || true)
   done
   return "$bad"
 }
 
-# --self-test: the equality rule must FAIL on a mismatched literal and PASS on an aligned tree. Runs
-# on EVERY invocation (a temp tree and a few greps) so the failure branch is exercised in the same CI
-# run whose verdict depends on it — a gate whose negative path never runs is decoration (the
-# agents-registration-lint probe-control pattern).
-coord_pin_self_test() {
-  local d tag old out rc=0
-  tag='2026.10.12-gd303a3b5bd8d.27'; old='2026.8.7-gd6dc9ced82f2'
+# --self-test: the equality rule must FAIL on a mismatched literal and PASS on an aligned tree, for
+# EACH image. Runs on EVERY invocation (a temp tree and a few greps) so the failure branch is
+# exercised in the same CI run whose verdict depends on it — a gate whose negative path never runs
+# is decoration (the agents-registration-lint probe-control pattern).
+agent_pin_self_test() {
+  local d out rc=0 C B ctag btag old files
+  C='registry.teststuff.net/agent-coordinator'; B='registry.teststuff.net/agent-base'
+  ctag='2026.10.12-gd303a3b5bd8d.27'; btag='2026.12.7-g8adf6c117731.145'; old='2026.8.7-gd6dc9ced82f2'
   d="$(mktemp -d)"
-  mkdir -p "$d/agents/coordinator" "$d/argocd/resources/agentstack" "$d/argocd/resources/registry-cache"
-  printf 'images:\n  - name: %s\n    newTag: %s\n' "$COORD_IMAGE" "$tag" > "$d/$COORD_KUSTOMIZATION"
-  printf 'kind: X\nimage: %s:%s\n' "$COORD_IMAGE" "$tag" > "$d/argocd/resources/agentstack/composition.yaml"
-  printf 'kind: X\nimage: %s:%s\n' "$COORD_IMAGE" "$tag" > "$d/argocd/resources/registry-cache/gc-mirrors.yaml"
-  printf 'AGENT_COORDINATOR_IMAGE=%s:%s\n' "$COORD_IMAGE" "$tag" > "$d/agents/images.env"
-  local files="$COORD_KUSTOMIZATION
+  mkdir -p "$d/argocd/components/agent-images" "$d/argocd/resources/agentstack" "$d/argocd/resources/registry-cache"
+  aligned() {   # the aligned tree: the Component (flow style, as the deploy-pins write it) + the literals
+    printf 'images:\n  # c\n  - { name: %s, newTag: %s }\n  # b\n  - { name: %s, newTag: %s }\n' "$C" "$ctag" "$B" "$btag" > "$d/$AGENT_PIN_COMPONENT"
+    printf 'kind: X\nimage: %s:%s\nimage: %s:%s\n' "$C" "$ctag" "$B" "$btag" > "$d/argocd/resources/agentstack/composition.yaml"
+    printf 'kind: X\nimage: %s:%s\n' "$C" "$ctag" > "$d/argocd/resources/registry-cache/gc-mirrors.yaml"
+    printf 'AGENT_BASE_IMAGE=%s:%s\n# c\nAGENT_COORDINATOR_IMAGE=%s:%s\n' "$B" "$btag" "$C" "$ctag" > "$d/argocd/components/agent-images/images.env"
+  }
+  files="$AGENT_PIN_COMPONENT
 argocd/resources/agentstack/composition.yaml
 argocd/resources/registry-cache/gc-mirrors.yaml
-agents/images.env"
-  # positive control: the aligned tree passes.
-  if ! printf '%s\n' "$files" | coord_pin_check "$d" >/dev/null; then
-    echo "manifest-lint: SELF-TEST FAILED — the aligned fixture did not pass" >&2; rc=1
-  fi
-  # negative control 1: a stale literal in a manifest fails AND names file:line.
-  if [ "$rc" = 0 ]; then
-    printf 'kind: X\nimage: %s:%s\n' "$COORD_IMAGE" "$old" > "$d/argocd/resources/agentstack/composition.yaml"
-    out="$(printf '%s\n' "$files" | coord_pin_check "$d" || true)"
-    case "$out" in
-      *"argocd/resources/agentstack/composition.yaml:2:"*) ;;
-      *) echo "manifest-lint: SELF-TEST FAILED — a stale Composition literal did not fail naming file:line (got: ${out:-<no output>})" >&2; rc=1;;
+argocd/components/agent-images/images.env"
+  # expect_fail <image> <want-in-output> <what> — the current tree must fail for <image>, naming it.
+  expect_fail() {
+    local frc=0
+    out="$(printf '%s\n' "$files" | agent_pin_check "$d" "$1" 2>&1)" || frc=$?
+    case "$frc:$out" in
+      0:*) echo "manifest-lint: SELF-TEST FAILED — $3 passed (exit 0) instead of failing" >&2; rc=1;;
+      *"$2"*) ;;
+      *) echo "manifest-lint: SELF-TEST FAILED — $3 did not fail naming $2 (got: ${out:-<no output>})" >&2; rc=1;;
     esac
-  fi
-  # negative control 2: images.env is IN scope (the FU-152 ruling names it explicitly).
-  if [ "$rc" = 0 ]; then
-    printf 'kind: X\nimage: %s:%s\n' "$COORD_IMAGE" "$tag" > "$d/argocd/resources/agentstack/composition.yaml"
-    printf 'AGENT_COORDINATOR_IMAGE=%s:%s\n' "$COORD_IMAGE" "$old" > "$d/agents/images.env"
-    out="$(printf '%s\n' "$files" | coord_pin_check "$d" || true)"
-    case "$out" in
-      *"agents/images.env:1:"*) ;;
-      *) echo "manifest-lint: SELF-TEST FAILED — a stale images.env literal did not fail naming file:line (got: ${out:-<no output>})" >&2; rc=1;;
-    esac
-  fi
-  # negative control 3: no newTag at all is a FAIL, not a silent pass (fail closed).
-  if [ "$rc" = 0 ]; then
-    printf 'images:\n  - name: ghcr.io/other/thing\n    newTag: %s\n' "$tag" > "$d/$COORD_KUSTOMIZATION"
-    if printf '%s\n' "$files" | coord_pin_check "$d" >/dev/null 2>&1; then
-      echo "manifest-lint: SELF-TEST FAILED — a missing newTag passed instead of failing closed" >&2; rc=1
+  }
+  # positive control: the aligned tree passes, for both images.
+  aligned
+  for img in "$C" "$B"; do
+    if ! printf '%s\n' "$files" | agent_pin_check "$d" "$img" >/dev/null; then
+      echo "manifest-lint: SELF-TEST FAILED — the aligned fixture did not pass for $img" >&2; rc=1
     fi
-  fi
+  done
+  # negative control 1: a stale coordinator literal in a manifest fails AND names file:line.
+  aligned; sed -i "s#$C:$ctag#$C:$old#" "$d/argocd/resources/agentstack/composition.yaml"
+  expect_fail "$C" "argocd/resources/agentstack/composition.yaml:2:" "a stale coordinator Composition literal"
+  # negative control 2: images.env is IN scope (the FU-152 ruling names it explicitly).
+  aligned; sed -i "s#$C:$ctag#$C:$old#" "$d/argocd/components/agent-images/images.env"
+  expect_fail "$C" "argocd/components/agent-images/images.env:3:" "a stale AGENT_COORDINATOR_IMAGE"
+  # negative control 3 (FU-328): agent-base is held the same way — a stale AGENT_BASE_IMAGE fails…
+  aligned; sed -i "s#$B:$btag#$B:$old#" "$d/argocd/components/agent-images/images.env"
+  expect_fail "$B" "argocd/components/agent-images/images.env:1:" "a stale AGENT_BASE_IMAGE"
+  # … and so does a stale agent-base Composition literal.
+  aligned; sed -i "s#$B:$btag#$B:$old#" "$d/argocd/resources/agentstack/composition.yaml"
+  expect_fail "$B" "argocd/resources/agentstack/composition.yaml:3:" "a stale agent-base Composition literal"
+  # negative control 4 (FU-328): the Component line moved WITHOUT images.env (a half-bumped pin).
+  aligned; sed -i "s#name: $B, newTag: $btag#name: $B, newTag: $old#" "$d/$AGENT_PIN_COMPONENT"
+  expect_fail "$B" "argocd/components/agent-images/images.env:1:" "a Component agent-base line ahead of images.env"
+  # negative control 5: no newTag for an image is a FAIL, not a silent pass (fail closed) — each image.
+  for img in "$C" "$B"; do
+    aligned; grep -vF "name: $img," "$d/$AGENT_PIN_COMPONENT" > "$d/k.tmp" && mv "$d/k.tmp" "$d/$AGENT_PIN_COMPONENT"
+    if printf '%s\n' "$files" | agent_pin_check "$d" "$img" >/dev/null 2>&1; then
+      echo "manifest-lint: SELF-TEST FAILED — a missing newTag for $img passed instead of failing closed" >&2; rc=1
+    fi
+  done
   rm -rf "$d"
   return "$rc"
 }
-coord_pin_self_test || exit 1
+agent_pin_self_test || exit 1
 
 # The scan set: tracked manifests + any images.env, minus the frozen fixture worlds. `--others` so a
 # locally-added-but-unstaged manifest is seen too (CI's tree is fully committed either way).
-coord_files="$(git ls-files -z --cached --others --exclude-standard | tr '\0' '\n' \
+pin_files="$(git ls-files -z --cached --others --exclude-standard | tr '\0' '\n' \
   | grep -E '(\.ya?ml$|(^|/)images\.env$)' | grep -Ev '(^|/)fixtures/' || true)"
-[ -n "$coord_files" ] || { echo "manifest-lint: FAIL — the coordinator pin scan selected no files; the file list is broken (fail closed)" >&2; exit 1; }
-if ! coord_out="$(printf '%s\n' "$coord_files" | coord_pin_check .)"; then
-  echo "manifest-lint: FAIL — agent-coordinator image literal(s) disagree with ${COORD_KUSTOMIZATION}'s" >&2
-  echo "  newTag (FU-152: two homes, one rule — the deploy-pin sweep rewrites them together):" >&2
-  printf '%s\n' "$coord_out" >&2
-  exit 1
-fi
-echo "manifest-lint: agent-coordinator image pins OK (every literal equals the kustomize newTag)"
+[ -n "$pin_files" ] || { echo "manifest-lint: FAIL — the agent image pin scan selected no files; the file list is broken (fail closed)" >&2; exit 1; }
+for img in $AGENT_PIN_IMAGES; do
+  if ! pin_out="$(printf '%s\n' "$pin_files" | agent_pin_check . "$img")"; then
+    echo "manifest-lint: FAIL — ${img} image literal(s) disagree with ${AGENT_PIN_COMPONENT}'s" >&2
+    echo "  newTag (FU-152/FU-328: one pin, several homes, one rule — the deploy-pin writes them together):" >&2
+    printf '%s\n' "$pin_out" >&2
+    exit 1
+  fi
+done
+echo "manifest-lint: agent image pins OK (every agent-coordinator / agent-base literal equals the Component's newTag)"

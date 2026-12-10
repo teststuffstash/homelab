@@ -97,7 +97,8 @@ why the admission policy must exist.
   in). The egress policy limits *where*, not *what*. The shipped tree is therefore filtered, and it
   must never contain a credential.
 - **agent-base is pinned by tag shape, not one tag** — release tags from the authenticated-push
-  registry only; the exact pin would need a second copy of the auto-bumped `agents/images.env` line.
+  registry only; the exact pin would need a second copy of the auto-bumped
+  `argocd/components/agent-images/images.env` line.
 - **Nothing enforces that `jail-cluster-runner` stays unbound** — admission cannot see RBAC; a
   binding to it is a review finding.
 
@@ -117,8 +118,8 @@ extraction contract) and the docker-mode block between the bare `ride_size_envel
 `REPLAY:fu088-gates` sentinel — and evaluates them with `DOCKER=1`, `RIDE_SIZE=standard`. A change to
 the ride's dind (mirrors, mknod, the block PVC) reaches jail clusters with no edit here; a change that
 breaks the extraction fails the verb loudly. The one duplicated fact is the dind image pin, which CEL
-cannot read from `agents/images.env`: `scripts/jail-cluster-test.sh` fails when the policy's pin and
-`AGENT_DIND_IMAGE` differ.
+cannot read from `argocd/components/agent-images/images.env`: `scripts/jail-cluster-test.sh` fails
+when the policy's pin and `AGENT_DIND_IMAGE` differ.
 
 ## Checks
 

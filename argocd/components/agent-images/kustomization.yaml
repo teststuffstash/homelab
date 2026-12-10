@@ -1,0 +1,34 @@
+# agent-images — THE agent image pins, read by every in-cluster consumer (FU-328, FU-152).
+#
+# A kustomize Component: a consumer lists this directory under `components:` and carries no
+# `images:` / `configurations:` entry of its own for these two images. Consumers today:
+# agents/coordinator/ (the coordinator subsystem + the island intake sitting's agent-base pods),
+# argocd/resources/upgrade-lease-reader/ and argocd/resources/kube-prometheus-stack-lease/hooks/.
+# NOT argocd/resources/chart-revert/ — it reverts the coordinator pin, so it must keep running the
+# tag it ran before the bump (its own kustomization holds a deliberately lagging pin).
+#
+# ⚠ TWO FILES HOLD THE PIN, because the kustomize images transformer cannot read an env file:
+# images.env (beside this file; the launchers and the probes source it) and the `images:` lines
+# below. The two image repos' deploy-pins (agent-runtime → agent-base, agent-coordinator →
+# agent-coordinator) write BOTH in the same commit, and scripts/manifest-lint.sh holds them equal.
+#
+# ⚠ THE `images:` LINES ARE A CONTRACT WITH THOSE DEPLOY-PINS. Each pin is ONE flow-style line,
+# exactly `  - { name: <image>, newTag: <tag> }`, and the producers rewrite it by name
+# (`sed -E "s#(name: ${IMG}, newTag: )[^ }]+#\1${TAG}#"`). Keep the field order, the spacing and
+# the one-line form. And keep a comment line between the two pins: a version-set stamp opens both
+# deploy-pins at once from the same master, and git conflicts on ADJACENT changed lines (the
+# images.env header; replayed by agents/replay/fixtures/images-env-concurrent-pins).
+#
+# image-paths.yaml REPLACES kustomize's built-in image paths (its header has why); it lists the
+# standard PodSpec shapes too, so a plain Deployment/CronJob/Job consumer renders tagged as well.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+configurations:
+  - image-paths.yaml
+
+images:
+  # agent-coordinator — coordinator/reviewer/reflex pods, the lease reader + hooks (agent-coordinator's deploy-pin).
+  - { name: registry.teststuff.net/agent-coordinator, newTag: 2026.12.7-g77e2e4a83f32.51 }
+  # agent-base — the island intake sitting's pods (agent-runtime's deploy-pin).
+  - { name: registry.teststuff.net/agent-base, newTag: 2026.12.7-g8adf6c117731.145 }

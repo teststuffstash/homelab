@@ -1822,9 +1822,11 @@ devbox run infisical-secret COORDINATOR_CLAUDE_OAUTH_TOKEN="$(claude setup-token
 
 The image is built + pushed by CI in the
 [`agent-coordinator`](https://github.com/teststuffstash/agent-coordinator) repo and **pinned by version**
-(`2026.<m>.<d>-g<sha>`, off `:latest`) in `agents/images.env` (the session scripts) +
-`agents/coordinator/kustomization.yaml` `newTag` (every in-cluster manifest, ArgoCD-synced); the
-repo's `build-image.yaml` `deploy-pin` job opens the homelab bump PR (FU-051). The image lives on
+(`2026.<m>.<d>-g<sha>`, off `:latest`) in the agent-images Component,
+`argocd/components/agent-images/`: `images.env` (the session scripts) + the Component's
+`kustomization.yaml` `newTag` line (every in-cluster consumer lists the Component — this directory,
+the lease reader and hooks; ArgoCD-synced). The repo's `build-image.yaml` `deploy-pin` job writes
+both in one homelab bump PR (FU-051, FU-328); `scripts/manifest-lint.sh` holds them equal. The image lives on
 `registry.teststuff.net` (LAN-only, anonymous pull), never on ghcr: it carries the Claude Code binary. `coordinator-git` and `coordinator-claude` are both GitOps'd via ESO (`git-token.yaml`,
 `claude-token.yaml` — the latter folded into Infisical 2026-07-12, FU-001 leg A).
 
