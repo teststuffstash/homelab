@@ -668,6 +668,9 @@ kube-state-metrics:
       - apiGroups: [longhorn.io]
         resources: [engineimages, volumes, nodes]
         verbs: [list, watch]
+      - apiGroups: [kargo.akuity.io]
+        resources: [stages]
+        verbs: [list, watch]
   customResourceState:
     enabled: true
     config:
@@ -691,6 +694,36 @@ kube-state-metrics:
                       type: [type]
                       reason: [reason]
                     valueFrom: [status]
+          # Kargo Stage auto-promotion holds (oracle handoff 2026-11-30, oracle-fleet#1095): a
+          # Promotion of a Freight other than the candidate (a step-back) pauses the Stage's
+          # auto-promotion until the candidate is promoted again, and only the Kargo UI said so —
+          # Kargo's own metrics carry `project` alone. One series, value 1, per entry of the
+          # `.status.autoPromotionHolds` MAP (key = the held origin, "Warehouse/<name>"); the field
+          # is absent on a Stage with no hold, so no hold = no series. Info on a map: KSM v2.20
+          # registry_factory.go compiledInfo.Values emits one sample per key with labelFromKey +
+          # labelsFromPath. `actor` is who made the holding Promotion
+          # ("kubernetes:system:serviceaccount:<ns>:<sa>" for a workflow). Rules are the stack's
+          # (oracle-iac `KargoProdPromotionHeld`).
+          - groupVersionKind:
+              group: kargo.akuity.io
+              version: v1alpha1
+              kind: Stage
+            metricNamePrefix: kube_kargo_stage
+            labelsFromPath:
+              namespace: [metadata, namespace]
+              stage: [metadata, name]
+            metrics:
+              - name: auto_promotion_hold
+                help: "Kargo Stage .status.autoPromotionHolds — 1 per held Freight origin while auto-promotion is paused for it"
+                each:
+                  type: Info
+                  info:
+                    path: [status, autoPromotionHolds]
+                    labelFromKey: origin
+                    labelsFromPath:
+                      actor: [actor]
+                      freight: [freightName]
+                      promotion: [promotionName]
           # GitHub-token mirror belt (oracle handoff 2026-09-22): every ExternalSecret's last
           # successful sync as a unix timestamp (KSM parses the RFC3339 `.status.refreshTime`).
           # `target` + the first `remoteRef.key` let a MIRROR (kubernetes-provider store reading
