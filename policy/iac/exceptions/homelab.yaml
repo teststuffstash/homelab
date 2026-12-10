@@ -77,6 +77,7 @@ spec:
           'alloy-logs-reader',
           'eso-retro-git-reader-ssrr',
           'eso-kargo-git-reader-ssrr', // kargo git-token mirror (argocd/resources/kargo-prod/git-token.yaml) → the eso-transcripts-reader-ssrr role
+          'eso-oracle-prod-git-reader-ssrr', // the oracle prod-step-back issues-token mirror (agents/coordinator/oracle-prod-git.yaml) → the eso-transcripts-reader-ssrr role
           'eso-transcripts-reader-ssrr',
           'island-intake-read', // homelab#3577 (see the ClusterRole above)
           'island-intake-read-app', // homelab#3577: the same SA on agent-read-app
