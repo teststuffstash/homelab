@@ -56,7 +56,9 @@ The dispatch prompt names them:
   its cause, never by applying an instance's act (ADR-148).
 - `reread:` `<owner/repo>#<n>` … — island issues that an earlier outcome left waiting on the operator
   (`agent/blocked`, or a standing `intake: seat`) for `INTAKE_REREAD_AGE_D` days or more
-  (`scripts/intake-select.sh --source pile`). A row with `wait: pr-hold` is an issue the loop still
+  (`scripts/intake-select.sh --source pile`). A row with `wait: standing` is a `standing` outcome a
+  person has commented on since (`answered` = that comment's date; ADR-163), offered at the next
+  sitting whatever its age. A row with `wait: pr-hold` is an issue the loop still
   holds whose open PR (`pr`) carries `blocked-on: human` as its newest marker: the wait was
   written on the PR, by a PR lane, and no label shows it (offered only under `INTAKE_PR_HOLDS=1`). A wait is a claim about ONE fact; step R
   re-tests it, and a re-read that changes nothing writes nothing. The morning sitting gets these
@@ -102,28 +104,55 @@ the ledger), each a command to run as written. They are part of this table. A ro
 says `seat-only` is a read your identity cannot make: what it would answer is `deferred (fact)`
 or `Unverified`, never guessed.
 
-Every live read is a GET. A probe that errors is not an empty answer: say which read failed and
-decide on what you have. Never: `docs/agents/` as a corpus, `agents/coordinator/TICK-LOG.md`, other islands, and what
+Every read of a live shared system (the cluster, Prometheus, Alertmanager, Loki, GitHub, the
+buckets) is a GET; what you run inside this pod is not such a read (§A fact nothing holds).
+A probe that errors is not an empty answer: say which read failed and decide on what you have. Never: `docs/agents/` as a corpus, `agents/coordinator/TICK-LOG.md`, other islands, and what
 the facts file's `## Sources` rules out. **A fact you need and cannot find in that set is
 never a guess.** There are two kinds:
 - **A fact the decision stands on** — which means fixes it, how large, whether it fits, whether
   the fix is possible at all. You establish it before a body is written, with the narrowest GET
   that answers it (a cluster read, a Prometheus query, the one ledger or doc section that holds
-  it) — outside the table when it has to be, but never from the Never list above. A read made
+  it) — outside the table when it has to be, but never from the Never list above — or, when no
+  read holds it, by making it (§A fact nothing holds). A read made
   outside the facts file's `## Sources` is reported under **Facts I lacked** with the exact
   command, and a facts-file row for it is the sitting's own edit proposal (the row as it would
-  read, under the same line; a record, not a write). A deciding fact you cannot read leaves the input with no write:
+  read, under the same line; a record, not a write). A deciding fact you can neither read nor make leaves the input with no write:
   the report lists it `deferred (fact)` with the fact and where it lives (receipt line
-  `deferred`). It is never handed to the worker.
+  `deferred`). It is never handed to the worker, and it is never the reason for a `standing`.
 - **Any other fact** goes under `Unverified` and into **Facts I lacked** (step 3), never a wider
   read.
 
 **Gathering is a subagent's job when it is more than a few reads.** A deciding fact that takes a
 survey (several objects, a ledger plus the live thing, a sibling's history) goes to a subagent of
-this sitting — your own Agent tool, no model override, read-only — briefed with the one question,
+this sitting — your own Agent tool, no model override, read-only (it writes to no shared system;
+scratch files in this pod are its own) — briefed with the one question,
 where the answer lives, and the shape to return it in (the numbers and their sources, no
 recommendation). You decide on what it returns and cite it in the body. Never `file` a research
-issue, and never queue a ride, for a fact a subagent can read in this sitting.
+issue, and never queue a ride, for a fact a subagent can read or make in this sitting.
+
+### A fact nothing holds — make it in this pod (ADR-172)
+
+A deciding fact that is the result of running something (does this input validate against that
+schema, does the test pass on that revision, does the package install) is made here, by you or
+by a subagent of this sitting. "Read-only" and "GET" in this brief bound your writes to shared
+systems; they say nothing about this pod.
+
+- **Allowed, because the pod allows it:** a scratch copy of the tree outside the clones
+  (`git archive <sha> | tar -x -C <a new directory under /tmp>`), a throwaway test or script
+  there, a package installed for the run (`uv run --no-project --with <pkg>`, `devbox add` in the
+  scratch directory), a public file fetched, a GET of a live endpoint.
+- **Bounded:** one question, written down before the first command; the commands that answer it
+  and no more; no credential in any command beyond the ones the read table already uses; nothing
+  written to a shared system (§Hard limits stand) and nothing changed inside the homelab or the
+  island's clone.
+- **The result is a fact with its source:** the body carries the result, the exact commands and
+  the line of output that decides, where a read would carry its query. An experiment the facts
+  file's `## Sources` has no row for is listed under **Facts I lacked** with the row proposed,
+  exactly as a read outside the table is. It is not a deviation and is not reported as one.
+- **A refused step is the pod's answer.** When the pod refuses a step (a host that does not
+  answer, an install that is denied, a tool that is absent), do not route around it: the input
+  is `deferred (fact)`, and the report names the experiment, the exact command and the step that
+  was refused, so that whoever has the reach runs that one command.
 
 ## Outcomes — exactly one per input
 
@@ -135,7 +164,7 @@ issue, and never queue a ride, for a fact a subagent can read in this sitting.
 | **fold** | two or more inputs are one change (same requirement, same fix) | the SURVIVOR takes the merged body and its outcome; the others get `intake: fold → #<survivor>` and close as duplicate (§Hard limits — whose issue it is) |
 | **close** | the claim no longer holds (live-verified), the work merged since filing, or the honest answer is "leave the `⚑ gap` standing" and nothing live depends on it | `intake: close — <evidence: the line, the PR, the date>` and close (`not planned` for standing gaps; §Hard limits — whose issue it is) |
 | **requeue** | a `reread:` input whose blocker no longer holds and whose work is one ride from done (a salvaged branch, a blocker that was that ride's own) | labels: remove `agent/blocked`, add `agent/queued`; `intake: requeue — <the fact that changed, with its evidence>`, naming the resumable branch when the ride record has one (the next round resumes it) |
-| **standing** | a valid gap the island records honestly and nobody should spend a ride on now | `intake: standing — <why not now>` (the selector skips it from then on); no labels |
+| **standing** | a valid gap the island records honestly and nobody should spend a ride on now | `intake: standing — <why not now>` (the selector skips it until a person comments on it — then it is a `reread:` input); no labels |
 | **split** | one input carries deliverables owned by two or more islands (typically an attribution input) | `file` one issue per island-owned part — its body names the island, narrows `Touches` to that island's paths, `Origin=<the input>`; one `intake: split → #a, #b` comment on the input, then close it (§Hard limits — whose issue it is; an input you may not close stays OPEN, the split comment its outcome). A part owned by ANOTHER island is filed and left for that island's sitting (no labels, no outcome) and is DUMB: that island's title cue, the input's text verbatim, one line naming the part — you never write another island's deliverable; a part owned by yours is decided in this sitting like any other input |
 | **file** | a `text:` input worth an issue, or a parity gap (step 3; `Origin=<the input>`) | create the issue (machine block through the writer, `Origin=<source>` as prose when the source is not an issue), then decide it like any other input in the same sitting — unless ANOTHER island owns it: then title it with that island's cue and leave it for that island's sitting (no labels, no outcome), as `split` does |
 | **forward** | the whole input is another island's (step 0): the fact, gate or path its fix would change is owned there, whatever the filer named | retitle the issue to that island's title cue (its facts file's membership line), nothing else in the body; ONE comment `intake: forward → <island> — <the owned thing, one line>`, quoting the old title. No labels. That island's selector offers it at its next sitting |
@@ -241,7 +270,9 @@ issue, and never queue a ride, for a fact a subagent can read in this sitting.
    it is not "the issue exists".
 
 **R. A `reread:` input — is the wait still true?** Read the comment that parked it (on a
-`pr-hold` row: the PR's newest `blocked-on:` marker, and the failing check it names) and name the
+`pr-hold` row: the PR's newest `blocked-on:` marker, and the failing check it names; on a
+`wait: standing` row: the `standing` comment and every comment after it — the fact to test is
+whether one of them is a ruling (step 3) or supplies what the "why not now" lacked) and name the
 ONE fact it waits on. Then test that fact, not the comment: the ride record (did the work finish?
 what stopped it?), the loop-worker PRs merged since (was the blocker that ride's own?), the alert
 or gauge, the spec line, the ruling the tracker called pending, the done-when the body offers
@@ -484,15 +515,15 @@ sitting share its requirement (the bullet "Read every row the body touches").
   report if …" on a fact you could have read; `Unverified` never holds a fact that would change
   `Touches`, the means or a number in the body. Before you write it, check the ride can do it
   (§What you read — what the ride can do): no `Touches` path the recipe bans, and every read an
-  acceptance line needs is one the pod's reach allows. What the worker cannot read, you read,
-  and it goes into the body as a fact with its source.
+  acceptance line needs is one the pod's reach allows. What the worker cannot read, you read or
+  make (§A fact nothing holds), and it goes into the body as a fact with its source.
 - **Which ⚖ is which.** In an issue body `⚖` marks a row or pin with a plausible alternative
   (rule 4) — a flag for the specs reviewer on a choice already made, never an open question. A
   fork on step 3's list is not a `⚖` in the body: it is `seat`. An island's facts file
   may tighten this (e.g. `⚖` for operator forks only, row alternatives written under
   `Unverified`). A row you could not ground in the page or a merged PR is marked
   `verify during implementation` (rule 10), never asserted — unless the fix depends on it (the
-  row decides the means, `Touches` or a number in the body): that fact is read first, or the
+  row decides the means, `Touches` or a number in the body): that fact is read or made first, or the
   input is `deferred (fact)` (§What you read).
 - **Quote before you author.** Where an existing row, a sibling's row or the page's own text
   already says it, copy it verbatim and name where it came from; author a new table only for what
@@ -614,7 +645,7 @@ Follow the consumer card's three acts exactly, with these pins:
   leaves the input open (nothing of its text is lost or closed).
 - **Idempotent writes.** Re-read labels and the last `intake:` comment immediately before writing;
   an item carrying any `agent/*` label or an earlier outcome is not yours this sitting — unless it
-  came as a `reread:` input, where `agent/blocked` or the `seat` outcome is exactly what you test,
+  came as a `reread:` input, where `agent/blocked`, the `seat` outcome or the answered `standing` is exactly what you test,
   or was reopened by an experiment verdict (§Experiment).
 - **One comment per outcome**, first line `intake: <outcome> — <reason, one line>`; a `seat` adds
   `blocked-on: human` — or `blocked-on: issue=<n>` / `pr=<n>` (step 3) — on its own line. A reviewed outcome

@@ -483,6 +483,54 @@ INTAKE_PRS_JSON="$PPRS" INTAKE_REREAD_EVERY_D=2 pile
 [ "$(pk reread)" = "102 103 107 109 115" ] && ok "without INTAKE_PR_HOLDS the pile is the label/ruling waits only (the default)" || bad "pile pr-hold default" "got '$(pk reread)'"
 INTAKE_PR_HOLDS=1 INTAKE_PRS_JSON="$TMP/nowhere.json" pile; rc=$?
 [ "$rc" = 2 ] && ok "INTAKE_PR_HOLDS=1 with an unreadable PR list is a probe failure (exit 2), never \"no holds\"" || bad "pile rule #6 (prs)" "rc=$rc"
+# a `standing` ruling a person answered (the selector's header, `wait: standing`): an unlabelled member whose
+# LATEST intake ruling is `standing`, with a comment AFTER that ruling whose authorAssociation is OWNER, MEMBER
+# or COLLABORATOR, is a reread — no age floor, `answered` = the newest such comment's date. The ledger hides it
+# only behind an APPLY receipt newer than that comment. Expected values from that header; clock 2026-10-27T05:00Z.
+SISS="$TMP/standing.json"; TSS="$TMP/tss"; mkdir -p "$TSS/homelab"
+siss() { jq -nc --argjson n "$1" --arg t "$2" --argjson l "$3" --argjson c "$4" \
+  '{number:$n, title:$t, body:"free text", labels:($l|map({name:.})), createdAt:"2026-10-01T00:00:00Z", updatedAt:"2026-10-26T00:00:00Z", author:{login:"rsoot",is_bot:false}, comments:$c}'; }
+cma() { jq -nc --arg b "$1" --arg d "$2" --arg a "$3" '{body:$b, createdAt:$d, authorAssociation:$a, author:{login:"x"}}'; }   # <body> <createdAt> <authorAssociation>
+STAND="$(cma 'intake: standing — the deciding fact is not known' 2026-10-20T05:00:00Z NONE)"
+{ siss 501 "gateway: standing, the operator ruled yesterday" '[]' "[$STAND,$(cma 'Ruling: wanted, four revisions' 2026-10-25T08:00:00Z MEMBER),$(cma 'the probe: 12 of 12 valid' 2026-10-26T09:00:00Z OWNER)]"
+  siss 502 "gateway: standing, only a bot spoke since" '[]' "[$STAND,$(cma 'stale label reconciled' 2026-10-26T09:00:00Z NONE)]"
+  siss 503 "gateway: standing, the person spoke BEFORE the ruling" '[]' "[$(cma 'please look at this' 2026-10-19T00:00:00Z MEMBER),$STAND]"
+  siss 504 "gateway: standing, answered, but queued by hand" '["agent/queued"]' "[$STAND,$(cma 'queued it' 2026-10-26T09:00:00Z MEMBER)]"
+  siss 505 "gateway: seat 1 d, a person commented" '[]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma 'looking' 2026-10-26T09:00:00Z MEMBER)]"
+  siss 506 "gateway: standing, answered, then ruled standing again" '[]' "[$STAND,$(cma 'what about now' 2026-10-22T00:00:00Z MEMBER),$(cma 'intake: standing — still not now' 2026-10-23T05:00:00Z NONE)]"
+  siss 507 "gateway: standing, a collaborator answered" '[]' "[$STAND,$(cma 'here is the number' 2026-10-21T00:00:00Z COLLABORATOR)]"
+} | jq -s . > "$SISS"
+spile() { rm -f "$TMP/spile.json"; INTAKE_ISSUES_JSON="$SISS" INTAKE_TS_DIR="$TSS" INTAKE_NOW="$NOW" bash "$SEL" --source pile --island gateway --out "$TMP/spile.json" 2>"$TMP/spile.err"; }
+snums() { jq -r '[.inputs[] | select(.kind == "reread") | .number] | sort | join(" ")' "$TMP/spile.json"; }
+sreceipt() { # <day> <run> <ts> <ruled-json>
+  mkdir -p "$TSS/homelab/intake-gateway-$1/$2"
+  jq -n --arg ts "$3" --argjson r "$4" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:$ts, session_ran:true, inputs:[], ruled:$r}' \
+    > "$TSS/homelab/intake-gateway-$1/$2/receipt.json"
+}
+spile; rc=$?
+{ [ "$rc" = 0 ] && [ "$(snums)" = "501 507" ]; } \
+  && ok "a standing ruling a person commented on AFTER it is a reread (#501 MEMBER+OWNER, #507 COLLABORATOR); a bot's comment (#502), a comment before the ruling (#503), a loop-labelled item (#504), a 1-day seat (#505) and a newer standing ruling (#506) are not" \
+  || bad "pile standing answered" "rc=$rc got '$(snums)' $(head -c 300 "$TMP/spile.err")"
+# #501: answered = the NEWEST person comment (2026-10-26T09:00Z, 20 h before the clock — under the 3-day floor,
+# offered anyway); since / wait_d / parked_by stay the ruling's (2026-10-20T05:00Z = 7 d)
+[ "$(jq -c '.inputs[] | select(.number == 501) | [.id, .wait, .answered, .since, .wait_d, .parked_by, has("stale")]' "$TMP/spile.json")" \
+  = "[\"$H#501\",\"standing\",\"2026-10-26T09:00:00Z\",\"2026-10-20T05:00:00Z\",7,\"intake: standing — the deciding fact is not known\",false]" ] \
+  && ok "…the row: wait standing, answered = the newest person comment's date, no age floor on it, the ruling line as parked_by, no stale field" \
+  || bad "pile standing row" "$(jq -c '.inputs[] | select(.number == 501)' "$TMP/spile.json")"
+[ "$(jq -c '[.inputs[] | select(.kind == "member") | .number]' "$TMP/spile.json")" = '[]' ] \
+  && ok "…and no standing item becomes a member (the default selection still skips every ruled item)" || bad "pile standing members" "$(jq -c '[.inputs[] | select(.kind == "member") | .number]' "$TMP/spile.json")"
+# the ledger: the receipt that carried the standing ruling itself (2026-10-20T05:00Z, before both answers) hides
+# neither; a receipt AFTER #507's answer (10-21) and BEFORE #501's newest (10-26T09:00Z) hides #507 only
+sreceipt 2026-10-20 a 2026-10-20T05:00:00Z "[{\"input\":\"$H#501\",\"outcome\":\"standing\",\"refs\":[]},{\"input\":\"$H#507\",\"outcome\":\"standing\",\"refs\":[]}]"
+spile; [ "$(snums)" = "501 507" ] && ok "the standing ruling's own receipt (older than the comment) does not hide the answered item" || bad "pile standing own receipt" "got '$(snums)' $(head -c 300 "$TMP/spile.err")"
+sreceipt 2026-10-26 b 2026-10-26T05:00:00Z "[{\"input\":\"$H#501\",\"outcome\":\"unchanged\",\"refs\":[]},{\"input\":\"$H#507\",\"outcome\":\"unchanged\",\"refs\":[]}]"
+spile; { [ "$(snums)" = "501" ] && [ "$(jq '.counts.reread_recent' "$TMP/spile.json")" = 1 ]; } \
+  && ok "a receipt NEWER than the comment hides it (#507, re-read unchanged after its answer); a comment newer than the receipt re-offers (#501)" \
+  || bad "pile standing ledger" "got '$(snums)' $(jq -c .counts "$TMP/spile.json")"
+INTAKE_REREAD_EVERY_D=0 spile; [ "$(snums)" = "501 507" ] && ok "…for INTAKE_REREAD_EVERY_D days, as every wait (=0: the receipt has aged out)" || bad "pile standing every knob" "got '$(snums)'"
+got="$(INTAKE_ISSUES_JSON="$SISS" INTAKE_NOW="$NOW" bash "$SEL" --island gateway --json 2>/dev/null | jq -c '[.[].number]')"
+[ "$got" = '[]' ] && ok "the default (issues) mode offers none of them" || bad "standing issues mode" "got '$got'"
+
 # forward (islands/intake/rules/intake.md step 0): an issue whose LATEST intake ruling is `forward` is unruled —
 # a member of whichever island its (retitled) title names now, its row carrying the hop count.
 FISS="$TMP/fwd.json"

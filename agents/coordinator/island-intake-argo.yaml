@@ -21,7 +21,8 @@
 #                header), minus every input an earlier APPLY receipt ruled; `--source pile` = the island's unruled, unlabelled issues
 #                (`member`) + its waits (`reread`: `agent/blocked` or a latest `intake: seat`, ≥
 #                INTAKE_REREAD_AGE_D days old, not re-read by a receipt of the last
-#                INTAKE_REREAD_EVERY_D days); `--source gaps` = the `⚑ gap` / `🚧 WIP` rows of the
+#                INTAKE_REREAD_EVERY_D days; or a latest `intake: standing` a person commented on
+#                after it, at any age, not re-read by a receipt newer than that comment); `--source gaps` = the `⚑ gap` / `🚧 WIP` rows of the
 #                island's own specs index no receipt ruled and no open issue names (≤ INTAKE_GAP_MAX);
 #                `--source escape` = the PRs of issues this island queued that drew CHANGES_REQUESTED,
 #                not yet read by a receipt (the island's improvement loop, islands/intake/rules/intake-escape.md);

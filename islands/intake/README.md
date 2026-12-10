@@ -112,8 +112,8 @@ absent = intake off for that repo. The island's name is **`<stack>/<repo>`** (th
   row; `## What a ride can do` with at least one line. The same test the platform's
   `docs/intake/*.md` pass.
 - **Membership.** Every open issue of the repo the pile's walk calls undecided (no `agent/*`
-  lifecycle label, not a Goal or a container, no standing `intake:` ruling; its waits re-read as a
-  platform island's), minus what the facts file excludes. An optional `## Membership` section
+  lifecycle label, not a Goal or a container, no standing `intake:` ruling; its waits, and a
+  `standing` ruling a person has commented on since, re-read as a platform island's), minus what the facts file excludes. An optional `## Membership` section
   carries one rule per line (a leading `- ` is allowed):
 
   ```
