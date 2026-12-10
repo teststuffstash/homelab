@@ -25,19 +25,24 @@ export RECONCILE_DIFF_CMD="bash $T/diff.sh" RECONCILE_VERB="bash $T/verb.sh"
 export LIVE="$T/live.json" CALLS="$T/calls"
 mkdir -p "$MGMT_TEXTFILE_DIR"
 
-# live.json: node → {version, schematic} (absent = unreachable). The fake diff compares it with the
-# targets file it is handed, in mgmt-probe.sh's NODE_DRIFT_OUT format.
+# live.json: node → {version, schematic} (absent = unreachable; schematic null = the extensions read
+# failed, so the axis is absent). The fake diff compares it with the targets file it is handed, in
+# mgmt-probe.sh's NODE_DRIFT_OUT format.
 cat >"$T/diff.sh" <<'EOF'
 [ -f "${FAKE_DIFF_FAIL:-/nonexistent}" ] && exit 1
 jq -r --slurpfile L "$LIVE" 'to_entries[] | .key as $n | .value as $d | ($L[0][$n]) as $l
   | if $l == null then "\($n) reachable\tdrift"
     else "\($n) reachable\tok",
          "\($n) version\t\(if $l.version == $d.version then "ok" else "drift" end)",
-         "\($n) schematic\t\(if $l.schematic == $d.schematic then "ok" else "drift" end)" end' "$1" >"$2"
+         (if $l.schematic == null then empty   # the read failed: mgmt-probe.sh publishes NO line for the axis
+          else "\($n) schematic\t\(if $l.schematic == $d.schematic then "ok" else "drift" end)" end) end' "$1" >"$2"
 EOF
 # The verb: records the call; FAKE_RC decides; on 0 it "installs" the declaration unless FAKE_NOOP.
 # FAKE_INSTALLED=1: it installs and THEN fails (nx-01, 2026-09-22 — back on the target, a post-check
 # failed). FAKE_LEAVE_WINDOW=1: a failure leaves its own declared window open, as the real verb does.
+# FAKE_POST_NULL=1: after the verb the node's extensions read fails (schematic axis absent);
+# FAKE_FAIL_DIFF_AFTER=<file>: the verb creates it — with FAKE_DIFF_FAIL=<file> the WHOLE diff fails
+# from then on. Both make the reconciler's completion read unreadable.
 cat >"$T/verb.sh" <<'EOF'
 echo "$*" >>"$CALLS"
 rc="${FAKE_RC:-0}"
@@ -48,6 +53,8 @@ if [ "$rc" != 0 ] && [ -n "${FAKE_LEAVE_WINDOW:-}" ]; then
   jq -c --arg n "$2" '. + [{id: ("nm-" + $n), node: $n, by: "node-maintenance.sh"}]' "$RECONCILE_WINDOWS_JSON" >"$RECONCILE_WINDOWS_JSON.t" \
     && mv "$RECONCILE_WINDOWS_JSON.t" "$RECONCILE_WINDOWS_JSON"
 fi
+[ -n "${FAKE_POST_NULL:-}" ] && { jq --arg n "$2" '.[$n].schematic = null' "$LIVE" >"$LIVE.t" && mv "$LIVE.t" "$LIVE"; }
+[ -n "${FAKE_FAIL_DIFF_AFTER:-}" ] && touch "$FAKE_FAIL_DIFF_AFTER"
 [ -n "${FAKE_WH_AFTER:-}" ] && cp "$FAKE_WH_AFTER" "$WH_FILE"
 exit "$rc"
 EOF
@@ -105,10 +112,19 @@ targets()  { printf '%s' "$1" >"$RECONCILE_TARGETS_JSON"; }
 live()     { printf '%s' "$1" >"$LIVE"; }
 windows()  { printf '%s' "$1" >"$RECONCILE_WINDOWS_JSON"; }
 reset()    { rm -rf "$RECONCILE_DIR" "$CALLS" "$KCALLS" "$VCALLS" "$WCALLS" "$VDCALLS"; rm -f "$MGMT_TEXTFILE_DIR"/*
-             unset FAKE_RC FAKE_NOOP FAKE_DIFF_FAIL FAKE_INSTALLED FAKE_LEAVE_WINDOW FAKE_VERIFY_RC; windows '[]'; }
+             unset FAKE_RC FAKE_NOOP FAKE_DIFF_FAIL FAKE_INSTALLED FAKE_LEAVE_WINDOW FAKE_VERIFY_RC FAKE_POST_NULL FAKE_FAIL_DIFF_AFTER; windows '[]'; }
+# the attempt on record ("<key> <outcome>" | none), the sighting's field, the exact counter
+att()      { jq -r --arg n "$1" '.[$n].attempt | if . == null then "none" else "\(.key) \(.outcome)" end' "$RECONCILE_DIR/state.json" 2>/dev/null; }
+seen()     { jq -r --arg n "$1" --arg f "${2:-key}" '.[$n].seen[$f] // "none"' "$RECONCILE_DIR/state.json" 2>/dev/null; }
+attempts() { metric "mgmt_reconcile_sync_attempts_total{node=\"$1\",outcome=\"$2\"}"; }
+ncalls()   { grep -c "^upgrade $1\$" "$CALLS" 2>/dev/null || true; }   # verb calls for ONE node
 cause()    { jq -r --arg n "$1" '.[$n].cause // ""' "$RECONCILE_DIR/state.json" 2>/dev/null; }
 vcalls()   { [ -f "$VCALLS" ] && grep -c . "$VCALLS" || echo 0; }
 tick()     { bash "$HERE/mgmt-reconcile.sh" >"$T/out" 2>&1; echo $? >"$T/rc"; }
+# A diff acts only once it was read on two consecutive ticks: tick2 = the sighting tick + the tick
+# that may act on it (an env prefix applies to both). A diff that is ALREADY confirmed (a refusal
+# retried, a node queued behind another) keeps its sighting, so those cases stay one `tick`.
+tick2()    { tick; tick; }
 st()       { jq -r --arg n "$1" '.[$n].state // "none"' "$RECONCILE_DIR/state.json" 2>/dev/null || echo none; }
 calls()    { [ -f "$CALLS" ] && grep -c . "$CALLS" || echo 0; }
 lastcall_legacy() { tail -1 "$CALLS" 2>/dev/null; }
@@ -138,12 +154,14 @@ check "a manual node publishes no state"     eval '[ "$(st wk-01)" = none ] && !
 
 # ── a diff → one sync → idle; the manual node's identical diff is left alone ──
 targets "$D2"; tick
+check "a diff seen ONCE → pending, verb not called, the reason says so" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ] && grep -q "install diff seen once (version) — confirming on the next tick" "$RECONCILE_DIR/state.json" && [ "$(metric "mgmt_reconcile_node_state{node=\"wk-03\",state=\"pending\"}")" = 1 ]'
+tick
 check "diff → verb once on wk-03 only → idle" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ] && [ "$(cat $CALLS)" = "upgrade wk-03" ] && [ "$(st wk-01)" = none ]'
 tick
 check "the next tick is a no-op"              eval '[ "$(calls)" = 1 ] && [ "$(st wk-03)" = idle ]'
 
 # ── a refusal (exit 2) is retried; a failure (exit 1) parks and is NOT retried on the key ──
-targets "$D3"; FAKE_RC=2 tick
+targets "$D3"; FAKE_RC=2 tick2
 check "verb exit 2 → pending (refused, nothing touched)" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 2 ]'
 FAKE_RC=1 tick
 check "retried next tick; exit 1 → PARKED"   eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 3 ] && [ "$(metric "mgmt_reconcile_node_state{node=\"wk-03\",state=\"parked\"}")" = 1 ]'
@@ -151,22 +169,22 @@ check "a node that is not idle says why (mgmt_reconcile_node_info, ASCII)" eval 
 FAKE_RC=0 tick; FAKE_RC=0 tick
 check "parked on the same key: never retried" eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 3 ]'
 targets "$D1"; live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"   # a NEW key (still a diff: live v2)
-tick
+tick2
 check "a new declared key un-parks → synced"  eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 4 ]'
 
 # ── an impossible path (verb exit 4: downgrade / skipped minor) parks at once, never retried ──
-reset; machines "[$W]"; targets "$D1"; live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"; FAKE_RC=4 tick
+reset; machines "[$W]"; targets "$D1"; live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"; FAKE_RC=4 tick2
 check "verb exit 4 → PARKED (impossible path), not pending" eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 1 ] && grep -q "impossible" "$RECONCILE_DIR/state.json"'
 FAKE_RC=4 tick
 check "…and not retried on the same key" eval '[ "$(calls)" = 1 ]'
 
 # ── the diff reaching zero by other means clears a FAILED-VERB park only with the health check ──
-reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=1 tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=1 tick2
 live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"; tick
 check "park cleared when the diff is zero (fixed by hand) AND verify passes" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ] && [ "$(vcalls)" = 1 ]'
 
 # ── FU-276 (a): verb exits 1 AFTER installing (nx-01) → diff zero at once; health decides ──
-reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=1 FAKE_INSTALLED=1 tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=1 FAKE_INSTALLED=1 tick2
 check "verb exit 1 after the install → PARKED, cause verb-failed" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = verb-failed ]'
 FAKE_VERIFY_RC=1 tick
 check "diff zero + verify FAILS → still PARKED, verify asked, not counted in sync" eval '[ "$(st wk-03)" = parked ] && [ "$(vcalls)" = 1 ] && [ "$(calls)" = 1 ] && grep -q "health check failing" "$RECONCILE_DIR/state.json" && grep -q "stays PARKED, not counted synced" "$T/out"'
@@ -185,7 +203,7 @@ FAKE_VERIFY_RC=1 tick
 check "a pre-FU-276 'verb exited 0 but the diff…' park is diff-disagrees: clears on diff zero, no verify" eval '[ "$(st wk-03)" = idle ] && [ "$(vcalls)" = 0 ]'
 
 # ── the exit-0-but-diff-non-zero park still clears on diff zero, without the health check ──
-reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 tick2
 live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"; FAKE_VERIFY_RC=1 tick
 check "diff-disagrees park → cleared on diff zero, verify never asked" eval '[ "$(st wk-03)" = idle ] && [ "$(vcalls)" = 0 ]'
 
@@ -198,18 +216,18 @@ check "interrupted + diff zero + verify fails → PARKED interrupted, its window
 # ── FU-276 (b): the failed verb's own window is closed at park time, so the next tick is not refused ──
 reset; machines "[$W]"; targets "$D2"; live "$V1"
 windows '[{"id":"seat-wk-03","node":"wk-03","by":"seat","admit_reconciler":true}]'
-FAKE_RC=1 FAKE_LEAVE_WINDOW=1 tick
+FAKE_RC=1 FAKE_LEAVE_WINDOW=1 tick2
 check "verb exit 1 → PARKED, ITS window (--by node-maintenance.sh) closed, the seat's admitting record untouched" eval '[ "$(st wk-03)" = parked ] && [ "$(cat $WCALLS)" = wk-03 ] && [ "$(jq -c "map(.id)" $RECONCILE_WINDOWS_JSON)" = "[\"seat-wk-03\"]" ]'
 reset; machines "[$W,{\"name\":\"wk-01\",\"reconcile\":\"auto\"}]"; targets "$D2"; live "$V1"
-FAKE_RC=1 FAKE_LEAVE_WINDOW=1 tick
+FAKE_RC=1 FAKE_LEAVE_WINDOW=1 tick2
 check "two diffs: wk-03's verb exits 1 → parked, its window closed" eval '[ "$(st wk-03)" = parked ] && [ "$(cat $RECONCILE_WINDOWS_JSON)" = "[]" ]'
 tick
 check "…the next tick syncs the queued node — not refused by the parked node's window" eval '[ "$(lastcall_legacy)" = "upgrade wk-01" ] && [ "$(st wk-01)" = idle ] && [ "$(st wk-03)" = parked ]'
-reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=2 FAKE_LEAVE_WINDOW=1 tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=2 FAKE_LEAVE_WINDOW=1 tick2
 check "a refusal (exit 2) closes nothing (the verb closed its own)" eval '[ ! -f "$WCALLS" ] && [ "$(st wk-03)" = pending ]'
 
 # ── the verb says done, the diff disagrees → parked ──
-reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 tick2
 check "exit 0 with the diff still non-zero → PARKED" eval '[ "$(st wk-03)" = parked ] && grep -q "diff is not zero" "$RECONCILE_DIR/state.json"'
 
 # ── a sync the loop died in ──
@@ -218,7 +236,7 @@ echo '{"wk-03":{"state":"syncing","key":"v2/s","since":1}}' >"$RECONCILE_DIR/sta
 check "found mid-sync → PARKED interrupted, verb not re-run" eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 0 ] && grep -q interrupted "$RECONCILE_DIR/state.json"'
 
 # ── WIP 1 ──
-reset; machines "[$W]"; targets "$D2"; live "$V1"; windows '[{"id":"m70s-1","node":"m70s","by":"seat"}]'; tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; windows '[{"id":"m70s-1","node":"m70s","by":"seat"}]'; tick2
 check "a live window on another node → pending, verb not run" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ]'
 windows '[{"id":"seat-1","node":"","by":"seat"}]'; tick
 check "a node-less (seat-wide) window also refuses" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ]'
@@ -230,13 +248,13 @@ windows '[{"id":"m70s-1","node":"m70s","by":"seat","admit_reconciler":true}]'; t
 check "an admitting window on ANOTHER node still refuses" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ]'
 windows '[{"id":"wk-03-1","node":"wk-03","by":"seat","admit_reconciler":true}]'; tick
 check "a window on the target opened with --admit-reconciler → synced (the attended canary)" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ]'
-reset; machines "[$W,{\"name\":\"wk-01\",\"reconcile\":\"auto\"}]"; targets "$D2"; live "$V1"; tick
+reset; machines "[$W,{\"name\":\"wk-01\",\"reconcile\":\"auto\"}]"; targets "$D2"; live "$V1"; tick2
 check "two diffs → ONE sync per tick, the other queued" eval '[ "$(calls)" = 1 ] && [ "$(st wk-03)" = idle ] && [ "$(st wk-01)" = pending ] && grep -q "queued behind wk-03" "$RECONCILE_DIR/state.json"'
 tick
 check "…and the queued one goes on the next tick" eval '[ "$(calls)" = 2 ] && [ "$(st wk-01)" = idle ] && [ "$(tail -1 $CALLS)" = "upgrade wk-01" ]'
 
 # ── FU-302: the box verdict, read right before the sync (switch off and on alike) ──
-reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_VERDICT=down tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_VERDICT=down tick2
 check "box verdict DOWN → pending (refused), verb not run, the reason names it" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ] && grep -q "verdict reads the cluster DOWN" "$RECONCILE_DIR/state.json" && [ "$(cat $T/rc)" = 0 ]'
 FAKE_VERDICT=broken tick
 check "box verdict could not run → pending (an unreadable gate is a no), verb not run" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ] && grep -q "could not run" "$RECONCILE_DIR/state.json"'
@@ -244,8 +262,98 @@ FAKE_VERDICT=degraded tick
 check "box verdict degraded → the sync proceeds, logged" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ] && grep -q "box verdict degraded" "$T/out"'
 reset; machines "[$W]"; targets "$D1"; live "$V1"; FAKE_VERDICT=down tick
 check "nothing to sync → the verdict is never read" eval '[ ! -f "$VDCALLS" ] && [ "$(st wk-03)" = idle ]'
-reset; machines "[$W]"; targets "$D2"; live "$V1"; windows '[{"id":"m70s-1","node":"m70s","by":"seat"}]'; FAKE_VERDICT=down tick
+reset; machines "[$W]"; targets "$D2"; live "$V1"; windows '[{"id":"m70s-1","node":"m70s","by":"seat"}]'; FAKE_VERDICT=down tick2
 check "a window refuses first; the verdict is not read behind it" eval '[ ! -f "$VDCALLS" ] && grep -q "another window is open" "$RECONCILE_DIR/state.json"'
+
+# ═══ 2026-12-09: a bad read starts nothing and repeats nothing ═══════════════════════════════════
+# L2 = wk-03 on the declared v2/s. L2BAD = the same node READ with another schematic (what a lying
+# read looks like to the loop: a readable, non-zero diff). L2UNREAD = its extensions read failed.
+L2="$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"
+L2BAD="$(jq -c '.["wk-03"] = {version: "v2", schematic: "x"}' <<<"$V1")"
+L2UNREAD="$(jq -c '.["wk-03"] = {version: "v2", schematic: null}' <<<"$V1")"
+
+# ── R1: an unreadable axis is not a diff ──
+reset; machines "[$W]"; targets "$D2"; live "$L2"; tick
+check "R5: a node that never synced publishes its counter at 0 for every outcome" eval '[ "$(attempts wk-03 ok)" = 0 ] && [ "$(attempts wk-03 failed)" = 0 ] && [ "$(attempts wk-03 impossible)" = 0 ] && [ "$(attempts wk-03 interrupted)" = 0 ]'
+live "$L2UNREAD"; tick; tick; tick
+check "R1: the schematic read failing three ticks running → no action: idle, verb never called, no sighting" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03)" = none ] && grep -q "live state unreadable (reachable=ok version=ok schematic=?)" "$T/out"'
+live "$(jq -c '.["wk-03"] = {version: "v1", schematic: null}' <<<"$V1")"; tick; tick; tick
+check "R1: a version diff beside an unreadable schematic is an unreadable NODE — no sighting, no sync" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03)" = none ]'
+
+# ── R1: the completion read after a sync ──
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_POST_NULL=1 tick2
+check "R1: verb exit 0, completion read unreadable → pending — not parked, not called synced; the attempt is on record" eval '[ "$(st wk-03)" = pending ] && [ "$(cause wk-03)" = "" ] && [ "$(calls)" = 1 ] && [ "$(att wk-03)" = "v2/s ok" ] && [ "$(jq -r ".[\"wk-03\"].unconfirmed.key" "$RECONCILE_DIR/state.json")" = v2/s ] && grep -q "completion read was unreadable" "$RECONCILE_DIR/state.json" && ! grep -q "SYNCED" "$T/out"'
+tick
+check "R1: …still unreadable on the next tick → still pending, not re-synced" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 1 ]'
+live "$L2"; tick
+check "R1: …settled by the next clean read → idle, one verb call in all" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ] && [ "$(jq -r ".[\"wk-03\"].unconfirmed // \"none\"" "$RECONCILE_DIR/state.json")" = none ] && grep -q "completion read is back" "$T/out"'
+rm -f "$T/fail-after"; reset; machines "[$W]"; targets "$D2"; live "$V1"
+FAKE_DIFF_FAIL="$T/fail-after" FAKE_FAIL_DIFF_AFTER="$T/fail-after" tick2
+check "R1: the WHOLE completion diff failing (no output) is the same: pending, exit 0, not parked" eval '[ "$(st wk-03)" = pending ] && [ "$(cause wk-03)" = "" ] && [ "$(calls)" = 1 ] && [ "$(cat $T/rc)" = 0 ]'
+rm -f "$T/fail-after"; tick
+check "R1: …and the next readable tick finds it in sync" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ]'
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 FAKE_POST_NULL=1 tick2
+live "$V1"; tick
+check "R1: an unreadable completion read followed by a readable NON-zero one → the diff-disagrees park, a tick late" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = diff-disagrees ] && [ "$(calls)" = 1 ]'
+
+# ── R2: a diff is acted on only when two consecutive ticks read the same one ──
+reset; machines "[$W]"; targets "$D2"; live "$V1"; tick; live "$L2"; tick
+check "R2: one sighting, then a clean read → idle, the sighting dropped, verb never called" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03)" = none ]'
+live "$V1"; tick
+check "R2: the diff back after a clean read is a FIRST sighting again" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03 axes)" = version ] && [ "$(seen wk-03 confirmed)" = none ]'
+live "$L2BAD"; tick
+check "R2: a DIFFERENT diff on the next tick (schematic, not version) is a first sighting too" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03 axes)" = schematic ] && grep -q "seen once (schematic)" "$RECONCILE_DIR/state.json"'
+live "$L2UNREAD"; tick; live "$L2BAD"; tick
+check "R2: an unreadable tick between two sightings breaks the pair" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03 confirmed)" = none ]'
+tick
+check "R2: the same diff on two CONSECUTIVE ticks → synced, once" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ]'
+reset; machines "[$W,{\"name\":\"wk-01\",\"reconcile\":\"auto\"}]"; targets "$D2"; live "$V1"; tick
+check "R2: two nodes with a diff are BOTH sighted on the first tick, nothing synced" eval '[ "$(st wk-03)" = pending ] && [ "$(st wk-01)" = pending ] && [ "$(calls)" = 0 ] && [ "$(seen wk-03)" = v2/s ] && [ "$(seen wk-01)" = v2/s ]'
+tick; tick
+check "R2: …confirmation ran in parallel: two nodes cost three ticks, not four" eval '[ "$(calls)" = 2 ] && [ "$(st wk-03)" = idle ] && [ "$(st wk-01)" = idle ]'
+
+# ── R3 + R5: the incident replayed. Declared v2/s, one honest sync, then the read lies on and off ──
+reset; machines "[$W]"; targets "$D2"; live "$V1"; tick2
+check "replay 12-09: the declared sync runs once; attempt on record, counter ok=1" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ] && [ "$(att wk-03)" = "v2/s ok" ] && [ "$(attempts wk-03 ok)" = 1 ]'
+live "$L2BAD"; tick
+check "replay: one bad read → pending (seen once), no verb" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 1 ]'
+live "$L2"; tick
+check "replay: a clean read → idle" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 1 ]'
+live "$L2BAD"; tick2
+check "replay: the bad read on two consecutive ticks → PARKED attempt-spent, NO second verb call" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(calls)" = 1 ] && grep -q "attempt-spent: the one sync of this key ran 20[0-9-]*T[0-9:]*Z and ended ok; the diff is non-zero again (schematic)" "$RECONCILE_DIR/state.json" && [ "$(metric "mgmt_reconcile_node_state{node=\"wk-03\",state=\"parked\"}")" = 1 ] && [ "$(attempts wk-03 ok)" = 1 ]'
+tick; tick
+check "replay: …it stays parked and is not retried" eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 1 ]'
+live "$L2"; FAKE_VERIFY_RC=1 tick
+check "replay: diff zero clears the attempt-spent park (no verify asked) — the attempt record STAYS" eval '[ "$(st wk-03)" = idle ] && [ "$(vcalls)" = 0 ] && [ "$(att wk-03)" = "v2/s ok" ]'
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do live "$L2BAD"; tick2; live "$L2"; tick; done
+check "replay: twelve more rounds of bad-bad-clean (wk-01's thirteen syncs) → still ONE verb call, counter still 1" eval '[ "$(calls)" = 1 ] && [ "$(attempts wk-03 ok)" = 1 ] && [ "$(st wk-03)" = idle ]'
+live "$L2BAD"; tick2
+targets "$D3"; tick2
+check "R3: a NEW declared key retires the record → synced once on it; the counter is monotonic (ok=2)" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 2 ] && [ "$(att wk-03)" = "v3/s ok" ] && [ "$(attempts wk-03 ok)" = 2 ]'
+live "$(jq -c '.["wk-03"] = {version: "v3", schematic: "x"}' <<<"$V1")"; tick2
+check "R3: …and that key is spent in its turn" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(calls)" = 2 ]'
+rm -f "$RECONCILE_DIR/state.json"; tick2
+check "R3: the human path (rm state.json) drops the record → one more sync; the counter restarts (a counter reset)" eval '[ "$(st wk-03)" = idle ] && [ "$(calls)" = 3 ] && [ "$(attempts wk-03 ok)" = 1 ]'
+
+# the same rule behind each way an attempt can end
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_NOOP=1 tick2
+live "$L2"; tick; live "$V1"; tick2
+check "R3: sync ok → diff-disagrees park → cleared by a clean read → the diff confirmed again → attempt-spent, no second verb call" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(calls)" = 1 ] && [ "$(attempts wk-03 ok)" = 1 ]'
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=1 FAKE_INSTALLED=1 tick2
+check "R5: verb exit 1 → outcome failed=1, ok=0" eval '[ "$(attempts wk-03 failed)" = 1 ] && [ "$(attempts wk-03 ok)" = 0 ] && [ "$(att wk-03)" = "v2/s failed" ]'
+tick; live "$V1"; tick2
+check "R3: a verb-failed park cleared by verify, then the diff confirmed again → attempt-spent (ended failed), never a second verb call" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(calls)" = 1 ] && grep -q "and ended failed" "$RECONCILE_DIR/state.json" && [ "$(attempts wk-03 failed)" = 1 ]'
+reset; machines "[$W]"; targets "$D2"; live "$L2"; mkdir -p "$RECONCILE_DIR"
+echo '{"wk-03":{"state":"syncing","key":"v2/s","since":1}}' >"$RECONCILE_DIR/state.json"; tick
+check "R5: a sync found interrupted → outcome interrupted=1, the attempt on record (at = the sync's start)" eval '[ "$(attempts wk-03 interrupted)" = 1 ] && [ "$(att wk-03)" = "v2/s interrupted" ] && [ "$(jq -r ".[\"wk-03\"].attempt.at" "$RECONCILE_DIR/state.json")" = 1 ] && [ "$(st wk-03)" = idle ]'
+live "$V1"; tick2
+check "R3: …and after its park cleared, a confirmed diff on that key → attempt-spent, verb never run" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(calls)" = 0 ] && grep -q "and ended interrupted" "$RECONCILE_DIR/state.json"'
+reset; machines "[$W]"; targets "$D1"; live "$L2"; FAKE_RC=4 tick2
+check "R5: verb exit 4 → outcome impossible=1" eval '[ "$(attempts wk-03 impossible)" = 1 ] && [ "$(att wk-03)" = "v1/s impossible" ]'
+reset; machines "[$W]"; targets "$D2"; live "$V1"; FAKE_RC=2 tick2; FAKE_RC=2 tick; FAKE_RC=2 tick; FAKE_RC=2 tick
+check "R3/R5: a gate refusal (exit 2) is retried EVERY tick, leaves no attempt record, counts nothing" eval '[ "$(calls)" = 4 ] && [ "$(st wk-03)" = pending ] && [ "$(att wk-03)" = none ] && [ "$(attempts wk-03 ok)$(attempts wk-03 failed)$(attempts wk-03 impossible)$(attempts wk-03 interrupted)" = 0000 ]'
+tick
+check "R3/R5: …and the sync behind the refusals is the one attempt (ok=1)" eval '[ "$(calls)" = 5 ] && [ "$(st wk-03)" = idle ] && [ "$(attempts wk-03 ok)" = 1 ]'
 
 # ── guards ──
 reset; machines '[{"name":"cp-01","reconcile":"auto"}]'; targets '{"cp-01":{"version":"v2","schematic":"s","role":"controlplane"}}'
@@ -342,17 +450,20 @@ lastcall() { tail -1 "$CALLS" 2>/dev/null; }
 
 if want rollout; then
 # ── the pilot: switch OFF with every node auto → only the pilot moves, exactly as before ──
-rreset; fleet_machines '"reconcile_rollout":{"enabled":false,"pilot":["wk-03"]}'; fleet_targets v2; fleet_live v1; tick
+rreset; fleet_machines '"reconcile_rollout":{"enabled":false,"pilot":["wk-03"]}'; fleet_targets v2; fleet_live v1; tick2
 check "switch off + pilot: only the pilot syncs; nothing else gets state" eval '[ "$(calls)" = 1 ] && [ "$(lastcall)" = "upgrade wk-03" ] && [ "$(st nx-01)" = none ] && [ "$(st cp-01)" = none ]'
 check "switch off + pilot: no rollout, no taints, kubectl never called" eval '[ ! -f "$RECONCILE_DIR/rollout.json" ] && [ ! -s "$KCALLS" ] && [ -z "$(behind nx-01)" ]'
 
 # ── start: canary stage, one canary per type, least risky first; the pressure on everyone else ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 check "rollout starts at canary; the first canary is the least risky node (wk-03)" eval '[ "$(ro .target)" = v2 ] && [ "$(ro .stage)" = canary ] && [ "$(lastcall)" = "upgrade wk-03" ] && [ "$(st wk-03)" = idle ]'
 check "one canary per TYPE: wk-03 nx-01 wk-01 hp-01 (no CP, no second of a type)" eval '[ "$(ro "[.canaries[]] | sort | join(\" \")")" = "hp-01 nx-01 wk-01 wk-03" ]'
 check "pressure: every not-yet node tainted talos-behind=v2, the synced canary not" eval '[ "$(behind nx-01)" = v2 ] && [ "$(behind cp-02)" = v2 ] && [ "$(behind m70s)" = v2 ] && [ -z "$(behind wk-03)" ] && other_taints_intact'
 check "the rest wait behind the canary" eval '[ "$(st wk-02)" = pending ] && grep -q "queued behind the canary" "$RECONCILE_DIR/state.json"'
 check "metrics: stage canary=1, started stamped, per-node synced" eval '[ "$(metric "stage{target=\"v2\",kind=\"forward\",stage=\"canary\"}")" = 1 ] && [ "$(metric "rollout_started_timestamp_seconds{target=\"v2\"}")" -gt 0 ] && [ -n "$(metric "node_synced_timestamp_seconds{node=\"wk-03\",target=\"v2\"}")" ]'
+check "R4: rollout.json records WHY it started — every node whose confirmed diff did, with axes, key and both times" eval '[ "$(ro ".cause.nodes | length")" = 8 ] && [ "$(ro ".cause.nodes[0] | \"\(.node) \(.axes) \(.key)\"")" = "wk-03 version v2/L" ] && [ "$(ro ".cause.nodes | all(.first_seen > 0 and .confirmed_at >= .first_seen)")" = true ] && [ "$(ro ".cause.confirmed_at >= .cause.nodes[0].first_seen")" = true ]'
+check "R4: the START line logs the cause" eval 'grep -q "rollout: START v2 (forward) — stage canary — cause: wk-03 version → v2/L (first seen 20[0-9-]*T[0-9:]*Z, confirmed 20[0-9-]*T[0-9:]*Z); nx-01 version → v2/K" "$T/out"'
+check "R4: mgmt_reconcile_rollout_cause_info{node,axes,key} = 1 per causing node while the rollout runs" eval '[ "$(metric "mgmt_reconcile_rollout_cause_info{node=\"wk-03\",axes=\"version\",key=\"v2/L\"}")" = 1 ] && [ "$(metric "mgmt_reconcile_rollout_cause_info{node=\"cp-02\",axes=\"version\",key=\"v2/P\"}")" = 1 ] && [ "$(grep -c "^mgmt_reconcile_rollout_cause_info{" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom")" = 8 ]'
 tick; tick; tick
 check "canaries synced one per tick, in rank order" eval '[ "$(sed -n 2,4p $CALLS | tr "\n" " ")" = "upgrade nx-01 upgrade wk-01 upgrade hp-01 " ] && [ -z "$(behind hp-01)" ]'
 tick
@@ -382,31 +493,35 @@ tick
 check "…then synced" eval '[ "$(st cp-02)" = idle ] && [ "$(calls)" = 9 ]'
 tick
 check "nothing left → rollout DONE, every talos-behind taint gone, nothing else touched" eval '[ "$(ro .stage)" = done ] && [ "$(calls)" = 9 ] && [ -z "$(jq -r "[.[][] | select(.key == \"homelab.io/talos-behind\")] | length | select(. > 0)" $TAINTS)" ] && other_taints_intact && [ "$(metric "stage{target=\"v2\",kind=\"forward\",stage=\"done\"}")" = 1 ]'
+check "R4: a done rollout keeps .cause on record and publishes no cause series" eval '[ "$(ro ".cause.nodes | length")" = 8 ] && ! grep -q "^mgmt_reconcile_rollout_cause_info{" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom"'
+check "R5 (rollout): one attempt per node across the whole rollout; cp-02 refused once (exit 2) and still counts 1" eval '[ "$(grep "^mgmt_reconcile_sync_attempts_total{.*outcome=\"ok\"} 1$" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom" | wc -l)" = 8 ] && [ "$(attempts cp-02 ok)" = 1 ] && [ "$(grep -c "^cp cp-02$" "$CALLS")" = 2 ]'
 
 # ── the canary timeout: default forward, and the state says so ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick; tick; tick; tick; tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2; tick; tick; tick; tick
 check "canaries synced, no evidence → waiting" eval '[ "$(ro .stage)" = canary ] && [ "$(calls)" = 4 ]'
 RECONCILE_CANARY_TIMEOUT=0 tick
 check "timeout → advance ANYWAY (wk-02 syncs), timed_out recorded + metric" eval '[ "$(ro .stage)" = fleet ] && [ "$(lastcall)" = "upgrade wk-02" ] && [ "$(ro .canary_timed_out)" = true ] && [ "$(metric canary_timed_out)" = 1 ]'
 
 # ── the evidence script not there yet: "not yet", logged once, the timeout ends the stage ──
 rreset; fleet_machines; fleet_targets v2; fleet_live v1
-for i in 1 2 3 4 5; do RECONCILE_EVIDENCE="$T/absent.sh" tick; done   # four canaries, then the first evidence read
+for i in 0 1 2 3 4 5; do RECONCILE_EVIDENCE="$T/absent.sh" tick; done   # the sighting, four canaries, then the first evidence read
 check "a missing evidence script → not yet (logged)" eval '[ "$(ro .stage)" = canary ] && [ "$(ro .evidence_missing)" = true ] && grep -q "does not exist" "$T/out"'
 RECONCILE_EVIDENCE="$T/absent.sh" tick
 check "…logged once per rollout, not every tick" eval '[ "$(ro .stage)" = canary ] && ! grep -q "does not exist" "$T/out"'
 
 # ── a canary override: a node already on the target is its type's canary, not synced again ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1 wk-03=v2; tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1 wk-03=v2; tick2
 check "wk-03 already on v2 is the vm/L/compute canary; the first sync is nx-01, never wk-02" eval '[ "$(ro ".canaries[\"vm/worker/L/compute\"]")" = wk-03 ] && [ "$(lastcall)" = "upgrade nx-01" ] && [ "$(ro ".nodes[\"wk-03\"].already")" = true ]'
 
 # ── the ranking unreadable → refusal, nothing synced ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_ORDER_FAIL=1 tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_ORDER_FAIL=1 tick2
 check "ranking unreadable → nothing synced, the nodes pending" eval '[ "$(calls)" = 0 ] && [ "$(st wk-03)" = pending ] && grep -q "ranking is unreadable" "$RECONCILE_DIR/state.json"'
 
 # ── supersede: a newer patch merges mid-rollout ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick; tick   # wk-03 + nx-01 on v2
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2; tick   # wk-03 + nx-01 on v2
 fleet_targets v3; tick
+check "a newer target seen ONCE: the v2 rollout is neither done nor superseded yet, nothing synced" eval '[ "$(ro .target)" = v2 ] && [ "$(ro .stage)" = canary ] && [ "$(calls)" = 2 ] && [ "$(st wk-02)" = pending ] && grep -q "not judged this tick" "$T/out"'
+tick
 check "newer target → SUPERSEDED, recorded, back to canary" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .stage)" = canary ] && [ "$(ro ".superseded[0].from")" = v2 ] && [ "$(ro ".superseded[0].to")" = v3 ]'
 check "the not-yet nodes skip v2: the new vm/L/compute canary is wk-02 (wk-03 is deferred)" eval '[ "$(lastcall)" = "upgrade wk-02" ] && [ "$(ro ".canaries[\"vm/worker/L/compute\"]")" = wk-02 ] && [ "$(jq -r ".[\"wk-02\"].version" $LIVE)" = v3 ]'
 check "nodes already on v2 wait for the NEXT rollout" eval '[ "$(st wk-03)" = pending ] && grep -q "gets v3 in the next one" "$RECONCILE_DIR/state.json" && [ "$(behind wk-03)" = v3 ]'
@@ -417,33 +532,79 @@ tick
 check "…and the next rollout picks them up (same target: fleet stage, no second canary round)" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .stage)" = fleet ] && [ "$(lastcall)" = "upgrade wk-03" ]'
 
 # ── a human revert commit: an OLDER target → a revert rollout, first the nodes the last one moved ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick; tick   # wk-03, nx-01 on v2
-fleet_targets v1; FAKE_DIFFERENTIAL=1 tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2; tick   # wk-03, nx-01 on v2
+fleet_targets v1; FAKE_DIFFERENTIAL=1 tick2
 check "older target → a REVERT rollout: no canary, not halted by the differential" eval '[ "$(ro .target)" = v1 ] && [ "$(ro .kind)" = revert ] && [ "$(ro .stage)" = fleet ] && [ "$(lastcall)" = "upgrade wk-03" ]'
 FAKE_DIFFERENTIAL=1 FAKE_VERDICT=down tick
 check "…the moved nodes first, then done — a revert is not refused by a DOWN verdict either (the revert is the fix)" eval '[ "$(lastcall)" = "upgrade nx-01" ]'
 # FU-302 ANDed with the differential: a forward rollout with the differential clear and the verdict DOWN refuses
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_VERDICT=down tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_VERDICT=down tick2
 check "forward rollout, differential clear, box verdict DOWN → no sync, the pick pending on the verdict" eval '[ "$(calls)" = 0 ] && [ "$(st wk-03)" = pending ] && grep -q "verdict reads the cluster DOWN" "$RECONCILE_DIR/state.json"'
 
 # ── one rollout at a time: a node declared at another version waits ──
-rreset; fleet_machines; fleet_targets v2 cp-01=v1 cp-02=v1; fleet_live v1 cp-01=v0; tick
+rreset; fleet_machines; fleet_targets v2 cp-01=v1 cp-02=v1; fleet_live v1 cp-01=v0; tick2
 check "cp-01 declared v1 (behind) waits for the v2 rollout" eval '[ "$(ro .target)" = v2 ] && [ "$(st cp-01)" = pending ] && grep -q "waits for the v2 rollout" "$RECONCILE_DIR/state.json" && [ -z "$(behind cp-01)" ]'
 
 # ── the CP verb's contract: exit 4 parks (impossible path), and a parked canary cannot block forever ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v2 cp-01=v1; FAKE_CP_RC=4 tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v2 cp-01=v1; FAKE_CP_RC=4 tick2
 check "a CP-only rollout skips the canary stage; the CP verb's exit 4 → PARKED" eval '[ "$(lastcall)" = "cp cp-01" ] && [ "$(st cp-01)" = parked ] && [ "$(ro .stage)" = fleet ]'
 tick
 check "…and the rollout ends (parked is not retried)" eval '[ "$(ro .stage)" = done ] && [ "$(calls)" = 1 ]'
 
 # ── windows still gate a rollout sync ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; windows '[{"id":"m70s-1","node":"m70s","by":"seat"}]'; tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; windows '[{"id":"m70s-1","node":"m70s","by":"seat"}]'; tick2
 check "a declared window refuses the rollout's sync too" eval '[ "$(calls)" = 0 ] && [ "$(st wk-03)" = pending ] && grep -q "another window" "$RECONCILE_DIR/state.json"'
 
 # ── the switch flipped OFF mid-rollout: pressure lifted, the record retired, the pilot scope back ──
-rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 fleet_machines '"reconcile_rollout":{"enabled":false,"pilot":["wk-03"]}'; tick
 check "switch off mid-rollout → talos-behind lifted everywhere, rollout.json gone" eval '[ ! -f "$RECONCILE_DIR/rollout.json" ] && [ -z "$(behind nx-01)" ] && other_taints_intact && ! grep -q mgmt_reconcile_rollout "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom"'
+
+# ═══ 2026-12-09 with the switch ON: one reading starts no rollout, one key gets one sync ═══════════
+setlive() { jq -c --arg n "$1" --argjson s "$2" '.[$n].schematic = $s' "$LIVE" >"$LIVE.t" && mv "$LIVE.t" "$LIVE"; }   # <node> <schematic json>
+# ── R2: the start condition ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick
+check "R2 (rollout): a fleet-wide diff seen ONCE starts nothing — no rollout record, no sync, kubectl never called; all eight sighted together" eval '[ ! -f "$RECONCILE_DIR/rollout.json" ] && [ "$(calls)" = 0 ] && [ ! -s "$KCALLS" ] && [ "$(jq "[.[] | select(.state == \"pending\" and .seen.first != null and .seen.confirmed == null)] | length" "$RECONCILE_DIR/state.json")" = 8 ]'
+tick
+check "R2 (rollout): the second tick confirms all eight at once — the rollout starts and the first canary syncs" eval '[ "$(ro .stage)" = canary ] && [ "$(calls)" = 1 ] && [ "$(lastcall)" = "upgrade wk-03" ] && [ "$(behind cp-02)" = v2 ]'
+
+# ── the phantom rollout: every node on its declared install, no declaration change, wk-01's read lies ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v2; tick
+setlive wk-01 '"X"'; tick
+check "replay 12-09 (rollout): ONE bad schematic read, nothing declared → no rollout, no sync, no taint" eval '[ ! -f "$RECONCILE_DIR/rollout.json" ] && [ "$(calls)" = 0 ] && [ -z "$(behind wk-02)" ] && [ -z "$(behind wk-01)" ] && [ "$(st wk-01)" = pending ]'
+setlive wk-01 '"L"'; tick
+check "replay (rollout): …the clean read drops it — idle, still no rollout" eval '[ ! -f "$RECONCILE_DIR/rollout.json" ] && [ "$(st wk-01)" = idle ] && [ "$(calls)" = 0 ]'
+setlive wk-01 null; tick; tick; tick
+check "R1 (rollout): the extensions read failing three ticks running → no rollout, no sync" eval '[ ! -f "$RECONCILE_DIR/rollout.json" ] && [ "$(st wk-01)" = idle ] && [ "$(calls)" = 0 ]'
+setlive wk-01 '"X"'; tick2
+check "R4: a diff confirmed on two ticks starts a rollout that names its cause: wk-01, schematic, the key (record, START line, series)" eval '[ "$(ro .target)" = v2 ] && [ "$(ro ".cause.nodes | map(\"\(.node) \(.axes) \(.key)\") | join(\";\")")" = "wk-01 schematic v2/L" ] && grep -q "rollout: START v2 (forward) .* cause: wk-01 schematic → v2/L (first seen " "$T/out" && [ "$(metric "mgmt_reconcile_rollout_cause_info{node=\"wk-01\",axes=\"schematic\",key=\"v2/L\"}")" = 1 ] && [ "$(ncalls wk-01)" = 1 ] && [ "$(calls)" = 1 ]'
+for _ in 1 2 3; do setlive wk-01 '"X"'; tick2; setlive wk-01 '"L"'; tick; done
+check "replay (rollout): three more bad-bad-clean rounds → wk-01 synced ONCE in all (it was thirteen), nothing else touched" eval '[ "$(ncalls wk-01)" = 1 ] && [ "$(calls)" = 1 ] && [ "$(attempts wk-01 ok)" = 1 ]'
+setlive wk-01 '"X"'; tick2
+check "replay (rollout): while the lie holds wk-01 is PARKED attempt-spent; the rollout ends without it and its cause series goes" eval '[ "$(st wk-01)" = parked ] && [ "$(cause wk-01)" = attempt-spent ] && [ "$(ro .stage)" = done ] && [ -z "$(metric mgmt_reconcile_rollout_cause_info)" ] && [ "$(calls)" = 1 ]'
+
+# ── R3: a node parked attempt-spent mid-rollout neither blocks the stage nor counts as in sync ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; tick2   # wk-03 synced (the first canary)
+setlive wk-03 '"X"'; tick                                         # nx-01 syncs; wk-03's diff seen once
+check "R3 (rollout): a diff seen once on a synced canary changes nothing — the next canary syncs" eval '[ "$(lastcall)" = "upgrade nx-01" ] && [ "$(st wk-03)" = pending ] && [ -z "$(behind wk-03)" ]'
+tick
+check "R3 (rollout): confirmed → wk-03 PARKED attempt-spent, not re-synced; the stage goes on (wk-01 syncs); wk-03 is behind again (pressure taint back)" eval '[ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ] && [ "$(ncalls wk-03)" = 1 ] && [ "$(lastcall)" = "upgrade wk-01" ] && [ "$(behind wk-03)" = v2 ] && [ "$(ro .stage)" = canary ]'
+
+# ── R3: an `already` node was never synced by the box — one sync is still its own ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v1 wk-03=v2; tick2   # wk-03 = the already-canary; nx-01 synced
+setlive wk-03 '"X"'; tick; tick                                            # wk-01 syncs (wk-03 seen once) · wk-03 confirmed
+check "R3 (rollout): an already-on-target node with a confirmed diff is synced ONCE" eval '[ "$(ncalls wk-03)" = 1 ] && [ "$(lastcall)" = "upgrade wk-03" ] && [ "$(st wk-03)" = idle ] && [ "$(ro ".nodes[\"wk-03\"].already // false")" = false ]'
+setlive wk-03 '"X"'; tick2
+check "R3 (rollout): …and never a second time in this rollout" eval '[ "$(ncalls wk-03)" = 1 ] && [ "$(st wk-03)" = parked ] && [ "$(cause wk-03)" = attempt-spent ]'
+
+# ── R1: the completion read of a rollout sync unreadable ──
+rreset; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_POST_NULL=1 tick2
+check "R1 (rollout): the canary's completion read unreadable → pending, no synced record yet, not parked" eval '[ "$(st wk-03)" = pending ] && [ "$(cause wk-03)" = "" ] && [ "$(ro ".nodes[\"wk-03\"] // \"none\"")" = none ] && [ "$(calls)" = 1 ]'
+uat="$(jq -r '.["wk-03"].unconfirmed.at' "$RECONCILE_DIR/state.json")"
+setlive wk-03 '"L"'; tick
+# shellcheck disable=SC2034  # read inside the eval string check runs
+want_at="$uat"
+check "R1 (rollout): …the next clean read settles it: idle, the rollout's synced record carries the VERB's time, wk-03 not re-synced, the next canary goes" eval '[ "$(st wk-03)" = idle ] && [ "$(ro ".nodes[\"wk-03\"].synced_at")" = "$want_at" ] && [ "$(ro ".nodes[\"wk-03\"].target")" = v2 ] && [ "$(ncalls wk-03)" = 1 ] && [ "$(lastcall)" = "upgrade nx-01" ]'
 
 fi
 
@@ -452,7 +613,7 @@ if want hold; then
 PF='forgejo/Deployment/forgejo'; SI='oracle-fleet/Deployment/oracle-fleet-ingester'; SS='circles/Deployment/circles-page'
 OLD='monitoring/StatefulSet/broken-before'
 healthy_fleet() { whf "$(wl $PF platform 68f79d44d9 true)" "$(wl $SI stack-important aaa true)" "$(wl $SS stack-singleton bbb true)" "$(wl $OLD platform s1 false)"; }
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 check "wh: rollout start snapshots every workload (baseline in rollout.json) before the first sync" eval '[ "$(ro ".wh.baseline | length")" = 4 ] && [ "$(ro ".wh.baseline[\"$PF\"].revision")" = 68f79d44d9 ] && [ "$(lastcall)" = "upgrade wk-03" ] && grep -q "1 already unhealthy" "$T/out"'
 whf "$(wl $PF platform 68f79d44d9 false)" "$(wl $SI stack-important aaa true)" "$(wl $SS stack-singleton bbb true)" "$(wl $OLD platform s1 false)"; tick
 check "wh: a PLATFORM workload newly unhealthy → HALTED (workload-health), no sync, pressure lifted" eval '[ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = workload-health ] && [ "$(calls)" = 1 ] && [ -z "$(behind nx-01)" ] && other_taints_intact'
@@ -464,7 +625,7 @@ healthy_fleet; tick
 check "wh: healthy again → RESUMED where it was (canary), the next canary syncs, series gone" eval '[ "$(ro .stage)" = canary ] && [ "$(lastcall)" = "upgrade nx-01" ] && [ -z "$(metric workload_held)" ] && [ "$(metric "halted{reason=\"workload-health\"}")" = 0 ]'
 
 # the class × revision split for stack workloads
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 whf "$(wl $PF platform 68f79d44d9 true)" "$(wl $SI stack-important aaa false)" "$(wl $SS stack-singleton bbb true)" "$(wl $OLD platform s1 false)"; tick
 check "wh: STACK-IMPORTANT unhealthy on the SAME revision as the snapshot → HOLD" eval '[ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = workload-health ] && [ "$(calls)" = 1 ]'
 whf "$(wl $PF platform 68f79d44d9 true)" "$(wl $SI stack-important ccc false)" "$(wl $SS stack-singleton bbb true)" "$(wl $OLD platform s1 false)"; tick
@@ -477,16 +638,16 @@ whf "$(wl $PF platform 68f79d44d9 true)" "$(wl $SI stack-important aaa true)" "$
 check "wh: a platform workload ABSENT from the snapshot and unhealthy now → HOLD (absent counts as healthy)" eval '[ "$(ro .stage)" = halted ] && [ "$(ro "[.wh.held[].key] | join(\",\")")" = argocd/Deployment/brand-new ]'
 
 # unreadable: at the gate, and at the snapshot
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 FAKE_WH_UNREADABLE=1 tick
 check "wh: the read unreadable → HOLD (workload-health-unreadable), nothing synced" eval '[ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = workload-health-unreadable ] && [ "$(calls)" = 1 ] && [ "$(metric "halted{reason=\"workload-health-unreadable\"}")" = 1 ]'
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_WH_UNREADABLE=1 tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; FAKE_WH_UNREADABLE=1 tick2
 check "wh: no baseline (unreadable at rollout start) → held before the FIRST window" eval '[ "$(ro .stage)" = halted ] && [ "$(ro .wh.baseline)" = null ] && [ "$(calls)" = 0 ]'
 tick
 check "wh: …the read back → the baseline is taken then, and the first canary syncs" eval '[ "$(ro ".wh.baseline | length")" = 4 ] && [ "$(ro .stage)" = canary ] && [ "$(lastcall)" = "upgrade wk-03" ]'
 
 # the human ack
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 whf "$(wl $PF platform 68f79d44d9 false)" "$(wl $SI stack-important aaa true)" "$(wl $SS stack-singleton bbb true)" "$(wl $OLD platform s1 false)"; tick
 touch "$RECONCILE_DIR/workload-health.ack"; tick
 check "wh: an ack (touch workload-health.ack) releases the held workloads for this rollout; the file is consumed" eval '[ "$(ro .stage)" = canary ] && [ "$(lastcall)" = "upgrade nx-01" ] && [ ! -e "$RECONCILE_DIR/workload-health.ack" ] && [ "$(ro ".wh.acked | join(\",\")")" = "$PF" ] && grep -q "ACKED by a human" "$T/out"'
@@ -496,15 +657,15 @@ check "wh: …a DIFFERENT workload going bad after the ack still holds" eval '[ 
 # evaluated when the window RETURNS, not only before the next one
 rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1
 whf "$(wl $PF platform 68f79d44d9 false)" "$(wl $SI stack-important aaa true)" "$(wl $SS stack-singleton bbb true)" "$(wl $OLD platform s1 false)" >/dev/null; cp "$WH_FILE" "$T/wh-after"; healthy_fleet
-FAKE_WH_AFTER="$T/wh-after" tick
+FAKE_WH_AFTER="$T/wh-after" tick2
 check "wh: a window that leaves a platform workload broken → HALTED in the SAME tick, right after the verb" eval '[ "$(lastcall)" = "upgrade wk-03" ] && [ "$(st wk-03)" = idle ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = workload-health ] && [ -z "$(behind nx-01)" ]'
 
 # the differential takes precedence; a revert is never held
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick2
 whf "$(wl $PF platform 68f79d44d9 false)"; FAKE_DIFFERENTIAL=1 tick
 check "wh: differential AND a held workload → reason differential" eval '[ "$(ro .halt_reason)" = differential ]'
-rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick; tick   # wk-03, nx-01 on v2
-fleet_targets v1; whf "$(wl $PF platform 68f79d44d9 false)"; tick
+rreset; healthy_fleet; fleet_machines; fleet_targets v2; fleet_live v1; tick2; tick   # wk-03, nx-01 on v2
+fleet_targets v1; whf "$(wl $PF platform 68f79d44d9 false)"; tick2
 check "wh: a REVERT rollout is never held (the revert is the fix)" eval '[ "$(ro .kind)" = revert ] && [ "$(lastcall)" = "upgrade wk-03" ] && [ "$(ro .stage)" = fleet ]'
 
 # ── REPLAY 2026-09-22 (fixtures reconstructed from Prometheus kube-state-metrics, gen.py beside them):
@@ -517,12 +678,12 @@ WH_DIR="$FX/$WH_AT" WH_NOW="$(date -u -d "2026-09-22 ${WH_AT:1:2}:${WH_AT:3:2}:$
 EOF
 export FX HERE
 rreset; fleet_machines; fleet_targets v2; fleet_live v1
-WH_AT=t0945 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick
+WH_AT=t0945 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick2
 check "replay: the 09:45Z baseline reads every workload healthy (Forgejo on wk-04 included)" eval '[ "$(ro ".wh.baseline[\"forgejo/Deployment/forgejo\"].healthy")" = true ] && [ "$(ro "[.wh.baseline[] | select(.healthy | not)] | length")" = 0 ] && [ "$(lastcall)" = "upgrade wk-03" ]'
 WH_AT=t1254 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick
 check "replay: 12:54:45Z → HOLD on forgejo/Deployment/forgejo@68f79d44d9 (init configure-gitea CrashLoopBackOff), nothing else" eval '[ "$(ro .stage)" = halted ] && [ "$(ro "[.wh.held[] | \"\(.key)@\(.revision)\"] | join(\",\")")" = "forgejo/Deployment/forgejo@68f79d44d9" ] && grep -q "configure-gitea CrashLoopBackOff" "$T/out" && [ "$(calls)" = 1 ]'
 rreset; fleet_machines; fleet_targets v2; fleet_live v1
-WH_AT=t0945 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick
+WH_AT=t0945 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick2
 WH_AT=t1030 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick
 check "replay: 10:30:45Z (before wk-metal-04's window) → HOLD on garage/StatefulSet/garage — garage-2 not Ready 23 min after its zone's window" eval '[ "$(ro "[.wh.held[].key] | join(\",\")")" = garage/StatefulSet/garage ] && grep -q "garage-2: not Ready for 23m" "$T/out"'
 fi

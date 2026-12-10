@@ -171,7 +171,7 @@ mechanism. The probe set (`mgmt/scripts/mgmt-probe.sh`, run by a systemd timer o
 |---|---|
 | `tofu plan` → empty on the **cone-clean** roots only: `provisioning` and `github` (read-only PAT + the three App keys via `mgmt/scripts/mgmt-root-env/github.sh`) | toolchain + remote state + encryption passphrase + Garage reachable + no drift. ⚠ NOT "every migrated root": `infisical`'s provider auth port-forwards into the live cluster, `cloudflare`'s cloudflared Deployment half rides the kubernetes provider, and `main` rides the kubernetes/Talos providers — a plan of any of the three asserts the cluster is up, the opposite of what this box probes. The SENTINEL still plans `cloudflare` and `main` per PR head (§MB3): a plan-on-PR may assert the cluster, the belt may not |
 | `talosctl version` against a live node | no client/server skew after a toolchain bump |
-| **the node diff** (`check_nodes`, 2026-09-21; the Kubernetes-facing axes the same day) | DECLARED (`tofu output node_install_targets` — the same expression the upgrade verb passes as `--image` — with its `.ephemeral` install-time half, and `node_declared_k8s`: the labels/taints tofu itself sets, `tofu/outputs.tf`) vs LIVE, per node, seven axes: **reachable** / **version** / **schematic** (`talosctl version`, the `schematic` extension — each read endpointed at the node it reads, `-e <ip> -n <ip>` — why: the `talosconfig` bullet in [§Credentials](#credentials)), **registered** (a Node object exists — wk-metal-02's ~12 h, 2026-09-21) / **labels** / **taints** (the Node object, compared over the union of keys tofu declares, so an imperative `kubectl label` on one of those keys is drift too) and **ephemeral_disk** (`volumestatus EPHEMERAL` vs `systemdisk`, plus the selector's `disk.<field>` for the `disk.transport == "nvme"` form) | that the fleet runs what git says. This is §MB4 layer 1 — the diff install-time drift needs, because `talos_machine_configuration_apply` records DELIVERY and Talos honours install-time fields only on the next install, so state is truthful, `plan` is clean, and the node still runs the wrong image (nx-01 after #1717). ⚠ It REPORTS, never fails the probe: a version gap is the normal state of a rollout in progress, and a belt that reds the box on every window teaches everyone to ignore it. Publishes `mgmt_node_drift{node,axis}` (0 = checked and matched, which "no series" cannot say; a read failure publishes no series rather than a false 1); the "too long" judgement belongs to the `MgmtNode*` alerts' `for:` (`argocd/resources/mgmt-metrics/`) |
+| **the node diff** (`check_nodes`, 2026-09-21; the Kubernetes-facing axes the same day) | DECLARED (`tofu output node_install_targets` — the same expression the upgrade verb passes as `--image` — with its `.ephemeral` install-time half, and `node_declared_k8s`: the labels/taints tofu itself sets, `tofu/outputs.tf`) vs LIVE, per node, seven axes: **reachable** / **version** / **schematic** (`talosctl version`, the `schematic` extension — each read endpointed at the node it reads, `-e <ip> -n <ip>` — why: the `talosconfig` bullet in [§Credentials](#credentials)), **registered** (a Node object exists — wk-metal-02's ~12 h, 2026-09-21) / **labels** / **taints** (the Node object, compared over the union of keys tofu declares, so an imperative `kubectl label` on one of those keys is drift too) and **ephemeral_disk** (`volumestatus EPHEMERAL` vs `systemdisk`, plus the selector's `disk.<field>` for the `disk.transport == "nvme"` form) | that the fleet runs what git says. This is §MB4 layer 1 — the diff install-time drift needs, because `talos_machine_configuration_apply` records DELIVERY and Talos honours install-time fields only on the next install, so state is truthful, `plan` is clean, and the node still runs the wrong image (nx-01 after #1717). ⚠ It REPORTS, never fails the probe: a version gap is the normal state of a rollout in progress, and a belt that reds the box on every window teaches everyone to ignore it. Publishes `mgmt_node_drift{node,axis}` (0 = checked and matched, which "no series" cannot say; a read failure publishes no series rather than a false 1). **Unreadable is never drift**, per axis: a `talosctl` read that exits non-zero — or a `get extensions` that returns no resource table — publishes nothing for that axis and is logged; only a read that SUCCEEDED and shows no `schematic` row, or another id, is schematic drift (the same for the EPHEMERAL disk reads). Until 2026-12-10 a failed extensions read fell into the "no schematic row" branch and was published as drift — one of the holes behind the 2026-12-09 sync loop. The `version` read stays the `reachable` axis: a node that does not answer at all is that axis's finding. The reconciler reads an absent axis as "not read this tick" (§MB4); the "too long" judgement belongs to the `MgmtNode*` alerts' `for:` (`argocd/resources/mgmt-metrics/`) |
 | **the runner seed check** (`check_seeds`) | DECLARED (the snippet content `source_raw[0].data` each `proxmox_virtual_environment_vm.ci_runner*` references, read from the main root's STATE — not a plan, because after a human apply the state holds the new content while the VM booted the old) vs LIVE (the VM's own `ci_runner_seed_info{vm,sha256}`, the sha256 of `/var/lib/cloud/instance/user-data.txt` its cloud-init writes at boot to the `ci-runner-node` exporter) | that each runner booted the seed tofu now holds — the consumed-trigger case §Non-Talos VMs describes, which no plan shows. Reports, never fails (a read failure is `unparseable` and publishes no series). Publishes `mgmt_runner_seed_declared_info{vm,sha256}`, VM names from the state; `MgmtRunnerSeedDrift` (`argocd/resources/mgmt-metrics/`) owns the join and the `for:` |
 | **the substrate-currency check** (`check_substrate`, 2026-09-23 — FU-254) | DECLARED (the `default` of `talos_version_{controlplane,worker}` / `kubernetes_version` / `cilium_version` in `tofu/variables.tf`, read straight out of the checkout — deliberately not a `tofu output`: none carries the last two, and `node_install_targets` needs the main state and an initialised root) vs UPSTREAM (each project's GitHub releases, drafts and prereleases dropped). It asserts the one thing every other check here takes for granted: **that the declaration itself is still current, and still inside its project's support window** — Talos 1.13 left community support at the 1.14.0 release (2026-09-03) and the fleet learned it from a conversation, not a mechanism. Renovate cannot fill this: class 6 in [`dependency-upgrades.md`](dependency-upgrades.md) is deliberately "must not auto-deploy". Publishes `mgmt_substrate_minors_behind{component}` (0 = current), `mgmt_substrate_supported{component}` (0 = EOL) and a fetch-age series; the "how long is too long" judgement is `MgmtSubstrateBehind` (7 d, still supported) / `MgmtSubstrateUnsupported` (1 h, past the window) in `argocd/resources/mgmt-metrics/`. ⚠ **The support windows are hand-encoded constants** in the check (Talos: the CURRENT minor only — community support for 1.13 ended on the 1.14.0 release date, so one minor behind is already EOL and Talos skips the `Behind` grace entirely; Kubernetes and Cilium: three minors) — nothing here discovers a policy, so an upstream that changes its window makes the EOL gauge lie quietly until that table is corrected. ⚠ The upstream answer is **cached 6 h**: the belt ticks every 15 min, and a fetch per tick would be ~288 GitHub API calls a day against a 60/hour anonymous per-IP budget for an answer that moves a few times a year. A component whose release list cannot be read publishes NO series rather than a false "current" |
 | **the router firmware currency check** (`check_firmware`, 2026-11-17 — class 14, ADR-152 program step 1) | per CARP node (`ansible/router-nodes/inventory.yml`) and the test VM: is an update OFFERED, and since when? The router's own `firmware/check` is the authority ([`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path), and `GET core/firmware/status` is only that check's cached answer — a node nobody checked answers "requires to check for update first" (opnsense-pve, 2026-11-17) — so the belt **runs the check**: a `POST core/firmware/check` when the node's `last_check` is over 24 h old (config-neutral, ~3 s), at most once an hour per node, never while `firmware/running` says a job is busy, its poll bounded at 90 s per node and 180 s per tick (the unit's `TimeoutStartSec` is 30 min); it never calls `update`/`upgrade` (that is step 4). Identity: the dedicated `firmware` API user (`OPN_FIRMWARE_API_*`, held only by this box), never `automation` — OPNsense has ONE ACL for the whole firmware API (`page-system-firmware-manualupdate`, package installs included), so the identity every play runs as stays unable to install packages (operator, 2026-11-17; the ruling beside `opnsense_api_users`); no pair → the check skips `no-input` and `MgmtRouterFirmwareUnread` sees the missing series. The test VM reads with its own pair. Publishes `mgmt_router_firmware_read_ok{node,role}` for every router tried and, for a reading that counts, `…_info{version,offered}`, `…_update_available`, `…_update_needs_reboot`, `…_last_check_timestamp_seconds` and `…_update_offered_since_timestamp_seconds` (box-kept, seeded from the router's `last_check`). `MgmtRouterFirmwareBehind` (offered > 7 d — `MgmtSubstrateBehind`'s week) and `MgmtRouterFirmwareUnread` (no usable reading 6 h, or a check > 2 d old) judge `role="node"` only, in `argocd/resources/mgmt-metrics/router-firmware.yaml`. Reports, never fails the probe; an unread node publishes no currency series. **The same node loop reads each router's root filesystem** (2026-11-21, [`incidents/2026-11-20-nx-02-boot-disk.md`](incidents/2026-11-20-nx-02-boot-disk.md) — a full disk kept Unbound from starting and nothing alerted): `GET diagnostics/system/system_disk` (df's `/` row in bytes), as the same `firmware` user — its ACL is `page-system-login-logout` ("Lobby: Dashboard", read-only widget endpoints), granted beside its firmware privilege because no pair the box holds could read it. Publishes `mgmt_router_disk_read_ok{node,role}` and, for a reading that counts, `mgmt_router_disk_size_bytes` / `mgmt_router_disk_avail_bytes` (df's avail, negative past 100 %); `MgmtRouterDiskLow` (under 20 % available for 30 m) and `MgmtRouterDiskUnread` (no reading 6 h) judge `role="node"` only, in `argocd/resources/mgmt-metrics/router-disk.yaml`. `SKIP=firmware` skips both readings |
@@ -1459,7 +1459,22 @@ Each tick, for the `auto` nodes only:
   passes as `--image`, so a merged declaration syncs once the apply path has applied it, never before.
   **Live** = `mgmt-probe.sh`'s own `check_nodes` (`NODE_TARGETS_JSON` = the auto nodes, `DRY_RUN=1`) —
   one diff, used as the trigger and again as the completion condition.
-- **A version or schematic gap** → `node-maintenance.sh upgrade <node>`, run INSIDE the oneshot (the
+- **A node that was not read is not acted on.** An absent `reachable` / `version` / `schematic` axis
+  (§MB2: a failed read publishes nothing) means no action this tick: the node keeps its state and is
+  in neither the in-sync nor the behind set. The same holds for the completion read after a sync: a
+  verb exit 0 followed by an unreadable read is neither "synced" nor a park — the node is `pending`
+  with `.unconfirmed` in `state.json`, and the next readable tick settles it (diff zero → idle, with
+  the verb's time as the rollout's `synced_at`; a readable non-zero diff → the `diff-disagrees` park).
+- **A diff is acted on only when it is seen twice.** The same diff — node, declared key, drifting
+  axes — must be read on two consecutive ticks before the node is synced, starts or joins a rollout,
+  or gets the pressure taint. The first reading is recorded (`.seen` in `state.json`: key, axes,
+  first-seen time) and the node is `pending`, "install diff seen once"; a tick that reads anything
+  else (clean, other axes, another key, unreadable) drops the sighting. Every node's sighting is
+  recorded on the tick it is first seen, so a fleet confirms together: one tick (10 min) per
+  declaration, not per node. While a first sighting waits for its second tick a running rollout is
+  not judged done — a newer declared target re-keys every node at once, and the tick in between must
+  not end the rollout it is about to supersede.
+- **A confirmed version or schematic gap** → `node-maintenance.sh upgrade <node>`, run INSIDE the oneshot (the
   unit is the window). Everything the verb already refuses on stays the verb's: preflight, its WIP 1
   (another node cordoned or NotReady), the fleet floors (Longhorn degraded, a PodDisruptionBudget
   spanning several nodes already at 0, CNPG instances), the FU-033 gate, the post-install verify. The
@@ -1482,9 +1497,21 @@ Each tick, for the `auto` nodes only:
   a patch downgrade, and Talos's older installer refuses on its own, before touching disk, if the
   running config holds a document it does not know. Any other failure, a zero exit that leaves the diff non-zero, or
   a sync the loop died in (found `syncing` by the next tick) → **`parked`** on that key, never retried.
-  A new declared key clears any park. **What the diff reaching zero means depends on the park's
-  recorded cause** (FU-276, #1884): a `diff-disagrees` or `impossible` park clears on diff zero — the
-  diff is what failed. A **`verb-failed` or `interrupted`** park does not: the version is usually
+  A new declared key clears any park. **The attempt itself is on record, and outlives its park**
+  (2026-12-10): `state.json` holds `.attempt` {key, at, outcome} per node, written when the verb
+  returns 0 (`ok`), 4 (`impossible`) or any other code but 2 (`failed`), or when a sync is found
+  interrupted — never on exit 2, whose retries stay unlimited. While the record names the declared
+  key, a confirmed diff on that key is never synced again: the node parks with cause
+  **`attempt-spent`**, its reason naming when the attempt ran and how it ended. Like `diff-disagrees`
+  that park goes back to idle when the diff reads zero, but the record stays, so the next confirmed
+  diff on the key parks again. Only a new declared key retires the record, or a human (below). On
+  2026-12-09 the rule did not survive its own park: sync ok → a failed read parked the node
+  `diff-disagrees` → a clean read cleared the park → the next failed read synced it again (wk-01
+  thirteen times in 12.5 h). This record is also what keeps a node from being synced twice in one
+  rollout; a node the rollout marked `already` (on the target when it started) has no attempt on
+  record and may be synced once. **What the diff reaching zero means depends on the park's
+  recorded cause** (FU-276, #1884): a `diff-disagrees`, `impossible` or `attempt-spent` park clears
+  on diff zero — the diff is what failed. A **`verb-failed` or `interrupted`** park does not: the version is usually
   already right (nx-01 rebooted onto the target, the verb exited 1 on a hung cilium-agent, and the
   diff "cleared" the park two minutes later with the node off the pod network). It clears only when
   the read-only **`node-maintenance.sh verify <node>`** passes — Ready and uncordoned, Longhorn back,
@@ -1497,18 +1524,21 @@ Each tick, for the `auto` nodes only:
   a seat's window — so the broken node's alerts reach a person, the park is the one record, and the
   next tick is not refused by a leftover window until `SILENCE_HOURS` runs out (option (i) of #1884;
   the same on an `interrupted` park). A node the verb left cordoned still stops the next sync through
-  the verb's own live WIP 1. By hand: `rm /var/lib/mgmt/reconcile/state.json` once the node is whole.
+  the verb's own live WIP 1. By hand: `rm /var/lib/mgmt/reconcile/state.json` once the node is whole
+  — that drops every park, attempt record, sighting and attempt counter (or edit the one node's entry).
 - **Not reconciled, reported only:** labels/taints (tofu's apply path owns them — `MgmtNodeLiveStateDrift`),
   `ephemeral_disk` (reinstall-class — a human window), anything on a `manual` node. With the rollout
   switch off a declared `controlplane` is refused even if marked `auto`; with it on, a control plane
   syncs through `controlplane-upgrade.sh`, last. The loop never runs tofu.
 - **State** = `/var/lib/mgmt/reconcile/state.json`; **status** = `mgmt_reconcile_node_state{node,state}`
-  (idle | pending | syncing | parked) + `mgmt_reconcile_sync_started_timestamp_seconds{node}` through the
-  textfile. Alerts (`argocd/resources/mgmt-metrics/`, promtool-fixtured): `MgmtReconcileParked` (5m),
+  (idle | pending | syncing | parked) + `mgmt_reconcile_sync_started_timestamp_seconds{node}` +
+  `mgmt_reconcile_sync_attempts_total{node,outcome}` (ok | failed | impossible | interrupted — one per
+  real attempt, never for an exit-2 refusal; published at 0 from a node's first tick; kept in
+  `state.json`, so clearing that file restarts it, an ordinary counter reset) through the textfile. Alerts (`argocd/resources/mgmt-metrics/`, promtool-fixtured): `MgmtReconcileParked` (5m),
   `MgmtReconcileSyncStuck` (a window past 3h; the unit's hard stop is 5h, after which the next tick parks),
-  `MgmtReconcileSyncLoop` (three verb attempts on one node ended in 6h — a symptom with two shapes the
-  journal tells apart: a gate refusing the node every tick, which is a legitimate retry, or the node synced
-  again and again because its diff re-appears, the 2026-12-09 shape),
+  `MgmtReconcileSyncLoop` (three real attempts on one node in 6h, read from the attempts counter, so a
+  gate refusing the node every tick cannot fire it; with one attempt per key on record it means three
+  declared keys in 6h, a human clearing `state.json`, or the guard bypassed),
   `MgmtReconcileLoopStale` (no evaluation for an hour with no sync open), `MgmtReconcileMetricsAbsent`.
   A long `pending` has no alert of its own — it is `MgmtNodeInstallDrift` / `TalosFleetVersionSplit` at 24h.
 - The state machine is fixture-tested against a fake verb: `devbox run mgmt-reconcile-test` (also run by
@@ -1686,7 +1716,12 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   one-line PR; nothing moves until a declared bump is applied. Flipping it off mid-rollout lifts the
   taints and retires the record; nodes already moved stay where they are.
 - **Target.** A rollout moves ONE declared version: the newest declared version among the `auto`
-  nodes with a diff. Its members are the nodes declared at it — a node that already runs it (the
+  nodes with a **confirmed** diff (seen on two consecutive ticks, §MB4) — one reading never starts a
+  rollout. Why it started is on record: `rollout.json` `.cause` lists the nodes whose confirmed diff
+  did, each with its drifting axes, declared key, first-seen and confirmed times; the `START` line
+  logs it, and `mgmt_reconcile_rollout_cause_info{node,axes,key}` carries it until the rollout is
+  done (on 2026-12-09 a rollout to the version every node already ran started off one failed read,
+  and nothing recorded why). Its members are the nodes declared at it — a node that already runs it (the
   tofu canary override, `var.nodes.*.talos_version`) is a member that is already done. A node
   declared at another version waits, `pending`, for this rollout to end: one rollout at a time.
 - **Stage `canary`.** One canary per node **type** — `class/role/schematic/storage`, storage =
@@ -1752,7 +1787,8 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   (which, being the same target, starts at `fleet`); the stage restarts at `canary`, because the new
   version has proved nothing yet. Recorded in `superseded[]`. The fleet may briefly hold three
   versions (not-yet, old target, new target) — the price of never re-syncing a node twice in one
-  rollout.
+  rollout (held by the attempt record, §MB4: a second confirmed diff on the same key parks
+  `attempt-spent`; such a park does not block the stages and keeps the node in the behind set).
 - **Pressure.** Every member not on the target carries
   `homelab.io/talos-behind=<target>:PreferNoSchedule`; removed from a node the moment its sync
   completes, from all when the rollout ends, halts, or the switch goes off. Idempotent, and no other
@@ -1760,12 +1796,13 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   taint is not drift.
 - **State + status.** `/var/lib/mgmt/reconcile/rollout.json` beside `state.json` (its own file:
   `rm state.json` to clear a park must not restart a rollout) — target, kind, stage,
-  `started_at`/`stage_since`, canaries by type, evidence times, per-node `synced_at`,
+  `started_at`/`stage_since`, `cause`, canaries by type, evidence times, per-node `synced_at`,
   `superseded[]`. Series: `mgmt_reconcile_rollout_stage{target,kind,stage}`,
   `…_started_timestamp_seconds`, `…_canary_wait_started_timestamp_seconds`,
   `…_canary_exercised{node,type}`, `…_canary_timed_out`, `…_halted{reason}` (`differential`,
   `unreadable`, `workload-health`, `workload-health-unreadable`), `…_workload_held{workload,class,revision}`,
-  `…_node_synced_timestamp_seconds{node,target}` — emitted only while the switch is on. The rollout's
+  `…_node_synced_timestamp_seconds{node,target}`, `…_cause_info{node,axes,key}` (while not `done`) —
+  emitted only while the switch is on. The rollout's
   alerts live in `argocd/resources/mgmt-metrics/reconcile-rollout.yaml`; the 24 h deadline is NOT
   re-alerted there — `TalosFleetVersionSplit` / `MgmtNodeInstallDrift` already are it.
 - **Unit.** Unchanged: one sync per tick keeps the unit a window, and `TimeoutStartSec = 5h` already
@@ -1773,7 +1810,9 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
 - **Tests:** `devbox run mgmt-reconcile-test` — fake verb, CP verb, ranking, evidence, Prometheus
   and kubectl: canary-per-type selection, the override canary, evidence gating and timeout-forward,
   CPs last via the CP verb, halt + resume (and unreadable), taints on/off without touching other
-  keys, supersede, revert, one-rollout-at-a-time, the switch off mid-rollout; the workload-health
+  keys, supersede, revert, one-rollout-at-a-time, the switch off mid-rollout; the 2026-12-09 replay
+  (a read that lies on and off starts nothing on one sighting and syncs a key once), unreadable
+  reads before and after a sync, the cause record and the attempts counter; the workload-health
   hold (snapshot, each class, the revision split, absent/already-unhealthy, unreadable read and
   baseline, the ack, the after-window read, revert exempt, the 2026-09-22 replay) and the
   `workload-health` read itself against synthetic dumps.
@@ -1930,7 +1969,8 @@ this section.
   <ip>`: each node's apid answers for itself, so a per-node read needs no control plane and no
   third machine. On 2026-12-09 the list still named wk-metal-02 after it left the control plane, a
   third of the node diff's reads failed, and the reconciler re-synced healthy nodes for 12.5 h
-  (`MgmtReconcileSyncLoop` sees that loop). The upgrade verbs pick a live control plane
+  (since 2026-12-10 an unreadable read is not drift and a key is synced once — §MB2, §MB4;
+  `MgmtReconcileSyncLoop` is the belt behind that). The upgrade verbs pick a live control plane
   themselves (`pick_cp_endpoint`, `scripts/node-maintenance.sh`).
 - **The host key is wallet data, not config** (`mgmt-ssh-host`, minted once by `keepass-init.sh`):
   `services.openssh.hostKeys` only names the path — sshd *generates* a key when the path is empty,

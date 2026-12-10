@@ -168,7 +168,7 @@ groups:
           triage: dig
       - alert: MgmtReconcileSyncLoop
         expr: |
-          resets(mgmt_reconcile_sync_started_timestamp_seconds[6h]) >= 3
+          sum by (job, instance, node) (increase(mgmt_reconcile_sync_attempts_total[6h])) >= 3
         for: 5m
         labels:
           severity: warning

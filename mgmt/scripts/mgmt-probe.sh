@@ -249,6 +249,15 @@ check_talos() {
 # is a provision-time copy; when wk-metal-02 left the control plane (2026-12-09) its list kept a
 # worker in it, a third of these reads failed at random, and the reconciler re-synced healthy
 # nodes for 12.5 h on the resulting false drift. The file now supplies the client cert only.
+#
+# ⚠ UNREADABLE IS NEVER DRIFT. Each per-node read after `version` has three answers, not two: the
+# read FAILED (talosctl exited non-zero, or — for `get extensions` — no resource table came back)
+# → NO row for that axis, neither drift nor ok, and a log line; the read SUCCEEDED and the fact is
+# absent or different → drift; it matches → ok. That same incident is why: a failed `get
+# extensions` used to fall into the "no schematic row" branch and was published as schematic
+# drift. A consumer (the reconciler) reads an absent axis as "not read this tick — no action".
+# The `version` read itself stays the `reachable` axis: a node that does not answer at all IS that
+# axis's finding (MgmtNodeMissing judges how long), and the reconciler acts on nothing without it.
 check_nodes() {
   skip_requested nodes && { skipped nodes requested "SKIP requested"; return; }
   local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
@@ -299,7 +308,7 @@ check_nodes() {
   local rows
   rows="$(printf '%s' "$declared" | tool jq -r 'to_entries[] | [.key, .value.ip, .value.version, .value.schematic] | @tsv' 2>/dev/null)" || true
   [ -n "$rows" ] || { failed nodes unparseable "node_install_targets did not parse as the expected map"; return; }
-  local n=0 drift=0 node ip dver dsch live_v live_s clean
+  local n=0 drift=0 node ip dver dsch live_v live_s clean ext ext_rc
   while IFS=$'\t' read -r node ip dver dsch; do
     [ -n "$node" ] || continue
     n=$((n+1))
@@ -313,13 +322,20 @@ check_nodes() {
     fi
     DRIFT_OK+=("$node reachable")
     [ "$live_v" = "$dver" ] && DRIFT_OK+=("$node version") || { DRIFT+=("$node version"); drift=$((drift+1)); }
-    live_s="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get extensions | awk '$(NF-1)=="schematic"{print $NF; exit}')"
-    if [ -z "$live_s" ]; then
-      DRIFT+=("$node schematic"); drift=$((drift+1))
-    elif [ "$live_s" = "$dsch" ]; then
-      DRIFT_OK+=("$node schematic")
+    ext_rc=0; ext="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get extensions)" || ext_rc=$?
+    if [ "$ext_rc" != 0 ] || ! printf '%s\n' "$ext" | awk '$1 == "NODE" && $2 == "NAMESPACE" {f=1} END {exit !f}'; then
+      # The read failed: no row for the axis (the rule above). Not counted as a gap either.
+      log "nodes: $node extensions unreadable (talosctl exit $ext_rc, $([ -n "$ext" ] && echo "no resource table" || echo "no output")) — schematic not checked: $(printf '%s' "$ext" | tail -1 | cut -c1-160)"
     else
-      DRIFT+=("$node schematic"); drift=$((drift+1))
+      live_s="$(printf '%s\n' "$ext" | awk 'NF >= 2 && $(NF-1) == "schematic" {print $NF; exit}')"
+      if [ "$live_s" = "$dsch" ]; then
+        DRIFT_OK+=("$node schematic")
+      else
+        # A table with no `schematic` row (an install that did not come from the declared image
+        # factory schematic), or another id: both are the node not running what git says.
+        log "nodes: $node schematic live=${live_s:-none} declared=$dsch"
+        DRIFT+=("$node schematic"); drift=$((drift+1))
+      fi
     fi
     # EPHEMERAL placement (install-time, nx-01 2026-09-16).
     case "${DK_SEL[$node]-?}" in
@@ -371,12 +387,16 @@ node_declared_k8s() {
 }
 
 node_ephemeral_disk() {
-  local node="$1" ip="$2" sel="$3" tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}" parent sysd field want got
+  local node="$1" ip="$2" sel="$3" tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}" parent sysd field want got prc=0 src=0 grc=0
   EPH_GAP=0
-  parent="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get volumestatus EPHEMERAL -o jsonpath='{.spec.parentLocation}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
-  sysd="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get systemdisk -o jsonpath='{.spec.devPath}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
-  if [ -z "$parent" ] || [ -z "$sysd" ]; then
-    log "nodes: $node EPHEMERAL/system disk unreadable — ephemeral_disk not checked"; return 1
+  # A failed read is judged by talosctl's EXIT, not by what its (stderr-merged) output happens to
+  # hold: unreadable → no row (check_nodes' rule), never a comparison against an error message.
+  parent="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get volumestatus EPHEMERAL -o jsonpath='{.spec.parentLocation}')" || prc=$?
+  sysd="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get systemdisk -o jsonpath='{.spec.devPath}')" || src=$?
+  parent="$(printf '%s\n' "$parent" | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
+  sysd="$(printf '%s\n' "$sysd" | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
+  if [ "$prc" != 0 ] || [ "$src" != 0 ] || [ -z "$parent" ] || [ -z "$sysd" ]; then
+    log "nodes: $node EPHEMERAL/system disk unreadable (talosctl exit $prc/$src) — ephemeral_disk not checked"; return 1
   fi
   if [ -z "$sel" ]; then
     [ "$parent" = "$sysd" ] && { DRIFT_OK+=("$node ephemeral_disk"); return 0; }
@@ -389,7 +409,11 @@ node_ephemeral_disk() {
   fi
   if [[ "$sel" =~ ^[[:space:]]*disk\.([a-z_]+)[[:space:]]*==[[:space:]]*\"([^\"]*)\"[[:space:]]*$ ]]; then
     field="${BASH_REMATCH[1]}"; want="${BASH_REMATCH[2]}"
-    got="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}" | tail -1 | tr -d '\r')"
+    got="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}")" || grc=$?
+    if [ "$grc" != 0 ]; then
+      log "nodes: $node disk ${parent#/dev/} unreadable (talosctl exit $grc) — ephemeral_disk not checked"; return 1
+    fi
+    got="$(printf '%s\n' "$got" | tail -1 | tr -d '\r')"
     if [ "$got" = "$want" ]; then DRIFT_OK+=("$node ephemeral_disk")
     else log "nodes: $node EPHEMERAL on $parent ($field=$got), declared $sel"; DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; fi
   else
