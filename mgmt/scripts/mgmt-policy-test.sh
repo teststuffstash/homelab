@@ -259,6 +259,88 @@ if [ "$got" = "180|fast,none,bulk,slow-bulk,std" ]; then pass=$((pass+1)); echo 
 else fail=$((fail+1)); echo "FAIL apply:helm-row — got '$got'"; fi
 fail_ helm-gate-no-channel 'echo | mgmt_helm_gate "$POL_HELM" main "$T/never-digested.bin"'
 
+# ── apply_split: a plan whose ONLY gate hit is helm-not-alone is applied in steps (mgmt_split_step picks
+# the tick's ONE step, mgmt_split_scope_ok holds the scoped plan to it). The plans go through the loop's own
+# digest and the real helm gate, as above; every expected value is derived in the comment from the rule
+# (docs/management-box.md §MB3 "Helm release applies": the rest first, then each release by address).
+split_case() {  # <name> <want: "kind|exclude,…|expect,…" or `no`> <policy> <resource_changes json array>
+  local name="$1" want="$2" pol="$3" rcs="$4" out changes hits dec got
+  out="$T/plan-split-$name.bin"
+  changes="$(jq -n --argjson rc "$rcs" --argjson nit "$NIT" '{resource_changes:$rc, output_changes:{node_install_targets:$nit}}' | mgmt_plan_digest "$out")" \
+    || { fail=$((fail+1)); echo "FAIL split:$name — mgmt_plan_digest rc≠0"; return; }
+  hits="$(mgmt_talos_gate "$pol" main "$out")$(printf '%s\n' "$changes" | mgmt_helm_gate "$pol" main "$out")"
+  if dec="$(printf '%s\n' "$changes" | mgmt_split_step "$hits" "$out.helm")"; then
+    got="$(awk -F'\t' '$1 == "kind" { k = $2 } $1 == "exclude" { e = e (e == "" ? "" : ",") $2 } $1 == "expect" { x = x (x == "" ? "" : ",") $2 "=" $3 } END { print k "|" e "|" x }' <<<"$dec")"
+  else got=no; [ -z "$dec" ] || got="no-but-printed"; fi
+  if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS split:$name ($got)"
+  else fail=$((fail+1)); echo "FAIL split:$name — want '$want', got '$got'"; fi
+}
+H_ARGO="$(helm_rc argocd argocd '["update"]' 9.5.21 9.5.22)"
+T_METAL="$(talos_rc talos_machine_configuration_apply.metal nx-01 '["update"]' '"no_reboot"')"
+CM_X='{"address":"kubernetes_config_map.x","type":"kubernetes_config_map","change":{"actions":["update"],"after":{},"after_unknown":{}}}'
+# the live case of 2026-12-10: one helm release + one worker's Talos config → the rest first: argocd
+# excluded, exactly the Talos address expected
+split_case live-helm-plus-talos 'rest|helm_release.argocd|talos_machine_configuration_apply.metal["nx-01"]=update' "$POL_HELM" "[$H_ARGO, $T_METAL]"
+# one helm + several non-helm → the rest (plan order kept), the one release excluded
+split_case helm-plus-several 'rest|helm_release.argocd|talos_machine_configuration_apply.metal["nx-01"]=update,kubernetes_config_map.x=update' "$POL_HELM" "[$T_METAL, $H_ARGO, $CM_X]"
+# two releases and nothing else → the FIRST by address alone (argocd < argocd_apps), the other excluded —
+# whatever order the plan lists them in
+split_case two-helm-only 'helm|helm_release.argocd_apps|helm_release.argocd=update' "$POL_HELM" "[$H_APPS, $H_ARGO]"
+# two releases + a non-helm change → the rest first, BOTH releases excluded
+split_case two-helm-plus-rest 'rest|helm_release.argocd,helm_release.argocd_apps|kubernetes_config_map.x=update' "$POL_HELM" "[$H_APPS, $CM_X, $H_ARGO]"
+# any hit of another rule → not split-able (the loop refuses as ever): a helm create beside a change is
+# helm-action, an unlisted release is helm-not-listed, a Talos hit beside helm-not-alone is not the helm rule
+split_case other-rule-helm-action no "$POL_HELM" "[$(helm_rc argocd_apps argocd-apps '["create"]' - 2.0.6), $CM_X]"
+split_case other-rule-mixed       no "$POL_HELM" "[$H_ARGO, $(helm_rc argocd_apps argocd-apps '["delete","create"]' 2.0.5 2.0.6)]"
+split_case other-rule-not-listed  no "$POL_HELM" "[$(helm_rc cilium cilium '["update"]' 1.19.1 1.19.2), $CM_X]"
+split_case other-rule-talos       no "$POL_HELM" "[$H_ARGO, $(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"auto"')]"
+# no hit at all (one release alone: the normal path) and a helm-less plan → nothing to split
+split_case helm-alone             no "$POL_HELM" "[$H_ARGO]"
+split_case no-helm                no "$POL_HELM" "[$CM_X]"
+# the STEP's scoped plan goes round the same gates: the live case's rest step (the Talos change alone) and
+# its second tick (the release alone) are both `allowed` — no helm-not-alone left
+apply_case split-live-step-rest  allowed "$POL_HELM" "[$T_METAL]"
+apply_case split-live-tick2-helm allowed "$POL_HELM" "[$H_ARGO]"
+# the scope check: equal (order-free) passes; a missing address (tofu excluded a dependent too) and an
+# extra one (the scoped plan carried more than was named) each fail closed and are named
+sk() {  # <name> <want-rc> <want output ('|' TAB, ';' lines)> <expected> <scoped>
+  local got rc=0; got="$(mgmt_split_scope_ok "$4" "$5")" || rc=$?
+  got="$(printf '%s' "$got" | tr '\t\n' '|;')"
+  if [ "$rc" = "$2" ] && [ "$got" = "$3" ]; then pass=$((pass+1)); echo "PASS split-scope:$1"
+  else fail=$((fail+1)); echo "FAIL split-scope:$1 — want rc $2 '$3', got rc $rc '$got'"; fi
+}
+sk equal          0 ''                 $'a.x\tupdate\nb.y["k"]\tupdate' $'b.y["k"]\tupdate\na.x\tupdate'
+sk missing        1 'missing|b.y["k"]|update' $'a.x\tupdate\nb.y["k"]\tupdate' $'a.x\tupdate'
+sk extra          1 'extra|c.z|create' $'a.x\tupdate' $'a.x\tupdate\nc.z\tcreate'
+# (differences come out in byte order of the whole line: "a.x<TAB>delete+create" sorts before "a.x<TAB>update")
+sk action-differs 1 'extra|a.x|delete+create;missing|a.x|update' $'a.x\tupdate' $'a.x\tdelete+create'
+sk empty-scoped   1 'missing|a.x|update' $'a.x\tupdate' ''
+# the switch: committed ON for main (operator 2026-12-10), absent = off, unreadable = rc≠0 and no output
+sw() { if [ "$3" = "$2" ]; then pass=$((pass+1)); echo "PASS split-switch:$1 ($3)"; else fail=$((fail+1)); echo "FAIL split-switch:$1 — want '$2', got '$3'"; fi; }
+sw committed on  "$(mgmt_root_split "$POL" main)"
+sw absent    off "$(mgmt_root_split "$POL" provisioning)"
+_yq 'del(.roots.main.apply_split)' "$POL" >"$T/policy-nosplit.yaml"
+sw deleted   off "$(mgmt_root_split "$T/policy-nosplit.yaml" main)"
+fail_ split-switch-unreadable '( _yq() { return 7; }; mgmt_root_split "$POL" main )'
+# mgmt_plan_root's -exclude flags, over a FAKE tofu that records its argv: a passed -exclude reaches `plan`
+# and lands in .excluded; beside -target/-replace it is refused before any plan runs (the two never combine)
+PR="$T/planroot"; mkdir -p "$PR/co/tofu" "$PR/state/main" "$PR/cache"; echo '{"serial":1}' >"$PR/state/main/terraform.tfstate"
+plan_root_fake() {  # <out> <flags…> → rc of mgmt_plan_root; the fake tofu's argv lines in $PR/argv
+  ( tofu() { printf '%s\n' "$*" >>"$PR/argv"; case " $* " in *" plan "*) return 2 ;; esac; return 0; }
+    export MGMT_STATE_DIR="$PR/state" TF_PLUGIN_CACHE_DIR="$PR/cache"; unset TOFU_VAR_DIR
+    : >"$PR/argv"; mgmt_plan_root "$PR/co" "$POL" main "$@" )
+}
+plan_root_fake "$PR/p1.bin" true '-exclude=helm_release.argocd' '-exclude=helm_release.x["a b"]'; prc=$?
+if [ $prc = 2 ] && grep -q ' plan .*-exclude=helm_release.argocd -exclude=helm_release.x\["a b"\]$' "$PR/argv" \
+   && [ "$(tr '\n' ';' <"$PR/p1.bin.excluded")" = 'helm_release.argocd;helm_release.x["a b"];' ]; then pass=$((pass+1)); echo "PASS split:plan-root-exclude-reaches-tofu"
+else fail=$((fail+1)); echo "FAIL split:plan-root-exclude-reaches-tofu — rc $prc"; cat "$PR/argv" "$PR/p1.bin.log" 2>/dev/null | sed 's/^/     /'; fi
+plan_root_fake "$PR/p2.bin" true '-exclude=helm_release.argocd' '-target=x.y' '-replace=x.y'; prc=$?
+if [ $prc = 1 ] && ! grep -q ' plan ' "$PR/argv" && grep -q 'never ride beside -exclude' "$PR/p2.bin.log"; then pass=$((pass+1)); echo "PASS split:plan-root-exclude-beside-target-refused"
+else fail=$((fail+1)); echo "FAIL split:plan-root-exclude-beside-target-refused — rc $prc"; cat "$PR/argv" "$PR/p2.bin.log" 2>/dev/null | sed 's/^/     /'; fi
+plan_root_fake "$PR/p3.bin" true '-target=x.y' '-replace=x.y'; prc=$?
+if [ $prc = 2 ] && grep -q ' plan .*-target=x.y -replace=x.y$' "$PR/argv" && [ ! -s "$PR/p3.bin.excluded" ]; then pass=$((pass+1)); echo "PASS split:plan-root-target-alone-unchanged"
+else fail=$((fail+1)); echo "FAIL split:plan-root-target-alone-unchanged — rc $prc"; cat "$PR/argv" "$PR/p3.bin.log" 2>/dev/null | sed 's/^/     /'; fi
+
 # the post-apply health gate's polling, over a stubbed `compare` (maintenance-window.sh's own verbs
 # are pinned by `devbox run maint-self-test`). HSEQ = one verdict per call: ok | reg (a regression).
 post_case() {  # <name> <want-rc> <verdict sequence> [grep for the output]
