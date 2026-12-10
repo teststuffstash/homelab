@@ -35,6 +35,10 @@
 # apply allowlist, and "waiting for a human apply" only ends when the human apply advances the
 # baseline — otherwise every later master carried the same hit forever (found on the #1718 class,
 # 2026-09-16; FU-237 (e)). A targeted apply does not stamp: finish with a full one.
+# The same FULL apply (of any ref) also rewrites the box's own /var/lib/mgmt/talosconfig from the
+# state it just wrote (mgmt-lib.sh mgmt_refresh_talosconfig): the file's endpoint list is the
+# declared control planes, so the box's copy follows the declaration instead of provisioning day.
+# The jail's tofu/talosconfig is refreshed with `devbox run talosconfig` (scripts/client-configs.sh).
 set -euo pipefail
 HOST="${MGMT_HOST:-192.168.2.53}"
 REF="${MGMT_REF:-origin/master}"
@@ -192,6 +196,15 @@ remote='set -euo pipefail; set -a; . /var/lib/mgmt/env; set +a
      S=/var/lib/homelab/mgmt/scripts/mgmt-state-snapshot.sh
      if [ -x "$S" ]; then "$S" --lock-held main >&2 || echo "mgmt-tf: WARN snapshot failed - the tofu command itself succeeded" >&2; fi
    ;; esac; fi
+   # The box own talosconfig follows the state this apply wrote (its endpoint list is config: the
+   # declared control planes). mgmt-lib.sh mgmt_refresh_talosconfig, from the box own master
+   # checkout like the snapshot above; a FULL apply only, the same line the stamp draws. It keeps
+   # the old file on any doubt and never changes rc.
+   if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then
+     L=/var/lib/homelab/mgmt/scripts/mgmt-lib.sh
+     ( . "$L" && mgmt_refresh_talosconfig "$R/tofu" /var/lib/mgmt/state/main/terraform.tfstate ) >&2 \
+       || echo "mgmt-tf: WARN the talosconfig refresh did not run ($L unreadable or older than the function) - the apply itself succeeded" >&2
+   fi
    if [ "$MODE" = plan ] && [ $rc -le 2 ] && [ -f "$P/$PLAN_ID.bin" ]; then
      chmod 600 "$P/$PLAN_ID.bin"
      tofu -chdir=tofu show -no-color "$P/$PLAN_ID.bin" > "$P/$PLAN_ID.txt" 2>/dev/null || true

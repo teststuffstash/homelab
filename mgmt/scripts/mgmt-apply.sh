@@ -56,6 +56,9 @@
 #               (window, drain, apply, verify). No stamp: the next tick re-plans (the next VM, or the
 #               final unscoped apply that stamps). Row `mode: off` = refused as before; `shadow`
 #               = the scoped plan + scope check in the journal, then refused as before
+#   talosconfig  a successful apply of `main` rewrites the box's own $TALOSCONFIG from the state it just
+#               wrote (mgmt-lib.sh mgmt_refresh_talosconfig) — the file's endpoint list is config, and a
+#               copy of it must follow the declaration. Never changes the apply's verdict.
 #   MGMT_SHADOW=1  plan + check, log the would-be apply, no apply, no status, no stamp
 # Usage: mgmt/scripts/mgmt-apply.sh   (the timer's unit). Env: mgmt/scripts/mgmt-lib.sh + MGMT_APPLY_DIR.
 set -uo pipefail
@@ -508,6 +511,10 @@ for root in "${apply_roots[@]}"; do
     # logged, never allowed to turn a successful apply into a refusal.
     snap="${MGMT_SNAPSHOT:-/var/lib/homelab/mgmt/scripts/mgmt-state-snapshot.sh}"
     if [ -x "$snap" ]; then "$snap" --lock-held "$root" || log "$root: WARN snapshot failed — the apply itself succeeded"; fi
+    # main's state now holds the talosconfig this apply rendered (its endpoint list = the control
+    # planes as declared): rewrite the box's own copy from it, so the copy cannot outlive a
+    # control-plane change (2026-12-09). Fail-soft by contract — it always returns 0.
+    [ "$root" = main ] && mgmt_refresh_talosconfig "$REPO/$rel" "$MGMT_STATE_DIR/$root/terraform.tfstate"
     if [ -n "$hdir" ]; then
       # the bracket's second half, off the lock (the settle alone is minutes). Forward only: the sha is
       # stamped below either way, because the apply HAPPENED.

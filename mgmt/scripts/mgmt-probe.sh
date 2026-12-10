@@ -53,14 +53,15 @@
 #   TALOS_NODE    a node IP for the client/server skew check (default: the first control plane)
 #   TALOSCONFIG / KUBECONFIG   where the file-shaped creds are (box: /var/lib/mgmt/*, set by the env
 #                 file mgmt/scripts/mgmt-provision-secrets.sh writes; jail default: tofu/{talos,kube}config)
-#   SKIP          space-separated check names to skip: tofu talos nodes seeds ansible creds substrate kps-crds firmware
+#   SKIP          space-separated check names to skip: tofu talos nodes talosconfig seeds ansible creds substrate kps-crds firmware
 #   GITHUB_TOKEN  the read-only PAT the env file already carries for tofu/github — also used to
 #                 authenticate the substrate check's upstream release reads (5000/hr vs 60/hr);
 #                 absent or insufficient falls back to anonymous
 #   MGMT_CACHE_DIR     where the substrate check caches the upstream release answer (default
 #                 /var/lib/mgmt/cache; falls back to $TMPDIR when that is not writable)
 #   MAIN_STATE    main root's state file (default /var/lib/mgmt/state/main/terraform.tfstate) — the
-#                 node diff's declaration and the runner seed check's (check_seeds) input
+#                 node diff's declaration, the runner seed check's (check_seeds) input and the
+#                 talosconfig check's declared control planes (check_talosconfig)
 #   NODE_TARGETS_JSON  pre-fetched `node_install_targets` JSON — runs the node diff off the box
 #   NODE_K8S_JSON      pre-fetched `node_declared_k8s` JSON — the same for the registered/labels/
 #                      taints axes. With NODE_TARGETS_JSON set and this unset, those axes are NOT
@@ -451,6 +452,44 @@ JQ
     if [ "$tdiff" = "-" ]; then DRIFT_OK+=("$node taints")
     else DRIFT+=("$node taints"); K8S_GAPS=$((K8S_GAPS+1)); log "nodes: $node taints: $tdiff"; fi
   done <<< "$rows"
+}
+
+# ── check: the box's talosconfig names the DECLARED control planes (2026-12-09) ─────────────────
+# The file is a copy of a derived artifact: its `endpoints:` list is tofu/locals.tf
+# `controlplane_ips`, rendered into the main root's `talosconfig` output. A copy can outlive its
+# declaration — on 2026-12-09 wk-metal-02 left the control plane and this file (placed once, at
+# provisioning) kept it as an endpoint for 12.5 h with nothing comparing the two. The box now
+# rewrites the file after every main apply (mgmt-lib.sh mgmt_refresh_talosconfig); THIS is the
+# comparison that says so when that did not happen — a hand-copied file, a refresh that kept the
+# old one, a control-plane change applied by some path that is not the box.
+#
+# DECLARED = the `node_install_targets` output AS THE STATE HOLDS IT (rows with role
+# "controlplane", their `.ip`) — read straight from the state file with jq, check_seeds' way: no
+# tofu, no init, and deliberately NOT NODE_TARGETS_JSON, which the sentinel sets to a PR head's
+# declaration and the reconciler to its auto-node subset; neither is the fleet's control plane.
+# HAVE = the file's endpoint list (mgmt-tools.sh mgmt_talosconfig_endpoints). Text against text:
+# no Talos call, so a dead endpoint cannot make this check itself unreachable.
+# A declaration that cannot be read is a SKIP (no-input), never a drift: this check must not cry
+# stale because the state was mid-write or predates the `.role` field.
+check_talosconfig() {
+  skip_requested talosconfig && { skipped talosconfig requested "SKIP requested"; return; }
+  local tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}"
+  local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
+  [ -f "$tc" ] || { skipped talosconfig no-input "no talosconfig at $tc"; return; }
+  [ -f "$statef" ] || { skipped talosconfig no-input "no main state at $statef — this check runs on the box"; return; }
+  local want have diff
+  want="$(mgmt_x jq -r '.outputs.node_install_targets.value | to_entries[] | select(.value.role == "controlplane") | .value.ip' "$statef" 2>/dev/null)" || {
+    skipped talosconfig no-input "the declared control planes could not be read from $statef (node_install_targets)"; return; }
+  want="$(printf '%s\n' "$want" | awk 'NF && $0 != "null"' | sort -u)"
+  [ -n "$want" ] || { skipped talosconfig no-input "the state at $statef declares no control plane (node_install_targets without .role?)"; return; }
+  have="$(mgmt_talosconfig_endpoints "$tc")"
+  [ -n "$have" ] || { failed talosconfig unparseable "no endpoints: list could be read from $tc"; return; }
+  diff="$(mgmt_endpoint_diff "$have" "$want")"
+  if [ -z "$diff" ]; then
+    passed talosconfig "endpoints = the declared control planes ($(printf '%s' "$want" | tr '\n' ' '))"
+  else
+    failed talosconfig drift "the endpoints in $tc are not the declared control planes — $diff (rewrite it: a full \`mgmt-tf\` apply of main, or \`devbox run talosconfig\` in the jail; docs/management-box.md §Credentials)"
+  fi
 }
 
 # ── check: the ci-runner seed the main STATE holds, per runner VM (the lost-trigger detector) ────
@@ -1328,6 +1367,7 @@ case "$MODE" in
     check_talos
     check_nodes
     dump_drift
+    check_talosconfig
     check_seeds
     check_ansible
     check_creds

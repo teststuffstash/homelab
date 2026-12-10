@@ -476,5 +476,65 @@ n=$((n+1)); if [ "$(wc -l <"$FAKE_TALOS_CALLS")" -eq 6 ] && ! awk '$1 != $2 {f=1
   echo "FAIL check_nodes endpoints: $(cat "$FAKE_TALOS_CALLS")"; fails=$((fails+1)); fi
 unset FAKE_TALOS_CALLS FAKE_TALOS_NOPROXY
 
+# ── check_talosconfig: the box's copy names the DECLARED control planes ─────────────────────────
+# DECLARED is read from the state file's `node_install_targets` output (rows with role
+# controlplane): below cp-a/cp-b/cp-c = 10.9.0.51/.65/.57, and two workers that must not count —
+# one of them 10.9.0.183, the address the stale file still lists (the 2026-12-09 shape: a control
+# plane that became a worker stays in the declaration, as a worker). The fake talosctl ($NB, above)
+# stays on PATH with a call log: this check must never make a Talos call.
+TS="$T/tcs"; mkdir -p "$TS"
+echo '{"version":4,"outputs":{"node_install_targets":{"value":{
+  "cp-a":{"ip":"10.9.0.51","role":"controlplane"},"cp-b":{"ip":"10.9.0.65","role":"controlplane"},
+  "cp-c":{"ip":"10.9.0.57","role":"controlplane"},
+  "wk-a":{"ip":"10.9.0.61","role":"worker"},"wk-m":{"ip":"10.9.0.183","role":"worker"}}}}}' >"$TS/state"
+tcf() { local f="$1" e; shift; { printf 'context: h\ncontexts:\n    h:\n        endpoints:\n'; for e in "$@"; do printf '            - %s\n' "$e"; done; printf '        key: K\n'; } >"$f"; }
+export FAKE_TALOS_CALLS="$TS/talos.calls"; : >"$FAKE_TALOS_CALLS"
+tcc() { reset; PATH="$NB:$PATH" TALOSCONFIG="$1" MAIN_STATE="$2" SKIP="${3:-}" check_talosconfig >"$TS/log" 2>&1; }
+
+tcf "$TS/ok" 10.9.0.65 10.9.0.57 10.9.0.51
+tcc "$TS/ok" "$TS/state"
+check "talosconfig: endpoints = declared control planes (any order) → pass" "pass ok"
+
+tcf "$TS/stale" 10.9.0.51 10.9.0.65 10.9.0.183
+tcc "$TS/stale" "$TS/state"
+check "talosconfig: a stale endpoint → fail drift" "fail drift"
+n=$((n+1)); if grep -q 'FAIL talosconfig \[drift\].*not declared: 10.9.0.183; missing: 10.9.0.57' "$TS/log"; then
+  echo "ok   talosconfig: the drift line names the extra and the missing address"; else
+  echo "FAIL talosconfig drift line: $(cat "$TS/log")"; fails=$((fails+1)); fi
+
+# NODE_TARGETS_JSON is somebody else's declaration (the reconciler's auto subset, a PR head): with
+# it naming ONE node, the check still reads the state's three and still passes.
+echo '{"cp-a":{"ip":"10.9.0.51","role":"controlplane"}}' >"$TS/subset.json"
+reset; NODE_TARGETS_JSON="$TS/subset.json" TALOSCONFIG="$TS/ok" MAIN_STATE="$TS/state" SKIP="" check_talosconfig >"$TS/log" 2>&1
+check "talosconfig: NODE_TARGETS_JSON (a subset) does not become the declaration → pass" "pass ok"
+
+tcc "$TS/absent" "$TS/state"
+check "talosconfig: no talosconfig → skip no-input" "skip no-input"
+tcc "$TS/stale" "$TS/absent-state"
+check "talosconfig: no main state → skip no-input (never a drift)" "skip no-input"
+echo '{"version":4,"outputs":{}}' >"$TS/state.noout"
+tcc "$TS/stale" "$TS/state.noout"
+check "talosconfig: state without node_install_targets → skip no-input (never a drift)" "skip no-input"
+echo '{"version":4,"outputs":{"node_install_targets":{"value":{"cp-a":{"ip":"10.9.0.51"}}}}}' >"$TS/state.norole"
+tcc "$TS/stale" "$TS/state.norole"
+check "talosconfig: a declaration without .role → skip no-input (never a drift)" "skip no-input"
+echo 'not json' >"$TS/state.bad"
+tcc "$TS/stale" "$TS/state.bad"
+check "talosconfig: unparseable state → skip no-input (never a drift)" "skip no-input"
+echo 'key: K' >"$TS/noep"
+tcc "$TS/noep" "$TS/state"
+check "talosconfig: a file with no endpoint list → fail unparseable" "fail unparseable"
+tcc "$TS/stale" "$TS/state" "tofu talosconfig"
+check "talosconfig: SKIP=talosconfig → skip requested" "skip requested"
+n=$((n+1)); if [ ! -s "$FAKE_TALOS_CALLS" ]; then echo "ok   talosconfig: no Talos call in any case"; else
+  echo "FAIL talosconfig made Talos calls: $(cat "$FAKE_TALOS_CALLS")"; fails=$((fails+1)); fi
+unset FAKE_TALOS_CALLS
+
+# the verdict is published like any other check's — what MgmtBeltCheckFailing reads
+tcc "$TS/stale" "$TS/state"; publish >/dev/null 2>&1
+n=$((n+1)); if grep -qx 'mgmt_probe_check{mode="belt",check="talosconfig",status="fail",reason="drift"} 1' "$T/text/mgmt_probe_belt.prom"; then
+  echo "ok   talosconfig: published as mgmt_probe_check{check=\"talosconfig\",status=\"fail\",reason=\"drift\"}"; else
+  echo "FAIL talosconfig publish: $(grep talosconfig "$T/text/mgmt_probe_belt.prom")"; fails=$((fails+1)); fi
+
 echo "mgmt-probe-test: $((n-fails))/$n passed"
 [ "$fails" -eq 0 ]
