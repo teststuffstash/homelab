@@ -16337,3 +16337,36 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   partition, the Longhorn disk there is unscheduled and empty) — in meta-state for a ruling. The fu-new record
   (subscription token readable in stack namespaces) is NOT minted in this public tracker — it maps an unfixed
   exposure; put to the operator.
+
+## 2026-12-10 evening — hp-01 image-GC floor, post-check bins, the oracle inbox (5), the subscription credential out of stack namespaces
+
+- hp-01 `LonghornDiskBelowSchedulingFloor` (firing since 12-09 18:24Z): the disk is `/var/lib/longhorn` on EPHEMERAL,
+  unscheduled, 0 replicas; imageFs 93 G of 125 G. Operator: "Shouldnt the kubelet cleanup percentage start be before
+  the longhorn value?" → #4274: the 60/50 floor on every non-kata metal node, the `longhorn_default_disk` flag
+  removed. Box applied hp-01 + cp-03 at 17:23Z; configz 60/50 on both; disk 78.8 → 31 %; alert gone.
+- That apply's post-check ended REGRESSED on `ControlPlaneComponentRestarted` (kube-scheduler-cp-03, one restart at
+  the kubelet restart) and `GithubVendorOutage` (a GitHub incident; `gh pr create` failed on GraphQL the same
+  minutes, PRs opened through REST). Marker read and removed by hand. Operator chose options 2 + 3 → #4285:
+  `compare --node a,b`, the control-plane static-pod consequence, `scope: vendor` on the two vendor rules, the box
+  passes its configured nodes. Also #4277: `cmp` is not on the box, the talosconfig refresh compares with sha256sum.
+- Oracle inbox, five tasks claimed, one clone subagent each, all answered and in `done/`:
+  20261203-2226 → #4275 (pr-open ends cleanly on a PR that merged at HEAD); 20261203-2330 → #4278
+  (`PrHeadWithoutCiRun`, a 5xx counter; operator took all three recommendations, recorded in merge-path.md);
+  20261123-2318 → #4280 (ADR-172, the pod-reach principle in roles.md; intake may MAKE a fact; an answered
+  `standing` is re-read); 20261130-2330 → #4281 + #4283 (prod-hold-lift grants; operator: "Stack can get a secret
+  for its own things, give it issues:write"; verified live: can-i prod yes / shadow no, responder dry-run start
+  admitted, Secret `prod-step-back-git` synced, KSM family loaded); 20261125-2128 → #4279 (empty post-launch
+  bucket closes with its Goal) + rulings a/a/A → #4287 (the `goal` outcome closes its absorbed inputs), ADR-163
+  exception line, residue #3991/#3936/#3438/#3764 closed by the seat, outbound notice
+  `20261210-1915-origin-closure-rulings.md`. Goal-end question parked as `docs/spikes/goal-end-conditions.md`.
+- Second jail's fu-new (subscription token readable in stack namespaces): operator "fix it now". First shape
+  (#4284 r1: one shared `agent-egress/claude-session`) was applied by hand at 18:13Z and then blocked in review —
+  the old proxy reads the ref NAMESPACE as identity (Go-rail stack attribution, the prober's `probe` role).
+  Reworked: per-identity platform Secrets with an identity-namespace label the proxy reads (#4284, merged 18:5xZ,
+  11 ExternalSecrets synced), then the ref switch (#4286, one wording round, merged ~20:15Z; gateway rolled
+  20:17:11Z). The hand-made object deleted 20:28Z. Removal branch pushed, not opened. Window
+  seat-1796926315-2923 closed `--force` over ONE item, said out loud: Error pod
+  `platform-agents/reviewer-homelab-4291-d8a44b4d` — a reviewer session that started 20:15Z and ended 20:18Z with no
+  verdict and zero usage, likely cut by the gateway restart this window caused.
+- Subagent collision, three sightings in one evening: clones under one scratchpad wrote the same file names
+  (`pr-body.md`, `diff-ci.log`/`diffci.log`) — one PR was opened with a sibling's body (#4278, corrected in review).

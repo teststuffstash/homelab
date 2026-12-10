@@ -58,6 +58,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       (step 6, mission line); the protocol half is claude-jail#11 (`tools/handoff.md`), merged
       2026-11-22. **promoted→** a second jail's durable records ride a typed one-time wind-down
       handoff (`handoff/seat-records.md`, homelab#3673).
+- [ ] handoff-G5 — sighted 2026-12-10: six clone subagents dispatched in parallel for handoff tasks shared the
+      seat's scratchpad and wrote the same file names (`pr-body.md`, `diff-ci.log`); #4278 was opened with a
+      sibling's PR body. Improvised mid-run: "name your files with a prefix unique to you". Fix shape: the
+      dispatch gives each subagent its OWN scratch directory beside its clone (a line for
+      `agents/jail-subagent-card.md`, not this skill).
 
 ## meta-coordinate
 

@@ -28,17 +28,27 @@ dig for days by being listed). Write the marker only when the cause is known; th
   OPERATOR-LANE: `ci.yaml` steps for `meta-rotate-test.sh` and `garage-meta-seed-test.sh` (PR body has them). Research verdict on the engine cost
   is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
   `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is a kata node again, LIVE 2026-12-10 08:03Z (#4255; attended re-image, TICK-LOG §2026-12-10 morning).
-  BOX STATE 2026-12-10 17:05Z: master STAMPED at 84c4bc00 (the #4273 merge) — `main: no changes`, `ansible opnsense`
-  clean. Both router nodes read 0 differences for dnsmasq and Kea (the declared dnsmasq hosts cp-03 + pop-os applied by
-  the seat, window seat-1796920050-6195). #4273 carries the taint fix (`ignore_changes = [taint]`, the box may apply
-  the ephemeral taint), the stale `refused-rev` removal and the verb's exit 5 → `needs-human` park. NOT yet seen live:
-  an exit-5 park, and a rollout passing without a taint refusal (the next Talos or schematic change shows both).
-  The "Management box — now" first row: the live dashboard carries the row and every panel query answers; its pixels
-  were not seen (Grafana login). `ci.yaml` has no `node-recreate-self-test` step (operator-direct
-  file). `LonghornDiskBelowSchedulingFloor` on hp-01 `default-disk-080400000000` STILL FIRING
-  (since 12-09 18:24Z, 78.8 %, no issue owns it). Read 12-10: the disk is `/var/lib/longhorn` on the node's EPHEMERAL
-  partition, `allowScheduling: false`, 0 replicas — the bytes are the container image store (imageFs 93 G of 125 G;
-  kubelet image GC starts at 85 %). Operator to rule: remove that unused disk from hp-01's Longhorn node, or leave it. live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
+  BOX STATE 2026-12-10 20:30Z: master stamped through every merge of the day, no refusal, no post-check marker.
+  Router pair converged (dnsmasq + Kea 0 differences on both nodes). NOT YET SEEN LIVE, each waits for the next
+  main-root Talos apply or rollout: #4273's exit-5 `needs-human` park and a rollout with no taint refusal; #4277
+  (no `cmp` error, no talosconfig rewrite line); #4285 (the post-check passing `--node` and skipping
+  `scope: vendor` alerts). "Management box — now" first row: panels + queries confirmed, pixels never seen.
+  ⚑ SUBSCRIPTION CREDENTIAL, step 3 of 3 OWED: #4284 (platform copies `agent-egress/claude-session-<ns>`, proxy
+  reads the identity label) + #4286 (launcher, probers, gateway policy switched) are live; no request has yet
+  resolved the subscription rail through a new ref (the probe run 20:24Z rode the opencode rail) — first sign of
+  trouble would be `credential-unresolved` (gateway) / `ref: resolve failed` (proxy). Removal branch
+  `fix/subscription-token-remove-stack-renders` (c28b14d9, PUSHED, no PR): open it only after every pod started
+  before 20:17Z has finished AND the proxy log shows no `<stack-ns>/claude-session` resolve; it needs
+  `Render-change:` + `Spec changes:` body lines and one replay fixture line for its `agent-session.sh` comment.
+  Token rotation afterwards is the operator's call. ⚑ The #4286 sync rolled agent-gateway at 20:17:11Z and the
+  reviewer session for #4291 (started 20:15Z) ended with no verdict and zero usage — likely the restart; check
+  #4291 got a second review, and whether a gateway rollout drops in-flight sessions (gateway island).
+  hp-01: image-GC floor 60/50 live on every metal node (#4274), default disk 79 → 31 %, alert cleared.
+  OPERATOR QUESTIONS LEFT OPEN (oracle handoffs, answers in oracle `done/`): a research-ride route from intake
+  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes), PyPI-cache leg in
+  `agents/coordinator/egress-cnp.yaml` before it enforces (recommend yes — a small PR). Goal-end design parked:
+  `docs/spikes/goal-end-conditions.md`. `ci.yaml` has no `node-recreate-self-test` step (operator-direct
+  file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
   `Succeeded`, then delete this sentence.
 - **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
