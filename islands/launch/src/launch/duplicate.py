@@ -51,7 +51,8 @@ def _deferral(call: str) -> Deferral:
     )
 
 
-def check_duplicate(repo: str, issue: int, work_branch: str, read: Read) -> Clear | Refusal | Deferral:
+def read_open_prs(repo: str, read: Read) -> tuple[list[Any], str | None]:
+    """Every page of the open-PR list, and `None`; or what was read so far and the failed call's text."""
     prs: list[Any] = []
     page = 1
     while True:
@@ -59,13 +60,19 @@ def check_duplicate(repo: str, issue: int, work_branch: str, read: Read) -> Clea
         try:
             answer = read(call)
         except Exception:
-            return _deferral(call)
+            return prs, call
         if not isinstance(answer, list):
-            return _deferral(call)
+            return prs, call
         prs.extend(answer)
         if len(answer) != PAGE:
-            break
+            return prs, None
         page += 1
+
+
+def check_duplicate(repo: str, issue: int, work_branch: str, read: Read) -> Clear | Refusal | Deferral:
+    prs, failed = read_open_prs(repo, read)
+    if failed is not None:
+        return _deferral(failed)
 
     linked = [p for p in prs if isinstance(p, dict) and strongly_links(p.get("body"), issue)]
     if len(linked) > 1:

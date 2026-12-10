@@ -32,7 +32,7 @@ launcher-owned).
 | [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (its 4 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; no flag but `--max-turns` has a row, nor has a missing or ill-typed value; the `argv-max-turns` family is not run as a comparison) |
 | [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3861 (7 of the 8 rows of "Which code a verdict carries" are cases sourced from this page, passing locally in `islands/launch/tests` against the components that meet each verdict — `argv.py`, `base_read.py` with `agents/issue_body.py` called in place, `directive.py` over the recorded world `homelab-1622-issue`, `launcher_admission.py` over `stack-platform` and `gw-defer`, and `duplicate.py` over the recorded world `homelab-open-prs`; nothing published; "the ride ran" has no case — no pod create or follow is built in the island; the `pod?` column is not asserted; the codes of the prose's other verdicts have no row) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
-| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 4 rows of "Arming by base and recipe" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py`; nothing published; the 4 rows of "A fix round's open PR" have no case — their open-PR list is not recorded into the island; `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines have no row; a work-branch PR over a non-`master` base has no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
+| [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 4 rows of "Arming by base and recipe" and the 6 rows of "A fix round's open PR" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py` — the 6 over the recorded world `homelab-open-prs`; nothing published; `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines have no row; a work-branch PR over a non-`master` base, a research round on a work branch, an answer that is not a list, a second page of the list, two open PRs of one head branch and a PR whose `labels` is not a list have no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate) | preflight | 🚧 WIP → #3861 (7 of the 8 rows of "Duplicates and the cap" are cases sourced from this page over the recorded world `homelab-open-prs`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/duplicate.py`; nothing published; the `fu042-wip-cap` row has no case — no pod list is read in the island, and the cap is not built; an answer that is not a list, a keyword in another letter case or with a colon, the keyword `implements`, a `#N` that is the head of a longer number, a PR with a `null` body, a second page of the list, three or more linking PRs, two linking PRs under a `--work-branch` and which stream the resume line is printed on have no row; the existing-pod and pod-create-race arms have no row and no fixture; the `fu042-guard-a` and `fu042-wip-cap` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](#launch-preflight-goal-budget) | preflight | 🚧 WIP → #3861 (the 5 rows of "The refusal comment" and the 2 `homelab-278-parents` rows of "The walk" are cases sourced from this page, passing locally in `islands/launch/tests` — the refusal comment against `islands/launch/src/launch/budget_refusal.py`, the walk against `islands/launch/src/launch/goal_walk.py` over the recorded world, with `agents/issue_body.py` called in place; nothing published; the walk's 3 `circles-constructed-parents` rows have no case — that world is constructed, not recorded — and the gate's 12 rows have none — their worlds are not recorded into the island; a failed parent read, a malformed machine block on an ancestor (on the `task/goal` ancestor itself the walk stops on the label and does not read the body, so it refuses nothing there), a parent in another repo, a second refusal comment, a failed create or patch, and the refusal's own exit 1 have no row; the `goal-ancestor`, `goal-budget-gate` and `goal-budget-refusal` families are not run as a comparison) |
 | [LAUNCH-DISPATCH-RECIPE](#launch-dispatch-recipe) | the recipe | 🚧 WIP → #3861 (its 6 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/recipe.py`, with `agents/recipe-lint.sh` called in place; nothing published; a splice that breaks the YAML, the selection line, the FATAL line's reproduce command and the base64 ride inside the harness command have no row; no replay family exists for a comparison) |
@@ -106,7 +106,7 @@ Legend: `verdict` = the condition the launcher meets; `rc?` = its exit code; `po
 | description | world | verdict | rc? | pod? |
 |---|---|---|---|---|
 | the ride ran | launcher-vars | headless ride followed to its end | 0 | yes (self-terminating) |
-| the (task, round) is already riding ⚖ | stack-platform | `--task issue-42 --round 1`: the pod `agent-<repo>-issue-42-r1` is `Running` before the admission request | 0 | the holder's only |
+| the (task, round) is already riding ⚖ | stack-platform | a live holder of the same key found before the admission request: `--task issue-42 --round 1`, and the pod `agent-<repo>-issue-42-r1` is `Running` | 0 | the holder's only |
 | an unreadable directive defers ⚖ | homelab-1622-issue | `gh api …/issues/<n>/comments` fails | 0 | no |
 | a gateway defer ⚖ | stack-platform · gw-defer | `decision: defer` | 1 | no |
 | a malformed machine block | launcher-vars | a malformed machine block: the issue's machine block (the `---`-fenced block that declares `Base:`) with an unknown key | 1 | no |
@@ -163,14 +163,20 @@ as an explicit operator override; finalize reads `AGENT_ARM_PR=0`). A declared `
 opens the PR against it and does not arm — stacked work on an unmerged branch is human-gated by
 construction (`REPLAY:base-arm-guard`, :1161). An explicit `--ref` wins over the declaration. A
 research recipe into a `goal/**` base arms (the human read is the goal's assembly); into anything
-else it does not (`REPLAY:research-arm-guard`, :1245). A fix round on an existing branch reads that
-branch's open PR: an un-armed `major` PR stays un-armed (the human-merge lane), and an unreadable PR
-list is not armed either — the launcher does not arm what it cannot classify
-(`REPLAY:major-arm-guard`, :1263). Any other open PR of the work branch — one not labelled `major`, or a `major` one with auto-merge armed — leaves the arming as the base decides.
+else it does not (`REPLAY:research-arm-guard`, :1245). A fix round on an existing branch (`--work-branch`) reads that
+branch's open PR: the first PR of the repo's open-PR list whose head branch is the work branch. The list is the read of [LAUNCH-PREFLIGHT-DUPLICATE](#launch-preflight-duplicate), `GET /repos/<owner>/<repo>/pulls?state=open&per_page=100`, every page. An un-armed `major` PR — it carries a label named `major`, and its `auto_merge` is `null` — stays un-armed (the human-merge lane), and an unreadable PR
+list — the read of a page fails, or its answer is not a list — is not armed either, and neither is a work-branch PR whose `labels` is not a list — the launcher does not arm what it cannot classify
+(`REPLAY:major-arm-guard`, :1263). Any other open PR of the work branch — one not labelled `major`, or a `major` one with auto-merge armed — leaves the arming as the base decides, and so does a work branch with no open PR.
 
-> **External:** verify during implementation — `gh pr list --json autoMergeRequest` returns `null` for a PR without auto-merge enabled (the worlds record it so; not read against GitHub's docs).
+⚖ **The work branch's PR is found in the one open-PR list.** The launcher does not ask for the list of one head branch (`…/pulls?state=open&head=<owner>:<branch>`), and it does not ask `gh pr list --head`. The whole list holds every open PR with its `head.ref`, its `labels` and its `auto_merge`, and it is the list the duplicate-PR guard reads for the same ride.
 
-**World:** `launcher-vars` for "Arming by base and recipe" — the base and the recipe are the row's whole condition, and no GitHub read decides these rows' arming; for "A fix round's open PR", the world each row names — `major-arm-guard-ordinary`, `major-arm-guard-armed-major`, `major-arm-guard-unarmed-major` or `major-arm-guard-unreadable`: the work branch's open-PR list ([worlds/README.md](worlds/README.md#recorded-github-worlds)).
+⚖ **A work branch with no open PR arms as the base decides.** There is no PR to classify, so no PR is left un-armed. Whether a fix round may run on a branch that has no open PR is not this requirement's.
+
+⚖ **The list is read only when it can change the arming.** Without `--work-branch`, or when the base already leaves the PR un-armed, the launcher does not read the list: the arming is the base's whatever the list holds.
+
+> **External:** `GET /repos/<owner>/<repo>/pulls?state=open` answers `auto_merge` as `null` for a PR without auto-merge enabled, and as an object for a PR with it (the recorded world `homelab-open-prs`, 2026-12-08: `null` on three PRs, an object on #4226; not read against GitHub's docs).
+
+**World:** `launcher-vars` for "Arming by base and recipe" — the base and the recipe are the row's whole condition, and no GitHub read decides these rows' arming; for "A fix round's open PR", `homelab-open-prs` — the open-PR list of `teststuffstash/homelab`, recorded into the island ([worlds/README.md](worlds/README.md#github-worlds-recorded-into-the-island)); a row's `work_branch_pr` cell says which recorded PR's labels it replaces, if any, or that the list read fails.
 
 #### Arming by base and recipe
 
@@ -185,15 +191,17 @@ Legend: `base` = the declared/derived base; `recipe` = fix or research; `no_arm?
 
 #### A fix round's open PR
 
-Legend: `base` = the declared/derived base; `recipe` = fix or research; `work_branch_pr` = the
-open PR of `--work-branch` (`the list read fails` = the open-PR list read fails, so no PR is known); `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms; `1` = set, so the PR is not armed). No row passes `--ref` or `--no-arm`.
+Legend: `base` = the declared/derived base; `recipe` = fix or research; `work_branch` = `--work-branch`; `work_branch_pr` = the
+open PR whose head branch is the work branch, with its labels and its auto-merge state, and whether the row replaces its labels (`as recorded` = the row changes nothing of the list; `none` = no open PR has that head branch; `the list read fails` = the open-PR list read fails, so no PR is known); `no_arm?` = the derived `NO_ARM` (`empty (armed)` = not set, so the PR arms; `1` = set, so the PR is not armed). No row passes `--ref` or `--no-arm`.
 
-| description | world | base | recipe | work_branch_pr | no_arm? |
-|---|---|---|---|---|---|
-| major-arm-guard-ordinary | major-arm-guard-ordinary | master | fix | an open PR not labelled `major` | empty (armed) |
-| major-arm-guard-armed-major | major-arm-guard-armed-major | master | fix | `major`, auto-merge armed | empty (armed) |
-| major-arm-guard-unarmed-major ⚖ | major-arm-guard-unarmed-major | master | fix | `major` #2033, not armed | 1 |
-| major-arm-guard-unreadable ⚖ | major-arm-guard-unreadable | master | fix | the list read fails | 1 |
+| description | world | base | recipe | work_branch | work_branch_pr | no_arm? |
+|---|---|---|---|---|---|---|
+| major-arm-guard-ordinary | homelab-open-prs | master | fix | `fix/issue-4222-fix-round-items` | #4226, as recorded: no label, auto-merge armed | empty (armed) |
+| major-arm-guard-armed-major ⚖ | homelab-open-prs | master | fix | `fix/issue-4222-fix-round-items` | #4226 with its labels replaced by the one label `major`; auto-merge armed | empty (armed) |
+| major-arm-guard-unarmed-major ⚖ | homelab-open-prs | master | fix | `fix/class6-kubernetes-1-37` | #3056 with its labels replaced by the one label `major`; not armed (`auto_merge` `null`) | 1 |
+| a PR that is neither major nor armed | homelab-open-prs | master | fix | `fix/class6-kubernetes-1-37` | #3056, as recorded: no label, not armed (`auto_merge` `null`) | empty (armed) |
+| no open PR on the work branch ⚖ | homelab-open-prs | master | fix | `fix/no-such-branch` | none | empty (armed) |
+| major-arm-guard-unreadable ⚖ | homelab-open-prs | master | fix | `fix/issue-4222-fix-round-items` | the list read fails | 1 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -279,7 +287,7 @@ Legend: `issue` = the dispatched child; `ancestors` = the parent chain the row's
 
 #### The gate
 
-Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whole sum the gate compares against it, written as `$a settled + $b live caps + $c this dispatch = Σ` (`settled` = recorded spend of settled children, $0 for a subscription ride; `live caps` = caps charged to children the gate cannot settle, or to every child on a degraded path; `this dispatch` = the dispatch's own reservation). In these worlds a child's cap is $2, and the dispatched issue (#509) is not one of the goal's recorded descendants, so `this dispatch` is $0 in every row and is never one of the counted children; `verdict?` = the gate's verdict; `rc?` = exit (0 = the dispatch continued past the pre-flight).
+Legend: `goal_state` = the goal's labels, its `Budget:` line and Σ — the whole sum the gate compares against it, written as `$a settled + $b live caps + $c this dispatch = Σ` (`settled` = recorded spend of settled children, $0 for a subscription ride; `live caps` = caps charged to children the gate cannot settle, or to every child on a degraded path; `this dispatch` = the dispatch's own reservation). A cell that names no `goal/*` label = the goal carries none, so it is not terminal; a cell that names only a terminal label states no `Budget:` line and no Σ, because a terminal goal passes through whatever they are. In these worlds a child's cap is $2, and the dispatched issue (#509) is not one of the goal's recorded descendants, so `this dispatch` is $0 in every row and is never one of the counted children; `verdict?` = the gate's verdict; `rc?` = exit (0 = the dispatch continued past the pre-flight).
 
 | description | world | goal_state | verdict? | rc? |
 |---|---|---|---|---|
