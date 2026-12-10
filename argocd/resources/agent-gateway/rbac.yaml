@@ -7,12 +7,14 @@
 #
 # Hand-listed here (not composed into the AgentStack claim) while the gateway is 🟡 BUILDING —
 # folding it into the Composition is the LIVE-flip's job, once the parallel run proves the seam.
-# Two namespaces per stack, because that is where the refs live TODAY (2026-10-15 inventory):
-#   * the loop namespace `<stack>-agents` — where the brief's `<loop_ns>/claude-session` lives for
-#     platform + oracle (sleep-agents / circles-agents hold no session-key Secret yet);
-#   * the stack's mainRepo namespace — where every OpenRouter key (`<repo>-openrouter`) and every
-#     ride's `claude-session` actually live (agents/agent-session.sh: `ref:<project>/…`). The
-#     policy (policy.json, the configMapGenerator source) points there.
+# Two namespaces per stack (2026-10-15 inventory):
+#   * the loop namespace `<stack>-agents` — the resolver's fallback `<loop_ns>/claude-session`
+#     (GW-CRED-RESOLVE, a policy without `anthropic_ref`); the deployed policy does not lean on it;
+#   * the stack's mainRepo namespace — where every OpenRouter key (`<repo>-openrouter`) lives.
+#     The policy (policy.json, the configMapGenerator source) points there.
+# The subscription credential is NOT per stack: every `anthropic_ref` names the one platform
+# Secret `agent-egress/claude-session` (claude-session.yaml), read through the agent-egress Role
+# at the end of this file.
 # get-only: a Secret is read, never listed or watched. No openrouterkeys grant — v0 does not read
 # the guardrail CR (ADR-096 ladder is out of v0 scope).
 #
@@ -319,6 +321,7 @@ subjects:
 # ACCOUNT key — the same labelled Secret the old proxy's ROUTER_ACCOUNT_REF names
 # (openrouter-proxy/openrouterkey.yaml, agent-egress/router-account-key) — so the gateway's own
 # namespace needs the one get-secrets Role the per-stack session-key Roles above do not cover.
+# The same Role reads `claude-session` here — the subscription rail's one platform Secret.
 # Same narrowness rule: get-only, and the code honours only session-key-labelled Secrets.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

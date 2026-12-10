@@ -1,0 +1,35 @@
+# The subscription rail's credential — ONE platform copy (ADR-087: the subscription token never
+# sits in a worker pod or in a stack's namespace). Infisical → Secret, session-key-labelled, data
+# key AUTH_TOKEN: the shape the resolvers read (gateway/specs/ GW-CRED-RESOLVE; the old proxy's
+# ref rail). Every stack's `stacks.<stack>.anthropic_ref` in policy.json names it, and so do the
+# two ref holders still on the old proxy — agents/agent-session.sh (claude-harness rides) and the
+# AgentStack Composition's prober — as `ref:agent-egress/claude-session`.
+#
+# Lives in agent-egress because both resolvers already read labelled Secrets here
+# (agent-gateway-session-keys in rbac.yaml, openrouter-proxy-session-keys in the proxy's): no
+# new grant. No stack identity holds a role in this namespace.
+#
+# Wave -1: materialized before the Deployment rolls onto a policy that names it.
+#
+# Rotation: `devbox run infisical-secret COORDINATOR_CLAUDE_OAUTH_TOKEN=<token> >/dev/null`
+# (agents/coordinator/claude-token.yaml — the same Infisical key feeds coordinator-claude).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: claude-session
+  namespace: agent-egress
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { name: infisical, kind: ClusterSecretStore }
+  target:
+    name: claude-session
+    creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          openrouter.teststuff.net/session-key: "true"
+  data:
+    - secretKey: AUTH_TOKEN
+      remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
