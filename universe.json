@@ -79,7 +79,7 @@
    "1.31-alpine"
   ],
   "docker.io/otel/opentelemetry-collector-contrib": [
-   "0.165.0"
+   "0.166.0"
   ],
   "docker.io/prom/pushgateway": [
    "v1.11.5"
