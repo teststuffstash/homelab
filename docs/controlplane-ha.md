@@ -339,3 +339,7 @@ passes through FOUR etcd members (quorum 3), never two. The whole sequence is on
    `up{job=~"kube-etcd|kube-scheduler|kube-controller-manager"}` lists the new CP and not the old
    one. A change to `cluster.etcd` args lands in the etcd spec but Talos does not restart etcd for
    it (and refuses `service etcd restart`) — it takes a reboot per member, one at a time.
+10. **Refresh the jail's `talosconfig`** — `devbox run talosconfig`, after the full apply of step 8
+    (and after any other change to the control-plane set, §CP5 included): its endpoint list is the
+    declared control planes, and the checkout's copy does not follow by itself. The box needs no
+    step ([`management-box.md`](management-box.md) §Credentials).

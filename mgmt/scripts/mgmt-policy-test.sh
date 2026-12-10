@@ -599,6 +599,156 @@ printf 'a.v\tupdate\n' | mgmt_plan_default_backfill "$T/bf" >/dev/null 2>"$T/bf.
 if grep -q $'^a.v\t' "$T/bf.err" && ! grep -q 'true\|false' "$T/bf.err"; then pass=$((pass+1)); echo "PASS backfill:offender-named-no-values"
 else fail=$((fail+1)); echo "FAIL backfill:offender-named-no-values — stderr: $(cat "$T/bf.err")"; fi
 
+
+# ── mgmt_refresh_talosconfig: the box's talosconfig follows the state (2026-12-09) ──────────────
+# The seam is a fake `tofu` on PATH: it records its argv and answers with $FAKE_TOFU_OUT (rc
+# $FAKE_TOFU_RC). Contract (the function's header): changed → rewritten 0600 with the new bytes;
+# identical → not touched; an answer that is empty / not a talosconfig / an error → old file
+# kept; shadow → nothing written; ALWAYS rc 0; the log names addresses, never the key.
+TB="$T/tc-bin"; TC="$T/tc"; mkdir -p "$TB" "$TC/root"
+cat >"$TB/tofu" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_TOFU_CALLS"
+[ -f "$FAKE_TOFU_OUT" ] && cat "$FAKE_TOFU_OUT"
+exit "${FAKE_TOFU_RC:-0}"
+EOF
+chmod +x "$TB/tofu"
+tcfile() {  # <file> <key> <endpoint…> — the shape tofu renders (4-space YAML, block list)
+  local f="$1" k="$2" e; shift 2
+  { printf 'context: homelab\ncontexts:\n    homelab:\n        endpoints:\n'
+    for e in "$@"; do printf '            - %s\n' "$e"; done
+    printf '        ca: Q0E=\n        crt: Q1JU\n        key: %s\n' "$k"; } >"$f"
+}
+echo '{"version":4}' >"$TC/state"
+export FAKE_TOFU_CALLS="$TC/calls" FAKE_TOFU_OUT="$TC/out"
+tc_run() { PATH="$TB:$PATH" mgmt_refresh_talosconfig "$TC/root" "$TC/state" "$TC/talosconfig" >"$TC/log" 2>&1; }
+tc_ok()  { if [ "$2" = 0 ]; then pass=$((pass+1)); echo "PASS talosconfig:$1"; else fail=$((fail+1)); echo "FAIL talosconfig:$1 — $3"; fi; }
+tc_id()  { stat -c '%i %Y %a' "$TC/talosconfig"; }
+
+# 1. the 2026-12-09 shape: the file names .183 (no longer a control plane), the state names .57
+tcfile "$TC/talosconfig" SECRETKEYOLD 10.9.0.51 10.9.0.65 10.9.0.183; chmod 644 "$TC/talosconfig"
+tcfile "$TC/out" SECRETKEYNEW 10.9.0.51 10.9.0.57 10.9.0.65
+: >"$FAKE_TOFU_CALLS"; unset FAKE_TOFU_RC MGMT_SHADOW; tc_run; rc=$?
+[ $rc = 0 ] && cmp -s "$TC/talosconfig" "$TC/out" && [ "$(stat -c %a "$TC/talosconfig")" = 600 ]
+tc_ok "changed endpoints → rewritten with the state's bytes, 0600, rc 0" $? "rc=$rc mode=$(stat -c %a "$TC/talosconfig") log: $(cat "$TC/log")"
+# the one log line: old list → new list (sorted as text), and nothing of either key
+grep -q 'endpoints \[10.9.0.183 10.9.0.51 10.9.0.65\] → \[10.9.0.51 10.9.0.57 10.9.0.65\]' "$TC/log" && [ "$(wc -l <"$TC/log")" = 1 ] && ! grep -q 'SECRETKEY' "$TC/log"
+tc_ok "one log line, old → new endpoints, no key material" $? "$(cat "$TC/log")"
+# the invocation: the state file by -state=, the root by absolute -chdir, the raw output — the form
+# `mgmt-tf -- output -raw talosconfig` runs on the box (mgmt-tf.sh) minus the unneeded -var-file
+[ "$(cat "$FAKE_TOFU_CALLS")" = "-chdir=$TC/root output -state=$TC/state -raw talosconfig" ]
+tc_ok "tofu called as: -chdir=<root> output -state=<state> -raw talosconfig" $? "$(cat "$FAKE_TOFU_CALLS")"
+ls "$TC"/talosconfig.new.* >/dev/null 2>&1; [ $? != 0 ]
+tc_ok "no temp file left beside it" $? "$(ls "$TC")"
+
+# 2. identical → untouched (same inode, mtime, mode — 644 here on purpose: it was not rewritten)
+chmod 644 "$TC/talosconfig"; touch -d '2026-01-01 00:00:00' "$TC/talosconfig"; before="$(tc_id)"
+tc_run; rc=$?
+[ $rc = 0 ] && [ "$(tc_id)" = "$before" ] && [ ! -s "$TC/log" ]
+tc_ok "identical → untouched (inode/mtime/mode), silent, rc 0" $? "rc=$rc before='$before' after='$(tc_id)' log: $(cat "$TC/log")"
+
+# 3. answers that must NOT replace a working file — each: file byte-identical, same inode, a WARN, rc 0
+tc_keep() {  # <name> <shell that writes $TC/out> [tofu rc]
+  local name="$1" rcw="${3:-0}" rc sum
+  ( eval "$2" ); sum="$(sha256sum <"$TC/talosconfig")"; before="$(tc_id)"
+  FAKE_TOFU_RC="$rcw" tc_run; rc=$?
+  [ $rc = 0 ] && [ "$(sha256sum <"$TC/talosconfig")" = "$sum" ] && [ "$(tc_id)" = "$before" ] && grep -q 'WARN talosconfig: not refreshed' "$TC/log" \
+    && ! ls "$TC"/talosconfig.new.* >/dev/null 2>&1
+  tc_ok "$name → old file kept, WARN, rc 0" $? "rc=$rc log: $(cat "$TC/log")"
+}
+tc_keep "empty output"            ': >"$TC/out"'
+tc_keep "garbage output"          'echo "Error: Output \"talosconfig\" not found" >"$TC/out"'
+tc_keep "no endpoints"            'tcfile "$TC/out" SECRETKEYNEW'
+tc_keep "no client key"           'tcfile "$TC/out" SECRETKEYNEW 10.9.0.51; sed -i "/key:/d" "$TC/out"'
+tc_keep "valid text but tofu rc 1" 'tcfile "$TC/out" SECRETKEYNEW 10.9.0.99' 1
+rm -f "$TC/out"; mv "$TC/state" "$TC/state.off"
+tc_keep "no state file"           'tcfile "$TC/out" SECRETKEYNEW 10.9.0.99'
+mv "$TC/state.off" "$TC/state"
+
+# 4. shadow: a changed answer is NOT written, and tofu is not even asked
+tcfile "$TC/out" SECRETKEYNEW 10.9.0.99; before="$(tc_id)"; : >"$FAKE_TOFU_CALLS"
+MGMT_SHADOW=1 tc_run; rc=$?
+[ $rc = 0 ] && [ "$(tc_id)" = "$before" ] && [ ! -s "$FAKE_TOFU_CALLS" ] && grep -q '^\S* \[shadow\]' "$TC/log"
+tc_ok "MGMT_SHADOW=1 → untouched, no tofu call, rc 0" $? "rc=$rc calls: $(cat "$FAKE_TOFU_CALLS") log: $(cat "$TC/log")"
+
+# 5. no file yet (a box provisioned without one) → created 0600
+rm -f "$TC/talosconfig"; tcfile "$TC/out" SECRETKEYNEW 10.9.0.51
+tc_run; rc=$?
+[ $rc = 0 ] && cmp -s "$TC/talosconfig" "$TC/out" && [ "$(stat -c %a "$TC/talosconfig")" = 600 ]
+tc_ok "no file yet → created 0600" $? "rc=$rc log: $(cat "$TC/log")"
+unset FAKE_TOFU_CALLS FAKE_TOFU_OUT
+
+# 6. both apply paths call it. mgmt-tf.sh's box half is a single-quoted STRING — nothing parses it
+# until it runs on the box — so it is extracted (mgmt-tools-test.sh's way) and parsed here, and
+# the call must sit behind the full-apply condition and be unable to change rc.
+grep -qE '^\s*\[ "\$root" = main \] && mgmt_refresh_talosconfig "\$REPO/\$rel" "\$MGMT_STATE_DIR/\$root/terraform.tfstate"$' "$HERE/mgmt-apply.sh"
+tc_ok "mgmt-apply.sh refreshes after a successful apply of main" $? "call not found"
+awk "/^remote='/{f=1} f{print} f && /^   exit \\\$rc'/{exit}" "$HERE/mgmt-tf.sh" | sed -e "1s/^remote='//" -e "\$s/'\$//" >"$TC/remote.sh"
+[ -s "$TC/remote.sh" ] && ! grep -q "'" "$TC/remote.sh" && bash -n "$TC/remote.sh"
+tc_ok "mgmt-tf.sh: the box-side script parses (no stray quote)" $? "$(bash -n "$TC/remote.sh" 2>&1 | head -3)"
+grep -A3 -F 'if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then' "$TC/remote.sh" \
+  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" /var/lib/mgmt/state/main/terraform.tfstate ) >&2 \'
+tc_ok "mgmt-tf.sh: a successful FULL apply refreshes, in a subshell that cannot change rc" $? "call not found behind the full-apply condition"
+
+# ── mgmt_talosconfig_vs_git: the provisioning refusal's comparison (mgmt-provision-secrets.sh) ──
+# A fixture checkout declaring THREE control planes two ways: cp-a and cp-b are VMs whose role AND
+# address are in tofu/variables.tf (`ip_cidr`, what tofu's local.node_ip reads; cp-b's row also
+# carries a trailing field), cp-c is a metal node flagged in machines.yaml. cp-b's machines.yaml
+# `.ip` (10.9.0.250) deliberately DISAGREES with its ip_cidr (10.9.0.65): tofu renders .65 into the
+# talosconfig, so .65 is the declared address and .250 must appear nowhere. Not control planes:
+# wk-a (a VM with role worker), wk-m (metal, no flag), wk-x (metal with `controlplane: true` but
+# NOT a talos_metal_node — tofu/locals.tf reads the flag only on metal_nodes), pve (no flags).
+# Declared set = 10.9.0.51 .65 .57.
+G="$T/tc-git"; mkdir -p "$G/machines" "$G/tofu"
+cat >"$G/machines/machines.yaml" <<'EOF'
+machines:
+  - { name: pve,  kind: metal, ip: 10.9.0.3 }
+  - { name: cp-a, kind: vm,    ip: 10.9.0.51 }
+  - { name: cp-b, kind: vm,    ip: 10.9.0.250 }
+  - { name: wk-a, kind: vm,    ip: 10.9.0.61 }
+  - { name: cp-c, kind: metal, ip: 10.9.0.57,  talos_metal_node: true, controlplane: true }
+  - { name: wk-m, kind: metal, ip: 10.9.0.183, talos_metal_node: true }
+  - { name: wk-x, kind: metal, ip: 10.9.0.99,  controlplane: true }
+EOF
+cat >"$G/tofu/variables.tf" <<'EOF'
+variable "nodes" {
+  default = {
+    cp-a = { role = "controlplane", vm_id = 1, ip_cidr = "10.9.0.51/24" }
+    wk-a = { role = "worker", vm_id = 2, ip_cidr = "10.9.0.61/24" }
+    cp-b = { role = "controlplane", vm_id = 3, ip_cidr = "10.9.0.65/24", hypervisor = "nx-02" }
+  }
+}
+EOF
+got="$(mgmt_git_controlplane_ips "$G" | tr '\n' ' ')"
+[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "git declares VM (by ip_cidr, not machines.yaml .ip) + metal control planes, nothing else" $? "got '$got'"
+# the FIXTURE is what was read, whatever REPO is and wherever the caller stands (the metal half's
+# yq takes an absolute path): this repo's own inventory has no 10.9.0.57
+got="$(cd "$REPO" && mgmt_git_controlplane_ips "$G" | tr '\n' ' ')"
+[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "the fixture checkout is read from another cwd (absolute path)" $? "got '$got'"
+# a role NOT first on the row is not matched → that control plane is missing → fails closed (rc 1 below)
+sed 's/cp-a = { role = "controlplane", vm_id = 1,/cp-a = { vm_id = 1, role = "controlplane",/' "$G/tofu/variables.tf" >"$T/tc-vars.reordered"
+mkdir -p "$T/tc-git2/machines" "$T/tc-git2/tofu"; cp "$G/machines/machines.yaml" "$T/tc-git2/machines/"; cp "$T/tc-vars.reordered" "$T/tc-git2/tofu/variables.tf"
+tcfile "$T/tc-vg" K 10.9.0.51 10.9.0.57 10.9.0.65; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$T/tc-git2")"; rc=$?
+[ $rc = 1 ] && [ "$out" = "not declared: 10.9.0.51" ]; tc_ok "a reordered VM row is not matched → refusal (fails closed), never a pass" $? "rc=$rc out='$out'"
+vg() { tcfile "$T/tc-vg" K "${@:3}"; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$G")"; rc=$?; [ "$rc" = "$1" ] && [ "$out" = "$2" ]; }
+vg 0 "" 10.9.0.65 10.9.0.51 10.9.0.57
+tc_ok "vs git: the same set in another order → rc 0" $? "rc=$rc out='$out'"
+vg 1 "not declared: 10.9.0.183; missing: 10.9.0.57" 10.9.0.51 10.9.0.65 10.9.0.183
+tc_ok "vs git: the 2026-12-09 file → rc 1 naming the stale and the missing address" $? "rc=$rc out='$out'"
+vg 1 "missing: 10.9.0.57 10.9.0.65" 10.9.0.51
+tc_ok "vs git: a subset → rc 1, missing only" $? "rc=$rc out='$out'"
+echo 'not a talosconfig' >"$T/tc-vg"; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$G")"; rc=$?
+[ $rc = 2 ]; tc_ok "vs git: a file with no endpoint list → rc 2 (could not look), never a match" $? "rc=$rc out='$out'"
+tcfile "$T/tc-vg" K 10.9.0.51; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$T/absent")"; rc=$?
+[ $rc = 2 ]; tc_ok "vs git: an unreadable declaration → rc 2, never a diff" $? "rc=$rc out='$out'"
+printf 'context: t\ncontexts:\n  t:\n    endpoints: [10.9.0.51, "10.9.0.57"]\n    key: K\n' >"$T/tc-vg"
+[ "$(mgmt_talosconfig_endpoints "$T/tc-vg" | tr '\n' ' ')" = "10.9.0.51 10.9.0.57 " ]; tc_ok "endpoints: flow-list form is read too" $? "$(mgmt_talosconfig_endpoints "$T/tc-vg")"
+# and the REAL checkout: the comparison must be able to read this repo's own declaration (a shape
+# change in machines.yaml / variables.tf would otherwise turn every provisioning run into a refusal)
+real="$(mgmt_git_controlplane_ips "$REPO")"; rc=$?
+[ $rc = 0 ] && [ "$(printf '%s\n' "$real" | grep -cE '^[0-9]+(\.[0-9]+){3}$')" -ge 3 ]
+tc_ok "this checkout's declaration is readable (≥3 control-plane IPs)" $? "rc=$rc got '$real'"
+
 # ── what is blocked, said in series (mgmt_unapplied_rows / mgmt_apply_blocked_prom) ─────────────────
 bk() { if eval "$2"; then pass=$((pass+1)); echo "PASS blocked:$1"; else fail=$((fail+1)); echo "FAIL blocked:$1"; fi; }
 B="$(mktemp -d)"; BA="$B/apply"; mkdir -p "$BA" "$B/r/tofu" "$B/r/docs"

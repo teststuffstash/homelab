@@ -1250,3 +1250,44 @@ mgmt_clone() {
   fi
   git -C "$dir" reset --quiet --hard origin/master || return 1
 }
+
+# ── the box's talosconfig, regenerated from the state it holds (2026-12-09) ─────────────────────
+# /var/lib/mgmt/talosconfig used to be a one-time copy (mgmt-provision-secrets.sh), so its
+# `endpoints:` list — config, derived from git through the main root — was whatever the control
+# plane had been on provisioning day. The box holds main's state, and the state holds the rendered
+# file (`output "talosconfig"`, a data source: re-read on every apply), so after every successful
+# apply of `main` the box rewrites its own copy. Called by BOTH apply paths: mgmt-apply.sh (the
+# loop) and mgmt-tf.sh's box-side `apply` (the human).
+#
+# mgmt_refresh_talosconfig <main root dir> <state file> [dest — default $TALOSCONFIG]
+# ALWAYS rc 0: this runs after an apply that already succeeded and must never change its verdict.
+#   - an answer that is empty or not a talosconfig (no endpoint list, no client key) → the old
+#     file is kept and a WARN is logged; the belt's `talosconfig` check is what notices a copy
+#     that then stays stale
+#   - identical content → the file is not touched (same inode, same mtime)
+#   - changed → temp file beside it, 0600, the old file's owner, then `mv` (atomic: a reader sees
+#     the old file or the new one, never half); ONE log line with the endpoint lists old → new.
+#     No key material is ever logged — addresses only.
+#   - MGMT_SHADOW=1 → nothing is written.
+# tofu is the caller's (mgmt_tree_path put the tree-locked one on PATH); `output` reads the state
+# file only — no provider, no init, no lock, no var-file (measured on tofu 1.13).
+_mgmt_talosconfig_render() { tofu -chdir="$1" output -state="$2" -raw talosconfig; }   # the fixture test's seam is a fake `tofu` on PATH
+mgmt_refresh_talosconfig() {
+  local dir="$1" statef="$2" dest="${3:-${TALOSCONFIG:-}}" tmp old new
+  [ -n "$dest" ] || { log "WARN talosconfig: not refreshed — no destination (TALOSCONFIG unset)"; return 0; }
+  if [ "${MGMT_SHADOW:-0}" = 1 ]; then log "[shadow] would refresh $dest from $statef"; return 0; fi
+  [ -s "$statef" ] || { log "WARN talosconfig: not refreshed — no state at $statef; $dest kept"; return 0; }
+  tmp="$(mktemp "$dest.new.XXXXXX" 2>/dev/null)" || { log "WARN talosconfig: not refreshed — cannot write beside $dest; kept"; return 0; }
+  chmod 600 "$tmp" 2>/dev/null
+  if ! _mgmt_talosconfig_render "$dir" "$statef" >"$tmp" 2>/dev/null || ! mgmt_talosconfig_valid "$tmp"; then
+    rm -f "$tmp"
+    log "WARN talosconfig: not refreshed — \`tofu output talosconfig\` from $statef failed or is not a talosconfig (endpoint list + client key); $dest kept"
+    return 0
+  fi
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; return 0; fi
+  old="$(mgmt_talosconfig_endpoints "$dest" 2>/dev/null | tr '\n' ' ')"; new="$(mgmt_talosconfig_endpoints "$tmp" | tr '\n' ' ')"
+  if [ -e "$dest" ]; then chown --reference="$dest" "$tmp" 2>/dev/null || true; fi
+  if ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; log "WARN talosconfig: not refreshed — could not replace $dest; kept"; return 0; fi
+  log "talosconfig: $dest rewritten from the main state — endpoints [${old% }] → [${new% }]"
+  return 0
+}
