@@ -488,7 +488,7 @@ check_talosconfig() {
   if [ -z "$diff" ]; then
     passed talosconfig "endpoints = the declared control planes ($(printf '%s' "$want" | tr '\n' ' '))"
   else
-    failed talosconfig drift "the endpoints in $tc are not the declared control planes — $diff (the next apply of main rewrites the file; docs/management-box.md §Credentials)"
+    failed talosconfig drift "the endpoints in $tc are not the declared control planes — $diff (rewrite it: a full \`mgmt-tf\` apply of main, or \`devbox run talosconfig\` in the jail; docs/management-box.md §Credentials)"
   fi
 }
 

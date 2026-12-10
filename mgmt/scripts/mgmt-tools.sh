@@ -136,20 +136,28 @@ mgmt_endpoint_diff() {
   printf '%s' "$out"
 }
 
-# mgmt_git_controlplane_ips <checkout> → the control planes GIT declares, one IP per line, sorted:
-# the metal nodes flagged `controlplane: true` in machines/machines.yaml plus the VMs whose
-# `var.nodes` default in tofu/variables.tf has role "controlplane" (the VM half carries its role
-# there — machines/generate.py vm_roles reads it the same way), their IPs from machines.yaml.
+# mgmt_git_controlplane_ips <checkout> → the control planes GIT declares, one IP per line, sorted.
 # The jail-side twin of tofu/locals.tf `controlplane_ips`, for the one caller that has no state
-# (mgmt-provision-secrets.sh). rc 1 = unreadable or empty — never "no control planes".
+# (mgmt-provision-secrets.sh), reading each half from the field tofu itself reads:
+#   VMs    the `var.nodes` default rows in tofu/variables.tf with role "controlplane", their IP
+#          from the SAME row's `ip_cidr` (`local.node_ip` — never machines.yaml `.ip`, which
+#          nothing holds equal to it; scripts/node-maintenance.sh vm_facts reads it the same way)
+#   metal  machines/machines.yaml entries with `talos_metal_node: true` + `controlplane: true`,
+#          their `.ip` (`local.metal_nodes[*].ip`)
+# ⚠ The VM half is a line read, not an HCL parse: it matches `<name> = { role = "controlplane", …
+# ip_cidr = "<ip>/<mask>" … }` on ONE line with `role` first — the shape every row has. A role
+# written later on the row, or a row wrapped across lines, is NOT matched; that control plane is
+# then missing from this list and the caller's comparison FAILS CLOSED (a refusal naming the
+# address as "not declared"), never a false match. An operator tfvars overriding `nodes` is not
+# seen either. rc 1 = unreadable or empty — never "no control planes".
 mgmt_git_controlplane_ips() {
-  local co="$1" vms out
+  local co="$1" vms metal out
   [ -r "$co/machines/machines.yaml" ] && [ -r "$co/tofu/variables.tf" ] || return 1
-  vms="$(sed -nE 's/^[ \t]*([A-Za-z0-9_-]+)[ \t]*=[ \t]*\{[ \t]*role[ \t]*=[ \t]*"controlplane".*/\1/p' "$co/tofu/variables.tf" | sort -u | tr '\n' ' ')"
-  # one row per machine: name, kind, "metal control plane?", ip — the VM-name join is awk's
-  out="$(cd "$co" && mgmt_x yq -r '.machines[] | [.name, .kind, (.talos_metal_node == true and .controlplane == true), .ip] | @tsv' machines/machines.yaml 2>/dev/null)" || return 1
-  out="$(printf '%s\n' "$out" | awk -F'\t' -v vms=" $vms" '$3 == "true" || ($2 == "vm" && index(vms, " " $1 " ")) { print $4 }')"
-  out="$(printf '%s\n' "$out" | awk 'NF' | sort -u)"
+  vms="$(sed -nE 's/^[ \t]*[A-Za-z0-9_-]+[ \t]*=[ \t]*\{[ \t]*role[ \t]*=[ \t]*"controlplane".*[ \t,{]ip_cidr[ \t]*=[ \t]*"([^"\/]+)\/[0-9]+".*/\1/p' "$co/tofu/variables.tf")"
+  # ABSOLUTE path, no cd: mgmt_x's jail fallback runs devbox from $REPO, where a relative path
+  # would read $REPO's inventory instead of <checkout>'s.
+  metal="$(mgmt_x yq -r '.machines[] | select(.talos_metal_node == true and .controlplane == true) | .ip' "$co/machines/machines.yaml" 2>/dev/null)" || return 1
+  out="$(printf '%s\n%s\n' "$vms" "$metal" | awk 'NF && $0 != "null"' | sort -u)"
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }

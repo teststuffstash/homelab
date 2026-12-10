@@ -691,17 +691,20 @@ grep -A3 -F 'if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; th
 tc_ok "mgmt-tf.sh: a successful FULL apply refreshes, in a subshell that cannot change rc" $? "call not found behind the full-apply condition"
 
 # ── mgmt_talosconfig_vs_git: the provisioning refusal's comparison (mgmt-provision-secrets.sh) ──
-# A fixture checkout declaring THREE control planes two ways: cp-a and cp-b are VMs whose role is
-# in tofu/variables.tf (cp-b's row also carries a trailing field), cp-c is a metal node flagged in
-# machines.yaml. Not control planes: wk-a (a VM with role worker), wk-m (metal, no flag), wk-x
-# (metal with `controlplane: true` but NOT a talos_metal_node — tofu/locals.tf reads the flag only
-# on metal_nodes), pve (kind metal, no flags). Declared set = 10.9.0.51 .65 .57.
+# A fixture checkout declaring THREE control planes two ways: cp-a and cp-b are VMs whose role AND
+# address are in tofu/variables.tf (`ip_cidr`, what tofu's local.node_ip reads; cp-b's row also
+# carries a trailing field), cp-c is a metal node flagged in machines.yaml. cp-b's machines.yaml
+# `.ip` (10.9.0.250) deliberately DISAGREES with its ip_cidr (10.9.0.65): tofu renders .65 into the
+# talosconfig, so .65 is the declared address and .250 must appear nowhere. Not control planes:
+# wk-a (a VM with role worker), wk-m (metal, no flag), wk-x (metal with `controlplane: true` but
+# NOT a talos_metal_node — tofu/locals.tf reads the flag only on metal_nodes), pve (no flags).
+# Declared set = 10.9.0.51 .65 .57.
 G="$T/tc-git"; mkdir -p "$G/machines" "$G/tofu"
 cat >"$G/machines/machines.yaml" <<'EOF'
 machines:
   - { name: pve,  kind: metal, ip: 10.9.0.3 }
   - { name: cp-a, kind: vm,    ip: 10.9.0.51 }
-  - { name: cp-b, kind: vm,    ip: 10.9.0.65 }
+  - { name: cp-b, kind: vm,    ip: 10.9.0.250 }
   - { name: wk-a, kind: vm,    ip: 10.9.0.61 }
   - { name: cp-c, kind: metal, ip: 10.9.0.57,  talos_metal_node: true, controlplane: true }
   - { name: wk-m, kind: metal, ip: 10.9.0.183, talos_metal_node: true }
@@ -717,7 +720,16 @@ variable "nodes" {
 }
 EOF
 got="$(mgmt_git_controlplane_ips "$G" | tr '\n' ' ')"
-[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "git declares VM + metal control planes, nothing else" $? "got '$got'"
+[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "git declares VM (by ip_cidr, not machines.yaml .ip) + metal control planes, nothing else" $? "got '$got'"
+# the FIXTURE is what was read, whatever REPO is and wherever the caller stands (the metal half's
+# yq takes an absolute path): this repo's own inventory has no 10.9.0.57
+got="$(cd "$REPO" && mgmt_git_controlplane_ips "$G" | tr '\n' ' ')"
+[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "the fixture checkout is read from another cwd (absolute path)" $? "got '$got'"
+# a role NOT first on the row is not matched → that control plane is missing → fails closed (rc 1 below)
+sed 's/cp-a = { role = "controlplane", vm_id = 1,/cp-a = { vm_id = 1, role = "controlplane",/' "$G/tofu/variables.tf" >"$T/tc-vars.reordered"
+mkdir -p "$T/tc-git2/machines" "$T/tc-git2/tofu"; cp "$G/machines/machines.yaml" "$T/tc-git2/machines/"; cp "$T/tc-vars.reordered" "$T/tc-git2/tofu/variables.tf"
+tcfile "$T/tc-vg" K 10.9.0.51 10.9.0.57 10.9.0.65; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$T/tc-git2")"; rc=$?
+[ $rc = 1 ] && [ "$out" = "not declared: 10.9.0.51" ]; tc_ok "a reordered VM row is not matched → refusal (fails closed), never a pass" $? "rc=$rc out='$out'"
 vg() { tcfile "$T/tc-vg" K "${@:3}"; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$G")"; rc=$?; [ "$rc" = "$1" ] && [ "$out" = "$2" ]; }
 vg 0 "" 10.9.0.65 10.9.0.51 10.9.0.57
 tc_ok "vs git: the same set in another order → rc 0" $? "rc=$rc out='$out'"
