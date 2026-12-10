@@ -16396,3 +16396,16 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   #4292 (`sitting.sh` writes `selected_at`; the ledger dates receipts by `.selected_at // .ts`; fixtures #608/#609,
   433 passed). Manual sitting `island-intake-mhdgc` 19:11Z: #3448 → #4288 → #4289 → #4290 chain queued. #3890 still
   hidden by a receipt written after the answer (timing inference) → un-wedged by operator-approved comment 7598932772.
+- (seat, late) #4294 review r1 BLOCKING (description asserted one cause) fixed + the cost note answered (measured
+  0.23 s / ~564k samples → own group at 5m); merged 20:45Z. Window seat-1796934585-2086: KSM flag + chart-revert
+  label + rule group verified; probe run by hand → 4 pins pushed; ImagePinDrift pending on exactly the 4 replayed
+  tags. Closed `--force` over ONE item, said out loud: `AgentWorkerEgressDropped` from ride
+  agent-homelab-issue-4289-r1 (direct api.anthropic.com, netpol-denied; not this window; responder's dig).
+- Deploy-pin rework: the Component must carry `images: newTag` (the images transformer cannot read an env file;
+  replacements cannot value-match Argo's object-valued `container`). Operator picked "both files, bot-written".
+  agent-runtime#205 / agent-coordinator#37 red by design (pin-only-lint, guarded build-image.yaml) → /seat-review
+  (sonnet, APPROVE both, comments posted) → admin-merged on the operator's word. Rebuilds: #4296 merged, #4298 open
+  — the new step's old-layout path ran clean.
+- #4299 (subagent build, unarmed): the move + every reader; render diff = tags only; all gates 0 (pre-push 1159/1159
+  clauses, pin-only-lint-test 96, island-intake 433, chart-revert 45). New chart-revert rule for the shared file is a
+  design point for the next session. DIRTY vs #4296 — rebase after #4298.

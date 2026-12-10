@@ -52,10 +52,19 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
   `Succeeded`, then delete this sentence.
 - **⚑ PICKUP (2026-12-10 — disk wear, FU-328; the wk-04 live test is answered: probes write ~0, ledger §2026-12-10).**
-  #4294 (`ImagePinDrift` belt) armed inside window seat-1796934585-2086 — close the window after its merge + sync
-  (kube-state-metrics rollout, chart-revert pod). Expect `ImagePinDrift` ~3 d later on agent-base 2026.11.16,
-  arc-runner 2026.10.7 (oracle-iac — a handoff to oracle), coordinator 2026.10.10/10.5 unless the one-pin-file PR
-  lands first (FU-328 next 3). `DiskWearRateHigh` on nx-02 is a stale 7-d slope until ~12-15/16: read
+  #4294 `ImagePinDrift` MERGED + verified live (pending on agent-base 2026.11.16, arc-runner 2026.10.7, coordinator
+  2026.10.10 + 10.5; fires ~12-13). Deploy-pins agent-runtime#205 + agent-coordinator#37 admin-merged (operator's
+  word; seat reviews on the PRs) — write whichever pin file exists + the Component line; first live run on the old
+  layout clean (#4296 merged, #4298 open). NEXT: (1) after #4298 lands, rebase #4299 (the move to
+  `argocd/components/agent-images/`, DIRTY vs #4296, UNARMED — every launcher's pin path moves, merge attended)
+  and re-render; read its new chart-revert rule as a design point (an agent-base pin line in the shared Component
+  is skipped when picking the coordinator pin to revert — fu-1990 design Part 7); open a window, arm, watch.
+  (2) After merge, operator-direct: CODEOWNERS (`/agents/images.env` carve-out stale, `/agents/coordinator/
+  kustomization.yaml` carve-out droppable), `.agents/review.md:39`, `.agents/fix.yaml:119`, `tofu/github/` comments;
+  then the deploy-pins drop the old path (guarded file → seat-review + admin merge). (3) arc-runner 2026.10.7 lives in
+  oracle-iac `oracle-fleet/infra/workflow-{retention,whatif,edge-contract}.yaml` — an outbound notice to oracle
+  (Renovate customManager, ADR-166 7-day delay). (4) FU-328 next 2 (`imageMinimumGCAge` + bigger worker `/var`) is
+  the operator's ruling — not yet asked as a concrete pick. `DiskWearRateHigh` on nx-02 is a stale 7-d slope until ~12-15/16: read
   `increase(node_disk_written_bytes_total{instance="192.168.2.59:9100",device="nvme1n1"}[1d])` (~180 GB) before acting.
 - **⚑ PICKUP (2026-12-10 — scan island, from the second jail's handoff 20261210-2030).** (a) Read the 2026-12-11
   05:00Z `island-intake` scan sitting: #3890 should be a `reread` carrying `answered`, ruled `goal` under the 12-08 YES
