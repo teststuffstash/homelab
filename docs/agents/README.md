@@ -84,6 +84,7 @@ growing without bound.
 | [`model-routing.md`](model-routing.md) | **Rules only** — the ladder (rail → class → tier → cell), the strike ladder, the carriers; every rule with its enforcement anchor + evidence query, or an explicit `unenforced` mark |
 | [`../spikes/model-routing-history.md`](../spikes/model-routing-history.md) | The archaeology behind those rules — the fourteen `§M1–§M14` investigations, moved verbatim 2026-09-17 (the `§M*` codes resolve here) |
 | [`../spikes/codex-subscription-rail.md`](../spikes/codex-subscription-rail.md) | Investigation: native Codex harness, ChatGPT OAuth/proxy boundary, subscription headroom, and staged build order |
+| [`../spikes/goal-end-conditions.md`](../spikes/goal-end-conditions.md) | Parked question (2026-12-10): a Goal's end has five different mechanics stated in several places — the cases, a sketch, what would settle it |
 | [`chainless-redesign.md`](chainless-redesign.md) | The ADR-107 charter — a harness matrix, N subscription rails, every role routed; claim-knob ledger, Go-rail evidence, build order |
 | [`observability-and-retro.md`](observability-and-retro.md) | Session capture, the ledger, the retro loop |
 | [`remediation-would-scoreboard.md`](remediation-would-scoreboard.md) | The responder dial's evidence — every typed `REMEDIATION-WOULD` shadow answer scored `right \| wrong \| unsafe` by `/board-sweep` (goal#818) |
