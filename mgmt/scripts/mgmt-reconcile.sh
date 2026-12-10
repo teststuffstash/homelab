@@ -960,7 +960,7 @@ fi
 
 # ── 7. the sync: the verb, once ─────────────────────────────────────────────────────────────────
 # A control plane (reachable only with the rollout on) goes through controlplane-upgrade.sh, which
-# wraps the same verb in etcd quorum + snapshot + the cilium gate and keeps its 2/4/1 contract.
+# wraps the same verb in etcd quorum + snapshot + the cilium gate and keeps its 2/4/5/1 contract.
 if [ "$(decl "$n" role)" = controlplane ]; then verb=controlplane-upgrade.sh; else verb="node-maintenance.sh upgrade"; fi
 set_node "$n" syncing "$key" "$verb"; save; emit stamp
 log "$n: SYNC → $key — $verb (its own preflight, floors, drain, install, verify)"

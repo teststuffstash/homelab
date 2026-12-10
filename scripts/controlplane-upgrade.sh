@@ -176,7 +176,7 @@ fi
 # This is deliberately set only after the CP-specific endpoint, quorum, health, and snapshot
 # gates above have all passed. The shared maintenance preflight otherwise refuses CP nodes.
 export CONTROLPLANE_GUARDED=1
-bash "$REPO/scripts/node-maintenance.sh" "$VERB" "$NODE"   # its 2/4/1 pass through (set -e)
+bash "$REPO/scripts/node-maintenance.sh" "$VERB" "$NODE"   # its 2/4/5/1 pass through (set -e)
 PHASE=after   # from here every failure is on an upgraded node: exit 1, never a retryable 2
 if [ "${DRY:-0}" = 1 ]; then
   echo "OK: dry run complete; no control-plane $VERB was attempted"

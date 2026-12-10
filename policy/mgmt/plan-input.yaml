@@ -185,7 +185,7 @@ apply_addresses:            # resource addresses (globs) the box may APPLY unatt
     - 'talos_machine_configuration_apply.metal\[*'
     # The ephemeral taint (operator, 2026-12-10): with `ignore_changes = [taint]` on the resource
     # (tofu/metal.tf) its only plans are the declaration's own — a create when machines.yaml gains
-    # `ephemeral: true` (or the taint was removed by hand), a destroy when the flag goes. Its own
+    # `ephemeral: true` (or a node's taint list was emptied), a destroy when the flag goes. Its own
     # field manager, never forced: a create on a node whose taint list another manager owns errors
     # (a failed apply a person reads), it does not take the list over.
     - 'kubernetes_node_taint.ephemeral\[*'

@@ -55,7 +55,9 @@ carry each row's reason. It holds every `kubernetes_deployment.*` (a roll is rea
 old ReplicaSet stays until the new one is Ready), every `kubernetes_pod_disruption_budget_v1.*`
 (a PDB changes nothing running — ADR-140), `kubernetes_config_map.*`, `kubernetes_namespace.*`, the
 **named** Services and PVCs of Home Assistant, UniFi and Mongo (a Service change can move a VIP, a
-PVC change can re-create, so these never become a glob), `proxmox_download_file.*`, and the Talos
+PVC change can re-create, so these never become a glob), `proxmox_download_file.*`,
+`kubernetes_node_taint.ephemeral[*]` (the resource ignores changes to its taint list, so its only
+plans are the declaration's own create or destroy — `tofu/metal.tf`), and the Talos
 config applies behind their own gate (§Talos config applies). One address outside the list refuses
 the root whole to a human apply (§When the box refuses).
 

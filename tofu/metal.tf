@@ -266,10 +266,12 @@ resource "kubernetes_node_taint" "ephemeral" {
   # The provider reads the node's WHOLE taint list into `taint`, so every taint this resource did
   # not declare — the reconciler's `homelab.io/talos-behind` rollout pressure, a cordon, cilium's
   # startup taint, a memory-pressure taint — planned as an in-place update here, and the box
-  # refused the whole root for the length of every rollout (2026-12-09/10). Presence is still
-  # tracked: a node that LOSES the ephemeral taint drops out of state on refresh and plans a
-  # create. What this gives up: an edit to the taint block above is ignored until the resource is
-  # replaced (`-replace`), so change it together with this line.
+  # refused the whole root for the length of every rollout (2026-12-09/10). What this gives up:
+  # tofu no longer REPAIRS the taint. The provider drops the resource from state (→ a create) only
+  # when the node's taint list is EMPTY; a node that loses the ephemeral taint while it carries any
+  # other one plans nothing. The detector for that is the belt's `taints` axis (mgmt-probe.sh,
+  # declared vs live → MgmtNodeLiveStateDrift), the repair a `-replace` of this address. Likewise
+  # an edit to the taint block above is ignored until the resource is replaced.
   lifecycle { ignore_changes = [taint] }
 }
 

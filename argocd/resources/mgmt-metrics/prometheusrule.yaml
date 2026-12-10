@@ -457,7 +457,7 @@ spec:
           # triage dig: parked upgrade often has an in-cluster blocker: PDB, stuck pods, node conditions
           labels: { severity: warning, triage: dig }
           annotations:
-            summary: "The management box's reconciler PARKED {{ $labels.node }} — its one attempt failed"
+            summary: "The management box's reconciler PARKED {{ $labels.node }} — it will not sync this node until a person looks"
             description: >-
               The node reconciler ran `node-maintenance.sh upgrade {{ $labels.node }}` for its
               declared install and it did not end in sync (the verb failed after touching the node,
