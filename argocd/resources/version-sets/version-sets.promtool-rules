@@ -61,6 +61,24 @@ groups:
         annotations:
           summary: '{{ $labels.consumer }} kubectl is {{ $value }} minors away from the fleet'
           description: The kubectl {{ $labels.consumer }} ships is {{ $value }} minors from the live apiserver — outside the supported ±1 skew. Cluster images take kubectl from the version-set stamp bounded by the fleet minor (homelab#2014); `jail` is homelab devbox.lock's kubectl@latest.
+      - alert: VersionSetProbeStale
+        expr: time() - max by (consumer) (version_set_probe_generated_timestamp_seconds{job="version_set_probe"}) > 86400
+        for: 30m
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: version-set-probe has not pushed consumer={{ $labels.consumer }} for {{ $value | humanizeDuration }}
+          description: 'The 6-hourly CronWorkflow agent-coordinator/version-set-probe stopped refreshing this group, so the version-set verdicts are stale. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=version-set-probe` and the newest pod log. A consumer REMOVED from agents/images.env leaves its group behind (the gateway has no TTL) — delete it: `curl -X DELETE http://prometheus-pushgateway.monitoring.svc:9091/metrics/job/version_set_probe/consumer/{{ $labels.consumer }}`.'
+      - alert: VersionSetProbeAbsent
+        expr: absent(version_set_probe_generated_timestamp_seconds{job="version_set_probe", consumer="pins"})
+        for: 1d
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: version-set-probe has never pushed its pins group
+          description: No `pins` group from agent-coordinator/version-set-probe for a day — the belt is blind. Check that the version-sets ArgoCD Application synced and the CronWorkflow ran.
       - alert: ImagePinDrift
         expr: |
           count by (repo, image_spec) (
@@ -82,22 +100,4 @@ groups:
           triage: none
         annotations:
           summary: '{{ $value }} pod(s) in the last day ran {{ $labels.image_spec }}, not the pinned {{ $labels.repo }} tag'
-          description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod; its owner''s manifest holds a hand-written or forgotten tag (another repo''s manifest counts). Move it onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'
-      - alert: VersionSetProbeStale
-        expr: time() - max by (consumer) (version_set_probe_generated_timestamp_seconds{job="version_set_probe"}) > 86400
-        for: 30m
-        labels:
-          severity: warning
-          triage: dig
-        annotations:
-          summary: version-set-probe has not pushed consumer={{ $labels.consumer }} for {{ $value | humanizeDuration }}
-          description: 'The 6-hourly CronWorkflow agent-coordinator/version-set-probe stopped refreshing this group, so the version-set verdicts are stale. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=version-set-probe` and the newest pod log. A consumer REMOVED from agents/images.env leaves its group behind (the gateway has no TTL) — delete it: `curl -X DELETE http://prometheus-pushgateway.monitoring.svc:9091/metrics/job/version_set_probe/consumer/{{ $labels.consumer }}`.'
-      - alert: VersionSetProbeAbsent
-        expr: absent(version_set_probe_generated_timestamp_seconds{job="version_set_probe", consumer="pins"})
-        for: 1d
-        labels:
-          severity: warning
-          triage: dig
-        annotations:
-          summary: version-set-probe has never pushed its pins group
-          description: No `pins` group from agent-coordinator/version-set-probe for a day — the belt is blind. Check that the version-sets ArgoCD Application synced and the CronWorkflow ran.
+          description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod. Check what keeps that tag running: the owner''s manifest (a hand-written or forgotten tag, another repo''s manifest included), a rollout that has not completed (the old ReplicaSet still serving), or an ArgoCD app that has not synced. Move the pinner onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'
