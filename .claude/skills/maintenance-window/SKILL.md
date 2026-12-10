@@ -77,10 +77,16 @@ between `open` and `check`); any alert you **`claim`ed** under this window (prin
 a name you **declared** with `open --expect A,B` (the detector you opened the window to make fire
 — printed `EXPECTED <name> (declared)`; NOT a silence, the responder still sees it); and, for a
 window opened `--node <n>`, that node's **own consequences** (`NodeRebooted`, `PodSigkilled`,
-`KubeNodeNotReady`, `CiliumUnreachableNodes`, `CronJobNotSucceeding` on `fstrim-guard-<n>`) when
+`KubeNodeNotReady`, `CiliumUnreachableNodes`, `CronJobNotSucceeding` on `fstrim-guard-<n>`,
+`ControlPlaneComponentRestarted` on a kube-system static pod `<component>-<n>`) when
 EVERY firing instance is pinned to the node — its `node` label, its InternalIP as `instance`, one
-of its DaemonSet pods, its CronJob — printed `EXPECTED <name> (node consequence)`. One instance on
-another node and the name is NEW. Everything else stays strict: `check` and `close` block on it.
+of its DaemonSet pods, its CronJob, its static pod — printed `EXPECTED <name> (node consequence)`.
+One instance on another node and the name is NEW. The unattended `compare <file> --node n1,n2`
+applies the same bin over a set of nodes (the management box names the nodes it configured). Last,
+a name whose EVERY firing instance carries the rule label `scope: vendor` (`GithubVendorOutage`,
+`AnthropicVendorDegraded` — a vendor's own status page, not this cluster) — printed `OUTSIDE the
+cluster (vendor)`; the responder and Alertmanager do not read the label. Everything else stays
+strict: `check` and `close` block on it.
 `--force` means a stale slot from a dead session; every other use is said out loud with the item
 named, and each one devalues the word.
 
