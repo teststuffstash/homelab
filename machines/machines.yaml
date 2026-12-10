@@ -82,14 +82,6 @@
 #                     wants node-local storage rather than replicated storage (ADR-114: Garage
 #                     engines replicate, so storage must store singles). Same install-time-only
 #                     rule as above.
-#   longhorn_default_disk  true ⇒ this node's Longhorn disk is the DEFAULT one (/var/lib/longhorn,
-#                     i.e. the Talos EPHEMERAL partition, shared with the containerd image store).
-#                     Drives the kubelet imageGC floor patch in metal.tf (60/50 instead of the
-#                     85/80 default): the 2026-09-01 collision — images accumulate until Longhorn's
-#                     25% minimal-available floor refuses every new replica — is a property of the
-#                     shared partition, not of kata, so a non-kata storage node needs it too (m70s,
-#                     the ADR-114 zone; storage-ledger.md §2026-09-07). Registration stays
-#                     scripts/longhorn-tag-disks.sh. Kata nodes carry the floor already.
 #   kata              install the metal_kata image (Kata Containers runtime — SLSA Phase-3 /
 #                     agent-CI microVMs, tofu/image.tf) and label the node kata-capable (the
 #                     `kata` RuntimeClass in kata.tf selects on it). Requires VT-x in BIOS.
@@ -426,8 +418,8 @@ machines:
     # A by-id path that stops matching fails the install loudly instead; schema-checked with
     # `talosctl validate --mode metal`. Install-time only, like every field in this block.
     install_disk: /dev/disk/by-id/nvme-Micron_MTFDHBA512TDV_21052D0C4364
-    longhorn_default_disk: true # registered 2026-09-07; tier tag `std` since 2026-09-12, once the
-    # zone's volumes moved to the PM961 below — the fleet direction's "Micron → std", and the
+    # Its Longhorn DEFAULT disk (/var/lib/longhorn on EPHEMERAL) is registered since 2026-09-07; tier tag `std`
+    # since 2026-09-12, once the zone's volumes moved to the PM961 below — the fleet direction's "Micron → std", and the
     # capacity that lets wk-02's pooled std disk stop taking new replicas (longhorn-tag-disks.sh).
     longhorn_disks:
       # Samsung PM961 256G on a Gembird PEX-M2-01 in the x16 LP slot, fitted 2026-09-12 —
@@ -486,7 +478,6 @@ machines:
     # is the detector. Not in the ARC pool (`arc` unset), like wk-metal-02.
     talos_metal_node: true
     install_disk: /dev/sda
-    longhorn_default_disk: true
     kata: true
     avx2: true
     ephemeral: true
@@ -624,7 +615,6 @@ machines:
     # sets Talos machine.install.legacyBIOSSupport (applied at install/upgrade).
     legacy_bios: true
     kata: true
-    longhorn_default_disk: true
     # 2026-09-09: two Intel SSD Pro 7600p 256 GB (SSDPEKKF256G8L — SM2262, 2×256 MB DDR4 DRAM, 3D TLC;
     # the R2 lot, teststuff/hardware) on Axagon PCEM2-N x4 adapters in the two x16-length slots.
     # Together they are the `bulk` tier's DRAM-cached replacement for the DRAM-less SA400

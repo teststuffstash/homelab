@@ -141,14 +141,18 @@ data "talos_machine_configuration" "metal" {
         }
       }
     })] : [],
-    # The same image-GC floor for a NON-kata node whose Longhorn disk is the default one on
-    # EPHEMERAL (machines.yaml `longhorn_default_disk`). The 2026-09-01 collision is a property of
-    # the shared partition, not of kata: m70s (the ADR-114 Garage zone, storage tier, deliberately
-    # not kata) runs runner-image-prepull and would fill the image store past Longhorn's 25% floor
-    # exactly like the laptops did. Kata nodes already carry the floor in the block above, so this
-    # is fenced to `!kata` — no node gets the keys twice. Only these two keys: the kata block's
-    # memory reservations are kata math and stay kata-only.
-    each.value.longhorn_default_disk && !each.value.kata ? [yamlencode({
+    # The same image-GC floor for EVERY non-kata metal node (operator, 2026-12-10: the kubelet's
+    # cleanup must start before Longhorn's floor, not ten points after it). The collision is a
+    # property of the shared partition, not of kata: the image store and /var/lib/longhorn sit on
+    # the same Talos EPHEMERAL partition wherever Longhorn has a default disk, and Longhorn stops
+    # placing replicas at 75% used while the kubelet default only starts image GC at 85%. This
+    # was fenced to a machines.yaml flag, `longhorn_default_disk` (m70s, 2026-09-07), which missed hp-01:
+    # its default disk is registered but unscheduled, so the flag was never set, the image store
+    # grew to 93 G of 125 G and LonghornDiskBelowSchedulingFloor fired for a day (2026-12-09).
+    # The flag is gone, so there is none to forget — the VMs carry the same floor unconditionally (talos.tf). Kata nodes
+    # have it in the block above, so this stays fenced to `!kata` — no node gets the keys twice.
+    # Only these two keys: the kata block's memory reservations are kata math and stay kata-only.
+    !each.value.kata ? [yamlencode({
       machine = {
         kubelet = {
           extraConfig = {

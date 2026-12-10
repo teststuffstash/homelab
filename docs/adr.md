@@ -3248,3 +3248,25 @@ advise against, cache-window freshness, and a mount inside the clone path breaks
 third only helps if the reader meets it where it already looks.
 **Consequences:** the storage ledger's numbers leave the doc (FU-211's generator, done this way);
 each consumer pod gains a small sync sidecar (intake first); a stale page is an alert (`LivePagesStale`).
+
+### ADR-172 — A role's boundary is its permission: a brief's explicit rule binds, silence forbids nothing, and "read-only" means no write to a shared system (2026-11-23)
+**Status:** Accepted (operator, 2026-11-23, oracle jail: "read-only means you dont push. What you do
+in your own pod is your own business … anything not allowed is forbidden. It should be in the
+platform principles.").
+**Decision:** three statements bound how every role reads its brief. An explicit rule in a brief
+binds even where no mechanism enforces it. What neither a mechanism nor an explicit brief rule
+forbids is allowed: the platform blocks what it does not allow, so a step the boundary lets through
+is an allowed step. "Read-only" on a role means no push, merge, label or other write to a shared
+system, and says nothing about the role's own pod. The statement's home:
+[`agents/roles.md`](agents/roles.md) §What a role is (the fourth design rule). First consumer:
+island intake makes a deciding fact by a bounded experiment in its pod
+([`intake.md`](../islands/intake/rules/intake.md) §A fact nothing holds).
+**Considered:** reading a brief's narrow words ("read-only", "every live read is a GET") as a ban on
+anything they do not name (rejected: an intake sitting ruled an item `standing` on a fact ten minutes
+of experiment in its own pod would have made); a mechanism for every rule (rejected: GitHub and
+Kubernetes permissions are too coarse, and a proxy per rule is not wanted).
+**Why:** the boundary (namespace, credentials, egress, write scope) is already built and reviewed per
+role; a second, unwritten boundary inferred from silence makes roles stop where nothing stops them.
+**Consequences:** a role may write in its own pod, install through the pod's egress and fetch what
+it reaches; a refused step is reported, not routed around. Briefs keep their explicit prohibitions.
+A boundary that is wider than intended is fixed at the boundary, not by a reader's caution.
