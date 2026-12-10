@@ -520,6 +520,9 @@ mgmt_root_excludes() {
     | while IFS= read -r addr; do for t in "${types[@]}"; do case "$addr" in "$t".*) printf -- '-exclude=%s\n' "$addr" ;; esac; done; done
 }
 mgmt_root_apply() { mgmt_policy_get "$1" ".roots.\"$2\".apply // false"; }
+# mgmt_root_split <policy> <root> → the root's `apply_split` switch: `on` | `off` (absent = off). rc 1 = the
+# policy is unreadable — the apply loop refuses, never reads that as either value.
+mgmt_root_split() { mgmt_policy_get "$1" ".roots.\"$2\".apply_split // \"off\""; }
 # mgmt_root_exclude_note <policy> <root> → the human line the verdict prints beside "not planned"
 mgmt_root_exclude_note() { mgmt_policy_get "$1" ".roots.\"$2\".plan_exclude_note // \"\""; }
 
@@ -618,6 +621,9 @@ mgmt_stage1() {
 # never beside the root's plan_exclude_types: `-target` and `-exclude` cannot be combined, and a
 # `-replace` beside `-exclude` is silently ignored (docs/runbook.md §Recreating a Talos VM), so that
 # pair is an error here, not a plan.
+# An `-exclude=<address>` flag is the apply loop's split step (mgmt_split_step): it MERGES with the
+# policy's own excludes and lands in <plan-out>.excluded with them; any other flag beside ANY exclude
+# (the policy's or a passed one) is that same error.
 # ⚠ EXECUTION SURFACE (review finding on homelab#1619): <checkout> may be an UNTRUSTED PR
 # worktree. Nothing of it is ever executed — tofu is the one $REPO's devbox.lock pins (the loop's
 # own clone, reset to origin/master each run; read as DATA by mgmt_tree_path, devbox never runs —
@@ -653,8 +659,9 @@ mgmt_plan_root() {
       || { echo "tofu init failed for $root" >&2; tofu -chdir="$dir" init -input=false -lockfile=readonly -lock=false 2>&1 | tail -5 >&2; exit 1; }
     excl_out="$(mgmt_root_excludes "$pol" "$root" "$dir")" || { echo "plan_exclude_types for $root could not be resolved (policy or state list unreadable) — not planning un-excluded" >&2; exit 1; }
     excludes=(); [ -n "$excl_out" ] && mapfile -t excludes <<<"$excl_out"
-    if [ ${#pflags[@]} -gt 0 ] && [ ${#excludes[@]} -gt 0 ]; then
-      echo "plan flags (${pflags[*]}) beside plan_exclude_types for $root — -target/-replace never ride beside -exclude; not planning" >&2; exit 1
+    scope=(); for f in "${pflags[@]}"; do case "$f" in -exclude=?*) excludes+=("$f") ;; *) scope+=("$f") ;; esac; done
+    if [ ${#scope[@]} -gt 0 ] && [ ${#excludes[@]} -gt 0 ]; then
+      echo "plan flags (${scope[*]}) beside an -exclude for $root (plan_exclude_types or a passed one) — -target/-replace never ride beside -exclude; not planning" >&2; exit 1
     fi
     # what this plan did NOT judge — the verdict must say so (a reviewer reads the comment, not the policy)
     printf '%s\n' "${excludes[@]#-exclude=}" | grep -v '^$' > "$out.excluded" || true
@@ -664,7 +671,7 @@ mgmt_plan_root() {
     # shellcheck disable=SC2086
     # -no-color: the verdict quotes this log's tail — ANSI escapes made the first cloudflare
     # failure unreadable in the PR comment (homelab#1634)
-    tofu -chdir="$dir" plan -no-color -detailed-exitcode -input=false -lock="$lock" -out="$out" $stateargs $varfile "${excludes[@]}" "${pflags[@]}"
+    tofu -chdir="$dir" plan -no-color -detailed-exitcode -input=false -lock="$lock" -out="$out" $stateargs $varfile "${excludes[@]}" "${scope[@]}"
   ) >"$logf" 2>&1
   local rc=$?
   case $rc in 0|2) return $rc ;; *) return 1 ;; esac
@@ -942,6 +949,44 @@ mgmt_helm_gate() {
 }
 # mgmt_helm_row <policy> <root> <address> → the `apply_helm` row as compact JSON (cap_min, engine_order…)
 mgmt_helm_row() { _yq -o=json -I=0 ".apply_helm.\"$2\"[]? | select(.address == \"$3\")" "$1"; }
+# mgmt_split_step <helm-gate hits> <plan-out>.helm <changes "address<TAB>actions" on stdin> → the ONE step
+# the apply loop takes this tick for a plan whose only gate hit is `helm-not-alone` (docs/management-box.md
+# §MB3 "Helm release applies"; switch: mgmt_root_split). The rule itself stands — the loop meets it by
+# applying in steps, one bracket each:
+#   kind<TAB>rest   the plan changes something besides helm releases → everything EXCEPT them
+#   kind<TAB>helm   only helm releases are left (two or more) → the FIRST by address, alone
+#   exclude<TAB><address>            one per helm release the step's re-plan passes as -exclude
+#   expect<TAB><address><TAB><actions>  the changed set the scoped plan must equal (mgmt_split_scope_ok)
+# rc 1, nothing printed = not split-able: no hit, a hit of any other rule (helm-action, helm-not-listed —
+# those refuse as ever), or nothing to take apart. Pure.
+mgmt_split_step() {
+  local hits="$1" helmf="$2" changes helms rest first
+  changes="$(grep . || true)"
+  [ -n "$hits" ] && [ -s "$helmf" ] || return 1
+  awk -F'\t' 'NF && $1 != "helm-not-alone" { bad = 1 } END { exit bad }' <<<"$hits" || return 1
+  helms="$(cut -f1 "$helmf" | grep . | LC_ALL=C sort -u)"
+  rest="$(awk -F'\t' 'NR == FNR { h[$1] = 1; next } !($1 in h)' <(printf '%s\n' "$helms") <(printf '%s\n' "$changes"))"
+  if [ -n "$rest" ]; then
+    printf 'kind\trest\n'; sed 's/^/exclude\t/' <<<"$helms"; sed 's/^/expect\t/' <<<"$rest"
+    return 0
+  fi
+  [ "$(grep -c . <<<"$helms")" -ge 2 ] || return 1
+  first="$(head -1 <<<"$helms")"
+  printf 'kind\thelm\n'; sed 1d <<<"$helms" | sed 's/^/exclude\t/'
+  awk -F'\t' -v a="$first" '$1 == a { print "expect\t" $0 }' <<<"$changes"
+}
+# mgmt_split_scope_ok <expected "address<TAB>actions" lines> <the scoped plan's changes> → rc 0 when the two
+# sets are EQUAL (order-free). Else rc 1 and one line per difference: "missing<TAB>address<TAB>actions"
+# (expected, not planned — tofu excludes an excluded resource's dependents too) or "extra<TAB>…" (planned,
+# not expected). A scoped plan can hold more or fewer addresses than were named
+# (docs/incidents/2026-09-16-targeted-apply-replaced-three-vms.md) — the loop applies an EQUAL one only.
+mgmt_split_scope_ok() {
+  local d
+  d="$(LC_ALL=C comm -3 <(grep . <<<"$1" | LC_ALL=C sort -u) <(grep . <<<"$2" | LC_ALL=C sort -u) \
+       | awk '{ if (substr($0, 1, 1) == "\t") print "extra" $0; else print "missing\t" $0 }')"
+  [ -z "$d" ] && return 0
+  printf '%s\n' "$d"; return 1
+}
 
 # ── non-Talos VM recreates (docs/management-box.md §"Non-Talos VMs: the runner verb") ────────────
 # mgmt_runner_candidates <policy> <root> <plan-out> → one line per `proxmox_virtual_environment_vm`

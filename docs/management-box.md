@@ -709,6 +709,29 @@ substrate release is human) and the ONLY change in the plan (`helm-not-alone` �
 window make both records worthless, and a second release would need its own lease). Plan side channel
 `$out.helm`: address, release, namespace, from/to chart version — never values.
 
+**A mixed plan is applied in steps (`apply_split`, operator 2026-12-10).** The rule is unchanged — one
+release, alone, per bracket — but a plan that fails ONLY `helm-not-alone` no longer waits for a human
+where `roots.<root>.apply_split: on` (set for `main`; absent = off = the old refusal): no later commit
+can un-mix such a plan, so the refusal only [ratchets](#a-standing-refusal-is-a-third-verdict-shape).
+The loop takes ONE step per tick (`mgmt_split_step`): while the plan changes anything besides helm
+releases, the step is **everything except the releases**; once only releases are left (two or more), it
+is **the first release by address, alone**. A step is a re-plan of master through the same
+`mgmt_plan_root`, with the held-back releases passed as `-exclude`, into its own file
+(`plan-<root>-step.bin`); its changed set must EQUAL the expected one (`mgmt_split_scope_ok` — tofu
+excludes an excluded resource's dependents too, and a scoped plan can hold more or fewer addresses than
+were named), else the loop refuses with `helm-not-alone and the split is not clean (<n> expected, <m>
+planned)`. The scoped plan then goes through the same allowlist, Talos gate, helm gate and STOP marker
+as any plan, and through the same bracket (the health baseline + post-check for a Talos step, this
+section's bracket for a release). **A step never stamps and ends the tick** — like the
+[runner verb](#non-talos-vms-the-runner-verb), the next tick re-plans master from scratch, and the last,
+unscoped apply (the one release left, alone) is the one that stamps. What halts it: a failed scope
+check or gate (a refusal, as ever); a bad helm verdict (the STOP marker refuses the next release); and
+a step whose Talos post-check regressed — the loop then refuses the rest of the sequence (`split halted
+— the previous step's post-check regressed`) instead of applying the release five minutes later, until
+a human has read it and removed `$ADIR/post-check-failed` and `$ADIR/refused-rev`. Any hit of another
+rule (`helm-action`, `helm-not-listed`) refuses as before, and a pending runner-VM recreate is taken
+first (it exits the tick before the helm gate is read).
+
 **The bracket** (`mgmt/scripts/mgmt-helm.sh`, sourced by `mgmt-apply.sh`):
 
 1. **Preflight refusals** — a refusal posts `failure` and waits for a new commit or a human, like any
