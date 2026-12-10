@@ -128,7 +128,7 @@
 #               older than the comment, never does. A new `intake:` ruling ends it.
 #               The same holds for an `agent/blocked` or `seat` wait: a person's comment NEWER than
 #               the comment that dates the wait (the latest `intake:` / `blocked-on:` one) is
-#               `answered`, offered whatever its age — a person's own `blocked-on:` re-mark dates the
+#               `answered` (F_person — no `intake:` anchor needed: a worker-parked wait counts), offered whatever its age — a person's own `blocked-on:` re-mark dates the
 #               wait and so is never its own answer.
 #   id        = `<owner/repo>#<n>` — what the receipt's `ruled` lines carry
 #   cap, fire = the dig's: ≥ 1 input and fewer than INTAKE_DAILY_MAX apply sittings today
@@ -1186,9 +1186,10 @@ JQ_FIELDS='def r: if type == "string" then . else tojson end | until(endswith("\
       | ([$c | to_entries[] | select((.value.body // "") | split("\n")[0] | startswith("intake:")) | .key] | last) as $k
       | if $k == null then "" else ([$c[$k + 1:][] | select((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))
           | .createdAt // empty] | max // "") end) catch "") | @sh); "
+  + "F_person[\($i)]=\((try ([.comments[]? | select((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | .createdAt // empty] | max // "") catch "") | @sh); "
   + "F_fwd[\($i)]=\([.comments[]? | (.body // "") | split("\n")[0] | select(test("^intake:\\s*forward\\b"))] | length); "
   + "F_author[\($i)]=\(lazy(.author.login) | @sh); F_created[\($i)]=\(.createdAt | r | @sh)"'
-F_num=(); F_title=(); F_life=(); F_bot=(); F_ruling=(); F_since=(); F_author=(); F_created=(); F_touches=(); F_fwd=(); F_refs=(); F_answer=()
+F_num=(); F_title=(); F_life=(); F_bot=(); F_ruling=(); F_since=(); F_author=(); F_created=(); F_touches=(); F_fwd=(); F_refs=(); F_answer=(); F_person=()
 fields="$(printf '%s' "$issues" | jq -r --arg repo_re "$REPO_RE" "$JQ_REFS $JQ_FIELDS")"
 eval "$fields"
 eval "$(printf '%s' "$issues" | python3 -I -c "$PY_TOUCHES" "$ROOT/agents" 2>/dev/null || true)"
@@ -1311,7 +1312,7 @@ while [ "$i" -lt "$count" ]; do
     if [ -n "$pr" ]; then since="${PRHOLD_SINCE[$num]}"; else since="$(lazy "${F_since[$ix]}")" || exit 5; fi
     # …and an `agent/blocked` / `seat` wait a person answered after the comment that dates it (the header)
     case "$wait_kind" in
-      seat|agent/blocked) [ -n "${F_answer[$ix]:-}" ] && [[ "${F_answer[$ix]}" > "$since" ]] && answered="${F_answer[$ix]}";;
+      seat|agent/blocked) [ -n "${F_person[$ix]:-}" ] && [[ "${F_person[$ix]}" > "$since" ]] && answered="${F_person[$ix]}";;
     esac
     sts="$(date -u -d "$since" +%s 2>/dev/null || echo "$now")"
     wait_d=$(( (now - sts) / 86400 ))
