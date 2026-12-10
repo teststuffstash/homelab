@@ -496,7 +496,7 @@ STAND="$(cma 'intake: standing — the deciding fact is not known' 2026-10-20T05
   siss 502 "gateway: standing, only a bot spoke since" '[]' "[$STAND,$(cma 'stale label reconciled' 2026-10-26T09:00:00Z NONE)]"
   siss 503 "gateway: standing, the person spoke BEFORE the ruling" '[]' "[$(cma 'please look at this' 2026-10-19T00:00:00Z MEMBER),$STAND]"
   siss 504 "gateway: standing, answered, but queued by hand" '["agent/queued"]' "[$STAND,$(cma 'queued it' 2026-10-26T09:00:00Z MEMBER)]"
-  siss 505 "gateway: seat 1 d, a person commented" '[]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma 'looking' 2026-10-26T09:00:00Z MEMBER)]"
+  siss 505 "gateway: seat 1 d, the person spoke before it" '[]' "[$(cma 'looking' 2026-10-26T03:00:00Z MEMBER),$(cma "$SEAT" 2026-10-26T04:00:00Z NONE)]"
   siss 506 "gateway: standing, answered, then ruled standing again" '[]' "[$STAND,$(cma 'what about now' 2026-10-22T00:00:00Z MEMBER),$(cma 'intake: standing — still not now' 2026-10-23T05:00:00Z NONE)]"
   siss 507 "gateway: standing, a collaborator answered" '[]' "[$STAND,$(cma 'here is the number' 2026-10-21T00:00:00Z COLLABORATOR)]"
 } | jq -s . > "$SISS"
@@ -509,7 +509,7 @@ sreceipt() { # <day> <run> <ts> <ruled-json>
 }
 spile; rc=$?
 { [ "$rc" = 0 ] && [ "$(snums)" = "501 507" ]; } \
-  && ok "a standing ruling a person commented on AFTER it is a reread (#501 MEMBER+OWNER, #507 COLLABORATOR); a bot's comment (#502), a comment before the ruling (#503), a loop-labelled item (#504), a 1-day seat (#505) and a newer standing ruling (#506) are not" \
+  && ok "a standing ruling a person commented on AFTER it is a reread (#501 MEMBER+OWNER, #507 COLLABORATOR); a bot's comment (#502), a comment before the ruling (#503), a loop-labelled item (#504), a 1-day seat answered only before its parking (#505) and a newer standing ruling (#506) are not" \
   || bad "pile standing answered" "rc=$rc got '$(snums)' $(head -c 300 "$TMP/spile.err")"
 # #501: answered = the NEWEST person comment (2026-10-26T09:00Z, 20 h before the clock — under the 3-day floor,
 # offered anyway); since / wait_d / parked_by stay the ruling's (2026-10-20T05:00Z = 7 d)
@@ -528,6 +528,24 @@ spile; { [ "$(snums)" = "501" ] && [ "$(jq '.counts.reread_recent' "$TMP/spile.j
   && ok "a receipt NEWER than the comment hides it (#507, re-read unchanged after its answer); a comment newer than the receipt re-offers (#501)" \
   || bad "pile standing ledger" "got '$(snums)' $(jq -c .counts "$TMP/spile.json")"
 INTAKE_REREAD_EVERY_D=0 spile; [ "$(snums)" = "501 507" ] && ok "…for INTAKE_REREAD_EVERY_D days, as every wait (=0: the receipt has aged out)" || bad "pile standing every knob" "got '$(snums)'"
+# an `agent/blocked` / `seat` wait a person answered (the selector's header, the same paragraph): a person's
+# comment NEWER than the comment that dates the wait (latest `intake:` / `blocked-on:`) is `answered` — no age
+# floor; a person's own `blocked-on:` re-mark dates the wait, so it is never its own answer. Clock 2026-10-27T05:00Z.
+BISS="$TMP/answered.json"; TSB="$TMP/tsb"; mkdir -p "$TSB/homelab"
+{ siss 601 "gateway: seat 1 d, the operator answered" '[]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma 'yes, exactly as asked' 2026-10-26T06:00:00Z MEMBER)]"
+  siss 602 "gateway: seat 1 d, only a bot spoke after" '[]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma 'agent activity' 2026-10-26T06:00:00Z NONE)]"
+  siss 603 "gateway: blocked 1 d, a person re-marked it" '["agent/blocked"]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma $'ruled\nblocked-on: human' 2026-10-26T06:00:00Z OWNER)]"
+  siss 604 "gateway: blocked 1 d by a worker after an old ruling, a person spoke in between" '["agent/blocked"]' "[$(cma 'intake: queue — one ride' 2026-10-20T00:00:00Z NONE),$(cma 'go' 2026-10-21T00:00:00Z MEMBER),$(cma $'the ride stopped\nblocked-on: human' 2026-10-26T04:00:00Z NONE)]"
+  siss 605 "gateway: blocked 7 d, answered after its last re-read" '["agent/blocked"]' "[$(cma "$SEAT" 2026-10-20T04:00:00Z NONE),$(cma 'go ahead' 2026-10-26T00:00:00Z COLLABORATOR)]"
+  siss 606 "gateway: blocked 7 d, answered before its last re-read" '["agent/blocked"]' "[$(cma "$SEAT" 2026-10-20T04:00:00Z NONE),$(cma 'go ahead' 2026-10-23T00:00:00Z MEMBER)]"
+} | jq -s . > "$BISS"
+mkdir -p "$TSB/homelab/intake-gateway-2026-10-24/a"
+jq -n --arg h "$H" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:"2026-10-24T05:00:00Z", session_ran:true, inputs:[],
+  ruled:[{input:"\($h)#605", outcome:"unchanged", refs:[]}, {input:"\($h)#606", outcome:"unchanged", refs:[]}]}' > "$TSB/homelab/intake-gateway-2026-10-24/a/receipt.json"
+rm -f "$TMP/bpile.json"; INTAKE_ISSUES_JSON="$BISS" INTAKE_TS_DIR="$TSB" INTAKE_NOW="$NOW" bash "$SEL" --source pile --island gateway --out "$TMP/bpile.json" 2>"$TMP/bpile.err"; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c '[.inputs[] | select(.kind == "reread") | [.number, .wait, .answered]] | sort' "$TMP/bpile.json")" = '[[601,"seat","2026-10-26T06:00:00Z"],[605,"agent/blocked","2026-10-26T00:00:00Z"]]' ]; } \
+  && ok "an answered seat (#601) and a blocked wait answered after its last re-read (#605) re-present at once, carrying answered; a bot's comment (#602), a person's re-mark (#603), a comment older than the worker's parking (#604) and an answer the last re-read saw (#606) do not" \
+  || bad "pile seat/blocked answered" "rc=$rc $(jq -c '[.inputs[] | select(.kind == "reread") | [.number, .wait, .answered]]' "$TMP/bpile.json" 2>/dev/null) $(head -c 300 "$TMP/bpile.err")"
 got="$(INTAKE_ISSUES_JSON="$SISS" INTAKE_NOW="$NOW" bash "$SEL" --island gateway --json 2>/dev/null | jq -c '[.[].number]')"
 [ "$got" = '[]' ] && ok "the default (issues) mode offers none of them" || bad "standing issues mode" "got '$got'"
 
