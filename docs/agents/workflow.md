@@ -30,7 +30,11 @@ The most important distinction (a real run conflated them and shipped red CI):
   a repo without `pr-gate` cannot open worker PRs). A green run stamps HEAD + the tree under the git
   dir, so the early `pr-open --check-only` and the final call pay for the gate once. Next comes the
   repo's optional body hook (`scripts/pr-open-check`, e.g. oracle-fleet's acceptance-block re-run),
-  then `gh pr create` with an explicit base and head. The gate runs *in-session* and the agent reads
+  then `gh pr create` with an explicit base and head. Before the push check and again before the
+  create it reads the branch's own PRs: a MERGED one whose head is HEAD ends the call with exit 0
+  (a PR that merges during a fix round deletes its branch, so the absent branch is the merge and
+  must not be pushed again), and an OPEN one means the push already updated it, so nothing is
+  created. The gate runs *in-session* and the agent reads
   its refusal, so a red never becomes a PR. No recipe names a gate command of its own: a gate named
   in prose ends up run never, or twice. goose's `retry.checks` is **not** this gate (it runs after
   the push and restarts the agent from its initial prompt, without the failure), and recipes do not
