@@ -276,7 +276,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    ```
    **Claude tier** (a `claude/<alias>` served model — FU-066): **skip steps 3–4 entirely** — this is
    the procedure for the rail rule stated at the head of this runbook. There
-   is no OpenRouter key (auth = `ref:agent-egress/claude-session` via the egress proxy; the estimator
+   is no OpenRouter key (auth = `ref:<project>/claude-session` via the egress proxy; the estimator
    and the budget CR have no role; the turn cap below is the spend bound), so nothing about the key
    — including a mint you never ran — may hold up the dispatch. Same `--recipe` line,
    drop `--harness`/`--openrouter-secret` (the launcher self-derives `--harness claude` from the

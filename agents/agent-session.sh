@@ -2371,11 +2371,11 @@ fi
 
 # ── claude harness (FU-066): the SUBSCRIPTION worker tier — Haiku by default ──
 # Auth is ADR-087 leg A through the proxy's /anthropic upstream: the pod holds ONLY
-# `ref:agent-egress/claude-session` — ONE platform Secret (session-key-labeled, data key
-# AUTH_TOKEN; argocd/resources/agent-gateway/claude-session.yaml), the same for every stack and
-# never a copy in the ride's namespace; the proxy resolves the ref, injects the subscription
-# oauth token + the oauth beta header. The unscoped ~1y token NEVER sits in a worker pod or a
-# stack namespace (ADR-087).
+# `ref:<ns>/claude-session` (a session-key-labeled Secret with data key AUTH_TOKEN —
+# operator-created per enabled namespace until it joins the AgentStack claim); the proxy
+# resolves the ref, injects the subscription oauth token + the oauth beta header. The unscoped
+# ~1y token NEVER sits in a worker pod (unlike the trusted coordinator/reviewer roles, which
+# still hold it directly — unify them onto this rail once it has mileage).
 # Image = agent-base, same as goose/opencode (it ships the claude CLI + the pre-seeded
 # onboarding/trust files since agent-runtime#14): the entrypoint preps the repo, the project
 # devbox toolchain (`devbox run ci`) works, and `--docker` (kata+dind) is structurally valid —
@@ -2416,14 +2416,12 @@ if [ "$HARNESS" = "claude" ]; then
   STACK_LABEL="${STACK_LABEL:-$(jq -r --arg r "$PROJECT" \
     '.stacks[] | select([.repos[] | if type=="object" then .name else . end] | index($r)) | .name' \
     "$HERE/stacks.json" 2>/dev/null | head -1)}"
-  # >>>REPLAY:claude-session-ref>>>
-  CLAUDE_ENV=$'        - name: ANTHROPIC_BASE_URL\n          value: "'"$PROXY_URL"$'/anthropic"\n        - name: ANTHROPIC_AUTH_TOKEN\n          value: "ref:agent-egress/claude-session"\n        - name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC\n          value: "1"\n        - name: CLAUDE_CODE_ENABLE_TELEMETRY\n          value: "1"\n        - name: OTEL_METRICS_EXPORTER\n          value: "otlp"\n        - name: OTEL_LOGS_EXPORTER\n          value: "otlp"\n        - name: OTEL_EXPORTER_OTLP_PROTOCOL\n          value: "http/protobuf"\n        - name: OTEL_EXPORTER_OTLP_ENDPOINT\n          value: "http://otel-collector.monitoring.svc.cluster.local:4318"\n        - name: OTEL_RESOURCE_ATTRIBUTES\n          value: "service.name=claude-code,role=worker,stack='"${STACK_LABEL:-none}"$',project='"$PROJECT"$'"'
+  CLAUDE_ENV=$'        - name: ANTHROPIC_BASE_URL\n          value: "'"$PROXY_URL"$'/anthropic"\n        - name: ANTHROPIC_AUTH_TOKEN\n          value: "ref:'"$NS"$'/claude-session"\n        - name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC\n          value: "1"\n        - name: CLAUDE_CODE_ENABLE_TELEMETRY\n          value: "1"\n        - name: OTEL_METRICS_EXPORTER\n          value: "otlp"\n        - name: OTEL_LOGS_EXPORTER\n          value: "otlp"\n        - name: OTEL_EXPORTER_OTLP_PROTOCOL\n          value: "http/protobuf"\n        - name: OTEL_EXPORTER_OTLP_ENDPOINT\n          value: "http://otel-collector.monitoring.svc.cluster.local:4318"\n        - name: OTEL_RESOURCE_ATTRIBUTES\n          value: "service.name=claude-code,role=worker,stack='"${STACK_LABEL:-none}"$',project='"$PROJECT"$'"'
   # FU-270: a /sessions ride's ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL are the
   # gateway's `env` (GW-SESSIONS-ENV, pulled in-pod — GW-SESSIONS-PULL) — drop the proxy pair; telemetry stays.
   if [ -n "${GW_SESSIONS:-}" ]; then
     CLAUDE_ENV="$(printf '%s\n' "$CLAUDE_ENV" | sed '/- name: ANTHROPIC_\(BASE_URL\|AUTH_TOKEN\)$/,+1d')"
   fi
-  # <<<REPLAY:claude-session-ref<<<
 fi
 
 # ADR-087 / FU-018 leg A (DEFAULT-ON for goose+proxy since 2026-07-10 — acceptance green on

@@ -1,4 +1,0 @@
-OUT ANTHROPIC_BASE_URL=(not rendered)
-OUT ANTHROPIC_AUTH_TOKEN=(not rendered)
-OUT OTEL entries: 5
-RC 0

@@ -55,7 +55,7 @@ credential source and one `max_sessions` cap in the policy.
 
 | rail | credential | upstream host | dialects served |
 |---|---|---|---|
-| `anthropic` | the operator's Claude subscription OAuth token (`AUTH_TOKEN` in the Secret the stack's `anthropic_ref` names — in the deployed policy ONE platform Secret for every stack, `agent-egress/claude-session`; no stack namespace holds a copy) | `api.anthropic.com` | anthropic |
+| `anthropic` | the operator's Claude subscription OAuth token (`AUTH_TOKEN` in the stack's `claude-session` Secret) | `api.anthropic.com` | anthropic |
 | `opencode` | the OpenCode Go subscription key (the gateway's own mounted Secret) | `opencode.ai/zen/go` | anthropic, openai |
 | `openrouter` | the per-stack OpenRouter key minted by openrouter-operator | `openrouter.ai/api/v1` | anthropic, openai |
 | `codex` (lit 2026-10-22) | the operator's ChatGPT subscription OAuth record (the gateway's own login), behind the persistence interface — gateway-local SQLite seeded from an ESO-mounted file, no write-back ([GW-CODEX-OAUTH](endpoints/openai-responses.md#gw-codex-oauth)) | `chatgpt.com/backend-api/codex` (the deployed `CODEX_UPSTREAM`; no code default) | responses |

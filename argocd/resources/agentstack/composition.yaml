@@ -1266,8 +1266,8 @@ spec:
             # claim carries prober.enabled (no XRD default on the object: an omitted defaulted
             # object is API-server-stamped and OutOfSyncs every claim — the 2026-07-16 lesson).
             # SUBSCRIPTION rail by operator direction 2026-08-07 (platform roles ride the
-            # subscription): claude/<model, default haiku> via ref:agent-egress/claude-session — the
-            # ONE platform Secret (agent-gateway/claude-session.yaml). REPORT-ONLY: the pod holds no
+            # subscription): claude/<model, default haiku> via ref:<loopns>/claude-session — the
+            # ES below renders it into the loop ns. REPORT-ONLY BY CONSTRUCTION: the pod holds no
             # git/gh credential at all, so the session can read prod and write nothing; 🌱 issue
             # filing is flip-time work once a brief exists (roles.md §prober). The brief lives at
             # .agents/probe.md in mainRepo — LOCATION is the only contract; content shape waits
@@ -1436,7 +1436,7 @@ spec:
                         - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
                         {{- end }}
                         - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-egress/claude-session" }
+                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:{{ $loopns }}/claude-session" }
                         - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
                         - { name: AGENT_TS_ENDPOINT, value: "http://garage.garage.svc.cluster.local:3900" }
                         - name: WRITER_ID
@@ -1473,6 +1473,35 @@ spec:
                   metadata:
                     labels:
                       openrouter.teststuff.net/session-key: "true"
+              data:
+                - secretKey: AUTH_TOKEN
+                  remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
+            ---
+            # ADR-087: the same credential as ONE-PER-IDENTITY Secret in the PLATFORM namespace —
+            # the copy refs move to (`ref:agent-egress/claude-session-{{ $loopns }}`), so the
+            # in-namespace copy above can go. The prober's identity: a loop namespace = probe role.
+            # The identity-namespace label is what the egress proxy reads stack attribution and
+            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
+            # it names the namespace this Secret stands for, exactly what the in-namespace ref's
+            # own namespace said. Honoured only in agent-egress, where no stack identity writes.
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: claude-session-{{ $loopns }}
+              namespace: agent-egress
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-claude-session-platform-es
+            spec:
+              refreshInterval: 1h
+              secretStoreRef: { name: infisical, kind: ClusterSecretStore }
+              target:
+                name: claude-session-{{ $loopns }}
+                creationPolicy: Owner
+                template:
+                  metadata:
+                    labels:
+                      openrouter.teststuff.net/session-key: "true"
+                      openrouter.teststuff.net/identity-namespace: {{ $loopns }}
               data:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
@@ -1862,6 +1891,35 @@ spec:
                   metadata:
                     labels:
                       openrouter.teststuff.net/session-key: "true"
+              data:
+                - secretKey: AUTH_TOKEN
+                  remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
+            ---
+            # ADR-087: the same credential as ONE-PER-IDENTITY Secret in the PLATFORM namespace —
+            # the copy refs move to (`ref:agent-egress/claude-session-{{ $r.name }}`), so the
+            # in-namespace copy above can go. A worker ride's identity: its repo namespace.
+            # The identity-namespace label is what the egress proxy reads stack attribution and
+            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
+            # it names the namespace this Secret stands for, exactly what the in-namespace ref's
+            # own namespace said. Honoured only in agent-egress, where no stack identity writes.
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: claude-session-{{ $r.name }}
+              namespace: agent-egress
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-claude-session-platform-es
+            spec:
+              refreshInterval: 1h
+              secretStoreRef: { name: infisical, kind: ClusterSecretStore }
+              target:
+                name: claude-session-{{ $r.name }}
+                creationPolicy: Owner
+                template:
+                  metadata:
+                    labels:
+                      openrouter.teststuff.net/session-key: "true"
+                      openrouter.teststuff.net/identity-namespace: {{ $r.name }}
               data:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
