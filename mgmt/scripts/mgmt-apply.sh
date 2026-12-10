@@ -35,6 +35,13 @@
 #               → verdict. Good = lease deleted, status success. Bad = STOP: lease + window kept,
 #               $ADIR/helm-stopped (→ MgmtHelmApplyStopped) refuses every later helm apply until a human
 #               removes it. Never a revert. The record goes to s3://helm-evidence on the backup Garage.
+#   split      `roots.<root>.apply_split: on` — a plan whose ONLY gate hit is `helm-not-alone` is applied in
+#               STEPS, one per tick (mgmt_split_step): first everything except the helm releases, then each
+#               release alone. A step is a re-plan with `-exclude` (plan-<root>-step.bin) whose changed set
+#               must EQUAL the expected one (else refused), run through the same gates and the same bracket.
+#               A step never stamps and ends the tick; the last, unscoped apply stamps. A step whose Talos
+#               post-check regressed halts the sequence ($ADIR/split-halted-<root>) until a human clears
+#               post-check-failed + refused-rev. Absent/off = refused as before
 #   ansible    a span whose files match a policy `apply_ansible` row's `paths` runs that group's bracket
 #               (mgmt/scripts/mgmt-ansible.sh, ADR-152 program step 2) behind the same window/verdict gates,
 #               after the tofu roots: --check of master (changed=0 → nothing to do) → the plays as last
@@ -102,6 +109,41 @@ refuse() {  # <sha> <desc> <comment-lines>
   # … and the addresses themselves, for the dashboard (mgmt_apply_refused_address) — an allowlist refusal only:
   # every other refusal's comment lines are log tails, not addresses
   if [[ "$2" == *"outside the apply allowlist"* ]] && [ -n "${3:-}" ]; then printf '%s\n' "$3" >"$ADIR/refused-outside"; else rm -f "$ADIR/refused-outside"; fi
+}
+# plan_tally — the output changes and the +/~/- counts of $out/$changes, as the loop's lines below read them
+plan_tally() {
+  outs="$(mgmt_plan_outputs "$out")"; o=0; [ -n "$outs" ] && o=$(grep -c . <<<"$outs")
+  osuf=""; [ "$o" -gt 0 ] && osuf=" ⇢$o output"   # ${o:+…} would print "⇢0 output": "0" is SET
+  read -r a c d r <<<"$(printf '%s\n' "$changes" | mgmt_plan_counts)"; rs=""; [ "${r:-0}" -gt 0 ] && rs="×$r"
+}
+# split_plan <mgmt_split_step output> — apply_split's step for this tick (docs/management-box.md §MB3 "Helm
+# release applies"): re-plan $root through mgmt_plan_root with the step's -exclude set into its OWN plan
+# file, and require the scoped plan's changed set to EQUAL the expected one. rc 0 = $out / $changes / $outs /
+# the counts are now the STEP's (the caller sends them through the same gates as master's plan) and $step /
+# $step_waits are set. rc 1 = refused (refuse() called). The full plan's files stay for the journal.
+split_plan() {
+  local dec="$1" kind expect sch src n m diff sout="$ADIR/plan-$root-step.bin"
+  local -a excl=()
+  kind="$(awk -F'\t' '$1 == "kind" { print $2 }' <<<"$dec")"
+  mapfile -t excl < <(awk -F'\t' '$1 == "exclude" { print $2 }' <<<"$dec")
+  expect="$(awk -F'\t' '$1 == "expect" { print $2 "\t" $3 }' <<<"$dec")"; n=$(grep -c . <<<"$expect")
+  if [ ${#excl[@]} -eq 0 ] || [ "$n" = 0 ]; then refuse "$sha" "$root: helm-not-alone and the split is not clean ($n expected, ? planned) — human apply" "$dec"; return 1; fi
+  log "$root: helm-not-alone — apply_split: this tick's step is $([ "$kind" = rest ] && echo "everything except the helm releases" || echo "the first helm release alone") ($n change(s) expected); excluded: ${excl[*]}"
+  rm -f "$sout" "$sout".{log,planned,outputs,talos,helm,json,excluded,install.json}
+  mgmt_plan_root "$REPO" "$POL" "$root" "$sout" true "${excl[@]/#/-exclude=}"; src=$?
+  if [ $src = 1 ]; then
+    refuse "$sha" "$root: helm-not-alone and the split is not clean ($n expected, ? planned — the step's plan errored) — human apply" "$(tail -5 "$sout.log")"; return 1
+  fi
+  if ! sch="$(mgmt_plan_changes "$REPO" "$POL" "$root" "$sout")"; then
+    refuse "$sha" "$root: helm-not-alone and the split is not clean ($n expected, ? planned — the step's plan summary failed) — human apply"; return 1
+  fi
+  m=$(grep -c . <<<"$sch")
+  if ! diff="$(mgmt_split_scope_ok "$expect" "$sch")"; then
+    refuse "$sha" "$root: helm-not-alone and the split is not clean ($n expected, $m planned) — human apply" "$diff"; return 1
+  fi
+  step="$kind"; step_waits="$(printf '%s, ' "${excl[@]}" | sed 's/, $//')"
+  out="$sout"; changes="$sch"; plan_tally
+  log "$root: split step plan in scope — $m change(s), exactly the expected set; $step_waits not planned"
 }
 
 # FU-252 — the metric a STANDING refusal needs (docs/management-box.md §"A standing refusal is a
@@ -333,10 +375,8 @@ for root in "${apply_roots[@]}"; do
   # alarming on main forever. No address is touched, so the apply allowlist has nothing to judge
   # and the apply changes no infrastructure ("save these new output values … without changing any
   # real infrastructure").
-  outs="$(mgmt_plan_outputs "$out")"; o=0; [ -n "$outs" ] && o=$(grep -c . <<<"$outs")
-  osuf=""; [ "$o" -gt 0 ] && osuf=" ⇢$o output"   # ${o:+…} would print "⇢0 output": "0" is SET
+  plan_tally
   if [ $rc = 2 ] && [ -z "$changes" ] && [ -z "$outs" ]; then refuse "$sha" "$root: plan exit 2 but an empty summary — inconsistent, human"; exit 0; fi
-  read -r a c d r <<<"$(printf '%s\n' "$changes" | mgmt_plan_counts)"; rs=""; [ "${r:-0}" -gt 0 ] && rs="×$r"
   if [ -z "$changes" ] && [ -z "$outs" ]; then log "$root: no changes"; continue; fi
   # Non-Talos VM recreates (mgmt-runner.sh): admitted only when EVERYTHING else in the plan is the box's
   # anyway (mgmt_runner_admit — a pending helm release does not stand it down). The rest is applied by
@@ -361,39 +401,58 @@ for root in "${apply_roots[@]}"; do
       fi
     fi
   fi
-  if [ -n "$changes" ]; then
-    outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root")" || { refuse "$sha" "$root: apply allowlist unreadable — human apply"; exit 0; }
-    if [ -n "$outside" ]; then
-      n=$(wc -l <<<"$outside")
-      refuse "$sha" "$root: $n address(es) outside the apply allowlist — human apply" "$outside"; exit 0
-    fi
-    # Inside the allowlist is not enough for a Talos config apply: the PRECONDITION (no_reboot,
-    # in-place, a worker unless apply_controlplane_config) — mgmt_talos_gate, §MB3.
-    thits="$(mgmt_talos_gate "$POL" "$root" "$out")" || { refuse "$sha" "$root: Talos precondition unreadable — human apply"; exit 0; }
-    if [ -n "$thits" ]; then
-      trule="$(head -1 <<<"$thits" | cut -f1)"; n=$(wc -l <<<"$thits")
-      refuse "$sha" "$root: $trule — $n Talos config change(s) fail the auto-apply precondition — human apply" "$thits"; exit 0
-    fi
+  # apply_split: a step whose Talos post-check regressed HALTS the sequence — the helm release it left for
+  # the next tick must not follow five minutes later. Stands while the marker does and no stamp moved the
+  # baseline; a human clears it: rm $ADIR/post-check-failed $ADIR/refused-rev.
+  if [ -n "$changes" ] && [ -s "$ADIR/post-check-failed" ] && [ "$(cat "$ADIR/split-halted-$root" 2>/dev/null)" = "$last" ]; then
+    refuse "$sha" "$root: split halted — the previous step's post-check regressed — human" "$(cat "$ADIR/post-check-failed")"; exit 0
   fi
-  # FU-301 — a helm_release change: the gate, the STOP marker, then (below) the bracket.
-  helm_n=0; [ -s "$out.helm" ] && helm_n=$(grep -c . "$out.helm")
-  if [ "$helm_n" -gt 0 ]; then
-    hhits="$(printf '%s\n' "$changes" | mgmt_helm_gate "$POL" "$root" "$out")" || { refuse "$sha" "$root: helm precondition unreadable — human apply"; exit 0; }
-    if [ -n "$hhits" ]; then
-      refuse "$sha" "$root: $(head -1 <<<"$hhits" | cut -f1) — the helm change fails the auto-apply precondition — human apply" "$hhits"; exit 0
+  step=""; step_waits=""
+  while :; do   # the gates — once over master's plan, once more over an apply_split step's scoped plan
+    if [ -n "$changes" ]; then
+      outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root")" || { refuse "$sha" "$root: apply allowlist unreadable — human apply"; exit 0; }
+      if [ -n "$outside" ]; then
+        n=$(wc -l <<<"$outside")
+        refuse "$sha" "$root: $n address(es) outside the apply allowlist — human apply" "$outside"; exit 0
+      fi
+      # Inside the allowlist is not enough for a Talos config apply: the PRECONDITION (no_reboot,
+      # in-place, a worker unless apply_controlplane_config) — mgmt_talos_gate, §MB3.
+      thits="$(mgmt_talos_gate "$POL" "$root" "$out")" || { refuse "$sha" "$root: Talos precondition unreadable — human apply"; exit 0; }
+      if [ -n "$thits" ]; then
+        trule="$(head -1 <<<"$thits" | cut -f1)"; n=$(wc -l <<<"$thits")
+        refuse "$sha" "$root: $trule — $n Talos config change(s) fail the auto-apply precondition — human apply" "$thits"; exit 0
+      fi
     fi
-    if [ -s "$ADIR/helm-stopped" ]; then
-      refuse "$sha" "$root: helm applies STOPPED since a bad verdict ($(cut -f2,3 "$ADIR/helm-stopped" | tr '\t' ' ')) — a human reads the record, then rm $ADIR/helm-stopped"; exit 0
+    # FU-301 — a helm_release change: the gate, the STOP marker, then (below) the bracket.
+    helm_n=0; [ -s "$out.helm" ] && helm_n=$(grep -c . "$out.helm")
+    if [ "$helm_n" -gt 0 ]; then
+      hhits="$(printf '%s\n' "$changes" | mgmt_helm_gate "$POL" "$root" "$out")" || { refuse "$sha" "$root: helm precondition unreadable — human apply"; exit 0; }
+      if [ -n "$hhits" ]; then
+        # apply_split: the only hit is `helm-not-alone` → this tick takes ONE step (split_plan) and its scoped
+        # plan goes round these same gates once more. Switch absent/off, or any other helm rule → refused below.
+        if [ -z "$step" ] && sdec="$(printf '%s\n' "$changes" | mgmt_split_step "$hhits" "$out.helm")"; then
+          ssw="$(mgmt_root_split "$POL" "$root")" || { refuse "$sha" "$root: apply_split unreadable — human apply"; exit 0; }
+          if [ "$ssw" = on ]; then split_plan "$sdec" || exit 0; continue; fi
+        fi
+        refuse "$sha" "$root: $(head -1 <<<"$hhits" | cut -f1) — the helm change fails the auto-apply precondition — human apply" "$hhits"; exit 0
+      fi
+      if [ -s "$ADIR/helm-stopped" ]; then
+        refuse "$sha" "$root: helm applies STOPPED since a bad verdict ($(cut -f2,3 "$ADIR/helm-stopped" | tr '\t' ' ')) — a human reads the record, then rm $ADIR/helm-stopped"; exit 0
+      fi
     fi
-  fi
+    break
+  done
   # Talos config applies ride the post-apply health gate; nothing else in the residue does.
   talos_n=0; [ -s "$out.talos" ] && talos_n=$(grep -c . "$out.talos")
   log "$root: +$a ~$c -$d ${rs}${osuf} — all inside the apply allowlist"
   [ -n "$changes" ] && printf '%s\n' "$changes" | sed 's/^/    /'
   [ -n "$outs" ] && printf '%s\n' "$outs" | sed 's/^/    output /'
+  adesc="+$a ~$c -$d${osuf} applied by the management box"; hstep=""
+  if [ -n "$step" ]; then adesc="step applied (+$a ~$c -$d${osuf}), $step_waits waits for the next tick"; hstep=" — a step, $step_waits waits for the next tick"; fi
   if [ "${MGMT_SHADOW:-0}" = 1 ]; then
     tsuf=""; [ "$talos_n" -gt 0 ] && tsuf=" ($talos_n Talos config apply(s) — health baseline + post-check)"
     [ "$helm_n" -gt 0 ] && tsuf=" ($(cut -f1,5,6 "$out.helm" | tr '\t' ' ') — helm preflight + window + lease + evidence + verdict)"
+    [ -n "$step" ] && tsuf="$tsuf — an apply_split step: $step_waits excluded, left for the next tick; no stamp"
     log "[shadow] would apply $root now$tsuf"; continue
   fi
   # The health BASELINE, before any Talos config apply (the /maintenance-window `open`, unattended).
@@ -454,7 +513,7 @@ for root in "${apply_roots[@]}"; do
       # stamped below either way, because the apply HAPPENED.
       flock -u 9
       if helm_end "$hdir" 0 "$horder"; then
-        mgmt_post_status "$sha" "$CTX" success "$root: $haddr $hfrom → $hto applied by the management box · helm verdict clean"
+        mgmt_post_status "$sha" "$CTX" success "$root: $haddr $hfrom → $hto applied by the management box · helm verdict clean$hstep"
       else
         mgmt_post_status "$sha" "$CTX" failure "$root: $haddr $hfrom → $hto applied, STOPPED on the verdict: $(tr '\n' ';' <"$hdir/verdict.txt" | sed 's/;$//; s/;/; /g' | head -c 300)"
       fi
@@ -466,15 +525,19 @@ for root in "${apply_roots[@]}"; do
       # so the sha is still stamped below.
       if regress="$(mgmt_post_check "$hbase" "$vbase")"; then
         rm -f "$ADIR/post-check-failed"
-        mgmt_post_status "$sha" "$CTX" success "$root: +$a ~$c -$d${osuf} applied by the management box · post-check clean"
+        mgmt_post_status "$sha" "$CTX" success "$root: $adesc · post-check clean"
       else
         log "$root: POST-CHECK REGRESSED after $talos_n Talos config apply(s):"; printf '%s\n' "$regress" | sed 's/^/    /'
         printf '%s\t%s\n' "$sha" "$(printf '%s' "$regress" | tr '\n' ';')" >"$ADIR/post-check-failed"
+        [ -n "$step" ] && printf '%s' "$last" >"$ADIR/split-halted-$root"   # the rest of the split waits for a human
         mgmt_post_status "$sha" "$CTX" failure "$root: applied, POST-CHECK regressed: $(printf '%s' "$regress" | tr '\n' ';' | sed 's/;/; /g')"
       fi
     else
-      mgmt_post_status "$sha" "$CTX" success "$root: +$a ~$c -$d${osuf} applied by the management box"
+      mgmt_post_status "$sha" "$CTX" success "$root: $adesc"
     fi
+    # apply_split: a step never stamps and ends the tick — the next one re-plans master from scratch (the
+    # next step, or the last, unscoped apply, which stamps). Its bracket's verdict is already posted above.
+    if [ -n "$step" ]; then log "$root: split step done — NOT stamping; $step_waits waits for the next tick's plan of master"; exit 0; fi
   else
     tail -5 "$out.apply.log" | sed 's/^/    /'
     # FU-301: an errored helm apply still gets its record and its STOP (never a retry) — the refusal
