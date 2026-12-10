@@ -74,7 +74,629 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**The management box (the R12 out-of-band applier, [docs/management-box.md](https://github.com/teststuffstash/homelab/blob/master/docs/management-box.md)) — is it doing something, and how far is it?** **Now** reads the box's own `mgmt_*` series (job `mgmt-node`) and the in-flight ⚓ upgrade leases (`upgrade_lease_*`, the cluster-side reader) — LIFECYCLE only: started, working, stopped on something, which applies are in flight. **Progress (cluster truth)** reads what the cluster says — ArgoCD Application health+sync, the running versions from kube-state-metrics, the `management-apply` commit status on master via github-exporter — the operator ruling of 2026-10-11: the box reports lifecycle, the cluster reports progress and outcome. **History (7d)** replays the Mgmt*/UpgradeLease* alerts as a state timeline (markers, not notifications; the belts live in `argocd/resources/mgmt-metrics/` + `upgrade-lease-reader/`)."
+        "content": "**Start with the first row: what is blocked, the box's own reason, which merged PRs wait behind it, and the next step.** **The management box (the R12 out-of-band applier, [docs/management-box.md](https://github.com/teststuffstash/homelab/blob/master/docs/management-box.md)) — is it doing something, and how far is it?** **Now** reads the box's own `mgmt_*` series (job `mgmt-node`) and the in-flight ⚓ upgrade leases (`upgrade_lease_*`, the cluster-side reader) — LIFECYCLE only: started, working, stopped on something, which applies are in flight. **Progress (cluster truth)** reads what the cluster says — ArgoCD Application health+sync, the running versions from kube-state-metrics, the `management-apply` commit status on master via github-exporter — the operator ruling of 2026-10-11: the box reports lifecycle, the cluster reports progress and outcome. **History (7d)** replays the Mgmt*/UpgradeLease* alerts as a state timeline (markers, not notifications; the belts live in `argocd/resources/mgmt-metrics/` + `upgrade-lease-reader/`)."
+      }
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Blocked right now — what, which PRs wait behind it, and the next step",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 3
+      },
+      "panels": []
+    },
+    {
+      "id": 31,
+      "type": "table",
+      "title": "Apply loop — REFUSED: the box's reason and the next step",
+      "description": "mgmt_apply_refused_info — one row while master's head is refused: the reason the box posted on the commit, and what a human does next (mgmt_refusal_next in mgmt/scripts/mgmt-lib.sh maps the refusal's shape to it). Empty = the loop applies master on its own. The sha links to the refused commit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mgmt_apply_refused_info{job=\"mgmt-node\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true,
+              "Value": true
+            },
+            "indexByName": {
+              "reason": 0,
+              "next": 1,
+              "sha": 2
+            },
+            "renameByName": {
+              "reason": "refused because",
+              "next": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "not refused — the apply loop is applying master on its own"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "sha"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "the refused commit",
+                    "url": "https://github.com/teststuffstash/homelab/commit/${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 32,
+      "type": "table",
+      "title": "Merged PRs waiting on the box (touching a surface it applies)",
+      "description": "mgmt_apply_unapplied_commit_timestamp_seconds — every master commit past the applied baseline that touches an apply root or an ansible group, with its PR. These are merged and NOT live until the refusal above ends. Commits that touch nothing the box applies are left out (the count of all of them is 'Unapplied on master' below).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 15,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mgmt_apply_unapplied_commit_timestamp_seconds{job=\"mgmt-node\"} * 1000",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true
+            },
+            "indexByName": {
+              "pr": 0,
+              "surface": 1,
+              "subject": 2,
+              "Value": 3,
+              "sha": 4
+            },
+            "renameByName": {
+              "pr": "PR",
+              "Value": "merged",
+              "subject": "change"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "nothing waits — master is applied"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pr"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "open the PR",
+                    "url": "https://github.com/teststuffstash/homelab/pull/${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "sha"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "the commit",
+                    "url": "https://github.com/teststuffstash/homelab/commit/${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "surface"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 33,
+      "type": "table",
+      "title": "Addresses the box will not apply on its own",
+      "description": "mgmt_apply_refused_address — the planned addresses outside the apply allowlist (policy/mgmt/plan-input.yaml, apply_addresses) in the standing refusal. A human apply covers them; node taints written by a running fleet rollout clear when the rollout ends.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 9,
+        "x": 15,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mgmt_apply_refused_address{job=\"mgmt-node\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true,
+              "Value": true
+            },
+            "indexByName": {
+              "address": 0
+            },
+            "renameByName": {}
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 34,
+      "type": "table",
+      "title": "Reconciler — nodes not idle, and why",
+      "description": "mgmt_reconcile_node_info — one row per node the reconciler is waiting on, working on, or has parked, with its own reason (a parked row says what clears it). Empty = every node is at its declared install.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 17,
+        "x": 0,
+        "y": 15
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mgmt_reconcile_node_info{job=\"mgmt-node\"} * 1000",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true
+            },
+            "indexByName": {
+              "node": 0,
+              "state": 1,
+              "reason": 2,
+              "Value": 3
+            },
+            "renameByName": {
+              "Value": "since"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "every node idle — the fleet is at its declared install"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "node"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "parked": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "syncing": {
+                        "color": "blue",
+                        "index": 1
+                      },
+                      "pending": {
+                        "color": "orange",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 35,
+      "type": "table",
+      "title": "Node syncs in the last 24 h (more than 1 for a node = a loop)",
+      "description": "changes(mgmt_reconcile_rollout_node_synced_timestamp_seconds[24h]) — how many times the reconciler finished a sync (drain, install, reboot) of each node. One per node is a rollout; the same node again and again is the 2026-12-09 loop (a stale Talos endpoint made the node reads flap).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 17,
+        "y": 15
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (changes(mgmt_reconcile_rollout_node_synced_timestamp_seconds{job=\"mgmt-node\"}[24h])) > 0",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true
+            },
+            "indexByName": {
+              "node": 0,
+              "Value": 1
+            },
+            "renameByName": {
+              "Value": "syncs"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "no node synced"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
       }
     },
     {
@@ -86,7 +708,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 3
+        "y": 23
       },
       "panels": []
     },
@@ -103,7 +725,7 @@
         "h": 7,
         "w": 16,
         "x": 0,
-        "y": 4
+        "y": 24
       },
       "targets": [
         {
@@ -327,7 +949,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 4
+        "y": 24
       },
       "targets": [
         {
@@ -420,7 +1042,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 4
+        "y": 24
       },
       "targets": [
         {
@@ -491,7 +1113,7 @@
         "h": 3,
         "w": 4,
         "x": 16,
-        "y": 8
+        "y": 28
       },
       "targets": [
         {
@@ -612,7 +1234,7 @@
         "h": 3,
         "w": 4,
         "x": 20,
-        "y": 8
+        "y": 28
       },
       "targets": [
         {
@@ -799,7 +1421,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 11
+        "y": 31
       },
       "targets": [
         {
@@ -971,7 +1593,7 @@
         "h": 4,
         "w": 5,
         "x": 8,
-        "y": 11
+        "y": 31
       },
       "targets": [
         {
@@ -1081,7 +1703,7 @@
         "h": 4,
         "w": 5,
         "x": 13,
-        "y": 11
+        "y": 31
       },
       "targets": [
         {
@@ -1156,7 +1778,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 11
+        "y": 31
       },
       "targets": [
         {
@@ -1344,7 +1966,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 15
+        "y": 35
       },
       "panels": []
     },
@@ -1361,7 +1983,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 16
+        "y": 36
       },
       "targets": [
         {
@@ -1457,7 +2079,7 @@
         "h": 7,
         "w": 8,
         "x": 4,
-        "y": 16
+        "y": 36
       },
       "description": "argocd_app_info where health_status ≠ Healthy or sync_status ≠ Synced. Empty = the platform converged after the apply.",
       "targets": [
@@ -1544,7 +2166,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 16
+        "y": 36
       },
       "targets": [
         {
@@ -1717,7 +2339,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 16
+        "y": 36
       },
       "targets": [
         {
@@ -1799,7 +2421,7 @@
         "h": 3,
         "w": 12,
         "x": 0,
-        "y": 20
+        "y": 40
       },
       "targets": [
         {
@@ -1941,7 +2563,7 @@
         "h": 3,
         "w": 12,
         "x": 12,
-        "y": 20
+        "y": 40
       },
       "description": "count by (spec_image, current_image) — a Longhorn upgrade's engine-image rollout: progress = volumes moving from the old current_image to the new one. One row = converged.",
       "targets": [
@@ -2010,7 +2632,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 43
       },
       "panels": []
     },
@@ -2026,7 +2648,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 24
+        "y": 44
       },
       "description": "max by (alertname) (ALERTS{alertname=~\"UpgradeLease.*|Mgmt.*\"}) — firing weighs 2, pending 1. UpgradeLeaseInFlight is the what-is-in-flight marker (info, never notified); the rest are the belts.",
       "targets": [
@@ -2115,7 +2737,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 33
+        "y": 53
       },
       "targets": [
         {
@@ -2206,7 +2828,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 33
+        "y": 53
       },
       "targets": [
         {
@@ -2298,7 +2920,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 33
+        "y": 53
       },
       "targets": [
         {

@@ -203,7 +203,11 @@ emit() {  # [stamp]
       | "mgmt_reconcile_node_state{node=\"\($n)\",state=\"\($x)\"} \(if $s == $x then 1 else 0 end)"),
     "# HELP mgmt_reconcile_sync_started_timestamp_seconds When the running sync of this node began (0 = none running).",
     "# TYPE mgmt_reconcile_sync_started_timestamp_seconds gauge",
-    (to_entries[] | "mgmt_reconcile_sync_started_timestamp_seconds{node=\"\(.key)\"} \(if .value.state == "syncing" then .value.since else 0 end)")
+    (to_entries[] | "mgmt_reconcile_sync_started_timestamp_seconds{node=\"\(.key)\"} \(if .value.state == "syncing" then .value.since else 0 end)"),
+    "# HELP mgmt_reconcile_node_info Per node that is not idle: since when (the value), its state and the reason the reconciler gives (ASCII, at most 160 chars).",
+    "# TYPE mgmt_reconcile_node_info gauge",
+    (to_entries[] | select(.value.state != "idle")
+      | "mgmt_reconcile_node_info{node=\"\(.key)\",state=\"\(.value.state)\",reason=\"\((.value.reason // "") | gsub("—"; "-") | gsub("→"; "->") | gsub("[^ -~]"; "") | gsub("[\"\\\\]"; "") | .[0:160])\"} \(.value.since // 0)")
   ' <<<"$ST")" || return 0
   # The rollout's series exist only while the switch is on — switch off, the file is what it was.
   if [ "$rollout_on" = true ] && [ -n "$RO" ]; then
