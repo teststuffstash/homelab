@@ -670,15 +670,26 @@ for a Talos config apply. Three more things stand between the plan and the apply
    fires **`MgmtApplyPostCheckFailed`** (`argocd/resources/mgmt-metrics/`, promtool-fixtured).
    **Nothing is reverted.** Under the rollout policy below the default is forward and a revert is
    a human commit. The sha is still stamped because the apply happened. The marker clears on the
-   next clean post-check, or by hand (`rm` it) once the cluster is whole. A known overlap: while
+   next clean post-check, or by hand (`rm` it) once the cluster is whole.
+   **The loop passes the nodes it configured**: the plan's `$out.talos` side channel names them
+   (`mgmt_talos_nodes`) and the check runs `compare <baseline> --node <n1,n2>`. A
+   consequence-class alert whose every firing instance is pinned to one of those nodes is the
+   apply's own fallout and does not fail the check — a control plane's static pod restarting
+   with its kubelet (`ControlPlaneComponentRestarted`) is the usual one — and neither does an
+   alert whose rule is labelled `scope: vendor`. The class, the pins and the label live in the
+   script's header, §EXPECTED ALERTS. Still failing the check: the same alert on a node the plan
+   did not configure, any name outside the class, lost scrape targets, a missing cilium backend,
+   more hard-failed pods, a node gone, a box verdict worse than its baseline, and any probe or
+   node context that could not be read. A known overlap: while
    master's head carries that `failure`, the github-exporter reads it as a standing refusal, so
    `MgmtApplyResidueStanding` would also fire if master stayed on that commit for 24 h.
 
 Fixtures: `mgmt-policy-test` feeds synthetic plans through the loop's own digest. It covers
 `no_reboot` allowed, `auto`/unset/unknown refused, a CP with the toggle off refused and on
 allowed, create/delete/replace refused, an unknown role refused, seed images allowed, a VM change
-outside, and the post-check polling (clean, transient, still regressed at the deadline).
-`maint-self-test` pins the `snapshot`/`compare` verbs.
+outside, the post-check polling (clean, transient, still regressed at the deadline), and the
+configured nodes reaching `compare --node`.
+`maint-self-test` pins the `snapshot`/`compare` verbs and both non-blocking bins.
 
 ### Declared windows hold the apply loop
 

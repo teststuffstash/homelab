@@ -416,6 +416,42 @@ printf '0\n' >"$T/vseq"; post_case no-verdict-baseline 0 "ok"
 if [ "$(grep -c . "$T/vseq")" = 1 ]; then pass=$((pass+1)); echo "PASS post-verdict:not-read-without-baseline"
 else fail=$((fail+1)); echo "FAIL post-verdict:not-read-without-baseline — the verdict was read"; fi
 
+# The nodes a plan configures reach `compare --node` (scripts/maintenance-window.sh §EXPECTED ALERTS):
+# mgmt_talos_nodes reads them from the digest's own $out.talos side channel, mgmt_post_check hands them
+# on. The stub records the argv mgmt_health was called with. Expected values, from the inputs: the plan
+# below changes wk-03 and cp-01 (twice-listed wk-03 = one name), sorted → "cp-01,wk-03"; a key that is
+# not a node name (`a b`, `x;y`) is dropped, never passed.
+node_plan() { jq -n --argjson rc "$1" '{resource_changes:$rc}' | mgmt_plan_digest "$2" >/dev/null; }
+node_plan "[$(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.node cp-01 '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.metal wk-03 '["update"]' '"no_reboot"')]" "$T/nodes-a.bin"
+got="$(mgmt_talos_nodes "$T/nodes-a.bin")"
+if [ "$got" = "cp-01,wk-03" ]; then pass=$((pass+1)); echo "PASS post-nodes:talos-nodes-from-side-channel ($got)"
+else fail=$((fail+1)); echo "FAIL post-nodes:talos-nodes-from-side-channel — want 'cp-01,wk-03', got '$got'"; fi
+node_plan "[$(talos_rc talos_machine_configuration_apply.node 'a b' '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.node 'x;y' '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.node nx-01 '["update"]' '"no_reboot"')]" "$T/nodes-b.bin"
+got="$(mgmt_talos_nodes "$T/nodes-b.bin")"
+if [ "$got" = "nx-01" ]; then pass=$((pass+1)); echo "PASS post-nodes:non-name-keys-dropped ($got)"
+else fail=$((fail+1)); echo "FAIL post-nodes:non-name-keys-dropped — want 'nx-01', got '$got'"; fi
+node_plan '[{"address":"null_resource.x","type":"null_resource","change":{"actions":["update"]}}]' "$T/nodes-c.bin"
+got="$(mgmt_talos_nodes "$T/nodes-c.bin")"; rc=$?
+if [ "$rc" = 0 ] && [ -z "$got" ]; then pass=$((pass+1)); echo "PASS post-nodes:no-talos-change-no-nodes"
+else fail=$((fail+1)); echo "FAIL post-nodes:no-talos-change-no-nodes — rc=$rc got '$got'"; fi
+post_argv() {  # <mgmt_post_check args…> → the argv every mgmt_health call got, one call per line
+  : >"$T/hargv"
+  ( mgmt_health() { printf '%s\n' "$*" >>"$T/hargv"; echo "  ok  all"; return 0; }
+    echo 0 >"$T/hclock"; _mgmt_now() { cat "$T/hclock"; }
+    _mgmt_sleep() { echo $(( $(cat "$T/hclock") + $1 )) >"$T/hclock"; }
+    MGMT_POSTCHECK_SETTLE=0 MGMT_POSTCHECK_INTERVAL=30 MGMT_POSTCHECK_TIMEOUT=90 mgmt_post_check "$@" ) >/dev/null
+  cat "$T/hargv"
+}
+got="$(post_argv "$T/base.json" "" "$(mgmt_talos_nodes "$T/nodes-a.bin")")"
+if [ "$got" = "compare $T/base.json --node cp-01,wk-03" ]; then pass=$((pass+1)); echo "PASS post-nodes:node-list-reaches-compare"
+else fail=$((fail+1)); echo "FAIL post-nodes:node-list-reaches-compare — mgmt_health got '$got'"; fi
+got="$(post_argv "$T/base.json" "" "$(mgmt_talos_nodes "$T/nodes-c.bin")")"
+if [ "$got" = "compare $T/base.json" ]; then pass=$((pass+1)); echo "PASS post-nodes:no-nodes-no-flag (compare stays strict)"
+else fail=$((fail+1)); echo "FAIL post-nodes:no-nodes-no-flag — mgmt_health got '$got'"; fi
+got="$(post_argv "$T/base.json")"
+if [ "$got" = "compare $T/base.json" ]; then pass=$((pass+1)); echo "PASS post-nodes:one-arg-call-shape-unchanged"
+else fail=$((fail+1)); echo "FAIL post-nodes:one-arg-call-shape-unchanged — mgmt_health got '$got'"; fi
+
 # FU-300 — the apply loop's declared-window gate (mgmt_apply_window_gate) over a stubbed ConfigMap
 # read. WCM = the raw `kubectl get cm responder-window -o json` the stub prints; WGET = ok | notfound
 # | fail. rc 0 = proceed, 2 = deferred (the holding windows on stdout), 1 = unreadable (defer too).

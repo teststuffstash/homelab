@@ -927,6 +927,17 @@ mgmt_talos_gate() {
   return 0
 }
 
+# mgmt_talos_nodes <plan-out> → the nodes the plan's Talos config applies configure, "n1,n2" (sorted,
+# unique; empty = none): the third column of the $out.talos side channel — the resource's for_each
+# key, which is the node's name (the key mgmt_talos_gate reads node_install_targets by). The post-check
+# hands the list to `compare --node`, so a key that is not a plain node name is DROPPED, never passed:
+# a node that is not named gets no consequence bin and its alerts stay NEW (fail closed).
+mgmt_talos_nodes() {
+  [ -s "$1.talos" ] || return 0
+  cut -f3 "$1.talos" | grep -E '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' | sort -u | paste -sd, -
+  return 0
+}
+
 # mgmt_helm_gate <policy> <root> <plan-out> <changes on stdin> → the PRECONDITION on an unattended
 # `helm_release` apply (FU-301, docs/management-box.md §MB3 "Helm release applies"). One refusal per
 # offending change, "rule<TAB>address<TAB>detail"; empty = the bracket may run.
@@ -1165,7 +1176,7 @@ mgmt_verdict() { ( cd "$REPO" && bash "$REPO/mgmt/scripts/mgmt-verdict.sh" "$@" 
 # mgmt_verdict_name <rc> → its word.
 mgmt_verdict_rank() { case "$1" in 0) echo 0 ;; 2) echo 1 ;; 3) echo 2 ;; *) echo 3 ;; esac; }
 mgmt_verdict_name() { case "$1" in 0) echo ok ;; 2) echo degraded ;; 3) echo down ;; *) echo "unreadable(rc $1)" ;; esac; }
-# mgmt_post_check <baseline-file> [<baseline-verdict-rc>] → polls `compare` after an apply. Waits MGMT_POSTCHECK_SETTLE s
+# mgmt_post_check <baseline-file> [<baseline-verdict-rc>] [<nodes "n1,n2">] → polls `compare` after an apply. Waits MGMT_POSTCHECK_SETTLE s
 # (default 180: an apiserver restart drops the cilium backend within the first minute — reading
 # earlier would pass before the regression exists), then every MGMT_POSTCHECK_INTERVAL s (30)
 # until a clean reading or MGMT_POSTCHECK_TIMEOUT s (900) since the apply. rc 0 = a clean reading;
@@ -1174,13 +1185,17 @@ mgmt_verdict_name() { case "$1" in 0) echo ok ;; 2) echo degraded ;; 3) echo dow
 # With a baseline verdict rc (FU-302) a clean reading ALSO needs the box verdict no worse than it —
 # ANDed, not replacing: `compare` diffs the alert/scrape view, the verdict adds the reads Prometheus
 # cannot give when it is the thing that broke (Talos API, BGP sessions, the VIPs from the LAN).
+# With a node list (mgmt_talos_nodes — the nodes the apply configured) `compare` runs `--node <list>`:
+# a consequence-class alert pinned to one of THOSE nodes is the apply's own fallout and does not block
+# (scripts/maintenance-window.sh §EXPECTED ALERTS); without one the diff is as strict as before.
 mgmt_post_check() {
-  local base="$1" vbase="${2:-}" settle="${MGMT_POSTCHECK_SETTLE:-180}" every="${MGMT_POSTCHECK_INTERVAL:-30}"
+  local base="$1" vbase="${2:-}" nodes="${3:-}" settle="${MGMT_POSTCHECK_SETTLE:-180}" every="${MGMT_POSTCHECK_INTERVAL:-30}"
   local deadline="${MGMT_POSTCHECK_TIMEOUT:-900}" t0 out vj vrc
+  local cargs=(compare "$base"); [ -z "$nodes" ] || cargs+=(--node "$nodes")
   t0="$(_mgmt_now)"
   _mgmt_sleep "$settle"
   while :; do
-    if out="$(mgmt_health compare "$base" 2>&1)"; then
+    if out="$(mgmt_health "${cargs[@]}" 2>&1)"; then
       [ -n "$vbase" ] || return 0
       vrc=0; vj="$(mgmt_verdict 2>/dev/null)" || vrc=$?
       [ "$(mgmt_verdict_rank "$vrc")" -le "$(mgmt_verdict_rank "$vbase")" ] && return 0
