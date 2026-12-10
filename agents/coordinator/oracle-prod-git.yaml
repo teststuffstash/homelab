@@ -1,0 +1,149 @@
+# The oracle stack's prod-step-back workflow's GitHub token: issues:write on oracle-fleet, nothing
+# else. The step-back reopens the failed release's issue and posts the `diagnosis:` comment itself
+# (oracle-fleet#1095, operator ruling of 2026-11-30: the reopen moved INTO the fixed workflow so it
+# cannot be skipped; oracle-iac#1223). It reaches ns oracle-fleet as Secret `prod-step-back-git`
+# (data key `token`), which the workflow's pod secretKeyRefs.
+#
+# Why this is a platform file and not a field of the claim: the AgentStack `readOnlyGrants` token
+# is read-only BY CONSTRUCTION (the Composition mints every listed permission as `read`), so a
+# claim cannot express this write. The stack's reads stay on that token: `agent-git-readonly-0`
+# already carries issues/contents/pull_requests read on oracle-fleet, which is all the
+# prod-hold-lift workflow asks of GitHub (read the issue, the compare API) — no second token.
+#
+# Central mint, the retro-git.yaml / kargo-prod git-token.yaml shape (read retro-git.yaml first):
+# the App private key and the generator stay in agent-coordinator (FU-089: an App key never enters
+# a stack namespace), and a kubernetes-provider ClusterSecretStore whose SA reads EXACTLY the
+# minted Secret mirrors it. Same 30m/5m clocks, so the GithubTokenMirrorBehind /
+# GithubTokenMintStale belts (argocd/resources/agentstack/prometheusrule.yaml) cover the pair with
+# no new rule. Same App and key Secret as coordinator-git (`agents-github-app`, git-token.yaml):
+# homelab-agents holds issues:write and is installed on oracle-fleet (docs/github-apps.yaml), so
+# there is no operator step.
+#
+# Who can read it: every Secret in oracle-fleet is readable by that namespace's admins (the stack's
+# workbench SA) and mountable by any pod there. The token writes issues, labels and comments on
+# oracle-fleet as homelab-agents[bot] for an hour — no contents, no pull requests, no other repo.
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: GithubAccessToken
+metadata:
+  name: oracle-prod-step-back-git-gen
+  namespace: agent-coordinator
+spec:
+  appID: "4150968"          # homelab-agents (docs/github-apps.yaml)
+  installID: "142724430"    # the teststuffstash installation
+  auth:
+    privateKey:
+      secretRef: { name: agents-github-app, key: privateKey }  # git-token.yaml's Secret — not duplicated here
+  permissions:
+    issues: write            # reopen + comment on the failed release's issue; the ONE write
+  repositories: [oracle-fleet]
+---
+# Central minted Secret. 30m: the token lives 60m and the mirror below copies it on its own clock
+# (retro-git.yaml: 45m/45m served a dead token for ~44 min of every cycle, homelab#1900).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: oracle-prod-step-back-git
+  namespace: agent-coordinator
+spec:
+  refreshInterval: 30m
+  target:
+    name: oracle-prod-step-back-git
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        token: '{{ .token }}'
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: GithubAccessToken
+          name: oracle-prod-step-back-git-gen
+---
+# ── The mirror plumbing: exactly ONE secret readable, by name ────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-oracle-prod-git-reader
+  namespace: agent-coordinator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-oracle-prod-git-reader
+  namespace: agent-coordinator
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["oracle-prod-step-back-git"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-oracle-prod-git-reader
+  namespace: agent-coordinator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-oracle-prod-git-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-oracle-prod-git-reader
+    namespace: agent-coordinator
+---
+# ESO's kubernetes provider validates itself with a SelfSubjectRulesReview — the generic ClusterRole
+# the transcripts store ships (argocd/resources/agentstack/transcripts-store.yaml). Cluster-scoped:
+# its name is in the iac-sentinel baseline (policy/iac/exceptions/homelab.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: eso-oracle-prod-git-reader-ssrr
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: eso-transcripts-reader-ssrr
+subjects:
+  - kind: ServiceAccount
+    name: eso-oracle-prod-git-reader
+    namespace: agent-coordinator
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: oracle-prod-git
+spec:
+  # Only oracle-fleet may reference this store (ADR-168).
+  conditions:
+    - namespaces: [oracle-fleet]
+  provider:
+    kubernetes:
+      remoteNamespace: agent-coordinator
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+          namespace: agent-coordinator
+      auth:
+        serviceAccount:
+          name: eso-oracle-prod-git-reader
+          namespace: agent-coordinator
+---
+# The in-namespace mirror the prod-step-back pod reads.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: prod-step-back-git
+  namespace: oracle-fleet
+spec:
+  # 5m: one apiserver read per copy; how long the mirror can keep the PREVIOUS token after a mint.
+  refreshInterval: 5m
+  secretStoreRef: { name: oracle-prod-git, kind: ClusterSecretStore }
+  target:
+    name: prod-step-back-git
+    creationPolicy: Owner
+  data:
+    - secretKey: token
+      remoteRef: { key: oracle-prod-step-back-git, property: token }
