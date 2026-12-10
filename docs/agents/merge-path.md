@@ -630,6 +630,12 @@ What this floor does not cover: a stale armed `deps-review`, worker or seat PR. 
 that owns it (the reflex, `ci-red`, `changes-requested`, a codeowner park), and a second ride there
 is a collision; ADR-162 widens the stale class per lane, on evidence.
 
+It also does not cover a head with **no run at all**: when GitHub never processes the
+`pull_request` event (its 2026-12-02 incident), there is nothing to re-run and no red to read. That
+state is detected, not yet retried: `PrHeadWithoutCiRun`
+(`argocd/resources/github-exporter/prometheusrule.yaml`) fires after an hour on any open, undrafted
+PR in a repo whose PRs normally get a run.
+
 ## Post-merge-push hazard (homelab#1212)
 
 **Auto-merge can land a PR while that PR's own worker pod is still running.** A push the pod makes
