@@ -19,7 +19,8 @@
 #     breaker #1), not a `post-launch:` / `stint:` container;
 #   - has no standing intake ruling: no comment whose FIRST line starts with `intake:` — a ruled
 #     item is either labelled (queue/seat), closed (close/fold) or standing (comment only), and
-#     the standing ones are exactly the ones this predicate skips.
+#     the standing ones are exactly the ones this predicate skips (the pile source re-offers a
+#     `standing` one a person has commented on since — `reread` below).
 # ATTRIBUTION inputs (homelab#3094's shape): an issue that passes the two filters above, is claimed
 # by NO island and is BOT-filed (the brief's §Hard limits test: not author type `User` — `is_bot`,
 # an `app/<slug>` or `<login>[bot]` login) is selected by `--island $ATTRIBUTION_ISLAND` only, marked
@@ -116,6 +117,15 @@
 #               the escape source's link (closing reference, head branch `…issue-<n>…`, a
 #               `Fixes/Closes/Resolves #<n>` body line). Only under INTAKE_PR_HOLDS=1 (default
 #               off — no PR list is read without it).
+#               ALSO a reread, `wait: standing`: an unlabelled member whose LATEST `intake:` ruling is
+#               `standing` and that a PERSON has commented on after that ruling (ADR-163) — a ruling,
+#               or the fact the ruling lacked. The row carries `answered` = the newest such comment's
+#               date. Person = the comment's `authorAssociation` is OWNER, MEMBER or COLLABORATOR
+#               (the list read gives a comment's author no bot flag; an App's comment reads NONE).
+#               No age floor: the comment is the changed fact, so the next sitting reads it. The
+#               ledger hides it only behind a receipt NEWER than the comment (for
+#               INTAKE_REREAD_EVERY_D days, as every wait); the `standing` ruling's own receipt,
+#               older than the comment, never does. A new `intake:` ruling ends it.
 #   id        = `<owner/repo>#<n>` — what the receipt's `ruled` lines carry
 #   cap, fire = the dig's: ≥ 1 input and fewer than INTAKE_DAILY_MAX apply sittings today
 # Exit codes as above (2 = the issue list, the open-PR list or the bucket could not be read). Seams:
@@ -1168,9 +1178,13 @@ JQ_FIELDS='def r: if type == "string" then . else tojson end | until(endswith("\
       | sort_by(.createdAt // "") | last // {} | (.body // "")
       | [refs_in($self)[], (scan("(?:^|\n)blocked-on: (?:issue|pr)=([0-9]+)") | .[0] | tonumber)] | unique
       | map(select(. != $self) | tostring) | join(" ")) catch "") | @sh); "
+  + "F_answer[\($i)]=\((try ([.comments[]?] as $c
+      | ([$c | to_entries[] | select((.value.body // "") | split("\n")[0] | startswith("intake:")) | .key] | last) as $k
+      | if $k == null then "" else ([$c[$k + 1:][] | select((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))
+          | .createdAt // empty] | max // "") end) catch "") | @sh); "
   + "F_fwd[\($i)]=\([.comments[]? | (.body // "") | split("\n")[0] | select(test("^intake:\\s*forward\\b"))] | length); "
   + "F_author[\($i)]=\(lazy(.author.login) | @sh); F_created[\($i)]=\(.createdAt | r | @sh)"'
-F_num=(); F_title=(); F_life=(); F_bot=(); F_ruling=(); F_since=(); F_author=(); F_created=(); F_touches=(); F_fwd=(); F_refs=()
+F_num=(); F_title=(); F_life=(); F_bot=(); F_ruling=(); F_since=(); F_author=(); F_created=(); F_touches=(); F_fwd=(); F_refs=(); F_answer=()
 fields="$(printf '%s' "$issues" | jq -r --arg repo_re "$REPO_RE" "$JQ_REFS $JQ_FIELDS")"
 eval "$fields"
 eval "$(printf '%s' "$issues" | python3 -I -c "$PY_TOUCHES" "$ROOT/agents" 2>/dev/null || true)"
@@ -1283,13 +1297,19 @@ while [ "$i" -lt "$count" ]; do
     [ "$life" = blocked ] && wait_kind=agent/blocked
     pr=""
     [ "$life" = loop ] && { wait_kind="pr-hold"; pr="${PRHOLD_PR[$num]}"; ruling="blocked-on: human (PR #${pr})"; }
+    # a `standing` ruling a person has commented on since (F_answer: the newest such comment's date) is a
+    # wait again — the comment is what the re-read tests (the header's `wait: standing`)
+    answered=""
+    if [ -z "$wait_kind" ] && [ "$w" = standing ] && [ "$life" = none ] && [ -n "${F_answer[$ix]:-}" ]; then
+      wait_kind=standing; answered="${F_answer[$ix]}"
+    fi
     [ -n "$wait_kind" ] || continue
     if [ -n "$pr" ]; then since="${PRHOLD_SINCE[$num]}"; else since="$(lazy "${F_since[$ix]}")" || exit 5; fi
     sts="$(date -u -d "$since" +%s 2>/dev/null || echo "$now")"
     wait_d=$(( (now - sts) / 86400 ))
-    [ "$wait_d" -ge "$REREAD_AGE_D" ] || continue
+    [ -n "$answered" ] || [ "$wait_d" -ge "$REREAD_AGE_D" ] || continue
     author="$(lazy "${F_author[$ix]}")" || exit 5
-    reread_args+=("${REPO}#${num}" "$num" "$title" "$author" "$wait_kind" "$since" "$wait_d" "$ruling" "$pr" "${F_refs[$ix]:-}")
+    reread_args+=("${REPO}#${num}" "$num" "$title" "$author" "$wait_kind" "$since" "$wait_d" "$ruling" "$pr" "${F_refs[$ix]:-}" "$answered")
     continue
   fi
   created="${F_created[$ix]}"
@@ -1310,8 +1330,9 @@ cands="$(rows_json 6 '{number: (.[0] | fromjson), age_h: (.[1] | fromjson), auth
   ${cand_args[@]+"${cand_args[@]}"})"
 # `_refs` (the numbers the comment that dates the wait names — `#<n>`, `blocked-on: issue|pr=<n>`) is the
 # ledger's input below, never part of the row the sitting reads
-rereads="$(rows_json 10 '{id: .[0], kind: "reread", number: (.[1] | fromjson), title: .[2], author: .[3], wait: .[4],
+rereads="$(rows_json 11 '{id: .[0], kind: "reread", number: (.[1] | fromjson), title: .[2], author: .[3], wait: .[4],
   since: .[5], wait_d: (.[6] | fromjson), parked_by: .[7]} + (if .[8] == "" then {} else {pr: (.[8] | fromjson)} end)
+  + (if .[10] == "" then {} else {answered: .[10]} end)
   + {_refs: (.[9] | split(" ") | map(select(. != "") | tonumber))}' ${reread_args[@]+"${reread_args[@]}"})"
 
 if [ "$SOURCE" = pile ]; then
@@ -1321,7 +1342,8 @@ if [ "$SOURCE" = pile ]; then
   # re-read in the last $every days: an APPLY receipt lists the id with an outcome other than deferred —
   # UNLESS a target the wait names (`_refs`) or the newest such receipt line names in its `refs` (this repo's
   # only) closed or merged after the newest such receipt: the fact the
-  # `unchanged` tested has moved since, so the receipt no longer hides it. Only the hidden waits' targets
+  # `unchanged` tested has moved since, so the receipt no longer hides it — and so has a `standing` row
+  # whose person's comment (`answered`) is newer than that receipt. Only the hidden waits' targets
   # are read (ref_states, one batched call; none when nothing hidden names one).
   # shellcheck disable=SC2016  # a jq program, not a shell expansion
   JQ_LASTREAD='def lastread($r): [ $r[] | select(.schema == "island-intake-receipt/v1" and .mode == "apply")
@@ -1349,8 +1371,9 @@ if [ "$SOURCE" = pile ]; then
              | select(($at | (try fromdateiso8601 catch 0)) > ($lr[$w.id] // 0))
              | {target: ($n | tonumber), target_state: .state, target_closed_at: .closed_at, why: "closed after the last re-read"}
                + (if .state == "OPEN" then {target_post_launch_at: $at, why: "goal/post-launch after the last re-read"} else {} end) ] | first) as $moved
-        | select($lr[.id] == null or $moved != null)
-        | del(._refs) + (if $lr[.id] != null then {stale: $moved} else {} end) ] as $rr
+        | (((.answered // "") | (try fromdateiso8601 catch 0)) > ($lr[.id] // 0)) as $answered
+        | select($lr[.id] == null or $moved != null or $answered)
+        | del(._refs) + (if $lr[.id] != null and $moved != null then {stale: $moved} else {} end) ] as $rr
     | ($rereads | map(del(._refs))) as $rereads
     | ([ $cands[] | {id: ($repo + "#" + (.number | tostring))} + . ] + $rr) as $inputs
     | {schema: "island-intake-select/v1", island: $island, source: "pile", ts: $ts,
