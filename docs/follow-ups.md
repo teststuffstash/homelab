@@ -923,14 +923,14 @@ the block needs pruning, not more headings.
 
 ## Hardware & nodes
 
-- [ ] **FU-328** — **nx-02's VM disk wears out ~Feb 2027.** Used Micron 2200 256 GB (`nvme-thin`), 54 % on 12-06;
-      `live/disks.md` DISK-WEAR-HORIZON ~54 d (slope over a pre-fix week); ~350 GB/day after #4175/#4182/#4181
-      (was ~706, wk-04 = 86 %). Belt: `DiskWearRateHigh` (#4171). **Next:** (1) done 12-08;
-      (2) iac-sentinel `TMPDIR`→tmpfs via the guarded-file route; coordinate-/review-argo tmpfs need an ADR-103
-      replay diff; (3) unmeasured: garage-write-probe/-disruption + upgrade-lease-reader pods (~3.6k/day) all land
-      on wk-04 — 12-08 read: `sda` 351 GB/day with a flat ~200 GB/day floor, ~175 of it owned by no pod (cause
-      open); next = keep those pods off wk-04 for 1 h in a window and read the floor; (4) replacement ≥ ~1 TB /
-      ≥ ~1.3 PB rated — hardware repo R2 (operator's buy). Wear 55 % on 12-08 (the last 1 % took 51 h).
+- [ ] **FU-328** — **nx-02's VM disk wears out (~100–140 d to 80 % at 180–250 GB/day, 55 % on 12-10).** Used Micron
+      2200 256 GB (`nvme-thin`); belt `DiskWearRateHigh` (#4171). Writers measured 12-10: agent-loop pod scratch +
+      image-GC churn — [storage-ledger.md §2026-12-10](storage-ledger.md#2026-12-10--what-writes-the-worker-vm-disks-fu-328).
+      wk-04's 12-08 drop was placement (the load moved to pve's SN580). **Next:** (1) `work`/`TMPDIR` → tmpfs for
+      iac-sentinel (guarded file; the script must drop each tree after use for the 1 Gi limit) and coordinate-/review-argo
+      (ADR-103 replay diff); (2) kubelet `imageMinimumGCAge` + bigger worker `/var` (operator ruling on the 60/50 floor,
+      now on every non-kata metal node too, #4274) — window; (3) one pin file every consumer reads (`argocd/components/
+      agent-images/`, after belt #4294); (4) replacement ≥ ~1 TB / ≥ ~1.3 PB rated — hardware repo R2 (operator's buy).
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every
       per-namespace coordinator/janitor/crashnet pod mounts. Deferred: a design pick. **Next:** cheap leg = the
