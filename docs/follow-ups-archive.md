@@ -10,6 +10,10 @@ scrub only the **TODO-shaped** references (`FU: FU-NNN` gap-register cells, `Tra
 the lint reds them as TODO-RETIRED); every other reference is a **provenance name** — a stable
 coordinate in a never-reused namespace — and stays untouched, forever.
 
+- **FU-315** *(archived 2026-12-10)* — **wk-metal-02's apiserver GC-thrash at its memory limit: the CP seat moved.**
+  `cp-03` (HP EliteBook 830 G6, 12 GB) holds the laptop control-plane seat since 2026-12-09; wk-metal-02 left etcd and
+  is an ephemeral/kata worker under the same name, IP and zone (#4250; recipe `controlplane-ha.md` §CP10). etcd =
+  cp-01/cp-02/cp-03 (re-read 2026-12-10). No more refill restarts.
 - **FU-211** *(archived 2026-12-06)* — **Storage ledger numbers generated: the ADR-171 live page.** `live/storage.md`
   renders every 60 s from `storage:*` rules (#4159, verified 2026-12-05 22:02Z); demand rows (Prometheus 30 d, Garage
   per-zone + oracle addition) #4194 and the physical-disk page `live/disks.md` #4195 followed 12-06. The ledger's

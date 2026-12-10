@@ -150,6 +150,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       wk-metal-04, 2026-10-20: entry kept, disks re-matched by eui, a re-registered dead disk's
       slot open to replicas ~30 s before fencing, single-replica salvage). **promoted→** the
       "Variant: replacement hardware under an existing node name" section (2026-10-26).
+- [ ] onboard-G5 — sighted 2026-12-09 (second jail, cp-03). (1) Step 5 shows `MGMT_REF=origin/<branch>` on
+      the PLAN only; `mgmt-tf apply` checks out MGMT_REF too (default origin/master), so a branch plan applied
+      without it errors "each.value cannot be used" and leaves the plan stale. (2) `mgmt-tf apply` prompts y/N and
+      aborts with no tty (improvised `echo y |`). (3) No path for a NEW box straight into the control-plane role
+      (`controlplane: true`; the fsync probe is impossible before the join) — improvised, written as
+      `controlplane-ha.md` §CP10.
 
 ## design-agents
 
@@ -249,6 +255,10 @@ bounded build); handoff-G4 waits on claude-jail#11.
       upgrade path's "after the install" wording. Sighted 2026-12-08 (second jail). Improvised: `maint
       cilium-check`, then a second `down pve` (it resumed correctly). Fix shape: retry that read before
       failing the step.
+- [ ] maintenance-window-G10 — sighted 2026-12-09 (second jail, #4247). The skill has no class for an additive
+      RBAC/admission merge and no rule for a second jail facing the primary's hours-long window. Operator: "Do it
+      without the maintenance, it is just a 'small argocd change' … Primary is doing s3 migration so it will take
+      hours". Improvised: armed without a window, verified after the merge.
 
 ## opnsense-as-code
 
@@ -292,6 +302,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       #3873 (2026-11-30). Improvised both times: the typed order wins for that act. **promoted→**
       rule 2: an operator-named act is admitted for that act only; issue/label writes are not
       rule-2 records (2026-12-04, #4098).
+- [ ] second-jail-G6 — sighted 2026-12-09 (#4247). Two repo gates rule 3 does not mention cost a CI or review
+      round each: a Composition change needs a `Render-change:` line in the PR body (xr-render), and a new
+      cluster-scoped object needs its sentinel baseline on master FIRST (iac-sentinel reads
+      `policy/iac/exceptions/homelab.yaml` from its own master clone; #4249). Fix shape: a "PR-lane preflight"
+      pointer beside the PR-lane recipe, not in this skill.
 
 ## seat-review
 
