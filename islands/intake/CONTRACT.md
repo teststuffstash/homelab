@@ -207,7 +207,7 @@ Every write goes to your repo, under the intake App's token (author `homelab-int
 | One `intake: <outcome> — <reason>` comment | every outcome that writes; a `seat` adds `blocked-on: human` (or `blocked-on: issue=<n>` / `pr=<n>`) on its own line |
 | One `intake: review — …` comment | before the outcome comment of a reviewed `queue` or `goal` |
 | A body rewrite | `queue`: the issue's body is rewritten to the facts file's body shape |
-| A close | `close`, `fold` (the duplicates) and `split` (the input, once its parts are filed) — only where the whose-issue limit quoted below allows it |
+| A close | `close`, `fold` (the duplicates) and `split` (the input, once its parts are filed) — only where the whose-issue limit quoted below allows it. `goal`: each input the Goal absorbed, once the Goal and its queued children exist, on any bot-filed or operator-login issue; the comment names the Goal, and the input stays closed if the Goal is later reverted or abandoned ([`rules/intake.md`](rules/intake.md) §A bot-authored Goal) |
 | A new issue | `file`, `split`, a Goal and its 2–5 children, a parity gap |
 | Sub-issue and `blockedBy` edges, one branch ref | a Goal: its children are bound and ordered, and its `goal/<n>-<slug>` branch is cut |
 | A title edit | `forward`: the title only |

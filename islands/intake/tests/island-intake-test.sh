@@ -1579,6 +1579,39 @@ awk '/^## Experiment$/{skip=1; next} skip && /^## /{skip=0} !skip' "$REPO/island
 python3 -I "$EXPY" load --check "$TMP/edit-no-exp.md"; rc=$?
 [ "$rc" = 4 ] && ok "…and the same body without its section is absent (exit 4): the check can fail" || bad "edit fixture without a section" "exit $rc"
 
+# ── a `goal` closes the inputs it absorbed (ADR-163; intake.md §Outcomes, §A bot-authored Goal) ──────────
+# Expected, from the operator's ruling the rule records: the `goal` row's writes end in ONE pointer comment
+# (`intake: goal → #<goal>`) and a close on each absorbed input, as `fold` and `split` close theirs; the close
+# comes only once the Goal and its labelled children exist (a Goal that was not filed leaves its inputs open,
+# uncommented, receipt `deferred`); an input rewritten into the Goal or a child stays open; a reverted or abandoned Goal
+# leaves the input closed. The rule is per-session text: it cites its ADR and carries no date and no issue ref.
+# These rows read the rule text and the launcher's prompts — the close itself is the session's write, like
+# every `fold` and `split` close, so no shell seam exists that could show an issue ending closed.
+section "intake.md — a \`goal\` closes its absorbed inputs, last"
+CONTRACT="$REPO/islands/intake/CONTRACT.md"
+grow="$(grep -E '^\| \*\*goal\*\* \|' "$RULES" | awk -F' \\| ' '{print $NF}')"   # the row's Writes cell
+case "$grow" in *'on each absorbed input ONE `intake: goal → #<goal> — <reason>` comment and close it'*) ok "the \`goal\` row writes, on each absorbed input, ONE \`intake: goal → #<goal>\` comment and a close";;
+  *) bad "goal row writes" "$grow";; esac
+# order inside the cell: the children's labels come before the absorbed inputs' comment and close
+lpre="${grow%%on the CHILDREN only*}"; cpre="${grow%%and close it*}"; lpos=""; cpos=""   # a prefix as long as the cell = no match
+[ "${#lpre}" -lt "${#grow}" ] && lpos="${#lpre}"; [ "${#cpre}" -lt "${#grow}" ] && cpos="${#cpre}"
+{ [ -n "$lpos" ] && [ -n "$cpos" ] && [ "$lpos" -lt "$cpos" ]; } && ok "…after the children's labels (the Goal exists before any input closes)" || bad "goal row order" "labels@${lpos:-none} close@${cpos:-none}"
+gbul="$(awk '/^## A bot-authored Goal$/{on=1; next} on && /^## /{exit} on' "$RULES" | awk '/^- \*\*The absorbed inputs close last/{on=1; print; next} on && /^- /{exit} on')"
+grep -q '(ADR-163)' <<< "${gbul%%$'\n'*}" && ! grep -qE '20[0-9]{2}-[0-9]{2}-[0-9]{2}|#[0-9]+' <<< "$gbul" \
+  && ok "§A bot-authored Goal carries the rule: cites ADR-163, no date and no issue ref of its own" || bad "absorbed-inputs bullet" "$(sed -n 1,2p <<< "$gbul")"
+gflat="$(printf '%s' "$gbul" | tr '\n' ' ' | tr -s ' ')"
+case "$gflat" in *'Never earlier: a Goal that was not filed, or that fails `goal-lint`, leaves its inputs open with no comment'*'`deferred`'*) ok "…a Goal that was not cut leaves its inputs open, uncommented, receipt \`deferred\`";;
+  *) bad "absorbed-inputs: failed cut" "$gflat";; esac
+case "$gflat" in *'neither the Goal itself nor one of its children'*'into the Goal, or into one of its children, is that issue: it stays open'*'a Goal later reverted or abandoned leaves its absorbed inputs closed'*'filed again when the alert returns'*) ok "…an input rewritten into the Goal or a child stays open; a reverted or abandoned Goal leaves the input closed (an alert's finding re-files)";;
+  *) bad "absorbed-inputs: child / consequence" "$gflat";; esac
+awk '/^## Review and repair/{on=1; next} on && /^## /{exit} on' "$RULES" | tr '\n' ' ' | tr -s ' ' > "$TMP/rr.txt"
+{ grep -qF 'comment yet, and no close of a Goal'"'"'s absorbed input.' "$TMP/rr.txt" && grep -qF 'absorbed inputs come after the unit: once the children carry their labels, each gets its outcome comment and its close' "$TMP/rr.txt"; } \
+  && ok "§Review and repair: the first pass closes nothing; the absorbed inputs come after the unit's labels" || bad "review-and-repair order" "$(grep -o 'absorbed[^.]*' "$TMP/rr.txt" | sed -n 1,3p)"
+awk '/^## Hard limits$/{on=1; next} on && /^## /{exit} on' "$RULES" | tr '\n' ' ' | tr -s ' ' | grep -qF 'The close of a `goal`'"'"'s absorbed input (§A bot-authored Goal) is allowed on any bot-filed or operator-login issue, whatever its age' \
+  && ok "§Hard limits: the absorbed input's close is allowed on a bot-filed or operator-login issue of any age" || bad "hard limits goal close" "no such sentence"
+grep -E '^\| A close \|' "$CONTRACT" | grep -qF '`goal`: each input the Goal absorbed, once the Goal and its queued children exist' \
+  && ok "CONTRACT.md tells a stack the same: a \`goal\` closes each input it absorbed" || bad "contract close row" "$(grep -E '^\| A close \|' "$CONTRACT")"
+
 # ── the facts files name their island's body shape (intake.md §A queue-ready body) ────────────────────────
 # Expected from homelab#3576 acceptance 5: `spec` for gateway, scan, launch, retro; `edit` for agent-loop,
 # substrate, mgmt-box, router-pair, dependency-upgrades — and every docs/intake/*.md carries exactly ONE
@@ -1801,6 +1834,13 @@ grep -q -- '- 9/r1.1' "$TMP/run/review/out/rows-1.md" && grep -q 'R10/9/r1.1' "$
 grep -q 'LENS FINDINGS FILE: unit-0.md' "$TMP/prompt-repair.txt" && grep -q 'LENS FINDINGS FILE: rows-1.md' "$TMP/prompt-repair.txt" && grep -q 'Review units' "$TMP/prompt-repair.txt" \
     && grep -q 'unit#0:U1' "$TMP/prompt-repair.txt" \
   && ok "the repair prompt (on stdin) carries the first-pass report, every lens's findings file and the keyed ids" || bad "repair prompt" "$(grep -c FINDINGS "$TMP/prompt-repair.txt")"
+# a `goal`'s absorbed inputs (intake.md §A bot-authored Goal): the first pass is told to close none, the repair to
+# comment and close them after the unit's labels and ruling, and only when the Goal and its children are there
+grep -qF 'no close of a' "$TMP/prompt-author.txt" && grep -qF "absorbed inputs last." "$TMP/prompt-author.txt" \
+  && ok "the author is told: no close of a Goal's absorbed input in the first pass — the repair closes them last" || bad "author prompt: absorbed inputs" "$(grep -n 'absorbed' "$TMP/prompt-author.txt")"
+rflat="$(sed '/=== FIRST PASS REPORT ===/,$d' "$TMP/prompt-repair.txt" | tr '\n' ' ' | tr -s ' ')"
+case "$rflat" in *'then the ruling comment LAST. Then, for each `goal` ruling, its absorbed inputs'*'only when the Goal and its children are there and the children carry their labels'*'`intake: goal → #<goal> — …` comment and the close; a Goal that is not there leaves its inputs open and uncommented'*) ok "the repair is told: after the unit's ruling, each absorbed input's \`intake: goal → #<goal>\` comment and close — only when the Goal is there";;
+  *) bad "repair prompt: absorbed inputs" "$(grep -o 'absorbed[^.]*' <<< "$rflat" | sed -n 1,3p)";; esac
 [ "$(jq -c '[.findings[] | [.id, .lens, .posture, .fate]]' "$TMP/up/receipt.json" 2>/dev/null)" = '[["rows#1:R10/9/r1.1","rows","blocking","declined"],["unit#0:U1","unit","blocking","changed"],["unit#0:U2","unit","advisory","unanswered"]]' ] \
   && ok "receipt: one record per finding, keyed <lens>#<unit>:<id> (two units' U1 never collide) — lens, posture, changed/declined/unanswered" || bad "receipt findings" "$(jq -c .findings "$TMP/up/receipt.json" 2>/dev/null)"
 [ "$(jq -c '[.review.lenses[] | [.lens, .status, .runs]]' "$TMP/up/receipt.json" 2>/dev/null)" = '[["unit","ran",1],["rows","ran",2]]' ] && jq -e '.review.repair.status == "ran" and .review.held == ["'"$H"'#9"]' "$TMP/up/receipt.json" >/dev/null \

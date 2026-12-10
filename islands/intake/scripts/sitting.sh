@@ -385,9 +385,10 @@ if [ "$REVIEW" = review-repair ]; then
 cat <<BRIEF
 
 REVIEW: review-repair — intake.md §Review and repair runs IN THIS RUN: you are its first pass
-(step 1: bodies, no label, no \`intake:\` comment on a \`queue\`/\`goal\` ruling; the
-\`## Review units\` lines). The launcher runs the lenses and then ONE repair session, which posts
-the review comment, the labels and your ruling. So that the launcher can label even when the repair
+(step 1: bodies, no label, no \`intake:\` comment on a \`queue\`/\`goal\` ruling, no close of a
+Goal's absorbed input; the \`## Review units\` lines). The launcher runs the lenses and then ONE
+repair session, which posts the review comment, the labels and your ruling, and closes a Goal's
+absorbed inputs last. So that the launcher can label even when the repair
 does not run, add for every issue of a \`queue\`/\`goal\` ruling that must carry labels (a
 Goal's children, never the Goal) one line beside the INTAKE-RULED lines:
   INTAKE-HOLD: <owner/repo>#<n> add=<label,label,…>
@@ -696,7 +697,10 @@ unattended in-cluster; cwd = $WORK, a fresh clone of $REPO_SLUG. Follow ${HL}isl
 steps 3 and 4, exactly (and §A queue-ready body for any edit). Below: the first pass's report, then every
 lens's findings file; the bodies under review are also at /tmp/review/issues/<n>.md (GitHub's copy wins in apply). Answer EVERY finding by its id, once (\`changed: …\` / \`declined: …\`), then on each
 issue of each unit: the ONE \`intake: review — …\` comment, then the labels (the INTAKE-HOLD lines of the
-first pass name them), then the ruling comment LAST. A lens that did not run adds its skipped line under the
+first pass name them), then the ruling comment LAST. Then, for each \`goal\` ruling, its absorbed inputs
+(intake.md §A bot-authored Goal — the absorbed inputs close last): only when the Goal and its children are
+there and the children carry their labels, on each absorbed input the ONE \`intake: goal → #<goal> — …\`
+comment and the close; a Goal that is not there leaves its inputs open and uncommented. A lens that did not run adds its skipped line under the
 review comment's first line. In dry-run write nothing to GitHub: print every comment, label and edit you
 WOULD make. No lens re-runs. At the end, outside any code fence, one line per finding:
   INTAKE-REPAIR: <keyed finding id> changed|declined <one-line reason>
