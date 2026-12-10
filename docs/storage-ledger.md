@@ -1221,6 +1221,42 @@ passed through. garage-2 stayed on wk-metal-01 `mx500` until the next evening (b
   wk-metal-01 `mx500` carries `bulk` alone again — garage-2's two volumes are gone from it, and it
   reads −17.3 GiB at caps with its six remaining `bulk` replicas (410 GiB scheduled).
 
+## 2026-12-10 — what writes the worker VM disks (FU-328)
+
+Read-only dig from the second jail (Prometheus, `talosctl cgroups`/`read` of `io.stat`, the dm map on pve/nx-02).
+**nx-02 nvme1** (used Micron 2200 256 GB, `nvme-thin`) carries every nx-02 VM; dm-14 = wk-04 = the guest `sda`
+byte for byte, ~70 % of the drive. Daily writes: 11-30 848 → 12-04 1005 → 12-08 365 → 12-09 204 → 12-10 182 GB.
+At ~1 TB per 1 % wear (55 % at 55.4 TB written) that is ~100–140 d to 80 %; `DiskWearRateHigh`'s 52 d is the
+7-day integer slope over the pre-drop days.
+
+**The drop was placement, not a fix.** wk-04's flat ~2–4 MB/s floor ended 2026-12-08 ~21:35Z when the night Garage
+move above put ~40 long-running pods on wk-04; the scheduler then sent the short-lived pods to wk-01/wk-02 and the
+writes went with them (pve's SN580: ~200–300 → 406–530 GB/day).
+
+**Writers, measured per pod cgroup:**
+
+| Writer | Per run | Runs/day | Where |
+|---|---|---|---|
+| iac-sentinel(-edge) | 230–780 MB | ~140 | `scripts/iac-sentinel.sh` untars a ~59 MB homelab tree per open PR head into `$TMPDIR` on the node disk, kept to EXIT |
+| coordinate-* | ~240 MB | ~260 | `work` `emptyDir: {}` (coordinate-argo.yaml, review-argo.yaml) |
+| island-intake | 4–7 GB | 1 | the sitting's toolchain + clones |
+| garage probes / upgrade-lease-reader | ~0 / ~1 MB | ~3.6k | not writers (FU-328 item 3's suspicion, measured) |
+
+A finished pod's writes fold into `kubepods/burstable` and vanish from per-pod views — that is the "owned by no pod"
+floor. wk-04 since boot (19.4 d): kubepods 7.46 TB, containerd 1.10 TB, kubelet 15 GB, ~1.5 TB kernel.
+
+**containerd's share is image-GC churn, not per-container cost.** Overlayfs: a container start writes ~1–3 MB. The
+writes are kubelet deleting images and pulling them back: `imageGCHighThresholdPercent: 60` / `Low: 50` with
+`imageMinimumGCAge: 0s` on 81 GB (wk-01/02) and 113 GB (wk-04) `/var`, against a working set of agent-base 4.5 GB
+(+2.6 GB second tag), arc-runner 4.2 GB, ert-corpus 8.4 GB. 7 d: 88 image GCs on wk-01 and on wk-04, 61 on wk-02;
+wk-04 pulled 30 images of 1–10 GB. Stale pins keep extra 4 GB images resident: agent-base 2026.11.16
+(island-intake's hand-moved kustomize line), arc-runner 2026.10.7 (oracle-iac WorkflowTemplates) — belt #4294
+(`ImagePinDrift`). Not image-pull churn from imagePullPolicy: wk-04 ~9.4k image checks/day were local hits.
+
+**Fleet** (SMART counter deltas — `deriv()` over restart-split series reads wrong, it gave wk-metal-04 754 GB/day for
+a real ~100–140): nx-01 BC711 13 % ~360–490 GB/day (spike `ephemeral-trim-cadence.md`), pve SN580 8 % ~390–420,
+m70s Micron 512 8 % ~210–280, the rest under ~150. Only nx-02 is near a horizon.
+
 ## FU-093 tracker history (moved from the tracker item 2026-12-06)
 
 2026-10-22, under the 25 % floor (`LonghornDiskBelowSchedulingFloor`, `LonghornDiskFillingUp`): hp-01 75 % (hg5d = a
