@@ -51,10 +51,18 @@ dig for days by being listed). Write the marker only when the cause is known; th
   file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
   `Succeeded`, then delete this sentence.
-- **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
-  tests on the disk tomorrow").** Inside a window keep the `garage/*` probe pods and `monitoring/upgrade-*`
-  lease-reader pods off wk-04 for ~1 h and read whether `sda`'s ~200 GB/day floor drops
-  (`rate(node_disk_written_bytes_total{instance=~"192.168.2.64.*",device="sda"}[5m])`).
+- **⚑ PICKUP (2026-12-10 — disk wear, FU-328; the wk-04 live test is answered: probes write ~0, ledger §2026-12-10).**
+  #4294 (`ImagePinDrift` belt) armed inside window seat-1796934585-2086 — close the window after its merge + sync
+  (kube-state-metrics rollout, chart-revert pod). Expect `ImagePinDrift` ~3 d later on agent-base 2026.11.16,
+  arc-runner 2026.10.7 (oracle-iac — a handoff to oracle), coordinator 2026.10.10/10.5 unless the one-pin-file PR
+  lands first (FU-328 next 3). `DiskWearRateHigh` on nx-02 is a stale 7-d slope until ~12-15/16: read
+  `increase(node_disk_written_bytes_total{instance="192.168.2.59:9100",device="nvme1n1"}[1d])` (~180 GB) before acting.
+- **⚑ PICKUP (2026-12-10 — scan island, from the second jail's handoff 20261210-2030).** (a) Read the 2026-12-11
+  05:00Z `island-intake` scan sitting: #3890 should be a `reread` carrying `answered`, ruled `goal` under the 12-08 YES
+  (the caller child may edit `agents/coordinator-session.sh`'s atomic-gate block + create pipe); still
+  `reread_recent` = the hiding receipt is newer than the 12-10 20:2xZ comment — read it from the bucket. (b) When
+  #4290 closes, the #3448 re-read should cut a `blockedBy` chain (the c4c5 remainder, then `SCAN-CLAUSE-PR` +
+  `-DEBOUNCE`), not one item; one item = the #4276 deep-cut rule did not bind — read that sitting's report.
 - **⚑ PICKUP (2026-12-06 — live pages, from the 12-05 second-jail handoff).** storage (#4159 + demand rows #4194) and
   disks (#4195) pages render in-cluster. OWED: (4) the next island-intake sitting pod has `/work/homelab/live/storage.md`
   (sidecar log `live-pages:` lines); then the TEST: substrate intake re-reads #4034 against `live/storage.md` and its
