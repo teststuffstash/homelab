@@ -26,13 +26,13 @@ resources:
 # (the test world); gateway/tests/test_model_resolve.py loads policy.json through the island's
 # loader and checks every id against model-classes.json, so the two cannot drift silently.
 #
-# stacks: one entry per AgentStack claim (circles / oracle / platform / sleep, 2026-10-15). Both refs
-# point at the stack's mainRepo namespace, because that is where the Secrets live TODAY — every
-# OpenRouter key is `<repo>/<repo>-openrouter` (no loop-ns OpenRouter key exists) and every ride's
-# `claude-session` is read as `ref:<project>/claude-session` by agents/agent-session.sh. `loop_ns`
-# is the stack's loop namespace (`<stack>-agents`); its `claude-session` exists for platform +
-# oracle only (the Composition renders the ExternalSecret for all four — sleep-agents and
-# circles-agents hold none live), so the policy does not lean on it.
+# stacks: one entry per AgentStack claim (circles / oracle / platform / sleep, 2026-10-15).
+# `openrouter_ref` points at the stack's mainRepo namespace, because that is where the key lives —
+# every OpenRouter key is `<repo>/<repo>-openrouter` (no loop-ns OpenRouter key exists).
+# `anthropic_ref` points into THIS namespace: `agent-egress/claude-session-<mainRepo>`, the
+# platform copy of the subscription credential the AgentStack Composition renders for that repo
+# (fixer.claudeTier). The in-namespace `claude-session` copies still render; nothing here names
+# them and the next change retires them. `loop_ns` is the stack's loop namespace (`<stack>-agents`).
 # models: DERIVED (GW-MODEL-TIERS, operator rulings 2026-10-18 + 2026-10-19) — the four rails'
 # tier lists are the output of `devbox run tiers -- apply` over benchmarks.json beside this file
 # (the committed tier evidence: every candidate per rail with its Artificial Analysis row, its

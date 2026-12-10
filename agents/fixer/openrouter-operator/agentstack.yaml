@@ -164,7 +164,7 @@ spec:
         # true since 2026-08-07 (subscription cutover, when the chain's primary was claude/haiku;
         # the M12 credit-floor degrade below is what keeps it load-bearing after the 2026-09-19
         # chainless flip) — renders
-        # the claude-session secret this ns needs for the ref rail. The FU-134 ruling stands:
+        # the claude-session Secrets (agent-egress/claude-session-<repo> is the one the ref rail names). The FU-134 ruling stands:
         # claudeTier is for RIDING the subscription, never the backdoor for web lookup.
         claudeTier: true
         egress:
