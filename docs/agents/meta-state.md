@@ -28,17 +28,27 @@ dig for days by being listed). Write the marker only when the cause is known; th
   OPERATOR-LANE: `ci.yaml` steps for `meta-rotate-test.sh` and `garage-meta-seed-test.sh` (PR body has them). Research verdict on the engine cost
   is in the ledger entry; raw-XFS / `metadata_fsync` stay FU-223's. Also owed, unchanged: `diskSelector` on
   `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is a kata node again, LIVE 2026-12-10 08:03Z (#4255; attended re-image, TICK-LOG §2026-12-10 morning).
-  BOX STATE 08:25Z: master refused on `ansible opnsense: ansible-live-drift` — BACKUP opnsense-pve: Kea has cp-03's .57
-  reservation live-only vs a619b50a, dnsmasq lacks it (1 diff at master); a human reads then converges the BACKUP
-  (`opnsense/dnsmasq-dhcp.py` against .71; MASTER .70 is the same attended act as the pop-os pin below). #4272 (reconciler rules) merged 08:54Z and ran one clean tick on the box
-  (08:57Z, nothing to sync, 56 attempt-counter series at 0; belt 14/14, `talosconfig` check PASS). OWED, operator not yet ruled: the taint fix
-  (`kubernetes_node_taint.ephemeral` reads the reconciler's `talos-behind` taint as drift → the box refuses main during
-  every rollout; recommend the resource ignores foreign taints). OWED small: a split step should clear a stale
-  `refused-rev`; a verb refusal that needs `ALLOW_SCHEMATIC_CHANGE=1` should PARK with that reason, not retry forever;
-  the "Management box — now" first row was never seen rendered (Grafana login). `ci.yaml` has no `node-recreate-self-test` step (operator-direct
-  file). Not this seat's: `LonghornDiskBelowSchedulingFloor` on hp-01 default disk since 18:24Z (71.5 → 78.8 %,
-  flat after) and one failed garage write-probe run at 18:22Z from hp-01 — both coincide with the OTHER seat's
-  cp-03 work (FU-315, #4250), untraced. live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
+  BOX STATE 2026-12-10 20:30Z: master stamped through every merge of the day, no refusal, no post-check marker.
+  Router pair converged (dnsmasq + Kea 0 differences on both nodes). NOT YET SEEN LIVE, each waits for the next
+  main-root Talos apply or rollout: #4273's exit-5 `needs-human` park and a rollout with no taint refusal; #4277
+  (no `cmp` error, no talosconfig rewrite line); #4285 (the post-check passing `--node` and skipping
+  `scope: vendor` alerts). "Management box — now" first row: panels + queries confirmed, pixels never seen.
+  ⚑ SUBSCRIPTION CREDENTIAL, step 3 of 3 OWED: #4284 (platform copies `agent-egress/claude-session-<ns>`, proxy
+  reads the identity label) + #4286 (launcher, probers, gateway policy switched) are live; no request has yet
+  resolved the subscription rail through a new ref (the probe run 20:24Z rode the opencode rail) — first sign of
+  trouble would be `credential-unresolved` (gateway) / `ref: resolve failed` (proxy). Removal branch
+  `fix/subscription-token-remove-stack-renders` (c28b14d9, PUSHED, no PR): open it only after every pod started
+  before 20:17Z has finished AND the proxy log shows no `<stack-ns>/claude-session` resolve; it needs
+  `Render-change:` + `Spec changes:` body lines and one replay fixture line for its `agent-session.sh` comment.
+  Token rotation afterwards is the operator's call. ⚑ The #4286 sync rolled agent-gateway at 20:17:11Z and the
+  reviewer session for #4291 (started 20:15Z) ended with no verdict and zero usage — likely the restart; check
+  #4291 got a second review, and whether a gateway rollout drops in-flight sessions (gateway island).
+  hp-01: image-GC floor 60/50 live on every metal node (#4274), default disk 79 → 31 %, alert cleared.
+  OPERATOR QUESTIONS LEFT OPEN (oracle handoffs, answers in oracle `done/`): a research-ride route from intake
+  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes), PyPI-cache leg in
+  `agents/coordinator/egress-cnp.yaml` before it enforces (recommend yes — a small PR). Goal-end design parked:
+  `docs/spikes/goal-end-conditions.md`. `ci.yaml` has no `node-recreate-self-test` step (operator-direct
+  file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
   `Succeeded`, then delete this sentence.
 - **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
@@ -54,9 +64,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   then carry the purchase ranking to the hardware repo's R2.
 - **⚑ PICKUP (2026-12-06 — jail-host scrape, the laptop detector).** LANDED: #4177 (PKI in ns monitoring —
   certs Ready, app `jail-host-metrics` Synced/Healthy; DHCP pin pop-os e8:2a:ea:09:8a:58 → .165) + #4189
-  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). Box applied the pin to the CARP
-  BACKUP .71 only (by policy); MASTER .70 lacks exactly that one reservation (OPN_CHECK from origin/master: 1 diff) —
-  attended: kea-dhcp.py against .70 or `opnsense-router-node.sh converge nx02`. WAITING ON OPERATOR: claude-jail
+  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). The pin is live on both
+  router nodes (Kea 12-09 by the second jail, dnsmasq 12-10 by the seat; 0 differences). WAITING ON OPERATOR: claude-jail
   `tools/jail-metrics.sh init` → `/workspace/.node-exporter/server.crt`; `trust argocd/resources/jail-host-metrics/client-ca.crt`; `up`.
   THEN: ScrapeConfig PR (job `jail-host-node`, host pop-os, 192.168.2.165:9100, HTTPS, ca = server.crt ConfigMap,
   cert/keySecret = secret jail-host-scrape-client, serverName jail-node-exporter, minVersion TLS13, no alerts; pattern
@@ -145,7 +154,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
      #3482 was already cut by intake and assembled 11-24 (#3739) — it was never held; #2588 → #3776 and FU-168/201/147/199/221
      → #3771–#3775, all inputs of the scan island's intake. #3722 merged. **#3480 (launch second
      leg): the operator LIFTED the 11-16 hold on 11-25 — branch cut, five children queued.**
-  5. FU-315: RULED 2026-11-30 — keep restarting per refill, a new box is coming (#3695 commented).
+  5. FU-315: DONE 2026-12-09 — cp-03 took the seat, wk-metal-02 is a worker (#4250).
   6. FU-297: BACKUP router firmware route. Rec: low-priority gateway via the peer's LAN address.
   7. FU-250: RULED 2026-11-30 — RUM fully manual (operator turned minutark OFF); claim `rum` declares, drift = Synced=False (#4027 merged; #1334 + oracle-iac#486 commented). Open: oracle sets `rum: "off"` (handoff filed) → `pr-oracle-fleet-minutark-rum` green → archive FU-250.
   8. FU-311: user rate pool hit 0 on 11-13. Rec: App installation tokens per jail class.
@@ -190,7 +199,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   were not offered — parked <3 d); `TierEvidenceStale` re-cut is due (dig: seat; intake folded it).
   NEXT BUILDS: the replay runner + the edit-PR leg (cases in `islands/intake/tests/fixtures/wait-cases/`); cron
   sittings for the other islands (17 waits parked there, unclassified: scan 6, agent-loop 5, commons 3, retro 2,
-  launch 1). FU-315: next apiserver refill on wk-metal-02 due ~2026-12-11; no detector for GC-at-the-limit.
+  launch 1). FU-315 closed 2026-12-09 (cp-03 took the CP seat).
 - **⚑ PICKUP (2026-11-20 evening — intake IS its own island; outcome experiments in build; TICK-LOG 11-20 third entry; FU-320).**
   Goal #3574 BUILT BY SEAT SUBAGENTS AND ON MASTER (assembly #3598, 18:37Z; children #3575–#3581 closed; the operator said
   "finish this" for the codeowner merge). LIVE-PROVEN 11-20: `can-i` as `island-intake` (reads yes; pods/exec/configmaps/

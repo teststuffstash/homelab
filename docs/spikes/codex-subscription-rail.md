@@ -15,7 +15,7 @@ The Anthropic path is the working reference:
 ```text
 Claude Code pod
   -> ANTHROPIC_BASE_URL=openrouter-proxy/.../anthropic
-  -> Authorization: Bearer ref:<namespace>/claude-session
+  -> Authorization: Bearer ref:agent-egress/claude-session-<namespace>
   -> proxy resolves the reference and injects the real subscription credential
   -> Anthropic
 ```

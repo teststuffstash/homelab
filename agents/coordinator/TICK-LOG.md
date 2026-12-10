@@ -16258,3 +16258,115 @@ updates or reverts as much as possible — mechanical revert or a responder."
   belt run clean on the box. Master NOT stamped (applied-rev 57d9226e): the `ansible opnsense` live-drift refusal stands.
   `MgmtReconcileSyncLoop` firing for wk-01/wk-03/wk-metal-01 is the morning loop's tail on the old expression.
 
+
+## 2026-12-09 — second jail: oracle workbench reach into its loop home (#4247, #4249)
+
+Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-1830-oracle-workbench-loop-home.md` (the second jail's own words).
+
+- oracle handoff `20261209-1833-oracle-workbench-reach-into-oracle-agents` asked for the oracle jail
+  (`oracle-fleet:oracle-workbench`) to reach `oracle-agents`, so it can hand-drive Codex prober
+  sessions. Claimed, answered, and moved to oracle `done/`. A `.CORRECTION.md` there supersedes the
+  first Result's mechanics.
+- Read-only probe: `oracle-agents/claude-session` (and every fixer ns copy) is ESO
+  `COORDINATOR_CLAUDE_OAUTH_TOKEN`, the operator's subscription OAuth token, not a `ref:`. The
+  workbench already reads it in `oracle-fleet` (can-i get secrets/claude-session = yes). The
+  session's first `kubectl get secrets` printed base64 values of it and of the transcripts writer
+  key into this jail's local transcript. The operator was told and the rotation call is theirs.
+- Operator chose "small Role now, token fix after". #4247, first version: composed
+  `agentstack-workbench` Role in `<stack>-agents`. The operator ordered NO maintenance window for
+  the merge ("it is just a small argocd change", primary in an S3 migration). CI first went red on a
+  missing `Render-change:` body line, then on a runner job that ran 0 steps (rerun fixed it).
+- Bot review CHANGES_REQUESTED, a real escalation: a Workflow chooses its own SA, so the workbench
+  could run as `<stack>-agents:agentstack-loop`, which `/loop-git-token` serves reviewer and
+  coordinator App tokens to (a stack approving its own PRs). Also, crossplane-agentstack-composed
+  lacks `workflowtemplates`. Redesign: SA `agentstack-workbench-run` (workflowtaskresults only), and
+  VAPs `workbench-workflow-name` (a workbench Workflow in `*-agents` must be named `wb-*`) +
+  `workbench-pod-identity` (every pod of a `wb-*` Workflow runs only as the run SA). Gateway
+  `callers` entry: oracle prober only. Kyverno decision table `scripts/workbench-guard-test.sh`
+  (16/16), wired into diff-ci.
+- iac-sentinel refused the new VAPs (iac-no-cluster-scoped). Its exceptions file is read from
+  master, so the baseline landed first as #4249 (the #3769 shape). The specs reviewer then wanted the
+  caller defined in `gateway/specs` prose plus a `Spec changes:` body section. Fixed, approved, merged.
+- Verified live: agentstack + agent-gateway apps Synced/Healthy at b99b2eb8, all 4 AgentStack claims
+  Synced/Ready, the gateway policy CM carries the caller and the rollout completed. As the oracle
+  workbench: can-i create workflows / get cronworkflows / get pods/log = yes; secrets / pods /
+  pods/exec = no. Server dry-runs: a `wb-` Workflow admitted, a `probe-` Workflow denied (a), a `wb-`
+  pod as agentstack-loop denied (b), a `wb-` pod as the run SA admitted.
+
+## 2026-12-09 — second jail: cp-03 takes the laptop control-plane seat, etcd scraped (#4250, #4252, #4253, #4257)
+
+Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-metrics.md` (the second jail's own words).
+
+2026-12-09, second jail, window seat-1796838201-112 (opened 17:43Z beside the primary's Garage leg 3 window by operator order — "we cant wait for the main session"; closed 20:1xZ --force, see the hp-01 pickup).
+- HP EliteBook 830 G6 (hardware purchases.md, €63) → `cp-03` @ 192.168.2.57 (MAC 84:2a:fd:3a:e4:a6; .57 cleared by git grep + nmap -sn with .51 as positive control). Kea reservation applied with opnsense/kea-dhcp.py to both CARP nodes (changed=0 re-check); that run also converged master's pop-os reservation from #4177, which had never reached live (pickup below). Matchbox flag → F12 PXE → Talos maintenance: Samsung MZNLN256 SATA, 8+4 GB → `mgmt-tf` targeted install from the branch → Ready 17:50Z, etcd 4 members (quorum 3), unflagged.
+- etcd dd probe (bs=2300 count=1000 oflag=dsync, pod-pinned, under etcd load), back to back: cp-03 6.43 s (~6.4 ms/write), wk-metal-02 (X250) 1.72 s. Operator: retire the X250 from the CP role → then "wk-metal-02 can keep its name and place and start new life as a worker node".
+- wk-metal-02: cordon/drain → `talosctl reset --graceful=true --reboot --wipe-mode all` (left etcd cleanly ~70 s; it HELD the VIP — 192.168.2.50 dark < 1 min until cp-02 took it) → node delete → in-place `talos_machine_configuration_apply.metal["wk-metal-02"]` (worker, ephemeral + kata) → Ready 18:01Z → full plan: zone labels cp-03/wk-metal-02 + ephemeral taint → bgp_node_ips += .183, opnsense-bgp.yml on both nodes, cilium bgp peers established to .70/.71. etcd = cp-01/cp-02/cp-03. #4250 merged 19:34Z (docs rows, controlplane-ha §CP10 replace-and-demote recipe).
+- #4250's opnsense-test-vm gate errored "could not run (rc 141): " — a subagent found a `yq | head -1` SIGPIPE race in scripts/opnsense-test-vm.sh:153 (also 2026-12-05 d3b68f48/ee4c11e1); retry passed; fix #4252 merged.
+- FU-303: `cluster.etcd.extraArgs.listen-metrics-urls=http://0.0.0.0:2381` in cp_cluster_patch, applied per CP from the branch; Talos does NOT restart etcd on a spec change and refuses `service etcd restart` → one reboot per CP (cp-03, cp-01, cp-02), quorum checked each time. Leadership landed on cp-03 after cp-02's reboot → `etcd forfeit-leadership` → back on cp-02. Fallout claimed: NodeRebooted, PodSigkilled (loki kmsg-reader); stale cilium-operator + upgrade-lease-reader Error pods deleted (replacements Running/Completed). #4253 (chart endpoints + etcd alert triage; bot review fixed a comment that said "restart") merged 19:57Z.
+- ArgoCD synced #4253 but never applied the chart's Endpoints (argocd-cm resource.exclusions excludes Endpoints/EndpointSlice — the old cp-01-only objects date from the tofu-era install). Applied the three chart-rendered Endpoints by hand (`helm template` of master @ 93.9.0 → kubectl apply) → up=1 for kube-etcd / kube-scheduler / kube-controller-manager on .51/.65/.57 (9 targets).
+- First etcd signal: etcdDatabaseHighFragmentationRatio pending on all three (db 375 MB, in use 123 MB) → `talosctl etcd defrag` per member, followers first → 123 MB each, alert gone, leader unchanged.
+- First WAL-fsync quantiles (minutes after reboot, bucket bounds): p99 cp-01 ≤16 ms (p99.9 ≤64), cp-02 ≤4 ms, cp-03 ≤8 ms.
+- cp-03 power: operator tested bricks; kernel logged AC on/off 19:14–19:20Z, on battery after; 20:12Z AC=1, battery Full. Battery health 2.93/4.33 Ah = 68 %, 245 cycles. AC state = `node_power_supply_online{instance="192.168.2.57:9100",power_supply="AC"}`.
+- Operator asked what including Endpoints in ArgoCD would cost (measured: 130 Endpoints / 135 EndpointSlices, ArgoCD caches 6 929 objects at ~3.6 events/s, annotation tracking → no adoption/prune of controller-made objects) and chose static scrape jobs; built as node-discovery ScrapeConfigs instead (#4257, window seat-1796848647-9790): `argocd/resources/talos-substrate/scrapeconfig.yaml` — kube-etcd :2381 HTTP, kube-scheduler :10259 / kube-controller-manager :10257 HTTPS with the prometheus SA token + insecureSkipVerify (their serving certs are CN=localhost, read 2026-12-09); kept on the control-plane label, instance = IP:port, `node` label added. Chart: `service`/`serviceMonitor` off, `enabled` kept (the stock rules gate on it — rendered both ways at 93.9.0). Pre-merge proof: throwaway `cpsdtest-*` ScrapeConfigs up=1 on all three CPs, then deleted. After merge: chart Services pruned, the hand-applied Endpoints went with them, 9 targets up with `node=` labels, no etcd/scheduler/CM/TargetDown alerts. Window closed --force: its 252→244 target count was the deleted cpsdtest jobs still in the baseline's lookback; `up == 0` empty.
+- Note: one `talosctl get machineconfig` read printed cp-01's etcd CA key into this session's local transcript (jail .claude-data only, nothing sent out). Flag for the operator if the transcript store is ever shared.
+
+## 2026-12-10 afternoon — the morning's owed items, and two second-jail handoffs filed
+
+- Router drift (the box's `ansible opnsense: ansible-live-drift` refusal): read-only diff of both DHCP scripts against
+  both nodes — Kea 0 differences on .70 and .71, dnsmasq (the non-serving server) lacked cp-03 on both and pop-os on
+  .70. Window seat-1796920050-6195: `opnsense/dnsmasq-dhcp.py` → opnsense-pve, re-check 0/0, `check pve` all ok; then
+  → opnsense-nx02, 0/0, `check nx02` all ok; closed clean. The box's re-read at 16:37Z was held by that window.
+- Operator ruled the taint fix in ("lets ignore it") and asked for the box to apply the ephemeral taint as well.
+  PR #4273: `ignore_changes = [taint]` on `kubernetes_node_taint.ephemeral`, the allowlist row, a refusal marker of an
+  older sha removed before the tick re-judges, `node-maintenance.sh upgrade` exit 5 for the schematic guard →
+  reconciler park `needs-human`. Live proof in window wk-03-1796920601-1748: a throwaway
+  `homelab.io/seat-probe=x:PreferNoSchedule` on wk-03 → the branch plans No changes, master plans 1 in-place change;
+  taint removed. One review round (allowlist doc, the park summary, two `2/4/1` leftovers, and the reviewer's catch
+  that the provider drops the resource only when the node's taint list is EMPTY — the comment now says tofu no longer
+  repairs the taint, the belt's `taints` axis detects it). Merged 84c4bc00.
+- 17:02Z box tick on 84c4bc00: `main: no changes`, `ansible opnsense: --check → clean`, status success, STAMPED
+  (applied-rev 84c4bc00, no refused-rev).
+- `MgmtReconcileSyncLoop`: not firing (Prometheus read; `MgmtRouterFirmwareBehind` and
+  `MgmtOpnsenseDrillScoreRegressed` firing in the same read as the positive control).
+- Dashboard "Management box — now": Grafana API shows the provisioned dashboard with panels 30–35; each panel query
+  answers from Prometheus. Pixels not seen.
+- Handoffs filed: FU-315 archived (cp-03 CP, etcd members cp-01/cp-02/cp-03 read live), FU-303 narrowed to the fsync
+  belt (9 targets up), GAPS onboard-G5 / second-jail-G6 / maintenance-window-G10. Pickup "#4177's pop-os reservation
+  never reached the routers" dropped: the box converges the BACKUP only by policy and that group stood refused; both
+  nodes now hold it. Pickup "hp-01 Longhorn alert": still firing, cause read (image store on the ephemeral
+  partition, the Longhorn disk there is unscheduled and empty) — in meta-state for a ruling. The fu-new record
+  (subscription token readable in stack namespaces) is NOT minted in this public tracker — it maps an unfixed
+  exposure; put to the operator.
+
+## 2026-12-10 evening — hp-01 image-GC floor, post-check bins, the oracle inbox (5), the subscription credential out of stack namespaces
+
+- hp-01 `LonghornDiskBelowSchedulingFloor` (firing since 12-09 18:24Z): the disk is `/var/lib/longhorn` on EPHEMERAL,
+  unscheduled, 0 replicas; imageFs 93 G of 125 G. Operator: "Shouldnt the kubelet cleanup percentage start be before
+  the longhorn value?" → #4274: the 60/50 floor on every non-kata metal node, the `longhorn_default_disk` flag
+  removed. Box applied hp-01 + cp-03 at 17:23Z; configz 60/50 on both; disk 78.8 → 31 %; alert gone.
+- That apply's post-check ended REGRESSED on `ControlPlaneComponentRestarted` (kube-scheduler-cp-03, one restart at
+  the kubelet restart) and `GithubVendorOutage` (a GitHub incident; `gh pr create` failed on GraphQL the same
+  minutes, PRs opened through REST). Marker read and removed by hand. Operator chose options 2 + 3 → #4285:
+  `compare --node a,b`, the control-plane static-pod consequence, `scope: vendor` on the two vendor rules, the box
+  passes its configured nodes. Also #4277: `cmp` is not on the box, the talosconfig refresh compares with sha256sum.
+- Oracle inbox, five tasks claimed, one clone subagent each, all answered and in `done/`:
+  20261203-2226 → #4275 (pr-open ends cleanly on a PR that merged at HEAD); 20261203-2330 → #4278
+  (`PrHeadWithoutCiRun`, a 5xx counter; operator took all three recommendations, recorded in merge-path.md);
+  20261123-2318 → #4280 (ADR-172, the pod-reach principle in roles.md; intake may MAKE a fact; an answered
+  `standing` is re-read); 20261130-2330 → #4281 + #4283 (prod-hold-lift grants; operator: "Stack can get a secret
+  for its own things, give it issues:write"; verified live: can-i prod yes / shadow no, responder dry-run start
+  admitted, Secret `prod-step-back-git` synced, KSM family loaded); 20261125-2128 → #4279 (empty post-launch
+  bucket closes with its Goal) + rulings a/a/A → #4287 (the `goal` outcome closes its absorbed inputs), ADR-163
+  exception line, residue #3991/#3936/#3438/#3764 closed by the seat, outbound notice
+  `20261210-1915-origin-closure-rulings.md`. Goal-end question parked as `docs/spikes/goal-end-conditions.md`.
+- Second jail's fu-new (subscription token readable in stack namespaces): operator "fix it now". First shape
+  (#4284 r1: one shared `agent-egress/claude-session`) was applied by hand at 18:13Z and then blocked in review —
+  the old proxy reads the ref NAMESPACE as identity (Go-rail stack attribution, the prober's `probe` role).
+  Reworked: per-identity platform Secrets with an identity-namespace label the proxy reads (#4284, merged 18:5xZ,
+  11 ExternalSecrets synced), then the ref switch (#4286, one wording round, merged ~20:15Z; gateway rolled
+  20:17:11Z). The hand-made object deleted 20:28Z. Removal branch pushed, not opened. Window
+  seat-1796926315-2923 closed `--force` over ONE item, said out loud: Error pod
+  `platform-agents/reviewer-homelab-4291-d8a44b4d` — a reviewer session that started 20:15Z and ended 20:18Z with no
+  verdict and zero usage, likely cut by the gateway restart this window caused.
+- Subagent collision, three sightings in one evening: clones under one scratchpad wrote the same file names
+  (`pr-body.md`, `diff-ci.log`/`diffci.log`) — one PR was opened with a sibling's body (#4278, corrected in review).

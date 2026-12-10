@@ -816,7 +816,7 @@ jq -n --arg island "$ISLAND" --arg mode "$MODE" --arg ts "$(date -u +%Y-%m-%dT%H
       --slurpfile sel /tmp/sel.json --slurpfile ruled /tmp/ruled.json --slurpfile filed /tmp/ruled-filed.json --slurpfile holds /tmp/holds.json \
       --slurpfile units /tmp/units.json --slurpfile lenses /tmp/lenses.json \
       --slurpfile findings /tmp/findings.json --slurpfile escapes /tmp/escapes.json \
-      '{schema: "island-intake-receipt/v1", island: $island, island_kind: $kind, repo: $repo, facts: $facts, mode: $mode, ts: $ts, run: $run,
+      '{schema: "island-intake-receipt/v1", island: $island, island_kind: $kind, repo: $repo, facts: $facts, mode: $mode, ts: $ts, selected_at: ($sel[0].ts // null), run: $run,
         session_ran: true, model: $model, rail: $rail,
         inputs: ($sel[0].inputs | map(.id)), counts: $sel[0].counts, ruled: $ruled[0], ruled_filed: $filed[0],
         review: {mode: $review, held: [$holds[0][].ref], units: $units[0], labelled: $labelled, unheld: $unheld,

@@ -3,22 +3,22 @@
     "platform": {
       "loop_ns": "platform-agents",
       "openrouter_ref": "homelab/homelab-openrouter",
-      "anthropic_ref": "homelab/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-homelab"
     },
     "oracle": {
       "loop_ns": "oracle-agents",
       "openrouter_ref": "oracle-fleet/oracle-fleet-openrouter",
-      "anthropic_ref": "oracle-fleet/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-oracle-fleet"
     },
     "sleep": {
       "loop_ns": "sleep-agents",
       "openrouter_ref": "sleep-tracking/sleep-tracking-openrouter",
-      "anthropic_ref": "sleep-tracking/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-sleep-tracking"
     },
     "circles": {
       "loop_ns": "circles-agents",
       "openrouter_ref": "circles/circles-openrouter",
-      "anthropic_ref": "circles/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-circles"
     }
   },
   "roles": {

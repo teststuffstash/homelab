@@ -1,7 +1,7 @@
 """The credential boundary (GW-CRED-BOUNDARY, GW-CRED-RESOLVE).
 
 Pods never hold a real key: the gateway resolves one per request from a credential REF.
-- `anthropic`  → k8s Secret `<loop_ns>/claude-session`, key `AUTH_TOKEN`
+- `anthropic`  → the Secret at `stacks.<stack>.anthropic_ref` (unset: `<loop_ns>/claude-session`), key `AUTH_TOKEN`
 - `openrouter` → the Secret at `stacks.<stack>.openrouter_ref`, key `OPENROUTER_API_KEY`
 - `opencode`   → the gateway's OWN mounted key (env `OPENCODE_GO_API_KEY`)
 A Secret is honoured only when it carries `openrouter.teststuff.net/session-key=true` — the label

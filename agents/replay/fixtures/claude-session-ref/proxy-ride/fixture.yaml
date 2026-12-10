@@ -1,0 +1,16 @@
+# ADR-087 — the subscription credential ref a claude-harness worker pod carries.
+#
+# CONDITION UNDER REPLAY. A claude ride on the old proxy (no /sessions admission), dispatched
+# into a stack's repo namespace.
+#
+# THE CONTRACT: the pod's ANTHROPIC_AUTH_TOKEN is the platform-namespace ref
+# `ref:agent-egress/claude-session-<ride namespace>` — the ref's namespace is agent-egress, never
+# the ride's own, and the Secret's NAME carries the ride's namespace (one Secret per identity:
+# the proxy reads stack and role from the Secret). The base URL is the proxy's /anthropic leg.
+name: claude-session-ref-proxy-ride
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:claude-session-ref
+  - file:post.sh
