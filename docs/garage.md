@@ -335,7 +335,7 @@ original pod only.
 
 1. **Prep, all reversible:** register the zone disks (`scripts/longhorn-tag-disks.sh`), create the
    class (`tofu apply -target=kubernetes_storage_class.longhorn_local_xfs`), widen the kubelet
-   imageGC floor on the non-kata zone node (`machines.yaml longhorn_default_disk`, metal.tf).
+   imageGC floor on the non-kata zone node (every metal node carries it since 2026-12-10 — metal.tf).
 2. **Fresh belt:** `garage meta snapshot` (verify a finished snapshot, carved — §Durability).
    Re-read the meta volume's free bytes; the original must not hit 100 % mid-migration.
 3. **Pin reads to the original:** `kubectl -n garage patch svc garage-s3 -p
