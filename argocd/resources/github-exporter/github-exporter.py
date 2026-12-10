@@ -51,13 +51,19 @@ def _urlopen_with_retry(req, timeout=30, max_retries=3, backoff_base=0.1):
     """Wrapper around urllib.request.urlopen that retries on transient 5xx errors.
 
     Retries up to `max_retries` times with exponential backoff (base^attempt seconds).
-    Transient errors (502, 504, etc.) are retried; other errors propagate immediately."""
+    Transient errors (502, 504, etc.) are retried; other errors propagate immediately.
+
+    Every 5xx answer is counted in `_api_5xx` BEFORE the retry decision, so the counter is the
+    rate GitHub answered 5xx at, where `_errors` only sees what outlived the retries. Its only
+    callers are gh() and graphql(), so it counts api.github.com and nothing else."""
+    global _api_5xx
     for attempt in range(max_retries):
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as exc:
             if not _is_transient_http_error(exc):
                 raise
+            _api_5xx += 1
             if attempt < max_retries - 1:
                 wait = backoff_base * (2 ** attempt)
                 print(f"HTTP {exc.code} (transient) on attempt {attempt + 1}/{max_retries}; "
@@ -171,6 +177,7 @@ RENOVATE_PR_WINDOW = int(os.environ.get("RENOVATE_PR_WINDOW", "30"))
 _lock = threading.Lock()
 _body = "# poller has not completed a cycle yet\n"
 _errors = 0
+_api_5xx = 0  # 5xx answers from api.github.com, counted before the retry (_urlopen_with_retry)
 _last_success = 0
 _dupes = 0  # duplicate sample lines collapsed by dedupe_exposition (#153) — 0 in a healthy poller
 _graphql_partial_total = {}  # error class -> count: resource-limit, not-accessible, other
@@ -2439,6 +2446,9 @@ def _publish_with_self_metrics(published):
     self_metrics = [
         "# TYPE github_exporter_errors_total counter",
         f"github_exporter_errors_total {_errors}",
+        "# TYPE github_exporter_api_5xx_total counter",
+        "# HELP github_exporter_api_5xx_total 5xx answers from api.github.com (REST and GraphQL) seen by this poller, counted before its retry. Report-only: the background rate of lone 5xx errors outside declared incidents.",
+        f"github_exporter_api_5xx_total {_api_5xx}",
         "# TYPE github_exporter_last_success_timestamp gauge",
         "# HELP github_exporter_last_success_timestamp Epoch of the last fully successful poll (stale ⇒ token expired/revoked or API down).",
         f"github_exporter_last_success_timestamp {_last_success}",
@@ -2999,6 +3009,7 @@ def self_test():
         return _mock_request
 
     saved_urlopen_for_retry = urllib.request.urlopen
+    _5xx_before = globals()["_api_5xx"]
     try:
         # Test: 502 error on first attempt, success on retry
         _retry_attempt_count[0] = 0
@@ -3007,6 +3018,8 @@ def self_test():
         resp = _urlopen_with_retry(req, timeout=5, max_retries=3, backoff_base=0.01)
         assert resp is not None, "should succeed after retry"
         assert _retry_attempt_count[0] == 2, f"should retry once (2 attempts total), got {_retry_attempt_count[0]}"
+        # One 502 then success: the retry hid it from the caller, the counter still saw it.
+        assert globals()["_api_5xx"] == _5xx_before + 1, "one 502 answer = one count"
 
         # Test: permanent error (400) fails immediately without retry
         _retry_attempt_count[0] = 0
@@ -3018,6 +3031,8 @@ def self_test():
         except urllib.error.HTTPError as e:
             assert e.code == 400
             assert _retry_attempt_count[0] == 0, "should not retry on 400"
+            # A 4xx is the caller's error, not GitHub's: the counter does not move.
+            assert globals()["_api_5xx"] == _5xx_before + 1, "a 400 must not count as a 5xx"
 
         # Test: exhausts max retries on persistent 503
         _retry_attempt_count[0] = 0
@@ -3028,9 +3043,18 @@ def self_test():
         except urllib.error.HTTPError as e:
             assert e.code == 503
             assert _retry_attempt_count[0] == 2, f"should exhaust max_retries (2), got {_retry_attempt_count[0]}"
+            # max_retries=2 against a persistent 503 = two 503 answers: 1 (above) + 2 = 3.
+            assert globals()["_api_5xx"] == _5xx_before + 3, "each 503 answer counts"
+        # The count reaches the exposition through the publish path every scrape reads.
+        _saved_body_5xx = globals()["_body"]
+        _publish_with_self_metrics([])
+        assert f"github_exporter_api_5xx_total {_5xx_before + 3}\n" in globals()["_body"], \
+            "the 5xx counter is not in the exposition"
+        globals()["_body"] = _saved_body_5xx
 
     finally:
         urllib.request.urlopen = saved_urlopen_for_retry
+        globals()["_api_5xx"] = _5xx_before
 
     # ── job-level timing (#636): job queue and duration per (repo, workflow, job) ────────────────
     # Recorded runs+jobs fixture: a completed run with 3 sample jobs.

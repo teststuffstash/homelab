@@ -1,0 +1,97 @@
+# Behaviour fixture for PrHeadWithoutCiRun: a PR whose new head never got a workflow run (the
+# shape GitHub described for its 2026-12-02 incident: the pull_request event was not processed),
+# beside one PR of every shape the rule must stay quiet on.
+#   devbox run -- promtool test rules argocd/resources/github-exporter/pr-head-no-run.promtool-test
+# CLOCK: one sample per minute, so the n-th value of a series is minute n-1. `_` is no sample.
+rule_files:
+  - pr-head-no-run.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "a head with no run for 1h fires, across an exporter hole, and says what githubstatus reported; no-CI repo, draft and the normal push gap stay quiet"
+    input_series:
+      # homelab#4100: green at its old head through minute 30. A push at minute 31 gets no run:
+      # ci_state none from 31. Minutes 51-54 are an exporter hole (4 missing samples). A run
+      # appears at minute 121 (someone re-fired the event): none ends, pending begins.
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4100",base="master",head="fix/lost-event",ci_state="success",draft="false",review_decision="review_required"}'
+        values: "1+0x30 stale"
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4100",base="master",head="fix/lost-event",ci_state="none",draft="false",review_decision="review_required"}'
+        values: "_x31 1+0x19 _x4 1+0x65 stale"
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4100",base="master",head="fix/lost-event",ci_state="pending",draft="false",review_decision="review_required"}'
+        values: "_x121 1+0x40"
+      # homelab#4101: the normal push gap. none for minutes 0-9, then pending, then success.
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4101",base="master",head="fix/normal",ci_state="none",draft="false",review_decision="review_required"}'
+        values: "1+0x9 stale"
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4101",base="master",head="fix/normal",ci_state="pending",draft="false",review_decision="review_required"}'
+        values: "_x10 1+0x10 stale"
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4101",base="master",head="fix/normal",ci_state="success",draft="false",review_decision="review_required"}'
+        values: "_x21 1+0x140"
+      # homelab#4102: no run at its head for the whole test, but a draft.
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="homelab",number="4102",base="master",head="fix/draft",ci_state="none",draft="true",review_decision="none"}'
+        values: "1+0x160"
+      # claude-jail#20: no run for the whole test, on a repo where no PR has ever shown a run
+      # (it has no workflows). Out of scope by the 14-day half of the expr, not by name.
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="claude-jail",number="20",base="master",head="feat/node-exporter-mtls",ci_state="none",draft="false",review_decision="none"}'
+        values: "1+0x160"
+      # githubstatus.com: Actions at major_outage (3) for minutes 20-40, operational otherwise.
+      - series: 'github_vendor_component_status{component="Actions"}'
+        values: "0+0x19 3+0x20 0+0x120"
+      - series: 'github_vendor_component_status{component="Git Operations"}'
+        values: "0+0x160"
+    alert_rule_test:
+      # 20m: #4101's gap ended at minute 10 and the 5m bridge has run out; nothing pends long.
+      - eval_time: 20m
+        alertname: PrHeadWithoutCiRun
+        exp_alerts: []
+      # none starts at 31m, so `for: 1h` completes at 91m. One minute short: quiet.
+      - eval_time: 90m
+        alertname: PrHeadWithoutCiRun
+        exp_alerts: []
+      # 91m: fires for #4100 only. The hole at 51-54 did not restart the hour (it would then
+      # fire at 115m). The description quotes the vendor reading: worst index 3 in the last 6h.
+      - eval_time: 91m
+        alertname: PrHeadWithoutCiRun
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "4100"
+            exp_annotations:
+              summary: "PR homelab#4100 has had no workflow run at its head for 1h+"
+              description: "PR homelab#4100 is open and undrafted, and no workflow run exists at its head commit after an hour, on a repo whose PRs normally get one. The alert reads the PR only and names no cause. githubstatus.com reported Actions, Webhooks or Pull Requests at status index 3 within the last 6h (1=degraded_performance, 2=partial_outage, 3=major_outage). Check: (1) whether the PR matches a workflow's triggers at all: its base branch against `on.pull_request.branches` (a stacked PR on another base gets no run by design), any `paths` filter, and that the workflow file parses and Actions is enabled on the repo; (2) if it does match, the event may not have arrived, and nothing retries it because there is no run to re-run: close and reopen the PR or push an empty commit to fire a new one. https://github.com/teststuffstash/homelab/pull/4100"
+      # The run appeared at 121m; the 5m bridge holds the alert to 126m at the latest.
+      - eval_time: 127m
+        alertname: PrHeadWithoutCiRun
+        exp_alerts: []
+
+  - interval: 1m
+    name: "the same lost event with githubstatus all green: fires, and the description carries no vendor reading"
+    input_series:
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="oracle-iac",number="1233",base="master",head="kargo/promotion/prod",ci_state="success",draft="false",review_decision="none"}'
+        values: "1+0x30 stale"
+      - series: 'github_pull_request_open{owner="teststuffstash",repo="oracle-iac",number="1233",base="master",head="kargo/promotion/prod",ci_state="none",draft="false",review_decision="none"}'
+        values: "_x31 1+0x100"
+      - series: 'github_vendor_component_status{component="Actions"}'
+        values: "0+0x140"
+      - series: 'github_vendor_component_status{component="Webhooks"}'
+        values: "0+0x140"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PrHeadWithoutCiRun
+        exp_alerts: []
+      - eval_time: 91m
+        alertname: PrHeadWithoutCiRun
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: oracle-iac
+              number: "1233"
+            exp_annotations:
+              summary: "PR oracle-iac#1233 has had no workflow run at its head for 1h+"
+              description: "PR oracle-iac#1233 is open and undrafted, and no workflow run exists at its head commit after an hour, on a repo whose PRs normally get one. The alert reads the PR only and names no cause. Check: (1) whether the PR matches a workflow's triggers at all: its base branch against `on.pull_request.branches` (a stacked PR on another base gets no run by design), any `paths` filter, and that the workflow file parses and Actions is enabled on the repo; (2) if it does match, the event may not have arrived, and nothing retries it because there is no run to re-run: close and reopen the PR or push an empty commit to fire a new one. https://github.com/teststuffstash/oracle-iac/pull/1233"
