@@ -1477,6 +1477,35 @@ spec:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
             ---
+            # ADR-087: the same credential as ONE-PER-IDENTITY Secret in the PLATFORM namespace —
+            # the copy refs move to (`ref:agent-egress/claude-session-{{ $loopns }}`), so the
+            # in-namespace copy above can go. The prober's identity: a loop namespace = probe role.
+            # The identity-namespace label is what the egress proxy reads stack attribution and
+            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
+            # it names the namespace this Secret stands for, exactly what the in-namespace ref's
+            # own namespace said. Honoured only in agent-egress, where no stack identity writes.
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: claude-session-{{ $loopns }}
+              namespace: agent-egress
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-claude-session-platform-es
+            spec:
+              refreshInterval: 1h
+              secretStoreRef: { name: infisical, kind: ClusterSecretStore }
+              target:
+                name: claude-session-{{ $loopns }}
+                creationPolicy: Owner
+                template:
+                  metadata:
+                    labels:
+                      openrouter.teststuff.net/session-key: "true"
+                      openrouter.teststuff.net/identity-namespace: {{ $loopns }}
+              data:
+                - secretKey: AUTH_TOKEN
+                  remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
+            ---
             # ADR-087 leg A (loop-ns variant): the egress proxy resolves ref:<loopns>/<secret> by
             # reading LABELED session Secrets here. Same Role+RoleBinding as the fixer-ns variant
             # below, but rendered into {{ $loopns }} so the prober's ref:{{ $loopns }}/claude-session
@@ -1862,6 +1891,35 @@ spec:
                   metadata:
                     labels:
                       openrouter.teststuff.net/session-key: "true"
+              data:
+                - secretKey: AUTH_TOKEN
+                  remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
+            ---
+            # ADR-087: the same credential as ONE-PER-IDENTITY Secret in the PLATFORM namespace —
+            # the copy refs move to (`ref:agent-egress/claude-session-{{ $r.name }}`), so the
+            # in-namespace copy above can go. A worker ride's identity: its repo namespace.
+            # The identity-namespace label is what the egress proxy reads stack attribution and
+            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
+            # it names the namespace this Secret stands for, exactly what the in-namespace ref's
+            # own namespace said. Honoured only in agent-egress, where no stack identity writes.
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: claude-session-{{ $r.name }}
+              namespace: agent-egress
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-claude-session-platform-es
+            spec:
+              refreshInterval: 1h
+              secretStoreRef: { name: infisical, kind: ClusterSecretStore }
+              target:
+                name: claude-session-{{ $r.name }}
+                creationPolicy: Owner
+                template:
+                  metadata:
+                    labels:
+                      openrouter.teststuff.net/session-key: "true"
+                      openrouter.teststuff.net/identity-namespace: {{ $r.name }}
               data:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
