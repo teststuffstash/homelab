@@ -48,9 +48,10 @@ def decode_pr(cell: str) -> dict[tuple, object] | None:
     armed = "not armed" not in cell and "armed" in cell
     decision = re.search(r"`reviewDecision` (APPROVED|empty)", cell)
     state = re.search(r"\b(BEHIND|CLEAN)\b", cell)
+    body = re.search(r"\bbody `([^`]*)`", cell)[1].replace("<the issue>", str(ISSUE))
     changes: dict[tuple, object] = {
         ("number",): PR,
-        ("body",): f"Implements #{ISSUE}\n",
+        ("body",): f"{body}\n",
         ("reviewDecision",): "APPROVED" if decision and decision[1] == "APPROVED" else "",
         ("mergeStateStatus",): state[1] if state else "CLEAN",
     }
