@@ -160,7 +160,7 @@ systems; they say nothing about this pod.
 | Outcome | When | Writes (apply mode) |
 |---|---|---|
 | **queue** | one ride finishes it: ONE deliverable with no nameable split (step 4), one PR, every path `machine-merge`. Counts are hints, never the test: ≲ 5 paths in `Touches` (paths that follow the code — tests, spec page, baselines, the facts file's per-issue paths, bookkeeping — do not count), key rows on ≤ 2 requirements | body rewritten to the shape below (§A queue-ready body); then §Review and repair; then labels `agent-fix` + `task/fix` or `task/build` + `agent/queued` (+ `experiment/open` when the body carries a block — §Experiment); one `intake: queue — <reason>` comment |
-| **goal** | real work the island wants that no single ride finishes — a nameable split (step 4) or a design pin children elaborate — and the whole fits the Goal ceiling (§A bot-authored Goal) | the Goal + its branch + 2–5 bound children (each queue-shaped) + dispositions + `goal-lint` PASS; then §Review and repair; then `agent/queued` on the CHILDREN only (+ `experiment/open` on a child that carries a block — §Experiment); one `intake: goal — <reason>` comment on each absorbed input |
+| **goal** | real work the island wants that no single ride finishes — a nameable split (step 4) or a design pin children elaborate — and the whole fits the Goal ceiling (§A bot-authored Goal) | the Goal + its branch + 2–5 bound children (each queue-shaped) + dispositions + `goal-lint` PASS; then §Review and repair; then `agent/queued` on the CHILDREN only (+ `experiment/open` on a child that carries a block — §Experiment); then, last, on each absorbed input ONE `intake: goal → #<goal> — <reason>` comment and close it (§A bot-authored Goal — the absorbed inputs close last) |
 | **seat** (the operator) | an entry of step 3's closed list holds — or the item waits only on an open issue or PR (step 3) | labels `agent-fix` + `agent/blocked`; ONE comment: `intake: seat — <the entry: the one fact needed>` and, on its own line, `blocked-on: human` — or `blocked-on: issue=<n>` / `pr=<n>` when no entry holds and the wait is that item (the scan's suppression grammar, README §Blocked-on marker). **Comment only, no labels, when the body itself keeps the item out of the loop** ("not an agent-loop item", "the seat sequences it") — a human's lineage line outranks your label set |
 | **fold** | two or more inputs are one change (same requirement, same fix) | the SURVIVOR takes the merged body and its outcome; the others get `intake: fold → #<survivor>` and close as duplicate (§Hard limits — whose issue it is) |
 | **close** | the claim no longer holds (live-verified), the work merged since filing, or the honest answer is "leave the `⚑ gap` standing" and nothing live depends on it | `intake: close — <evidence: the line, the PR, the date>` and close (`not planned` for standing gaps; §Hard limits — whose issue it is) |
@@ -198,7 +198,9 @@ systems; they say nothing about this pod.
    filing that did the work → `close`. An open Goal whose acceptance names the surface → bind the
    issue as that Goal's native sub-issue; it is `queue` under the Goal's `Base` (read it with
    `issue_body.py get Base`), unless the Goal is closed or in `goal/post-launch` with the surface
-   already shipped — then it is not covering, treat the item as standalone.
+   already shipped — then it is not covering, treat the item as standalone. An open Goal whose
+   `Authored by island intake from` line names the item already holds it: `goal` — the comment
+   and the close only (§A bot-authored Goal), never a second Goal and never a new child.
 3. **Does it need the operator?** (ADR-164) Only for an entry of this closed list (a facts file's
    `Operator-only` / "`seat`, always" lines are its instances):
    - **(a) access or money** — a credential or login the island does not hold (a key mint, a
@@ -361,7 +363,7 @@ labels whatever the findings say, and the outcome stands.
 
 1. **Write, do not label.** Write every body of the outcome (for a Goal: the Goal, its branch, its
    children, edges, dispositions, `goal-lint` PASS) and leave it there — no label, no `intake:`
-   comment yet.
+   comment yet, and no close of a Goal's absorbed input.
    The report lists the review units under `## Review units`, one line each:
    - `unit: <owner/repo>#<n> [#<child> …] base=<sha>` — one issue, or a Goal with every child;
      `base` is the default-branch commit your reads stood on;
@@ -387,7 +389,8 @@ labels whatever the findings say, and the outcome stands.
    ```
    (a skipped lens adds the line `<unit|rows> review skipped — failed twice` under the first).
    That list is for the worker. Then the labels, then the outcome comment, so the latest `intake:`
-   line on the issue is the outcome.
+   line on the issue is the outcome. A `goal`'s absorbed inputs come after the unit: once the
+   children carry their labels, each gets its outcome comment and its close (§A bot-authored Goal).
 
 In dry-run nothing is posted, so nothing is reviewed live; the report still carries
 `## Review units` and the bodies, and a harness may run the lenses on them.
@@ -627,6 +630,16 @@ Follow the consumer card's three acts exactly, with these pins:
 - **`agent/queued` on the children only. Never on the Goal.** Breaker #1 refuses a Goal queued by
   a loop identity, by design: the Goal's gate is its verdict, and this sitting runs inside it. A
   Goal you authored whose children exist stays unqueued (consumer card, act 3).
+- **The absorbed inputs close last (ADR-163).** An absorbed input is an `issues:` or `reread:`
+  input whose work the Goal now holds and that is neither the Goal itself nor one of its
+  children. Once the Goal, its branch and its children exist, `goal-lint` passes and the
+  children carry their labels, each absorbed input gets its one comment,
+  `intake: goal → #<goal> — <reason>`, and is closed, as `fold` and `split` close theirs. Never
+  earlier: a Goal that was not filed, or that fails `goal-lint`, leaves its inputs open with no
+  comment, and their receipt line is `deferred`. An input you rewrote into the Goal, or into one of its children, is that issue: it
+  stays open and its own verdict or ride closes it. The close stands whatever happens to the
+  Goal: a Goal later reverted or abandoned leaves its absorbed inputs closed, and a finding an
+  alert filed is filed again when the alert returns.
 
 ## Hard limits
 
@@ -643,7 +656,10 @@ Follow the consumer card's three acts exactly, with these pins:
   it. Any other human's issue is never closed, folded or rewritten: `seat` (entry (f)). A `forward` is the
   light edit on any bot-filed or operator-login issue, whatever its age (the title cue only; the
   comment quotes the old title). A `split` of a recent operator-login issue files the parts and
-  leaves the input open (nothing of its text is lost or closed).
+  leaves the input open (nothing of its text is lost or closed). The close of a `goal`'s absorbed
+  input (§A bot-authored Goal) is allowed on any bot-filed or operator-login issue, whatever its
+  age: the body stays as written, the comment names the Goal that holds the work, and reopening
+  undoes it.
 - **Idempotent writes.** Re-read labels and the last `intake:` comment immediately before writing;
   an item carrying any `agent/*` label or an earlier outcome is not yours this sitting — unless it
   came as a `reread:` input, where `agent/blocked`, the `seat` outcome or the answered `standing` is exactly what you test,

@@ -18,7 +18,7 @@
 #   - carries NO `agent/*` lifecycle label and is not `task/goal` (a Goal is admitted by a human,
 #     breaker #1), not a `post-launch:` / `stint:` container;
 #   - has no standing intake ruling: no comment whose FIRST line starts with `intake:` — a ruled
-#     item is either labelled (queue/seat), closed (close/fold) or standing (comment only), and
+#     item is either labelled (queue/seat), closed (close/fold/split, a `goal`'s absorbed input) or standing (comment only), and
 #     the standing ones are exactly the ones this predicate skips (the pile source re-offers a
 #     `standing` one a person has commented on since — `reread` below).
 # ATTRIBUTION inputs (homelab#3094's shape): an issue that passes the two filters above, is claimed
