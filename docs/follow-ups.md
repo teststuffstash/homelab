@@ -730,13 +730,13 @@ the block needs pruning, not more headings.
 
 ### Observability & evidence — alerts, transcripts, retro, the prober
 
-- [ ] **FU-303** — **etcd is not scraped; scheduler + controller-manager only on cp-01.** Found by the
-      2026-10-03 upstream triage classification (ADR-148): no etcd job in `up` at all, so the 13 stock
-      etcd alerts can never fire on a 3-CP cluster (ADR-133); `kube-scheduler`/`kube-controller-manager`
-      targets exist for cp-01 only — cp-02 and wk-metal-02 are unwatched. Deferred: the fix is a Talos
-      machine-config change on all three CPs, a maintenance window. **Next:** metrics listen addresses
-      (`cluster.etcd.extraArgs listen-metrics-urls`, scheduler/controller-manager `bind-address`) via
-      the CP config patch, then the chart's `kubeEtcd`/`kubeScheduler`/`kubeControllerManager` endpoints.
+- [ ] **FU-303** — **etcd scraped on all three CPs since 2026-12-09; the slow-fsync belt is not sized.** etcd
+      `:2381` (#4253, one reboot per CP) + three node-discovery ScrapeConfigs for etcd/scheduler/controller-manager
+      (`argocd/resources/talos-substrate/scrapeconfig.yaml`, #4257; 9 targets up, re-read 2026-12-10); etcd alerts
+      classified (NoLeader/InsufficientMembers/MembersDown → now, rest → dig). Stock `etcdHighFsyncDurations` fires
+      only at p99 0.5 s; first read p99 cp-01 ≤16 ms (p99.9 ≤64), cp-02 ≤4, cp-03 ≤8. **Next:** size a slow-fsync
+      belt from a day or more of `etcd_disk_wal_fsync_duration_seconds` (data exists from 12-09 20:00Z). Separately:
+      the Talos ingress firewall for `:2381` (plain HTTP on every interface).
 
 - [ ] **FU-228** — **`agent-transcripts` has no retention — 5Gi → 20Gi bought time, not a policy.**
       The bucket sat at 98 % (5.3 GB, 26.7k objects, ~1 GB/week of ride exhaust) the hour
@@ -945,19 +945,6 @@ the block needs pruning, not more headings.
       operator patched the PVC by hand (the operator does not expand it — docs/patterns/observability.md). Draft
       #4151 closed. Read 12-09: `storage:prometheus_days_held` 12.7, PVC 100Gi. **Next:** archive when it reads
       ≥ 30 (≈ 2026-12-26, ~1 day per day).
-- [ ] **FU-315** — **wk-metal-02's apiserver re-converges on its 3200MiB GOMEMLIMIT and GC-thrashes.**
-      2026-10-22: cp-01 burned 3.5/4 cores in GC for two days at the shared limit (live heap ~2.7 GiB);
-      the VMs now run 5000MiB (#2807), the X250 (7.45 GiB, `ControlPlaneNodeMemoryLow` standing) cannot
-      take that. Its apiserver hit 1.8 cores the moment the VMs restarted (heap 2.78 GiB); restarted
-      05:57Z, so it refills on the same ~weeks clock. FU-304 closed 10-14 "the CP role
-      stays" on a soak predating the refill (10-24: heap 2.80 GiB, CPU ≤0.23). Refill restart #2: 2026-10-28 20:09Z
-      (`talosctl restart -k`, window `wk-metal-02-1793218117-1848`; WSS 3064→1467 MiB, cilium 13/13). #3: 2026-11-19 19:30Z
-      (22 d later; thrashed 43 h at 3.4 cores as etcd leader before anyone looked — TICK-LOG 11-19). Dig 11-23: refilled
-      ~40 h after #3 (MemAvailable 0.29, WSS 3.0 GiB) — the clock is days, not weeks (#3695). RULED 2026-11-30
-      (operator): keep restarting per refill — a new box is coming. #4: 2026-11-30 19:03Z
-      (`talosctl restart -k` needs the full container id from `talosctl containers -k`; window
-      `wk-metal-02-1796065376-984`; WSS 3041→1631 MiB, MemAvailable 28→53 %, 0.39 cores before). **Next:** a windowed apiserver
-      restart per refill until the new box lands, then the CP role → it; no detector reads GC-at-the-limit. Relates FU-304.
 
 - [ ] **FU-289** — **nx-02 swaps CI memory despite free host RAM; NUMA/VFIO placement. POINTER.**
       [Diagnosis, counters, placement, detectors, boot-disk move, the DIMM window](spikes/nx-02-numa-placement.md).
