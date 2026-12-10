@@ -16253,4 +16253,8 @@ updates or reverts as much as possible — mechanical revert or a responder."
 - 08:23Z master then refused on `ansible opnsense: ansible-live-drift`: the BACKUP router's Kea holds cp-03's
   reservation (.57) live-only against the last box-applied declaration a619b50a (a hand apply of #4250's half), and
   master's dnsmasq side lacks it on .71 (1 difference). Not converged by this seat.
+- Wind-down 09:00Z: #4272 merged 08:54Z after one review round (attempt record survives scope exit,
+  `mgmt_node_read_failed` + `MgmtNodeReadFailing`, the `unconfirmed` park, arm order); pulled, one reconcile tick and one
+  belt run clean on the box. Master NOT stamped (applied-rev 57d9226e): the `ansible opnsense` live-drift refusal stands.
+  `MgmtReconcileSyncLoop` firing for wk-01/wk-03/wk-metal-01 is the morning loop's tail on the old expression.
 

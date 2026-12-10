@@ -30,8 +30,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `longhorn-local-xfs` itself + `allow-empty-disk-selector-volume=false` (attended, class replace); wk-metal-01 is a kata node again, LIVE 2026-12-10 08:03Z (#4255; attended re-image, TICK-LOG §2026-12-10 morning).
   BOX STATE 08:25Z: master refused on `ansible opnsense: ansible-live-drift` — BACKUP opnsense-pve: Kea has cp-03's .57
   reservation live-only vs a619b50a, dnsmasq lacks it (1 diff at master); a human reads then converges the BACKUP
-  (`opnsense/dnsmasq-dhcp.py` against .71; MASTER .70 is the same attended act as the pop-os pin below). OPEN PR #4272
-  (reconciler rules) — after merge mgmt-pull and read one reconcile tick. OWED, operator not yet ruled: the taint fix
+  (`opnsense/dnsmasq-dhcp.py` against .71; MASTER .70 is the same attended act as the pop-os pin below). #4272 (reconciler rules) merged 08:54Z and ran one clean tick on the box
+  (08:57Z, nothing to sync, 56 attempt-counter series at 0; belt 14/14, `talosconfig` check PASS). OWED, operator not yet ruled: the taint fix
   (`kubernetes_node_taint.ephemeral` reads the reconciler's `talos-behind` taint as drift → the box refuses main during
   every rollout; recommend the resource ignores foreign taints). OWED small: a split step should clear a stale
   `refused-rev`; a verb refusal that needs `ALLOW_SCHEMATIC_CHANGE=1` should PARK with that reason, not retry forever;
