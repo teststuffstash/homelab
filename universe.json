@@ -14,7 +14,7 @@
  },
  "teststuffstash/allure-behavior-snippets": {
   "mcr.microsoft.com/playwright/python": [
-   "v1.65.2-noble"
+   "v1.65.3-noble"
   ],
   "nginx": [
    "1.31-alpine"
@@ -100,7 +100,7 @@
    "1.12.7"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.10"
+   "0.13.12"
   ],
   "ghcr.io/lablabs/cloudflare_exporter": [
    "0.2.3"
@@ -154,7 +154,7 @@
    "v2.6.0"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.10"
+   "0.13.12"
   ],
   "grafana/grafana": [
    "13.3.2"
