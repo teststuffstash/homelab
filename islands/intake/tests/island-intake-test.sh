@@ -538,14 +538,21 @@ BISS="$TMP/answered.json"; TSB="$TMP/tsb"; mkdir -p "$TSB/homelab"
   siss 604 "gateway: blocked 1 d by a worker after an old ruling, a person spoke in between" '["agent/blocked"]' "[$(cma 'intake: queue — one ride' 2026-10-20T00:00:00Z NONE),$(cma 'go' 2026-10-21T00:00:00Z MEMBER),$(cma $'the ride stopped\nblocked-on: human' 2026-10-26T04:00:00Z NONE)]"
   siss 605 "gateway: blocked 7 d, answered after its last re-read" '["agent/blocked"]' "[$(cma "$SEAT" 2026-10-20T04:00:00Z NONE),$(cma 'go ahead' 2026-10-26T00:00:00Z COLLABORATOR)]"
   siss 606 "gateway: blocked 7 d, answered before its last re-read" '["agent/blocked"]' "[$(cma "$SEAT" 2026-10-20T04:00:00Z NONE),$(cma 'go ahead' 2026-10-23T00:00:00Z MEMBER)]"
+  siss 608 "gateway: seat 1 d, answered while its sitting ran (receipt read the pile before)" '[]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma 'yes' 2026-10-26T06:00:00Z MEMBER)]"
+  siss 609 "gateway: seat 1 d, answered while its sitting ran (old receipt, no selected_at)" '[]' "[$(cma "$SEAT" 2026-10-26T04:00:00Z NONE),$(cma 'yes' 2026-10-26T06:00:00Z MEMBER)]"
   siss 607 "gateway: blocked 1 d by a worker, never ruled by intake, answered" '["agent/blocked"]' "[$(cma $'the ride stopped\nblocked-on: human' 2026-10-26T04:00:00Z NONE),$(cma 'use the second option' 2026-10-26T07:00:00Z MEMBER)]"
 } | jq -s . > "$BISS"
 mkdir -p "$TSB/homelab/intake-gateway-2026-10-24/a"
 jq -n --arg h "$H" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:"2026-10-24T05:00:00Z", session_ran:true, inputs:[],
   ruled:[{input:"\($h)#605", outcome:"unchanged", refs:[]}, {input:"\($h)#606", outcome:"unchanged", refs:[]}]}' > "$TSB/homelab/intake-gateway-2026-10-24/a/receipt.json"
+mkdir -p "$TSB/homelab/intake-gateway-2026-10-26/s" "$TSB/homelab/intake-gateway-2026-10-26/o"
+jq -n --arg h "$H" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:"2026-10-26T08:00:00Z", selected_at:"2026-10-26T03:00:00Z", session_ran:false, inputs:[],
+  ruled:[{input:"\($h)#608", outcome:"seat", refs:[]}]}' > "$TSB/homelab/intake-gateway-2026-10-26/s/receipt.json"
+jq -n --arg h "$H" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:"2026-10-26T08:00:00Z", session_ran:false, inputs:[],
+  ruled:[{input:"\($h)#609", outcome:"seat", refs:[]}]}' > "$TSB/homelab/intake-gateway-2026-10-26/o/receipt.json"
 rm -f "$TMP/bpile.json"; INTAKE_ISSUES_JSON="$BISS" INTAKE_TS_DIR="$TSB" INTAKE_NOW="$NOW" bash "$SEL" --source pile --island gateway --out "$TMP/bpile.json" 2>"$TMP/bpile.err"; rc=$?
-{ [ "$rc" = 0 ] && [ "$(jq -c '[.inputs[] | select(.kind == "reread") | [.number, .wait, .answered]] | sort' "$TMP/bpile.json")" = '[[601,"seat","2026-10-26T06:00:00Z"],[605,"agent/blocked","2026-10-26T00:00:00Z"],[607,"agent/blocked","2026-10-26T07:00:00Z"]]' ]; } \
-  && ok "an answered seat (#601), a blocked wait answered after its last re-read (#605) and a worker-parked wait intake never ruled (#607) re-present at once, carrying answered; a bot's comment (#602), a person's re-mark (#603), a comment older than the worker's parking (#604) and an answer the last re-read saw (#606) do not" \
+{ [ "$rc" = 0 ] && [ "$(jq -c '[.inputs[] | select(.kind == "reread") | [.number, .wait, .answered]] | sort' "$TMP/bpile.json")" = '[[601,"seat","2026-10-26T06:00:00Z"],[605,"agent/blocked","2026-10-26T00:00:00Z"],[607,"agent/blocked","2026-10-26T07:00:00Z"],[608,"seat","2026-10-26T06:00:00Z"]]' ]; } \
+  && ok "an answered seat (#601), a blocked wait answered after its last re-read (#605) a worker-parked wait intake never ruled (#607) and one answered while its sitting ran — the receipt's selected_at before the answer (#608) — re-present at once, carrying answered; a bot's comment (#602), a person's re-mark (#603), a comment older than the worker's parking (#604) and an answer the last re-read saw (#606) and an old receipt without selected_at, read by its ts (#609) do not" \
   || bad "pile seat/blocked answered" "rc=$rc $(jq -c '[.inputs[] | select(.kind == "reread") | [.number, .wait, .answered]]' "$TMP/bpile.json" 2>/dev/null) $(head -c 300 "$TMP/bpile.err")"
 got="$(INTAKE_ISSUES_JSON="$SISS" INTAKE_NOW="$NOW" bash "$SEL" --island gateway --json 2>/dev/null | jq -c '[.[].number]')"
 [ "$got" = '[]' ] && ok "the default (issues) mode offers none of them" || bad "standing issues mode" "got '$got'"
