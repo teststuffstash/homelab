@@ -1,0 +1,13 @@
+CALL gh issue list --repo teststuffstash/circles --state all --limit 300 --json number,title,state,closedAt,parent,labels
+CALL gh api repos/teststuffstash/circles/issues/29/events --paginate
+CALL gh api repos/teststuffstash/circles/issues/77/sub_issues?per_page=100 --paginate
+CALL gh issue close 77 --repo teststuffstash/circles --reason completed --comment <empty-bucket audit comment — see agents/coordinator-scan.sh>
+CALL gh issue close 29 --repo teststuffstash/circles --reason completed --comment <goal terminal comment — see agents/coordinator-scan.sh>
+OUT   [circles] ADR-102 terminal: goal #29 → validated, closed (completed); 0 descendant(s) actioned; 1 empty bucket(s) closed
+OUT GACTED terminal
+OUT UNITS <none>
+OUT THEMES <none>
+OUT ORPHANS <none>
+OUT REACHED: end
+ERR LEGACY-GRAMMAR Verdict-authority circles#29
+RC 0
