@@ -450,30 +450,36 @@ spec:
               unit's hard stop is 5h; the next tick then parks it). The node is likely cordoned,
               draining, or waiting on a floor. `journalctl -fu mgmt-reconcile` on 192.168.2.53;
               `kubectl get node {{ $labels.node }}`.
-        # A sync ENDS when the start stamp falls back to 0, so resets() counts finished syncs. One
-        # attempt per declared target is the reconciler's rule: two in 6h is two declaration
-        # changes the same day (a version rollout, then a schematic order), three is not a
-        # declaration at all — it is the diff flapping under the loop (2026-12-09: 13 syncs of
-        # wk-01 in 12.5h off a failing live read; Parked cleared itself each time, nothing fired).
+        # The start stamp falls back to 0 when a verb attempt ENDS — however it ends — so resets()
+        # counts ended attempts: a sync that ran (rc 0, then idle or parked) and a gate refusal
+        # (rc 2, nothing touched, retried next tick) alike. The alert therefore states the symptom
+        # and both shapes; the reader tells them apart in the journal. 2026-12-09 was the second
+        # shape: 13 syncs of wk-01 in 12.5h off a failing live read, and nothing fired.
         - alert: MgmtReconcileSyncLoop
           expr: |
             resets(mgmt_reconcile_sync_started_timestamp_seconds[6h]) >= 3
           for: 5m
-          # triage none: the flapping read is the box's own (its talosconfig, its probe); cause only in its journal
+          # triage none: which shape it is (a gate refusing, or repeated syncs) is only in the box's journal
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "The reconciler has synced {{ $labels.node }} {{ $value }} times in 6h — a drain + reboot loop"
+            summary: "The reconciler ended {{ $value }} verb attempts on {{ $labels.node }} in 6h"
             description: >-
-              The node reconciler finished {{ $value }} syncs (`node-maintenance.sh upgrade`: cordon,
-              drain, reboot) of {{ $labels.node }} within 6 hours. It makes one attempt per declared
-              target, so this many means the node diff keeps re-appearing after a sync that ended
-              clean: the LIVE read is flapping (reachable / schematic / version read sometimes
-              failing), or the declaration is. Stop the loop first — `systemctl stop
-              mgmt-reconcile.timer` on 192.168.2.53 — then read why the diff flaps: `journalctl -u
-              mgmt-reconcile --since -6h | grep -E 'PARKED|sync|drift'`, and the node diff itself,
+              The node reconciler started and ended {{ $value }} attempts of `node-maintenance.sh
+              upgrade` on {{ $labels.node }} within 6 hours. Two shapes produce this; the journal on
+              192.168.2.53 says which: `journalctl -u mgmt-reconcile --since -6h | grep -E
+              '{{ $labels.node }}: (SYNC|PARKED|refused by a gate)'`. (1) Repeated `refused by a
+              gate (exit 2)`: a gate keeps refusing the node — typically a drain held by a
+              PodDisruptionBudget or a floor; nothing was rebooted and the retry every tick is
+              legitimate. Read which budget or floor (the verb's own lines just above the refusal)
+              and whether it should clear; each attempt does cordon and uncordon the node. (2)
+              Repeated `SYNC →` followed by `PARKED — the verb said done, the diff disagrees`: the
+              node is being synced (drained and rebooted) again and again because its diff
+              re-appears — the live read or the declaration is flapping; compare
               `mgmt_node_drift{node="{{ $labels.node }}"}` over the same span (an axis going 0/1/0
-              with no change on the node is the read, not the node). Stays up for 6h after the last
-              sync. docs/management-box.md §MB4.
+              with no change on the node is the read, not the node). Only in shape 2 stop the loop
+              (`systemctl stop mgmt-reconcile.timer`) while you find the cause. Clears once fewer
+              than 3 attempts ended in the last 6h, i.e. 6h after the third-to-last one.
+              docs/management-box.md §MB4.
         # The loop does not tick while a sync runs (a oneshot), so staleness is judged only when
         # no sync is open — the stuck alert above owns the long-sync case.
         - alert: MgmtReconcileLoopStale

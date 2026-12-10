@@ -146,7 +146,8 @@ check "the next tick is a no-op"              eval '[ "$(calls)" = 1 ] && [ "$(s
 targets "$D3"; FAKE_RC=2 tick
 check "verb exit 2 → pending (refused, nothing touched)" eval '[ "$(st wk-03)" = pending ] && [ "$(calls)" = 2 ]'
 FAKE_RC=1 tick
-check "retried next tick; exit 1 → PARKED"   eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 3 ] && [ "$(metric "node=\"wk-03\",state=\"parked\"")" = 1 ]'
+check "retried next tick; exit 1 → PARKED"   eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 3 ] && [ "$(metric "mgmt_reconcile_node_state{node=\"wk-03\",state=\"parked\"}")" = 1 ]'
+check "a node that is not idle says why (mgmt_reconcile_node_info, ASCII)" eval 'grep -q "^mgmt_reconcile_node_info{node=\"wk-03\",state=\"parked\",reason=\"verb exited 1 - the one attempt for this key is spent; " "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom" && ! LC_ALL=C grep "^mgmt_reconcile_node_info" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom" | LC_ALL=C grep -q "[^ -~]"'
 FAKE_RC=0 tick; FAKE_RC=0 tick
 check "parked on the same key: never retried" eval '[ "$(st wk-03)" = parked ] && [ "$(calls)" = 3 ]'
 targets "$D1"; live "$(jq -c '.["wk-03"].version = "v2"' <<<"$V1")"   # a NEW key (still a diff: live v2)

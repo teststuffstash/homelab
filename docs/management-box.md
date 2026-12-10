@@ -258,8 +258,12 @@ applies (11-11, 11-14) read as cleared, and every status-less head published not
 status cannot show — a loop or box that stopped posting: `MgmtApplyLoopStale`,
 `MgmtApplyMetricsAbsent`, `MgmtBoxDown`. The operator's at-a-glance PROGRESS view is the Grafana
 dashboard **"Management box — now"** (`https://grafana.teststuff.net`,
-`argocd/resources/mgmt-metrics/dashboard-mgmt-box.json`): in-flight leases and the box's lifecycle
-stats on top, progress from cluster truth below (ArgoCD app health, running versions, the
+`argocd/resources/mgmt-metrics/dashboard-mgmt-box.json`): the first row says what is BLOCKED and what to
+do — the refusal's reason and next step (`mgmt_apply_refused_info`, the next step by the refusal's shape:
+`mgmt_refusal_next`), the addresses outside the allowlist (`mgmt_apply_refused_address`), the merged PRs
+that wait behind it (`mgmt_apply_unapplied_commit_timestamp_seconds`, PR links) and every node the
+reconciler is not idle on with its reason (`mgmt_reconcile_node_info`); then in-flight leases and the
+box's lifecycle stats, progress from cluster truth below (ArgoCD app health, running versions, the
 `management-apply` status on master), the Mgmt*/UpgradeLease* alerts as a 7-day timeline — not a
 belt, a read.
 
@@ -1502,8 +1506,9 @@ Each tick, for the `auto` nodes only:
   (idle | pending | syncing | parked) + `mgmt_reconcile_sync_started_timestamp_seconds{node}` through the
   textfile. Alerts (`argocd/resources/mgmt-metrics/`, promtool-fixtured): `MgmtReconcileParked` (5m),
   `MgmtReconcileSyncStuck` (a window past 3h; the unit's hard stop is 5h, after which the next tick parks),
-  `MgmtReconcileSyncLoop` (three finished syncs of one node in 6h — one attempt per declared target is the
-  rule, so that many is the diff flapping under the loop, the 2026-12-09 shape),
+  `MgmtReconcileSyncLoop` (three verb attempts on one node ended in 6h — a symptom with two shapes the
+  journal tells apart: a gate refusing the node every tick, which is a legitimate retry, or the node synced
+  again and again because its diff re-appears, the 2026-12-09 shape),
   `MgmtReconcileLoopStale` (no evaluation for an hour with no sync open), `MgmtReconcileMetricsAbsent`.
   A long `pending` has no alert of its own — it is `MgmtNodeInstallDrift` / `TalosFleetVersionSplit` at 24h.
 - The state machine is fixture-tested against a fake verb: `devbox run mgmt-reconcile-test` (also run by
@@ -1925,7 +1930,7 @@ this section.
   <ip>`: each node's apid answers for itself, so a per-node read needs no control plane and no
   third machine. On 2026-12-09 the list still named wk-metal-02 after it left the control plane, a
   third of the node diff's reads failed, and the reconciler re-synced healthy nodes for 12.5 h
-  (`MgmtReconcileSyncLoop` is that loop's alert). The upgrade verbs pick a live control plane
+  (`MgmtReconcileSyncLoop` sees that loop). The upgrade verbs pick a live control plane
   themselves (`pick_cp_endpoint`, `scripts/node-maintenance.sh`).
 - **The host key is wallet data, not config** (`mgmt-ssh-host`, minted once by `keepass-init.sh`):
   `services.openssh.hostKeys` only names the path — sshd *generates* a key when the path is empty,

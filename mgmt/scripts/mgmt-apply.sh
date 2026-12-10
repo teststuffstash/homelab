@@ -93,7 +93,7 @@ trap 'emit_metrics $?' EXIT
 last=""; [ -f "$ADIR/applied-rev" ] && last="$(cat "$ADIR/applied-rev")"
 refused=""; [ -f "$ADIR/refused-rev" ] && refused="$(cat "$ADIR/refused-rev")"
 
-stamp() { [ "${MGMT_SHADOW:-0}" = 1 ] && { log "[shadow] would stamp ${1:0:8}"; return; }; printf '%s' "$1" >"$ADIR/applied-rev"; rm -f "$ADIR/refused-rev" "$ADIR/refused-addresses" "$ADIR/refused-desc"; }
+stamp() { [ "${MGMT_SHADOW:-0}" = 1 ] && { log "[shadow] would stamp ${1:0:8}"; return; }; printf '%s' "$1" >"$ADIR/applied-rev"; rm -f "$ADIR/refused-rev" "$ADIR/refused-addresses" "$ADIR/refused-desc" "$ADIR/refused-outside" "$ADIR/unapplied.tsv"; }
 refuse() {  # <sha> <desc> <comment-lines>
   log "REFUSED ${1:0:8}: $2"; [ -n "${3:-}" ] && printf '%s\n' "$3" | sed 's/^/    /'
   mgmt_post_status "$1" "$CTX" failure "$2"
@@ -102,6 +102,9 @@ refuse() {  # <sha> <desc> <comment-lines>
   printf '%s\n' "$2" >"$ADIR/refused-desc"   # which subject refused (the re-read's waiting-mode match)
   # the address count, when the refusal has one ("N address(es) outside the apply allowlist")
   grep -o '^[^:]*: [0-9]* address' <<<"$2" | grep -o '[0-9]*' >"$ADIR/refused-addresses" || echo 0 >"$ADIR/refused-addresses"
+  # … and the addresses themselves, for the dashboard (mgmt_apply_refused_address) — an allowlist refusal only:
+  # every other refusal's comment lines are log tails, not addresses
+  if [[ "$2" == *"outside the apply allowlist"* ]] && [ -n "${3:-}" ]; then printf '%s\n' "$3" >"$ADIR/refused-outside"; else rm -f "$ADIR/refused-outside"; fi
 }
 
 # FU-252 — the metric a STANDING refusal needs (docs/management-box.md §"A standing refusal is a
@@ -186,6 +189,9 @@ PROM
   fi
   rm -f "$tmp.ans"
   [ -s "$ADIR/apply-unexercised" ] && [ -n "$r" ] && awk -F'\t' '{printf "mgmt_apply_errored_unexercised{root=\"%s\",provider=\"%s\",exercised=\"%s\",locked=\"%s\"} 1\n", $1, $2, $3, $4}' "$ADIR/apply-unexercised" >>"$tmp"
+  # what is blocked, by name (mgmt-lib.sh) — appended only when the whole block rendered
+  if mgmt_apply_blocked_prom "$ADIR" "$a" "${sha:-}" >"$tmp.blk" 2>/dev/null; then cat "$tmp.blk" >>"$tmp"; fi
+  rm -f "$tmp.blk"
   chmod 0644 "$tmp" && mv -f "$tmp" "$TEXTDIR/mgmt_apply.prom"
 }
 
@@ -263,6 +269,11 @@ if [ ${#apply_roots[@]} -eq 0 ] && [ ${#ans_groups[@]} -eq 0 ]; then
   log "${last:0:8}..${sha:0:8} touches no apply:true root and no apply_ansible group (${#files[@]} files) — stamping"; stamp "$sha"; exit 0
 fi
 log "${last:0:8}..${sha:0:8} touches:${apply_roots[*]:+ ${apply_roots[*]}}${ans_groups[*]:+ ansible: ${ans_groups[*]}}"
+# which commits of the span wait on this verdict (mgmt_apply_unapplied_commit_timestamp_seconds) — written
+# once per span, a report only: a failed read leaves no file and never touches the verdict
+if { echo "#${last}..${sha}"; mgmt_unapplied_rows "$REPO" "$POL" "$last" "$sha"; } >"$ADIR/unapplied.tsv.tmp" 2>/dev/null; then
+  mv -f "$ADIR/unapplied.tsv.tmp" "$ADIR/unapplied.tsv"
+else rm -f "$ADIR/unapplied.tsv.tmp"; fi
 
 # FU-300 — WIP 1 across windows this loop did not open (it opens none), BEFORE anything plans or
 # posts: a deferral is not a verdict, so no refusal, no status, no stamp — the next tick re-reads.
