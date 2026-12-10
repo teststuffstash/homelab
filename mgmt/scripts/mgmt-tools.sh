@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # mgmt-tools — how the management box's loops reach a tool (FU-305; operator order 2026-10-10).
-# SOURCED by mgmt-lib.sh, mgmt-probe.sh, mgmt-reconcile.sh, mgmt-state-snapshot.sh. Never run.
+# SOURCED by mgmt-lib.sh, mgmt-probe.sh, mgmt-reconcile.sh, mgmt-state-snapshot.sh,
+# mgmt-provision-secrets.sh (the talosconfig readers at the end only). Never run.
 #
 # THE RULE: the gate's own machinery never depends on the tree it is judging — nor on master's
 # devbox toolchain, which a bad `devbox.lock` on master wedges (FU-305: a Python bump's venv prompt
@@ -89,4 +90,78 @@ mgmt_tree_path() {
   done
   export PATH
   return $rc
+}
+
+# ── the talosconfig as a DERIVED file (2026-12-09) ──────────────────────────────────────────────
+# A talosconfig is two things in one file: the client key (a secret) and the `endpoints:` list
+# (config — tofu/locals.tf `controlplane_ips`, i.e. git). A copy of it therefore goes stale the day
+# the control-plane set changes. These three pure readers are what every guard of that copy shares:
+# the box's rewrite after a main apply (mgmt-lib.sh mgmt_refresh_talosconfig), the belt's
+# comparison (mgmt-probe.sh check_talosconfig) and the provisioning refusal
+# (mgmt-provision-secrets.sh). Text in, addresses out — no talosctl, no live call.
+
+# mgmt_talosconfig_endpoints <file> → every `endpoints:` address in the file (all contexts), one
+# per line, sorted, deduped. Block form (what tofu and talosctl write) and `endpoints: [a, b]`.
+# Nothing on stdout = no list could be read (callers decide what that means).
+mgmt_talosconfig_endpoints() {
+  [ -r "$1" ] || return 1
+  awk '
+    function emit(v) { gsub(/["\047 \t\r]/, "", v); if (v != "") print v }
+    /^[ \t]*endpoints:[ \t]*\[/ { e = 0; v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*$/, "", v)
+                                  n = split(v, a, ","); for (i = 1; i <= n; i++) emit(a[i]); next }
+    /^[ \t]*endpoints:[ \t\r]*$/ { e = 1; next }
+    e && /^[ \t]*-[ \t]/         { v = $0; sub(/^[ \t]*-[ \t]+/, "", v); emit(v); next }
+    e && /^[ \t\r]*$/            { next }
+    { e = 0 }
+  ' "$1" | sort -u
+}
+
+# mgmt_talosconfig_valid <file> → rc 0 when it has a non-empty endpoint list AND a client key —
+# the two halves a consumer needs. An error message, an empty answer, half a file: rc 1.
+mgmt_talosconfig_valid() {
+  [ -s "$1" ] && [ -n "$(mgmt_talosconfig_endpoints "$1")" ] && grep -qE '^[ \t]*key:[ \t]*[^ \t\r]' "$1"
+}
+
+# mgmt_endpoint_diff <have> <want> (two address LISTS, newline-separated, any order) → "" when
+# the sets are equal, else one line "not declared: a b; missing: c" (a half omitted when empty).
+# Addresses only.
+mgmt_endpoint_diff() {
+  local have want extra missing out=""
+  have="$(printf '%s\n' "$1" | awk 'NF' | sort -u)"; want="$(printf '%s\n' "$2" | awk 'NF' | sort -u)"
+  extra="$(comm -23 <(printf '%s\n' "$have") <(printf '%s\n' "$want") | tr '\n' ' ')"
+  missing="$(comm -13 <(printf '%s\n' "$have") <(printf '%s\n' "$want") | tr '\n' ' ')"
+  extra="${extra% }"; missing="${missing% }"
+  [ -n "$extra" ] && out="not declared: $extra"
+  [ -n "$missing" ] && out="${out:+$out; }missing: $missing"
+  printf '%s' "$out"
+}
+
+# mgmt_git_controlplane_ips <checkout> → the control planes GIT declares, one IP per line, sorted:
+# the metal nodes flagged `controlplane: true` in machines/machines.yaml plus the VMs whose
+# `var.nodes` default in tofu/variables.tf has role "controlplane" (the VM half carries its role
+# there — machines/generate.py vm_roles reads it the same way), their IPs from machines.yaml.
+# The jail-side twin of tofu/locals.tf `controlplane_ips`, for the one caller that has no state
+# (mgmt-provision-secrets.sh). rc 1 = unreadable or empty — never "no control planes".
+mgmt_git_controlplane_ips() {
+  local co="$1" vms out
+  [ -r "$co/machines/machines.yaml" ] && [ -r "$co/tofu/variables.tf" ] || return 1
+  vms="$(sed -nE 's/^[ \t]*([A-Za-z0-9_-]+)[ \t]*=[ \t]*\{[ \t]*role[ \t]*=[ \t]*"controlplane".*/\1/p' "$co/tofu/variables.tf" | sort -u | tr '\n' ' ')"
+  # one row per machine: name, kind, "metal control plane?", ip — the VM-name join is awk's
+  out="$(cd "$co" && mgmt_x yq -r '.machines[] | [.name, .kind, (.talos_metal_node == true and .controlplane == true), .ip] | @tsv' machines/machines.yaml 2>/dev/null)" || return 1
+  out="$(printf '%s\n' "$out" | awk -F'\t' -v vms=" $vms" '$3 == "true" || ($2 == "vm" && index(vms, " " $1 " ")) { print $4 }')"
+  out="$(printf '%s\n' "$out" | awk 'NF' | sort -u)"
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out"
+}
+
+# mgmt_talosconfig_vs_git <talosconfig> <checkout> → rc 0 when the file's endpoints are exactly
+# the control planes git declares; rc 1 + the mgmt_endpoint_diff line on stdout when they differ;
+# rc 2 + why on stdout when either side could not be read (a check that could not look).
+mgmt_talosconfig_vs_git() {
+  local have want diff
+  have="$(mgmt_talosconfig_endpoints "$1")" && [ -n "$have" ] || { printf 'no endpoints: list could be read from %s' "$1"; return 2; }
+  want="$(mgmt_git_controlplane_ips "$2")" || { printf 'the declared control planes could not be read from %s (machines/machines.yaml + tofu/variables.tf)' "$2"; return 2; }
+  diff="$(mgmt_endpoint_diff "$have" "$want")"
+  [ -z "$diff" ] && return 0
+  printf '%s' "$diff"; return 1
 }

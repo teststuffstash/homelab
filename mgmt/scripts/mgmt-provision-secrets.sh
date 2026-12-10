@@ -23,7 +23,9 @@
 #   var/lib/mgmt/main.tfvars       main's gitignored tfvars (BOTH hypervisor tokens); provisioning.tfvars likewise
 #   var/lib/mgmt/runner-app/…      the runner App key ci-runner.tf reads by path
 #   var/lib/mgmt/sentinel/…        the homelab-sentinel App key (ADR-131: the box posts the verdict)
-#   var/lib/mgmt/talosconfig       copied from tofu/talosconfig in THIS checkout
+#   var/lib/mgmt/talosconfig       copied from tofu/talosconfig in THIS checkout — REFUSED when its endpoint list
+#                                  is not the control planes the checkout declares; the box rewrites its own
+#                                  copy after every main apply (mgmt-lib.sh mgmt_refresh_talosconfig)
 #   var/lib/mgmt/kubeconfig        copied from tofu/kubeconfig  in THIS checkout
 #
 # ⚠ Doctrine (docs/secrets.md §Minting doctrine — one consumer, one token, at its tier): the entries
@@ -50,6 +52,25 @@ MGMT_HOST_DEFAULT="192.168.2.53"
 for _tv in "$REPO/tofu/terraform.tfvars" "$REPO/tofu/provisioning/terraform.tfvars"; do
   [ -s "$_tv" ] || { echo "FATAL: ${_tv#"$REPO"/} missing or empty in $REPO — run this from the operator's checkout, never a clone (it would wipe the box's copy)" >&2; exit 1; }
 done
+
+# Refuse a STALE tofu/talosconfig too. The file is a rendered output of the main root: the client
+# key is the secret, its `endpoints:` list is config (the declared control planes). This checkout's
+# copy is only as fresh as the last `devbox run talosconfig`, and shipping an old one hands the box
+# endpoints that are no longer control planes (2026-12-09: wk-metal-02, 12.5 h of false node drift).
+# The box rewrites its own copy after every main apply, so a push of a stale file would also UNDO
+# that until the next apply. Compared with what git declares, before anything is staged.
+# shellcheck source=mgmt-tools.sh
+. "$HERE/mgmt-tools.sh"   # mgmt_talosconfig_vs_git — the pure readers, shared with the belt
+if [ -s "$REPO/tofu/talosconfig" ]; then
+  _tcrc=0; _tcd="$(mgmt_talosconfig_vs_git "$REPO/tofu/talosconfig" "$REPO")" || _tcrc=$?
+  if [ "$_tcrc" != 0 ]; then
+    { [ "$_tcrc" = 1 ] && echo "FATAL: tofu/talosconfig's endpoints are not the control planes this checkout declares — $_tcd" \
+        || echo "FATAL: tofu/talosconfig could not be compared with the declared control planes — $_tcd"
+      echo "  refresh it from the state on the box, then re-run:   devbox run talosconfig"
+      echo "  (scripts/client-configs.sh; if the list does not move, the control-plane change is merged but not applied yet)"; } >&2
+    exit 1
+  fi
+fi
 
 # Resolve the cred root (the dir holding homelab-keepass/) — jail vs host, like wallet-files.sh.
 CRED=""
