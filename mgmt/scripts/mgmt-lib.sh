@@ -1300,7 +1300,9 @@ mgmt_refresh_talosconfig() {
     log "WARN talosconfig: not refreshed — \`tofu output talosconfig\` from $statef failed or is not a talosconfig (endpoint list + client key); $dest kept"
     return 0
   fi
-  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; return 0; fi
+  # sha256sum, not cmp: the box's unit PATH has coreutils and no diffutils — `cmp: command not found`
+  # read as "differs", so every main apply rewrote an identical file and logged it (2026-12-10).
+  if [ -f "$dest" ] && [ "$(sha256sum <"$tmp")" = "$(sha256sum <"$dest")" ]; then rm -f "$tmp"; return 0; fi
   old="$(mgmt_talosconfig_endpoints "$dest" 2>/dev/null | tr '\n' ' ')"; new="$(mgmt_talosconfig_endpoints "$tmp" | tr '\n' ' ')"
   if [ -e "$dest" ]; then chown --reference="$dest" "$tmp" 2>/dev/null || true; fi
   if ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; log "WARN talosconfig: not refreshed — could not replace $dest; kept"; return 0; fi

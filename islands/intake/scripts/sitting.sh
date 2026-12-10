@@ -195,7 +195,7 @@ if [ "$rc_dig" -eq 2 ] || [ "$rc_pile" -eq 2 ] || [ "$rc_gaps" -eq 2 ] || [ "$rc
 fi
 # ONE input set for ONE sitting: the dig's text inputs, the pile's issues and waits, the gap rows,
 # the escape PRs, the wait inputs. A stale wait (the wait source's `reread` row) merges into the
-# pile's row of the same id — the PILE row wins (its `wait`: seat | agent/blocked | pr-hold), only
+# pile's row of the same id — the PILE row wins (its `wait`: seat | agent/blocked | pr-hold | standing), only
 # `stale` is added (the pile's own `stale` kept when it has one) — or joins as a re-read of its own.
 jq -n --slurpfile d /tmp/sel-dig.json --slurpfile p /tmp/sel-pile.json --slurpfile g /tmp/sel-gaps.json --slurpfile e /tmp/sel-escape.json \
       --slurpfile w /tmp/sel-wait.json \
@@ -327,7 +327,8 @@ member's \`remediation_would\`; name the class id as the origin.
 \`reread:\` — the island's waits: issues an earlier ruling parked on a human, with the
 label or ruling that parks them (\`wait\`), since when (\`since\`) and the parking line
 (\`parked_by\`). A \`wait: pr-hold\` row is parked by \`blocked-on: human\` on its open PR
-(\`pr\`), not by a label. A row carrying \`stale\` names a target (\`issue=\`/\`pr=\` marker, or a
+(\`pr\`), not by a label. A \`wait: standing\` row is a \`standing\` ruling a person has
+commented on since (\`answered\` = that comment's date): the comment is the fact to test. A row carrying \`stale\` names a target (\`issue=\`/\`pr=\` marker, or a
 \`#<n>\` its parking comment named) that closed or merged since, or a Goal that reached \`goal/post-launch\` (still open, its work on master): re-read it now, whatever its age.
 Procedure step R: test the ONE fact, then change the ruling or write nothing.
 
