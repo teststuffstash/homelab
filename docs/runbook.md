@@ -1086,6 +1086,105 @@ Probe hygiene rules (script files, dry-run under the real interpreter, PROBE-FAI
 empty, kill leftovers by process before re-arming) stay in `meta-state.md` §Re-arm — they are
 per-session practice, re-read at bootstrap.
 
+## GitHub → Forgejo mirror
+
+Insurance against losing the GitHub account: every 6 h (`17 */6 * * *` UTC) a CronJob copies every
+repo of the GitHub org `teststuffstash` — branches, tags and the wiki — into the same-named PRIVATE
+repo of the Forgejo org `teststuffstash-mirror` at `https://forgejo.teststuff.net`. Force, never prune: a
+ref deleted on GitHub stays on Forgejo. Forgejo stays a copy, never a read path (FU-007's ruling).
+Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh) and
+[`cronjob.yaml`](../argocd/resources/github-mirror/cronjob.yaml); alerts in
+[`prometheusrule.yaml`](../argocd/resources/github-mirror/prometheusrule.yaml):
+`GithubMirrorCredentialMissing`, `GithubMirrorRunFailing`, `GithubMirrorNotRun`,
+`GithubMirrorRepoStale`, `GithubMirrorRepoWithoutForgejoTarget`,
+`GithubMirrorDefaultBranchMismatch`.
+
+**The job never creates or deletes a Forgejo repo.** [`tofu/forgejo/`](../tofu/forgejo/README.md)
+owns the repo list (ADR-173: one empty private repo per GitHub repo, Actions and wiki off; the list is
+every `github_repository` in `tofu/github` plus `github_undeclared_repos` in the private list,
+[`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list). A
+new GitHub repo shows up as `GithubMirrorRepoWithoutForgejoTarget` until it is in that list and
+`devbox run forgejo-tofu` has applied it; a Forgejo repo
+whose GitHub repo is gone is left alone (`github_mirror_target_without_source`, no alert — keeping
+that copy is the point); listing it under `retired_mirror_copies` in the private list archives it.
+
+**Default branch of a copy.** Forgejo makes the first branch pushed into an empty repo its default
+branch, so the job pushes GitHub's default branch alone into an EMPTY target and everything else
+after it (both checked on forgejo-lts 15.0.12 with throwaway repos, 2026-12-11: default branch
+first → that branch; every branch in one push → the first by name). The job never changes the
+setting of a target that holds content — the bot has write, not admin: a copy whose default branch
+differs from GitHub's (GitHub's changed later, or the copy was filled before this rule) is a
+`DRIFT:` log line, `github_mirror_repo_default_branch_mismatch{repo,github_default,forgejo_default} 1`
+and `GithubMirrorDefaultBranchMismatch`. The repair is code: an entry in `mirror_default_branch` in
+[`mirror-targets.tf`](../tofu/forgejo/mirror-targets.tf), then plan + apply (`homelab = "master"`
+is the first one). Repos without an entry are not managed there, so a plan stays empty after a sync.
+Check one: `git ls-remote --symref https://forgejo.teststuff.net/teststuffstash-mirror/<repo>.git HEAD`.
+
+**Credentials** (both Secrets in ns `github-mirror`, mounted as files, optional — a missing one
+makes the run push `github_mirror_credential_present{credential=…} 0` and exit 1):
+
+| Secret | Key | Source |
+|---|---|---|
+| `github-mirror-git` | `GH_TOKEN` | ESO `GithubAccessToken` generator: the `homelab-mirror` App ([`github-apps.yaml`](github-apps.yaml); contents+metadata read, installed on all repos), key in Infisical `MIRROR_GH_APP_PRIVATE_KEY` |
+| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror` — minted by `devbox run forgejo-tofu rotate-mirror-token`, see below |
+
+**The Forgejo credential** (built 2026-12-11; [`tofu/forgejo/`](../tofu/forgejo/README.md) `users.tf`,
+the minting doctrine's "scope is config"): a non-admin, `restricted` user `github-mirror`; a team
+`github-mirror` in org `teststuffstash-mirror` with permission `write`, *all repositories*, unit `repo.code`
+only (+ `repo.wiki` once wikis are copied), no repo creation, that user its only member. Its token
+(scope `write:repository`) is NOT in tofu state:
+
+```bash
+devbox run forgejo-tofu rotate-mirror-token   # mint → list 200 / create 403 → Infisical → ESO resync → revoke older
+```
+
+Re-run = rotate. The script force-syncs the ExternalSecret and revokes an older token only once the
+cluster Secret carries the new one (it keeps whichever token the cluster still holds). Such a token pushes and lists the
+org's repos (`/repos/search`; `/orgs/{org}/repos` would need `read:organization`) and gets 403 on
+repo create, delete and settings (probed against forgejo-lts 15.0.12, 2026-12-11).
+
+**Activate the App** (two browser clicks GitHub reserves, the third-party-console class of
+[`secrets.md`](secrets.md) §Minting doctrine — everything else is the script):
+
+```bash
+scripts/github-app-bootstrap.sh homelab-mirror manifest   # writes /tmp/gh-homelab-mirror-manifest.html
+scripts/github-app-bootstrap.sh homelab-mirror catch      # in another shell, then click Create in that page
+# click Install → "All repositories" (the link catch prints)
+scripts/github-app-bootstrap.sh homelab-mirror secrets    # key → Infisical MIRROR_GH_APP_PRIVATE_KEY
+scripts/github-app-bootstrap.sh homelab-mirror register   # ids → github-apps.yaml + un-parks github-mirror-git.yaml
+# PR the diff; after ArgoCD/ESO sync:
+scripts/github-app-bootstrap.sh homelab-mirror verify
+```
+
+**First run** without waiting for the schedule, and reading one:
+
+```bash
+K="devbox run -- kubectl --kubeconfig tofu/kubeconfig -n github-mirror"
+$K create job --from=cronjob/github-mirror first-run && $K logs -f job/first-run
+```
+
+One line per repo (`ok <repo> (+wiki)` / `FAIL <repo>: fetch|push|wiki …`), `DRIFT:` per GitHub
+repo without a target and per copy with another default branch, and a summary. The per-repo state (first seen, last success) is
+`/cache/state.tsv` on the `github-mirror-cache` PVC; losing the PVC costs one full re-fetch.
+
+**Wikis — not copied today.** The targets have the wiki unit off (`has_wiki = false` in
+`mirror-targets.tf`), so a GitHub wiki is skipped and reported as
+`github_mirror_repo_wiki_skipped{repo} 1` (no alert; the code sync is unaffected). No org repo had a
+GitHub wiki on 2026-12-11. Turning a target's wiki on in `tofu/forgejo/` enables the copy path:
+Forgejo 15 serves `<repo>.wiki.git` only after the wiki has a page (an HTTP push to a
+never-initialized wiki fails), so the job creates one placeholder page through the API (the one API
+write it makes) and force-pushes the GitHub wiki over it, onto GitHub's branch (`master`) and the
+Forgejo repo's wiki branch — verified against forgejo-lts 15.0.12.
+
+**Using the copy** (GitHub gone): `git clone https://forgejo.teststuff.net/teststuffstash-mirror/<repo>.git`
+with a Forgejo account that can read the org; repoint `origin`.
+
+**Not copied — residuals, out of scope:** issues, PRs and their review threads (PR refs too: Forgejo
+refuses `refs/pull/*`, "deny updating a hidden ref"), releases and their assets, ghcr images, LFS
+objects (LFS is off on this Forgejo; pointer files are copied), personal-account repos, and an
+off-site copy (Forgejo's `/data` is on Longhorn with the daily Longhorn backup — same building).
+A force-push that REWRITES a GitHub branch is copied as a rewrite (only deletion is withheld).
+
 ## Registry cache
 
 Pull-through mirrors for docker.io, ghcr.io, and mcr.microsoft.com (namespace `registry-cache`).

@@ -1,0 +1,92 @@
+# GitHub → Forgejo mirror (docs/runbook.md §GitHub → Forgejo mirror): every 6 h, copy every repo
+# of the GitHub org `teststuffstash` (heads, tags, wiki) into the same-named repo of the Forgejo
+# org `teststuffstash-mirror` — force, never prune — and report GitHub repos that have no Forgejo copy. The logic and its
+# reasons are in mirror.sh. Insurance against losing the GitHub account, so Forgejo is a COPY,
+# never a read path (FU-007's ruling stands).
+#
+# It never creates a Forgejo repo: tofu/forgejo/ owns the repo list, and this job's drift alert
+# (GithubMirrorRepoWithoutForgejoTarget) is what keeps that list complete.
+#
+# Needs both credentials — the homelab-mirror App token (github-mirror-git.yaml) and the Forgejo
+# bot token (externalsecret.yaml). Without either, a run pushes
+# github_mirror_credential_present 0 and exits 1 (backoffLimit 0: one failed pod per schedule,
+# no crash loop); GithubMirrorCredentialMissing names the activation steps.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: github-mirror
+  namespace: github-mirror
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: github-mirror
+  namespace: github-mirror
+spec:
+  schedule: "17 */6 * * *" # 00:17, 06:17, 12:17, 18:17 UTC — off the hour
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # the next schedule is the retry
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: github-mirror }
+        spec:
+          restartPolicy: Never
+          serviceAccountName: github-mirror
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000 # the image's `node` user
+            runAsGroup: 1000
+            fsGroup: 1000   # the cache PVC
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: mirror
+              # A tool image the platform already runs (git, curl, jq, bash — the gc-mirrors shape):
+              # the agent-coordinator deploy-pin sweep rewrites this literal with the other homes,
+              # and manifest-lint holds it equal to agents/coordinator/kustomization.yaml's newTag.
+              image: registry.teststuff.net/agent-coordinator:2026.12.10-gbefda72bb36c
+              command: ["bash", "/app/mirror.sh"]
+              env:
+                - { name: HOME, value: /tmp }
+                - { name: GITHUB_ORG, value: teststuffstash }
+                - { name: FORGEJO_ORG, value: teststuffstash-mirror }
+                - { name: FORGEJO_USER, value: github-mirror }
+                # in-cluster Service, not the HAProxy name: no proxy body limit on big pushes
+                - { name: FORGEJO_URL, value: "http://forgejo-http.forgejo.svc.cluster.local:3000" }
+                - { name: GITHUB_TOKEN_FILE, value: /var/run/github-mirror-git/GH_TOKEN }
+                - { name: FORGEJO_TOKEN_FILE, value: /var/run/github-mirror-forgejo/token }
+                - { name: CACHE_DIR, value: /cache }
+                - { name: PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: app, mountPath: /app }
+                - { name: tmp, mountPath: /tmp }
+                - { name: cache, mountPath: /cache }
+                - { name: github-token, mountPath: /var/run/github-mirror-git, readOnly: true }
+                - { name: forgejo-token, mountPath: /var/run/github-mirror-forgejo, readOnly: true }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { memory: 1Gi }
+          volumes:
+            - name: app
+              configMap: { name: github-mirror }
+            - name: tmp
+              emptyDir: { sizeLimit: 256Mi }
+            - name: cache
+              persistentVolumeClaim: { claimName: github-mirror-cache }
+            # optional: a missing Secret is the pre-activation state, which the script reports
+            # (a required volume would hold the pod in ContainerCreating and report nothing)
+            - name: github-token
+              secret: { secretName: github-mirror-git, optional: true }
+            - name: forgejo-token
+              secret: { secretName: github-mirror-forgejo, optional: true }

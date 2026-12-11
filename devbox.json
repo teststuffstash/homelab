@@ -185,6 +185,9 @@
       "github-tofu": [
         "sh scripts/github-tf.sh \"$@\""
       ],
+      "forgejo-tofu": [
+        "sh scripts/forgejo-tf.sh \"$@\""
+      ],
       "cloudflare-token-tofu": [
         "tofu -chdir=tofu/cloudflare-token init -input=false",
         "sh scripts/cloudflare-token-tf.sh \"$@\""
@@ -287,6 +290,9 @@
       ],
       "gh-json-fields": [
         "bash agents/replay/gh-json-fields.sh \"$@\""
+      ],
+      "github-mirror-test": [
+        "bash argocd/resources/github-mirror/mirror-test.sh"
       ],
       "exporter-self-test": [
         "python3 argocd/resources/github-exporter/github-exporter.py --self-test"

@@ -176,6 +176,11 @@ cmd_secrets() {
       say "Pushing the intake App private key into Infisical (homelab/prod)"
       devbox run infisical-secret "INTAKE_GH_APP_PRIVATE_KEY=$(cat "$PEM")"
       echo "  NEXT: scripts/github-app-bootstrap.sh $SLUG register   (then the workflow's token cutover — a separate PR)" ;;
+    homelab-mirror)
+      need gh; _resolve_install_id
+      say "Pushing the mirror App private key into Infisical (homelab/prod)"
+      devbox run infisical-secret "MIRROR_GH_APP_PRIVATE_KEY=$(cat "$PEM")"
+      echo "  NEXT: scripts/github-app-bootstrap.sh $SLUG register   (un-parks argocd/resources/github-mirror/github-mirror-git.yaml)" ;;
     homelab-merge)
       # No install-id: the updater's create-github-app-token resolves it from app-id+key+repo.
       say "Pushing the merge App private key into Infisical (homelab/prod) — source of truth"
@@ -319,6 +324,12 @@ cmd_verify() {
       say "sentinel-git ESO chain (ns agent-coordinator)"
       $KC -n agent-coordinator get externalsecret sentinel-github-app sentinel-git 2>/dev/null || warn "ExternalSecrets not applied (sentinel-git.yaml)"
       $KC -n agent-coordinator get secret sentinel-git 2>/dev/null && echo "  → sentinel-git Secret present" || warn "no sentinel-git Secret yet" ;;
+    homelab-mirror)
+      need devbox
+      say "github-mirror ESO chain (ns github-mirror)"
+      $KC -n github-mirror get externalsecret github-mirror-app github-mirror-git github-mirror-forgejo 2>/dev/null || warn "ExternalSecrets not applied (argocd/resources/github-mirror/)"
+      $KC -n github-mirror get secret github-mirror-git 2>/dev/null && echo "  → github-mirror-git Secret present" || warn "no github-mirror-git Secret yet"
+      echo "  First run without waiting for the schedule: $KC -n github-mirror create job --from=cronjob/github-mirror first-run" ;;
     homelab-merge)
       need gh
       # The one END-TO-END signal: a green updater run needs install + secrets + perms at once.

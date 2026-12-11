@@ -130,7 +130,7 @@ MAP=(
   "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
   "agents-registration-lint:^(agents/|tofu/github/)"
-  "github-apps-lint:^(agents/|scripts/|docs/github-apps)"
+  "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"
   "prompt-transport-lint:^(agents/|argocd/|scripts/)"
   "py-compile-lint:\.py$"
   # every tracked shell file + the lint itself (the replay suite also runs it, fixtures/sigpipe-lint/)
@@ -190,6 +190,9 @@ MAP=(
   # pre-push hook's --push-gates run these rows; GitHub's `ci` does not.
   "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
   "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
+  # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
+  # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
+  "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
   # the self-test's only inputs are scripts/pr-wait.sh + scripts/pr-wait-test.sh (2026-10-04)
   "pr-wait-test:^scripts/pr-wait"
   # The launch island's gate (islands/launch/scripts/ci.sh: uv sync, ruff, the 12 gateway-admit replay rows
@@ -201,7 +204,8 @@ MAP=(
   # spec root + tests root and the declared records the access rows read: the rulesets, the sitting's
   # workflow and the token's mint site, the App declaration, the gateway policy. Not in GitHub CI yet
   # (a ci.yaml step is an operator-direct change, the #3627 pattern).
-  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/ci\.sh$)|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
+  # The facts page's cases also read the facts check, the selector's island list and the facts files.
+  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
   # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
   # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "specs-review-self-test:^agents/specs-reviewer-session\.sh$"

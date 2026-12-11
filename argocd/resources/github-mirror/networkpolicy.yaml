@@ -1,0 +1,37 @@
+# The mirror pod holds a GitHub token and a Forgejo write token, so it gets exactly its four
+# destinations — enforced (default deny both ways; nothing dials it). GitHub by FQDN (the DNS rule
+# lets Cilium's proxy learn the names, the agent-loop-egress shape); Forgejo and the pushgateway are
+# matched on their pods (Cilium judges the post-DNAT backend, not the ClusterIP).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: github-mirror
+  namespace: github-mirror
+spec:
+  endpointSelector:
+    matchLabels: { app: github-mirror }
+  enableDefaultDeny: { ingress: true, egress: true }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { port: "53", protocol: UDP }
+            - { port: "53", protocol: TCP }
+          rules:
+            dns:
+              - matchPattern: "*"
+    # git over HTTPS (github.com) + the one installation listing (api.github.com)
+    - toFQDNs:
+        - { matchName: github.com }
+        - { matchName: api.github.com }
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: forgejo, app.kubernetes.io/name: forgejo, app.kubernetes.io/instance: forgejo }
+      toPorts:
+        - ports: [{ port: "3000", protocol: TCP }]
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: monitoring, app: prometheus-pushgateway }
+      toPorts:
+        - ports: [{ port: "9091", protocol: TCP }]
