@@ -22,12 +22,12 @@ the shared helper `agents/gateway-admit.sh`; the brief templates `docs/agents/re
 
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
-| [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP — no evidence pipeline yet (fixture: `retro-gateway-cell`); `⚑ gap (2026-11-07, spike PR #3147)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
-| [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP — no evidence pipeline yet (fixture: `retro-key`); `⚑ gap`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
-| [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
-| [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-REPORT-FLOOR](#retro-report-floor) | `$defs.report_floor` | `1` with one reason line | 🚧 WIP — no evidence pipeline yet (fixture: `retro-cell-report`) |
-| [RETRO-CELL-SELFCHECK](#retro-cell-selfcheck) | `$defs.cell_step` | `1` no report | 🚧 WIP — no evidence pipeline yet (fixture: `retro-cell-report`) |
+| [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-gateway-cell`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
+| [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-key`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
+| [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
+| [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-REPORT-FLOOR](#retro-report-floor) | `$defs.report_floor` | `1` with one reason line | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
+| [RETRO-CELL-SELFCHECK](#retro-cell-selfcheck) | `$defs.cell_step` | `1` no report | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-cell-report`) |
 
 ## Flow overview
 
@@ -71,7 +71,7 @@ takes the same path with task `retro-rN-xrev`.
 
 **World: [cell-bridge](worlds/README.md)** — run id `r10`, `STACK=platform`, `CELL=claude` unless a
 row overrides; `path?` legend: `gateway` = the gateway hand-off with role `retro`, `old-proxy h/m` =
-`--harness h --model m`.
+`--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`. `—` in `REVIEW` = no `--review`; `HANDOFF_RC` is the exit code of the gateway hand-off, `—` = no gateway hand-off is made. `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy — this world stops before the old-proxy hand-off.
 
 | description | world | STACK | CELL | REVIEW | HANDOFF_RC | path? | task? | rc? |
 |---|---|---|---|---|---|---|---|---|
@@ -126,11 +126,11 @@ waiting up to 120 s for `.status.openrouter.hash` before the hand-off. ⚖ There
 that fails ends the ride; the stack fixer's standing key is never spent. A `claude` cell mints
 nothing (subscription); `RETRO_OPENROUTER_SECRET` pins a pre-minted key and mints nothing.
 
-**World: [key-world](worlds/README.md)** — `STACK=oracle`, run `r4`, `CELL=goose`.
+**World: [key-world](worlds/README.md)** — `STACK=oracle`, run `r4`, `CELL=goose` unless a row overrides; the stubbed `kubectl` applies the CR and answers `.status.openrouter.hash` on the first read. `—` in `RETRO_OPENROUTER_SECRET` = unset; `—` in `cr_shape` and `budgetUSD?` = no CR is emitted.
 
 | description | world | CELL | RETRO_OPENROUTER_SECRET | cr_shape | minted? | budgetUSD? | handoff_secret? |
 |---|---|---|---|---|---|---|---|
-| minted | key-world | goose | — | inline | yes | 0.5 | `oracle-fleet-session-retro-r4-deepseek-v4-pro-openrouter` |
+| minted | key-world | goose | — | inline | yes | 0.5 | the CR's `secretName` |
 | minted-block-style | key-world | goose | — | block | yes | 0.5 | the CR's `secretName` |
 | minted-labels-first | key-world | goose | — | labels before `name` | yes | 0.5 | the CR's `secretName` |
 | pinned | key-world | goose | a Secret name | — | no | — | that Secret |
@@ -155,12 +155,12 @@ launch island's `argv-payload/retro-handoff` family.
 ## RETRO-CELL-RUNID
 
 The cell's run id is the frozen bundle's `run_id` when present (it must match `r[1-9][0-9]*`, else the
-cell refuses), so a report PR still unmerged when a retry fires keeps its number; only a bare
+cell refuses with exit 1 and no run id), so a report PR still unmerged when a retry fires keeps its number; only a bare
 invocation counts the committed reports. The task key is `retro-rN` for the stack's own series and
 `retro-<series>-rN` for a named one (`-xrev` appended on a cross-review), so two series never share a
 transcript prefix.
 
-**World: [local-store](worlds/README.md)** — the `retro-window-run-id` clause run alone.
+**World: [local-store](worlds/README.md)** — the `retro-window-run-id` clause run alone. `—` in `RUN_ID?` = no run id.
 
 | description | world | bundle_run_id | counted_run_id | RUN_ID? | rc? |
 |---|---|---|---|---|---|
@@ -174,18 +174,22 @@ definition of a [report](glossary.md#report), shared by the cell's self-check, t
 `retro-session.sh --review`. The caller declares what `<in>` is. `log`: both markers are required and
 the LAST complete block is extracted (zero or one marker → `no-markers`, however long the transcript).
 `report`: the file is the report. Either way the content must be non-empty (`empty`) and hold at
-least 20 content lines (`under-floor: N content lines < 20`). Exit 0 writes the report to `<out>`;
-exit 1 prints exactly one reason line; exit 2 is usage.
+least 20 content lines (`under-floor: N content lines < 20`). A content line is a line that is neither blank nor starts with `#`. Exit 0 writes the report to `<out>`;
+exit 1 prints exactly one reason line; exit 2 is usage (unverified — expected to be the caller's exit when `kind` is neither `log` nor `report`; no row).
 
-**World: [cell-report-logs](worlds/README.md)**.
+**World: [ride-logs](worlds/README.md)** — every row runs on the entry `platform-r12-claude`: `as recorded` is its `body` unchanged, and each other `input` cell names the ONE change made to it. A marker line is a line holding `BEGIN-RETRO-REPORT` or `END-RETRO-REPORT`; the recorded log holds one of each, and the block is the 181 lines between them, 155 of them content lines. An empty marker pair is a `BEGIN-RETRO-REPORT` line followed at once by an `END-RETRO-REPORT` line. `kind` is what the caller declares the input to be. `report?` is the text the floor yields as the report: `the block`, `the input`, or `—` (no report). `—` in `reason?` is no reason line. `rc?` is `0` with a report and `1` with a reason line.
 
-| description | world | ride_log | reason? | rc? |
-|---|---|---|---|---|
-| present | cell-report-logs | one block, a full report | — | 0 |
-| missing | cell-report-logs | no markers | `no-markers` | 1 |
-| ⚖ skeleton | cell-report-logs | one block, 9 heading-only lines | `under-floor: 0 content lines < 20` | 1 |
-| multi-block | cell-report-logs | three empty echoes, then the real block | — (the last block only) | 0 |
-| ⚖ longlog | cell-report-logs | a long marker-less transcript | `no-markers` | 1 |
+| description | world | input | kind | report? | reason? | rc? |
+|---|---|---|---|---|---|---|
+| present | ride-logs | as recorded | log | the block | — | 0 |
+| missing | ride-logs | cut before the `BEGIN-RETRO-REPORT` line (10 lines stay) | log | — | `no-markers` | 1 |
+| ⚖ skeleton | ride-logs | the block cut to its 10 lines that start with `#` | log | — | `under-floor: 0 content lines < 20` | 1 |
+| multi-block | ride-logs | three empty marker pairs inserted before the `BEGIN-RETRO-REPORT` line | log | the block | — | 0 |
+| ⚖ longlog | ride-logs | the two marker lines removed (191 lines stay) | log | — | `no-markers` | 1 |
+| one marker only | ride-logs | the `END-RETRO-REPORT` line removed | log | — | `no-markers` | 1 |
+| an empty block | ride-logs | every line of the block removed | log | — | `empty` | 1 |
+| ⚖ a report declared as a report | ride-logs | the block alone: the two marker lines and every line outside them removed | report | the input | — | 0 |
+| one content line under the floor | ride-logs | the block cut after its 19th content line (its first 22 lines stay) | log | — | `under-floor: 19 content lines < 20` | 1 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -201,7 +205,7 @@ ride exited 0 (a session that died clean). The DAG's `continueOn {failed, error}
 cell and the harvest running, and the ride log is still an artifact. A single-cell series' empty
 `harnessB` leg is a no-op that writes no log and succeeds — no report is its contract.
 
-**World: [cell-report-logs](worlds/README.md)**.
+**World: [cell-report-logs](worlds/README.md)** — `—` in `world` = the row runs in no world: an empty `CELL` reads no ride log.
 
 | description | world | CELL | ride_log | step? |
 |---|---|---|---|---|
