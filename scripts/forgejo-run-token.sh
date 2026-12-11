@@ -9,7 +9,9 @@
 # `forgejo:` rows).
 #
 #   . scripts/forgejo-run-token.sh
-#   fj_tmp=$(umask 077; mktemp -d); trap 'fj_revoke_queued; rm -rf "$fj_tmp"' EXIT
+#   fj_tmp=$(fj_tmpdir) || exit 1
+#   cleanup() { trap '' INT TERM HUP; fj_revoke_queued; rm -rf "$fj_tmp"; }   # signals ignored while it runs
+#   trap cleanup EXIT; trap 'exit 130' INT TERM HUP                         # HUP: dash skips EXIT on an untrapped one
 #   fj_owner_basic "$fj_tmp/basic" rasmus                       # wallet → 0600 curl config
 #   fj_mint_run_token "$fj_tmp/basic" rasmus forgejo-sync- '["write:repository"]'
 #   … use "$FJ_TOKEN" (write it to a 0600 header file; never argv) …
@@ -18,12 +20,30 @@
 # from 0600 files, `printf` is a shell builtin); every minted token is queued for revocation; a
 # name that goes into a URL is checked against fj_name_ok first.
 #
-# Reads: FORGEJO_HOST (default https://forgejo.teststuff.net), KP_DIR (wallet dir override).
+# What outlives a run that is killed without its trap (kill -9, OOM): its token and its 0700
+# temp directory with the basic-auth file. The token is revoked by the tool's next run once it
+# is older than FJ_SWEEP_AGE; fj_tmpdir removes such directories once they are a day old.
+#
+# Reads: FORGEJO_HOST (default https://forgejo.teststuff.net; https only), KP_DIR (wallet dir
+#        override), FJ_SWEEP_AGE (seconds; fj_mint_run_token leaves younger leftovers alone —
+#        default 0 = sweep all, for a tool that never runs twice at once).
 # Sets:  FJ_API, FJ_TOKEN, FJ_TOKEN_ID, FJ_REVOKE (the queue), FJ_ADMIN_USER.
 
 : "${FORGEJO_HOST:=https://forgejo.teststuff.net}"
-FJ_API="$FORGEJO_HOST/api/v1"
-FJ_REVOKE="" # "<basic-file> <user> <id> <sudo|->" lines
+case "$FORGEJO_HOST" in
+  https://*[!A-Za-z0-9.:/_-]* | https://)
+    echo "forgejo-run-token: FORGEJO_HOST has characters outside a plain https URL" >&2
+    return 2
+    ;;
+  https://*) ;;
+  *)
+    # The owner's and the admin's passwords travel to this host under basic auth.
+    echo "forgejo-run-token: FORGEJO_HOST must be https:// (got a different scheme)" >&2
+    return 2
+    ;;
+esac
+FJ_API="${FORGEJO_HOST%/}/api/v1"
+FJ_REVOKE="" # "<user> <id> <sudo|-> <basic-file>" lines (the path last: it may hold spaces)
 FJ_TOKEN=""
 FJ_TOKEN_ID=""
 FJ_ADMIN_USER=""
@@ -32,7 +52,7 @@ FJ_ADMIN_USER=""
 # path, a header value and a jq string — letters, digits, dot, dash, underscore; no leading dash.
 fj_name_ok() {
   case "$1" in
-    "" | -* | *[!A-Za-z0-9._-]*) return 1 ;;
+    "" | . | .. | -* | *[!A-Za-z0-9._-]*) return 1 ;;
     *) return 0 ;;
   esac
 }
@@ -40,9 +60,25 @@ fj_name_ok() {
 # fj_write_basic <file> <user> <password>: a curl config file `user = "name:password"` (0600;
 # quotes and backslashes escaped).
 fj_write_basic() {
+  fj_name_ok "$2" || {
+    echo "forgejo-run-token: refusing a user name outside [A-Za-z0-9._-] for basic auth" >&2
+    return 2
+  }
   (
     umask 077
     printf 'user = "%s:%s"\n' "$2" "$(printf '%s' "$3" | sed 's/\\/\\\\/g; s/"/\\"/g')" >"$1"
+  )
+}
+
+# fj_tmpdir: a fresh 0700 directory for this run's basic-auth and header files, on stdout. Also
+# removes this user's `forgejo-run.*` directories older than a day — what a run killed without
+# its trap left behind.
+fj_tmpdir() {
+  find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -user "$(id -u)" -name 'forgejo-run.*' -mmin +1440 \
+    -exec rm -rf {} + 2>/dev/null || true
+  (
+    umask 077
+    mktemp -d "${TMPDIR:-/tmp}/forgejo-run.XXXXXXXX"
   )
 }
 
@@ -104,6 +140,9 @@ _fj_curl() {
   shift 2
   if [ "$_fj_s" = - ] || [ -z "$_fj_s" ]; then
     curl -fsS --max-time 60 -K "$_fj_b" "$@"
+  elif ! fj_name_ok "$_fj_s"; then
+    echo "forgejo-run-token: refusing a Sudo user outside [A-Za-z0-9._-]" >&2
+    return 2
   else
     curl -fsS --max-time 60 -K "$_fj_b" -H "Sudo: $_fj_s" "$@"
   fi
@@ -113,7 +152,15 @@ _fj_curl() {
 # eight — never a value).
 fj_list_tokens() {
   fj_name_ok "$2" || return 2
-  _fj_curl "$1" "${3:--}" "$FJ_API/users/$2/tokens?limit=50"
+  _fj_pg=1
+  _fj_all='[]'
+  while [ "$_fj_pg" -le 20 ]; do
+    _fj_one=$(_fj_curl "$1" "${3:--}" "$FJ_API/users/$2/tokens?limit=50&page=$_fj_pg") || return 1
+    [ "$(printf '%s' "$_fj_one" | jq 'length')" -gt 0 ] 2>/dev/null || break
+    _fj_all=$(printf '%s\n%s' "$_fj_all" "$_fj_one" | jq -c -s 'add | map({id, name, scopes, token_last_eight})') || return 1
+    _fj_pg=$((_fj_pg + 1))
+  done
+  printf '%s\n' "$_fj_all"
 }
 
 # fj_revoke <basic-file> <user> <id> [sudo]
@@ -129,13 +176,23 @@ fj_revoke() {
 # a tool that may run twice at once passes an age no live run reaches.
 fj_sweep() {
   if ! fj_name_ok "$2" || ! fj_name_ok "$3"; then return 2; fi
+  case "$4" in "" | *[!0-9]*) return 2 ;; esac
   _fj_cut=$(date -u -d "@$(($(date -u +%s) - $4))" +%Y%m%dT%H%M%SZ) || return 1
-  for _fj_id in $(fj_list_tokens "$1" "$2" "${5:--}" |
+  _fj_list=$(fj_list_tokens "$1" "$2" "${5:--}") || {
+    echo "forgejo-run-token: ⚠ could not list $2's tokens — leftovers not swept this run" >&2
+    return 0
+  }
+  for _fj_id in $(printf '%s' "$_fj_list" |
     jq -r --arg p "$3" --arg cut "$_fj_cut" --argjson all "$([ "$4" = 0 ] && echo true || echo false)" \
       '.[] | select(.name | startswith($p)) | select($all or ((.name | ltrimstr($p) | .[0:16]) < $cut)) | .id'); do
-    fj_revoke "$1" "$2" "$_fj_id" "${5:--}" &&
+    # A failed revoke (already gone, a transient 5xx) never blocks the run: the next one retries.
+    if fj_revoke "$1" "$2" "$_fj_id" "${5:--}" 2>/dev/null; then
       echo "forgejo-run-token: swept leftover token $_fj_id ($2, $3*)" >&2
+    else
+      echo "forgejo-run-token: ⚠ could not sweep leftover token $_fj_id ($2) — the next run retries" >&2
+    fi
   done
+  return 0
 }
 
 # fj_mint <basic-file> <user> <token-name> <scopes-json> [sudo] → FJ_TOKEN, FJ_TOKEN_ID.
@@ -147,6 +204,10 @@ fj_mint() {
   fi
   FJ_TOKEN=""
   FJ_TOKEN_ID=""
+  printf '%s' "$4" | jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z]+:[a-z]+$"))' >/dev/null 2>&1 || {
+    echo "forgejo-run-token: scopes must be a JSON array of \"<read|write>:<area>\" strings" >&2
+    return 2
+  }
   _fj_resp=$(_fj_curl "$1" "${5:--}" -H 'Content-Type: application/json' -X POST "$FJ_API/users/$2/tokens" \
     -d "{\"name\":\"$3\",\"scopes\":$4}") || {
     echo "forgejo-run-token: minting a token for $2 failed (basic auth, or the user does not exist)" >&2
@@ -161,12 +222,13 @@ fj_mint() {
   }
 }
 
-# fj_mint_run_token <basic-file> <user> <name-prefix> <scopes-json> [sudo]: sweep every leftover
-# <prefix>* token of the user, mint `<prefix><UTC stamp>-<pid>`, queue it for fj_revoke_queued.
+# fj_mint_run_token <basic-file> <user> <name-prefix> <scopes-json> [sudo]: sweep the user's
+# leftover <prefix>* tokens older than FJ_SWEEP_AGE seconds (a younger one may be a live run of
+# the same tool elsewhere), mint `<prefix><UTC stamp>-<pid>`, queue it for fj_revoke_queued.
 fj_mint_run_token() {
-  fj_sweep "$1" "$2" "$3" 0 "${5:--}" || return 1
+  fj_sweep "$1" "$2" "$3" "${FJ_SWEEP_AGE:-0}" "${5:--}" || return 1
   fj_mint "$1" "$2" "$3$(date -u +%Y%m%dT%H%M%SZ)-$$" "$4" "${5:--}" || return 1
-  FJ_REVOKE="$FJ_REVOKE$1 $2 $FJ_TOKEN_ID ${5:--}
+  FJ_REVOKE="$FJ_REVOKE$2 $FJ_TOKEN_ID ${5:--} $1
 "
   echo "forgejo-run-token: minted run token $FJ_TOKEN_ID ($2, revoked on exit)" >&2
 }
@@ -174,7 +236,7 @@ fj_mint_run_token() {
 # fj_revoke_queued: revoke every queued token — call it from the EXIT trap, BEFORE removing the
 # directory that holds the basic-auth files.
 fj_revoke_queued() {
-  printf '%s' "$FJ_REVOKE" | while read -r _fj_qb _fj_qu _fj_qi _fj_qs; do
+  printf '%s' "$FJ_REVOKE" | while read -r _fj_qu _fj_qi _fj_qs _fj_qb; do
     [ -n "$_fj_qi" ] || continue
     if fj_revoke "$_fj_qb" "$_fj_qu" "$_fj_qi" "$_fj_qs"; then
       echo "forgejo-run-token: revoked run token $_fj_qi ($_fj_qu)" >&2

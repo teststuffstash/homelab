@@ -89,18 +89,24 @@ case "$FORGE" in ""|github|forgejo) ;; *) echo "✗ --forge must be github or fo
 
 # shellcheck source=scripts/forgejo-run-token.sh
 . "$ROOT/scripts/forgejo-run-token.sh"
-FORGEJO_API="${FORGEJO_API:-$FJ_API}"
+# One host for the mint and for the writes: the library's FORGEJO_HOST (https only).
+FORGEJO_API="$FJ_API"
 FJ_TMP=""; FJ_HDR=""
-# Revoke the run token BEFORE the directory with the basic-auth file goes.
-trap 'fj_revoke_queued; [ -z "$FJ_TMP" ] || rm -rf "$FJ_TMP"' EXIT
-trap 'exit 130' INT TERM
+# A leftover forgejo-sync-* token is swept after an hour: --check in a jail and a sync on the host
+# may run at once, and neither may revoke the other's token.
+FJ_SWEEP_AGE=3600
+# Revoke the run token BEFORE the directory with the basic-auth file goes; signals are ignored
+# while that runs.
+fj_cleanup() { trap '' INT TERM HUP; fj_revoke_queued; [ -z "$FJ_TMP" ] || rm -rf "$FJ_TMP"; }
+trap fj_cleanup EXIT
+trap 'exit 130' INT TERM HUP
 # The Forgejo auth header: a per-run token of the owner identity, in a 0600 file (curl -H @file).
 # Called ONCE in the main shell below, before the loops: the loops and `printf | put_secret` are
 # subshells, so a lazy call there would mint a token per call that the EXIT trap never sees.
 fj_header() {
   local scope='["write:repository"]'
   [ "$CHECK" = 1 ] && scope='["read:repository"]'
-  FJ_TMP=$(umask 077; mktemp -d)
+  FJ_TMP=$(fj_tmpdir) || exit 42
   fj_owner_basic "$FJ_TMP/basic" "${FORGEJO_SYNC_USER:-rasmus}" || exit 42
   fj_mint_run_token "$FJ_TMP/basic" "${FORGEJO_SYNC_USER:-rasmus}" forgejo-sync- "$scope" || exit 42
   FJ_HDR="$FJ_TMP/hdr"

@@ -57,29 +57,33 @@ FJ_USER="${FORGEJO_TF_USER:-rasmus}"
 API="$FJ_API"
 export FORGEJO_HOST
 
-_tmp=$(umask 077; mktemp -d)
+_tmp=$(fj_tmpdir) || exit 1
 PRIV_REPO="${FORGEJO_PRIVATE_REPO:-teststuff/homelab-private}"
 PRIV_PATH=forgejo/repos.yaml
 PRIV_FILE="$DIR/.private/repos.yaml"
 cleanup() {
+  trap '' INT TERM HUP      # a second Ctrl-C must not cut the revokes short
   fj_revoke_queued          # every run token, before the basic-auth files go
   rm -rf "$_tmp" "$DIR/.private"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP   # HUP too: dash does not run the EXIT trap on an untrapped one
 
 if command -v kubectl >/dev/null 2>&1; then _kc() { kubectl --kubeconfig "$ROOT/tofu/kubeconfig" "$@"; }
 else _kc() { devbox run --quiet -- kubectl --kubeconfig "$ROOT/tofu/kubeconfig" "$@"; }; fi
 
 # ── the owner identity: everything except the user resource ──────────────────────────────────
-# One tofu run at a time (README), so a leftover `forgejo-tf-*` token is always a dead run's:
-# fj_mint_run_token sweeps them all before minting.
-if [ -z "${FORGEJO_API_TOKEN:-}" ]; then
+# A leftover `forgejo-tf-*` token (a run killed before its trap) is swept once it is older than
+# four hours — longer than any plan or apply, so a second run started meanwhile (a plan beside an
+# apply, the rotate verb) never revokes a live run's token. rotate-mirror-token works under admin
+# basic auth and the bot's own token only: no owner token is minted for it.
+FJ_SWEEP_AGE=14400
+if [ -z "${FORGEJO_API_TOKEN:-}" ] && [ "${1:-}" != rotate-mirror-token ]; then
   fj_owner_basic "$_tmp/basic" "$FJ_USER" || exit 1
   fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- '["write:organization","write:repository","read:user"]' || exit 1
   FORGEJO_API_TOKEN=$FJ_TOKEN
 fi
-export FORGEJO_API_TOKEN
+[ "${1:-}" = rotate-mirror-token ] || export FORGEJO_API_TOKEN
 
 # ── the instance admin: ONLY the `forgejo.admin` provider alias (users.tf) and the bot-token mint ──
 # Creating a user needs an instance admin and `rasmus` is not one. The admin is the chart's
