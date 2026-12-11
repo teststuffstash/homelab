@@ -204,7 +204,8 @@ MAP=(
   # spec root + tests root and the declared records the access rows read: the rulesets, the sitting's
   # workflow and the token's mint site, the App declaration, the gateway policy. Not in GitHub CI yet
   # (a ci.yaml step is an operator-direct change, the #3627 pattern).
-  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/ci\.sh$)|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
+  # The facts page's cases also read the facts check, the selector's island list and the facts files.
+  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/(ci|facts-check|intake-select)\.sh$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
   # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
   # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "specs-review-self-test:^agents/specs-reviewer-session\.sh$"

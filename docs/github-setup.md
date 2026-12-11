@@ -162,6 +162,11 @@ Not GitHub, but same class of unavoidable manual step: the **OpenRouter provisio
 → Provisioning Keys → create) feeding the Crossplane key-minting (see `docs/agents/` + the OpenRouter
 key Workspace). Tracked here so the full "manual bootstrap" surface is in one place.
 
+**Forgejo repos are code too, with no clicks:** [`tofu/forgejo/`](../tofu/forgejo/README.md) (ADR-173)
+declares the Forgejo-only repos and one empty push target per repo of this org (Forgejo org
+`teststuffstash`), and runs from the jail (`devbox run forgejo-tofu plan`). A repo added to
+`tofu/github/repos.tf` gets its Forgejo target on the next apply of that root.
+
 ## ghcr — the one rule: pushes happen ONLY in Actions
 
 **Decided 2026-07-24 (ADR-095; found via the corpus pipeline):** no in-cluster workload ever

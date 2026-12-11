@@ -1,0 +1,68 @@
+# tofu/forgejo — Forgejo orgs and repos as code
+
+Separate OpenTofu root (own encrypted remote state in Garage, `backend.tf`,
+[`docs/tofu-state.md`](../../docs/tofu-state.md)) that holds **the list of repos on the homelab
+Forgejo** (`https://forgejo.teststuff.net`, installed by the main root's `tofu/forgejo.tf`). The
+GitHub twin is [`tofu/github/`](../github/README.md); the decision is ADR-173 in
+[`docs/adr.md`](../../docs/adr.md).
+
+## Run it — from the jail
+
+```bash
+devbox run forgejo-tofu plan             # read the WHOLE plan
+devbox run forgejo-tofu apply            # or: plan -out=<file>, then apply <file>
+```
+
+`scripts/forgejo-tf.sh` does the rest: a currency guard (refuses while `origin/master` has commits
+under `tofu/forgejo` or `tofu/github` that this checkout lacks), the Garage state env, and
+the credential. The credential is the owner identity `rasmus`, but not the wallet's
+`forgejo-api-token`: that token has no organization scope. Each run mints a token scoped to
+`write:organization write:repository read:user` under basic auth from the wallet's
+`forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*` token is
+swept by the next run. One writer at a time (`use_lockfile = false`, the Garage locking ruling).
+
+## What it manages
+
+| File | What | How it got here |
+|---|---|---|
+| `repos.tf` | the repos that live **only on Forgejo** (`rasmus/*`, `teststuff/*`, `idp/idp-bootstrap`) — one map entry each | eleven ADOPTED by `import` blocks on 2026-12-11 (zero changes); `teststuff/teststuff-site` created here |
+| `mirror-targets.tf` | org `teststuffstash`'s 20 EMPTY repos, one per GitHub `teststuffstash` repo, same names | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
+| `orgs.tf` | org `teststuffstash` (created, managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
+
+**Add a Forgejo-only repo:** a new entry in `local.forgejo_repos` (no `adopt`), plan, apply. It is
+created EMPTY (`auto_init = false`) and ready for a push.
+
+**The mirror-target list derives from git.** Every `github_repository` that `tofu/github` declares
+(its `repos.tf`, plus `.github` in `security.tf`) is parsed out of that root's `*.tf`, so a repo
+scaffolded by `scripts/new-agent-repo.sh` gets its Forgejo target on the next `forgejo-tofu apply`
+with no extra edit. A precondition fails the plan if the parse ever finds fewer names than blocks.
+The org repos that `tofu/github` does not declare (`claude-jail`, `idp-login`, `xrdsst` and the
+three archived ones) are listed in `mirror-targets.tf`. A repo created on GitHub outside
+`tofu/github` gets a line there.
+
+Mirror targets are private, Actions OFF (Forgejo Actions also reads `.github/workflows/`,
+[`docs/ci.md`](../../docs/ci.md) Tier B), issues/PRs/wiki/packages off. They are plain repos, not
+Forgejo pull-mirrors (ADR-173).
+
+## Safety
+
+- `forgejo_repository.repo` carries `prevent_destroy`: dropping an entry fails the plan. Retire a
+  repo with `devbox run forgejo-tofu state rm 'forgejo_repository.repo["<owner>/<repo>"]'` in the
+  same change that drops its entry, then archive or delete it on Forgejo by hand.
+- Every repo CREATED here has `archive_on_destroy = true` (a destroy archives). The eleven adopted
+  repos still hold the import value `false`: flipping it changes only tofu state, but it plans as an
+  in-place update of each live repo, which the adoption apply was not cleared to carry.
+  `prevent_destroy` covers them meanwhile.
+- Mirror targets have `archive_on_destroy = true` and no `prevent_destroy`: a repo leaving GitHub
+  archives its copy instead of blocking every plan.
+
+## Not managed here
+
+- **Actions secrets.** Values would sit in state. Copies of cluster-minted credentials are rows in
+  [`scripts/github-secrets-sync.sh`](../../scripts/github-secrets-sync.sh) (`forgejo:<owner>/<repo>`,
+  `devbox run github-secrets-sync -- --forge forgejo`); a ServiceAccount `ROLLOUT_TOKEN` is minted by
+  hand as its rollout manifest says (e.g. `argocd/resources/teststuff-site/teststuff-site-rollout.yaml`).
+- **The two broken `sleep-lab/{sleep-tracking,snore-recorder}` pull-mirrors** (frozen since 2026-07).
+  Not imported, not deleted: they are retired by hand, together with the `sleep-lab` org, once
+  `teststuffstash/sleep-tracking` and `teststuffstash/snore-recorder` receive their first sync.
+- Org settings of `teststuff` and `idp` (no provider import; see above), users, teams, SSH keys.
