@@ -1086,6 +1086,72 @@ Probe hygiene rules (script files, dry-run under the real interpreter, PROBE-FAI
 empty, kill leftovers by process before re-arming) stay in `meta-state.md` §Re-arm — they are
 per-session practice, re-read at bootstrap.
 
+## GitHub → Forgejo mirror
+
+Insurance against losing the GitHub account: every 6 h (`17 */6 * * *` UTC) a CronJob copies every
+repo of the GitHub org `teststuffstash` — branches, tags and the wiki — into the same-named PRIVATE
+repo of the Forgejo org `teststuffstash` at `https://forgejo.teststuff.net`. Force, never prune: a
+ref deleted on GitHub stays on Forgejo. Forgejo stays a copy, never a read path (FU-007's ruling).
+Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh) and
+[`cronjob.yaml`](../argocd/resources/github-mirror/cronjob.yaml); alerts in
+[`prometheusrule.yaml`](../argocd/resources/github-mirror/prometheusrule.yaml):
+`GithubMirrorCredentialMissing`, `GithubMirrorRunFailing`, `GithubMirrorNotRun`,
+`GithubMirrorRepoStale`, `GithubMirrorRepoWithoutForgejoTarget`.
+
+**The job never creates or deletes a Forgejo repo.** `tofu/forgejo/` owns the repo list (one empty
+private repo per GitHub repo, wiki unit on, Actions off). A new GitHub repo shows up as
+`GithubMirrorRepoWithoutForgejoTarget` until its row is added there and applied; a Forgejo repo
+whose GitHub repo is gone is left alone (`github_mirror_target_without_source`, no alert — keeping
+that copy is the point).
+
+**Credentials** (both Secrets in ns `github-mirror`, mounted as files, optional — a missing one
+makes the run push `github_mirror_credential_present{credential=…} 0` and exit 1):
+
+| Secret | Key | Source |
+|---|---|---|
+| `github-mirror-git` | `GH_TOKEN` | ESO `GithubAccessToken` generator: the `homelab-mirror` App ([`github-apps.yaml`](github-apps.yaml); contents+metadata read, installed on all repos), key in Infisical `MIRROR_GH_APP_PRIVATE_KEY` |
+| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror`, member of a write team (code + wiki, all org repos) — minted by `tofu/forgejo/` |
+
+**Activate the App** (two browser clicks GitHub reserves, the third-party-console class of
+[`secrets.md`](secrets.md) §Minting doctrine — everything else is the script):
+
+```bash
+scripts/github-app-bootstrap.sh homelab-mirror manifest   # writes /tmp/gh-homelab-mirror-manifest.html
+scripts/github-app-bootstrap.sh homelab-mirror catch      # in another shell, then click Create in that page
+# click Install → "All repositories" (the link catch prints)
+scripts/github-app-bootstrap.sh homelab-mirror secrets    # key → Infisical MIRROR_GH_APP_PRIVATE_KEY
+scripts/github-app-bootstrap.sh homelab-mirror register   # ids → github-apps.yaml + un-parks github-mirror-git.yaml
+# PR the diff; after ArgoCD/ESO sync:
+scripts/github-app-bootstrap.sh homelab-mirror verify
+```
+
+**First run** without waiting for the schedule, and reading one:
+
+```bash
+K="devbox run -- kubectl --kubeconfig tofu/kubeconfig -n github-mirror"
+$K create job --from=cronjob/github-mirror first-run && $K logs -f job/first-run
+```
+
+One line per repo (`ok <repo> (+wiki)` / `FAIL <repo>: fetch|push|wiki …`), `DRIFT:` per GitHub
+repo without a target, and a summary. The per-repo state (first seen, last success) is
+`/cache/state.tsv` on the `github-mirror-cache` PVC; losing the PVC costs one full re-fetch.
+
+**Wikis.** Forgejo 15 serves `<repo>.wiki.git` only after the wiki has a page — an HTTP push to a
+never-initialized wiki fails ("Could not read from remote repository"). So when a GitHub wiki exists
+and the Forgejo one does not, the job creates one placeholder page through the API (the one API
+write it makes), then force-pushes the GitHub wiki over it, onto both GitHub's branch (`master`) and
+the Forgejo repo's wiki branch. Needs the Forgejo repo's wiki unit enabled. Verified against
+forgejo-lts 15.0.12 on 2026-12-11; no org repo had a GitHub wiki that day.
+
+**Using the copy** (GitHub gone): `git clone https://forgejo.teststuff.net/teststuffstash/<repo>.git`
+with a Forgejo account that can read the org; repoint `origin`.
+
+**Not copied — residuals, out of scope:** issues, PRs and their review threads (PR refs too: Forgejo
+refuses `refs/pull/*`, "deny updating a hidden ref"), releases and their assets, ghcr images, LFS
+objects (LFS is off on this Forgejo; pointer files are copied), personal-account repos, and an
+off-site copy (Forgejo's `/data` is on Longhorn with the daily Longhorn backup — same building).
+A force-push that REWRITES a GitHub branch is copied as a rewrite (only deletion is withheld).
+
 ## Registry cache
 
 Pull-through mirrors for docker.io, ghcr.io, and mcr.microsoft.com (namespace `registry-cache`).

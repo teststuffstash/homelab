@@ -130,7 +130,7 @@ MAP=(
   "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
   "agents-registration-lint:^(agents/|tofu/github/)"
-  "github-apps-lint:^(agents/|scripts/|docs/github-apps)"
+  "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"
   "prompt-transport-lint:^(agents/|argocd/|scripts/)"
   "py-compile-lint:\.py$"
   # every tracked shell file + the lint itself (the replay suite also runs it, fixtures/sigpipe-lint/)
@@ -190,6 +190,9 @@ MAP=(
   # pre-push hook's --push-gates run these rows; GitHub's `ci` does not.
   "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
   "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
+  # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
+  # creation, the metrics contract). No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
+  "-- bash argocd/resources/github-mirror/mirror-test.sh:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
   # the self-test's only inputs are scripts/pr-wait.sh + scripts/pr-wait-test.sh (2026-10-04)
   "pr-wait-test:^scripts/pr-wait"
   # The launch island's gate (islands/launch/scripts/ci.sh: uv sync, ruff, the 12 gateway-admit replay rows

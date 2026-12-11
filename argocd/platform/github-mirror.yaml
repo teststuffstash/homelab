@@ -1,0 +1,28 @@
+# GitHub → Forgejo mirror — a 6-hourly CronJob copying every repo (heads, tags, wiki) of the GitHub
+# org teststuffstash into the same-named Forgejo repo, force and never prune, and reporting GitHub
+# repos with no Forgejo copy (insurance against losing the GitHub account). Raw manifests in
+# argocd/resources/github-mirror/; operating recipe in docs/runbook.md §GitHub → Forgejo mirror.
+# Wave 4: needs ESO (both tokens, the App-token generator) and the monitoring CRDs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: github-mirror
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/teststuffstash/homelab.git
+    targetRevision: master
+    path: argocd/resources/github-mirror
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: github-mirror
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 15s, factor: 2, maxDuration: 5m }

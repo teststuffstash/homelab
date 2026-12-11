@@ -64,6 +64,7 @@ spec:
     - name: perNamespace
       expression: >-
         {
+          'github-mirror': ['GITHUB_MIRROR_FORGEJO_TOKEN', 'MIRROR_GH_APP_PRIVATE_KEY'],
           'openrouter-operator': ['OPENROUTER_MANAGEMENT_KEY'],
           'oracle-fleet': ['CNPG_BACKUP_ORACLE_FLEET_KEY_ID', 'CNPG_BACKUP_ORACLE_FLEET_SECRET',
                            'ORACLE_FEEDBACK_PG_APPLIER_PASSWORD', 'ORACLE_FEEDBACK_PG_RO_PASSWORD',
