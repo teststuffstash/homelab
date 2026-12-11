@@ -39,8 +39,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   operator's call. Gateway rollouts drop in-flight sessions for ~4 min (single Recreate replica) — FU-271 sighting.
   hp-01: image-GC floor 60/50 live on every metal node (#4274), default disk 79 → 31 %, alert cleared.
   OPERATOR QUESTIONS LEFT OPEN (oracle handoffs, answers in oracle `done/`): a research-ride route from intake
-  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes). PyPI-cache leg + index env
-  for the intake sitting: PR #4324 (seat subagent, armed) — confirm it merged. Goal-end design parked:
+  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes). (PyPI-cache leg + index env
+  for the intake sitting: done, #4324.) Goal-end design parked:
   `docs/spikes/goal-end-conditions.md`. `ci.yaml` has no `node-recreate-self-test` step (operator-direct
   file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
