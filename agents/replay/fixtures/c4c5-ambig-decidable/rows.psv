@@ -30,8 +30,8 @@ block-class-malformed | strike-resumable |       |      | block-class-malformed
 strike-resumable-markdown | strike-resumable-markdown |       |      | strike-resumable
 # strike-no-resumable = the SAME world, but #329's AGENT_STRIKE comment carries NO
 #                     `Resumable branch pushed:` line at all: the extraction yields an EMPTY
-#                     work-branch (no partial match, no `**`) and the issue is held as today.
-strike-no-resumable | strike-no-resumable |       |      | no-strike
+#                     work-branch (no partial match, no `**`); quiet past C4C5_PERSIST_S with nothing merged into the base and no origin branch → ABANDONED, the plain c4c5-redispatch unit (homelab#3774; until then this row expected `no-strike`).
+strike-no-resumable | strike-no-resumable |       |      | goal-abandoned
 # report-resumable   = #329 has AGENT_REPORT: (deliberate stop) + Resumable branch pushed: →
 #                     decidable: emits C4/C5 unit with work-branch. Same behaviour as the
 #                     AGENT_STRIKE path — the finalizer writes the same line to both comment
@@ -63,3 +63,9 @@ goal-refs-probe-fail | no-strike |       | STUB_GH_api_repos_teststuffstash_home
 # goal-child-recent = the no-strike world, #329 touched "now": inside the C4C5_PERSIST_S guard the
 #                     evidence is not read at all — the HELD stream byte-for-byte (`no-strike.txt`).
 goal-child-recent | no-strike | gh/issue-list-inprog.json @ patches/goal-child-recent.jq |      | no-strike
+# strike-no-resumable-recent = CONTROL: the strike-no-resumable world, #329 touched "now" — inside
+#                     C4C5_PERSIST_S the evidence is not read: the HELD stream (`no-strike.txt`).
+strike-no-resumable-recent | strike-no-resumable | gh/issue-list-inprog.json @ patches/goal-child-recent.jq |      | no-strike
+# report-no-resumable = CONTROL: the same world with the terminal comment an AGENT_REPORT: (a
+#                     deliberate stop) that carries no resumable line — stays HELD (`no-strike.txt`).
+report-no-resumable | strike-no-resumable | gh/api-repos-teststuffstash-homelab-issues-329-comments-per-page-100.json @ patches/report-no-resumable.jq |      | no-strike
