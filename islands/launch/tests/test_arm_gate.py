@@ -8,8 +8,10 @@ import pytest
 
 import test_arm_cases
 import test_arm_open_pr_cases
+import test_arm_override_cases
 from gh_worlds import load_gh_world
-from launch.arm import derive_no_arm, fix_round_no_arm
+from launch.argv import parse_argv
+from launch.arm import base_and_no_arm, derive_no_arm, fix_round_no_arm
 from launch.duplicate import open_prs_call
 from page import table_under
 from test_arm_cases import CASES, DISPATCH, ROWS
@@ -118,3 +120,50 @@ def test_no_environment_read_and_no_output(monkeypatch: pytest.MonkeyPatch, caps
     assert fix_round_no_arm("o/r", "b", "", answer_with({open_prs_call("o/r"): [pr(1, "b", MAJOR_LABELS)]})) == "1"
     out = capsys.readouterr()
     assert out.out == "" and out.err == ""
+
+
+def test_the_override_table_has_8_rows_and_their_cases() -> None:
+    rows = table_under("The base and the overrides", page=DISPATCH)
+    ids = [r.id for r in rows]
+    other = {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
+    assert len(rows) == 8 and len(set(ids)) == 8 and not set(ids) & (set(CASES) | other)
+    marks = test_arm_override_cases.test_arm_override.pytestmark[0]
+    assert marks.args[0] == "case_id"
+    params = marks.args[1]
+    assert [p.id for p in params] == ids == test_arm_override_cases.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert {r["world"] for r in rows} == {"launcher-vars"}
+
+
+def test_the_flags_parse_as_the_cases_need() -> None:
+    assert parse_argv([]).ref is None
+    assert parse_argv([]).no_arm is False
+    assert parse_argv(["--ref", "master"]).ref == "master"
+    assert parse_argv(["--no-arm"]).no_arm is True
+
+
+def test_the_stated_base_and_arming() -> None:
+    assert base_and_no_arm(None, "", "fix", False) == ("master", "")
+    assert base_and_no_arm(None, "feature-x", "fix", False) == ("feature-x", "1")
+    assert base_and_no_arm("feature-y", "", "fix", False) == ("feature-y", "1")
+    assert base_and_no_arm("master", "master", "research", False) == ("master", "1")
+    assert base_and_no_arm("goal/1-a", "feature-x", "research", True) == ("goal/1-a", "1")
+    assert base_and_no_arm("", "goal/1-a", "fix", False) == ("", "1")
+
+
+def test_without_the_flag_the_arming_is_the_bases() -> None:
+    for ref, declared, recipe in ((None, "", "fix"), ("goal/1-a", "", "research"), (None, "feature-x", "fix")):
+        base, no_arm = base_and_no_arm(ref, declared, recipe, False)
+        assert no_arm == derive_no_arm(base, recipe)
+
+
+def test_no_arm_flag_reads_no_list() -> None:
+    calls: list[str] = []
+
+    def read(call: str):
+        calls.append(call)
+        raise RuntimeError("boom")
+
+    _, no_arm = base_and_no_arm(None, "", "fix", True)
+    assert fix_round_no_arm("o/r", "b", no_arm, read) == "1"
+    assert calls == []

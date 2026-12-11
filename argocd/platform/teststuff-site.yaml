@@ -1,0 +1,41 @@
+# site.homelab.teststuff.net — Teststuff OÜ's consulting site, INTERNAL PREVIEW (Forgejo
+# rasmus/teststuff-site; static pages, CI-gated by its test/public-safety.sh). LAN/VPN-only on purpose:
+# the public teststuff.net apex is a separate, later decision (a PublicRoute claim), not this app.
+# The repo's `ship` workflow pushes registry.teststuff.net/teststuff-site:main and rolls
+# deploy/teststuff-site by patching its pod template annotations; those annotations are ignored here
+# so selfHeal does not revert (and re-roll) every release. ArgoCD never reads Forgejo (FU-007) — only
+# these manifests, from GitHub.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: teststuff-site
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # after gateway-api-crds (ReferenceGrant)
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/teststuffstash/homelab.git
+    targetRevision: master
+    path: argocd/resources/teststuff-site
+    directory: { recurse: false }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: teststuff-site
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: teststuff-site
+      jsonPointers:
+        - /spec/template/metadata/annotations
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 5
+      backoff: { duration: 15s, factor: 2, maxDuration: 5m }

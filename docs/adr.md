@@ -3075,7 +3075,8 @@ stale armed `deps-review`, worker or seat PR is still its own lane's; widen (4) 
 **Status:** Accepted (operator, 2026-11-11: "if I don't like it I can always push to master").
 **Decision:** an [island intake](glossary.md) sitting may close, fold and rewrite an issue filed
 under the operator's login, weighted by age: old and stale, a free hand on the evidence; recent,
-light editing only, and a would-be close is `seat`. Any other human's issue stays `seat`. Every such
+light editing only, and a would-be close is `seat` — except an input the `goal` outcome absorbed, which
+closes at any age with a pointer to its Goal (2026-12-10: its body is untouched). Any other human's issue stays `seat`. Every such
 write is reversible from the comment and edit history. Re-reading the waits an earlier ruling left
 (`agent/blocked`, `intake: seat`) is part of the sitting. Mechanism:
 [`gateway/intake.md`](../islands/intake/rules/intake.md) §Hard limits and procedure step R; evidence:

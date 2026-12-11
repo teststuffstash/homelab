@@ -1352,14 +1352,16 @@ if [ "$SOURCE" = pile ]; then
   # UNLESS a target the wait names (`_refs`) or the newest such receipt line names in its `refs` (this repo's
   # only) closed or merged after the newest such receipt: the fact the
   # `unchanged` tested has moved since, so the receipt no longer hides it — and so has a `standing` row
-  # whose person's comment (`answered`) is newer than that receipt. Only the hidden waits' targets
+  # whose person's comment (`answered`) is newer than that receipt. A receipt's time is when its sitting
+  # READ the pile (`selected_at`), not when it wrote the receipt (`ts`, the fallback for receipts without
+  # one): an answer or a landing during the sitting is one it never saw. Only the hidden waits' targets
   # are read (ref_states, one batched call; none when nothing hidden names one).
   # shellcheck disable=SC2016  # a jq program, not a shell expansion
   JQ_LASTREAD='def lastread($r): [ $r[] | select(.schema == "island-intake-receipt/v1" and .mode == "apply")
-      | ((.ts // "") | (try fromdateiso8601 catch 0)) as $t | select($t >= ($now - $every * 86400))
+      | ((.selected_at // .ts // "") | (try fromdateiso8601 catch 0)) as $t | select($t >= ($now - $every * 86400))
       | .ruled[]? | select(.outcome != "deferred") | {id: .input, t: $t} ] | group_by(.id) | map({(.[0].id): (map(.t) | max)}) | add // {};
     def lastrefs($r): [ $r[] | select(.schema == "island-intake-receipt/v1" and .mode == "apply")
-      | ((.ts // "") | (try fromdateiso8601 catch 0)) as $t | select($t >= ($now - $every * 86400))
+      | ((.selected_at // .ts // "") | (try fromdateiso8601 catch 0)) as $t | select($t >= ($now - $every * 86400))
       | .ruled[]? | select(.outcome != "deferred") | {id: .input, t: $t, refs: (.refs // [])} ] | group_by(.id)
       | map({(.[0].id): (sort_by(.t) | last | .refs)}) | add // {};
     def targets($w; $lre): ($w._refs + (($lre[$w.id] // []) | map(select(type == "string" and startswith($repo + "#"))
