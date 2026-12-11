@@ -21,12 +21,20 @@ the credential. The credential is the owner identity `rasmus`, but not the walle
 `forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*` token is
 swept by the next run. One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
+A second identity serves only the `forgejo.admin` provider alias (`users.tf` — creating a user
+needs an instance admin, and `rasmus` is not one): the chart admin `forgejo_admin`, whose password
+the script reads from the k8s Secret `forgejo/forgejo-admin-creds` (the main root's
+`random_password`, `tofu/forgejo.tf`) with the jail kubeconfig. Same per-run token pattern, scopes
+`write:admin read:user`. It reaches tofu as the **ephemeral** variable `forgejo_admin_token`, so it
+is in neither a saved plan nor the state.
+
 ## What it manages
 
 | File | What | How it got here |
 |---|---|---|
 | `repos.tf` | the repos that live **only on Forgejo** (`rasmus/*`, `teststuff/*`, `idp/idp-bootstrap`) — one map entry each | eleven ADOPTED by `import` blocks on 2026-12-11 (zero changes); `teststuff/teststuff-site` created here |
 | `mirror-targets.tf` | org `teststuffstash`'s 20 EMPTY repos, one per GitHub `teststuffstash` repo, same names | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
+| `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
 | `orgs.tf` | org `teststuffstash` (created, managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
 
 **Add a Forgejo-only repo:** a new entry in `local.forgejo_repos` (no `adopt`), plan, apply. It is
@@ -43,6 +51,22 @@ three archived ones) are listed in `mirror-targets.tf`. A repo created on GitHub
 Mirror targets are private, Actions OFF (Forgejo Actions also reads `.github/workflows/`,
 [`docs/ci.md`](../../docs/ci.md) Tier B), issues/PRs/wiki/packages off. They are plain repos, not
 Forgejo pull-mirrors (ADR-173).
+
+## The copy job's push token (not in tofu)
+
+```bash
+devbox run forgejo-tofu rotate-mirror-token   # mint → prove → Infisical → revoke the older ones
+```
+
+The `github-mirror` user's token (scope `write:repository` only) is minted by
+`scripts/forgejo-tf.sh rotate-mirror-token`, not by a `forgejo_personal_access_token` resource, so
+its value never sits in tofu state. The script mints it as the admin with `Sudo: github-mirror`,
+checks that it lists the `teststuffstash` repos (200) and is refused a repo create (403), writes it to
+Infisical `GITHUB_MIRROR_FORGEJO_TOKEN` (`scripts/infisical-secret.sh`, read back), and only then
+revokes the user's older `github-mirror-push-*` tokens. Re-running it rotates the token. ESO
+(`argocd/resources/github-mirror/externalsecret.yaml`, refresh 1 h) carries it to the Secret
+`github-mirror/github-mirror-forgejo`. The user's password is a `random_password` nobody holds,
+kept only in the encrypted state; the bot never uses it.
 
 ## Safety
 
