@@ -19,7 +19,7 @@ dig-explained: CronJobNeverSucceeded, GithubMirrorCredentialMissing — the gith
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
 - **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173; FU-007).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
-  forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash` + 20 empty copy targets, `teststuff/teststuff-site`
+  forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash-mirror` (renamed in place, #4351) + 20 empty copy targets, `teststuff/teststuff-site`
   publishing). Sync job merged INERT (#4346, ns `github-mirror`, every 6 h). OWED: (a) OPERATOR — the `homelab-mirror` App:
   `scripts/github-app-bootstrap.sh homelab-mirror manifest|catch|secrets|register|verify` (runbook §GitHub → Forgejo mirror);
   (b) DONE #4350 — bot `github-mirror` + write team in tofu, token via `devbox run forgejo-tofu rotate-mirror-token`
