@@ -583,6 +583,7 @@ is stale, so it cannot drift the way the prose register did.
 | `route-request/labels` | actions | - | `agents/agent-session.sh` | - |
 | `route-request/workbranch-tight` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-adhoc` | actions | - | `agents/agent-session.sh` | - |
+| `router-report-gateway-served` | table | - | `agents/agent-session.sh` | - |
 | `router-report-no-ref` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-session-ref` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-strike-by-pod` | actions | - | `agents/agent-session.sh` | - |

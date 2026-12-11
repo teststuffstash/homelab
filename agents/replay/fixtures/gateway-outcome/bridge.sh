@@ -17,6 +17,12 @@ curl() {
     case "$_a" in http*) _u="$_a";; esac
     _prev="$_a"
   done
+  # homelab#4319: the session-row read before the release (no -d, the bare /sessions/<id> URL) —
+  # recorded as a GET and answered with the row's fields the launcher reads (model, tokens_out).
+  case "$_u" in */sessions/0123abcd)
+    printf 'CALL curl GET %s\n' "$_u" >> "$REPLAY_ACTIONS"
+    printf '{"id":"0123abcd","model":"opencode-go/minimax-m4","requests":3,"tokens_out":812}'; return 0;;
+  esac
   printf 'CALL curl POST %s %s\n' "$_u" "$_d" >> "$REPLAY_ACTIONS"
   [ -z "$GW_OUTCOME_FAILS" ] || return 22
   # a `clean` outcome never counts a strike (sessions.schema.json x-scope clean: null) — the row's

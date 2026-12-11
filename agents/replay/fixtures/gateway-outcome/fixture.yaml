@@ -7,7 +7,9 @@
 #     the stats line; a tasked ride that did not strike → `clean`; a key-class marker → nothing;
 #   • an AD-HOC ride → `clean` when its stats line says `exit_status: clean` or its pod Succeeded,
 #     else NO report (its task key is shared by every ad-hoc ride);
-#   • then the session is RELEASED (the DELETE) — after the report, never before;
+#   • then the session row is READ (GET /sessions/<id> — the served model for the old router's
+#     report, homelab#4319; pinned end to end by router-report-gateway-served);
+#   • then the session is RELEASED (the DELETE) — after the report and the read, never before;
 #   • a counted strike (the answer's `strike`) on a tasked ride with salvage none and attempt ≤
 #     AGENT_GATEWAY_AUTO_ATTEMPTS (2) → the launcher re-enters itself with the SAME argv and
 #     AGENT_GATEWAY_ATTEMPT + 1, and exits with the re-entry's code; otherwise one line, no retry.
