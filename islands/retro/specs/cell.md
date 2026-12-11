@@ -25,7 +25,7 @@ the shared helper `agents/gateway-admit.sh`; the brief templates `docs/agents/re
 | [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-gateway-cell`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
 | [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-key`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
 | [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
-| [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-window-run-id` lines of `agents/retro-session.sh`) |
 | [RETRO-REPORT-FLOOR](#retro-report-floor) | `$defs.report_floor` | `1` with one reason line | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
 | [RETRO-CELL-SELFCHECK](#retro-cell-selfcheck) | `$defs.cell_step` | `1` no report | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
 
@@ -154,18 +154,18 @@ launch island's `argv-payload/retro-handoff` family.
 
 ## RETRO-CELL-RUNID
 
-The cell's run id is the frozen bundle's `run_id` when present (it must match `r[1-9][0-9]*`, else the
-cell refuses with exit 1 and no run id), so a report PR still unmerged when a retry fires keeps its number; only a bare
-invocation counts the committed reports. The task key is `retro-rN` for the stack's own series and
-`retro-<series>-rN` for a named one (`-xrev` appended on a cross-review), so two series never share a
-transcript prefix.
+The cell's run id is the frozen bundle's `run_id` when present (it must match `r[1-9][0-9]*` as a whole, else the cell refuses with exit 1 and no run id), so a report PR still unmerged when a retry fires keeps its number; only an invocation with no frozen run id (no bundle, or a bundle without a `run_id`) takes the counted one: the number after the last committed report of the series (unverified — expected to hold; the count is an input of every row). The task key is `retro-rN` for the stack's own series and `retro-<series>-rN` for a named one, with `-xrev` appended on a cross-review (unverified for a named series' cross-review — expected to be `retro-<series>-rN-xrev`; no row), ⚖ rN being the cell's run id, so two series never share a transcript prefix (unverified — expected to hold; no row reads a prefix).
 
-**World: [local-store](worlds/README.md)** — the `retro-window-run-id` clause run alone. `—` in `RUN_ID?` = no run id.
+**World:** none — every input is a cell of the row, and `—` in `world` = the row runs in no world. `bundle_run_id` is the frozen bundle's `run_id`; `—` = no frozen run id (no bundle, or a bundle without a `run_id`). `counted_run_id` is the run id counted from the committed reports. `series` names a named series; `—` = the stack's own series. `review` says whether the leg is a cross-review. `—` in `RUN_ID?` and in `task_key?` = the cell refuses: no run id and no task key. `rc?` is this requirement's refusal only: `1` when the frozen run id is refused, else `0` (a leg refused for another reason, such as a retro leg with no bundle, has no row here).
 
-| description | world | bundle_run_id | counted_run_id | RUN_ID? | rc? |
-|---|---|---|---|---|---|
-| ⚖ the frozen run id wins | local-store | r99 | r6 | r99 | 0 |
-| an injected run id is refused | local-store | `r99; malicious` | r6 | — | 1 |
+| description | world | bundle_run_id | counted_run_id | series | review | RUN_ID? | task_key? | rc? |
+|---|---|---|---|---|---|---|---|---|
+| ⚖ the frozen run id wins | — | r99 | r6 | — | no | r99 | `retro-r99` | 0 |
+| an injected run id is refused | — | `r99; malicious` | r6 | — | no | — | — | 1 |
+| no frozen run id | — | — | r6 | — | no | r6 | `retro-r6` | 0 |
+| a run id of zero is refused | — | r0 | r6 | — | no | — | — | 1 |
+| ⚖ a named series has its own key | — | r99 | r6 | feedback-triage | no | r99 | `retro-feedback-triage-r99` | 0 |
+| a cross-review | — | — | r6 | — | yes | r6 | `retro-r6-xrev` | 0 |
 
 ## RETRO-REPORT-FLOOR
 
