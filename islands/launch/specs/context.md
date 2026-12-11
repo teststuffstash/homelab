@@ -78,13 +78,15 @@ Legend: `directive` = what the directive's two reads left (`read` = both answere
 
 | description | world | directive | fix_round | ci_red | index? | files? | rc? |
 |---|---|---|---|---|---|---|---|
-| a first round | launcher-vars | read | — | — | `index.txt  OK` + `issue.md  OK` | `index.txt`, `issue.md` | — |
-| a fix round with every item | launcher-vars | read | `pr.md  OK` + `reviews.md  OK` + `arbitration.md  OK` | `ci-failure.md  OK` | `index.txt  OK` + `issue.md  OK` + `pr.md  OK` + `reviews.md  OK` + `arbitration.md  OK` + `ci-failure.md  OK` | `index.txt`, `issue.md`, `pr.md`, `reviews.md`, `arbitration.md`, `ci-failure.md` | — |
+| a first round ⚖ | launcher-vars | read | — | — | `index.txt  OK` + `issue.md  OK` | `index.txt`, `issue.md` | — |
+| a fix round with every item ⚖ | launcher-vars | read | `pr.md  OK` + `reviews.md  OK` + `arbitration.md  OK` | `ci-failure.md  OK` | `index.txt  OK` + `issue.md  OK` + `pr.md  OK` + `reviews.md  OK` + `arbitration.md  OK` + `ci-failure.md  OK` | `index.txt`, `issue.md`, `pr.md`, `reviews.md`, `arbitration.md`, `ci-failure.md` | — |
 | a fix round with no ruling and no failing check | launcher-vars | read | `pr.md  OK` + `reviews.md  OK` + `arbitration.md  MISSING  No ARBITRATE marker found on issue or PR comments` | `ci-failure.md  MISSING  No failing check runs found` | `index.txt  OK` + `issue.md  OK` + `pr.md  OK` + `reviews.md  OK` + `arbitration.md  MISSING  No ARBITRATE marker found on issue or PR comments` + `ci-failure.md  MISSING  No failing check runs found` | `index.txt`, `issue.md`, `pr.md`, `reviews.md` | — |
 | a fix round whose PR cannot be read | launcher-vars | read | `pr.md  MISSING  HTTP error or empty response from pulls/4193` + `reviews.md  OK` + `arbitration.md  OK` | `ci-failure.md  MISSING  PR head unreadable` | `index.txt  OK` + `issue.md  OK` + `pr.md  MISSING  HTTP error or empty response from pulls/4193` + `reviews.md  OK` + `arbitration.md  OK` + `ci-failure.md  MISSING  PR head unreadable` | `index.txt`, `issue.md`, `reviews.md`, `arbitration.md` | — |
-| the directive deferred | launcher-vars | deferred | not read | not read | — | — | 0 (deferred) |
-| the fix round deferred | launcher-vars | read | deferred | not read | — | — | 0 (deferred) |
-| the ci-red read deferred | launcher-vars | read | `pr.md  OK` + `reviews.md  OK` + `arbitration.md  OK` | deferred | — | — | 0 (deferred) |
+| the directive deferred ⚖ | launcher-vars | deferred | not read | not read | — | — | 0 (deferred) |
+| the fix round deferred ⚖ | launcher-vars | read | deferred | not read | — | — | 0 (deferred) |
+| the ci-red read deferred ⚖ | launcher-vars | read | `pr.md  OK` + `reviews.md  OK` + `arbitration.md  OK` | deferred | — | — | 0 (deferred) |
+
+⚖ The index's order is fixed — `index.txt`, `issue.md`, `pr.md`, `reviews.md`, `arbitration.md`, `ci-failure.md` — and a ride that is not a fix round lists only the first two. Not taken: an index that lists only the items present or varies by ride. Of several deferrals the first in read order is the dispatch's line, because the launcher stops at the first read that defers. Not taken: reporting every deferred read. The rows are in `launcher-vars`: what each item's read left is the row's whole condition. Not taken: replaying recorded GitHub worlds for these rows.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
