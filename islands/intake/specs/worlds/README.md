@@ -4,7 +4,7 @@ A **world** is a named, recorded state of a surface the sitting talks to: expect
 function of (identity, world). Worlds are mined from the live surface, never invented
 ([../../../README.md](../../../README.md) §Built from the specs, never copied). Most of
 [access.md](../access.md)'s rows run over **the declared records** at the commit under test (the
-rulesets, the manifest, the mint site, the App declaration, the gateway policy) — read in place,
+rulesets, the manifest, the mint site, the App declaration, the gateway policy, the selector's island table and the facts files `docs/intake/<island>.md`) — read in place,
 no copy here. This directory holds only the GitHub answers.
 
 ## create-ref-refused-2026-11-22
