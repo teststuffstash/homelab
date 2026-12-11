@@ -135,6 +135,10 @@ credential on it is made in its web UI.
   `forgejo:` rows of `scripts/github-secrets-sync.sh`. Each run asks for exactly the scopes it
   needs. The two roots it mints from are the wallet's `forgejo-rasmus-password` (the owner
   identity) and the k8s Secret `forgejo/forgejo-admin-creds` (the chart admin, main root).
+- **The operator identity's keys are declared.** User `rasmus`'s SSH key and GPG key are
+  resources in [`tofu/forgejo/keys.tf`](../tofu/forgejo/keys.tf), public halves in git; the
+  private halves are the wallet's `forgejo-keys` attachments (`scripts/wallet-files.sh` →
+  `~/.claude/homelab-forgejo/`). Rotation = new pair into the wallet, new public file, apply.
 - A run that is killed leaves its token behind; the tool's next run revokes it (the token name
   carries the tool's prefix and a UTC stamp).
 

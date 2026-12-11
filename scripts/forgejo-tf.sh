@@ -5,13 +5,13 @@
 #     devbox run forgejo-tofu plan          # or: apply / state list / <any tofu subcommand + args>
 #
 # Credential: the owner identity (`rasmus`). No stored API token: each run mints a short-lived one
-# with exactly the scopes this root needs (write:organization, write:repository, read:user) under
+# with exactly the scopes this root needs (write:organization, write:repository, write:user — the last for keys.tf's GPG key) under
 # basic auth from the wallet's `forgejo-rasmus-password`, and revokes it on exit
 # (scripts/forgejo-run-token.sh — the library github-secrets-sync.sh's Forgejo rows share).
 # A run killed before its trap fired leaves a `forgejo-tf-*` token behind; the next run sweeps it.
 # The password and the token never reach argv: curl reads them from 0600 files.
 #
-# A SECOND identity serves only the `forgejo.admin` provider alias (users.tf — creating a user needs
+# A SECOND identity serves only the `forgejo.admin` provider alias (users.tf, keys.tf's SSH key — creating a user needs
 # an instance admin): the chart admin `forgejo_admin`, password read from the k8s Secret
 # forgejo/forgejo-admin-creds with the jail kubeconfig; same per-run token, scopes write:admin read:user.
 #
@@ -80,7 +80,7 @@ else _kc() { devbox run --quiet -- kubectl --kubeconfig "$ROOT/tofu/kubeconfig" 
 export FJ_SWEEP_AGE=14400 # read by the library
 if [ -z "${FORGEJO_API_TOKEN:-}" ] && [ "${1:-}" != rotate-mirror-token ]; then
   fj_owner_basic "$_tmp/basic" "$FJ_USER" || exit 1
-  fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- '["write:organization","write:repository","read:user"]' || exit 1
+  fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- '["write:organization","write:repository","write:user"]' || exit 1
   FORGEJO_API_TOKEN=$FJ_TOKEN
 fi
 [ "${1:-}" = rotate-mirror-token ] || export FORGEJO_API_TOKEN

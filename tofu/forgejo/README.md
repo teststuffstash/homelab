@@ -16,13 +16,13 @@ devbox run forgejo-tofu apply            # or: plan -out=<file>, then apply <fil
 `scripts/forgejo-tf.sh` does the rest: a currency guard (refuses while `origin/master` has commits
 under `tofu/forgejo` or `tofu/github` that this checkout lacks), the Garage state env, and
 the credential. The credential is the owner identity `rasmus`, with no stored API token: each run
-mints a token scoped to `write:organization write:repository read:user` under basic auth from the
+mints a token scoped to `write:organization write:repository write:user` under basic auth from the
 wallet's `forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*`
 token is swept by the next run (the shared library
 [`scripts/forgejo-run-token.sh`](../../scripts/forgejo-run-token.sh),
 [`docs/secrets.md`](../../docs/secrets.md) §Forgejo access). One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
-A second identity serves only the `forgejo.admin` provider alias (`users.tf` — creating a user
+A second identity serves only the `forgejo.admin` provider alias (`users.tf`, and the SSH key in `keys.tf` — creating a user
 needs an instance admin, and `rasmus` is not one): the chart admin `forgejo_admin`, whose password
 the script reads from the k8s Secret `forgejo/forgejo-admin-creds` (the main root's
 `random_password`, `tofu/forgejo.tf`) with the jail kubeconfig. Same per-run token pattern, scopes
@@ -37,6 +37,7 @@ is in neither a saved plan nor the state.
 | `mirror-targets.tf` | org `teststuffstash-mirror`'s copy targets, one per GitHub `teststuffstash` repo, same names, created EMPTY; plus the retired copies (GitHub repo gone), kept and archived | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
 | `private.tf` | reads the private list `.private/repos.yaml` | fetched per run by `scripts/forgejo-tf.sh` |
 | `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash-mirror` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
+| `keys.tf` | the operator identity's public keys on user `rasmus`: SSH key `jail-rasmus` (git over SSH; the same key is the management box's `operator.pub`) and the GPG key commits to Forgejo remotes are signed with. Public halves in `keys/`; private halves are the wallet's `forgejo-keys` attachments | registered by hand in 2026-06 and 2026-10; the provider cannot import a key, so both were deleted and re-created here on 2026-12-11. A changed key file plans as destroy + create: that is the rotation |
 | `orgs.tf` | org `teststuffstash-mirror` (created 2026-12-11 as `teststuffstash`, renamed in place the same day; managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
 
 **The private list.** This repo is public, so the repo names that describe the household rather
@@ -114,4 +115,5 @@ kept only in the encrypted state; the bot never uses it.
 - **The two broken `sleep-lab/{sleep-tracking,snore-recorder}` pull-mirrors** (frozen since 2026-07).
   Not imported, not deleted: they are retired by hand, together with the `sleep-lab` org, once
   `teststuffstash-mirror/sleep-tracking` and `teststuffstash-mirror/snore-recorder` receive their first sync.
-- Org settings of `teststuff` and `idp` (no provider import; see above), users, teams, SSH keys.
+- Org settings of `teststuff` and `idp` (no provider import; see above), and the account `rasmus`
+  itself (its password is the wallet's `forgejo-rasmus-password`).
