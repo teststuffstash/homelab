@@ -17,15 +17,18 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173; FU-007).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
+- **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
   forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash-mirror` (renamed in place, #4351) + 20 empty copy targets, `teststuff/teststuff-site`
   publishing). Sync job LIVE (#4346, ns `github-mirror`, every 6 h): the `homelab-mirror` App is registered (#4355), first run 12-11 16:31Z
   synced 20/20. Default-branch fix #4356 (homelab copy repaired; alert `GithubMirrorDefaultBranchMismatch`). Private repo
   names live in Forgejo `teststuff/homelab-private` `forgejo/repos.yaml` (#4357; checkout `/workspace/homelab-private`;
   the wrapper fetches it per run); `presentations`/`therapy`/`car-fleet` deleted on GitHub 12-11, copies kept archived. OWED:
   (b) DONE #4350 — bot `github-mirror` + write team in tofu, token via `devbox run forgejo-tofu rotate-mirror-token`
-  (in the cluster Secret); (c) operator-direct: `.github/renovate-global.json` foreign-roots += `tofu/forgejo/**`, a `ci.yaml` step for
-  `argocd/resources/github-mirror/mirror-test.sh`; (d) after the first full sync retire the two `sleep-lab` pull-mirrors.
+  (in the cluster Secret); (c) DONE direct `cffebf4ef` — Renovate foreign-roots += `tofu/forgejo/**`, `ci.yaml` step `github-mirror-test`;
+  (d) DONE — `sleep-lab` mirrors + org deleted, FU-007 archived. OPEN: Forgejo access as code (jail bots, launch-minted
+  tokens, operator keys in tofu; drop `FORGEJO_TOKEN`) — design delivered to the operator 12-11, four rulings awaited
+  (boundary rule, which seats scoped, bot signing, stray tokens `gitsyncmarks`/`registry-write`); live token
+  `teststuff-bootstrap` (org-create scope, unused) awaits the operator's word to revoke.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a

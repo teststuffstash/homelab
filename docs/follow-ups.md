@@ -334,16 +334,6 @@ six OVERSIZE items pointer-ized into
       once soaked, drop the dead CNP LAN-resolver DNS leg and the `endpoints`-read grants. Relates
       FU-116, FU-187.
 
-- [ ] **FU-007** — **Forgejo = major-outage FALLBACK ONLY (operator ruling 2026-09-13, after
-      looking at it more than once): keep the cluster alive with the bare minimum during a GitHub
-      outage — never the live read path.** The loop and its permissions are GitHub-native; a
-      primary-git flip multiplies complexity for no day-to-day gain. WAN minimization is done IN
-      GitHub instead: authenticated, on-change fetches everywhere (PR#1333 for the loops; the
-      management box's `mgmt_clone` fetched anonymously every 5 min from two loops ≈576/day — fixed
-      2026-09-13). History: the `sleep-lab` pull-mirrors broke at the 2026-08-04 DB migration
-      (`SyncMirrors`; fix = the idp session's orphaned-repo recipe). **Next:** once `argocd/resources/github-mirror/` (#4346) syncs into the
-      `tofu/forgejo` targets (ADR-173, #4347), retire the two `sleep-lab` pull-mirrors by hand;
-      the cutover recipe in `argocd/README.md` §Forgejo cutover stays an emergency procedure.
 - [ ] **FU-010** — Infisical↔CNPG uses `sslmode=disable` (node-pg rejects CNPG's self-signed
       cert). Fine pod-to-pod; revisit if Cilium transparent encryption lands.
 - [ ] **FU-323** — **Prod Postgres frozen at 18.3; `imageName` undeclared for three of four clusters.**
