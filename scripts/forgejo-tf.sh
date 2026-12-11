@@ -12,8 +12,8 @@
 # once it is four hours old (FJ_SWEEP_AGE below).
 # The password and the token never reach argv: curl reads them from 0600 files.
 #
-# A SECOND identity serves only the `forgejo.admin` provider alias (users.tf — creating a user needs
-# an instance admin): the chart admin `forgejo_admin`, password read from the k8s Secret
+# A SECOND identity serves only the `forgejo.admin` provider alias (users.tf: creating a user needs
+# an instance admin; keys.tf: the provider registers a named user's SSH key through the admin API): the chart admin `forgejo_admin`, password read from the k8s Secret
 # forgejo/forgejo-admin-creds with the jail kubeconfig; same per-run token, scopes write:admin read:user.
 #
 # Private input: the repo names this public repo does not publish live in the private Forgejo repo
@@ -27,7 +27,9 @@
 #                                                   # (no tofu; see that block below — re-run = rotate)
 #
 # Overrides: FORGEJO_HOST (default https://forgejo.teststuff.net), FORGEJO_TF_USER (default rasmus),
-# a pre-set FORGEJO_API_TOKEN (skips the mint — you own its lifecycle), FORGEJO_TF_ALLOW_STALE=1.
+# a pre-set FORGEJO_API_TOKEN (skips the mint — you own its lifecycle), FORGEJO_TF_ALLOW_STALE=1,
+# FORGEJO_TF_WRITE_USER=1 (the run's owner token gets write:user instead of read:user — ONLY for a
+# run that creates or deletes the owner's GPG key, tofu/forgejo/keys.tf).
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 DIR="$ROOT/tofu/forgejo"
@@ -73,7 +75,7 @@ trap 'exit 130' INT TERM HUP   # HUP too: dash does not run the EXIT trap on an 
 if command -v kubectl >/dev/null 2>&1; then _kc() { kubectl --kubeconfig "$ROOT/tofu/kubeconfig" "$@"; }
 else _kc() { devbox run --quiet -- kubectl --kubeconfig "$ROOT/tofu/kubeconfig" "$@"; }; fi
 
-# ── the owner identity: everything except the user resource ──────────────────────────────────
+# ── the owner identity: everything except users.tf and the SSH key in keys.tf ──────────────────────────────────
 # A leftover `forgejo-tf-*` token (a run killed before its trap) is swept once it is older than
 # four hours — longer than any plan or apply, so a second run started meanwhile (a plan beside an
 # apply, the rotate verb) never revokes a live run's token. rotate-mirror-token works under admin
@@ -81,12 +83,21 @@ else _kc() { devbox run --quiet -- kubectl --kubeconfig "$ROOT/tofu/kubeconfig" 
 export FJ_SWEEP_AGE=14400 # read by the library
 if [ -z "${FORGEJO_API_TOKEN:-}" ] && [ "${1:-}" != rotate-mirror-token ]; then
   fj_owner_basic "$_tmp/basic" "$FJ_USER" || exit 1
-  fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- '["write:organization","write:repository","read:user"]' || exit 1
+  # write:user covers every /user/* write (keys, e-mail addresses, settings), so a run gets it only
+  # on request: the one resource that needs it is the owner's GPG key (keys.tf), which is created
+  # on whichever account owns this token — hence only for the default owner, never a pre-set token.
+  _user_scope=read:user
+  if [ "${FORGEJO_TF_WRITE_USER:-}" = 1 ]; then
+    [ "$FJ_USER" = rasmus ] || { echo "forgejo-tf: FORGEJO_TF_WRITE_USER=1 is for the owner rasmus only (keys.tf's GPG key lands on the token's account)" >&2; exit 2; }
+    _user_scope=write:user
+    echo "forgejo-tf: this run's owner token carries write:user (FORGEJO_TF_WRITE_USER=1)" >&2
+  fi
+  fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- "[\"write:organization\",\"write:repository\",\"$_user_scope\"]" || exit 1
   FORGEJO_API_TOKEN=$FJ_TOKEN
 fi
 [ "${1:-}" = rotate-mirror-token ] || export FORGEJO_API_TOKEN
 
-# ── the instance admin: ONLY the `forgejo.admin` provider alias (users.tf) and the bot-token mint ──
+# ── the instance admin: ONLY the `forgejo.admin` provider alias (users.tf, keys.tf's SSH key) and the bot-token mint ──
 # Creating a user needs an instance admin and `rasmus` is not one. The admin is the chart's
 # `forgejo_admin`, whose password is the main root's random_password, delivered as the k8s Secret
 # forgejo/forgejo-admin-creds (tofu/forgejo.tf); the jail reads it with its kubeconfig. Same
