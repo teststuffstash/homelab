@@ -1,6 +1,8 @@
 """The old member, run read-only: the guard-expression parser and the replay family row."""
 
 import hashlib
+import json
+import os
 import shlex
 import subprocess
 import textwrap
@@ -54,3 +56,22 @@ def old_cell_selfcheck(tmp_path, cell, text):
         return "Succeeded"
     (line,) = [ln for ln in p.stderr.splitlines() if "floor check: " in ln]
     return "Failed: " + line.split("floor check: ", 1)[1]
+
+
+OLD_SESSION = REPO / "agents" / "retro-session.sh"
+
+
+def old_run_id_lines(tmp_path, bundle_run_id, counted_run_id, series, review):
+    """The old launcher's task-key line and `retro-window-run-id` clause, run read-only:
+    `<RUN_ID> <task key>`, or `refused rc <n>`. A None `bundle_run_id` = no LEDGER; `series` None = the stack's own."""
+    lines = OLD_SESSION.read_text().splitlines()
+    (b,) = [i for i, ln in enumerate(lines) if ln.startswith("TASK_KEY=")]
+    (e,) = [i for i, ln in enumerate(lines) if ln.strip() == "# <<<REPLAY:retro-window-run-id<<<"]
+    text = "\n".join(lines[b : e + 1]) + '\nprintf "%s %s" "$RUN_ID" "${TASK_KEY}${REVIEW:+-xrev}"\n'
+    env = {"PATH": os.environ["PATH"], "RUN_ID": counted_run_id, "SERIES": series or "platform", "SERIES_BRIEF": "1" if series else "", "REVIEW": "x.md" if review else ""}
+    if bundle_run_id is not None:
+        ledger = tmp_path / "ledger.json"
+        ledger.write_text(json.dumps({"run_id": bundle_run_id} if bundle_run_id != "{}" else {}))
+        env["LEDGER"] = str(ledger)
+    p = subprocess.run(["bash", "-euc", text], cwd=REPO, env=env, capture_output=True, text=True, check=False)
+    return p.stdout if p.returncode == 0 else f"refused rc {p.returncode}"
