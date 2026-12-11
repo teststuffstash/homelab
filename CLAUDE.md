@@ -157,7 +157,7 @@ as if at home; recipe in `docs/runbook.md`.
 caches; read one ad-hoc with `keepassxc-cli show -q --no-password -k …/homelab.keyx …/homelab.kdbx
 <entry> -a Password`). File caches live under `~/.claude/<service>/` — **never `~/.ssh`**; a
 missing cache means "re-run wallet-files.sh", never "host-side only". Current cache dirs: `homelab-pve-ssh/` (Proxmox+VM SSH), `homelab-matchbox/`
-(gRPC certs), `homelab-forgejo/` (SSH + GPG keypairs; API token is a wallet STRING),
+(gRPC certs), `homelab-forgejo/` (SSH + GPG keypairs; no stored API token — scripts mint one per run, `scripts/forgejo-run-token.sh`),
 `cloudflare/` (read/write/acme/ingress tokens + the phone `.p12`), `tuya/` (device keys),
 `homelab-garage/`, `homelab-github-<app>/` (one per GitHub App), `homelab-runner-app/`,
 `homelab-wireguard/`, `homelab-tofu-state-backups/`, `homelab-cv-deploy/` (rasmus-soot-cv

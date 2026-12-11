@@ -133,6 +133,30 @@ plaintext `mode 600` files on the device — no sops, ADR-062), since ESO can't 
 from the old state instead. Per-app-repo needs an ArgoCD repo credential. Migrated 2026-06-17:
 snore-recorder (`sleep-snore`, created fresh) and sleep-tracking (`sleep-band`/`sleep-db`, adopted).
 
+### ADR-173 — Forgejo repos as code: a `tofu/forgejo` root, and GitHub copies by push into plain repos (2026-12-11)
+**Status:** Accepted (operator, 2026-12-11).
+**Decision:** the Forgejo repo list lives in git as a separate OpenTofu root,
+[`tofu/forgejo/`](../tofu/forgejo/README.md) (svalabs/forgejo provider, encrypted Garage state, run
+from the jail by `devbox run forgejo-tofu`). It holds the Forgejo-only repos and, in org
+`teststuffstash-mirror`, one empty private repo with Actions off per GitHub `teststuffstash` repo. A
+separate push job (`argocd/resources/github-mirror/`) copies GitHub content into those repos.
+**Considered:** Forgejo pull-mirrors declared through the provider (rejected: Forgejo 15 has no API
+to change a pull-mirror's stored source credential, so a mirror of a private repo carries a token
+that cannot be rotated); Crossplane
+provider-forgejo (rejected: two months old, one maintainer); gitea-mirror (rejected: state in a UI
+plus SQLite, the same unrotatable PAT); the Gitea terraform providers (rejected: they target Gitea's
+API, the svalabs provider is CI-tested against Forgejo 15 and 17).
+**Why:** a plain repo plus a push keeps the GitHub credential in one place the sync job owns and can
+rotate; the root gives the private Forgejo-only repos the same "the list is in git" property the
+GitHub ones have in `tofu/github/`.
+**Consequences:** the mirror-target list is parsed from `tofu/github`'s own declarations plus a short list of
+undeclared org repos, so a scaffolded repo needs no second edit. The names this public repo does
+not publish (the Forgejo-only repos, the undeclared and the retired GitHub repos) are a data file in
+the private Forgejo repo `teststuff/homelab-private`, fetched at plan time; editing it is described
+in [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list. The provider cannot import an
+organization, so `teststuff` and `idp` stay unmanaged. Actions secrets stay out of tofu
+(`scripts/github-secrets-sync.sh`). The `sleep-lab` mirrors are retired by hand after the first sync.
+
 ---
 
 ## Compute, OS & provisioning

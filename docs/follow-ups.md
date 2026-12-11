@@ -341,9 +341,9 @@ six OVERSIZE items pointer-ized into
       GitHub instead: authenticated, on-change fetches everywhere (PR#1333 for the loops; the
       management box's `mgmt_clone` fetched anonymously every 5 min from two loops ≈576/day — fixed
       2026-09-13). History: the `sleep-lab` pull-mirrors broke at the 2026-08-04 DB migration
-      (`SyncMirrors`; fix = the idp session's orphaned-repo recipe). **Next:** repair the mirrors as
-      the backup-grade belt (≈6h stale is fine for a fallback) + the cutover recipe in
-      `argocd/README.md` §Forgejo cutover stays a documented emergency procedure, not a plan.
+      (`SyncMirrors`; fix = the idp session's orphaned-repo recipe). **Next:** once `argocd/resources/github-mirror/` (#4346) syncs into the
+      `tofu/forgejo` targets (ADR-173, #4347), retire the two `sleep-lab` pull-mirrors by hand;
+      the cutover recipe in `argocd/README.md` §Forgejo cutover stays an emergency procedure.
 - [ ] **FU-010** — Infisical↔CNPG uses `sslmode=disable` (node-pg rejects CNPG's self-signed
       cert). Fine pod-to-pod; revisit if Cilium transparent encryption lands.
 - [ ] **FU-323** — **Prod Postgres frozen at 18.3; `imageName` undeclared for three of four clusters.**
@@ -712,6 +712,9 @@ the block needs pruning, not more headings.
       store (Redis/Valkey-class — not a platform service today) + a durable one (CNPG or SQLite).
       **Next:** measure store ops per request × RTT from a wired-node pod per candidate, against the
       LLM budget (p50 6.4 s / p10 2.1 s, 2026-09-21); then pick, then 2 replicas. After FU-270.
+      Sighting 2026-12-10: a policy sync (#4286) rolled the single Recreate replica — down
+      20:17:11Z → 20:21:03Z; one in-flight reviewer (#4291) ended with no verdict and zero usage,
+      re-dispatched by the backstop at 20:30Z. Every policy or image change costs this gap.
 - [ ] **FU-272** — **Vendor status pages out of `github-exporter`.** 11 of its 13 collectors read
       GitHub; `collect_vendor_status` + `collect_anthropic_status` poll vendor status pages — scope
       creep under a source-named exporter (exporters are named by the system they read, ADR-139).

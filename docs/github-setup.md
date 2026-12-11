@@ -141,9 +141,12 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
 7. Create + install the **homelab-agents**, **homelab-reviewer**, **homelab-sentinel** and **homelab-specs-reviewer**
    Apps — `scripts/github-app-bootstrap.sh <slug>` `manifest` → `catch` → Install → `secrets` → `register` (§2's chain;
    one App per writing role, ADR-130/ADR-155) — and every other App [`github-apps.yaml`](github-apps.yaml)
-   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`), by the same chain.
+   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`, `-mirror`), by the same chain.
    Install each as **"Only select repositories"** and pick the agent repos — the install's repo scope
-   is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2).
+   is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2). The exceptions are
+   the Apps declared `installs: all` — `homelab-mirror` (the GitHub → Forgejo copy,
+   [`runbook.md`](runbook.md) §GitHub → Forgejo mirror) is installed on **All repositories** so a
+   new repo is covered without a click.
 8. **Branch protection** is code in [`tofu/github/`](../tofu/github/) (org ruleset targets `~ALL`, so
    future repos are auto-covered). For the agentic gate: add the repo to `var.protected_repos` (with its
    PR `ci` check) and a per-repo `pull_request` approval rule in `repo_rulesets.tf`, then
@@ -158,6 +161,11 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
 Not GitHub, but same class of unavoidable manual step: the **OpenRouter provisioning key** (Settings
 → Provisioning Keys → create) feeding the Crossplane key-minting (see `docs/agents/` + the OpenRouter
 key Workspace). Tracked here so the full "manual bootstrap" surface is in one place.
+
+**Forgejo repos are code too, with no clicks:** [`tofu/forgejo/`](../tofu/forgejo/README.md) (ADR-173)
+declares the Forgejo-only repos and one empty push target per repo of this org (Forgejo org
+`teststuffstash-mirror`), and runs from the jail (`devbox run forgejo-tofu plan`). A repo added to
+`tofu/github/repos.tf` gets its Forgejo target on the next apply of that root.
 
 ## ghcr — the one rule: pushes happen ONLY in Actions
 
@@ -190,9 +198,9 @@ devbox run github-secrets-sync -- --check   # inventory + source probe (jail-saf
 
 A stack that grows a publish/release workflow adds its ROW to the script's mapping in the same
 change (new-stack.sh step G says so). **Forgejo Actions copies ride the same table**: a row whose
-repo is `forgejo:<owner>/<repo>` is written through the Forgejo API with the wallet's
-`forgejo-api-token`, so those rows run from the jail (`devbox run github-secrets-sync -- --forge
-forgejo`), and `--check` lists their secret names as proof the copy exists. After any Garage metadata restore, run the sync — copies
+repo is `forgejo:<owner>/<repo>` is written through the Forgejo API with a per-run token of the
+owner identity ([`secrets.md`](secrets.md) §Forgejo access), so those rows run from the jail
+(`devbox run github-secrets-sync -- --forge forgejo`), and `--check` lists their secret names as proof the copy exists. After any Garage metadata restore, run the sync — copies
 are the one consumer class no reconcile heals (docs/garage.md §metadata-restore sweep).
 
 The jail PAT deliberately lacks the Secrets permission (verified 403 again 2026-08-04, on both

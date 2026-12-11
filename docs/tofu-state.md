@@ -3,7 +3,8 @@
 Every tofu root in this repo *kept* its state as a **local, gitignored file in the jail** — and
 the reason that had to change is not tidiness: nothing running anywhere else can `plan` at all. The
 FU-097 drift belt and any out-of-cluster applier were both blocked on it. As of 2026-09-13 four of
-the five roots are on encrypted remote state in Garage (`github` joined 2026-09-13); `main` is not — it
+the five roots are on encrypted remote state in Garage (`github` joined 2026-09-13; a sixth,
+`forgejo`, was born there 2026-12-11); `main` is not — it
 lives on the management box, a ruling rather than backlog (see the cone table).
 
 It is also the single most dangerous change in the repo. A root that loses its state does not fail
@@ -68,8 +69,8 @@ So callers name their root (`TOFU_STATE_ROOT_DIR`) and the default `auto` mode t
 only when that root has a `backend.tf` — migrated means encrypted, by construction. `on` forces it
 (the migration needs the passphrase *before* it writes the file). Sourcing with no root named yields
 no `TF_ENCRYPTION` at all, so a migrated root then fails loudly on read rather than being silently
-rewritten in plaintext — fail-closed in the direction that matters. Wired into `scripts/tf.sh` and
-`tofu/infisical/apply.sh`; **any future wrapper for a migrated root needs the same two lines.**
+rewritten in plaintext — fail-closed in the direction that matters. Wired into `scripts/tf.sh`,
+`scripts/github-tf.sh`, `scripts/forgejo-tf.sh` and `tofu/infisical/apply.sh`; **any future wrapper for a migrated root needs the same two lines.**
 
 ## The locking ruling — Garage does not enforce conditional writes
 
@@ -124,6 +125,7 @@ So the roots do not migrate as a set:
 | `provisioning` | no — Matchbox LXC on Proxmox | **MIGRATED 2026-08-04** |
 | `infisical` | partly | **MIGRATED 2026-08-04** — its state holds the Infisical client secret, so getting it out of a plaintext file was the point; still slated to leave tofu (`minimize-tofu` direction) |
 | `github` | no | **MIGRATED 2026-09-13** (FU-238, `use_lockfile=false` — the single-writer ruling above: the host applies, the management box only plans with a read-only PAT). 55/55 resources, plan clean on the host; the pre-migration copy is the host's dated backup |
+| `forgejo` | no — Forgejo is in the cluster, but this root only manages repos on it; a cluster rebuild re-creates Forgejo from the main root and its data from backup, not from here | **BORN REMOTE 2026-12-11** (ADR-173): hand-written `backend.tf` in the generated shape, key `forgejo/terraform.tfstate`, `use_lockfile = false` (the single-writer ruling: a human-started jail session via `scripts/forgejo-tf.sh`, which carries the two `tofu-state-env.sh` lines). No local state ever existed |
 | `main` | **yes, fully** | **On the management box since 2026-09-13** (ADR-129/-131, FU-012): `/var/lib/mgmt/state/main/terraform.tfstate`, local backend via `-state=`, out of the cone by construction; the jail's `tofu/terraform.tfstate` is a **frozen pre-migration corpse** (serial 254 vs the box's 309 on 2026-09-21 — loadable, and wrong: never read it). Current copies are the §Snapshots below. The jail plans/applies main THROUGH the box: `devbox run mgmt-tf -- plan` ([`management-box.md`](management-box.md) §MB3). Never migrate it INTO Garage — the row's original reasoning stands |
 
 ## Snapshots — dated, encrypted, verified, in two failure domains (2026-09-21)

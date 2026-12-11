@@ -24,9 +24,11 @@
 # secrets-capable GITHUB_TOKEN in env — gh honours it). A 403 fails loudly per row, never
 # silently. Cluster reads ride tofu/kubeconfig, present on both sides of the jail boundary.
 #
-# Forgejo rows write through the Forgejo API (`PUT /repos/<o>/<r>/actions/secrets/<name>`) with the
-# wallet's `forgejo-api-token` (owner identity), so they run from the jail too. The token and the
-# value travel as a 0600 header file and stdin, never argv. --check on a Forgejo row also lists
+# Forgejo rows write through the Forgejo API (`PUT /repos/<o>/<r>/actions/secrets/<name>`) as the
+# owner identity, so they run from the jail too. No stored token: each run mints one under basic
+# auth from the wallet's `forgejo-rasmus-password` and revokes it on exit
+# (scripts/forgejo-run-token.sh) — `read:repository` for --check, `write:repository` for a sync.
+# The token and the value travel as a 0600 header file and stdin, never argv. --check on a Forgejo row also lists
 # the repo's secret NAMES (write-only values; the names are the copy's existence proof). Why a
 # copy and not an ESO PushSecret: that would park a token with repo WRITE on the target in the
 # cluster (Forgejo token scopes are per-scope, not per-repo) — for rasmus/life, exactly the
@@ -58,11 +60,20 @@ SINGLES="
 teststuffstash/oracle-fleet      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-runtime     | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-coordinator | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:teststuff/teststuff-site | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/games             | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/kindergarten      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/school            | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 "
 # ^ REGISTRY_PUSH_TOKEN: the ADR-121 first-party registry push credential (user `releaser`) —
 #   consumed by oracle-fleet release-corpus.yaml's dual-publish (PR#352), and by the build-image.yaml
 #   of agent-runtime and agent-coordinator, which publish ONLY there: both images carry the Claude
 #   Code binary, which is not ours to hand out from a public ghcr package (FU-274).
+#   forgejo:teststuff/teststuff-site: its .forgejo/workflows/ship.yml publishes the site image
+#   (tofu/forgejo declares the repo); its other secret, ROLLOUT_TOKEN, is a ServiceAccount token
+#   minted by hand — argocd/resources/teststuff-site/teststuff-site-rollout.yaml.
+#   forgejo:rasmus/{games,kindergarten,school}: the same ship.yml shape (argocd/resources/<name>/);
+#   their copies were set by hand until 2026-12-11.
 
 CHECK=0; FORGE=""
 while [ $# -gt 0 ]; do
@@ -76,22 +87,31 @@ done
 # A typo'd forge would skip every row and still print "done" — the stale-copy failure this exists to prevent.
 case "$FORGE" in ""|github|forgejo) ;; *) echo "✗ --forge must be github or forgejo, got '$FORGE'" >&2; exit 2 ;; esac
 
-FORGEJO_API="${FORGEJO_API:-https://forgejo.teststuff.net/api/v1}"
-FJ_HDR=""
-trap '[ -z "$FJ_HDR" ] || rm -f "$FJ_HDR"' EXIT
-# The Forgejo auth header, read from the wallet once, into a 0600 file (curl -H @file). Called
-# ONCE in the main shell below, before the loops: the loops and `printf | put_secret` are
-# subshells, so a lazy call there would mint a file per call that the EXIT trap never sees.
+# shellcheck source=scripts/forgejo-run-token.sh
+. "$ROOT/scripts/forgejo-run-token.sh"
+# One host for the mint and for the writes: the library's FORGEJO_HOST (https only).
+FORGEJO_API="$FJ_API"
+FJ_TMP=""; FJ_HDR=""
+# A leftover forgejo-sync-* token is swept after an hour: --check in a jail and a sync on the host
+# may run at once, and neither may revoke the other's token.
+export FJ_SWEEP_AGE=3600 # read by the library
+# Revoke the run token BEFORE the directory with the basic-auth file goes; signals are ignored
+# while that runs.
+fj_cleanup() { trap '' INT TERM HUP; fj_revoke_queued; [ -z "$FJ_TMP" ] || rm -rf "$FJ_TMP"; }
+trap fj_cleanup EXIT
+trap 'exit 130' INT TERM HUP
+# The Forgejo auth header: a per-run token of the owner identity, in a 0600 file (curl -H @file).
+# Called ONCE in the main shell below, before the loops: the loops and `printf | put_secret` are
+# subshells, so a lazy call there would mint a token per call that the EXIT trap never sees.
 fj_header() {
-  local d tok
-  for d in "${KP_DIR:-}" "$HOME/.claude/homelab-keepass" "$HOME/Projects/.claude-data/homelab-keepass"; do
-    [ -n "$d" ] && [ -f "$d/homelab.kdbx" ] && break
-  done
-  tok=$(devbox run --quiet -- keepassxc-cli show -q --no-password -k "$d/homelab.keyx" -a Password \
-        "$d/homelab.kdbx" forgejo-api-token 2>/dev/null) || tok=""
-  [ -n "$tok" ] || { echo "✗ wallet entry forgejo-api-token unreadable" >&2; exit 42; }
-  FJ_HDR=$(umask 077; mktemp)
-  printf 'Authorization: token %s\n' "$tok" > "$FJ_HDR"
+  local scope='["write:repository"]'
+  [ "$CHECK" = 1 ] && scope='["read:repository"]'
+  FJ_TMP=$(fj_tmpdir) || exit 42
+  fj_owner_basic "$FJ_TMP/basic" "${FORGEJO_SYNC_USER:-rasmus}" || exit 42
+  fj_mint_run_token "$FJ_TMP/basic" "${FORGEJO_SYNC_USER:-rasmus}" forgejo-sync- "$scope" || exit 42
+  FJ_HDR="$FJ_TMP/hdr"
+  (umask 077; printf 'Authorization: token %s\n' "$FJ_TOKEN" > "$FJ_HDR")
+  FJ_TOKEN=""
 }
 
 forge_of() { case "$1" in forgejo:*) echo forgejo ;; *) echo github ;; esac; }
@@ -125,7 +145,7 @@ fi
 # fail_hint <repo> — what a failed write most likely means, per forge.
 fail_hint() {
   case "$1" in
-    forgejo:*) echo "see the HTTP status above; 401/403 = forgejo-api-token lacks admin on the repo" ;;
+    forgejo:*) echo "see the HTTP status above; 401/403 = the owner identity lacks admin on the repo" ;;
     *) echo "403 = this gh auth lacks Secrets write; run on the HOST — docs/github-setup.md" ;;
   esac
 }

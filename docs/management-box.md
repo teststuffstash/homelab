@@ -1340,7 +1340,7 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Upgrade-lease revert for an ArgoCD chart whose cone holds its own detector (`mgmt-lease`, §MB5) | unattended | 2026-10-10 (drill) | revert #2441 opened by the box, merged with zero hand acts — [`dependency-upgrades.md`](dependency-upgrades.md) §Last proven end to end | — |
 | The box's own NixOS closure (`mgmt-pull` → `nixos-rebuild test` → `mgmt-confirm`; `flake.lock` from the weekly `devbox-update` PR) | unattended; a closure that never boots needs hands (§Rollback layer 2) | 2026-11-17 (`mgmt_probe_last_run_timestamp{mode="gate"}`) | §The update loop, §Two pins | the never-boots class waits on the permanent box (UEFI + vPro) — hardware |
 | Reinstall of the box itself | manual, by design (the stick + `nixos-anywhere`) | 2026-09-13 | §OS and install | nothing — a recovery root's own recovery is manual |
-| Applies of the plan-only roots (`provisioning`, `github`, `cloudflare`) and the foreign roots (`infisical`, `cloudflare-token`) | manual: from the jail / the host | — | `apply: false` / `foreign_roots` in the policy | no ruling to move them; the credential prerequisite is FU-012 |
+| Applies of the plan-only roots (`provisioning`, `github`, `cloudflare`) and the foreign roots (`infisical`, `cloudflare-token`, `forgejo`) | manual: from the jail / the host | — | `apply: false` / `foreign_roots` in the policy | no ruling to move them; the credential prerequisite is FU-012 |
 | Talos PKI (rotate-ca) | manual (seat-run FROM the box, 2026-09-22; FU-264) | — | not a box capability | nothing planned |
 
 ### Non-Talos VMs: the runner verb

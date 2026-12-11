@@ -92,6 +92,7 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
   - tofu/cloudflare-token
   - tofu/infisical
+  - tofu/forgejo            # Forgejo orgs/repos; plans + applies from the jail (scripts/forgejo-tf.sh), the box holds no Forgejo credential
 admit_shapes:               # rule-shaped exceptions INSIDE a denied file (ADR-131 amended 2026-09-27, S9 #1988)
   # provider-pin: `.terraform.lock.hcl` / `versions.tf` whose diff is ONLY version / constraints /
   # hash lines, every provider source unchanged, file present in base (mgmt_provider_pin_shape).

@@ -1,5 +1,5 @@
 # site.homelab.teststuff.net — Teststuff OÜ's consulting site, INTERNAL PREVIEW (Forgejo
-# rasmus/teststuff-site; static pages, CI-gated by its test/public-safety.sh). LAN/VPN-only on purpose:
+# teststuff/teststuff-site; static pages, CI-gated by its test/public-safety.sh). LAN/VPN-only on purpose:
 # the public teststuff.net apex is a separate, later decision (a PublicRoute claim), not this app.
 # The repo's `ship` workflow pushes registry.teststuff.net/teststuff-site:main and rolls
 # deploy/teststuff-site by patching its pod template annotations; those annotations are ignored here

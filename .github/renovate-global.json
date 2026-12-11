@@ -113,9 +113,9 @@
       "automerge": true
     },
     {
-      "description": "Terraform roots the management box does not plan (policy/mgmt/plan-input.yaml foreign_roots: tofu/infisical port-forwards into the live cluster; tofu/cloudflare-token is the one-shot admin-token root) — no sentinel plan exists for them, so a provider bump there has no gate. Disabled: their providers move by hand with a jail plan (docs/management-box.md §MB3), and tofu/infisical is slated to leave tofu (docs/dependency-upgrades.md).",
+      "description": "Terraform roots the management box does not plan (policy/mgmt/plan-input.yaml foreign_roots: tofu/infisical port-forwards into the live cluster; tofu/cloudflare-token is the one-shot admin-token root; tofu/forgejo is applied from the jail with a private repo list, ADR-173) — no sentinel plan exists for them, so a provider bump there has no gate. Disabled: their providers move by hand with a jail plan (docs/management-box.md §MB3), and tofu/infisical is slated to leave tofu (docs/dependency-upgrades.md).",
       "matchManagers": ["terraform"],
-      "matchFileNames": ["tofu/infisical/**", "tofu/cloudflare-token/**"],
+      "matchFileNames": ["tofu/infisical/**", "tofu/cloudflare-token/**", "tofu/forgejo/**"],
       "enabled": false
     },
     {

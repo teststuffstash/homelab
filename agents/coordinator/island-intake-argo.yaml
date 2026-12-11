@@ -444,6 +444,17 @@ spec:
             - { name: DO_NOT_TRACK, value: "1" }
             - { name: VERSION_CACHE_TTL, value: "31536000" }
             - { name: ORG, value: "teststuffstash" }
+            # A package installed for one experiment (islands/intake/rules/intake.md §A fact nothing
+            # holds: `uv run --no-project --with <pkg>`) comes from the in-cluster PyPI pull-through
+            # cache, by its Service name as NIX_CONFIG names the nix cache's (this pod is not a kata
+            # guest, so it needs no VIP); pypi.org is not on the egress policy (egress-cnp.yaml).
+            # These are the launcher's four python-profile vars (agents/agent-session.sh PYTHON_ENV):
+            # UV_FROZEN is coupled to UV_DEFAULT_INDEX, never one without the other — it keeps a
+            # `uv run` inside a clone from rewriting a committed uv.lock to the cache's URLs.
+            - { name: UV_DEFAULT_INDEX, value: "http://pypi-cache.pypi-cache.svc.cluster.local/simple/" }
+            - { name: PIP_INDEX_URL, value: "http://pypi-cache.pypi-cache.svc.cluster.local/simple/" }
+            - { name: PIP_TRUSTED_HOST, value: "pypi-cache.pypi-cache.svc.cluster.local" }
+            - { name: UV_FROZEN, value: "1" }
             - { name: MODE, value: "{{workflow.parameters.mode}}" }
             - { name: ISLAND, value: "{{inputs.parameters.island}}" }
             - { name: REVIEW, value: "{{workflow.parameters.review}}" }
