@@ -1,7 +1,9 @@
 """The old member, run read-only: the guard-expression parser and the replay family row."""
 
 import hashlib
+import shlex
 import subprocess
+import textwrap
 
 from conftest import REPO, family_rows
 
@@ -33,3 +35,22 @@ def old_floor_outcome(tmp_path, text, kind):
     src.write_bytes(text.encode())
     rc, reason, body = run_old(src, tmp_path / "out.md", kind)
     return reason if rc != 0 else "report sha256:" + hashlib.sha256(body).hexdigest()
+
+
+OLD_ARGO = REPO / "agents" / "coordinator" / "retro-argo.yaml"
+
+
+def old_cell_selfcheck(tmp_path, cell, text):
+    """The old `retro-cell` self-check block, run read-only: `Succeeded`, or `Failed: <floor check reason>`."""
+    lines = OLD_ARGO.read_text().splitlines()
+    (b,) = [i for i, ln in enumerate(lines) if ln.strip() == "# >>>REPLAY:retro-cell-marker-selfcheck>>>"]
+    (e,) = [i for i, ln in enumerate(lines) if ln.strip() == "# <<<REPLAY:retro-cell-marker-selfcheck<<<"]
+    block = textwrap.dedent("\n".join(lines[b + 1 : e]) + "\n")
+    log = tmp_path / "ride.log"
+    log.write_bytes(text.encode())
+    script = f"set -eo pipefail\nRIDE_LOG={shlex.quote(str(log))}\nCELL={shlex.quote(cell)}\n{block}"
+    p = subprocess.run(["bash", "-c", script], cwd=REPO, capture_output=True, text=True, check=False)
+    if p.returncode == 0:
+        return "Succeeded"
+    (line,) = [ln for ln in p.stderr.splitlines() if "floor check: " in ln]
+    return "Failed: " + line.split("floor check: ", 1)[1]
