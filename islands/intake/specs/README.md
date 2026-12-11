@@ -21,7 +21,7 @@ What this island adds, by rule:
 - **Rule 1 (gate):** reviewer-gated, not codeowner-gated. homelab's claim lists this root under
   `extraSpecs`; the selector's `island_specs_root` does not name it, so no sitting reads its rows
   as gap inputs yet.
-- **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS` and `ISLANDS`.
+- **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS`, `ISLANDS` and `WAIT-LEDGER`.
 - **Rule 5 (evidence):** the tests root is [`../specs-tests/`](../specs-tests/) (its own devbox and
   uv project, apart from `../devbox.json`, which every live sitting installs), run by
   [`../scripts/ci.sh`](../scripts/ci.sh) through `diff-ci` — the pre-push hook and a worker's
@@ -57,3 +57,5 @@ What this island adds, by rule:
 | [INTAKE-ISLANDS-LIST](islands.md#intake-islands-list) | islands | the islands the scheduled run holds a sitting for |
 | [INTAKE-ISLANDS-RESOLVE](islands.md#intake-islands-resolve) | islands | the repo and facts file a name of the island table resolves to |
 | [INTAKE-ISLANDS-CLAIMS](islands.md#intake-islands-claims) | islands | the stack islands a claims file declares |
+| [INTAKE-WAIT-LEDGER-KEY](wait-ledger.md#intake-wait-ledger-key) | wait-ledger | the key two records share when they name the same rule line |
+| [INTAKE-WAIT-LEDGER-BAR](wait-ledger.md#intake-wait-ledger-bar) | wait-ledger | which records count, and when a key is at the bar |
