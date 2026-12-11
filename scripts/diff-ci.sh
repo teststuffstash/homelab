@@ -191,8 +191,8 @@ MAP=(
   "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
   "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
   # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
-  # creation, the metrics contract). No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
-  "-- bash argocd/resources/github-mirror/mirror-test.sh:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
+  # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
+  "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
   # the self-test's only inputs are scripts/pr-wait.sh + scripts/pr-wait-test.sh (2026-10-04)
   "pr-wait-test:^scripts/pr-wait"
   # The launch island's gate (islands/launch/scripts/ci.sh: uv sync, ruff, the 12 gateway-admit replay rows
