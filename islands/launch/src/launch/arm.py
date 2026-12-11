@@ -10,8 +10,13 @@ REST call and raises when it fails.
 
 `base_and_no_arm(ref, declared, recipe, no_arm_flag)` answers the ride's base and its `NO_ARM`: the
 base is `--ref` when it is passed, else the declared `Base:`, else `master`; `--no-arm` answers `"1"`
-whatever the base and the recipe. The three functions read no environment variable, print nothing and
-end no process. This leg does not build the `→ Base:` / `→ --no-arm derived:` lines.
+whatever the base and the recipe.
+
+`arm_lines(ref, declared, recipe, no_arm_flag, issue)` answers the lines the launcher prints about the
+base and the arming of a ride without a work branch: at most one `→ Base:` line, then at most one line
+about a research recipe or a `--ref` base that leaves the PR un-armed. The four functions read no
+environment variable, print nothing and end no process. Not built: the two `→ --no-arm derived:` lines
+of a fix round's open PR, and which stream the lines are printed on.
 """
 
 from __future__ import annotations
@@ -38,6 +43,35 @@ def base_and_no_arm(ref: str | None, declared: str, recipe: str, no_arm_flag: bo
         base = "master"
     no_arm = "1" if no_arm_flag else derive_no_arm(base, recipe)
     return base, no_arm
+
+
+def arm_lines(ref: str | None, declared: str, recipe: str, no_arm_flag: bool, issue: int) -> tuple[str, ...]:
+    base, no_arm = base_and_no_arm(ref, declared, recipe, no_arm_flag)
+    lines: list[str] = []
+    if declared != "" and ref is not None:
+        lines.append(f"→ Base: {declared} declared on #{issue} but --ref {ref} was passed — the explicit flag wins")
+    elif declared != "":
+        if no_arm == "":
+            arming = "ARMED (protected integration branch)"
+        elif not arms(base):
+            arming = "NOT armed (base is not a protected goal/** or master branch)"
+        elif no_arm_flag:
+            arming = "NOT armed (--no-arm was passed)"
+        else:
+            arming = "NOT armed (research recipe)"
+        lines.append(f"→ Base: {base} (declared on #{issue}) — forking from it, PR opens against it, auto-merge {arming}")
+    if no_arm_flag:
+        return tuple(lines)
+    if recipe == "research":
+        if base.startswith("goal/"):
+            lines.append(
+                f"→ research recipe into {base}: auto-merge ARMED — the human read is the goal's assembly (goal→master), not this hop"
+            )
+        else:
+            lines.append(f"→ --no-arm derived from research recipe into {base} (human-gated PR — the weave, FU-105)")
+    elif ref is not None and not arms(base):
+        lines.append(f"→ --no-arm derived: --ref {ref} is not a protected goal/** or master branch")
+    return tuple(lines)
 
 
 def fix_round_no_arm(repo: str, work_branch: str, no_arm: str, read: Callable[[str], Any]) -> str:
