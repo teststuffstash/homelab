@@ -150,7 +150,10 @@ API, the svalabs provider is CI-tested against Forgejo 15 and 17).
 rotate; the root gives the private Forgejo-only repos the same "the list is in git" property the
 GitHub ones have in `tofu/github/`.
 **Consequences:** the mirror-target list is parsed from `tofu/github`'s own declarations plus a short list of
-undeclared org repos, so a scaffolded repo needs no second edit. The provider cannot import an
+undeclared org repos, so a scaffolded repo needs no second edit. The names this public repo does
+not publish (the Forgejo-only repos, the undeclared and the retired GitHub repos) are a data file in
+the private Forgejo repo `teststuff/homelab-private`, fetched at plan time; editing it is described
+in [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list. The provider cannot import an
 organization, so `teststuff` and `idp` stay unmanaged. Actions secrets stay out of tofu
 (`scripts/github-secrets-sync.sh`). The `sleep-lab` mirrors are retired by hand after the first sync.
 

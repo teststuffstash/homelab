@@ -41,5 +41,15 @@ resource "forgejo_organization" "mirror" {
       condition     = length(local.github_declared_repos) == local.github_repo_blocks
       error_message = "mirror-targets.tf parsed ${length(local.github_declared_repos)} repo names out of ${local.github_repo_blocks} github_repository blocks in tofu/github/*.tf — the block shape changed; fix the regex."
     }
+    # The private list (private.tf) must never read as empty: that would plan every Forgejo-only
+    # repo for removal.
+    precondition {
+      condition     = length(local.private_forgejo_repos) > 0
+      error_message = "The private repo list (.private/repos.yaml, fetched from teststuff/homelab-private) has no forgejo_repos entries — refusing to plan against an empty list."
+    }
+    precondition {
+      condition     = length(setintersection(local.retired_mirror_copies, concat(local.github_declared_repos, local.github_undeclared_repos))) == 0
+      error_message = "A repo is listed both as a retired copy and as a live GitHub repo (retired_mirror_copies vs tofu/github or github_undeclared_repos)."
+    }
   }
 }
