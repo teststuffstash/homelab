@@ -18,9 +18,9 @@ pinned by version: **[RULES.md @ v0.6.9](https://github.com/teststuffstash/allur
 
 What this island adds, by rule:
 
-- **Rule 1 (gate):** reviewer-gated, not codeowner-gated. This root is not yet listed under
-  homelab's claim `extraSpecs` (the siblings are, #3379), and the selector's `island_specs_root`
-  does not name it, so no sitting reads its rows as gap inputs yet.
+- **Rule 1 (gate):** reviewer-gated, not codeowner-gated. homelab's claim lists this root under
+  `extraSpecs`; the selector's `island_specs_root` does not name it, so no sitting reads its rows
+  as gap inputs yet.
 - **Rule 3 (IDs):** the prefix is `INTAKE-`; one area so far, `ACCESS`.
 - **Rule 5 (evidence):** the tests root is [`../specs-tests/`](../specs-tests/) (its own devbox and
   uv project, apart from `../devbox.json`, which every live sitting installs), run by
