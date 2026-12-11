@@ -1098,9 +1098,11 @@ Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh
 `GithubMirrorCredentialMissing`, `GithubMirrorRunFailing`, `GithubMirrorNotRun`,
 `GithubMirrorRepoStale`, `GithubMirrorRepoWithoutForgejoTarget`.
 
-**The job never creates or deletes a Forgejo repo.** `tofu/forgejo/` owns the repo list (one empty
-private repo per GitHub repo, wiki unit on, Actions off). A new GitHub repo shows up as
-`GithubMirrorRepoWithoutForgejoTarget` until its row is added there and applied; a Forgejo repo
+**The job never creates or deletes a Forgejo repo.** [`tofu/forgejo/`](../tofu/forgejo/README.md)
+owns the repo list (ADR-173: one empty private repo per GitHub repo, Actions and wiki off; the list is
+every `github_repository` in `tofu/github` plus `github_undeclared_repos` in `mirror-targets.tf`). A
+new GitHub repo shows up as `GithubMirrorRepoWithoutForgejoTarget` until it is in that list and
+`devbox run forgejo-tofu` has applied it; a Forgejo repo
 whose GitHub repo is gone is left alone (`github_mirror_target_without_source`, no alert — keeping
 that copy is the point).
 
@@ -1110,7 +1112,16 @@ makes the run push `github_mirror_credential_present{credential=…} 0` and exit
 | Secret | Key | Source |
 |---|---|---|
 | `github-mirror-git` | `GH_TOKEN` | ESO `GithubAccessToken` generator: the `homelab-mirror` App ([`github-apps.yaml`](github-apps.yaml); contents+metadata read, installed on all repos), key in Infisical `MIRROR_GH_APP_PRIVATE_KEY` |
-| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror`, member of a write team (code + wiki, all org repos) — minted by `tofu/forgejo/` |
+| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror`. **Not minted yet** — `tofu/forgejo/` has no user, team or token (2026-12-11); see below |
+
+**The Forgejo credential still to build** (its home is `tofu/forgejo/`, the minting doctrine's
+"scope is config"): a non-admin, `restricted` user `github-mirror`; a team in org `teststuffstash`
+with permission `write`, *all repositories* included, units `repo.code` (+ `repo.wiki` once wikis are
+copied), no repo creation; the user as its only member; a token of that user with scope
+`write:repository` only, written to Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`. Probed against
+forgejo-lts 15.0.12 (2026-12-11): such a token pushes and lists the org's repos (`/repos/search`;
+`/orgs/{org}/repos` would need `read:organization`) and gets 403 on repo create, delete and settings;
+an admin can mint it for the user with a `Sudo: github-mirror` header.
 
 **Activate the App** (two browser clicks GitHub reserves, the third-party-console class of
 [`secrets.md`](secrets.md) §Minting doctrine — everything else is the script):
@@ -1136,12 +1147,14 @@ One line per repo (`ok <repo> (+wiki)` / `FAIL <repo>: fetch|push|wiki …`), `D
 repo without a target, and a summary. The per-repo state (first seen, last success) is
 `/cache/state.tsv` on the `github-mirror-cache` PVC; losing the PVC costs one full re-fetch.
 
-**Wikis.** Forgejo 15 serves `<repo>.wiki.git` only after the wiki has a page — an HTTP push to a
-never-initialized wiki fails ("Could not read from remote repository"). So when a GitHub wiki exists
-and the Forgejo one does not, the job creates one placeholder page through the API (the one API
-write it makes), then force-pushes the GitHub wiki over it, onto both GitHub's branch (`master`) and
-the Forgejo repo's wiki branch. Needs the Forgejo repo's wiki unit enabled. Verified against
-forgejo-lts 15.0.12 on 2026-12-11; no org repo had a GitHub wiki that day.
+**Wikis — not copied today.** The targets have the wiki unit off (`has_wiki = false` in
+`mirror-targets.tf`), so a GitHub wiki is skipped and reported as
+`github_mirror_repo_wiki_skipped{repo} 1` (no alert; the code sync is unaffected). No org repo had a
+GitHub wiki on 2026-12-11. Turning a target's wiki on in `tofu/forgejo/` enables the copy path:
+Forgejo 15 serves `<repo>.wiki.git` only after the wiki has a page (an HTTP push to a
+never-initialized wiki fails), so the job creates one placeholder page through the API (the one API
+write it makes) and force-pushes the GitHub wiki over it, onto GitHub's branch (`master`) and the
+Forgejo repo's wiki branch — verified against forgejo-lts 15.0.12.
 
 **Using the copy** (GitHub gone): `git clone https://forgejo.teststuff.net/teststuffstash/<repo>.git`
 with a Forgejo account that can read the org; repoint `origin`.

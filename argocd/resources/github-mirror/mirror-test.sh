@@ -49,27 +49,31 @@ mk_src alpha feat; git -C "$T/work/alpha" tag v1 feat
 git clone -q --bare "$T/work/alpha" "$T/gh/$O/alpha.git"
 git init -q -b master "$T/work/alpha-wiki"; git -C "$T/work/alpha-wiki" commit -q --allow-empty -m wiki-home
 git clone -q --bare "$T/work/alpha-wiki" "$T/gh/$O/alpha.wiki.git"
-for r in gamma beta archived-one; do mk_src "$r"; git clone -q --bare "$T/work/$r" "$T/gh/$O/$r.git"; done
+for r in gamma beta archived-one delta; do mk_src "$r"; git clone -q --bare "$T/work/$r" "$T/gh/$O/$r.git"; done
+# delta: a GitHub wiki, but its Forgejo target has the wiki unit OFF (tofu/forgejo/'s default)
+git clone -q --bare "$T/work/alpha-wiki" "$T/gh/$O/delta.wiki.git"
 git init -q --bare "$T/gh/$O/empty.git"
 
 cat > "$T/gh-api.json" <<EOF
-{"total_count": 6, "repositories": [
+{"total_count": 7, "repositories": [
  {"name": "alpha", "owner": {"login": "$O"}, "archived": false, "has_wiki": true},
  {"name": "gamma", "owner": {"login": "$O"}, "archived": false, "has_wiki": true},
  {"name": "empty", "owner": {"login": "$O"}, "archived": false, "has_wiki": false},
  {"name": "broken", "owner": {"login": "$O"}, "archived": false, "has_wiki": false},
  {"name": "beta", "owner": {"login": "$O"}, "archived": false, "has_wiki": false},
- {"name": "archived-one", "owner": {"login": "$O"}, "archived": true, "has_wiki": false}
+ {"name": "archived-one", "owner": {"login": "$O"}, "archived": true, "has_wiki": false},
+ {"name": "delta", "owner": {"login": "$O"}, "archived": false, "has_wiki": true}
 ]}
 EOF
 # ── the "Forgejo" side: empty targets for all but beta, plus orphan (no GitHub repo) and a repo
 # of ANOTHER owner the bot might see (must be ignored) ──
-for r in alpha gamma empty broken archived-one orphan; do git init -q --bare "$T/fj/$O/$r.git"; done
+for r in alpha gamma empty broken archived-one orphan delta; do git init -q --bare "$T/fj/$O/$r.git"; done
 git -C "$T/fj/$O/orphan.git" fetch -q "$T/gh/$O/gamma.git" '+refs/heads/main:refs/heads/keep'
 cat > "$T/fj-api.json" <<EOF
 {"ok": true, "data": [
- {"name": "alpha", "owner": {"login": "$O"}, "wiki_branch": "main"},
- {"name": "gamma", "owner": {"login": "$O"}, "wiki_branch": "main"},
+ {"name": "alpha", "owner": {"login": "$O"}, "wiki_branch": "main", "has_wiki": true},
+ {"name": "gamma", "owner": {"login": "$O"}, "wiki_branch": "main", "has_wiki": true},
+ {"name": "delta", "owner": {"login": "$O"}, "wiki_branch": "main", "has_wiki": false},
  {"name": "empty", "owner": {"login": "$O"}, "wiki_branch": "main"},
  {"name": "broken", "owner": {"login": "$O"}, "wiki_branch": "main"},
  {"name": "archived-one", "owner": {"login": "$O"}, "wiki_branch": "main"},
@@ -181,8 +185,15 @@ check "beta gets no sync series" metric_absent "$M" 'github_mirror_repo_sync_suc
 check "orphan reported" metric_is "$M" 'github_mirror_target_without_source{repo="orphan"}' 1
 check "orphan untouched" [ "$(git -C "$T/fj/$O/orphan.git" for-each-ref --format='%(refname)')" = refs/heads/keep ]
 check "archived-one synced, archived=1" metric_is "$M" 'github_mirror_repo_archived{repo="archived-one"}' 1
-check "counts: 6 GitHub repos, 6 own-org targets" metric_is "$M" github_mirror_github_repos 6
-check "forgejo_targets 6" metric_is "$M" github_mirror_forgejo_targets 6
+check "counts: 7 GitHub repos, 7 own-org targets" metric_is "$M" github_mirror_github_repos 7
+check "forgejo_targets 7" metric_is "$M" github_mirror_forgejo_targets 7
+# delta: GitHub wiki exists, target wiki unit off → wiki skipped and reported, code sync still ok
+check "delta code synced (sync_success 1)" metric_is "$M" 'github_mirror_repo_sync_success{repo="delta"}' 1
+check "delta main pushed" [ "$(ref_of "$T/fj/$O/delta.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/delta.git" refs/heads/main)" ]
+check "delta wiki_skipped 1" metric_is "$M" 'github_mirror_repo_wiki_skipped{repo="delta"}' 1
+check "delta repo_wiki 0" metric_is "$M" 'github_mirror_repo_wiki{repo="delta"}' 0
+check "delta: no wiki init call" not grep -q "delta/wiki/new" "$T/calls"
+check "alpha wiki_skipped 0" metric_is "$M" 'github_mirror_repo_wiki_skipped{repo="alpha"}' 0
 
 echo "run 2 (NOW=2000): a branch deleted on GitHub survives; main moves forward"
 git -C "$T/gh/$O/alpha.git" update-ref -d refs/heads/feat

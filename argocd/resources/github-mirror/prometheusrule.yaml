@@ -33,7 +33,8 @@ spec:
               nothing. github: Secret github-mirror-git (ns github-mirror), minted by ESO from the
               homelab-mirror App (scripts/github-app-bootstrap.sh homelab-mirror check lists what
               is left: Create + Install clicks, then secrets + register). forgejo: Secret
-              github-mirror-forgejo from Infisical GITHUB_MIRROR_FORGEJO_TOKEN (tofu/forgejo/).
+              github-mirror-forgejo from Infisical GITHUB_MIRROR_FORGEJO_TOKEN, the bot user's
+              token (not minted by tofu/forgejo/ yet — the runbook section lists what it needs).
               Check `kubectl -n github-mirror get externalsecret` for the sync status. Recipe:
               docs/runbook.md §GitHub → Forgejo mirror.
         # The run could not do its job with both credentials present: a listing failed (GitHub or
@@ -93,10 +94,10 @@ spec:
               github-mirror runs complete, but teststuffstash/{{ $labels.repo }} failed every run
               for 24 h, so its Forgejo copy is falling behind GitHub. The newest run's log has a
               `FAIL {{ $labels.repo }}: …` line saying fetch from GitHub, push to Forgejo, or the
-              wiki. Push refused: compare the Forgejo repo's branch protection and the bot's team;
+              wiki (a wiki is only attempted when the target's wiki unit is on). Push refused: compare the Forgejo repo's branch protection and the bot's team;
               fetch refused: is the repo still in the homelab-mirror installation.
         # The drift detector: a GitHub repo with no same-named Forgejo repo is NOT being copied.
-        # The job never creates repos; the fix is a row in tofu/forgejo/'s list + its apply.
+        # The job never creates repos; the fix is the repo joining tofu/forgejo/'s target list + its apply.
         # triage: none — the repo name is in the label and the remedy is a tofu change.
         - alert: GithubMirrorRepoWithoutForgejoTarget
           expr: |
@@ -107,7 +108,9 @@ spec:
             summary: "GitHub repo {{ $labels.repo }} has no Forgejo copy"
             description: >-
               teststuffstash/{{ $labels.repo }} exists on GitHub but the Forgejo org teststuffstash
-              has no repo of that name, so nothing is copying it. Add it to the repo list in
-              tofu/forgejo/ and apply; the next run (6-hourly) syncs it and this alert clears.
+              has no repo of that name, so nothing is copying it. The target list is every
+              github_repository tofu/github declares plus github_undeclared_repos in
+              tofu/forgejo/mirror-targets.tf: declare the repo in one of them, then `devbox run
+              forgejo-tofu` plan + apply; the next run (6-hourly) syncs it and this alert clears.
               If the bot user simply cannot see an existing repo, check its team covers all org
               repositories.

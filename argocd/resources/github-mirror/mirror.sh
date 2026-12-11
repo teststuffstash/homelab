@@ -8,7 +8,8 @@
 #   2. list the Forgejo targets the bot can see (its team covers every repo of the org);
 #   3. per repo with a target: fetch heads + tags into a bare cache repo on the PVC, then push
 #      heads + tags to Forgejo with force and WITHOUT prune — a ref deleted on GitHub is never
-#      deleted on Forgejo. The same for `<repo>.wiki.git` when the GitHub wiki exists;
+#      deleted on Forgejo. The same for `<repo>.wiki.git` when the GitHub wiki exists and the
+#      target's wiki unit is on (unit off: reported as skipped, the code sync is unaffected);
 #   4. never creates or deletes a Forgejo repo: a GitHub repo without a target and a target
 #      without a GitHub repo are only reported (metrics); tofu/forgejo/ owns the repo list;
 #   5. pushes the run's metrics to the Pushgateway (PUT: the group is replaced each run).
@@ -60,6 +61,7 @@ help_of() {
     github_mirror_repo_sync_success) echo "1 = this run fetched from GitHub and pushed to Forgejo (wiki included)" ;;
     github_mirror_repo_last_success_timestamp_seconds) echo "last successful sync, or when the pair was first seen if never" ;;
     github_mirror_repo_wiki) echo "1 = the GitHub wiki exists and was pushed this run" ;;
+    github_mirror_repo_wiki_skipped) echo "1 = the GitHub wiki exists but the Forgejo target's wiki unit is off, so it was not copied" ;;
     github_mirror_repo_archived) echo "1 = the GitHub repo is archived" ;;
     github_mirror_run_success) echo "1 = the run listed both sides and walked every repo" ;;
     github_mirror_run_timestamp_seconds) echo "when this run ended" ;;
@@ -157,7 +159,7 @@ while :; do
   fi
   n="$(jq '.data | length' "$WORK/fj.json")"
   jq -r --arg o "$FORGEJO_ORG" '.data[] | select(.owner.login == $o)
-    | [.name, (.wiki_branch // "main")] | @tsv' "$WORK/fj.json" >> "$WORK/fj.tsv"
+    | [.name, (.wiki_branch // "main"), ((.has_wiki // false) | tostring)] | @tsv' "$WORK/fj.json" >> "$WORK/fj.tsv"
   [ "$n" -ge 50 ] || break
   page=$((page + 1))
 done
@@ -208,16 +210,24 @@ while IFS=$'\t' read -r name archived has_wiki; do
   [ -n "$name" ] || continue
   wiki_branch="$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$WORK/fj.tsv")"
   [ -n "$wiki_branch" ] || continue   # no target: reported above
+  fj_wiki="$(awk -F'\t' -v n="$name" '$1 == n { print $3 }' "$WORK/fj.tsv")"
   first_seen="$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$STATE")"; first_seen="${first_seen:-$NOW}"
   last_ok="$(awk -F'\t' -v n="$name" '$1 == n { print $3 }' "$STATE")"; last_ok="${last_ok:-0}"
-  ok=1; wiki=0
+  ok=1; wiki=0; wiki_skipped=0
   cache="$CACHE_DIR/repos/$name.git"; mkdir -p "$CACHE_DIR/repos"
   if ! fetch_cache "$cache" "$GITHUB_GIT/$GITHUB_ORG/$name.git"; then
     log "FAIL $name: fetch from GitHub"; ok=0
   elif ! push_target "$cache" "$FORGEJO_GIT/$FORGEJO_ORG/$name.git"; then
     log "FAIL $name: push to Forgejo"; ok=0
   fi
-  if [ "$ok" = 1 ] && [ "$has_wiki" = true ] && wiki_exists github "$GITHUB_GIT/$GITHUB_ORG/$name.wiki.git"; then
+  gh_wiki=0
+  if [ "$ok" = 1 ] && [ "$has_wiki" = true ] && wiki_exists github "$GITHUB_GIT/$GITHUB_ORG/$name.wiki.git"; then gh_wiki=1; fi
+  if [ "$gh_wiki" = 1 ] && [ "$fj_wiki" != true ]; then
+    # The target's wiki unit is off (tofu/forgejo/ decides): no wiki repo to push into. Reported,
+    # never a failure of the code sync.
+    log "SKIP $name: GitHub wiki exists, Forgejo target has its wiki unit off — wiki not copied"
+    wiki_skipped=1
+  elif [ "$gh_wiki" = 1 ]; then
     wcache="$CACHE_DIR/repos/$name.wiki.git"
     wurl="$FORGEJO_GIT/$FORGEJO_ORG/$name.wiki.git"
     if ! fetch_cache "$wcache" "$GITHUB_GIT/$GITHUB_ORG/$name.wiki.git"; then
@@ -253,6 +263,7 @@ while IFS=$'\t' read -r name archived has_wiki; do
   metric "github_mirror_repo_sync_success{repo=\"$name\"} $ok"
   metric "github_mirror_repo_last_success_timestamp_seconds{repo=\"$name\"} $ts"
   metric "github_mirror_repo_wiki{repo=\"$name\"} $wiki"
+  metric "github_mirror_repo_wiki_skipped{repo=\"$name\"} $wiki_skipped"
   metric "github_mirror_repo_archived{repo=\"$name\"} $([ "$archived" = true ] && echo 1 || echo 0)"
 done < "$WORK/gh.tsv"
 cat "$WORK/state.new" > "$STATE"
