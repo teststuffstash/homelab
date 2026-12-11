@@ -23,10 +23,10 @@ decision, the plan actions.
 
 | Requirement | Governs (schema) | Errors | Status |
 |---|---|---|---|
-| [RETRO-FINDINGS-BLOCK](#retro-findings-block) | `$defs.envelope`, `$defs.candidate` | `report requires exactly one retro-findings-json block`, `candidate contains unsupported fields (acceptance belongs in decisions)`, `finding requires occurrence evidence`, `related_work requires canonical GitHub issue/PR URLs` | 🚧 WIP → #3482 — no evidence pipeline yet (world: `reports`; comparison: suite `retro-activity-window`) |
-| [RETRO-FINDINGS-IDENTITY](#retro-findings-identity) | `$defs.finding.id`, `$defs.occurrence` | — | 🚧 WIP → #3482 — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-FINDINGS-RECONCILE](#retro-findings-reconcile) | `$defs.reconciliation` | `decision evidence must be URLs`, `matched_work must contain canonical GitHub references`, `canonical_issue must be a GitHub issue URL` | 🚧 WIP → #3482 — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-ACCEPT-QUEUE](#retro-accept-queue) | `$defs.decision`, `$defs.action` | `new findings require a --batch or origin_issue before filing`, `batch must be an open retro-batch container`, `new ordinary work requires machine-block Touches and Base: master`, `acceptance cannot manufacture Goal or lifecycle labels`, `duplicate finding issues require disposition` | 🚧 WIP → #3482 — no evidence pipeline yet (suite: `retro-activity-window`); `⚑ gap (2026-11-07, spike PR #3147 → work #3730)`: queueing writes the labels `agent-fix` + `agent/queued` and reads `agent/*`, `task/*`, `retro-batch:` titles and its own body marker — 7 grammar sites outside the shared parser ([§Grammar sites](#grammar-sites-outside-the-shared-parser)) |
+| [RETRO-FINDINGS-BLOCK](#retro-findings-block) | `$defs.envelope`, `$defs.candidate` | `report requires exactly one retro-findings-json block`, `candidate contains unsupported fields (acceptance belongs in decisions)`, `finding requires occurrence evidence`, `related_work requires canonical GitHub issue/PR URLs` | 🚧 WIP → #3730 — no evidence pipeline yet (world: `reports`; comparison: suite `retro-activity-window`) |
+| [RETRO-FINDINGS-IDENTITY](#retro-findings-identity) | `$defs.finding.id`, `$defs.occurrence` | — | 🚧 WIP → #3730 — no evidence pipeline yet (world: `reports`; comparison: suite `retro-activity-window`) |
+| [RETRO-FINDINGS-RECONCILE](#retro-findings-reconcile) | `$defs.reconciliation` | `decision evidence must be URLs`, `matched_work must contain canonical GitHub references`, `canonical_issue must be a GitHub issue URL` | 🚧 WIP → #3730 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-ACCEPT-QUEUE](#retro-accept-queue) | `$defs.decision`, `$defs.action` | `new findings require a --batch or origin_issue before filing`, `batch must be an open retro-batch container`, `new ordinary work requires machine-block Touches and Base: master`, `acceptance cannot manufacture Goal or lifecycle labels`, `duplicate finding issues require disposition` | 🚧 WIP → #3730 — no evidence pipeline yet (suite: `retro-activity-window`); `⚑ gap (2026-11-07, spike PR #3147 → work #3730)`: queueing writes the labels `agent-fix` + `agent/queued` and reads `agent/*`, `task/*`, `retro-batch:` titles and its own body marker — 7 grammar sites outside the shared parser ([§Grammar sites](#grammar-sites-outside-the-shared-parser)) |
 | [RETRO-KPI-BUCKET-A](#retro-kpi-bucket-a) | `$defs.kpi` | — | `⚑ gap (2026-11-07, spike PR #3147 → work #3730)`: no code computes, stores or exports the count — each cell estimates it in prose |
 
 ## Flow overview
@@ -58,7 +58,7 @@ only `mechanism`, `surface`, `summary` (non-empty strings), `evidence` (≥ 1 `h
 or queue fields — report text never authorizes itself. A report that breaks the envelope is excluded
 from the findings and recorded as a report defect ([RETRO-PUBLISH-CHECKPOINT](pipeline.md#retro-publish-checkpoint)).
 
-**World: [reports](worlds/README.md)** — every row runs on the world's recorded report: `a valid candidate` on the report as it is, each other row with the ONE change its `block` and `candidate_fields` cells name (`0`: the block removed; `+ x`: the field `x` added to one candidate; `x v`: the field `x` of one candidate set to `v`). `error?` is the returned error string; `—` is none.
+**World: [reports](worlds/README.md)** — every row runs on the world's recorded report, which holds one `retro-findings-json` block of six candidates, each with exactly the five fields: the row whose `candidate_fields` lists the five field names on the report as it is, each other row with the ONE change its `block` and `candidate_fields` cells name (`1`: the block kept; `0`: the block removed; `—` in `candidate_fields`: no candidate changed; `+ x`: the field `x` added to one candidate; `x v`: the field `x` of one candidate set to `v`). `error?` is the returned error string; `—` is none.
 
 | description | world | block | candidate_fields | accepted? | error? |
 |---|---|---|---|---|---|
@@ -70,25 +70,37 @@ from the findings and recorded as a report defect ([RETRO-PUBLISH-CHECKPOINT](pi
 
 ## RETRO-FINDINGS-IDENTITY
 
-A [finding](glossary.md#finding)'s id is `rf-` + the first 16 hex characters of sha256 over
-`[mechanism, surface]` lower-cased with whitespace collapsed — never an issue number. The same
+⚖ A [finding](glossary.md#finding)'s id is `rf-` + the first 16 hex characters of the sha256 of the
+JSON array `["<mechanism>", "<surface>"]` — each string first stripped of the whitespace around it,
+lower-cased, and with every run of whitespace inside it made one space; the array written with `", "`
+between its two strings and every non-ASCII character escaped (`\uXXXX`), then UTF-8 encoded
+(unverified for a non-ASCII pair — expected to hold; the recorded report's pairs are ASCII) — never an
+issue number. The same
 mechanism and surface from another cell or a later run add an **occurrence** (model, report sha256,
 summary, evidence) to the existing finding instead of a new finding; re-running the same reports adds
-nothing; `related_work` accumulates as a set. Occurrence history survives every later disposition. ⚖
+nothing (an occurrence equal to one the finding already holds is not added again); a finding nobody
+held before starts with its first candidate's fields and the run's time as `first_seen_at` (unverified
+— expected to keep that time on every later run; every row runs at one time); `related_work`
+accumulates as a set (unverified — expected to hold; no row reads it). Occurrence history survives
+every later disposition (unverified — expected to hold once RETRO-FINDINGS-RECONCILE is built). ⚖
 Semantic duplicates in different words are not merged by the code; cross-review catches them.
 
-**World: [fake-github](worlds/README.md)**.
+⚖ **World: [reports](worlds/README.md)** — every row runs on the world's recorded report, which holds one `retro-findings-json` block of six candidates with six different (`mechanism`, `surface`) pairs; its first candidate has `mechanism` `specs-review-expanding-scope-exhausts-round-bound` and `surface` `specs reviewer rubric (ADR-155)`. In `cells`, `opus` is that report as it is, reported by the model `opus`; `goose` is that report with ONE change — in every candidate, `mechanism` is upper-cased and gets one space before it and one after it, and every space of `surface` becomes two — reported by the model `goose` under the sha256 of the changed text. `previous` lists the cells already added, in order, to the finding state the row starts from; `none` is a first run. Every row runs at the same time. `occurrences?` is the number of occurrences each finding holds; `first_candidate_id?` is the id of the finding that holds the report's first candidate; `state_changed?` says whether the returned state differs from `previous`.
 
-| description | world | reports | findings? | occurrences? |
-|---|---|---|---|---|
-| ⚖ two cells, one mechanism | fake-github | opus + goose, same mechanism/surface | 1 | 2 |
-| a re-run is idempotent | fake-github | the same two reports again | 1 | 2 |
+| description | world | previous | cells | findings? | occurrences? | first_candidate_id? | state_changed? |
+|---|---|---|---|---|---|---|---|
+| a first report | reports | none | `opus` | 6 | 1 on each | `rf-cade61c43dd88076` | yes |
+| ⚖ two cells, one mechanism | reports | `opus` | `goose` | 6 | 2 on each | `rf-cade61c43dd88076` | yes |
+| a re-run is idempotent | reports | `opus`, `goose` | `opus`, `goose` | 6 | 2 on each | `rf-cade61c43dd88076` | no |
 
 ## RETRO-FINDINGS-RECONCILE
 
 Each finding's disposition is derived, never declared by a report: from the seat's
 [decision](glossary.md#decision) (if any) and live GETs of every related, matched and canonical URL.
-The table of dispositions is the glossary's ([finding](glossary.md#finding)). Mere references never
+The table of dispositions is the glossary's ([finding](glossary.md#finding)). The default is
+`insufficient_evidence`; `matched_work` that includes an open item, with evidence given, is
+`covered_by_existing_work`; `verified` or `disproved` is taken only from a decision that says so with
+evidence. Mere references never
 establish coverage: only `matched_work` with evidence does; a merged matched PR is
 `implemented_unverified`, not verified; a closed issue without a merge proves nothing; unreadable
 matched work stays `insufficient_evidence` ("do not queue duplicate work"); a related PR merged after
@@ -107,6 +119,8 @@ issue, evidence), the canonical issue reads `open` and no read errored.
 | verified needs its own evidence | fake-github | `verified`, evidence `[]` | — | insufficient_evidence | no |
 | accepted new work is prepared | fake-github | `new_work_needed`, accepted, canonical issue, evidence | canonical open | new_work_needed | yes |
 | ⚖ a fix landing after acceptance holds the queue | fake-github | `new_work_needed`, accepted at T, canonical issue, evidence | canonical open, related PR merged after T | insufficient_evidence | no |
+
+Legend: `—` in `decision`: the seat recorded no decision for the finding. `live_reads` names the answers the row depends on; every read it does not name, and every read under `—`, answers open and not merged.
 
 ## RETRO-ACCEPT-QUEUE
 
@@ -134,6 +148,8 @@ separately: publication is not disposition, disposition is not dispatch.
 | ⚖ an existing hold is preserved | local-store | accepted canonical | open, `agent/blocked` | yes | yes | queue | none | — |
 | an invalid batch refuses before creation | local-store | accepted new work, `--batch` closed, origin_issue: none | — | — | yes | create-and-queue | none | `batch must be an open retro-batch container` |
 | ⚖ new work cannot be a Goal | local-store | accepted new work labelled `task/goal` | — | — | no | — | none | `acceptance cannot manufacture Goal or lifecycle labels` |
+
+Legend: `issue_state` and `touches` are the canonical issue's state, labels and `Touches` as GitHub answers them; `—` in `issue_state` or `touches`: the plan does not read that fact (no canonical issue exists, or the plan stops before the read). `accepted new work`: an accepted decision with no canonical issue whose `issue` holds `repo`, `title`, a body whose machine block carries `Touches` and `Base: master`, and the label `task/build` unless the cell names another. `—` in `action?`: no plan is printed; in `error?`: none.
 
 ### Grammar sites outside the shared parser
 
