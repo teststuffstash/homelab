@@ -1112,16 +1112,22 @@ makes the run push `github_mirror_credential_present{credential=…} 0` and exit
 | Secret | Key | Source |
 |---|---|---|
 | `github-mirror-git` | `GH_TOKEN` | ESO `GithubAccessToken` generator: the `homelab-mirror` App ([`github-apps.yaml`](github-apps.yaml); contents+metadata read, installed on all repos), key in Infisical `MIRROR_GH_APP_PRIVATE_KEY` |
-| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror`. **Not minted yet** — `tofu/forgejo/` has no user, team or token (2026-12-11); see below |
+| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror` — minted by `devbox run forgejo-tofu rotate-mirror-token`, see below |
 
-**The Forgejo credential still to build** (its home is `tofu/forgejo/`, the minting doctrine's
-"scope is config"): a non-admin, `restricted` user `github-mirror`; a team in org `teststuffstash`
-with permission `write`, *all repositories* included, units `repo.code` (+ `repo.wiki` once wikis are
-copied), no repo creation; the user as its only member; a token of that user with scope
-`write:repository` only, written to Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`. Probed against
-forgejo-lts 15.0.12 (2026-12-11): such a token pushes and lists the org's repos (`/repos/search`;
-`/orgs/{org}/repos` would need `read:organization`) and gets 403 on repo create, delete and settings;
-an admin can mint it for the user with a `Sudo: github-mirror` header.
+**The Forgejo credential** (built 2026-12-11; [`tofu/forgejo/`](../tofu/forgejo/README.md) `users.tf`,
+the minting doctrine's "scope is config"): a non-admin, `restricted` user `github-mirror`; a team
+`github-mirror` in org `teststuffstash` with permission `write`, *all repositories*, unit `repo.code`
+only (+ `repo.wiki` once wikis are copied), no repo creation, that user its only member. Its token
+(scope `write:repository`) is NOT in tofu state:
+
+```bash
+devbox run forgejo-tofu rotate-mirror-token   # mint → list 200 / create 403 → Infisical → ESO resync → revoke older
+```
+
+Re-run = rotate. The script force-syncs the ExternalSecret and revokes an older token only once the
+cluster Secret carries the new one (it keeps whichever token the cluster still holds). Such a token pushes and lists the
+org's repos (`/repos/search`; `/orgs/{org}/repos` would need `read:organization`) and gets 403 on
+repo create, delete and settings (probed against forgejo-lts 15.0.12, 2026-12-11).
 
 **Activate the App** (two browser clicks GitHub reserves, the third-party-console class of
 [`secrets.md`](secrets.md) §Minting doctrine — everything else is the script):
