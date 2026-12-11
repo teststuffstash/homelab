@@ -1,6 +1,6 @@
 # GitHub → Forgejo mirror (docs/runbook.md §GitHub → Forgejo mirror): every 6 h, copy every repo
 # of the GitHub org `teststuffstash` (heads, tags, wiki) into the same-named repo of the Forgejo
-# org — force, never prune — and report GitHub repos that have no Forgejo copy. The logic and its
+# org `teststuffstash-mirror` — force, never prune — and report GitHub repos that have no Forgejo copy. The logic and its
 # reasons are in mirror.sh. Insurance against losing the GitHub account, so Forgejo is a COPY,
 # never a read path (FU-007's ruling stands).
 #
@@ -56,7 +56,7 @@ spec:
               env:
                 - { name: HOME, value: /tmp }
                 - { name: GITHUB_ORG, value: teststuffstash }
-                - { name: FORGEJO_ORG, value: teststuffstash }
+                - { name: FORGEJO_ORG, value: teststuffstash-mirror }
                 - { name: FORGEJO_USER, value: github-mirror }
                 # in-cluster Service, not the HAProxy name: no proxy body limit on big pushes
                 - { name: FORGEJO_URL, value: "http://forgejo-http.forgejo.svc.cluster.local:3000" }

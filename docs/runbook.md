@@ -1090,7 +1090,7 @@ per-session practice, re-read at bootstrap.
 
 Insurance against losing the GitHub account: every 6 h (`17 */6 * * *` UTC) a CronJob copies every
 repo of the GitHub org `teststuffstash` — branches, tags and the wiki — into the same-named PRIVATE
-repo of the Forgejo org `teststuffstash` at `https://forgejo.teststuff.net`. Force, never prune: a
+repo of the Forgejo org `teststuffstash-mirror` at `https://forgejo.teststuff.net`. Force, never prune: a
 ref deleted on GitHub stays on Forgejo. Forgejo stays a copy, never a read path (FU-007's ruling).
 Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh) and
 [`cronjob.yaml`](../argocd/resources/github-mirror/cronjob.yaml); alerts in
@@ -1116,7 +1116,7 @@ makes the run push `github_mirror_credential_present{credential=…} 0` and exit
 
 **The Forgejo credential** (built 2026-12-11; [`tofu/forgejo/`](../tofu/forgejo/README.md) `users.tf`,
 the minting doctrine's "scope is config"): a non-admin, `restricted` user `github-mirror`; a team
-`github-mirror` in org `teststuffstash` with permission `write`, *all repositories*, unit `repo.code`
+`github-mirror` in org `teststuffstash-mirror` with permission `write`, *all repositories*, unit `repo.code`
 only (+ `repo.wiki` once wikis are copied), no repo creation, that user its only member. Its token
 (scope `write:repository`) is NOT in tofu state:
 
@@ -1162,7 +1162,7 @@ never-initialized wiki fails), so the job creates one placeholder page through t
 write it makes) and force-pushes the GitHub wiki over it, onto GitHub's branch (`master`) and the
 Forgejo repo's wiki branch — verified against forgejo-lts 15.0.12.
 
-**Using the copy** (GitHub gone): `git clone https://forgejo.teststuff.net/teststuffstash/<repo>.git`
+**Using the copy** (GitHub gone): `git clone https://forgejo.teststuff.net/teststuffstash-mirror/<repo>.git`
 with a Forgejo account that can read the org; repoint `origin`.
 
 **Not copied — residuals, out of scope:** issues, PRs and their review threads (PR refs too: Forgejo

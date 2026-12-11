@@ -138,7 +138,7 @@ snore-recorder (`sleep-snore`, created fresh) and sleep-tracking (`sleep-band`/`
 **Decision:** the Forgejo repo list lives in git as a separate OpenTofu root,
 [`tofu/forgejo/`](../tofu/forgejo/README.md) (svalabs/forgejo provider, encrypted Garage state, run
 from the jail by `devbox run forgejo-tofu`). It holds the Forgejo-only repos and, in org
-`teststuffstash`, one empty private repo with Actions off per GitHub `teststuffstash` repo. A
+`teststuffstash-mirror`, one empty private repo with Actions off per GitHub `teststuffstash` repo. A
 separate push job (`argocd/resources/github-mirror/`) copies GitHub content into those repos.
 **Considered:** Forgejo pull-mirrors declared through the provider (rejected: Forgejo 15 has no API
 to change a pull-mirror's stored source credential, so a mirror of a private repo carries a token

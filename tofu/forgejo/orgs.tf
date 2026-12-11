@@ -1,4 +1,4 @@
-# Forgejo organizations. `teststuffstash` is CREATED and fully managed here, as the home of the
+# Forgejo organizations. `teststuffstash-mirror` is CREATED and fully managed here, as the home of the
 # GitHub mirror targets (mirror-targets.tf). The two live orgs that own Forgejo-only repos —
 # `teststuff` and `idp` — are READ, not managed: svalabs/forgejo 1.7.0 does not implement import for
 # forgejo_organization ("Resource Import Not Implemented", 2026-12-11), and creating them over the
@@ -17,8 +17,16 @@ data "forgejo_organization" "idp" {
   name = "idp"
 }
 
-resource "forgejo_organization" "teststuffstash" {
-  name                          = "teststuffstash"
+# Renamed in place 2026-12-11 (was `teststuffstash`, operator ruling: the copies' org name must not
+# be the GitHub org's) — POST /orgs/{org}/rename while the 20 targets were empty; Forgejo keeps a
+# redirect from the old name.
+moved {
+  from = forgejo_organization.teststuffstash
+  to   = forgejo_organization.mirror
+}
+
+resource "forgejo_organization" "mirror" {
+  name                          = "teststuffstash-mirror"
   full_name                     = "teststuffstash (GitHub copies)"
   description                   = "Push-synced copies of the GitHub teststuffstash org — the GitHub-outage fallback. Written by the sync job only; never edit here."
   website                       = "https://github.com/teststuffstash"

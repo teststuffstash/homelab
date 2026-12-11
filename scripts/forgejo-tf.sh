@@ -135,7 +135,7 @@ unset _minted
 # older `github-mirror-push-*` tokens — never the one the cluster still holds, so a CronJob run during
 # a rotation never meets a revoked token. Re-run = rotate.
 if [ "${1:-}" = rotate-mirror-token ]; then
-  BOT=github-mirror; ORG=teststuffstash
+  BOT=github-mirror; ORG=teststuffstash-mirror
   _new=$(curl -fsS -K "$_ab" -H "Sudo: $BOT" -H 'Content-Type: application/json' -X POST "$API/users/$BOT/tokens" \
          -d "{\"name\":\"github-mirror-push-$(date -u +%Y%m%dT%H%M%SZ)\",\"scopes\":[\"write:repository\"]}") \
     || { echo "forgejo-tf: minting the $BOT token failed (does the user exist? apply first)" >&2; exit 1; }
