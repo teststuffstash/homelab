@@ -43,7 +43,6 @@ data:
     | CiliumNetworkPolicy | `agent-worker-egress` | worker egress lockdown with a monitor→enforce dial |
     | Role + RoleBinding | `agentstack-proxy-session-keys` | lets the egress proxy resolve opaque-ref session keys here |
     | ExternalSecret (only with `fixer.claudeTier: true`; in agent-egress) | `claude-session-<repo>` | subscription oauth token for the claude worker tier, session-key-labeled, its `identity-namespace` label naming the repo namespace — pods carry only `ref:agent-egress/claude-session-<repo>` |
-    | ExternalSecret (only with `fixer.claudeTier: true`) | `claude-session` | the in-namespace copy of the same token; no ref names it any more, to be retired |
     | IssueLabels (only with a `labels:` block; cluster-scoped) | `<repo>-labels` | the repo's ENTIRE GitHub label set (platform taxonomy + `labels.extra`) — AUTHORITATIVE: unlisted labels get deleted (FU-068) |
 
     A repo entry WITHOUT `fixer` is context-only (the coordinator watches it; agents never run
@@ -98,8 +97,8 @@ data:
 
     Enables `claude-code` workers on the operator subscription (FU-066): renders the credential
     as `agent-egress/claude-session-<repo>`, a platform-namespace Secret the egress proxy / gateway
-    resolves; pods carry only the `ref:`. (An in-namespace `claude-session` copy still renders
-    until it is retired; no ref names it.) Dispatch selects the tier via the
+    resolves; pods carry only the `ref:`. Nothing renders into the repo's own namespace for
+    it. Dispatch selects the tier via the
     workerModel notation `claude/<alias>` (e.g. `claude/haiku` as primary, or anywhere in
     `workerModelFallbacks` — its designed chain position is the reliable rung before
     `agent/blocked`). Rides run on agent-base like every other harness: project devbox
