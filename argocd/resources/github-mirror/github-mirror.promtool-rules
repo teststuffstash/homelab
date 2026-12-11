@@ -1,0 +1,50 @@
+# The PrometheusRule's groups, annotations stripped — the file github-mirror.promtool-test loads
+# (the gc-mirrors.promtool-rules convention: .promtool-rules so manifest-lint skips it; expr+for
+# drift-pinned against prometheusrule.yaml by prometheus-rules-lint). Re-copy after editing an alert:
+#   yq -o=json '{"groups": [.spec.groups[] | .rules |= map(del(.annotations))]}' argocd/resources/github-mirror/prometheusrule.yaml | yq -P '.'
+groups:
+  - name: github-mirror
+    rules:
+      - alert: GithubMirrorCredentialMissing
+        expr: |
+          max by (credential) (github_mirror_credential_present) == 0
+        for: 5m
+        labels:
+          severity: warning
+          triage: none
+      - alert: GithubMirrorRunFailing
+        expr: |
+          (max(github_mirror_run_success) == 0)
+          unless on() (min(github_mirror_credential_present) == 0)
+        for: 5m
+        labels:
+          severity: warning
+          triage: dig
+      - alert: GithubMirrorNotRun
+        expr: |
+          (time() - max(github_mirror_run_timestamp_seconds) > 13 * 3600)
+          or on()
+          (
+            absent(github_mirror_run_timestamp_seconds)
+            and on() (max(kube_cronjob_created{namespace="github-mirror",cronjob="github-mirror"}) < time() - 7 * 3600)
+          )
+        for: 30m
+        labels:
+          severity: warning
+          triage: dig
+      - alert: GithubMirrorRepoStale
+        expr: |
+          (time() - max by (repo) (github_mirror_repo_last_success_timestamp_seconds) > 24 * 3600)
+          and on() (max(github_mirror_run_success) == 1)
+          and on() (time() - max(github_mirror_run_timestamp_seconds) < 13 * 3600)
+        for: 30m
+        labels:
+          severity: warning
+          triage: dig
+      - alert: GithubMirrorRepoWithoutForgejoTarget
+        expr: |
+          max by (repo) (github_mirror_repo_without_target) == 1
+        for: 30m
+        labels:
+          severity: warning
+          triage: none

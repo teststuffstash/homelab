@@ -1,0 +1,68 @@
+# The mirror's GitHub token: mints the `github-mirror-git` Secret the CronJob mounts (key GH_TOKEN)
+# — an installation token of the homelab-mirror App (docs/github-apps.yaml), contents:read +
+# metadata:read on every repo of the org. Its own App, not a PAT: the git fetches are the bulk of
+# the traffic and a PAT would spend the operator's single 5000/h pool. Same ESO chain shape as
+# agents/coordinator/intake-git.yaml.
+#
+# PARKED in scaffold/ until the App exists. `scripts/github-app-bootstrap.sh homelab-mirror register`
+# fills appID/installID, moves this file up one directory and lists it in kustomization.yaml.
+---
+# 1) App private key: Infisical → a k8s Secret in this namespace the generator reads.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: github-mirror-app
+  namespace: github-mirror
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { name: infisical, kind: ClusterSecretStore }
+  target:
+    name: github-mirror-app
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        privateKey: '{{ .pem | replace "\\n" "\n" }}'
+  data:
+    - secretKey: pem
+      remoteRef: { key: MIRROR_GH_APP_PRIVATE_KEY }
+---
+# 2) The generator: read-only, every repo of the installation (installs: all — no `repositories`
+# list, so a new GitHub repo is covered without an edit here).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: GithubAccessToken
+metadata:
+  name: github-mirror-git-gen
+  namespace: github-mirror
+spec:
+  appID: "0"         # homelab-mirror App — filled by register
+  installID: "0"     # its teststuffstash installation — filled by register
+  auth:
+    privateKey:
+      secretRef: { name: github-mirror-app, key: privateKey }
+  permissions:
+    contents: read           #   git fetch of every repo and wiki
+    metadata: read           #   the installation's repo listing
+---
+# 3) Drive the generator → the Secret the CronJob mounts. Tokens live ~1 h; a 45 m refresh leaves
+# every run at least 15 m, and the script re-reads the mounted file per git call.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: github-mirror-git
+  namespace: github-mirror
+spec:
+  refreshInterval: 45m
+  target:
+    name: github-mirror-git
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        GH_TOKEN: '{{ .token }}'
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: GithubAccessToken
+          name: github-mirror-git-gen

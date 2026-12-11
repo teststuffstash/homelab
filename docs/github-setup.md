@@ -141,9 +141,12 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
 7. Create + install the **homelab-agents**, **homelab-reviewer**, **homelab-sentinel** and **homelab-specs-reviewer**
    Apps — `scripts/github-app-bootstrap.sh <slug>` `manifest` → `catch` → Install → `secrets` → `register` (§2's chain;
    one App per writing role, ADR-130/ADR-155) — and every other App [`github-apps.yaml`](github-apps.yaml)
-   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`), by the same chain.
+   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`, `-mirror`), by the same chain.
    Install each as **"Only select repositories"** and pick the agent repos — the install's repo scope
-   is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2).
+   is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2). The exceptions are
+   the Apps declared `installs: all` — `homelab-mirror` (the GitHub → Forgejo copy,
+   [`runbook.md`](runbook.md) §GitHub → Forgejo mirror) is installed on **All repositories** so a
+   new repo is covered without a click.
 8. **Branch protection** is code in [`tofu/github/`](../tofu/github/) (org ruleset targets `~ALL`, so
    future repos are auto-covered). For the agentic gate: add the repo to `var.protected_repos` (with its
    PR `ci` check) and a per-repo `pull_request` approval rule in `repo_rulesets.tf`, then

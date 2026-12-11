@@ -1,0 +1,17 @@
+# The mirror's working cache: one bare repo per GitHub repo (and wiki), so each run fetches only
+# what changed, plus state.tsv (per-repo first-seen / last-success, the source of the staleness
+# gauge). Regenerable — losing it costs one full re-fetch (~60 MB packed for the whole org,
+# 2026-12-11) and resets the staleness clocks to "first seen now". Not the backup: the Forgejo
+# repos are. Tier `longhorn-bulk`, the re-warmable tier (ADR-091, the pull-through caches' shape).
+# 2Gi = ~30x the org's packed size today.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: github-mirror-cache
+  namespace: github-mirror
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: longhorn-bulk
+  resources:
+    requests:
+      storage: 2Gi

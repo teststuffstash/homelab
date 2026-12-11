@@ -280,7 +280,8 @@ class Identity:
 def declared_apps() -> dict[str, dict]:
     apps = json.loads(subprocess.run(["yq", "-o=json", str(APPS)], check=True,
                                      capture_output=True, text=True).stdout)["apps"]
-    return {str(a["app_id"]): a for a in apps}
+    # an App declared ahead of its creation has no app_id yet (docs/github-apps.yaml change flow)
+    return {str(a["app_id"]): a for a in apps if a.get("app_id")}
 
 
 def identity_of(secret: str) -> Identity:

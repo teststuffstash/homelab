@@ -1,0 +1,116 @@
+# GitHub → Forgejo mirror belts (docs/runbook.md §GitHub → Forgejo mirror). The job pushes
+# github_mirror_* to the pushgateway (mirror.sh); the generic CronJobNotSucceeding /
+# CronJobNeverSucceeded (argocd/resources/job-health/) are the schedule-level symptom, these say
+# which part is wrong. Run cadence 6 h, so "two runs missed" = 13 h.
+#
+# No alert keys on a repo CHANGING: an archived or quiet repo syncs successfully with nothing new,
+# and staleness is measured from the last successful sync, so a no-op run is never a symptom.
+# Targets without a GitHub repo (github_mirror_target_without_source) are report-only: the copy of
+# a deleted GitHub repo is exactly what this insurance keeps.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: github-mirror
+  namespace: monitoring
+  labels:
+    app: github-mirror
+spec:
+  groups:
+    - name: github-mirror
+      rules:
+        # A credential file is missing: the pre-activation state, or a broken ESO chain. triage:
+        # none — the remedy is an operator mint (an App Create/Install click or a tofu apply);
+        # nothing in-cluster can change it. The other run-level rules stay quiet meanwhile.
+        - alert: GithubMirrorCredentialMissing
+          expr: |
+            max by (credential) (github_mirror_credential_present) == 0
+          for: 5m
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "GitHub → Forgejo mirror: the {{ $labels.credential }} credential is not mounted"
+            description: >-
+              The last github-mirror run found no {{ $labels.credential }} token file and copied
+              nothing. github: Secret github-mirror-git (ns github-mirror), minted by ESO from the
+              homelab-mirror App (scripts/github-app-bootstrap.sh homelab-mirror check lists what
+              is left: Create + Install clicks, then secrets + register). forgejo: Secret
+              github-mirror-forgejo from Infisical GITHUB_MIRROR_FORGEJO_TOKEN, the bot user's
+              token (not minted by tofu/forgejo/ yet — the runbook section lists what it needs).
+              Check `kubectl -n github-mirror get externalsecret` for the sync status. Recipe:
+              docs/runbook.md §GitHub → Forgejo mirror.
+        # The run could not do its job with both credentials present: a listing failed (GitHub or
+        # Forgejo API) — the log's ERROR line says which.
+        - alert: GithubMirrorRunFailing
+          expr: |
+            (max(github_mirror_run_success) == 0)
+            unless on() (min(github_mirror_credential_present) == 0)
+          for: 5m
+          # triage dig: the Job log names the failing call; the HTTP status says token vs reachability
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "GitHub → Forgejo mirror run failed before syncing"
+            description: >-
+              The newest github-mirror run reported run_success 0 with both credentials mounted, so
+              a repo listing failed and no repo was synced this run. Read it: `kubectl -n
+              github-mirror logs job/<newest>` (`kubectl -n github-mirror get jobs`); the ERROR line
+              names the GitHub or Forgejo listing. Then check the matching token (ESO status of
+              github-mirror-git / github-mirror-forgejo) and whether forgejo-http in ns forgejo
+              answers.
+        # No run has reported for two schedules (13 h). absent() is the never-pushed half, armed
+        # 7 h after the CronJob exists (first schedule ≤ 6 h away). A suspended CronJob fires
+        # this too — on purpose: a forgotten suspend is a silent mirror.
+        - alert: GithubMirrorNotRun
+          expr: |
+            (time() - max(github_mirror_run_timestamp_seconds) > 13 * 3600)
+            or on()
+            (
+              absent(github_mirror_run_timestamp_seconds)
+              and on() (max(kube_cronjob_created{namespace="github-mirror",cronjob="github-mirror"}) < time() - 7 * 3600)
+            )
+          for: 30m
+          # triage dig: describe cronjob shows suspend/schedule; the newest Job shows a stuck or OOM pod
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "GitHub → Forgejo mirror has not reported a run in over 13 h"
+            description: >-
+              No github-mirror run pushed metrics for two 6-hourly schedules. Check `kubectl -n
+              github-mirror describe cronjob github-mirror` (suspend flag, last schedule) and the
+              newest Job's pod (`kubectl -n github-mirror get jobs,pods`): stuck in
+              ContainerCreating (the github-mirror-cache PVC), killed at the 1 h deadline, or failed
+              to reach the pushgateway (exit 2 in the log).
+        # One repo has not synced in 24 h (four runs) while runs themselves complete — a per-repo
+        # fetch or push failure. Never-synced pairs age from when the job first saw them, so a new
+        # target is not stale at once. Quiet while the run-level rules own the outage.
+        - alert: GithubMirrorRepoStale
+          expr: |
+            (time() - max by (repo) (github_mirror_repo_last_success_timestamp_seconds) > 24 * 3600)
+            and on() (max(github_mirror_run_success) == 1)
+            and on() (time() - max(github_mirror_run_timestamp_seconds) < 13 * 3600)
+          for: 30m
+          # triage dig: the run log has one FAIL line per repo naming fetch vs push vs wiki
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "Forgejo copy of {{ $labels.repo }} has not synced in over 24 h"
+            description: >-
+              github-mirror runs complete, but teststuffstash/{{ $labels.repo }} failed every run
+              for 24 h, so its Forgejo copy is falling behind GitHub. The newest run's log has a
+              `FAIL {{ $labels.repo }}: …` line saying fetch from GitHub, push to Forgejo, or the
+              wiki (a wiki is only attempted when the target's wiki unit is on). Push refused: compare the Forgejo repo's branch protection and the bot's team;
+              fetch refused: is the repo still in the homelab-mirror installation.
+        # The drift detector: a GitHub repo with no same-named Forgejo repo is NOT being copied.
+        # The job never creates repos; the fix is the repo joining tofu/forgejo/'s target list + its apply.
+        # triage: none — the repo name is in the label and the remedy is a tofu change.
+        - alert: GithubMirrorRepoWithoutForgejoTarget
+          expr: |
+            max by (repo) (github_mirror_repo_without_target) == 1
+          for: 30m
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "GitHub repo {{ $labels.repo }} has no Forgejo copy"
+            description: >-
+              teststuffstash/{{ $labels.repo }} exists on GitHub but the Forgejo org teststuffstash
+              has no repo of that name, so nothing is copying it. The target list is every
+              github_repository tofu/github declares plus github_undeclared_repos in
+              tofu/forgejo/mirror-targets.tf: declare the repo in one of them, then `devbox run
+              forgejo-tofu` plan + apply; the next run (6-hourly) syncs it and this alert clears.
+              If the bot user simply cannot see an existing repo, check its team covers all org
+              repositories.

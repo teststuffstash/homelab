@@ -19,6 +19,9 @@ es-datafrom-extract	fail	b	es	.spec.dataFrom = [{"extract": {"key": "DEMO_PING"}
 es-datafrom-find	fail	b	es	.spec.dataFrom = [{"find": {"name": {"regexp": ".*"}}}]
 es-datafrom-storeref-infisical	fail	b	es	.spec.secretStoreRef = {"name": "own-store", "kind": "SecretStore"} | .spec.dataFrom = [{"find": {"name": {"regexp": ".*"}}, "sourceRef": {"storeRef": {"name": "infisical", "kind": "ClusterSecretStore"}}}]
 es-datafrom-generator	pass	-	es	.spec.dataFrom = [{"sourceRef": {"generatorRef": {"apiVersion": "generators.external-secrets.io/v1alpha1", "kind": "Password", "name": "pw"}}}]
+es-github-mirror-own-key	pass	-	es	.metadata.namespace = "github-mirror" | .spec.data[0].remoteRef.key = "GITHUB_MIRROR_FORGEJO_TOKEN"
+es-github-mirror-app-key	pass	-	es	.metadata.namespace = "github-mirror" | .spec.data[0].remoteRef.key = "MIRROR_GH_APP_PRIVATE_KEY"
+es-github-mirror-other-key	fail	a	es	.metadata.namespace = "github-mirror" | .spec.data[0].remoteRef.key = "AGENTS_GH_APP_PRIVATE_KEY"
 es-datafrom-platform-ns	pass	-	es	.metadata.namespace = "monitoring" | .spec.dataFrom = [{"extract": {"key": "DEMO_PING"}}]
 ps-own-secretstore	pass	-	ps	.
 ps-cluster-store	fail	c	ps	.spec.secretStoreRefs[0].kind = "ClusterSecretStore"
