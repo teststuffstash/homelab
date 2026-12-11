@@ -14,8 +14,17 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 
 
+dig-explained: CronJobNeverSucceeded, GithubMirrorCredentialMissing — the github-mirror CronJob (#4346, ADR-173) fails by design until the operator creates the `homelab-mirror` App and the Forgejo bot token exists; delete this line at activation.
+
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173; FU-007).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
+  forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash` + 20 empty copy targets, `teststuff/teststuff-site`
+  publishing). Sync job merged INERT (#4346, ns `github-mirror`, every 6 h). OWED: (a) OPERATOR — the `homelab-mirror` App:
+  `scripts/github-app-bootstrap.sh homelab-mirror manifest|catch|secrets|register|verify` (runbook §GitHub → Forgejo mirror);
+  (b) the Forgejo bot `github-mirror` + write team + token → Infisical `GITHUB_MIRROR_FORGEJO_TOKEN` (seat subagent, in flight
+  2026-12-11); (c) operator-direct: `.github/renovate-global.json` foreign-roots += `tofu/forgejo/**`, a `ci.yaml` step for
+  `argocd/resources/github-mirror/mirror-test.sh`; (d) after the first full sync retire the two `sleep-lab` pull-mirrors.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
