@@ -130,15 +130,17 @@ unset _minted
 # ── rotate-mirror-token: the github-mirror bot's push token → Infisical (not in tofu state) ──────
 # Mints a `write:repository` token FOR the bot (admin basic auth + `Sudo: github-mirror`), writes
 # it to Infisical GITHUB_MIRROR_FORGEJO_TOKEN (scripts/infisical-secret.sh, read back), proves it
-# lists the org's repos and cannot create one, and only THEN revokes the bot's older
-# `github-mirror-push-*` tokens. Re-run = rotate. ESO refreshes the cluster Secret within 1 h.
+# lists the org's repos and cannot create one, forces an ESO resync and waits (bounded) until the
+# cluster Secret github-mirror/github-mirror-forgejo carries it, and only THEN revokes the bot's
+# older `github-mirror-push-*` tokens — never the one the cluster still holds, so a CronJob run during
+# a rotation never meets a revoked token. Re-run = rotate.
 if [ "${1:-}" = rotate-mirror-token ]; then
   BOT=github-mirror; ORG=teststuffstash
   _new=$(curl -fsS -K "$_ab" -H "Sudo: $BOT" -H 'Content-Type: application/json' -X POST "$API/users/$BOT/tokens" \
          -d "{\"name\":\"github-mirror-push-$(date -u +%Y%m%dT%H%M%SZ)\",\"scopes\":[\"write:repository\"]}") \
     || { echo "forgejo-tf: minting the $BOT token failed (does the user exist? apply first)" >&2; exit 1; }
   _new_id=$(printf '%s' "$_new" | jq -r .id)
-  printf '%s' "$_new" | jq -r .sha1 > "$_tmp/bot-token"; unset _new
+  printf '%s' "$_new" | jq -j .sha1 > "$_tmp/bot-token"; unset _new   # -j: no trailing newline (the last-eight compare below)
   printf 'header = "Authorization: token %s"\n' "$(cat "$_tmp/bot-token")" > "$_tmp/bot-hdr"
   _fail() { echo "forgejo-tf: $1 — revoking the new token $_new_id" >&2
             curl -fsS -o /dev/null -X DELETE -K "$_ab" -H "Sudo: $BOT" "$API/users/$BOT/tokens/$_new_id" || true; exit 1; }
@@ -152,8 +154,23 @@ if [ "${1:-}" = rotate-mirror-token ]; then
   fi
   [ "$_c" = 403 ] || _fail "new token got HTTP $_c on repo create, expected 403 — scope/team wider than declared"
   bash "$ROOT/scripts/infisical-secret.sh" GITHUB_MIRROR_FORGEJO_TOKEN=- < "$_tmp/bot-token" || _fail "Infisical write failed"
+  # Cluster pickup: force-sync the ExternalSecret (refreshInterval is 1 h), then compare the
+  # Secret's last eight characters with the new token's — values never printed.
+  _new8=$(tail -c 8 "$_tmp/bot-token")
+  _cluster8() { _kc -n github-mirror get secret github-mirror-forgejo -o jsonpath='{.data.token}' 2>/dev/null | base64 -d 2>/dev/null | tail -c 8; }
+  _kc -n github-mirror annotate externalsecret github-mirror-forgejo --overwrite "force-sync=$(date +%s)" >/dev/null 2>&1 \
+    || echo "forgejo-tf: ⚠ could not annotate the ExternalSecret for a resync" >&2
+  _i=0; _have=$(_cluster8)
+  while [ "$_have" != "$_new8" ] && [ $_i -lt 30 ]; do sleep 10; _i=$((_i + 1)); _have=$(_cluster8); done
+  if [ "$_have" = "$_new8" ]; then
+    echo "forgejo-tf: cluster Secret github-mirror/github-mirror-forgejo carries the new token" >&2
+  else
+    echo "forgejo-tf: ⚠ the cluster Secret did not pick the new token up within 5 min — keeping the token it holds; the next rotation (or a re-run once ESO synced) revokes it" >&2
+  fi
+  # Revoke every older push token except one whose last eight match what the cluster holds now.
   for _id in $(curl -fsS -K "$_ab" -H "Sudo: $BOT" "$API/users/$BOT/tokens?limit=50" \
-               | jq -r --argjson keep "$_new_id" '.[] | select((.name | startswith("github-mirror-push-")) and .id != $keep) | .id'); do
+               | jq -r --argjson keep "$_new_id" --arg held "$_have" \
+                   '.[] | select((.name | startswith("github-mirror-push-")) and .id != $keep and .token_last_eight != $held) | .id'); do
     curl -fsS -o /dev/null -X DELETE -K "$_ab" -H "Sudo: $BOT" "$API/users/$BOT/tokens/$_id" \
       && echo "forgejo-tf: revoked older $BOT token $_id" >&2
   done

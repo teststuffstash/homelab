@@ -62,10 +62,11 @@ The `github-mirror` user's token (scope `write:repository` only) is minted by
 `scripts/forgejo-tf.sh rotate-mirror-token`, not by a `forgejo_personal_access_token` resource, so
 its value never sits in tofu state. The script mints it as the admin with `Sudo: github-mirror`,
 checks that it lists the `teststuffstash` repos (200) and is refused a repo create (403), writes it to
-Infisical `GITHUB_MIRROR_FORGEJO_TOKEN` (`scripts/infisical-secret.sh`, read back), and only then
-revokes the user's older `github-mirror-push-*` tokens. Re-running it rotates the token. ESO
-(`argocd/resources/github-mirror/externalsecret.yaml`, refresh 1 h) carries it to the Secret
-`github-mirror/github-mirror-forgejo`. The user's password is a `random_password` nobody holds,
+Infisical `GITHUB_MIRROR_FORGEJO_TOKEN` (`scripts/infisical-secret.sh`, read back), forces a resync of
+the ExternalSecret (`argocd/resources/github-mirror/externalsecret.yaml`, refresh 1 h) and waits up to
+5 min until the Secret `github-mirror/github-mirror-forgejo` carries it, and only then revokes the
+user's older `github-mirror-push-*` tokens — never the one the cluster still holds, so a CronJob run
+during a rotation never meets a revoked token. Re-running it rotates the token. The user's password is a `random_password` nobody holds,
 kept only in the encrypted state; the bot never uses it.
 
 ## Safety

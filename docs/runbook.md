@@ -1121,10 +1121,11 @@ only (+ `repo.wiki` once wikis are copied), no repo creation, that user its only
 (scope `write:repository`) is NOT in tofu state:
 
 ```bash
-devbox run forgejo-tofu rotate-mirror-token   # mint → list 200 / create 403 → Infisical → revoke older
+devbox run forgejo-tofu rotate-mirror-token   # mint → list 200 / create 403 → Infisical → ESO resync → revoke older
 ```
 
-Re-run = rotate; ESO picks the new value up within its 1 h refresh. Such a token pushes and lists the
+Re-run = rotate. The script force-syncs the ExternalSecret and revokes an older token only once the
+cluster Secret carries the new one (it keeps whichever token the cluster still holds). Such a token pushes and lists the
 org's repos (`/repos/search`; `/orgs/{org}/repos` would need `read:organization`) and gets 403 on
 repo create, delete and settings (probed against forgejo-lts 15.0.12, 2026-12-11).
 
