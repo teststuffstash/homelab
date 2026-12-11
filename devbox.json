@@ -188,6 +188,9 @@
       "forgejo-tofu": [
         "sh scripts/forgejo-tf.sh \"$@\""
       ],
+      "forgejo-jail-token": [
+        "sh scripts/forgejo-jail-token.sh \"$@\""
+      ],
       "cloudflare-token-tofu": [
         "tofu -chdir=tofu/cloudflare-token init -input=false",
         "sh scripts/cloudflare-token-tf.sh \"$@\""
