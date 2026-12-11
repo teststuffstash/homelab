@@ -4,8 +4,8 @@
 # the traffic and a PAT would spend the operator's single 5000/h pool. Same ESO chain shape as
 # agents/coordinator/intake-git.yaml.
 #
-# PARKED in scaffold/ until the App exists. `scripts/github-app-bootstrap.sh homelab-mirror register`
-# fills appID/installID, moves this file up one directory and lists it in kustomization.yaml.
+# appID/installID below were filled by `scripts/github-app-bootstrap.sh homelab-mirror register`,
+# which also listed this file in kustomization.yaml.
 ---
 # 1) App private key: Infisical → a k8s Secret in this namespace the generator reads.
 apiVersion: external-secrets.io/v1
@@ -35,8 +35,8 @@ metadata:
   name: github-mirror-git-gen
   namespace: github-mirror
 spec:
-  appID: "0"         # homelab-mirror App — filled by register
-  installID: "0"     # its teststuffstash installation — filled by register
+  appID: "6170186"         # homelab-mirror App — filled by register
+  installID: "191730185"     # its teststuffstash installation — filled by register
   auth:
     privateKey:
       secretRef: { name: github-mirror-app, key: privateKey }
