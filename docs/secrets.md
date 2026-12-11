@@ -139,8 +139,10 @@ credential on it is made in its web UI.
   resources in [`tofu/forgejo/keys.tf`](../tofu/forgejo/keys.tf), public halves in git; the
   private halves are the wallet's `forgejo-keys` attachments (`scripts/wallet-files.sh` →
   `~/.claude/homelab-forgejo/`). Rotation = new pair into the wallet, new public file, apply.
-- A run that is killed leaves its token behind; the tool's next run revokes it (the token name
-  carries the tool's prefix and a UTC stamp).
+- A run that is killed leaves its token behind. A later run of the same tool revokes it once it
+  is older than that tool's sweep age (`FJ_SWEEP_AGE`: four hours for `forgejo-tofu`, one hour
+  for the secrets sync) — a younger leftover may be a live run elsewhere and is left alone. The
+  token name carries the tool's prefix and a UTC stamp.
 
 ## Boundaries
 

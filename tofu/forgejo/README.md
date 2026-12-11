@@ -18,7 +18,8 @@ under `tofu/forgejo` or `tofu/github` that this checkout lacks), the Garage stat
 the credential. The credential is the owner identity `rasmus`, with no stored API token: each run
 mints a token scoped to `write:organization write:repository write:user` under basic auth from the
 wallet's `forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*`
-token is swept by the next run (the shared library
+token is revoked by a later run once it is four hours old — a younger one may be a live run and is
+left alone (the shared library
 [`scripts/forgejo-run-token.sh`](../../scripts/forgejo-run-token.sh),
 [`docs/secrets.md`](../../docs/secrets.md) §Forgejo access). One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
