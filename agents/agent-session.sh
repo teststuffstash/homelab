@@ -2377,8 +2377,7 @@ fi
 # subscription oauth token + the oauth beta header. The ref is not just a pointer: the Secret's
 # identity-namespace label (= this ride's namespace) is what the proxy reads stack attribution
 # and the role from (openrouter-proxy.py _ref_identity_ns). The unscoped ~1y token NEVER sits
-# in a worker pod (ADR-087); the in-namespace `claude-session` Secret still renders beside it
-# and is retired by the next change.
+# in a worker pod or in a stack namespace (ADR-087): no in-namespace copy renders (#4323).
 # Image = agent-base, same as goose/opencode (it ships the claude CLI + the pre-seeded
 # onboarding/trust files since agent-runtime#14): the entrypoint preps the repo, the project
 # devbox toolchain (`devbox run ci`) works, and `--docker` (kata+dind) is structurally valid —
