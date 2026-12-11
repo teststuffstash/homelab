@@ -885,8 +885,8 @@ cp "$TMP/claude.out.keep" "$TMP/claude.out"; rm -rf "$TS/homelab/intake-gateway-
 
 # the island LIST: the selector's --list-islands, and the workflow's list step that turns it into the walk's withParam
 section "island-intake-argo.yaml — the island list (homelab#3579)"
-# expected = the selector's ISLANDS row (gateway first) — every one of the nine has a membership row and docs/intake/<island>.md
-ALL_ISLANDS='gateway scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop'
+# expected = the selector's ISLANDS row (gateway first) — every one of the ten has a membership row and docs/intake/<island>.md
+ALL_ISLANDS='gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop'
 got="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>"$TMP/list.err")"; rc=$?
 { [ "$rc" = 0 ] && [ "$(printf '%s' "$got" | tr '\n' ' ')" = "$ALL_ISLANDS" ] && [ ! -s "$TMP/list.err" ]; } \
   && ok "--list-islands: one name per line, the table's order, gateway first — no gh, bucket or issue read" || bad "--list-islands" "rc=$rc got '$(printf '%s' "$got" | tr '\n' ' ')' $(cat "$TMP/list.err")"
@@ -1122,14 +1122,24 @@ iss 45 "no title cue, human"                     "islands/scan/a.md, islands/ret
 iss 46 "scan: a guard"                           -                                              # agent-loop title, as before
 iss 47 "no title cue, human"                     "agents/x.sh, islands/scan/y.md" '[]' "" "$HUMAN"   # spans two → none
 iss 48 "launch: no island suffix"                -              '[]' "" "$HUMAN"                 # `launch:` alone is no row → none
+# the intake row (homelab#4333). Expected from the header contract and the table: a title
+# `intake island:` or every Touches entry under islands/intake/ or docs/intake/intake.md is intake's;
+# the gateway row no longer holds islands/intake/, so a footprint under it alone is not the gateway's,
+# and one spanning gateway/ and islands/intake/ is nobody's; `gateway: intake …` stays the gateway's
+# by its title (the gateway row is first); docs/intake/<other>.md is not under the intake prefix.
+iss 49 "intake island: a selector row"           -                                              # intake title
+iss 50 "no title cue"                            "islands/intake/scripts/intake-select.sh, docs/intake/intake.md" # intake Touches
+iss 51 "gateway: intake reads the catalog"       "islands/intake/rules/intake.md"               # gateway title wins (first row)
+iss 52 "no title cue, human"                     "gateway/README.md, islands/intake/README.md" '[]' "" "$HUMAN" # spans two → none
+iss 53 "no title cue, human"                     "docs/intake/gateway.md" '[]' "" "$HUMAN"       # another island's facts file: no row's prefix → none
 jq -s . "$ISS.rows" > "$ISS"
-for row in "scan:41 42" "launch:43" "retro:44" "agent-loop:46" "gateway:"; do
+for row in "scan:41 42" "launch:43" "retro:44" "agent-loop:46" "gateway:51" "intake:49 50"; do
   isl="${row%%:*}"; want="${row#*:}"; got="$(members "$isl")"
   [ "$got" = "$want" ] && ok "--island $isl selects '${want:-nothing}'" || bad "members $isl (new rows)" "want '$want' got '$got'"
 done
-allsel="$(for i in gateway scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop; do
+allsel="$(for i in gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop; do
   INTAKE_ISSUES_JSON="$ISS" bash "$SEL" --island "$i" --json 2>/dev/null | jq -r '.[].number'; done | sort -n | tr '\n' ' ')"
-[ "$allsel" = "41 42 43 44 46 " ] && ok "each issue on at most one island; #45 #47 (span two) and #48 (no row) on none" || bad "new-row exclusivity" "selected: $allsel"
+[ "$allsel" = "41 42 43 44 46 49 50 51 " ] && ok "each issue on at most one island; #45 #47 #52 (span two) and #48 #53 (no row) on none" || bad "new-row exclusivity" "selected: $allsel"
 TS3="$TMP/ts3"; mkdir -p "$TS3/homelab/dig-2026-10-26/r"
 jq -n '{schema:"dig-finding/v1", verdict:"cause-found", cause:"c", evidence:["islands/scan/specs/scan-decision.md:12 (read)", "agents/coordinator-scan.sh:40 (read)"],
   recommendation:"r", pr:"", related:[], alerts:[], members:[]}' > "$TS3/homelab/dig-2026-10-26/r/finding-1.json"
@@ -1661,9 +1671,9 @@ nofile=""; for f in "$REPO"/docs/intake/*.md; do
 facts_sections() { bash "$REPO/islands/intake/scripts/facts-check.sh" --sections "$1"; }   # the ONE predicate — the launcher's too (homelab#3580)
 section "facts files — \`## Sources\` and \`## What a ride can do\` (homelab#3578)"
 FACTS_ISLANDS="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>/dev/null)"
-# expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all nine
+# expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all ten
 [ "$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')" = "$ALL_ISLANDS" ] \
-  && ok "the facts files checked are the selector's list (--list-islands), all nine" || bad "facts list" "got '$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')'"
+  && ok "the facts files checked are the selector's list (--list-islands), all ten" || bad "facts list" "got '$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')'"
 for isl in $FACTS_ISLANDS; do
   miss="$(facts_sections "$REPO/docs/intake/$isl.md" | tr '\n' ';')"
   [ -z "$miss" ] && ok "docs/intake/$isl.md: both sections, a Sources row" || bad "facts sections $isl" "$miss"
@@ -1672,7 +1682,8 @@ done
 # `experiment` in its note cell. Expected: an island whose Sources has a row reading Prometheus marks at least
 # one, and a marked row's read is a Prometheus one; an island with no Prometheus row says so in one line under
 # the table and marks none. Which islands have no Prometheus row, read from the files at the issue's base:
-# launch, retro, scan (their one live-value row points at the agent loop's).
+# launch, retro, scan (their one live-value row points at the agent loop's). intake (homelab#4333) joins
+# them by its facts file's own statement: its gauges row is no series an experiment may read.
 src_rows() { # <facts file> → the Sources table's data rows as `read<TAB>note`
   awk -F'|' '/^## /{sec=$0} sec=="## Sources" && /^\|/ && NF >= 5 && $2 !~ /^ *(question|-+) *$/ {print $3 "\t" $4}' "$1"; }
 exp_none=""
@@ -1690,7 +1701,7 @@ for isl in $FACTS_ISLANDS; do
       || bad "experiment none-line $isl" "marked=$marked none-line=$line"
   fi
 done
-[ "$(printf '%s' "$exp_none" | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" = "launch retro scan " ] && ok "the islands with no series to read are launch, retro, scan" || bad "experiment none islands" "got '$exp_none'"
+[ "$(printf '%s' "$exp_none" | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" = "intake launch retro scan " ] && ok "the islands with no series to read are intake, launch, retro, scan" || bad "experiment none islands" "got '$exp_none'"
 # the check can fail: one file per shortfall, built here (never a copy of a real facts file)
 FX="$TMP/facts-fx"; mkdir -p "$FX"
 printf '# x\n\nBody shape: edit\n\n- a fact\n\n## Sources\n\n| question | read | note |\n|---|---|---|\n| where is the cap | `a.yaml`, `storage:` | — |\n\n## What a ride can do\n\n- **Recipe**: x\n' > "$FX/good.md"
