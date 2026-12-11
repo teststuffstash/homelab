@@ -8,7 +8,8 @@
 # with exactly the scopes this root needs (write:organization, write:repository, read:user) under
 # basic auth from the wallet's `forgejo-rasmus-password`, and revokes it on exit
 # (scripts/forgejo-run-token.sh — the library github-secrets-sync.sh's Forgejo rows share).
-# A run killed before its trap fired leaves a `forgejo-tf-*` token behind; the next run sweeps it.
+# A run killed before its trap fired leaves a `forgejo-tf-*` token behind; a later run revokes it
+# once it is four hours old (FJ_SWEEP_AGE below).
 # The password and the token never reach argv: curl reads them from 0600 files.
 #
 # A SECOND identity serves only the `forgejo.admin` provider alias (users.tf — creating a user needs
