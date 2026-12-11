@@ -158,6 +158,30 @@ organization, so `teststuff` and `idp` stay unmanaged. Actions secrets stay out 
 (`scripts/github-secrets-sync.sh`). The `sleep-lab` mirrors are retired by hand after the first sync.
 
 ---
+### ADR-174 — Forgejo access by identity: the operator's keys declared, a bot user per scoped jail, no stored tokens (2026-12-11)
+**Status:** Accepted (operator, 2026-12-11).
+**Decision:** every Forgejo credential is declared or minted by code. The operator identity keeps
+its SSH and GPG keys, now resources in `tofu/forgejo`. Everything else is a bot: one restricted user
+per scoped jail (`jail-<scope>`) and per service, a collaborator on exactly its declared repos.
+Scripts and jails hold no stored API token: a script mints one per run, a jail launcher mints one
+per launch and revokes it on exit. Boundary rule: a scoped jail's Forgejo credential reaches only
+its declared repos; only the mono jail holds the operator identity. Mechanism and verbs:
+[`secrets.md`](secrets.md) §Forgejo access, [`tofu/forgejo/README.md`](../tofu/forgejo/README.md).
+**Considered:** one deploy key per repo (rejected: git only, no API for pull requests or Actions;
+one key per repo and a private half to store per jail); a token of the owner identity per jail, as
+the GitHub stack PATs are (rejected: a Forgejo token's scope is per area, not per repo, so it would
+reach every repo the owner has); a stored bot token per jail in the wallet (rejected: a value to
+rotate and to copy to the host, where launch-minting stores nothing); teams (rejected: the provider
+has no team-to-repo resource and user-owned repos have no teams).
+**Why:** Forgejo is a system we run, so the minting doctrine admits no hand-made credential on it;
+a bot user is the only way to get per-repo reach for an API token.
+**Consequences:** bot commits are unsigned in v1. Which bot reaches which repo is private data
+(`jail_access`, `bot_access` in `teststuff/homelab-private`). The launchers call
+`scripts/forgejo-jail-token.sh`; whoever can read the chart admin's Secret can mint for any scope,
+which is the host and the mono jail only. The owner's long-lived tokens are retired as their
+consumers move.
+
+---
 
 ## Compute, OS & provisioning
 
