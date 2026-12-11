@@ -77,7 +77,7 @@ else _kc() { devbox run --quiet -- kubectl --kubeconfig "$ROOT/tofu/kubeconfig" 
 # four hours — longer than any plan or apply, so a second run started meanwhile (a plan beside an
 # apply, the rotate verb) never revokes a live run's token. rotate-mirror-token works under admin
 # basic auth and the bot's own token only: no owner token is minted for it.
-FJ_SWEEP_AGE=14400
+export FJ_SWEEP_AGE=14400 # read by the library
 if [ -z "${FORGEJO_API_TOKEN:-}" ] && [ "${1:-}" != rotate-mirror-token ]; then
   fj_owner_basic "$_tmp/basic" "$FJ_USER" || exit 1
   fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- '["write:organization","write:repository","read:user"]' || exit 1

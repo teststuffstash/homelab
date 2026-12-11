@@ -94,7 +94,7 @@ FORGEJO_API="$FJ_API"
 FJ_TMP=""; FJ_HDR=""
 # A leftover forgejo-sync-* token is swept after an hour: --check in a jail and a sync on the host
 # may run at once, and neither may revoke the other's token.
-FJ_SWEEP_AGE=3600
+export FJ_SWEEP_AGE=3600 # read by the library
 # Revoke the run token BEFORE the directory with the basic-auth file goes; signals are ignored
 # while that runs.
 fj_cleanup() { trap '' INT TERM HUP; fj_revoke_queued; [ -z "$FJ_TMP" ] || rm -rf "$FJ_TMP"; }
