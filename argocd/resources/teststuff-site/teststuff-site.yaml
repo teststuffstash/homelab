@@ -1,4 +1,4 @@
-# The Teststuff OÜ consulting site (internal preview): nginx-unprivileged + static files, built by Forgejo rasmus/teststuff-site
+# The Teststuff OÜ consulting site (internal preview): nginx-unprivileged + static files, built by Forgejo teststuff/teststuff-site
 # (scripts/publish.sh — crane, no Docker daemon). `:main` + pullPolicy Always is deliberate: the
 # repo's CI restarts this Deployment after each push (teststuff-site-rollout.yaml), and the immutable
 # `:<sha>` tags stay in the registry for a rollback (`kubectl set image` → then re-sync).

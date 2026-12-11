@@ -58,11 +58,15 @@ SINGLES="
 teststuffstash/oracle-fleet      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-runtime     | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-coordinator | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:teststuff/teststuff-site | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 "
 # ^ REGISTRY_PUSH_TOKEN: the ADR-121 first-party registry push credential (user `releaser`) —
 #   consumed by oracle-fleet release-corpus.yaml's dual-publish (PR#352), and by the build-image.yaml
 #   of agent-runtime and agent-coordinator, which publish ONLY there: both images carry the Claude
 #   Code binary, which is not ours to hand out from a public ghcr package (FU-274).
+#   forgejo:teststuff/teststuff-site: its .forgejo/workflows/ship.yml publishes the site image
+#   (tofu/forgejo declares the repo); its other secret, ROLLOUT_TOKEN, is a ServiceAccount token
+#   minted by hand — argocd/resources/teststuff-site/teststuff-site-rollout.yaml.
 
 CHECK=0; FORGE=""
 while [ $# -gt 0 ]; do
