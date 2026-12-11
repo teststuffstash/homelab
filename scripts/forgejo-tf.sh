@@ -1,6 +1,6 @@
 #!/bin/sh
 # devbox forgejo-tofu wrapper — assemble everything `tofu -chdir=tofu/forgejo` needs, then run tofu.
-# Unlike tofu/github, this root runs FROM THE JAIL (docs/forgejo-repos.md). One command:
+# Unlike tofu/github, this root runs FROM THE JAIL (tofu/forgejo/README.md, ADR-173). One command:
 #
 #     devbox run forgejo-tofu plan          # or: apply / state list / <any tofu subcommand + args>
 #
