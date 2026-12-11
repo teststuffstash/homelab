@@ -7,8 +7,8 @@
 # It never creates a Forgejo repo: tofu/forgejo/ owns the repo list, and this job's drift alert
 # (GithubMirrorRepoWithoutForgejoTarget) is what keeps that list complete.
 #
-# Inert until both credentials exist — the homelab-mirror App (scaffold/github-mirror-git.yaml)
-# and the Forgejo bot token (externalsecret.yaml). Until then each run pushes
+# Needs both credentials — the homelab-mirror App token (github-mirror-git.yaml) and the Forgejo
+# bot token (externalsecret.yaml). Without either, a run pushes
 # github_mirror_credential_present 0 and exits 1 (backoffLimit 0: one failed pod per schedule,
 # no crash loop); GithubMirrorCredentialMissing names the activation steps.
 apiVersion: v1

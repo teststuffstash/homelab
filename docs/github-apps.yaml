@@ -186,6 +186,8 @@ apps:
     bootstrap: { redirect_port: 8773, cred_dir: "~/.claude/homelab-github-intake", mint_site: agents/coordinator/intake-git.yaml, wallet: true }
 
   - slug: homelab-mirror
+    app_id: 6170186
+    install_id: 191730185
     purpose: >-
       The GitHub → Forgejo mirror's read identity (argocd/resources/github-mirror/, docs/runbook.md
       §GitHub → Forgejo mirror): every 6 h the CronJob lists the installation's repos once and

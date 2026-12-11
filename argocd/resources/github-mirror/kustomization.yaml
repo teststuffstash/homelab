@@ -2,14 +2,15 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 # The GitHub → Forgejo mirror (docs/runbook.md §GitHub → Forgejo mirror). The App token's mint site
-# (github-mirror-git.yaml) is parked in scaffold/ until the homelab-mirror App exists:
-# `scripts/github-app-bootstrap.sh homelab-mirror register` moves it here and lists it below.
+# (github-mirror-git.yaml) was placed and listed here by
+# `scripts/github-app-bootstrap.sh homelab-mirror register` once the homelab-mirror App existed.
 resources:
   - pvc.yaml
   - externalsecret.yaml
   - cronjob.yaml
   - networkpolicy.yaml
   - prometheusrule.yaml
+  - github-mirror-git.yaml
 
 # mirror.sh is ONE file shipped as a generated ConfigMap (hash-suffixed; kustomize rewrites the
 # CronJob's volume reference) — the opnsense-config-backup shape. mirror-test.sh is not shipped.
