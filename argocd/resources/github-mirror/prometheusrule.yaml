@@ -109,9 +109,9 @@ spec:
             description: >-
               teststuffstash/{{ $labels.repo }} exists on GitHub but the Forgejo org teststuffstash-mirror
               has no repo of that name, so nothing is copying it. The target list is every
-              github_repository tofu/github declares plus github_undeclared_repos in
-              tofu/forgejo/mirror-targets.tf: declare the repo in one of them, then `devbox run
-              forgejo-tofu` plan + apply; the next run (6-hourly) syncs it and this alert clears.
+              github_repository tofu/github declares plus github_undeclared_repos in the private
+              list (tofu/forgejo/README.md, "The private list"): declare the repo in one of them,
+              then `devbox run forgejo-tofu` plan + apply; the next run (6-hourly) syncs it and this alert clears.
               If the bot user simply cannot see an existing repo, check its team covers all org
               repositories.
         # A copy whose default branch is not GitHub's: a restore clone would check out the wrong

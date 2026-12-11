@@ -8,8 +8,8 @@
 #   - every github_repository tofu/github declares (repos.tf, security.tf's `.github`) is parsed out
 #     of that root's *.tf files (a repo scaffolded by scripts/new-agent-repo.sh lands here with no
 #     extra step; the org resource's precondition fails the plan if the parse ever misses a block);
-#   - plus the org repos tofu/github does NOT manage, listed below. A repo created on GitHub outside
-#     tofu/github gets its line here.
+#   - plus the org repos tofu/github does NOT manage: a private list (private.tf). A repo created on
+#     GitHub outside tofu/github gets its line there.
 # Why not the github root's remote-state output: that root is applied only by the operator, out of
 # the jail, so an output added there is absent from its state until their next apply — and it would
 # cover only the 14 declared repos either way.
@@ -18,19 +18,11 @@ locals {
   github_repo_blocks    = length(regexall("(?m)^resource\\s+\"github_repository\"", local.github_repos_tf))
   github_declared_repos = [for m in regexall("(?m)^resource\\s+\"github_repository\"\\s+\"[^\"]+\"\\s*\\{\\s*name\\s*=\\s*\"([^\"]+)\"", local.github_repos_tf) : m[0]]
 
-  # teststuffstash repos that exist on GitHub but are not declared in tofu/github (2026-12-11:
-  # `gh repo list teststuffstash` = 20, tofu/github declares 14). Archived ones included — the copy is the
-  # point of a fallback.
-  github_undeclared_repos = [
-    "claude-jail",
-    "idp-login",
-    "xrdsst",
-    "car-fleet",     # archived on GitHub
-    "therapy",       # archived on GitHub
-    "presentations", # archived on GitHub
-  ]
-
-  mirror_targets = toset(concat(local.github_declared_repos, local.github_undeclared_repos))
+  # Two more lists come from the private file (private.tf):
+  #   - github_undeclared_repos: org repos that exist on GitHub but are not declared in tofu/github;
+  #   - retired_mirror_copies: copies whose GitHub repo is gone. They stay as archives — still a
+  #     target here (so nothing is destroyed), marked archived, and no longer expected on GitHub.
+  mirror_targets = toset(concat(local.github_declared_repos, local.github_undeclared_repos, local.retired_mirror_copies))
 
   # Default branch of a copy — normally NOT set here. The sync job gives a new (empty) target
   # GitHub's default branch by pushing that branch first, and the provider leaves an unset
@@ -40,9 +32,10 @@ locals {
   # the setting itself. The branch must already exist on the copy (it does once a sync ran).
   #   homelab: the first sync pushed every branch at once and Forgejo took the first one it saw,
   #   a stale agent/* branch (2026-12-11).
-  mirror_default_branch = {
+  # An entry for a repo whose name is not public goes into the private file instead.
+  mirror_default_branch = merge(local.private_mirror_default_branch, {
     homelab = "master"
-  }
+  })
 }
 
 resource "forgejo_repository" "mirror_target" {
@@ -55,7 +48,8 @@ resource "forgejo_repository" "mirror_target" {
   private     = true
 
   default_branch = lookup(local.mirror_default_branch, each.key, null)
-  archived       = false
+  # A retired copy (its GitHub repo is gone) is kept as an archive: read-only on Forgejo.
+  archived = contains(local.retired_mirror_copies, each.key)
 
   # Actions OFF: Forgejo Actions also reads .github/workflows/ (docs/ci.md, Tier B) — an enabled copy
   # would queue every GitHub workflow as a perpetually-waiting run. Everything but the code is off:

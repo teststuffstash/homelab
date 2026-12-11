@@ -15,6 +15,13 @@
 # an instance admin): the chart admin `forgejo_admin`, password read from the k8s Secret
 # forgejo/forgejo-admin-creds with the jail kubeconfig; same per-run token, scopes write:admin read:user.
 #
+# Private input: the repo names this public repo does not publish live in the private Forgejo repo
+# teststuff/homelab-private, file forgejo/repos.yaml (tofu/forgejo/private.tf reads it). Each run
+# fetches it from that repo's default branch with the owner run token into
+# tofu/forgejo/.private/repos.yaml (0600, gitignored, removed on exit) and REFUSES to run tofu if the
+# fetch fails or the file is empty. FORGEJO_PRIVATE_REPOS_FILE=<local path> uses that file instead —
+# to plan an edit before it is pushed (and for the very first apply, which creates the repo).
+#
 #     devbox run forgejo-tofu rotate-mirror-token   # the github-mirror bot's push token → Infisical
 #                                                   # (no tofu; see that block below — re-run = rotate)
 #
@@ -49,6 +56,9 @@ API="$FORGEJO_HOST/api/v1"
 export FORGEJO_HOST
 
 _tmp=$(umask 077; mktemp -d)
+PRIV_REPO="${FORGEJO_PRIVATE_REPO:-teststuff/homelab-private}"
+PRIV_PATH=forgejo/repos.yaml
+PRIV_FILE="$DIR/.private/repos.yaml"
 _revoke=""   # "<basic-file> <user> <id>" lines: every run token, revoked on exit
 cleanup() {
   printf '%s' "$_revoke" | while read -r _b _u _i; do
@@ -57,7 +67,7 @@ cleanup() {
       && echo "forgejo-tf: revoked run token $_i ($_u)" >&2 \
       || echo "forgejo-tf: ⚠ could not revoke run token $_i ($_u) — the next run sweeps it" >&2
   done
-  rm -rf "$_tmp"
+  rm -rf "$_tmp" "$DIR/.private"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -177,6 +187,24 @@ if [ "${1:-}" = rotate-mirror-token ]; then
   echo "forgejo-tf: $BOT token $_new_id live in Infisical GITHUB_MIRROR_FORGEJO_TOKEN (list 200, create 403)" >&2
   exit 0
 fi
+
+# ── the private repo list: fetched (or copied from the override) before tofu runs ────────────────
+(umask 077; mkdir -p "$DIR/.private")
+rm -f "$PRIV_FILE"
+if [ -n "${FORGEJO_PRIVATE_REPOS_FILE:-}" ]; then
+  (umask 077; cp -- "$FORGEJO_PRIVATE_REPOS_FILE" "$PRIV_FILE") \
+    || { echo "forgejo-tf: REFUSED — cannot read FORGEJO_PRIVATE_REPOS_FILE=$FORGEJO_PRIVATE_REPOS_FILE" >&2; exit 1; }
+  echo "forgejo-tf: private repo list from the LOCAL file $FORGEJO_PRIVATE_REPOS_FILE (not from Forgejo)" >&2
+else
+  (umask 077; printf 'header = "Authorization: token %s"\n' "$FORGEJO_API_TOKEN" > "$_tmp/owner-hdr")
+  (umask 077; curl -fsS --max-time 60 -K "$_tmp/owner-hdr" -o "$PRIV_FILE" "$API/repos/$PRIV_REPO/raw/$PRIV_PATH") \
+    || { rm -f "$PRIV_FILE"
+         echo "forgejo-tf: REFUSED — could not fetch $PRIV_PATH from $PRIV_REPO (default branch) on $FORGEJO_HOST." >&2
+         echo "forgejo-tf: tofu is not run without the private repo list; FORGEJO_PRIVATE_REPOS_FILE=<local copy> overrides." >&2
+         exit 1; }
+  echo "forgejo-tf: private repo list fetched from $PRIV_REPO ($PRIV_PATH)" >&2
+fi
+[ -s "$PRIV_FILE" ] || { echo "forgejo-tf: REFUSED — the private repo list is empty" >&2; exit 1; }
 
 # Encrypted Garage state (docs/tofu-state.md): per-root env, then init — the same two lines as
 # scripts/github-tf.sh; a bare `tofu init` has no S3 credential and dies first.

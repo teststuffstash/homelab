@@ -32,21 +32,38 @@ is in neither a saved plan nor the state.
 
 | File | What | How it got here |
 |---|---|---|
-| `repos.tf` | the repos that live **only on Forgejo** (`rasmus/*`, `teststuff/*`, `idp/idp-bootstrap`) — one map entry each | eleven ADOPTED by `import` blocks on 2026-12-11 (zero changes); `teststuff/teststuff-site` created here |
-| `mirror-targets.tf` | org `teststuffstash-mirror`'s 20 EMPTY repos, one per GitHub `teststuffstash` repo, same names | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
+| `repos.tf` | the repos that live **only on Forgejo** — one entry each in the private list (below); the one entry declared in the file is `teststuff/homelab-private`, the repo that holds that list | eleven ADOPTED by `import` blocks on 2026-12-11 (zero changes); the later ones created here |
+| `mirror-targets.tf` | org `teststuffstash-mirror`'s copy targets, one per GitHub `teststuffstash` repo, same names, created EMPTY; plus the retired copies (GitHub repo gone), kept and archived | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
+| `private.tf` | reads the private list `.private/repos.yaml` | fetched per run by `scripts/forgejo-tf.sh` |
 | `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash-mirror` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
 | `orgs.tf` | org `teststuffstash-mirror` (created 2026-12-11 as `teststuffstash`, renamed in place the same day; managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
 
-**Add a Forgejo-only repo:** a new entry in `local.forgejo_repos` (no `adopt`), plan, apply. It is
-created EMPTY (`auto_init = false`) and ready for a push.
+**The private list.** This repo is public, so the repo names that describe the household rather
+than the platform are not in it: the Forgejo-only repos, the GitHub org repos `tofu/github` does
+not declare, the retired copies, and default-branch repairs for any of those. They live in the
+private Forgejo repo `teststuff/homelab-private`, file `forgejo/repos.yaml` (schema in that repo's
+README; checkout `/workspace/homelab-private`). `scripts/forgejo-tf.sh` fetches the file from that
+repo's default branch on every run with the owner run token and refuses to run tofu without it; an
+empty or incomplete file fails the plan (`private.tf`, the preconditions in `orgs.tf`). To change
+the list: edit it there, push, then `devbox run forgejo-tofu plan` and `apply` here. To read the
+plan before pushing: `FORGEJO_PRIVATE_REPOS_FILE=/workspace/homelab-private/forgejo/repos.yaml
+devbox run forgejo-tofu plan`.
+
+`teststuff/homelab-private` holds private DATA that homelab code reads (later also, for example,
+family devices' MAC addresses and guest-network data). Business documents and designs stay in
+`teststuff/teststuff`; secrets stay in the wallet and Infisical ([`docs/secrets.md`](../../docs/secrets.md)).
+
+**Add a Forgejo-only repo:** a new entry under `forgejo_repos` in the private list (no `adopt`),
+push, plan, apply. It is created EMPTY (`auto_init = false`) and ready for a push.
 
 **The mirror-target list derives from git.** Every `github_repository` that `tofu/github` declares
 (its `repos.tf`, plus `.github` in `security.tf`) is parsed out of that root's `*.tf`, so a repo
 scaffolded by `scripts/new-agent-repo.sh` gets its Forgejo target on the next `forgejo-tofu apply`
 with no extra edit. A precondition fails the plan if the parse ever finds fewer names than blocks.
-The org repos that `tofu/github` does not declare (`claude-jail`, `idp-login`, `xrdsst` and the
-three archived ones) are listed in `mirror-targets.tf`. A repo created on GitHub outside
-`tofu/github` gets a line there.
+The org repos that `tofu/github` does not declare are `github_undeclared_repos` in the private
+list; a repo created on GitHub outside `tofu/github` gets a line there. A repo deleted from GitHub
+moves to `retired_mirror_copies` in the same list: its copy stays, archived, and the sync job
+reports it as a target without a GitHub repo (a log NOTE, no alert).
 
 Mirror targets are private, Actions OFF (Forgejo Actions also reads `.github/workflows/`,
 [`docs/ci.md`](../../docs/ci.md) Tier B), issues/PRs/wiki/packages off. They are plain repos, not

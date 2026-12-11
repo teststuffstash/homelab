@@ -1101,11 +1101,12 @@ Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh
 
 **The job never creates or deletes a Forgejo repo.** [`tofu/forgejo/`](../tofu/forgejo/README.md)
 owns the repo list (ADR-173: one empty private repo per GitHub repo, Actions and wiki off; the list is
-every `github_repository` in `tofu/github` plus `github_undeclared_repos` in `mirror-targets.tf`). A
+every `github_repository` in `tofu/github` plus `github_undeclared_repos` in the private list,
+[`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list). A
 new GitHub repo shows up as `GithubMirrorRepoWithoutForgejoTarget` until it is in that list and
 `devbox run forgejo-tofu` has applied it; a Forgejo repo
 whose GitHub repo is gone is left alone (`github_mirror_target_without_source`, no alert — keeping
-that copy is the point).
+that copy is the point); listing it under `retired_mirror_copies` in the private list archives it.
 
 **Default branch of a copy.** Forgejo makes the first branch pushed into an empty repo its default
 branch, so the job pushes GitHub's default branch alone into an EMPTY target and everything else
