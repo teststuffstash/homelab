@@ -2602,6 +2602,21 @@ leaf() { yq -o=json -I=0 ".spec.workflowSpec.templates[] | select(.name == \"$1\
 { [ -n "$(leaf experiments)" ] && [ "$(leaf experiments)" = "$(leaf intake)" ]; } \
   && ok "the experiments leaf's image, command, mounts, token, writer key, bucket, HOME and nix env equal a sitting's" || bad "leaf identity (env)" "experiments: $(leaf experiments | cut -c1-300)
        intake:      $(leaf intake | cut -c1-300)"
+# the experiment's package install (intake.md §A fact nothing holds): the sitting leaf carries the launcher's four
+# python vars as ONE set (UV_FROZEN is coupled to UV_DEFAULT_INDEX — agents/agent-session.sh PYTHON_ENV), the index
+# is a Service of a namespace the pod's egress policy names, and no other leaf carries any of them
+CNP="$REPO/agents/coordinator/egress-cnp.yaml"
+pyenv() { yq -r "$SPEC.templates[] | select(.name == \"intake\") | .container.env[] | select(.name == \"$1\") | .value" "$YAML"; }
+_idx="$(pyenv UV_DEFAULT_INDEX)"; _idx_host="$(printf '%s' "$_idx" | sed -e 's|^[a-z][a-z]*://||' -e 's|[:/].*$||')"
+_idx_ns="$(printf '%s' "$_idx_host" | sed -n 's/^[^.]*\.\([^.]*\)\.svc\.cluster\.local$/\1/p')"
+{ [ -n "$_idx" ] && [ "${_idx%/simple/}" != "$_idx" ] && [ "$(pyenv PIP_INDEX_URL)" = "$_idx" ] && [ "$(pyenv PIP_TRUSTED_HOST)" = "$_idx_host" ] && [ "$(pyenv UV_FROZEN)" = 1 ]; } \
+  && ok "the sitting leaf's python env is the coupled set: UV_DEFAULT_INDEX (…/simple/) = PIP_INDEX_URL, PIP_TRUSTED_HOST its host, UV_FROZEN=1" \
+  || bad "python env set" "UV_DEFAULT_INDEX=$_idx PIP_INDEX_URL=$(pyenv PIP_INDEX_URL) PIP_TRUSTED_HOST=$(pyenv PIP_TRUSTED_HOST) UV_FROZEN=$(pyenv UV_FROZEN)"
+{ [ -n "$_idx_ns" ] && [ "$(yq -r '.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"' "$CNP" | grep -cx "$_idx_ns")" = 1 ]; } \
+  && ok "…and the index is a Service of a namespace the egress policy names (agent-loop-egress → $_idx_ns)" \
+  || bad "python index egress leg" "index host '$_idx_host' → namespace '$_idx_ns'; the policy names: $(yq -r '.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"' "$CNP" | tr '\n' ' ')"
+[ "$(yq -r "$SPEC.templates[] | select(.container.env[]?.name | test(\"^(UV_DEFAULT_INDEX|PIP_INDEX_URL|PIP_TRUSTED_HOST|UV_FROZEN)\$\")) | .name" "$YAML" | sort -u | tr '\n' ' ')" = "intake " ] \
+  && ok "…and only the sitting leaf carries them (the experiment read installs nothing)" || bad "python env leaves" "$(yq -r "$SPEC.templates[] | select(.container.env[]?.name | test(\"^(UV_DEFAULT_INDEX|PIP_INDEX_URL|PIP_TRUSTED_HOST|UV_FROZEN)\$\")) | .name" "$YAML" | sort -u | tr '\n' ' ')"
 # the GitHub identity: every GH_TOKEN in the workflow is the homelab-intake App's (Secret intake-git), and every
 # leaf that clones refuses an empty token before its clone
 [ "$(yq -r "$SPEC.templates[].container.env[]? | select(.name == \"GH_TOKEN\") | .valueFrom.secretKeyRef.name" "$YAML" | sort -u | tr '\n' ' ')" = "intake-git " ] \
