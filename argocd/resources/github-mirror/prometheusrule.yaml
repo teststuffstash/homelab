@@ -130,8 +130,9 @@ spec:
               teststuffstash-mirror/{{ $labels.repo }} on Forgejo has default branch
               {{ $labels.forgejo_default }} while teststuffstash/{{ $labels.repo }} on GitHub has
               {{ $labels.github_default }}; the branches themselves are copied, but a clone of the
-              copy checks out the wrong one. The sync job never changes the setting. Fix: add
-              `{{ $labels.repo }} = "{{ $labels.github_default }}"` to mirror_default_branch in
-              tofu/forgejo/mirror-targets.tf (an existing entry for the repo is the stale one —
-              GitHub's default branch changed), then `devbox run forgejo-tofu` plan + apply; the
-              next run (6-hourly) drops the series and this alert clears.
+              copy checks out the wrong one. The sync job never changes the setting. Check
+              mirror_default_branch in tofu/forgejo/mirror-targets.tf: the repo's entry should
+              read `{{ $labels.repo }} = "{{ $labels.github_default }}"` (add it if absent,
+              compare an existing one with GitHub's current default branch), and `devbox run
+              forgejo-tofu -- plan` should be empty (a non-empty plan is an entry not applied
+              yet: apply it). The next run (6-hourly) drops the series and this alert clears.
