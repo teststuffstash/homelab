@@ -138,7 +138,8 @@ credential on it is made in its web UI.
 - **The operator identity's keys are declared.** User `rasmus`'s SSH key and GPG key are
   resources in [`tofu/forgejo/keys.tf`](../tofu/forgejo/keys.tf), public halves in git; the
   private halves are the wallet's `forgejo-keys` attachments (`scripts/wallet-files.sh` →
-  `~/.claude/homelab-forgejo/`). Rotation = new pair into the wallet, new public file, apply.
+  `~/.claude/homelab-forgejo/`). Rotation is two applies, and the SSH key has two more consumers:
+  [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The operator's keys.
 - A run that is killed leaves its token behind. A later run of the same tool revokes it once it
   is older than that tool's sweep age (`FJ_SWEEP_AGE`: four hours for `forgejo-tofu`, one hour
   for the secrets sync) — a younger leftover may be a live run elsewhere and is left alone. The

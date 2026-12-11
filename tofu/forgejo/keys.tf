@@ -4,16 +4,20 @@
 # ~/.claude/homelab-forgejo/ by scripts/wallet-files.sh (docs/secrets.md §Forgejo access).
 #
 # The same SSH key is the management box's operator login
-# (mgmt/nixos/hosts/mgmt/keys/operator.pub) — rotating it is a change in both places.
+# (mgmt/nixos/hosts/mgmt/keys/operator.pub) and the ci-runner VMs' authorized key
+# (ci_runner_ssh_authorized_key, tofu/ci-runner.tf) — a rotation changes all three.
 #
 # svalabs/forgejo 1.7.0 cannot import either resource ("Resource Import Not Implemented",
 # 2026-12-11), and Forgejo refuses a key that is already registered. The two keys that were
-# registered by hand (2026-06-18, 2026-10-17) were therefore deleted and re-created by this root in
-# one step on 2026-12-11. Both attributes force replacement: a changed key file plans as
-# destroy + create, which is the rotation.
+# registered by hand (2026-06-18, 2026-10-17) were therefore deleted and re-created by this root on
+# 2026-12-11. Every attribute forces replacement, and a replacement destroys first: rotate by
+# ADDING a second resource and removing the old one in a later apply, never by editing a key file
+# in place (README §The operator's keys).
 #
-# Providers: the GPG key is registered by the owner itself (default provider; the per-run token
-# carries `write:user` for it). The SSH key resource names its user and the provider serves that
+# Providers: the GPG key is registered by the owner itself (default provider). It lands on
+# whichever account owns the run token, so creating or deleting it needs
+# `FORGEJO_TF_WRITE_USER=1`, which scripts/forgejo-tf.sh grants to the owner `rasmus` only; every
+# other run reads it with `read:user`. The SSH key resource names its user and the provider serves that
 # through the admin API only ("required scope write:admin", 2026-12-11), so it rides the
 # `forgejo.admin` alias like users.tf.
 
