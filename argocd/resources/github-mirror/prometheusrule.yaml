@@ -114,3 +114,24 @@ spec:
               forgejo-tofu` plan + apply; the next run (6-hourly) syncs it and this alert clears.
               If the bot user simply cannot see an existing repo, check its team covers all org
               repositories.
+        # A copy whose default branch is not GitHub's: a restore clone would check out the wrong
+        # branch. The job gives an EMPTY target the right one (default branch pushed first) and
+        # only reports a target that already holds content — its bot has write, not admin. Not
+        # reported for an empty source (no default branch to compare). triage: none — repo and
+        # both branch names are in the labels and the remedy is a tofu change.
+        - alert: GithubMirrorDefaultBranchMismatch
+          expr: |
+            max by (repo, github_default, forgejo_default) (github_mirror_repo_default_branch_mismatch) == 1
+          for: 30m
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "Forgejo copy of {{ $labels.repo }} has default branch {{ $labels.forgejo_default }}, GitHub's is {{ $labels.github_default }}"
+            description: >-
+              teststuffstash-mirror/{{ $labels.repo }} on Forgejo has default branch
+              {{ $labels.forgejo_default }} while teststuffstash/{{ $labels.repo }} on GitHub has
+              {{ $labels.github_default }}; the branches themselves are copied, but a clone of the
+              copy checks out the wrong one. The sync job never changes the setting. Fix: add
+              `{{ $labels.repo }} = "{{ $labels.github_default }}"` to mirror_default_branch in
+              tofu/forgejo/mirror-targets.tf (an existing entry for the repo is the stale one —
+              GitHub's default branch changed), then `devbox run forgejo-tofu` plan + apply; the
+              next run (6-hourly) drops the series and this alert clears.

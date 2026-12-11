@@ -31,6 +31,18 @@ locals {
   ]
 
   mirror_targets = toset(concat(local.github_declared_repos, local.github_undeclared_repos))
+
+  # Default branch of a copy — normally NOT set here. The sync job gives a new (empty) target
+  # GitHub's default branch by pushing that branch first, and the provider leaves an unset
+  # default_branch alone (computed: a plan after any sync stays empty). An entry here is the REPAIR
+  # for a copy whose default branch differs from GitHub's — the GithubMirrorDefaultBranchMismatch
+  # alert names the repo and the branch; the sync job's bot has write, not admin, and never changes
+  # the setting itself. The branch must already exist on the copy (it does once a sync ran).
+  #   homelab: the first sync pushed every branch at once and Forgejo took the first one it saw,
+  #   a stale agent/* branch (2026-12-11).
+  mirror_default_branch = {
+    homelab = "master"
+  }
 }
 
 resource "forgejo_repository" "mirror_target" {
@@ -41,7 +53,9 @@ resource "forgejo_repository" "mirror_target" {
   description = "Push-synced copy of github.com/teststuffstash/${each.key} — do not edit here"
   website     = "https://github.com/teststuffstash/${each.key}"
   private     = true
-  archived    = false
+
+  default_branch = lookup(local.mirror_default_branch, each.key, null)
+  archived       = false
 
   # Actions OFF: Forgejo Actions also reads .github/workflows/ (docs/ci.md, Tier B) — an enabled copy
   # would queue every GitHub workflow as a perpetually-waiting run. Everything but the code is off:

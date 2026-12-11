@@ -7,7 +7,11 @@
 # The stub is the ENVIRONMENT, not the logic under test: it serves the two listings from fixture
 # JSON, records the pushed metrics, and answers the wiki-init call the way Forgejo 15 does (creates
 # the wiki git repo with one placeholder commit on the repo's wiki branch — observed against a
-# local forgejo-lts 15.0.12, 2026-12-11). Every expected value below is derived from the fixture
+# local forgejo-lts 15.0.12, 2026-12-11). The Forgejo listing's `empty` and `default_branch` are
+# read from the target repos on disk, and a hook in each target applies Forgejo's default-branch
+# rule (the first branch pushed into an empty repo becomes the default; an empty repo lists
+# `main` — both observed on the live 15.0.12 with throwaway repos, 2026-12-11) and logs which refs
+# each push carried. Every expected value below is derived from the fixture
 # inputs and the contract in mirror.sh's header (no prune, no repo creation, report-only drift).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,19 +61,45 @@ git init -q --bare "$T/gh/$O/empty.git"
 
 cat > "$T/gh-api.json" <<EOF
 {"total_count": 7, "repositories": [
- {"name": "alpha", "owner": {"login": "$O"}, "archived": false, "has_wiki": true},
- {"name": "gamma", "owner": {"login": "$O"}, "archived": false, "has_wiki": true},
- {"name": "empty", "owner": {"login": "$O"}, "archived": false, "has_wiki": false},
- {"name": "broken", "owner": {"login": "$O"}, "archived": false, "has_wiki": false},
- {"name": "beta", "owner": {"login": "$O"}, "archived": false, "has_wiki": false},
- {"name": "archived-one", "owner": {"login": "$O"}, "archived": true, "has_wiki": false},
- {"name": "delta", "owner": {"login": "$O"}, "archived": false, "has_wiki": true}
+ {"name": "alpha", "owner": {"login": "$O"}, "archived": false, "has_wiki": true, "default_branch": "main"},
+ {"name": "gamma", "owner": {"login": "$O"}, "archived": false, "has_wiki": true, "default_branch": "main"},
+ {"name": "empty", "owner": {"login": "$O"}, "archived": false, "has_wiki": false, "default_branch": "trunk"},
+ {"name": "broken", "owner": {"login": "$O"}, "archived": false, "has_wiki": false, "default_branch": "main"},
+ {"name": "beta", "owner": {"login": "$O"}, "archived": false, "has_wiki": false, "default_branch": "main"},
+ {"name": "archived-one", "owner": {"login": "$O"}, "archived": true, "has_wiki": false, "default_branch": "main"},
+ {"name": "delta", "owner": {"login": "$O"}, "archived": false, "has_wiki": true, "default_branch": "main"}
 ]}
 EOF
 # ── the "Forgejo" side: empty targets for all but beta, plus orphan (no GitHub repo) and a repo
 # of ANOTHER owner the bot might see (must be ignored) ──
 for r in alpha gamma empty broken archived-one orphan delta; do git init -q --bare "$T/fj/$F/$r.git"; done
 git -C "$T/fj/$F/orphan.git" fetch -q "$T/gh/$O/gamma.git" '+refs/heads/main:refs/heads/keep'
+# Default branches (GitHub's is `main` for every repo with content; `empty` lists `trunk`, a
+# branch that does not exist — GitHub names a default for an empty repo too).
+# gamma: its target already holds content (agent/x only, so this run still has main and zeta to
+# push) and has the WRONG default branch — the state a push of every head at once left behind
+# (agent/x sorts before main).
+git -C "$T/gh/$O/gamma.git" branch agent/x main
+git -C "$T/gh/$O/gamma.git" branch zeta main
+git -C "$T/fj/$F/gamma.git" fetch -q "$T/gh/$O/gamma.git" '+refs/heads/agent/x:refs/heads/agent/x'
+git -C "$T/fj/$F/gamma.git" symbolic-ref HEAD refs/heads/agent/x
+# The targets' hooks: push-log gets one line per push (the branch and tag refs it CHANGED, in the
+# order git sent them — a ref already at the pushed commit is not sent); a push into a repo with no refs makes its first branch the default (HEAD).
+for r in alpha gamma empty broken archived-one delta; do
+  cat > "$T/fj/$F/$r.git/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cut -d' ' -f3 > "$GIT_DIR/this-push"
+[ -n "$(git for-each-ref --count=1)" ] || awk '/^refs\/heads\// { print; exit }' "$GIT_DIR/this-push" > "$GIT_DIR/was-empty"
+paste -sd' ' "$GIT_DIR/this-push" >> "$GIT_DIR/push-log"
+HOOK
+  cat > "$T/fj/$F/$r.git/hooks/post-receive" <<'HOOK'
+#!/bin/sh
+[ -s "$GIT_DIR/was-empty" ] && git symbolic-ref HEAD "$(cat "$GIT_DIR/was-empty")"
+rm -f "$GIT_DIR/was-empty"
+HOOK
+  chmod +x "$T/fj/$F/$r.git/hooks/pre-receive" "$T/fj/$F/$r.git/hooks/post-receive"
+done
+head_of() { git -C "$1" symbolic-ref HEAD; }
 cat > "$T/fj-api.json" <<EOF
 {"ok": true, "data": [
  {"name": "alpha", "owner": {"login": "$F"}, "wiki_branch": "main", "has_wiki": true},
@@ -86,6 +116,8 @@ EOF
 cat > "$T/stub.py" <<'PY'
 import http.server, json, os, subprocess, sys, urllib.parse
 T, O = sys.argv[1], sys.argv[2]
+def git(repo, *a):
+    return subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True).stdout.strip()
 def log(s):
     with open(os.path.join(T, "calls"), "a") as f: f.write(s + "\n")
 class H(http.server.BaseHTTPRequestHandler):
@@ -105,6 +137,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if auth != "token fj_fake": return self._send(401)
             d = json.load(open(os.path.join(T, "fj-api.json")))
             if page > 1: d["data"] = []
+            for r in d["data"]:  # empty + default_branch as Forgejo would list them: from the repo itself
+                g = os.path.join(T, "fj", r["owner"]["login"], r["name"] + ".git")
+                if not os.path.isdir(g): continue
+                r["empty"] = git(g, "for-each-ref", "--count=1") == ""
+                r["default_branch"] = "main" if r["empty"] else git(g, "symbolic-ref", "--short", "HEAD")
             return self._send(200, json.dumps(d).encode())
         self._send(404)
     def do_POST(self):
@@ -120,6 +157,8 @@ class H(http.server.BaseHTTPRequestHandler):
             subprocess.run(["git", "clone", "-q", "--bare", tmp, w], check=True)
             return self._send(201)
         self._send(404)
+    def do_PATCH(self):  # a repo-settings write: the bot has no admin right, and must never try
+        log(f"PATCH {self.path}"); self._send(403)
     def do_PUT(self):
         n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n)
         log(f"PUT {self.path}")
@@ -195,8 +234,30 @@ check "delta wiki_skipped 1" metric_is "$M" 'github_mirror_repo_wiki_skipped{rep
 check "delta repo_wiki 0" metric_is "$M" 'github_mirror_repo_wiki{repo="delta"}' 0
 check "delta: no wiki init call" not grep -q "delta/wiki/new" "$T/calls"
 check "alpha wiki_skipped 0" metric_is "$M" 'github_mirror_repo_wiki_skipped{repo="alpha"}' 0
+# default branch. alpha's target was EMPTY: the first push carries GitHub's default branch (main)
+# alone, the second everything (feat sorts before main — pushed together, feat would have become
+# the default), so the target's default is main and nothing is reported.
+check "alpha: the first push carried only the default branch" [ "$(sed -n 1p "$T/fj/$F/alpha.git/push-log")" = refs/heads/main ]
+check "alpha: the second push carried the other head and the tag" [ "$(sed -n 2p "$T/fj/$F/alpha.git/push-log")" = "refs/heads/feat refs/tags/v1" ]
+check "alpha: exactly two pushes" [ "$(wc -l < "$T/fj/$F/alpha.git/push-log")" = 2 ]
+check "alpha: target default branch = GitHub's (main)" [ "$(head_of "$T/fj/$F/alpha.git")" = refs/heads/main ]
+check "alpha: no default-branch mismatch series" metric_absent "$M" 'github_mirror_repo_default_branch_mismatch{repo="alpha"'
+# gamma's target held content with default agent/x while GitHub's is main: reported (metric with
+# both branch names + a DRIFT log line), synced as usual in ONE push, and the setting left alone.
+check "gamma: default-branch mismatch reported" metric_is "$M" 'github_mirror_repo_default_branch_mismatch{repo="gamma",github_default="main",forgejo_default="agent/x"}' 1
+check "gamma: DRIFT log line names both branches" grep -q "DRIFT: $F/gamma default branch is agent/x, GitHub's is main" "$T/log.1000"
+check "gamma: target default branch NOT changed" [ "$(head_of "$T/fj/$F/gamma.git")" = refs/heads/agent/x ]
+check "gamma: ONE push with both missing heads (no default-first into a non-empty target)" [ "$(cat "$T/fj/$F/gamma.git/push-log")" = "refs/heads/main refs/heads/zeta" ]
+check "no repo-settings write (no PATCH call)" not grep -q '^PATCH' "$T/calls"
+check "the only API write of the run is alpha's wiki init" [ "$(grep -c '^POST' "$T/calls")" = 1 ]
+# empty source: GitHub lists default `trunk`, the empty target lists `main` — nothing to compare,
+# nothing pushed, nothing reported
+check "empty: no default-branch mismatch series" metric_absent "$M" 'github_mirror_repo_default_branch_mismatch{repo="empty"'
+check "empty: nothing pushed" [ ! -e "$T/fj/$F/empty.git/push-log" ]
 
 echo "run 2 (NOW=2000): a branch deleted on GitHub survives; main moves forward"
+# gamma's default branch is repaired outside the job (what the tofu apply does) before this run
+git -C "$T/fj/$F/gamma.git" symbolic-ref HEAD refs/heads/main
 git -C "$T/gh/$O/alpha.git" update-ref -d refs/heads/feat
 git -C "$T/work/alpha" commit -q --allow-empty -m next
 git -C "$T/work/alpha" push -q "$T/gh/$O/alpha.git" main
@@ -209,6 +270,12 @@ check "alpha main = the new source main" [ "$(ref_of "$T/fj/$F/alpha.git" refs/h
 check "no second wiki init (wiki now exists)" [ "$(grep -c "alpha/wiki/new" "$T/calls")" = 1 ]
 check "alpha last_success = 2000" metric_is "$M" 'github_mirror_repo_last_success_timestamp_seconds{repo="alpha"}' 2000
 check "broken keeps first-seen 1000 across runs" metric_is "$M" 'github_mirror_repo_last_success_timestamp_seconds{repo="broken"}' 1000
+# default branch: alpha's target is no longer empty and matches GitHub → one ordinary push (the
+# third line of its push-log), no series; gamma matches after the repair → its series is gone
+check "alpha: a non-empty target gets one push per run" [ "$(wc -l < "$T/fj/$F/alpha.git/push-log")" = 3 ]
+check "alpha: matching default branch → no mismatch series" metric_absent "$M" 'github_mirror_repo_default_branch_mismatch{repo="alpha"'
+check "gamma: repaired default branch → no mismatch series" metric_absent "$M" github_mirror_repo_default_branch_mismatch
+check "run 2 makes no repo-settings write" not grep -q '^PATCH' "$T/calls"
 
 echo "run 3 (NOW=3000): the GitHub credential is missing"
 mv "$T/creds/gh" "$T/creds/gh.off"

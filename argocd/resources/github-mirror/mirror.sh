@@ -9,7 +9,11 @@
 #   3. per repo with a target: fetch heads + tags into a bare cache repo on the PVC, then push
 #      heads + tags to Forgejo with force and WITHOUT prune — a ref deleted on GitHub is never
 #      deleted on Forgejo. The same for `<repo>.wiki.git` when the GitHub wiki exists and the
-#      target's wiki unit is on (unit off: reported as skipped, the code sync is unaffected);
+#      target's wiki unit is on (unit off: reported as skipped, the code sync is unaffected).
+#      An EMPTY target first receives GitHub's default branch alone: Forgejo makes the first branch
+#      pushed into an empty repo its default branch, so the copy starts with GitHub's. A target
+#      that already holds content and has another default branch is only reported — the bot has
+#      write, not admin, and never changes a repo setting (tofu/forgejo/ holds the repair);
 #   4. never creates or deletes a Forgejo repo: a GitHub repo without a target and a target
 #      without a GitHub repo are only reported (metrics); tofu/forgejo/ owns the repo list;
 #   5. pushes the run's metrics to the Pushgateway (PUT: the group is replaced each run).
@@ -63,6 +67,7 @@ help_of() {
     github_mirror_repo_wiki) echo "1 = the GitHub wiki exists and was pushed this run" ;;
     github_mirror_repo_wiki_skipped) echo "1 = the GitHub wiki exists but the Forgejo target's wiki unit is off, so it was not copied" ;;
     github_mirror_repo_archived) echo "1 = the GitHub repo is archived" ;;
+    github_mirror_repo_default_branch_mismatch) echo "1 per Forgejo copy whose default branch is not GitHub's (reported, never changed here)" ;;
     github_mirror_run_success) echo "1 = the run listed both sides and walked every repo" ;;
     github_mirror_run_timestamp_seconds) echo "when this run ended" ;;
     github_mirror_last_run_success_timestamp_seconds) echo "when the last successful run ended (0 = never)" ;;
@@ -134,7 +139,7 @@ for c in github:"$GITHUB_TOKEN_FILE" forgejo:"$FORGEJO_TOKEN_FILE"; do
 done
 [ "$creds_ok" = 1 ] || finish 0
 
-# ── 1. GitHub: the installation's repos (name, archived, has_wiki), 100 per page ──
+# ── 1. GitHub: the installation's repos (name, archived, has_wiki, default branch), 100 per page ──
 : > "$WORK/gh.tsv"
 page=1
 while :; do
@@ -143,14 +148,15 @@ while :; do
   fi
   n="$(jq '.repositories | length' "$WORK/gh.json")"
   jq -r --arg o "$GITHUB_ORG" '.repositories[] | select(.owner.login == $o)
-    | [.name, (.archived | tostring), (.has_wiki | tostring)] | @tsv' "$WORK/gh.json" >> "$WORK/gh.tsv"
+    | [.name, (.archived | tostring), (.has_wiki | tostring), (.default_branch // "")] | @tsv' "$WORK/gh.json" >> "$WORK/gh.tsv"
   total="$(jq '.total_count' "$WORK/gh.json")"
   [ "$n" -gt 0 ] && [ $((page * 100)) -lt "$total" ] || break
   page=$((page + 1))
 done
 sort -u -o "$WORK/gh.tsv" "$WORK/gh.tsv"
 
-# ── 2. Forgejo: the targets the bot sees (name, wiki branch), 50 per page (the server's cap) ──
+# ── 2. Forgejo: the targets the bot sees (name, wiki branch, wiki unit, empty, default branch —
+# the last column may be blank), 50 per page (the server's cap) ──
 : > "$WORK/fj.tsv"
 page=1
 while :; do
@@ -159,7 +165,8 @@ while :; do
   fi
   n="$(jq '.data | length' "$WORK/fj.json")"
   jq -r --arg o "$FORGEJO_ORG" '.data[] | select(.owner.login == $o)
-    | [.name, (.wiki_branch // "main"), ((.has_wiki // false) | tostring)] | @tsv' "$WORK/fj.json" >> "$WORK/fj.tsv"
+    | [.name, (.wiki_branch // "main"), ((.has_wiki // false) | tostring), ((.empty // false) | tostring),
+       (.default_branch // "")] | @tsv' "$WORK/fj.json" >> "$WORK/fj.tsv"
   [ "$n" -ge 50 ] || break
   page=$((page + 1))
 done
@@ -199,6 +206,16 @@ push_target() {
   [ -n "$(git -C "$cache" for-each-ref --count=1 refs/heads refs/tags)" ] || return 0  # empty source
   git_as forgejo -C "$cache" push -q --force "$url" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' "$@"
 }
+# push_default_first <cache-dir> <target-url> <branch> — for an EMPTY target: that one branch,
+# alone. Forgejo 15 makes the first branch pushed into an empty repo its default branch; a push
+# of every head at once leaves the choice to ref order (observed on 15.0.12, 2026-12-11: an
+# `agent/…` branch became the default of the homelab copy). No repo setting is written.
+push_default_first() {
+  git_as forgejo -C "$1" push -q --force "$2" "+refs/heads/$3:refs/heads/$3"
+}
+has_head() { git -C "$1" rev-parse -q --verify "refs/heads/$2" >/dev/null; }
+# label_value <string> — a Prometheus label value: backslash and double quote escaped.
+label_value() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 # wiki_exists <url> as <who>: the wiki repo answers ls-remote. GitHub answers "not found" for a
 # repo whose wiki has no page yet, and Forgejo for one never initialized.
 wiki_exists() { git_as "$1" ls-remote -q "$2" >/dev/null 2>&1; }
@@ -206,19 +223,36 @@ wiki_exists() { git_as "$1" ls-remote -q "$2" >/dev/null 2>&1; }
 touch "$STATE"
 : > "$WORK/state.new"
 synced=0; failed=0
-while IFS=$'\t' read -r name archived has_wiki; do
+while IFS=$'\t' read -r name archived has_wiki gh_default; do
   [ -n "$name" ] || continue
   wiki_branch="$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$WORK/fj.tsv")"
   [ -n "$wiki_branch" ] || continue   # no target: reported above
   fj_wiki="$(awk -F'\t' -v n="$name" '$1 == n { print $3 }' "$WORK/fj.tsv")"
+  fj_empty="$(awk -F'\t' -v n="$name" '$1 == n { print $4 }' "$WORK/fj.tsv")"
+  fj_default="$(awk -F'\t' -v n="$name" '$1 == n { print $5 }' "$WORK/fj.tsv")"
   first_seen="$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$STATE")"; first_seen="${first_seen:-$NOW}"
   last_ok="$(awk -F'\t' -v n="$name" '$1 == n { print $3 }' "$STATE")"; last_ok="${last_ok:-0}"
   ok=1; wiki=0; wiki_skipped=0
   cache="$CACHE_DIR/repos/$name.git"; mkdir -p "$CACHE_DIR/repos"
   if ! fetch_cache "$cache" "$GITHUB_GIT/$GITHUB_ORG/$name.git"; then
     log "FAIL $name: fetch from GitHub"; ok=0
-  elif ! push_target "$cache" "$FORGEJO_GIT/$FORGEJO_ORG/$name.git"; then
-    log "FAIL $name: push to Forgejo"; ok=0
+  else
+    # The default branch is compared only when GitHub's exists in the cache: an empty source has
+    # none, and the listing names a default branch for an empty repo on both sides.
+    if [ -n "$gh_default" ] && has_head "$cache" "$gh_default"; then
+      if [ "$fj_empty" = true ]; then
+        log "$name: empty target — pushing the default branch $gh_default first"
+        push_default_first "$cache" "$FORGEJO_GIT/$FORGEJO_ORG/$name.git" "$gh_default" \
+          || log "$name: default-branch-first push failed"   # the full push below decides ok
+      elif [ -n "$fj_default" ] && [ "$fj_default" != "$gh_default" ]; then
+        log "DRIFT: $FORGEJO_ORG/$name default branch is $fj_default, GitHub's is $gh_default" \
+            "(not changed here; mirror_default_branch in tofu/forgejo/mirror-targets.tf sets it)"
+        metric "github_mirror_repo_default_branch_mismatch{repo=\"$name\",github_default=\"$(label_value "$gh_default")\",forgejo_default=\"$(label_value "$fj_default")\"} 1"
+      fi
+    fi
+    if ! push_target "$cache" "$FORGEJO_GIT/$FORGEJO_ORG/$name.git"; then
+      log "FAIL $name: push to Forgejo"; ok=0
+    fi
   fi
   gh_wiki=0
   if [ "$ok" = 1 ] && [ "$has_wiki" = true ] && wiki_exists github "$GITHUB_GIT/$GITHUB_ORG/$name.wiki.git"; then gh_wiki=1; fi
