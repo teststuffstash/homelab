@@ -16,14 +16,15 @@ devbox run forgejo-tofu apply            # or: plan -out=<file>, then apply <fil
 `scripts/forgejo-tf.sh` does the rest: a currency guard (refuses while `origin/master` has commits
 under `tofu/forgejo` or `tofu/github` that this checkout lacks), the Garage state env, and
 the credential. The credential is the owner identity `rasmus`, with no stored API token: each run
-mints a token scoped to `write:organization write:repository write:user` under basic auth from the
+mints a token scoped to `write:organization write:repository read:user` under basic auth from the
 wallet's `forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*`
 token is revoked by a later run once it is four hours old — a younger one may be a live run and is
 left alone (the shared library
 [`scripts/forgejo-run-token.sh`](../../scripts/forgejo-run-token.sh),
 [`docs/secrets.md`](../../docs/secrets.md) §Forgejo access). One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
-A second identity serves only the `forgejo.admin` provider alias (`users.tf`, and the SSH key in `keys.tf` — creating a user
+A second identity serves only the `forgejo.admin` provider alias (`users.tf` and the SSH key in
+`keys.tf`, which the provider registers through the admin API — creating a user
 needs an instance admin, and `rasmus` is not one): the chart admin `forgejo_admin`, whose password
 the script reads from the k8s Secret `forgejo/forgejo-admin-creds` (the main root's
 `random_password`, `tofu/forgejo.tf`) with the jail kubeconfig. Same per-run token pattern, scopes
@@ -38,7 +39,7 @@ is in neither a saved plan nor the state.
 | `mirror-targets.tf` | org `teststuffstash-mirror`'s copy targets, one per GitHub `teststuffstash` repo, same names, created EMPTY; plus the retired copies (GitHub repo gone), kept and archived | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
 | `private.tf` | reads the private list `.private/repos.yaml` | fetched per run by `scripts/forgejo-tf.sh` |
 | `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash-mirror` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
-| `keys.tf` | the operator identity's public keys on user `rasmus`: SSH key `jail-rasmus` (git over SSH; the same key is [the management box](../../docs/management-box.md)'s `operator.pub`) and the GPG key commits to Forgejo remotes are signed with. Public halves in `keys/`; private halves are the wallet's `forgejo-keys` attachments | registered by hand in 2026-06 and 2026-10; the provider cannot import a key, so both were deleted and re-created here on 2026-12-11. A changed key file plans as destroy + create: that is the rotation |
+| `keys.tf` | the operator identity's public keys on user `rasmus`: SSH key `jail-rasmus` (git over SSH) and the GPG key commits to Forgejo remotes are signed with. Public halves in `keys/`; private halves are the wallet's `forgejo-keys` attachments | registered by hand in 2026-06 and 2026-10; the provider cannot import a key, so both were deleted and re-created here on 2026-12-11. Rotation: §The operator's keys |
 | `jails.tf` | the bot users for everything that is not the operator: `jail-<scope>` per scoped jail and one per service (`gitsyncmarks`), each a restricted non-admin user that can create nothing, with a collaborator row (read or write, never admin) per repo it may reach. Which bot reaches which repo: `jail_access` and `bot_access` in the private list | created 2026-12-11 (ADR-174) |
 | `orgs.tf` | org `teststuffstash-mirror` (created 2026-12-11 as `teststuffstash`, renamed in place the same day; managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
 
@@ -95,6 +96,33 @@ the ExternalSecret (`argocd/resources/github-mirror/externalsecret.yaml`, refres
 user's older `github-mirror-push-*` tokens — never the one the cluster still holds, so a CronJob run
 during a rotation never meets a revoked token. Re-running it rotates the token. The user's password is a `random_password` nobody holds,
 kept only in the encrypted state; the bot never uses it.
+
+## The operator's keys
+
+`keys.tf` declares them; every attribute forces replacement, and a replacement is destroy first,
+create second. So **never rotate by editing a key file in place** — a failed create would leave
+the account without the key. Rotate in two applies:
+
+1. Add the new public file and a SECOND resource beside the old one (the SSH key with a new
+   `title`), apply, and check `ssh -T git@forgejo.teststuff.net` with the new key. A run that
+   creates or deletes the GPG key needs `FORGEJO_TF_WRITE_USER=1 devbox run forgejo-tofu apply`:
+   the owner run token carries `read:user` otherwise.
+2. Put the new private half into the wallet (`forgejo-keys`), run `scripts/wallet-files.sh`, then
+   remove the old resource and file and apply again.
+
+The same SSH key is used in two more places, which change in the same rotation: the management
+box's operator login ([`docs/management-box.md`](../../docs/management-box.md),
+`mgmt/nixos/hosts/mgmt/keys/operator.pub`) and the ci-runner VMs' authorized key
+(`ci_runner_ssh_authorized_key` in `tofu/ci-runner.tf`).
+
+**A key removed outside tofu** (deleted in the web UI) makes every plan of this root fail with
+"Unable to read … not found": the provider does not drop a vanished key from state. Fix:
+`devbox run forgejo-tofu state rm forgejo_ssh_key.rasmus` (or `forgejo_gpg_key.rasmus`), then plan
+and apply — the key is created again.
+
+**A checkout without `keys.tf` plans both keys as "to destroy"** (a branch cut before it, a
+revert). Read the plan: a destroy of `forgejo_ssh_key` or `forgejo_gpg_key` is never a side effect
+of another change.
 
 ## The bots' tokens (not in tofu)
 

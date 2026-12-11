@@ -153,7 +153,8 @@ which bot reaches which repo is private data in `teststuff/homelab-private`.
 - **The operator identity's keys are declared.** User `rasmus`'s SSH key and GPG key are
   resources in [`tofu/forgejo/keys.tf`](../tofu/forgejo/keys.tf), public halves in git; the
   private halves are the wallet's `forgejo-keys` attachments (`scripts/wallet-files.sh` →
-  `~/.claude/homelab-forgejo/`). Rotation = new pair into the wallet, new public file, apply.
+  `~/.claude/homelab-forgejo/`). Rotation is two applies, and the SSH key has two more consumers:
+  [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The operator's keys.
 - **A scoped jail's token is minted at launch.** The host-side launcher calls
   [`scripts/forgejo-jail-token.sh`](../scripts/forgejo-jail-token.sh) `mint <scope>` (stdout: one
   line, `<token-id> <token>`) and `revoke <scope> <token-id>` when the jail exits. The token is the

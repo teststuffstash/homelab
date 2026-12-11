@@ -3,7 +3,8 @@
 # exit. Never a token in tfvars or git.
 provider "forgejo" {}
 
-# The instance-admin identity — ONLY for what needs it (users.tf: creating a user). The token is a
+# The instance-admin identity — ONLY for what needs it (users.tf: creating a user; keys.tf: the
+# provider registers a named user's SSH key through the admin API). The token is a
 # per-run one scripts/forgejo-tf.sh mints for the chart admin `forgejo_admin` (password from the k8s
 # Secret forgejo/forgejo-admin-creds) and revokes on exit; it arrives as TF_VAR_forgejo_admin_token.
 provider "forgejo" {
