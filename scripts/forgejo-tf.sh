@@ -4,11 +4,12 @@
 #
 #     devbox run forgejo-tofu plan          # or: apply / state list / <any tofu subcommand + args>
 #
-# Credential: the owner identity (`rasmus`) — but NOT the wallet's `forgejo-api-token`, which has no
-# organization scope (it is the repo-scoped token github-secrets-sync.sh uses). Each run mints a
-# short-lived token with exactly the scopes this root needs (write:organization, write:repository,
-# read:user) under basic auth from the wallet's `forgejo-rasmus-password`, and revokes it on exit.
-# A run killed before its trap fired leaves a `forgejo-tf-*` token behind; the next run sweeps it.
+# Credential: the owner identity (`rasmus`). No stored API token: each run mints a short-lived one
+# with exactly the scopes this root needs (write:organization, write:repository, read:user) under
+# basic auth from the wallet's `forgejo-rasmus-password`, and revokes it on exit
+# (scripts/forgejo-run-token.sh — the library github-secrets-sync.sh's Forgejo rows share).
+# A run killed before its trap fired leaves a `forgejo-tf-*` token behind; a later run revokes it
+# once it is four hours old (FJ_SWEEP_AGE below).
 # The password and the token never reach argv: curl reads them from 0600 files.
 #
 # A SECOND identity serves only the `forgejo.admin` provider alias (users.tf — creating a user needs
@@ -50,73 +51,40 @@ case "${1:-}" in
     ;;
 esac
 
-FORGEJO_HOST="${FORGEJO_HOST:-https://forgejo.teststuff.net}"
 FJ_USER="${FORGEJO_TF_USER:-rasmus}"
-API="$FORGEJO_HOST/api/v1"
+# The per-run token mechanics (mint under basic auth, revoke on exit, sweep leftovers) are the
+# shared library scripts/forgejo-run-token.sh; it sets FORGEJO_HOST's default and FJ_API.
+. "$ROOT/scripts/forgejo-run-token.sh"
+API="$FJ_API"
 export FORGEJO_HOST
 
-_tmp=$(umask 077; mktemp -d)
+_tmp=$(fj_tmpdir) || exit 1
 PRIV_REPO="${FORGEJO_PRIVATE_REPO:-teststuff/homelab-private}"
 PRIV_PATH=forgejo/repos.yaml
 PRIV_FILE="$DIR/.private/repos.yaml"
-_revoke=""   # "<basic-file> <user> <id>" lines: every run token, revoked on exit
 cleanup() {
-  printf '%s' "$_revoke" | while read -r _b _u _i; do
-    [ -n "$_i" ] || continue
-    curl -fsS -o /dev/null -X DELETE -K "$_b" "$API/users/$_u/tokens/$_i" \
-      && echo "forgejo-tf: revoked run token $_i ($_u)" >&2 \
-      || echo "forgejo-tf: ⚠ could not revoke run token $_i ($_u) — the next run sweeps it" >&2
-  done
+  trap '' INT TERM HUP      # a second Ctrl-C must not cut the revokes short
+  fj_revoke_queued          # every run token, before the basic-auth files go
   rm -rf "$_tmp" "$DIR/.private"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP   # HUP too: dash does not run the EXIT trap on an untrapped one
 
 if command -v kubectl >/dev/null 2>&1; then _kc() { kubectl --kubeconfig "$ROOT/tofu/kubeconfig" "$@"; }
 else _kc() { devbox run --quiet -- kubectl --kubeconfig "$ROOT/tofu/kubeconfig" "$@"; }; fi
 
-# write_basic <file> <user> <password>: a curl config file, `user = "name:password"` (quotes and
-# backslashes escaped) — the password never reaches argv.
-write_basic() {
-  printf 'user = "%s:%s"\n' "$2" "$(printf '%s' "$3" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$1"
-}
-
-# mint_run_token <basic-file> <user> <scopes-json> → sets _minted; sweeps the user's leftover
-# forgejo-tf-* tokens first and queues the new one for revocation on exit.
-mint_run_token() {
-  for _id in $(curl -fsS -K "$1" "$API/users/$2/tokens?limit=50" \
-               | jq -r '.[] | select(.name | startswith("forgejo-tf-")) | .id'); do
-    curl -fsS -o /dev/null -X DELETE -K "$1" "$API/users/$2/tokens/$_id" \
-      && echo "forgejo-tf: swept stale run token $_id ($2)" >&2
-  done
-  _resp=$(curl -fsS -K "$1" -H 'Content-Type: application/json' -X POST "$API/users/$2/tokens" \
-          -d "{\"name\":\"forgejo-tf-$(date -u +%Y%m%dT%H%M%SZ)-$$\",\"scopes\":$3}") \
-    || { echo "forgejo-tf: minting the run token failed (basic auth as $2)" >&2; exit 1; }
-  _id=$(printf '%s' "$_resp" | jq -r .id)
-  _minted=$(printf '%s' "$_resp" | jq -r .sha1)
-  unset _resp
-  [ -n "$_minted" ] && [ "$_minted" != null ] || { echo "forgejo-tf: mint returned no token ($2)" >&2; exit 1; }
-  _revoke="$_revoke$1 $2 $_id
-"
-  echo "forgejo-tf: minted run token $_id ($2, revoked on exit)" >&2
-}
-
 # ── the owner identity: everything except the user resource ──────────────────────────────────
-if [ -z "${FORGEJO_API_TOKEN:-}" ]; then
-  _kd=""
-  for _d in "${KP_DIR:-}" "$HOME/.claude/homelab-keepass" "$HOME/Projects/.claude-data/homelab-keepass"; do
-    [ -n "$_d" ] && [ -f "$_d/homelab.kdbx" ] && _kd="$_d" && break
-  done
-  [ -n "$_kd" ] || { echo "forgejo-tf: no KeePass wallet found (KP_DIR / ~/.claude/homelab-keepass)" >&2; exit 1; }
-  if command -v keepassxc-cli >/dev/null 2>&1; then _kp() { keepassxc-cli "$@"; }
-  else export DEVBOX_QUIET=1 NIX_CONFIG="${NIX_CONFIG:-experimental-features = nix-command flakes}"; _kp() { devbox run --quiet -- keepassxc-cli "$@"; }; fi
-  _pw=$(_kp show -q --no-password -k "$_kd/homelab.keyx" -a Password "$_kd/homelab.kdbx" forgejo-rasmus-password 2>/dev/null) || _pw=""
-  [ -n "$_pw" ] || { echo "forgejo-tf: wallet entry forgejo-rasmus-password unreadable" >&2; exit 1; }
-  write_basic "$_tmp/basic" "$FJ_USER" "$_pw"; unset _pw
-  mint_run_token "$_tmp/basic" "$FJ_USER" '["write:organization","write:repository","read:user"]'
-  FORGEJO_API_TOKEN=$_minted
+# A leftover `forgejo-tf-*` token (a run killed before its trap) is swept once it is older than
+# four hours — longer than any plan or apply, so a second run started meanwhile (a plan beside an
+# apply, the rotate verb) never revokes a live run's token. rotate-mirror-token works under admin
+# basic auth and the bot's own token only: no owner token is minted for it.
+export FJ_SWEEP_AGE=14400 # read by the library
+if [ -z "${FORGEJO_API_TOKEN:-}" ] && [ "${1:-}" != rotate-mirror-token ]; then
+  fj_owner_basic "$_tmp/basic" "$FJ_USER" || exit 1
+  fj_mint_run_token "$_tmp/basic" "$FJ_USER" forgejo-tf- '["write:organization","write:repository","read:user"]' || exit 1
+  FORGEJO_API_TOKEN=$FJ_TOKEN
 fi
-export FORGEJO_API_TOKEN
+[ "${1:-}" = rotate-mirror-token ] || export FORGEJO_API_TOKEN
 
 # ── the instance admin: ONLY the `forgejo.admin` provider alias (users.tf) and the bot-token mint ──
 # Creating a user needs an instance admin and `rasmus` is not one. The admin is the chart's
@@ -125,17 +93,16 @@ export FORGEJO_API_TOKEN
 # per-run token pattern, scopes `write:admin read:user`.
 _ab=""
 if [ -z "${TF_VAR_forgejo_admin_token:-}" ] || [ "${1:-}" = rotate-mirror-token ]; then
-  _au=$(_kc -n forgejo get secret forgejo-admin-creds -o jsonpath='{.data.username}' 2>/dev/null | base64 -d) || _au=""
-  _ap=$(_kc -n forgejo get secret forgejo-admin-creds -o jsonpath='{.data.password}' 2>/dev/null | base64 -d) || _ap=""
-  [ -n "$_au" ] && [ -n "$_ap" ] || { echo "forgejo-tf: Secret forgejo/forgejo-admin-creds unreadable (kubeconfig?)" >&2; exit 1; }
-  _ab="$_tmp/admin-basic"; write_basic "$_ab" "$_au" "$_ap"; unset _ap
+  _ab="$_tmp/admin-basic"
+  fj_admin_basic "$_ab" "$ROOT/tofu/kubeconfig" || exit 1
+  _au=$FJ_ADMIN_USER
 fi
 if [ -z "${TF_VAR_forgejo_admin_token:-}" ] && [ "${1:-}" != rotate-mirror-token ]; then
-  mint_run_token "$_ab" "$_au" '["write:admin","read:user"]'
-  TF_VAR_forgejo_admin_token=$_minted
+  fj_mint_run_token "$_ab" "$_au" forgejo-tf- '["write:admin","read:user"]' || exit 1
+  TF_VAR_forgejo_admin_token=$FJ_TOKEN
 fi
 export TF_VAR_forgejo_admin_token
-unset _minted
+FJ_TOKEN=""
 
 # ── rotate-mirror-token: the github-mirror bot's push token → Infisical (not in tofu state) ──────
 # Mints a `write:repository` token FOR the bot (admin basic auth + `Sudo: github-mirror`), writes

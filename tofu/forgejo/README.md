@@ -15,11 +15,13 @@ devbox run forgejo-tofu apply            # or: plan -out=<file>, then apply <fil
 
 `scripts/forgejo-tf.sh` does the rest: a currency guard (refuses while `origin/master` has commits
 under `tofu/forgejo` or `tofu/github` that this checkout lacks), the Garage state env, and
-the credential. The credential is the owner identity `rasmus`, but not the wallet's
-`forgejo-api-token`: that token has no organization scope. Each run mints a token scoped to
-`write:organization write:repository read:user` under basic auth from the wallet's
-`forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*` token is
-swept by the next run. One writer at a time (`use_lockfile = false`, the Garage locking ruling).
+the credential. The credential is the owner identity `rasmus`, with no stored API token: each run
+mints a token scoped to `write:organization write:repository read:user` under basic auth from the
+wallet's `forgejo-rasmus-password`, and revokes it on exit; a killed run's leftover `forgejo-tf-*`
+token is revoked by a later run once it is four hours old — a younger one may be a live run and is
+left alone (the shared library
+[`scripts/forgejo-run-token.sh`](../../scripts/forgejo-run-token.sh),
+[`docs/secrets.md`](../../docs/secrets.md) §Forgejo access). One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
 A second identity serves only the `forgejo.admin` provider alias (`users.tf` — creating a user
 needs an instance admin, and `rasmus` is not one): the chart admin `forgejo_admin`, whose password
