@@ -1,0 +1,62 @@
+# One EMPTY private repo per GitHub repo of the teststuffstash org, in the Forgejo org of the same
+# name — the targets a push-based sync job writes GitHub content into (ADR-173; the job lives in
+# argocd/resources/github-mirror/). Plain repos, NOT Forgejo pull-mirrors: Forgejo 15 has no API to
+# change a pull-mirror's stored source credential, so a native mirror of a private repo would carry
+# an unrotatable token.
+#
+# THE LIST COMES FROM GIT, not a second hand-kept copy:
+#   - every github_repository tofu/github declares (repos.tf, security.tf's `.github`) is parsed out
+#     of that root's *.tf files (a repo scaffolded by scripts/new-agent-repo.sh lands here with no
+#     extra step; the org resource's precondition fails the plan if the parse ever misses a block);
+#   - plus the org repos tofu/github does NOT manage, listed below. A repo created on GitHub outside
+#     tofu/github gets its line here.
+# Why not the github root's remote-state output: that root is applied only by the operator, out of
+# the jail, so an output added there is absent from its state until their next apply — and it would
+# cover only the 14 declared repos either way.
+locals {
+  github_repos_tf       = join("\n", [for f in sort(fileset("${path.module}/../github", "*.tf")) : file("${path.module}/../github/${f}")])
+  github_repo_blocks    = length(regexall("(?m)^resource\\s+\"github_repository\"", local.github_repos_tf))
+  github_declared_repos = [for m in regexall("(?m)^resource\\s+\"github_repository\"\\s+\"[^\"]+\"\\s*\\{\\s*name\\s*=\\s*\"([^\"]+)\"", local.github_repos_tf) : m[0]]
+
+  # teststuffstash repos that exist on GitHub but are not declared in tofu/github (2026-12-11:
+  # `gh repo list teststuffstash` = 20, tofu/github declares 14). Archived ones included — the copy is the
+  # point of a fallback.
+  github_undeclared_repos = [
+    "claude-jail",
+    "idp-login",
+    "xrdsst",
+    "car-fleet",     # archived on GitHub
+    "therapy",       # archived on GitHub
+    "presentations", # archived on GitHub
+  ]
+
+  mirror_targets = toset(concat(local.github_declared_repos, local.github_undeclared_repos))
+}
+
+resource "forgejo_repository" "mirror_target" {
+  for_each = local.mirror_targets
+
+  owner       = forgejo_organization.teststuffstash.name
+  name        = each.key
+  description = "Push-synced copy of github.com/teststuffstash/${each.key} — do not edit here"
+  website     = "https://github.com/teststuffstash/${each.key}"
+  private     = true
+  archived    = false
+
+  # Actions OFF: Forgejo Actions also reads .github/workflows/ (docs/ci.md, Tier B) — an enabled copy
+  # would queue every GitHub workflow as a perpetually-waiting run. Everything but the code is off:
+  # the copy is a read-only fallback, not a second place to work.
+  has_actions       = false
+  has_issues        = false
+  has_wiki          = false
+  has_pull_requests = false
+  has_projects      = false
+  has_releases      = false
+  has_packages      = false
+
+  # EMPTY: the provider defaults to auto_init = true (an initial commit), which the first sync push
+  # would collide with.
+  auto_init = false
+
+  archive_on_destroy = true
+}
