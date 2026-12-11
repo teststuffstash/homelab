@@ -20,8 +20,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173; FU-007).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
   forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash-mirror` (renamed in place, #4351) + 20 empty copy targets, `teststuff/teststuff-site`
   publishing). Sync job LIVE (#4346, ns `github-mirror`, every 6 h): the `homelab-mirror` App is registered (#4355), first run 12-11 16:31Z
-  synced 20/20. OWED: (a) default-branch defect — the `homelab` copy's default branch is a stale agent branch (content is right);
-  a subagent PR `fix/github-mirror-default-branch` is in flight;
+  synced 20/20. Default-branch fix #4356 (homelab copy repaired; alert `GithubMirrorDefaultBranchMismatch`). Private repo
+  names live in Forgejo `teststuff/homelab-private` `forgejo/repos.yaml` (#4357; checkout `/workspace/homelab-private`;
+  the wrapper fetches it per run); `presentations`/`therapy`/`car-fleet` deleted on GitHub 12-11, copies kept archived. OWED:
   (b) DONE #4350 — bot `github-mirror` + write team in tofu, token via `devbox run forgejo-tofu rotate-mirror-token`
   (in the cluster Secret); (c) operator-direct: `.github/renovate-global.json` foreign-roots += `tofu/forgejo/**`, a `ci.yaml` step for
   `argocd/resources/github-mirror/mirror-test.sh`; (d) after the first full sync retire the two `sleep-lab` pull-mirrors.
