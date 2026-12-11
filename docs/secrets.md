@@ -123,6 +123,21 @@ Scope shape follows the framing rule at the top: **one consumer, one token, at i
 tier** — an in-cluster poller gets its own tiny Infisical-delivered token, never a broad
 jail/wallet credential, even when one token *could* technically serve both.
 
+## Forgejo access
+
+Forgejo (`forgejo.teststuff.net`) is a system we run, so §Minting doctrine applies in full: no
+credential on it is made in its web UI.
+
+- **No stored API token for scripts.** A script that calls the Forgejo API mints a token for its
+  own run and revokes it when the run ends:
+  [`scripts/forgejo-run-token.sh`](../scripts/forgejo-run-token.sh), sourced by
+  `scripts/forgejo-tf.sh` (the [`tofu/forgejo`](../tofu/forgejo/README.md) root) and by the
+  `forgejo:` rows of `scripts/github-secrets-sync.sh`. Each run asks for exactly the scopes it
+  needs. The two roots it mints from are the wallet's `forgejo-rasmus-password` (the owner
+  identity) and the k8s Secret `forgejo/forgejo-admin-creds` (the chart admin, main root).
+- A run that is killed leaves its token behind; the tool's next run revokes it (the token name
+  carries the tool's prefix and a UTC stamp).
+
 ## Boundaries
 
 - **Repos are public** — never commit a value. Tofu state in `tofu/infisical/` holds the ESO client
