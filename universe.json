@@ -97,7 +97,7 @@
    "0.15.1"
   ],
   "ghcr.io/akuity/kargo-charts/kargo": [
-   "1.12.7"
+   "1.12.8"
   ],
   "ghcr.io/astral-sh/uv": [
    "0.13.12"
