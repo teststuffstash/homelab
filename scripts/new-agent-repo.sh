@@ -145,7 +145,7 @@ Next (in order):
      each installation's repository access). docs/github-setup.md §"click-only":
        https://github.com/organizations/$ORG/settings/installations
        → homelab-agents, homelab-reviewer, homelab-merge → Configure → Repository access → add '$NAME'
-  4. Forgejo copy target (from the jail, any time after step 1 is on master): tofu/forgejo parses
+  4. Forgejo copy target teststuffstash-mirror/$NAME (from the jail, after step 1 is on master): tofu/forgejo parses
      tofu/github/repos.tf, so no edit is needed —   devbox run forgejo-tofu plan   shows
      forgejo_repository.mirror_target["$NAME"] to add; apply it (ADR-173, tofu/forgejo/README.md).
 EOF

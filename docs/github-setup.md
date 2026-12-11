@@ -164,7 +164,7 @@ key Workspace). Tracked here so the full "manual bootstrap" surface is in one pl
 
 **Forgejo repos are code too, with no clicks:** [`tofu/forgejo/`](../tofu/forgejo/README.md) (ADR-173)
 declares the Forgejo-only repos and one empty push target per repo of this org (Forgejo org
-`teststuffstash`), and runs from the jail (`devbox run forgejo-tofu plan`). A repo added to
+`teststuffstash-mirror`), and runs from the jail (`devbox run forgejo-tofu plan`). A repo added to
 `tofu/github/repos.tf` gets its Forgejo target on the next apply of that root.
 
 ## ghcr — the one rule: pushes happen ONLY in Actions

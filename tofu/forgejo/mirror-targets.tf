@@ -1,5 +1,5 @@
-# One EMPTY private repo per GitHub repo of the teststuffstash org, in the Forgejo org of the same
-# name — the targets a push-based sync job writes GitHub content into (ADR-173; the job lives in
+# One EMPTY private repo per GitHub repo of the teststuffstash org, same repo name, in the Forgejo org
+# `teststuffstash-mirror` — the targets a push-based sync job writes GitHub content into (ADR-173; the job lives in
 # argocd/resources/github-mirror/). Plain repos, NOT Forgejo pull-mirrors: Forgejo 15 has no API to
 # change a pull-mirror's stored source credential, so a native mirror of a private repo would carry
 # an unrotatable token.
@@ -36,7 +36,7 @@ locals {
 resource "forgejo_repository" "mirror_target" {
   for_each = local.mirror_targets
 
-  owner       = forgejo_organization.teststuffstash.name
+  owner       = forgejo_organization.mirror.name
   name        = each.key
   description = "Push-synced copy of github.com/teststuffstash/${each.key} — do not edit here"
   website     = "https://github.com/teststuffstash/${each.key}"

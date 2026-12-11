@@ -33,9 +33,9 @@ is in neither a saved plan nor the state.
 | File | What | How it got here |
 |---|---|---|
 | `repos.tf` | the repos that live **only on Forgejo** (`rasmus/*`, `teststuff/*`, `idp/idp-bootstrap`) — one map entry each | eleven ADOPTED by `import` blocks on 2026-12-11 (zero changes); `teststuff/teststuff-site` created here |
-| `mirror-targets.tf` | org `teststuffstash`'s 20 EMPTY repos, one per GitHub `teststuffstash` repo, same names | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
-| `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
-| `orgs.tf` | org `teststuffstash` (created, managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
+| `mirror-targets.tf` | org `teststuffstash-mirror`'s 20 EMPTY repos, one per GitHub `teststuffstash` repo, same names | created here; the push sync job (`argocd/resources/github-mirror/`) writes GitHub content into them |
+| `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash-mirror` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
+| `orgs.tf` | org `teststuffstash-mirror` (created 2026-12-11 as `teststuffstash`, renamed in place the same day; managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
 
 **Add a Forgejo-only repo:** a new entry in `local.forgejo_repos` (no `adopt`), plan, apply. It is
 created EMPTY (`auto_init = false`) and ready for a push.
@@ -61,7 +61,7 @@ devbox run forgejo-tofu rotate-mirror-token   # mint → prove → Infisical →
 The `github-mirror` user's token (scope `write:repository` only) is minted by
 `scripts/forgejo-tf.sh rotate-mirror-token`, not by a `forgejo_personal_access_token` resource, so
 its value never sits in tofu state. The script mints it as the admin with `Sudo: github-mirror`,
-checks that it lists the `teststuffstash` repos (200) and is refused a repo create (403), writes it to
+checks that it lists the `teststuffstash-mirror` repos (200) and is refused a repo create (403), writes it to
 Infisical `GITHUB_MIRROR_FORGEJO_TOKEN` (`scripts/infisical-secret.sh`, read back), forces a resync of
 the ExternalSecret (`argocd/resources/github-mirror/externalsecret.yaml`, refresh 1 h) and waits up to
 5 min until the Secret `github-mirror/github-mirror-forgejo` carries it, and only then revokes the
@@ -89,5 +89,5 @@ kept only in the encrypted state; the bot never uses it.
   hand as its rollout manifest says (e.g. `argocd/resources/teststuff-site/teststuff-site-rollout.yaml`).
 - **The two broken `sleep-lab/{sleep-tracking,snore-recorder}` pull-mirrors** (frozen since 2026-07).
   Not imported, not deleted: they are retired by hand, together with the `sleep-lab` org, once
-  `teststuffstash/sleep-tracking` and `teststuffstash/snore-recorder` receive their first sync.
+  `teststuffstash-mirror/sleep-tracking` and `teststuffstash-mirror/snore-recorder` receive their first sync.
 - Org settings of `teststuff` and `idp` (no provider import; see above), users, teams, SSH keys.

@@ -30,8 +30,9 @@ not() { ! "$@"; }
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-O=teststuffstash
-mkdir -p "$T/gh/$O" "$T/fj/$O" "$T/work" "$T/cache" "$T/creds"
+O=teststuffstash           # the GitHub org
+F=teststuffstash-mirror    # the Forgejo org holding the copies (a different name on purpose)
+mkdir -p "$T/gh/$O" "$T/fj/$F" "$T/work" "$T/cache" "$T/creds"
 printf 'ghs_fake\n' > "$T/creds/gh"; printf 'fj_fake\n' > "$T/creds/fj"
 
 # ── the "GitHub" side ──
@@ -67,17 +68,17 @@ cat > "$T/gh-api.json" <<EOF
 EOF
 # ── the "Forgejo" side: empty targets for all but beta, plus orphan (no GitHub repo) and a repo
 # of ANOTHER owner the bot might see (must be ignored) ──
-for r in alpha gamma empty broken archived-one orphan delta; do git init -q --bare "$T/fj/$O/$r.git"; done
-git -C "$T/fj/$O/orphan.git" fetch -q "$T/gh/$O/gamma.git" '+refs/heads/main:refs/heads/keep'
+for r in alpha gamma empty broken archived-one orphan delta; do git init -q --bare "$T/fj/$F/$r.git"; done
+git -C "$T/fj/$F/orphan.git" fetch -q "$T/gh/$O/gamma.git" '+refs/heads/main:refs/heads/keep'
 cat > "$T/fj-api.json" <<EOF
 {"ok": true, "data": [
- {"name": "alpha", "owner": {"login": "$O"}, "wiki_branch": "main", "has_wiki": true},
- {"name": "gamma", "owner": {"login": "$O"}, "wiki_branch": "main", "has_wiki": true},
- {"name": "delta", "owner": {"login": "$O"}, "wiki_branch": "main", "has_wiki": false},
- {"name": "empty", "owner": {"login": "$O"}, "wiki_branch": "main"},
- {"name": "broken", "owner": {"login": "$O"}, "wiki_branch": "main"},
- {"name": "archived-one", "owner": {"login": "$O"}, "wiki_branch": "main"},
- {"name": "orphan", "owner": {"login": "$O"}, "wiki_branch": "main"},
+ {"name": "alpha", "owner": {"login": "$F"}, "wiki_branch": "main", "has_wiki": true},
+ {"name": "gamma", "owner": {"login": "$F"}, "wiki_branch": "main", "has_wiki": true},
+ {"name": "delta", "owner": {"login": "$F"}, "wiki_branch": "main", "has_wiki": false},
+ {"name": "empty", "owner": {"login": "$F"}, "wiki_branch": "main"},
+ {"name": "broken", "owner": {"login": "$F"}, "wiki_branch": "main"},
+ {"name": "archived-one", "owner": {"login": "$F"}, "wiki_branch": "main"},
+ {"name": "orphan", "owner": {"login": "$F"}, "wiki_branch": "main"},
  {"name": "beta", "owner": {"login": "someone-else"}, "wiki_branch": "main"}
 ]}
 EOF
@@ -155,20 +156,20 @@ check "metrics PUT to the job/org group" grep -qx "PUT /metrics/job/github_mirro
 check "run_success 1" metric_is "$M" github_mirror_run_success 1
 check "last_run_success = NOW" metric_is "$M" github_mirror_last_run_success_timestamp_seconds 1000
 # alpha: every head and tag arrives, at the source's commits
-check "alpha main pushed" [ "$(ref_of "$T/fj/$O/alpha.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/alpha.git" refs/heads/main)" ]
-check "alpha feat pushed" [ "$(ref_of "$T/fj/$O/alpha.git" refs/heads/feat)" = "$(ref_of "$T/gh/$O/alpha.git" refs/heads/feat)" ]
-check "alpha tag v1 pushed" has_ref "$T/fj/$O/alpha.git" refs/tags/v1
+check "alpha main pushed" [ "$(ref_of "$T/fj/$F/alpha.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/alpha.git" refs/heads/main)" ]
+check "alpha feat pushed" [ "$(ref_of "$T/fj/$F/alpha.git" refs/heads/feat)" = "$(ref_of "$T/gh/$O/alpha.git" refs/heads/feat)" ]
+check "alpha tag v1 pushed" has_ref "$T/fj/$F/alpha.git" refs/tags/v1
 check "alpha sync_success 1" metric_is "$M" 'github_mirror_repo_sync_success{repo="alpha"}' 1
 check "alpha last_success = NOW" metric_is "$M" 'github_mirror_repo_last_success_timestamp_seconds{repo="alpha"}' 1000
 # alpha's wiki: Forgejo wiki was never initialized → the init call ran, then the push replaced the
 # placeholder: source master lands as master AND on the target wiki branch (main)
-check "wiki init call made once for alpha" [ "$(grep -c "POST /api/v1/repos/$O/alpha/wiki/new" "$T/calls")" = 1 ]
-check "alpha wiki master = source master" [ "$(ref_of "$T/fj/$O/alpha.wiki.git" refs/heads/master)" = "$(ref_of "$T/gh/$O/alpha.wiki.git" refs/heads/master)" ]
-check "alpha wiki main (Forgejo wiki branch) = source master" [ "$(ref_of "$T/fj/$O/alpha.wiki.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/alpha.wiki.git" refs/heads/master)" ]
+check "wiki init call made once for alpha" [ "$(grep -c "POST /api/v1/repos/$F/alpha/wiki/new" "$T/calls")" = 1 ]
+check "alpha wiki master = source master" [ "$(ref_of "$T/fj/$F/alpha.wiki.git" refs/heads/master)" = "$(ref_of "$T/gh/$O/alpha.wiki.git" refs/heads/master)" ]
+check "alpha wiki main (Forgejo wiki branch) = source master" [ "$(ref_of "$T/fj/$F/alpha.wiki.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/alpha.wiki.git" refs/heads/master)" ]
 check "alpha repo_wiki 1" metric_is "$M" 'github_mirror_repo_wiki{repo="alpha"}' 1
 # gamma: has_wiki but no GitHub wiki → quietly no wiki, no init call, still a success
 check "gamma: no wiki init" not grep -q "gamma/wiki/new" "$T/calls"
-check "gamma: no Forgejo wiki repo created" [ ! -e "$T/fj/$O/gamma.wiki.git" ]
+check "gamma: no Forgejo wiki repo created" [ ! -e "$T/fj/$F/gamma.wiki.git" ]
 check "gamma sync_success 1, repo_wiki 0" metric_is "$M" 'github_mirror_repo_sync_success{repo="gamma"}' 1
 check "gamma repo_wiki 0" metric_is "$M" 'github_mirror_repo_wiki{repo="gamma"}' 0
 # empty source: nothing to push is a success
@@ -179,17 +180,17 @@ check "broken timestamp = first seen" metric_is "$M" 'github_mirror_repo_last_su
 # beta: on GitHub, no target (the someone-else/beta Forgejo repo is another owner's) → reported, NOT created
 check "beta reported without target" metric_is "$M" 'github_mirror_repo_without_target{repo="beta"}' 1
 check "repos_without_target = 1" metric_is "$M" github_mirror_repos_without_target 1
-check "beta target NOT created" [ ! -e "$T/fj/$O/beta.git" ]
+check "beta target NOT created" [ ! -e "$T/fj/$F/beta.git" ]
 check "beta gets no sync series" metric_absent "$M" 'github_mirror_repo_sync_success{repo="beta"}'
 # orphan: target without GitHub repo → reported, left alone
 check "orphan reported" metric_is "$M" 'github_mirror_target_without_source{repo="orphan"}' 1
-check "orphan untouched" [ "$(git -C "$T/fj/$O/orphan.git" for-each-ref --format='%(refname)')" = refs/heads/keep ]
+check "orphan untouched" [ "$(git -C "$T/fj/$F/orphan.git" for-each-ref --format='%(refname)')" = refs/heads/keep ]
 check "archived-one synced, archived=1" metric_is "$M" 'github_mirror_repo_archived{repo="archived-one"}' 1
 check "counts: 7 GitHub repos, 7 own-org targets" metric_is "$M" github_mirror_github_repos 7
 check "forgejo_targets 7" metric_is "$M" github_mirror_forgejo_targets 7
 # delta: GitHub wiki exists, target wiki unit off → wiki skipped and reported, code sync still ok
 check "delta code synced (sync_success 1)" metric_is "$M" 'github_mirror_repo_sync_success{repo="delta"}' 1
-check "delta main pushed" [ "$(ref_of "$T/fj/$O/delta.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/delta.git" refs/heads/main)" ]
+check "delta main pushed" [ "$(ref_of "$T/fj/$F/delta.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/delta.git" refs/heads/main)" ]
 check "delta wiki_skipped 1" metric_is "$M" 'github_mirror_repo_wiki_skipped{repo="delta"}' 1
 check "delta repo_wiki 0" metric_is "$M" 'github_mirror_repo_wiki{repo="delta"}' 0
 check "delta: no wiki init call" not grep -q "delta/wiki/new" "$T/calls"
@@ -199,12 +200,12 @@ echo "run 2 (NOW=2000): a branch deleted on GitHub survives; main moves forward"
 git -C "$T/gh/$O/alpha.git" update-ref -d refs/heads/feat
 git -C "$T/work/alpha" commit -q --allow-empty -m next
 git -C "$T/work/alpha" push -q "$T/gh/$O/alpha.git" main
-feat_before="$(ref_of "$T/fj/$O/alpha.git" refs/heads/feat)"
+feat_before="$(ref_of "$T/fj/$F/alpha.git" refs/heads/feat)"
 run 2000
 M="$T/pushed"
 check "run 2 exits 0" [ "$RC" = 0 ]
-check "alpha feat still on Forgejo (no prune)" [ "$(ref_of "$T/fj/$O/alpha.git" refs/heads/feat)" = "$feat_before" ]
-check "alpha main = the new source main" [ "$(ref_of "$T/fj/$O/alpha.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/alpha.git" refs/heads/main)" ]
+check "alpha feat still on Forgejo (no prune)" [ "$(ref_of "$T/fj/$F/alpha.git" refs/heads/feat)" = "$feat_before" ]
+check "alpha main = the new source main" [ "$(ref_of "$T/fj/$F/alpha.git" refs/heads/main)" = "$(ref_of "$T/gh/$O/alpha.git" refs/heads/main)" ]
 check "no second wiki init (wiki now exists)" [ "$(grep -c "alpha/wiki/new" "$T/calls")" = 1 ]
 check "alpha last_success = 2000" metric_is "$M" 'github_mirror_repo_last_success_timestamp_seconds{repo="alpha"}' 2000
 check "broken keeps first-seen 1000 across runs" metric_is "$M" 'github_mirror_repo_last_success_timestamp_seconds{repo="broken"}' 1000

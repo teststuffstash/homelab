@@ -107,7 +107,7 @@ spec:
           annotations:
             summary: "GitHub repo {{ $labels.repo }} has no Forgejo copy"
             description: >-
-              teststuffstash/{{ $labels.repo }} exists on GitHub but the Forgejo org teststuffstash
+              teststuffstash/{{ $labels.repo }} exists on GitHub but the Forgejo org teststuffstash-mirror
               has no repo of that name, so nothing is copying it. The target list is every
               github_repository tofu/github declares plus github_undeclared_repos in
               tofu/forgejo/mirror-targets.tf: declare the repo in one of them, then `devbox run

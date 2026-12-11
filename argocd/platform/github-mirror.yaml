@@ -1,5 +1,5 @@
 # GitHub → Forgejo mirror — a 6-hourly CronJob copying every repo (heads, tags, wiki) of the GitHub
-# org teststuffstash into the same-named Forgejo repo, force and never prune, and reporting GitHub
+# org teststuffstash into the same-named repo of Forgejo org teststuffstash-mirror, force and never prune, and reporting GitHub
 # repos with no Forgejo copy (insurance against losing the GitHub account). Raw manifests in
 # argocd/resources/github-mirror/; operating recipe in docs/runbook.md §GitHub → Forgejo mirror.
 # Wave 4: needs ESO (both tokens, the App-token generator) and the monitoring CRDs.
