@@ -3,8 +3,8 @@
 #   want: pass = admitted · fail = refused by the named clause (asserted from the message)
 #   clause: a/b/c = eso-infisical-guard (a)/(b)/(c) · s = eso-clusterstore-scoped · - = none
 es-own-allowlisted-key	pass	-	es	.
-es-common-key	pass	-	es	.spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
-es-common-key-unlisted-ns	pass	-	es	.metadata.namespace = "circles" | .spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
+es-subscription-key-own-ns	fail	a	es	.spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
+es-subscription-key-unlisted-ns	fail	a	es	.metadata.namespace = "circles" | .spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
 es-platform-key	fail	a	es	.spec.data[0].remoteRef.key = "GARAGE_ADMIN_TOKEN"
 es-other-stacks-key	fail	a	es	.metadata.namespace = "sleep-tracking"
 es-unlisted-ns-stack-key	fail	a	es	.metadata.namespace = "circles"

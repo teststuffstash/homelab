@@ -57,9 +57,10 @@ spec:
         ['agent-coordinator', 'agent-egress', 'arc-runners', 'cf-api-proxy', 'crossplane-system',
          'external-secrets', 'forgejo', 'infisical', 'kargo', 'longhorn-system', 'monitoring',
          'opnsense-config-backup', 'registry', 'registry-cache', 'secrets-demo']
-    # Every restricted namespace: the AgentStack Composition's `claude-session` mirror.
+    # Keys every restricted namespace may read: none. The subscription credential lives in ONE
+    # platform namespace (agent-egress — the AgentStack Composition's claude-session-<ns>, ADR-087).
     - name: common
-      expression: "['COORDINATOR_CLAUDE_OAUTH_TOKEN']"
+      expression: "[]"
     - name: perNamespace
       expression: >-
         {
