@@ -21,7 +21,7 @@ What this island adds, by rule:
 - **Rule 1 (gate):** reviewer-gated, not codeowner-gated. homelab's claim lists this root under
   `extraSpecs`; the selector's `island_specs_root` does not name it, so no sitting reads its rows
   as gap inputs yet.
-- **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS` and `FACTS`.
+- **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS` and `ISLANDS`.
 - **Rule 5 (evidence):** the tests root is [`../specs-tests/`](../specs-tests/) (its own devbox and
   uv project, apart from `../devbox.json`, which every live sitting installs), run by
   [`../scripts/ci.sh`](../scripts/ci.sh) through `diff-ci` — the pre-push hook and a worker's
@@ -54,3 +54,6 @@ What this island adds, by rule:
 | [INTAKE-ACCESS-OWN-APP](access.md#intake-access-own-app) | access | the sitting's own App: one mint site, one consumer, exactly the least permission set |
 | [INTAKE-FACTS-USABLE](facts.md#intake-facts-usable) | facts | which facts file can carry a sitting, and the line printed for each missing part |
 | [INTAKE-FACTS-LISTED](facts.md#intake-facts-listed) | facts | every platform island the scheduled run lists has a usable facts file |
+| [INTAKE-ISLANDS-LIST](islands.md#intake-islands-list) | islands | the islands the scheduled run holds a sitting for |
+| [INTAKE-ISLANDS-RESOLVE](islands.md#intake-islands-resolve) | islands | the repo and facts file a name of the island table resolves to |
+| [INTAKE-ISLANDS-CLAIMS](islands.md#intake-islands-claims) | islands | the stack islands a claims file declares |
