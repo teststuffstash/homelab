@@ -190,3 +190,27 @@ tests:
       - eval_time: 50m
         alertname: GithubMirrorRepoWithoutForgejoTarget
         exp_alerts: []
+
+  # DEFAULT BRANCH: homelab's copy has another default branch than GitHub from t=0 → for: 30m:
+  # silent at 25m, firing at 35m with the repo and both branch names; the series goes stale at 41m
+  # (tofu set the branch, the next run dropped the series) → cleared at 50m. `quiet` is a repo the
+  # job compared and found equal, or one with an empty source: the job pushes no series for it, so
+  # there is nothing to fire on — the alert carries exactly the one repo.
+  - interval: 1m
+    name: "a copy with another default branch than GitHub fires and clears when it is set"
+    input_series:
+      - series: 'github_mirror_repo_default_branch_mismatch{job="github_mirror",org="teststuffstash",repo="homelab",github_default="master",forgejo_default="agent/20261130-130822"}'
+        values: "1+0x40 stale"
+      - series: 'github_mirror_repo_sync_success{job="github_mirror",org="teststuffstash",repo="quiet"}'
+        values: "1+0x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GithubMirrorDefaultBranchMismatch
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: GithubMirrorDefaultBranchMismatch
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, repo: homelab, github_default: master, forgejo_default: agent/20261130-130822 }
+      - eval_time: 50m
+        alertname: GithubMirrorDefaultBranchMismatch
+        exp_alerts: []

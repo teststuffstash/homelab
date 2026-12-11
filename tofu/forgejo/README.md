@@ -52,6 +52,12 @@ Mirror targets are private, Actions OFF (Forgejo Actions also reads `.github/wor
 [`docs/ci.md`](../../docs/ci.md) Tier B), issues/PRs/wiki/packages off. They are plain repos, not
 Forgejo pull-mirrors (ADR-173).
 
+A copy's default branch is normally not set here: the sync job pushes GitHub's default branch first
+into an empty target, and an unset `default_branch` is left alone by the provider (a plan after a
+sync is empty). `mirror_default_branch` in `mirror-targets.tf` is the repair for a copy that
+differs (alert `GithubMirrorDefaultBranchMismatch`,
+[runbook](../../docs/runbook.md#github--forgejo-mirror)).
+
 ## The copy job's push token (not in tofu)
 
 ```bash

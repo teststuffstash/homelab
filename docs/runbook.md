@@ -1096,7 +1096,8 @@ Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh
 [`cronjob.yaml`](../argocd/resources/github-mirror/cronjob.yaml); alerts in
 [`prometheusrule.yaml`](../argocd/resources/github-mirror/prometheusrule.yaml):
 `GithubMirrorCredentialMissing`, `GithubMirrorRunFailing`, `GithubMirrorNotRun`,
-`GithubMirrorRepoStale`, `GithubMirrorRepoWithoutForgejoTarget`.
+`GithubMirrorRepoStale`, `GithubMirrorRepoWithoutForgejoTarget`,
+`GithubMirrorDefaultBranchMismatch`.
 
 **The job never creates or deletes a Forgejo repo.** [`tofu/forgejo/`](../tofu/forgejo/README.md)
 owns the repo list (ADR-173: one empty private repo per GitHub repo, Actions and wiki off; the list is
@@ -1105,6 +1106,18 @@ new GitHub repo shows up as `GithubMirrorRepoWithoutForgejoTarget` until it is i
 `devbox run forgejo-tofu` has applied it; a Forgejo repo
 whose GitHub repo is gone is left alone (`github_mirror_target_without_source`, no alert — keeping
 that copy is the point).
+
+**Default branch of a copy.** Forgejo makes the first branch pushed into an empty repo its default
+branch, so the job pushes GitHub's default branch alone into an EMPTY target and everything else
+after it (both checked on forgejo-lts 15.0.12 with throwaway repos, 2026-12-11: default branch
+first → that branch; every branch in one push → the first by name). The job never changes the
+setting of a target that holds content — the bot has write, not admin: a copy whose default branch
+differs from GitHub's (GitHub's changed later, or the copy was filled before this rule) is a
+`DRIFT:` log line, `github_mirror_repo_default_branch_mismatch{repo,github_default,forgejo_default} 1`
+and `GithubMirrorDefaultBranchMismatch`. The repair is code: an entry in `mirror_default_branch` in
+[`mirror-targets.tf`](../tofu/forgejo/mirror-targets.tf), then plan + apply (`homelab = "master"`
+is the first one). Repos without an entry are not managed there, so a plan stays empty after a sync.
+Check one: `git ls-remote --symref https://forgejo.teststuff.net/teststuffstash-mirror/<repo>.git HEAD`.
 
 **Credentials** (both Secrets in ns `github-mirror`, mounted as files, optional — a missing one
 makes the run push `github_mirror_credential_present{credential=…} 0` and exit 1):
@@ -1150,7 +1163,7 @@ $K create job --from=cronjob/github-mirror first-run && $K logs -f job/first-run
 ```
 
 One line per repo (`ok <repo> (+wiki)` / `FAIL <repo>: fetch|push|wiki …`), `DRIFT:` per GitHub
-repo without a target, and a summary. The per-repo state (first seen, last success) is
+repo without a target and per copy with another default branch, and a summary. The per-repo state (first seen, last success) is
 `/cache/state.tsv` on the `github-mirror-cache` PVC; losing the PVC costs one full re-fetch.
 
 **Wikis — not copied today.** The targets have the wiki unit off (`has_wiki = false` in
