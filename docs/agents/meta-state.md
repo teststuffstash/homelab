@@ -33,20 +33,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
   main-root Talos apply or rollout: #4273's exit-5 `needs-human` park and a rollout with no taint refusal; #4277
   (no `cmp` error, no talosconfig rewrite line); #4285 (the post-check passing `--node` and skipping
   `scope: vendor` alerts). "Management box — now" first row: panels + queries confirmed, pixels never seen.
-  ⚑ SUBSCRIPTION CREDENTIAL, step 3 of 3 OWED: #4284 (platform copies `agent-egress/claude-session-<ns>`, proxy
-  reads the identity label) + #4286 (launcher, probers, gateway policy switched) are live; no request has yet
-  resolved the subscription rail through a new ref (the probe run 20:24Z rode the opencode rail) — first sign of
-  trouble would be `credential-unresolved` (gateway) / `ref: resolve failed` (proxy). Removal branch
-  `fix/subscription-token-remove-stack-renders` (c28b14d9, PUSHED, no PR): open it only after every pod started
-  before 20:17Z has finished AND the proxy log shows no `<stack-ns>/claude-session` resolve; it needs
-  `Render-change:` + `Spec changes:` body lines and one replay fixture line for its `agent-session.sh` comment.
-  Token rotation afterwards is the operator's call. ⚑ The #4286 sync rolled agent-gateway at 20:17:11Z and the
-  reviewer session for #4291 (started 20:15Z) ended with no verdict and zero usage — likely the restart; check
-  #4291 got a second review, and whether a gateway rollout drops in-flight sessions (gateway island).
+  SUBSCRIPTION CREDENTIAL: all three steps live (#4284, #4286, #4323 merged 2026-12-11 08:21Z — the eleven
+  in-namespace `claude-session` copies are gone, the `agent-egress/claude-session-<ns>` ones serve; only the
+  homelab identity's ref has carried a live request, the other ten match by content). Token rotation is the
+  operator's call. Gateway rollouts drop in-flight sessions for ~4 min (single Recreate replica) — FU-271 sighting.
   hp-01: image-GC floor 60/50 live on every metal node (#4274), default disk 79 → 31 %, alert cleared.
   OPERATOR QUESTIONS LEFT OPEN (oracle handoffs, answers in oracle `done/`): a research-ride route from intake
-  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes), PyPI-cache leg in
-  `agents/coordinator/egress-cnp.yaml` before it enforces (recommend yes — a small PR). Goal-end design parked:
+  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes). PyPI-cache leg + index env
+  for the intake sitting: PR #4324 (seat subagent, armed) — confirm it merged. Goal-end design parked:
   `docs/spikes/goal-end-conditions.md`. `ci.yaml` has no `node-recreate-self-test` step (operator-direct
   file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
