@@ -140,6 +140,15 @@ jail credential reaches beyond the `teststuffstash` org.
 | `github-mirror` | the GitHub copy job | org `teststuffstash-mirror` | a token in Infisical, by `devbox run forgejo-tofu rotate-mirror-token` |
 | `forgejo_admin` (chart admin) | `scripts/forgejo-tf.sh` and `scripts/forgejo-jail-token.sh` only | the instance | password in the k8s Secret `forgejo/forgejo-admin-creds`; a token per run |
 
+**What "its declared repos" includes.** A bot with `write` can push a workflow file, and a
+workflow run reads that repo's Actions secrets and runs on the Forgejo runner. So a scoped jail's
+reach is its repos *and what their CI holds* — today the shared registry push credential
+(`REGISTRY_PUSH_TOKEN`, one user for the whole registry) and the repo's `ROLLOUT_TOKEN` on the
+site repos. That is narrower than what the same sessions held as mono jails (the wallet), and
+wider than the repo alone; a per-repo registry credential would close it. A bot can also fork a
+repo it reads (verified 2026-12-11) until `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` is set on
+the instance. The private list's own repo is never grantable (a precondition in `jails.tf`).
+
 The bots and their grants are [`tofu/forgejo/jails.tf`](../tofu/forgejo/jails.tf) and `users.tf`;
 which bot reaches which repo is private data in `teststuff/homelab-private`.
 
@@ -161,8 +170,8 @@ which bot reaches which repo is private data in `teststuff/homelab-private`.
   bot's (`write:repository read:user`), so it reaches the bot's repos and nothing else. Minting
   needs the chart admin's Secret, which the host and the mono jail can read and a stack jail's
   ServiceAccount cannot: a jail cannot mint for itself or for another scope. A jail that died
-  without its launcher's trap leaves its token until the next mint for that scope finds it older
-  than 72 hours.
+  without its launcher's trap leaves its token until it is 72 hours old; then the next mint for
+  that scope, or the next `devbox run forgejo-tofu plan` (which sweeps every jail bot), revokes it.
 - A run that is killed leaves its token behind. A later run of the same tool revokes it once it
   is older than that tool's sweep age (`FJ_SWEEP_AGE`: four hours for `forgejo-tofu`, one hour
   for the secrets sync) — a younger leftover may be a live run elsewhere and is left alone. The

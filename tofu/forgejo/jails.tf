@@ -7,8 +7,11 @@
 # (private.tf) — <scope or login> => { "<owner>/<repo>" => "read" | "write" }. This file holds the
 # shape only.
 #
-# What a bot is: a restricted, non-admin user that owns nothing and may create nothing. Restricted
-# = it sees only what it is a collaborator on. Its only grants are the forgejo_collaborator rows
+# What a bot is: a restricted, non-admin user that may create no repo and no organization.
+# Restricted = it sees only what it is a collaborator on. Two things a grant reaches beyond the
+# repo's code, both stated in docs/secrets.md §Forgejo access: `write` can push a workflow, and a
+# workflow reads the repo's Actions secrets; and a bot can FORK a repo it reads (the fork is its
+# own) until the instance sets ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false. Its only grants are the forgejo_collaborator rows
 # below (the provider has no team↔repo resource, and half the repos are user-owned, where teams do
 # not exist). `admin` is not a permission a row may carry.
 #
@@ -71,8 +74,8 @@ resource "forgejo_user" "bot" {
       error_message = "Bot login ${each.key}: lowercase letters, digits and '-' only (max 39), and never an existing identity's name."
     }
     precondition {
-      condition     = !startswith(each.key, "jail-") || contains(keys(local.private_jail_access), trimprefix(each.key, "jail-"))
-      error_message = "bot_access must not define a login starting with 'jail-' — those come from jail_access only."
+      condition     = alltrue([for login in keys(local.private_bot_access) : !startswith(login, "jail-")])
+      error_message = "bot_access must not define a login starting with 'jail-' — those come from jail_access only (a bot_access entry would silently replace the jail's grants)."
     }
     precondition {
       condition     = alltrue([for repo, permission in each.value : contains(["read", "write"], permission)])
@@ -81,6 +84,12 @@ resource "forgejo_user" "bot" {
     precondition {
       condition     = alltrue([for repo, permission in each.value : contains(keys(local.forgejo_repos), repo)])
       error_message = "Bot ${each.key}: every repo it reaches must be an entry of forgejo_repos (a Forgejo-only repo this root declares) — never a mirror copy."
+    }
+    # The repo that holds this very map (and every private name) is never a bot's: write on it
+    # would let a jail grant itself anything on the operator's next apply.
+    precondition {
+      condition     = alltrue([for repo, permission in each.value : !contains(keys(local.forgejo_repos_bootstrap), repo)])
+      error_message = "Bot ${each.key}: no grant on ${join(", ", keys(local.forgejo_repos_bootstrap))} — the private list is the operator's only."
     }
   }
 }

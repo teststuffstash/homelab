@@ -136,14 +136,21 @@ sh scripts/forgejo-jail-token.sh mint <scope> [--label <name>]   # stdout, one l
 sh scripts/forgejo-jail-token.sh revoke <scope> <token-id>       # when the jail exits
 sh scripts/forgejo-jail-token.sh list <scope>                    # ids and names, never a value
 sh scripts/forgejo-jail-token.sh sweep <scope> [--all]           # leftovers older than 72 h (--all: every one)
+sh scripts/forgejo-jail-token.sh sweep-all                       # the aged sweep over every jail bot
 ```
+
+Every `devbox run forgejo-tofu plan|apply` runs `sweep-all` first, so a token whose jail died
+without its launcher's trap is revoked within 72 hours plus the time to the next run.
 
 (`devbox run -q forgejo-jail-token -- …` where curl, jq or kubectl are not on the PATH.) The script
 acts only for a user `jail-<scope>` that is restricted and not an admin, as the chart admin with
 `Sudo:`; the token carries `write:repository read:user`. **Add a scoped jail:** an entry under
 `jail_access` in the private list, push, `devbox run forgejo-tofu plan` and `apply` — then the
 launcher can mint for it. Removing the entry deactivates the bot (`deactivate_on_destroy`) and drops
-its grants.
+its grants; its tokens stop working with it. Stop the jail and `sweep <scope> --all` BEFORE removing
+an entry (the script refuses an inactive bot), and expect re-adding the same scope to need the old
+user reactivated or deleted by hand first — the create meets an existing login. An emptied
+`jail_access` plans every jail bot for deactivation: read the plan.
 
 **The bookmark extension** holds a token of the bot `gitsyncmarks`:
 

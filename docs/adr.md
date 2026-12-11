@@ -175,7 +175,8 @@ rotate and to copy to the host, where launch-minting stores nothing); teams (rej
 has no team-to-repo resource and user-owned repos have no teams).
 **Why:** Forgejo is a system we run, so the minting doctrine admits no hand-made credential on it;
 a bot user is the only way to get per-repo reach for an API token.
-**Consequences:** bot commits are unsigned in v1. Which bot reaches which repo is private data
+**Consequences:** a `write` grant also reaches what the repo's CI holds (a pushed workflow reads
+its Actions secrets) — stated in `secrets.md`, not closed here. Bot commits are unsigned in v1. Which bot reaches which repo is private data
 (`jail_access`, `bot_access` in `teststuff/homelab-private`). The launchers call
 `scripts/forgejo-jail-token.sh`; whoever can read the chart admin's Secret can mint for any scope,
 which is the host and the mono jail only. The owner's long-lived tokens are retired as their

@@ -214,7 +214,8 @@ if [ "${1:-}" = rotate-gitsyncmarks-token ]; then
     printf '%s' "$_list" | jq -e --arg h "$_held" 'any(.[]; .token_last_eight == $h)' >/dev/null \
       || { echo "forgejo-tf: the wallet's token is not a live $BOT token — nothing revoked (rotate first)" >&2; exit 1; }
     for _id in $(printf '%s' "$_list" | jq -r --arg h "$_held" '.[] | select((.name | startswith("gitsyncmarks-")) and .token_last_eight != $h) | .id'); do
-      fj_revoke "$_ab" "$BOT" "$_id" "$BOT" && echo "forgejo-tf: revoked older $BOT token $_id" >&2
+      fj_revoke "$_ab" "$BOT" "$_id" "$BOT" || { echo "forgejo-tf: ⚠ revoking older $BOT token $_id failed — re-run" >&2; exit 1; }
+      echo "forgejo-tf: revoked older $BOT token $_id" >&2
     done
     unset _held
     echo "forgejo-tf: $BOT keeps only the token the wallet entry $ENTRY holds" >&2
@@ -244,6 +245,12 @@ if [ "${1:-}" = rotate-gitsyncmarks-token ]; then
   echo "forgejo-tf: paste it into the GitSyncMarks extension on every device, then: devbox run forgejo-tofu rotate-gitsyncmarks-token --revoke-older" >&2
   exit 0
 fi
+
+# Every tofu run also sweeps the scoped jails' leftover tokens (older than 72 h): the bound on a
+# token whose jail died without its launcher's trap and whose scope is not launched again.
+case "${1:-}" in
+  plan | apply) sh "$ROOT/scripts/forgejo-jail-token.sh" sweep-all || echo "forgejo-tf: ⚠ jail-token sweep failed (not blocking)" >&2 ;;
+esac
 
 # ── the private repo list: fetched (or copied from the override) before tofu runs ────────────────
 (umask 077; mkdir -p "$DIR/.private")
