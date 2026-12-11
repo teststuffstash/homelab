@@ -62,7 +62,7 @@ with `--harness` (the ride command is harness-literal, so the harness narrows th
 dialect) and no model, no key; the caller is the retro pod's projected ServiceAccount token (audience
 `agent-gateway`), granted role `retro` and the bind into `openrouter-operator` by the gateway
 policy's `callers`. A platform cell that names a model (`claude:opus`) is refused before anything is
-assembled. A defer exits like any failed hand-off. Exit 75 from the hand-off (a refusal before any
+assembled. A defer exits like any failed hand-off (unverified — expected to hold; the cell-bridge hand-off answers an exit code, not a defer). Exit 75 from the hand-off (a refusal before any
 request, or a fail-closed admission) is the transition fallback: the cell rides the old proxy on its
 harness's transition model (`claude` → `opus`, `goose` → `deepseek/deepseek-v4-pro`). Off-platform
 stacks ride the old proxy directly — a bare harness on its transition model, `<harness>:<model>` as
@@ -77,7 +77,7 @@ row overrides; `path?` legend: `gateway` = the gateway hand-off with role `retro
 |---|---|---|---|---|---|---|---|---|
 | gateway-claude | cell-bridge | platform | claude | — | 0 | gateway | retro-r10 | 0 |
 | gateway-goose-review | cell-bridge | platform | goose | `docs/agents/retros/x.md` | 0 | gateway | retro-r10-xrev | 0 |
-| gateway-defer | cell-bridge | platform | claude | — | 1 | gateway | retro-r10 | 1 |
+| gateway-handoff-fails | cell-bridge | platform | claude | — | 1 | gateway | retro-r10 | 1 |
 | ⚖ gateway-fallback-claude | cell-bridge | platform | claude | — | 75 | gateway, then old-proxy claude/opus | retro-r10 | 0 |
 | gateway-fallback-goose | cell-bridge | platform | goose | — | 75 | gateway, then old-proxy goose/deepseek/deepseek-v4-pro | retro-r10 | 0 |
 | ⚖ platform-model-refused | cell-bridge | platform | claude:opus | — | — | none | — | 2 |
