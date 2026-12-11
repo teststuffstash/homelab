@@ -7,11 +7,12 @@ import os
 import pytest
 
 import test_arm_cases
+import test_arm_lines_cases
 import test_arm_open_pr_cases
 import test_arm_override_cases
 from gh_worlds import load_gh_world
 from launch.argv import parse_argv
-from launch.arm import base_and_no_arm, derive_no_arm, fix_round_no_arm
+from launch.arm import arm_lines, base_and_no_arm, derive_no_arm, fix_round_no_arm
 from launch.duplicate import open_prs_call
 from page import table_under
 from test_arm_cases import CASES, DISPATCH, ROWS
@@ -167,3 +168,44 @@ def test_no_arm_flag_reads_no_list() -> None:
     _, no_arm = base_and_no_arm(None, "", "fix", True)
     assert fix_round_no_arm("o/r", "b", no_arm, read) == "1"
     assert calls == []
+
+
+def test_the_lines_table_has_11_rows_and_their_cases() -> None:
+    rows = table_under("What the arming says", page=DISPATCH)
+    ids = [r.id for r in rows]
+    other = {r.id for r in table_under("The base and the overrides", page=DISPATCH)}
+    other |= set(CASES) | {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
+    assert len(rows) == 11 and len(set(ids)) == 11 and not set(ids) & other
+    marks = test_arm_lines_cases.test_arm_lines.pytestmark[0]
+    assert marks.args[0] == "case_id"
+    params = marks.args[1]
+    assert [p.id for p in params] == ids == test_arm_lines_cases.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert {r["world"] for r in rows} == {"launcher-vars"}
+    assert all(r["lines?"] == "—" or len(r["lines?"].split(" + ")) in (1, 2) for r in rows)
+
+
+def test_the_stated_lines() -> None:
+    weave = "→ --no-arm derived from research recipe into {} (human-gated PR — the weave, FU-105)"
+    assert arm_lines(None, "", "fix", False, 7) == ()
+    assert arm_lines("goal/1-a", "", "fix", False, 7) == ()
+    assert arm_lines("master", "", "research", False, 7) == (weave.format("master"),)
+    assert arm_lines("feature-y", "", "research", False, 7) == (weave.format("feature-y"),)
+    assert arm_lines("feature-y", "", "fix", True, 7) == ()
+    assert arm_lines("feature-y", "goal/1-a", "fix", True, 7) == (
+        "→ Base: goal/1-a declared on #7 but --ref feature-y was passed — the explicit flag wins",
+    )
+    assert arm_lines(None, "feature-x", "research", True, 7) == (
+        "→ Base: feature-x (declared on #7) — forking from it, PR opens against it, "
+        "auto-merge NOT armed (base is not a protected goal/** or master branch)",
+    )
+
+
+def test_the_base_line_names_the_arming_the_ride_has() -> None:
+    for declared in ("master", "goal/1-a", "feature-x"):
+        for recipe in ("fix", "research"):
+            for flag in (False, True):
+                _, no_arm = base_and_no_arm(None, declared, recipe, flag)
+                first = arm_lines(None, declared, recipe, flag, 7)[0]
+                assert ("auto-merge ARMED (" in first) == (no_arm == "")
+                assert ("auto-merge NOT armed (" in first) == (no_arm == "1")
