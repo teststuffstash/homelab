@@ -5513,8 +5513,9 @@ EOF_GTHEMES_OPEN
             # >>>REPLAY:c4c5-ambig-decidable>>>
             # FU-199: a goal child whose newest AGENT_STRIKE: comment carries a Resumable branch
             # pushed: <branch> line IS DECIDABLE — emit an ordinary C4/C5 unit carrying the branch
-            # so the session resumes with --work-branch <branch> (never a restart). A strike with no
-            # resumable branch ⇒ hold exactly as today. NO terminal comment at all ⇒ the merge
+            # so the session resumes with --work-branch <branch> (never a restart). Only an
+            # AGENT_REPORT: with no resumable line holds as today. NO terminal comment, or an
+            # AGENT_STRIKE: with no resumable branch ⇒ the goal base's merge
             # evidence decides (abandoned → redispatch, resuming an ahead `fix/issue-<n>-*` branch
             # when one exists; merged-from-its-own-branch or unreadable → hold) — the branch below
             # the strike parser. Loop guard: a resumed round that strikes
