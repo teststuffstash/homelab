@@ -6,9 +6,12 @@ not). A research recipe arms into a `goal/**` base only; any other recipe arms w
 
 `fix_round_no_arm(repo, work_branch, no_arm, read)` adds the fix round's open PR: an un-armed
 `major` PR and an unreadable open-PR list answer `"1"`. `read(call)` answers the parsed JSON of one
-REST call and raises when it fails. Both functions read no environment variable, print nothing and
-end no process.
-Not built in this leg: `--ref`, `--no-arm` and the `→ Base:` / `→ --no-arm derived:` lines.
+REST call and raises when it fails.
+
+`base_and_no_arm(ref, declared, recipe, no_arm_flag)` answers the ride's base and its `NO_ARM`: the
+base is `--ref` when it is passed, else the declared `Base:`, else `master`; `--no-arm` answers `"1"`
+whatever the base and the recipe. The three functions read no environment variable, print nothing and
+end no process. This leg does not build the `→ Base:` / `→ --no-arm derived:` lines.
 """
 
 from __future__ import annotations
@@ -24,6 +27,17 @@ def derive_no_arm(base: str, recipe: str) -> str:
     if recipe == "research":
         return "" if base.startswith("goal/") else "1"
     return "" if arms(base) else "1"
+
+
+def base_and_no_arm(ref: str | None, declared: str, recipe: str, no_arm_flag: bool) -> tuple[str, str]:
+    if ref is not None:
+        base = ref
+    elif declared != "":
+        base = declared
+    else:
+        base = "master"
+    no_arm = "1" if no_arm_flag else derive_no_arm(base, recipe)
+    return base, no_arm
 
 
 def fix_round_no_arm(repo: str, work_branch: str, no_arm: str, read: Callable[[str], Any]) -> str:
