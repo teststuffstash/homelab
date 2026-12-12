@@ -83,7 +83,7 @@ characters of sha256 over its normalized `[mechanism, surface]`. It accumulates 
 | disposition | entered when |
 |---|---|
 | `insufficient_evidence` | the default — no evidence-backed decision, or matched work unreadable/closed without a merge |
-| `covered_by_existing_work` | the decision's `matched_work` includes an open item and evidence is given |
+| `covered_by_existing_work` | the decision gives evidence, every read of its `matched_work` answered, and that work holds no merged pull request and includes an open item |
 | `implemented_unverified` | a `matched_work` PR merged; deployment and effect not yet shown |
 | `new_work_needed` | the decision asks for it with evidence and no related PR merged after acceptance |
 | `verified` / `disproved` | the decision says so explicitly, with evidence |

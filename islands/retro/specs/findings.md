@@ -25,7 +25,7 @@ decision, the plan actions.
 |---|---|---|---|
 | [RETRO-FINDINGS-BLOCK](#retro-findings-block) | `$defs.envelope`, `$defs.candidate` | `report requires exactly one retro-findings-json block`, `candidate contains unsupported fields (acceptance belongs in decisions)`, `finding requires occurrence evidence`, `related_work requires canonical GitHub issue/PR URLs` | 🚧 WIP → #3730 — no evidence pipeline yet (world: `reports`; comparison: suite `retro-activity-window`) |
 | [RETRO-FINDINGS-IDENTITY](#retro-findings-identity) | `$defs.finding.id`, `$defs.occurrence` | — | 🚧 WIP → #3730 — no evidence pipeline yet (world: `reports`; comparison: suite `retro-activity-window`) |
-| [RETRO-FINDINGS-RECONCILE](#retro-findings-reconcile) | `$defs.reconciliation` | `decision evidence must be URLs`, `matched_work must contain canonical GitHub references`, `canonical_issue must be a GitHub issue URL` | 🚧 WIP → #3730 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-FINDINGS-RECONCILE](#retro-findings-reconcile) | `$defs.reconciliation` | `decision must be an object`, `decision evidence must be URLs`, `matched_work must contain canonical GitHub references`, `canonical_issue must be a GitHub issue URL` | 🚧 WIP → #3730 — no evidence pipeline yet (world: `github-refs`; comparison: `reconcile` of `agents/retro_findings.py`) |
 | [RETRO-ACCEPT-QUEUE](#retro-accept-queue) | `$defs.decision`, `$defs.action` | `new findings require a --batch or origin_issue before filing`, `batch must be an open retro-batch container`, `new ordinary work requires machine-block Touches and Base: master`, `acceptance cannot manufacture Goal or lifecycle labels`, `duplicate finding issues require disposition` | 🚧 WIP → #3730 — no evidence pipeline yet (suite: `retro-activity-window`); `⚑ gap (2026-11-07, spike PR #3147 → work #3730)`: queueing writes the labels `agent-fix` + `agent/queued` and reads `agent/*`, `task/*`, `retro-batch:` titles and its own body marker — 7 grammar sites outside the shared parser ([§Grammar sites](#grammar-sites-outside-the-shared-parser)) |
 | [RETRO-KPI-BUCKET-A](#retro-kpi-bucket-a) | `$defs.kpi` | — | `⚑ gap (2026-11-07, spike PR #3147 → work #3730)`: no code computes, stores or exports the count — each cell estimates it in prose |
 
@@ -58,7 +58,7 @@ only `mechanism`, `surface`, `summary` (non-empty strings), `evidence` (≥ 1 `h
 or queue fields — report text never authorizes itself. A report that breaks the envelope is excluded
 from the findings and recorded as a report defect ([RETRO-PUBLISH-CHECKPOINT](pipeline.md#retro-publish-checkpoint)).
 
-**World: [reports](worlds/README.md)** — every row runs on the world's recorded report, which holds one `retro-findings-json` block of six candidates, each with exactly the five fields: the row whose `candidate_fields` lists the five field names on the report as it is, each other row with the ONE change its `block` and `candidate_fields` cells name (`1`: the block kept; `0`: the block removed; `—` in `candidate_fields`: no candidate changed; `+ x`: the field `x` added to one candidate; `x v`: the field `x` of one candidate set to `v`). `error?` is the returned error string; `—` is none.
+**World: [reports](worlds/README.md)** — every row runs on the world's recorded report, which holds one `retro-findings-json` block of six candidates, each with exactly the five fields and each valid as this section requires: the row whose `candidate_fields` lists the five field names on the report as it is, each other row with the ONE change its `block` and `candidate_fields` cells name (`1`: the block kept; `0`: the block removed; `—` in `candidate_fields`: no candidate changed; `+ x`: the field `x` added to one candidate; `x v`: the field `x` of one candidate set to `v` — `[]` is the empty list, and one URL is the list holding that URL). `accepted?` says whether the report's candidates are taken: `no` = the report is excluded from the findings. `error?` is the returned error string; `—` is none.
 
 | description | world | block | candidate_fields | accepted? | error? |
 |---|---|---|---|---|---|
@@ -95,32 +95,31 @@ Semantic duplicates in different words are not merged by the code; cross-review 
 
 ## RETRO-FINDINGS-RECONCILE
 
-Each finding's disposition is derived, never declared by a report: from the seat's
-[decision](glossary.md#decision) (if any) and live GETs of every related, matched and canonical URL.
-The table of dispositions is the glossary's ([finding](glossary.md#finding)). The default is
-`insufficient_evidence`; `matched_work` that includes an open item, with evidence given, is
-`covered_by_existing_work`; `verified` or `disproved` is taken only from a decision that says so with
-evidence. Mere references never
-establish coverage: only `matched_work` with evidence does; a merged matched PR is
-`implemented_unverified`, not verified; a closed issue without a merge proves nothing; unreadable
-matched work stays `insufficient_evidence` ("do not queue duplicate work"); a related PR merged after
-acceptance sends a `new_work_needed` decision back for a substance recheck. A finding is
-`queue_prepared` only when `new_work_needed`, accepted (`accepted_by`, `accepted_at`, a canonical
-issue, evidence), the canonical issue reads `open` and no read errored.
+Each finding's disposition is derived, never declared by a report: from the seat's [decision](glossary.md#decision) (if any) and live GETs of every related, matched and canonical URL. A read has errored when it gives no answer, or an answer other than status 200 with a `state` of `open` or `closed`. The table of dispositions is the glossary's ([finding](glossary.md#finding)). ⚖ The disposition is the first of these that holds, in this order (the alternative not taken: an open matched item before a merged one). (1) The decision's disposition is `verified` or `disproved` and the decision gives evidence: that disposition. (2) A read of `matched_work` errored: `insufficient_evidence` ("do not queue duplicate work"). (3) The decision names `matched_work` and gives evidence: `implemented_unverified` when a matched item holds a `merged_at` (a merged matched PR is not verified), else `covered_by_existing_work` when a matched item reads `open`, else `insufficient_evidence` (a closed issue without a merge proves nothing). (4) The decision's disposition is `new_work_needed` and the decision gives evidence: `insufficient_evidence` when a related PR's `merged_at` is later than the decision's `accepted_at` (a related PR merged after acceptance sends the decision back for a substance recheck; unverified for a decision with no `accepted_at` — expected: any merged related PR holds it; no row. Unverified for two times written with different UTC offsets — expected to compare as instants; every row writes both in `Z` form), else `new_work_needed`. (5) Otherwise `insufficient_evidence`, the default. Mere references never establish coverage: only `matched_work` with evidence does. A finding is `queue_prepared` only when its disposition is `new_work_needed`, the decision is accepted (`accepted_by`, `accepted_at`, a canonical issue, evidence), the canonical issue reads `open` and no read errored. A decision is refused, and nothing is derived, when its `evidence` holds a value that is not an `https://` URL (`decision evidence must be URLs`), when its `matched_work` holds a value that is not a canonical GitHub issue or pull-request URL (`matched_work must contain canonical GitHub references`), or when its `canonical_issue` is not a GitHub issue URL (`canonical_issue must be a GitHub issue URL`). A decision that is not an object is refused the same way (`decision must be an object`; unverified — expected to hold; no row).
 
-**World: [fake-github](worlds/README.md)**.
+**World: [github-refs](worlds/README.md)** — every row reconciles ONE finding against ONE decision. `related` lists the finding's `related_work`, `matched` the decision's `matched_work` and `canonical` the decision's `canonical_issue`, each by the name of a world entry: the reference is the GitHub URL of the issue or pull request the entry's request reads, and the read of that URL answers what the entry holds (`missing`: status 404; `down`: no answer). `—` = none. `requested` is the decision's `disposition`; `—` = the decision names none. `evidence`: `yes` = the decision's `evidence` holds one `https://` URL, `no` = it holds none. `accepted_at` is the decision's `accepted_at`, with `accepted_by` set beside it; `—` = the decision holds neither. A value in backticks in `matched` or `evidence` is the one value that field holds, as written. A row whose `matched`, `canonical`, `requested`, `evidence` and `accepted_at` cells are all `—` has no decision. `—` in `disposition?` and `queue_prepared?` = the decision is refused and nothing is derived; `error?` is the refusal's text, `—` = none.
 
-| description | world | decision | live_reads | disposition? | queue_prepared? |
-|---|---|---|---|---|---|
-| no decision | fake-github | — | related PR merged | insufficient_evidence | no |
-| ⚖ a matched merged PR is not proof | fake-github | matched PR + evidence | PR merged | implemented_unverified | no |
-| a closed issue does not prove a fix | fake-github | matched issue + evidence | issue closed, no merge | insufficient_evidence | no |
-| open matched work covers it | fake-github | matched issue + evidence | issue open | covered_by_existing_work | no |
-| verified needs its own evidence | fake-github | `verified`, evidence `[]` | — | insufficient_evidence | no |
-| accepted new work is prepared | fake-github | `new_work_needed`, accepted, canonical issue, evidence | canonical open | new_work_needed | yes |
-| ⚖ a fix landing after acceptance holds the queue | fake-github | `new_work_needed`, accepted at T, canonical issue, evidence | canonical open, related PR merged after T | insufficient_evidence | no |
-
-Legend: `—` in `decision`: the seat recorded no decision for the finding. `live_reads` names the answers the row depends on; every read it does not name, and every read under `—`, answers open and not merged.
+| description | world | related | matched | canonical | requested | evidence | accepted_at | disposition? | queue_prepared? | error? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| no decision | github-refs | pr-merged | — | — | — | — | — | insufficient_evidence | no | — |
+| ⚖ a matched merged PR is not proof | github-refs | — | pr-merged | — | — | yes | — | implemented_unverified | no | — |
+| a closed issue does not prove a fix | github-refs | — | issue-closed | — | — | yes | — | insufficient_evidence | no | — |
+| open matched work covers it | github-refs | — | issue-open | — | — | yes | — | covered_by_existing_work | no | — |
+| ⚖ a merged match outranks an open one | github-refs | — | pr-merged, issue-open | — | — | yes | — | implemented_unverified | no | — |
+| matched work without evidence covers nothing | github-refs | — | issue-open | — | — | no | — | insufficient_evidence | no | — |
+| matched work that answers 404 | github-refs | — | missing | — | — | yes | — | insufficient_evidence | no | — |
+| matched work with no answer | github-refs | — | down | — | — | yes | — | insufficient_evidence | no | — |
+| verified needs its own evidence | github-refs | — | — | — | verified | no | — | insufficient_evidence | no | — |
+| a verified decision with evidence | github-refs | — | — | — | verified | yes | — | verified | no | — |
+| accepted new work is prepared | github-refs | — | — | issue-open | new_work_needed | yes | 2026-11-16T00:00:00Z | new_work_needed | yes | — |
+| ⚖ a fix landing after acceptance holds the queue | github-refs | pr-merged | — | issue-open | new_work_needed | yes | 2026-11-15T00:00:00Z | insufficient_evidence | no | — |
+| a fix that landed before acceptance does not hold it | github-refs | pr-merged | — | issue-open | new_work_needed | yes | 2026-11-16T00:00:00Z | new_work_needed | yes | — |
+| an unaccepted decision is not prepared | github-refs | — | — | issue-open | new_work_needed | yes | — | new_work_needed | no | — |
+| a closed canonical issue is not prepared | github-refs | — | — | issue-closed | new_work_needed | yes | 2026-11-16T00:00:00Z | new_work_needed | no | — |
+| a related read that errors is not prepared | github-refs | missing | — | issue-open | new_work_needed | yes | 2026-11-16T00:00:00Z | new_work_needed | no | — |
+| evidence that is not a URL | github-refs | — | — | — | verified | `not-a-url` | — | — | — | `decision evidence must be URLs` |
+| matched work that is not a GitHub reference | github-refs | — | `https://example.com/x` | — | — | yes | — | — | — | `matched_work must contain canonical GitHub references` |
+| a canonical issue that is a pull request | github-refs | — | — | pr-merged | new_work_needed | yes | — | — | — | `canonical_issue must be a GitHub issue URL` |
 
 ## RETRO-ACCEPT-QUEUE
 
@@ -128,7 +127,7 @@ Legend: `—` in `decision`: the seat recorded no decision for the finding. `liv
 (every key must name an existing finding) and prints the plan: `skip` (not accepted, or not
 `new_work_needed` and not an open matched issue, or the canonical issue closed), `queue` (an accepted
 canonical issue), `create-and-queue` (accepted new work: `issue.repo`, `title`, a body whose machine
-block carries `Touches` and `Base: master`, a `task/*` label, and no `agent/*` or `task/goal` label).
+block carries `Touches` and `Base: master`, a `task/*` label, and no `agent/*` or `task/goal` label; accepted new work that carries an `agent/*` or `task/goal` label is refused with `acceptance cannot manufacture Goal or lifecycle labels`, and no plan is printed).
 Nothing is written without `--apply`, the seat's acceptance act; scheduled reconciliation never calls
 it. With `--apply`, every mutation re-plans first; a new issue needs an open `retro-batch:` container
 (`--batch`) or the finding's `origin_issue`; it is found again by its exact body marker
@@ -142,14 +141,14 @@ separately: publication is not disposition, disposition is not dispatch.
 
 | description | world | decision | issue_state | touches | apply | action? | labels_written? | error? |
 |---|---|---|---|---|---|---|---|---|
-| ⚖ an unaccepted report cannot queue | local-store | none | open | — | yes | skip | none | — |
+| ⚖ an unaccepted report cannot queue | local-store | none | — | — | yes | skip | none | — |
 | plan only | local-store | accepted canonical | open | yes | no | queue | none | — |
 | accepted canonical issue queues | local-store | accepted canonical | open, no `agent/*` | yes | yes | queue | `agent-fix`, `agent/queued` | — |
 | ⚖ an existing hold is preserved | local-store | accepted canonical | open, `agent/blocked` | yes | yes | queue | none | — |
-| an invalid batch refuses before creation | local-store | accepted new work, `--batch` closed, origin_issue: none | — | — | yes | create-and-queue | none | `batch must be an open retro-batch container` |
+| a closed batch refuses | local-store | accepted new work, `--batch` closed, origin_issue: none | — | — | yes | create-and-queue | none | `batch must be an open retro-batch container` |
 | ⚖ new work cannot be a Goal | local-store | accepted new work labelled `task/goal` | — | — | no | — | none | `acceptance cannot manufacture Goal or lifecycle labels` |
 
-Legend: `issue_state` and `touches` are the canonical issue's state, labels and `Touches` as GitHub answers them; `—` in `issue_state` or `touches`: the plan does not read that fact (no canonical issue exists, or the plan stops before the read). `accepted new work`: an accepted decision with no canonical issue whose `issue` holds `repo`, `title`, a body whose machine block carries `Touches` and `Base: master`, and the label `task/build` unless the cell names another. `—` in `action?`: no plan is printed; in `error?`: none.
+Legend: `none` in `decision`: the seat recorded no decision for the finding, so nothing is accepted. `accepted canonical`: a decision that is accepted (`accepted_by`, `accepted_at`, evidence), asks for `new_work_needed` and names a canonical issue. `apply` says whether `--apply` is given. `issue_state` and `touches` are the canonical issue's state, labels and `Touches` as GitHub answers them (`yes` in `touches`: its body carries `Touches`); `—` in `issue_state` or `touches`: the plan does not read that fact (no canonical issue exists, or the plan stops before the read). `accepted new work`: an accepted decision with no canonical issue whose `issue` holds `repo`, `title`, a body whose machine block carries `Touches` and `Base: master`, and the label `task/build` unless the cell names another. `—` in `action?`: no plan is printed; in `error?`: none. `none` in `labels_written?`: no label is written.
 
 ### Grammar sites outside the shared parser
 
@@ -178,8 +177,8 @@ is a single comparable number. Unverified — expected once built: the bundle ca
 count over the window's platform-repo issues and the responder ledger, the report quotes it, and a
 gauge carries it per series.
 
-**World:** none — the row states intent.
+**World:** none — the row states intent, and `—` in `world` = the row runs in no world.
 
 | description | world | window_events | bucket_a? |
 |---|---|---|---|
-| ⚖ the count is computed, not estimated | — | the window's platform-logic issues + responder findings | one integer in the bundle, quoted by every cell |
+| ⚖ the count is computed, not estimated | — | the window's platform-repo issues + the responder ledger | one integer in the bundle, quoted by every cell |
