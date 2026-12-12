@@ -171,6 +171,8 @@ check "audit fails → AUDIT warnings logged" grep -q 'kyverno AUDIT warnings: 2
 #     the default branch, which move under a fixed sha)
 AUTHOR=app/homelab-agents-1234 STATUS_JSON="$(status_from_post "$PREV_POST")" run worker
 check "worker head, same key → the tree is fetched" fetched
+check "worker head, unchanged verdict → no POST (the post-on-change guard)" [ "$(posts)" = 0 ]
+check "worker head, unchanged verdict → said in the log" grep -q 'status unchanged (success)' "$WORLD/out"
 
 # 14. an `error` status is never reused, whatever its description says
 STATUS_JSON="$(jq -c '.statuses[0].state = "error" | .state = "error"' <<<"$(status_from_post "$PREV_POST")")" run prior-error
