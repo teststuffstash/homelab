@@ -7,17 +7,25 @@
 bundle's files as `(name, text)` pairs) or the first `Deferral`, in the order of the reads. It reads
 nothing, prints nothing and ends no process.
 
-Not built here: running the three reads one after the other, knowing that a ride is a fix round and
-which PR is its open PR, and the delivery of the files (`delivery.py`).
+`read_bundle(repo, issue, work_branch, pr, read, read_text)` makes the reads one after the other for
+one ride — the directive's two reads, then on a fix round the fix round's reads and the ci-red read —
+and answers the joined `Bundle` or the first `Deferral`. A ride is a fix round when `work_branch` is
+not empty and `pr` is not `None`; a read that defers ends the reads. It prints nothing, reads no
+environment variable and ends no process.
+
+Not built here: which PR is the issue's open PR (`pr` is given), and the delivery of the files
+(`delivery.py`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
-from launch.ci_red import CiFailure
-from launch.directive import Deferral, Directive
-from launch.fix_round import FixRound
+from launch.ci_red import CiFailure, read_ci_failure
+from launch.directive import Deferral, Directive, read_directive_and_comments
+from launch.fix_round import FixRound, read_fix_round
 
 
 @dataclass(frozen=True)
@@ -52,3 +60,22 @@ def assemble(
         files.extend((name, text) for name, text in items if text is not None)
     index_txt = "".join(f"{line}\n" for line in index)
     return Bundle(tuple(index), (("index.txt", index_txt), *files))
+
+
+def read_bundle(
+    repo: str,
+    issue: int,
+    work_branch: str,
+    pr: int | None,
+    read: Callable[[str], Any],
+    read_text: Callable[[str], str],
+) -> Bundle | Deferral:
+    directive, comments = read_directive_and_comments(repo, issue, read)
+    if isinstance(directive, Deferral):
+        return directive
+    if work_branch == "" or pr is None:
+        return assemble(directive, None, None)
+    fix_round = read_fix_round(repo, pr, comments, read)
+    if isinstance(fix_round, Deferral):
+        return fix_round
+    return assemble(directive, fix_round, read_ci_failure(repo, pr, read, read_text))

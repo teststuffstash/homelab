@@ -4,9 +4,10 @@
 not). A research recipe arms into a `goal/**` base only; any other recipe arms when
 `base_read.arms(base)`.
 
-`fix_round_no_arm(repo, work_branch, no_arm, read)` adds the fix round's open PR: an un-armed
-`major` PR and an unreadable open-PR list answer `"1"`. `read(call)` answers the parsed JSON of one
-REST call and raises when it fails.
+`fix_round_arming(repo, work_branch, no_arm, read)` answers the fix round's `NO_ARM` and at most one
+`→ --no-arm derived:` line: one for an un-armed `major` PR, one for a list or a PR it could not read
+(both answer `"1"`). `fix_round_no_arm` answers its first part. `read(call)` answers the parsed JSON
+of one REST call and raises when it fails.
 
 `base_and_no_arm(ref, declared, recipe, no_arm_flag)` answers the ride's base and its `NO_ARM`: the
 base is `--ref` when it is passed, else the declared `Base:`, else `master`; `--no-arm` answers `"1"`
@@ -14,9 +15,8 @@ whatever the base and the recipe.
 
 `arm_lines(ref, declared, recipe, no_arm_flag, issue)` answers the lines the launcher prints about the
 base and the arming of a ride without a work branch: at most one `→ Base:` line, then at most one line
-about a research recipe or a `--ref` base that leaves the PR un-armed. The four functions read no
-environment variable, print nothing and end no process. Not built: the two `→ --no-arm derived:` lines
-of a fix round's open PR, and which stream the lines are printed on.
+about a research recipe or a `--ref` base that leaves the PR un-armed. The five functions read no
+environment variable, print nothing and end no process. Not built: which stream the lines are printed on.
 """
 
 from __future__ import annotations
@@ -26,6 +26,9 @@ from typing import Any
 
 from launch.base_read import arms
 from launch.duplicate import read_open_prs
+
+MAJOR_LINE = "→ --no-arm derived: {branch} is the branch of an UN-ARMED major PR #{pr} — a fix round never arms the human-merge lane (homelab#2033)"
+UNREADABLE_LINE = "→ --no-arm derived: could not read the open PR for {branch} (rule #6 — a fix round must not arm what it cannot classify; the coordinator arms a worker PR itself if it should be armed)"
 
 
 def derive_no_arm(base: str, recipe: str) -> str:
@@ -74,19 +77,28 @@ def arm_lines(ref: str | None, declared: str, recipe: str, no_arm_flag: bool, is
     return tuple(lines)
 
 
-def fix_round_no_arm(repo: str, work_branch: str, no_arm: str, read: Callable[[str], Any]) -> str:
+def fix_round_arming(
+    repo: str, work_branch: str, no_arm: str, read: Callable[[str], Any]
+) -> tuple[str, tuple[str, ...]]:
     if work_branch == "" or no_arm != "":
-        return no_arm
+        return no_arm, ()
     prs, failed = read_open_prs(repo, read)
+    unreadable = ("1", (UNREADABLE_LINE.format(branch=work_branch),))
     if failed is not None:
-        return "1"
+        return unreadable
     for pr in prs:
         if isinstance(pr, dict) and isinstance(pr.get("head"), dict) and pr["head"].get("ref") == work_branch:
             break
     else:
-        return ""
+        return "", ()
     labels = pr.get("labels")
     if not isinstance(labels, list):
-        return "1"
+        return unreadable
     major = any(isinstance(lb, dict) and lb.get("name") == "major" for lb in labels)
-    return "1" if major and pr.get("auto_merge") is None else ""
+    if major and pr.get("auto_merge") is None:
+        return "1", (MAJOR_LINE.format(branch=work_branch, pr=pr.get("number")),)
+    return "", ()
+
+
+def fix_round_no_arm(repo: str, work_branch: str, no_arm: str, read: Callable[[str], Any]) -> str:
+    return fix_round_arming(repo, work_branch, no_arm, read)[0]

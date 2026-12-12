@@ -77,6 +77,8 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 | `doorbell/<case>` (`collapse`, `switchboard-capacity`, `switchboard-fanout`, `switchboard-routed`, `switchboard-unit`, `fanout`) | `doorbell` | per case, the ring, the pending `coordinate*` workflow list and the `stacks.json` mirror, as the row's cells state them |
 | `unit-fast-path-author`, `unit-fast-path-blocked-on`, `fu143-fast-path-goal-head` | the family of the same name | one recorded PR view, as the row's state cell states it |
 | `session-belt/fast-path`, `session-belt/fast-path-probe-fail` | `session-belt` | the PR view and the answer of the item session pod probe, as the row's state cell states them |
+| `state-fp`, `merge-conflict/debounced`, `unarmed-major/debounced`, `unarmed-major/content-push-rearms`, `ci-red-rounds-two-channels/ci-red-rerun-wake-dispatch`, `assembly-cr-debounced` | the family of the same name (the part before the `/`) | one recorded PR view and its comment timeline, as the row's state cell states them |
+| `changes-requested/<case>` (`dispatched`, `blocked-held`, `reviewable-again-held`, `body-edit-held`, `body-edit-specs-reviewer-held`), `merge-conflict/<case>` (`clause`, `null-author`, `source-issue-blocked`), `unarmed-major/<case>` (`cr-emits`, `automerge-red-emits`, `automerge-green-skips`, `deps-review-rides-exhausted`), `unowned-pr-backstop/deps-review-unarmed-old` | the family of the same name (the part before the `/`) | per case, one recorded PR list, as the row's `PR state` cell states it |
 | `done-phantom-belt`; `c4c5-ambig-decidable/<case>` (`strike-resumable`, `strike-no-resumable`, `no-strike`, `goal-abandoned-branch`, `goal-own-head-merged`) | `done-phantom-belt`; `c4c5-ambig-decidable` | a closed issue still wearing a stale lifecycle label, with a merged PR that strongly links it / goal child #329 with no open PR: its strike comments, the merged PRs and the refs, as the row's cells state them |
 | `fleet-fault-unlatch-<case>` (`cause-closed-green`, `cause-open`, `no-marker`, `probe-fail`, `issue-no-pr-list-unreadable`) | the family of the same name | an `agent/error` issue, its fleet-fault marker and the cause's state, as the row's cell states them |
 | `c4c5-pod-liveness/<case>` (`both-issues`, `probe-fail`) | `c4c5-pod-liveness` | two `agent/in-progress` issues with no open PR, #100 with a live worker pod and #101 without / the same board with the worker pod read failing |
@@ -89,7 +91,7 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 | the clause-coverage world | `clause-coverage` | one issue per enumerated state, `#80`–`#88` (queued, queued-goal, in-progress, review, review-no-fix, review-frozen, blocked, error, done) |
 | (none — env only) | `scan-lane-walk`, `queued-body-tsv`, `reflex-breaker`, `live-worker-pod` | the row's `env` (`ROW=…`, `IN_V_HEAD=…`) constructs the state inside the bridge |
 
-The rows `doorbell/<case>`, `unit-fast-path-author` …, `session-belt/fast-path` …, `done-phantom-belt` … and `fleet-fault-unlatch-<case>` describe each world by its row's cells: unverified — expected to hold nothing the row's cells leave unsaid.
+The rows `doorbell/<case>`, `unit-fast-path-author` …, `session-belt/fast-path` …, `state-fp` …, `changes-requested/<case>` …, `done-phantom-belt` … and `fleet-fault-unlatch-<case>` describe each world by its row's cells: unverified — expected to hold nothing the row's cells leave unsaid.
 
 ## Env conditions (cross-cutting)
 
