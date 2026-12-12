@@ -1558,7 +1558,7 @@ upgrade_behind() {
     dv="$(jq -r --arg n "$n" '.[$n].version // ""' <<<"$TARGETS_JSON")" || dv=""
     [ -n "$dv" ] || continue                     # not a declared Talos node (nothing to move it to)
     if kubectl get node "$n" -o json | jq -e '.metadata.labels | has("node-role.kubernetes.io/control-plane")' >/dev/null; then
-      role=cp; else role=worker; fi
+      role="cp"; else role="worker"; fi
     [ "$scope" = all ] || [ "$scope" = "$role" ] || continue
     ip="$(jq -r --arg n "$n" '.[$n].ip // ""' <<<"$TARGETS_JSON")" || ip=""
     # `|| lv=""` is load-bearing under `set -euo pipefail`: a bare assignment whose pipeline fails

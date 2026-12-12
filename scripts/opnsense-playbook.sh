@@ -45,8 +45,10 @@ if [ -n "${OPN_API_KEY:-}" ] && [ -n "${OPN_API_SECRET:-}" ]; then
 elif [ -f "$_kp_db" ]; then
   # the box carries no wallet — its pair is pre-set (above), so only the jail reaches this devbox
   _kp_get() { DEVBOX_QUIET=1 devbox run --quiet -- keepassxc-cli show -q --no-password -k "$HOME/.claude/homelab-keepass/homelab.keyx" -a Password "$_kp_db" "$1" 2>/dev/null; }   # jail-only fallback (FU-305)
-  export OPN_API_KEY="$(_kp_get "$_entry-key")"
-  export OPN_API_SECRET="$(_kp_get "$_entry-secret")"
+  # `|| …=""`: a failed read falls through to the empty-creds refusal below, not a silent set -e exit
+  OPN_API_KEY="$(_kp_get "$_entry-key")" || OPN_API_KEY=""
+  OPN_API_SECRET="$(_kp_get "$_entry-secret")" || OPN_API_SECRET=""
+  export OPN_API_KEY OPN_API_SECRET
 fi
 [ -n "${OPN_API_KEY:-}" ] && [ -n "${OPN_API_SECRET:-}" ] || { echo "empty OPNsense API creds (wallet entries $_entry-{key,secret} missing? scripts/opnsense-api-users.sh mints the automation pair)" >&2; exit 1; }
 

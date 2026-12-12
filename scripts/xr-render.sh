@@ -88,11 +88,12 @@ render_tree() {
   echo "xr-render: [$(basename "$out")] crossplane ${XR_ENGINE_VERSION}, functions: $(for i in "${!XR_FN_NAMES[@]}"; do printf '%s ' "${XR_FN_REFS[$i]##*/}"; done | sed 's/@sha256:[0-9a-f]*//g')"
   "$@" > "$work/files"
   # every Composition, paired with the XRD that defines its compositeTypeRef
-  for comp in $(grep -lE '^kind: Composition$' $(grep -E '\.ya?ml$' "$work/files" | sed "s|^|$tree/|") 2>/dev/null || true); do
+  # xargs -r: an empty list must not leave grep reading stdin
+  for comp in $(grep -E '\.ya?ml$' "$work/files" | sed "s|^|$tree/|" | xargs -r -d '\n' grep -lE '^kind: Composition$' 2>/dev/null || true); do
     group=$(yq -r '.spec.compositeTypeRef.apiVersion' "$comp"); ver="$group"; group="${group%/*}"
     kind=$(yq -r '.spec.compositeTypeRef.kind' "$comp")
     xrd=""
-    for f in $(grep -lE '^kind: CompositeResourceDefinition$' $(grep -E '\.ya?ml$' "$work/files" | sed "s|^|$tree/|") 2>/dev/null || true); do
+    for f in $(grep -E '\.ya?ml$' "$work/files" | sed "s|^|$tree/|" | xargs -r -d '\n' grep -lE '^kind: CompositeResourceDefinition$' 2>/dev/null || true); do
       if [ "$(yq -r '.spec.group + "/" + .spec.names.kind' "$f")" = "$group/$kind" ]; then xrd=$f; break; fi
     done
     [ -n "$xrd" ] || { echo "xr-render: FAIL — no XRD in the tree defines $group/$kind (composition ${comp#"$tree"/})" >&2; exit 2; }
@@ -101,7 +102,7 @@ render_tree() {
     mkdir -p "$out/$n"
     # candidate inputs: tracked yaml mentioning the XR or claim kind
     {
-      grep -lE "^kind: (${kind}${ckind:+|$ckind})\$" $(sed "s|^|$tree/|" "$work/files") 2>/dev/null || true
+      sed "s|^|$tree/|" "$work/files" | xargs -r -d '\n' grep -lE "^kind: (${kind}${ckind:+|$ckind})\$" 2>/dev/null || true
     } | while read -r f; do
       [ "$f" = "$comp" ] || [ "$f" = "$xrd" ] && continue
       i=0

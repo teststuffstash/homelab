@@ -452,7 +452,7 @@ failstep() { VERDICT=FAIL; rep "**FAIL** — $*"; echo "FAIL: $*" >&2; }
 
 # ---------------------------------------------------------------- step 1: rollback -----------
 rollback() {
-  local name st i code
+  local name st _ code
   name="$(pve_ssh "qm config $OPN_TEST_VMID" | sed -n 's/^name: //p')"
   [ "$name" = "$VMNAME" ] || die "REFUSING rollback: vmid $OPN_TEST_VMID on $PVE is '$name', not '$VMNAME'"
   pve_ssh "qm listsnapshot $OPN_TEST_VMID" | grep -w -- "$SNAP" >/dev/null || die "no snapshot '$SNAP' on vmid $OPN_TEST_VMID"
@@ -460,7 +460,7 @@ rollback() {
   AUTO_KEY=''; AUTO_SECRET=''; as_root   # the rolled-back VM has no automation user
   st="$(pve_ssh "qm status $OPN_TEST_VMID")"
   case "$st" in *running*) ;; *) pve_ssh "qm start $OPN_TEST_VMID" >&2 ;; esac
-  for i in $(seq 1 120); do
+  for _ in $(seq 1 120); do
     code="$(curl -sk -K "$CURLCFG" --max-time 5 -o /dev/null -w '%{http_code}' \
               "https://$OPN_TEST_HOST/api/diagnostics/system/system_information" || true)"
     [ "$code" = 200 ] && break
@@ -468,7 +468,7 @@ rollback() {
     sleep 5
   done
   [ "$code" = 200 ] || die "API not up 10 min after rollback (last HTTP $code)"
-  for i in $(seq 1 24); do vm_ssh true 2>/dev/null && break; sleep 5; done
+  for _ in $(seq 1 24); do vm_ssh true 2>/dev/null && break; sleep 5; done
   vm_ssh true || die "no ssh root@$OPN_TEST_HOST after rollback"
   sleep 15   # configd + the plugin services settle after the API answers
 }
@@ -493,7 +493,7 @@ fixture_names() { # every cert_domain the HAProxy role will look up, over both r
 # no DNS write). Per run, not baked into the snapshot: the baseline stays "fresh OPNsense + API
 # key", and every piece of state the plays rely on is in git, here.
 fixture_account() {
-  local gv="${WT[base]}/ansible/group_vars/opnsense.yml" name email uuid out i st=''
+  local gv="${WT[base]}/ansible/group_vars/opnsense.yml" name email uuid out _ st=''
   name="$(yq -r '.acme_account_name' "$gv")"; email="$(yq -r '.acme_account_email' "$gv")"
   uuid="$(api GET acmeclient/accounts/search | jq -r --arg n "$name" '.rows[]? | select(.name == $n) | .uuid' | head -1)"
   if [ -z "$uuid" ]; then  # the shape the role's acme_account task creates
@@ -505,7 +505,7 @@ fixture_account() {
   if [ "$st" != 200 ]; then
     out="$(api POST "acmeclient/accounts/register/$uuid" '{}')"
     echo "$out" | jq -e '.response != null' >/dev/null || die "fixture: accounts/register/$uuid said: $out"
-    for i in $(seq 1 24); do
+    for _ in $(seq 1 24); do
       st="$(api GET acmeclient/accounts/search | jq -r --arg u "$uuid" '.rows[]? | select(.uuid == $u) | .statusCode')"
       [ "$st" = 200 ] && break; sleep 5
     done
@@ -749,7 +749,10 @@ if has all; then
   rep ''; rep '### all. Converge ALL router code at HEAD'; rep ''
   # EVERY ansible/opnsense-*.yml of the ref (a new play joins the drill by existing), the plays
   # under test first (the floor in its dependency order, acme before haproxy), the rest by name.
-  rest="$(cd "${WT[head]}/ansible" && ls opnsense-*.yml | grep -vxF -e "$(echo $PLAYS | tr ' ' '\n')" || true)"
+  rest="$(cd "${WT[head]}/ansible" && for p in opnsense-*.yml; do
+    [ -e "$p" ] || continue
+    case " $PLAYS " in *" $p "*) ;; *) printf '%s\n' "$p" ;; esac
+  done)"
   for p in $PLAYS $rest; do
     run_unit "all-${p%.yml}" head head "$p"
     [ "$RC" -eq 0 ] || { failstep "\`$p\` rc=$RC"; fail_tail "all-${p%.yml}"; }

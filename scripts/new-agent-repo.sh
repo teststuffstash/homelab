@@ -101,7 +101,7 @@ EOF
 fi
 
 # ── 2. variables.tf — protected_repos (branch protection + the approval gate, via repo_rulesets.tf) ─
-if grep -qE "^[[:space:]]*$NAME[[:space:]]*=[[:space:]]*\{[[:space:]]*required_checks" "$TF/variables.tf"; then
+if grep -qE "^[[:space:]]*${NAME}[[:space:]]*=[[:space:]]*\{[[:space:]]*required_checks" "$TF/variables.tf"; then
   echo "  variables.tf: protected_repos already has $NAME — skip"
 else
   awk -v name="$NAME" '

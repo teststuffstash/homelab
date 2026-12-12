@@ -68,7 +68,7 @@ done < <(gha api "/orgs/${ORG}/installations" --paginate --jq '.installations[] 
 # declared-vs-live drift detection is the honest ceiling. Coverage = apps with a local key;
 # the in-cluster github-exporter belt covers agents/reviewer continuously.
 DECLARED="${HERE}/docs/github-apps.yaml"
-declare -A LIVE DRIFT
+declare -A LIVE
 DRIFT_FOUND=0
 while IFS=$'\t' read -r id app_id slug selection; do
   [ -n "${slug:-}" ] && [ -n "${KEY[$app_id]:-}" ] || continue

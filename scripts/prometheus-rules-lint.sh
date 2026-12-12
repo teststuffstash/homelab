@@ -125,6 +125,7 @@ done
 # TRIAGE — the rules leg 1's `^kind:` grep cannot see: the AgentStack composition templates a
 # PrometheusRule per stack (indented, Go-templated — not parseable as YAML here), so its alerts are
 # checked as text: every `- alert:` must carry a `triage:` label with a valid value before the next rule.
+# shellcheck disable=SC2043  # a one-entry list today; another templated-rule file joins it
 for f in argocd/resources/agentstack/composition.yaml; do
   [ -f "$f" ] || continue
   bad=$(awk '

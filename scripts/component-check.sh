@@ -153,7 +153,7 @@ fi
 
 # render_chart <app> <idx> <source-json> <dest-ns> <outfile>
 render_chart() {
-  local app="$1" idx="$2" src="$3" ns="$4" out="$5" repo chart ver url name args=() vf v p pname pval
+  local app="$1" idx="$2" src="$3" ns="$4" out="$5" repo chart ver name args=() vf v p pname pval
   repo="$(jq -r '.repoURL' <<<"$src")"; chart="$(jq -r '.chart' <<<"$src")"; ver="$(jq -r '.targetRevision // ""' <<<"$src")"
   name="$(jq -r '.helm.releaseName // ""' <<<"$src")"; [ -n "$name" ] || name="$app"
   [ -n "$ver" ] || { printf '%s\t%s\t0\tNO targetRevision\n' "$app" "chart:$chart" >> "$RENDERLOG"; return 1; }
