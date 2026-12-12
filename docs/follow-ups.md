@@ -78,11 +78,13 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       super admin today, signups disabled).
 - [ ] **FU-330** — **A scoped jail's Forgejo bot can reach the shared registry push token through a workflow.**
       Found by the #4360 security review, 2026-12-11 (ADR-174). A bot with `write` on its repo can push a workflow
-      file on any branch; a push-triggered run reads that repo's Actions secrets: `REGISTRY_PUSH_TOKEN` (one user
-      for the whole registry) and the repo's `ROLLOUT_TOKEN`. Stated, not closed: [`secrets.md`](secrets.md)
-      §"its declared repos". Not probed live. Deferred: the fix is a design fork that needs an operator ruling
-      (the registry's htpasswd auth has no per-repo scope). **Next:** operator picks — a per-repo registry push
-      credential (needs registry token auth), or the jail repos lose the secrets and build elsewhere.
+      file on any branch; a push-triggered run reads that repo's Actions secrets: `REGISTRY_PUSH_TOKEN` (user
+      `releaser`, the whole registry). Stated in [`secrets.md`](secrets.md) §"its declared repos". The repo's
+      `ROLLOUT_TOKEN` is not part of this: its ServiceAccount patches the stack's own Deployment only. Ruled
+      2026-12-12 (operator): push is scoped per path in the registry's nginx — a user per site repo that may write
+      only under `/v2/<its image>/`; the 12-12 map found every pusher on a path of its own, no rename needed.
+      **Next:** the homelab PR (nginx locations, an htpasswd file per prefix, the mint verb, the sync rows), then
+      `publish.sh` in `games`/`kindergarten`/`school`/`teststuff-site` moves off `releaser`.
 - [ ] **FU-325** — **Agent pods hold credentials where the model can print them; nothing watches transcripts for one.**
       Incident [2026-10-29](incidents/2026-10-29-worker-env-dump-to-breached-provider.md): a worker ran `printenv`
       into a prompt and a vendor notice told us 24 days later. The exposed key is rotated (#3684); the class is open.
