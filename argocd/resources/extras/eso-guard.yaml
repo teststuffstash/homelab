@@ -68,7 +68,7 @@ spec:
           'openrouter-operator': ['OPENROUTER_MANAGEMENT_KEY'],
           'oracle-fleet': ['CNPG_BACKUP_ORACLE_FLEET_KEY_ID', 'CNPG_BACKUP_ORACLE_FLEET_SECRET',
                            'ORACLE_FEEDBACK_PG_APPLIER_PASSWORD', 'ORACLE_FEEDBACK_PG_RO_PASSWORD',
-                           'ORACLE_GHCR_PULL_TOKEN', 'REGISTRY_PUSH_TOKEN'],
+                           'ORACLE_GHCR_PULL_TOKEN', 'REGISTRY_PUSH_TOKEN_ORACLE_FLEET'],
           'oracle-kargo': ['ORACLE_GHCR_PULL_TOKEN'],
           'sleep-tracking': ['SLEEP_GHCR_PULL_TOKEN', 'SLEEP_S3_ACCESS_KEY_ID', 'SLEEP_S3_SECRET_KEY',
                              'SLEEP_STORE_S3_ACCESS_KEY_ID', 'SLEEP_STORE_S3_SECRET_KEY'],
