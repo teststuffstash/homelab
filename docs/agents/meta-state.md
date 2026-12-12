@@ -29,17 +29,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
   homelab side 12-11: run-token library + sync on per-run tokens (#4358), operator SSH/GPG keys in `keys.tf` (#4359), bot
   `jail-<scope>` per scoped jail (life-codex, games, kindergarten, school) + `scripts/forgejo-jail-token.sh` (#4360);
   tokens `teststuff-bootstrap`, `registry-write`, `jail-api` revoked, wallet `forgejo-api-token` removed; claude-jail #21
-  merged (`FORGEJO_TOKEN` + `tea` gone). OPERATOR: (1) delete the `FORGEJO_TOKEN=` line from host `~/Projects/.env`,
-  rebuild images, restart jails; (2) paste wallet `forgejo-gitsyncmarks-token` into the GitSyncMarks extension (user
-  `gitsyncmarks`), confirm a sync, then `devbox run forgejo-tofu revoke-owner-token gitsyncmarks`; (3) #4361 (bots
-  cannot fork) is open UNARMED — merging restarts Forgejo, so merge it in a window, then check a jail token's
-  `POST /repos/<repo>/forks` is 403; (4) FU-330 ruling. claude-jail #22 (launch-time mint in
-  `stack-jail.sh`/`codex-jail.sh`, token as a read-only file, codex `.git` hooks protection + exit audit) is OPEN,
-  UNMERGED, never launched end to end — operator: merge, pull, `jail-pin`, rebuild both images, then the one-launch
-  check in its PR body (`life-codex --shell`). Its open HIGH: the `platform` stack jail mounts the homelab checkout
-  read-write, so it can rewrite what the host launcher runs (mint helper, `tofu/kubeconfig`) — closing it means that
-  jail stops mounting the host checkout read-write (operator ruling). `games`/`kindergarten`/`school` are still mono
-  aliases: their bots apply only once launched scoped.
+  merged (`FORGEJO_TOKEN` + `tea` gone). DONE 12-12: the `FORGEJO_TOKEN=` line is out of the host `.env`; the owner's
+  `gitsyncmarks` token is revoked (the extension holds the bot's — no bot-authored commit seen yet, newest is 12-10);
+  #4361 merged in a window, Forgejo restarted, a `jail-games` token's fork answers 409 "reached maximum limit";
+  claude-jail #22 MERGED and pulled. OPERATOR: (1) #22 was never launched end to end — `jail-pin`, rebuild both
+  images, then the one-launch check in its PR body (`life-codex --shell`); (2) FU-330 ruling; (3) #22's open HIGH:
+  the `platform` stack jail mounts the homelab checkout read-write, so it can rewrite what the host launcher runs
+  (mint helper, `tofu/kubeconfig`) — closing it means that jail stops mounting the host checkout read-write
+  (operator ruling). `games`/`kindergarten`/`school` are still mono aliases: their bots apply only once launched scoped.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
