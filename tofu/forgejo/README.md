@@ -184,8 +184,5 @@ for a hand-made token whose consumer has moved to a bot.
   [`scripts/github-secrets-sync.sh`](../../scripts/github-secrets-sync.sh) (`forgejo:<owner>/<repo>`,
   `devbox run github-secrets-sync -- --forge forgejo`); a ServiceAccount `ROLLOUT_TOKEN` is minted by
   hand as its rollout manifest says (e.g. `argocd/resources/teststuff-site/teststuff-site-rollout.yaml`).
-- **The two broken `sleep-lab/{sleep-tracking,snore-recorder}` pull-mirrors** (frozen since 2026-07).
-  Not imported, not deleted: they are retired by hand, together with the `sleep-lab` org, once
-  `teststuffstash-mirror/sleep-tracking` and `teststuffstash-mirror/snore-recorder` receive their first sync.
 - Org settings of `teststuff` and `idp` (no provider import; see above), and the account `rasmus`
   itself (its password is the wallet's `forgejo-rasmus-password`).

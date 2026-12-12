@@ -5,7 +5,7 @@ parsed JSON of one REST call (raising on failure) and answers `Clear` (the launc
 the one resume line, or `None`), `Refusal` (exit 3, one stderr line) or `Deferral` (exit 0, one line).
 It prints nothing, reads no environment variable and ends no process.
 
-Not built in this leg: the WIP cap, the refusal for a pod that already exists and the pod-create race.
+Not built here: the WIP cap (wip_cap.py holds it), the refusal for a pod that already exists and the pod-create race.
 The caller decides which stream the resume line is printed on.
 """
 

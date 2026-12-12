@@ -56,6 +56,11 @@ spec:
               HOST: forgejo-pg-rw.forgejo.svc.cluster.local:5432
               NAME: forgejo
               USER: forgejo
+            repository:
+              # A user at its repo-creation limit cannot fork either. The bot users of
+              # tofu/forgejo (max_repo_creation = 0, ADR-174) could otherwise fork a repo they read
+              # and own the copy (verified 2026-12-11). The operator has no limit and is unaffected.
+              ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT: false
             server:
               DOMAIN: forgejo.teststuff.net
               HTTP_PORT: "3000"

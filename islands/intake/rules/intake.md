@@ -529,6 +529,23 @@ sitting share its requirement (the bullet "Read every row the body touches").
   `verify during implementation` (rule 10), never asserted — unless the fix depends on it (the
   row decides the means, `Touches` or a number in the body): that fact is read or made first, or the
   input is `deferred (fact)` (§What you read).
+- **A judgment stands on the page text.** This binds a body whose edits write rows or prose onto
+  a spec page. A choice such a body marks or lists as `⚖` and one of those edits encodes reaches
+  the page only through the text the body gives the worker to copy, so each one is marked in that
+  text: `⚖` at the end of the description cell of the row that encodes it (rule 4) or, where no
+  row can carry it — an order, which of several wins, the choice of a world — in a paragraph of
+  the edit's own prose that starts with `⚖` and names the alternative not taken. A list of
+  judgments elsewhere in the body (a `Judgments (⚖)` list under `## Spec changes`) never stands
+  in for the marks: the worker copies the edits, not the list. A `⚖` that no edit writes onto a
+  spec page — on a pin, or on a line of the body's own sections such as an option under
+  `## Decision` — stays where it is and needs no mark in an edit. What counts as `⚖` is what
+  "Which ⚖ is which" and the island's facts file say: where the facts file keeps row alternatives
+  off `⚖` (written under `Unverified`), this bullet asks no mark for them. Before the body is
+  written, read each edit's text alone, as the specs reviewer reads the page: every judgment the
+  body names that an edit encodes is on a `⚖` row or in a `⚖` paragraph of that edit, and every
+  row or prose rule an edit adds to a spec page that takes one of two plausible readings carries
+  the mark, unless the facts file keeps it off `⚖`. This is the author's own reading, made
+  whether or not the rows lens runs.
 - **Quote before you author.** Where an existing row, a sibling's row or the page's own text
   already says it, copy it verbatim and name where it came from; author a new table only for what
   no row says yet. A quoted row is still read. Before it goes into the body, read it yourself as

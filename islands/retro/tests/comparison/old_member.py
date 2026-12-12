@@ -75,3 +75,42 @@ def old_run_id_lines(tmp_path, bundle_run_id, counted_run_id, series, review):
         env["LEDGER"] = str(ledger)
     p = subprocess.run(["bash", "-euc", text], cwd=REPO, env=env, capture_output=True, text=True, check=False)
     return p.stdout if p.returncode == 0 else f"refused rc {p.returncode}"
+
+
+def old_cell_path(tmp_path, stack, cell, review, run_id, handoff_rc):
+    """The old launcher's `retro-cell-path` and `retro-gateway-cell` clauses, run read-only with a stand-in hand-off:
+    the calls the clauses make, then `rc <exit code>`. `review` = the REVIEW cell (`—` = none); `handoff_rc` likewise."""
+    lines = OLD_SESSION.read_text().splitlines()
+
+    def clause(name):
+        (b,) = [i for i, ln in enumerate(lines) if ln.strip() == f"# >>>REPLAY:{name}>>>"]
+        (e,) = [i for i, ln in enumerate(lines) if ln.strip() == f"# <<<REPLAY:{name}<<<"]
+        return "\n".join(lines[b + 1 : e])
+
+    text = "\n".join(
+        [
+            'bash() { printf "gateway %s %s; " "$4" "$6" >> "$CALLS"; return "$HANDOFF_RC"; }',
+            clause("retro-cell-path"),
+            clause("retro-gateway-cell"),
+            'printf "old-proxy %s/%s %s; " "$HARNESS" "$MODEL" "${TASK_KEY}${REVIEW:+-xrev}" >> "$CALLS"',
+        ]
+    )
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    env = {
+        "PATH": os.environ["PATH"],
+        "CALLS": str(calls),
+        "STACK": stack,
+        "CELL": cell,
+        "REVIEW": "" if review == "—" else review,
+        "RUN_ID": run_id,
+        "TASK_KEY": f"retro-{run_id}",
+        "SERIES": stack,
+        "HANDOFF_RC": "" if handoff_rc == "—" else handoff_rc,
+        "HERE": "agents",
+        "PROJECT": "p",
+        "BRIEF": "/dev/null",
+        "RUN": "true",
+    }
+    p = subprocess.run(["bash", "-euc", text], cwd=REPO, env=env, capture_output=True, text=True, check=False)
+    return f"{calls.read_text()}rc {p.returncode}"

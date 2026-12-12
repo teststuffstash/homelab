@@ -217,6 +217,23 @@ spec:
           annotations:
             summary: "The scan island's {{ $labels.member }} has erred on {{ $labels.repo }} for 45 minutes"
             description: "SYMPTOM ONLY — the last run of the scan island's {{ $labels.member }} on {{ $labels.repo }} exited outside its contract (the major handoff: anything but 0, 3, 4 or 5; the dispatch: anything but 0 or 3; every other member: anything but 0), and no later run has cleared it for 45 minutes (the updater runs every 15 minutes; the major handoff runs on demand, so one erred handoff holds this alert until that repo's next handoff; the dispatch runs on demand too). The exit code is scan_island_member_last_exit_code with the same labels; the run's log is its caller's (islands/scan/specs/switch-over.md names each member's caller). To run the old script instead: set SCAN_ISLAND_FALLBACK_DEFAULT=1 in islands/scan/bin/member.sh by pull request, or submit one updater run with -p fallback=1. Contract: islands/scan/specs/switch-over.md."
+        # Exit 3 of the dispatch is not erred (a lost race is the gate's answer), and a create that fails
+        # reads as a lost race — so a stack whose every create fails never raises ScanIslandMemberErred
+        # (homelab#4321). This rule reads the same group: over two hours the least sample of the dispatch's
+        # exit code is 3 (no run seen exited 0, one at least was refused) and the run timestamp changed
+        # three times or more (four sampled runs: the */30 cron alone gives that in two hours, and one pass
+        # refused on several units gives it sooner). No `for`. The group holds its last run only (a PUT
+        # replaces it), so a run replaced before the next scrape is not seen.
+        # One stale refusal never fires it (the timestamp does not change). Fixture: scan-island-member.promtool-test.
+        - alert: ScanIslandDispatchRefusing
+          expr: min_over_time(scan_island_member_last_exit_code{impl="new",member="dispatch"}[2h]) == 3 and changes(scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch"}[2h]) >= 3
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "No item dispatch of {{ $labels.repo }} sampled in the last two hours succeeded: four runs or more, the least exit code 3"
+            description: "SYMPTOM ONLY — over the last two hours the member report of the scan island's dispatch on stack {{ $labels.repo }} was sampled on four runs or more and on no run that exited 0: the least exit code sampled is 3, a refusal (a live same-key pod, or a `kubectl create` that failed — the entry reports both as 3, islands/scan/specs/dispatch.md SCAN-DISPATCH-ATOMIC). The report holds the stack's last dispatch run only, so the four runs may be one scan pass refused on several units, and a run replaced before the next scrape is not seen: a session created in one lane and followed at once by another lane's refusal does not show here. A lost race now and then is the gate working; refusals with no sampled success mean a create that fails every time (the loop Role's RBAC, an admission refusal, a manifest the API server rejects) or same-key pods that never end. The refusal's text is the `PREFLIGHT REFUSED` line in the stack's coordinate scan pod log. To run the old gate and create instead: set SCAN_ISLAND_FALLBACK_DEFAULT=1 in islands/scan/bin/member.sh by pull request. Contract: islands/scan/specs/switch-over.md."
         # A negative cost is a DATA-QUALITY bug, never a discount — the probe-fails-into-a-value
         # class (agent-runtime#12 fixed the known instance; this alert catches regressions and any
         # new path that subtracts against a failed read).

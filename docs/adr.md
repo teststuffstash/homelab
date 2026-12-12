@@ -155,7 +155,7 @@ not publish (the Forgejo-only repos, the undeclared and the retired GitHub repos
 the private Forgejo repo `teststuff/homelab-private`, fetched at plan time; editing it is described
 in [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list. The provider cannot import an
 organization, so `teststuff` and `idp` stay unmanaged. Actions secrets stay out of tofu
-(`scripts/github-secrets-sync.sh`). The `sleep-lab` mirrors are retired by hand after the first sync.
+(`scripts/github-secrets-sync.sh`). The frozen `sleep-lab` pull-mirrors and their org were deleted 2026-12-11, after the first sync.
 
 ---
 ### ADR-174 — Forgejo access by identity: the operator's keys declared, a bot user per scoped jail, no stored tokens (2026-12-11)

@@ -8,10 +8,9 @@
 # shape only.
 #
 # What a bot is: a restricted, non-admin user that may create no repo and no organization.
-# Restricted = it sees only what it is a collaborator on. Two things a grant reaches beyond the
-# repo's code, both stated in docs/secrets.md §Forgejo access: `write` can push a workflow, and a
-# workflow reads the repo's Actions secrets; and a bot can FORK a repo it reads (the fork is its
-# own) until the instance sets ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false. Its only grants are the forgejo_collaborator rows
+# Restricted = it sees only what it is a collaborator on. What a grant reaches beyond the repo's
+# code is stated in docs/secrets.md §Forgejo access: `write` can push a workflow, and a workflow
+# reads the repo's Actions secrets. Its only grants are the forgejo_collaborator rows
 # below (the provider has no team↔repo resource, and half the repos are user-owned, where teams do
 # not exist). `admin` is not a permission a row may carry.
 #
