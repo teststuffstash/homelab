@@ -206,6 +206,32 @@
 # closed_at, post_launch_at?}}) + INTAKE_TS_DIR + INTAKE_NOW. The pile's re-read ledger uses the same target read: a receipt
 # that ruled a wait `unchanged` BEFORE a target its parking names closed does not hide it.
 #
+# --source pipeline (islands/intake/specs/pipeline.md — INTAKE-PIPELINE-STATE, INTAKE-PIPELINE-WAIT): the island's
+# pipeline read — every member item with its state, and for a blocked one what it waits on.
+#
+#   bash islands/intake/scripts/intake-select.sh --source pipeline --island <name> [--out pipeline.json]
+#
+#   prints    = ONE JSON object `{schema: "island-intake-pipeline/v1", island, repo, ts, counts, items}` (into --out
+#               when given), exit 0; `items` = one `{number, title, state, updated_at, waits_on, wait_ended, next,
+#               line}` per member, by number; `counts` = one key per state, zero included
+#   item      = an OPEN issue of the island's table row (title, else every Touches entry) that is not a Goal
+#               (`task/goal`) or a `post-launch:` / `stint:` container, and whose only `agent/` labels, if any,
+#               are among the five below — labels and comments only, no PR read and no pod read
+#   state     = the first that holds: `agent/error`|`agent/arbitrate` → breaker; `agent/blocked` → blocked;
+#               `agent/review` → review; `agent/in-progress` → riding; `agent/queued` → queued; else the
+#               LATEST `intake:` ruling (a newer failed experiment verdict voids it): `intake: seat` → blocked,
+#               `intake: standing` → standing, anything else or none → unruled
+#   next      = operator (breaker) | loop (review, riding, queued) | nobody (standing) | intake (unruled)
+#   wait      = a blocked item's newest comment with a `blocked-on: ` line, read by the scan's grammar
+#               (blocked_on_def): waits_on `human` | `issue=<n>` | `pr=<n>` | `none`; line = that comment's first
+#               line, cut to 160 characters. wait_ended `yes`|`no` for an issue/pr target (closed, merged, or an
+#               open issue in goal/post-launch = landed_at; a missing target has not ended it), "" otherwise.
+#               next: human → operator; target while not ended; intake once ended; unknown for `none` or a
+#               missing target. Only a blocked item carries a wait.
+#   errors    = an island with no table row → `intake-select: no membership row for island '<name>'`, an unreadable
+#               issue list or target-state read → a line starting `intake-select:`; both exit 2, stdout empty
+# Seams: INTAKE_ISSUES_JSON + INTAKE_REFS_JSON ({"<n>": {state, closed_at, post_launch_at}}) + INTAKE_NOW.
+#
 # --list-islands (homelab#3579): the islands the scheduled run holds a sitting for — one name per line,
 # every ISLANDS row that has an island_members row AND a facts file (docs/intake/<island>.md), in ISLANDS
 # order (gateway first). An island without a facts file is named on stderr and left out: a sitting with
@@ -1111,6 +1137,72 @@ cmd_wait() {
   emit_sel "$sel" "waits to read or stale waits"
 }
 
+# ── --source pipeline ────────────────────────────────────────────────────────────────────────────
+# The island's member items, each with its state (specs/pipeline.md: INTAKE-PIPELINE-STATE) and, for a
+# blocked one, what it waits on, whether that wait has ended and who moves next (INTAKE-PIPELINE-WAIT).
+# shellcheck disable=SC2016  # jq programs, not shell expansions
+JQ_PIPELINE_ITEMS='
+  def ruling: [.comments[]? | (.body // "") as $b | ($b | split("\n")[0]) as $f
+      | if ($f | startswith("intake:")) then $f
+        elif ($f | startswith("<!-- experiment-verdict id=")) and ($b | test("(^|\n)\\*\\*Experiment `[^`]*`: fail\\*\\*(\n|$)")) then ""
+        else empty end] | last // "";
+  [ .[] | select(.number | IN($members[]))
+    | [.labels[]?.name] as $l
+    | select(($l | index("task/goal") | not) and ((.title // "") | startswith("post-launch:") or startswith("stint:") | not))
+    | select(([$l[] | select(startswith("agent/"))] | length) == 0
+             or ($l | any(IN("agent/error", "agent/arbitrate", "agent/blocked", "agent/review", "agent/in-progress", "agent/queued"))))
+    | ruling as $r
+    | (if ($l | index("agent/error")) or ($l | index("agent/arbitrate")) then "breaker"
+       elif $l | index("agent/blocked") then "blocked"
+       elif $l | index("agent/review") then "review"
+       elif $l | index("agent/in-progress") then "riding"
+       elif $l | index("agent/queued") then "queued"
+       elif $r | startswith("intake: seat") then "blocked"
+       elif $r | startswith("intake: standing") then "standing"
+       else "unruled" end) as $s
+    | ([.comments[]? | select((.body // "") | split("\n") | any(startswith("blocked-on: ")))] | last) as $m
+    | {number, title: (.title // ""), state: $s, updated_at: (.updatedAt // ""),
+       kind: (if $s == "blocked" and $m != null then ($m.body | blocked_on_kind) else "" end),
+       line: (if $s == "blocked" and $m != null then (($m.body | split("\n")[0])[:160]) else "" end)} ]
+  | sort_by(.number)'
+# shellcheck disable=SC2016
+JQ_PIPELINE_WAIT='
+  .[] | . as $it
+  | (if .state != "blocked" then {waits_on: "", wait_ended: "", next: "", line: ""}
+     elif .kind == "" then {waits_on: "none", wait_ended: "", next: "unknown", line: ""}
+     elif .kind == "human" then {waits_on: "human", wait_ended: "", next: "operator", line: .line}
+     else ($refs[.kind | sub("^[a-z]+="; "")]) as $t
+       | if $t.state == "missing" then {waits_on: .kind, wait_ended: "no", next: "unknown", line: .line}
+         elif ($t | landed_at) != null then {waits_on: .kind, wait_ended: "yes", next: "intake", line: .line}
+         else {waits_on: .kind, wait_ended: "no", next: "target", line: .line} end
+     end) as $w
+  | {number, title, state, updated_at, waits_on: $w.waits_on, wait_ended: $w.wait_ended,
+     next: (if $w.next != "" then $w.next
+            else ({breaker: "operator", review: "loop", riding: "loop", queued: "loop", standing: "nobody", unruled: "intake"}[$it.state]) end),
+     line: $w.line}'
+cmd_pipeline() {
+  local f members bod items targets refs ts out
+  [ "$STACK_ISLAND" = 0 ] || { echo "intake-select: --source pipeline reads platform islands only ('$ISLAND' is a stack island)" >&2; exit 2; }
+  island_known "$ISLAND" || { echo "intake-select: no membership row for island '$ISLAND'" >&2; exit 2; }
+  read_issues
+  f="$(mktemp)"
+  printf '%s' "$issues" > "$f"
+  members="$(island_numbers "$f" | jq -R 'tonumber' | jq -sc .)" || { rm -f "$f"; echo "intake-select: the membership read failed" >&2; exit 2; }
+  rm -f "$f"
+  bod="$(blocked_on_def)" || exit 2
+  items="$(printf '%s' "$issues" | jq -c --argjson members "$members" "$bod $JQ_PIPELINE_ITEMS")" \
+    || { echo "intake-select: the pipeline read of the issue list failed" >&2; exit 2; }
+  targets="$(printf '%s' "$items" | jq -r '[.[] | .kind | select(test("^(issue|pr)=")) | sub("^[a-z]+="; "")] | unique | .[]')"
+  # shellcheck disable=SC2086  # word-split: one argument per target number
+  refs="$(ref_states $targets)" || exit 2
+  ts="$(date -u -d "@${INTAKE_NOW:-$(date -u +%s)}" +%Y-%m-%dT%H:%M:%SZ)"
+  out="$(printf '%s' "$items" | jq -c --argjson refs "$refs" --arg island "$ISLAND" --arg repo "$REPO" --arg ts "$ts" \
+    "$JQ_LANDED [$JQ_PIPELINE_WAIT] as \$items | {schema: \"island-intake-pipeline/v1\", island: \$island, repo: \$repo, ts: \$ts,
+      counts: ([\"queued\", \"riding\", \"review\", \"blocked\", \"breaker\", \"standing\", \"unruled\"] | map(. as \$s | {key: \$s, value: ([\$items[] | select(.state == \$s)] | length)}) | from_entries),
+      items: \$items}")" || { echo "intake-select: the pipeline answer could not be built" >&2; exit 2; }
+  if [ -n "$OUT" ]; then printf '%s\n' "$out" > "$OUT"; else printf '%s\n' "$out"; fi
+}
+
 # ── --list-islands ───────────────────────────────────────────────────────────────────────────────
 if [ "$LIST" = 1 ]; then
   for _isl in $ISLANDS; do
@@ -1143,7 +1235,8 @@ case "$SOURCE" in
   gaps) cmd_gaps; exit $?;;
   escape) cmd_escape; exit $?;;
   wait) cmd_wait; exit $?;;
-  *) echo "intake-select: unknown --source $SOURCE (issues|dig|pile|gaps|escape|wait)" >&2; exit 2;;
+  pipeline) cmd_pipeline; exit $?;;
+  *) echo "intake-select: unknown --source $SOURCE (issues|dig|pile|gaps|escape|wait|pipeline)" >&2; exit 2;;
 esac
 
 # ── the issue pile (--source issues, --source pile) ──────────────────────────────────────────────
