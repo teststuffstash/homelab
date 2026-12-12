@@ -99,6 +99,9 @@ else
   # children, 2026-10-06). Other bases are not required and stay unjudged.
   prs="$(gh_api_paged "pulls?state=open")" || { log "PROBE-FAIL: PR list failed — evaluating nothing"; exit 1; }
   prs="$(jq -c '[.[] | select(.base.ref == "master" or (.base.ref | startswith("goal/")))]' <<<"$prs")" || { log "PROBE-FAIL: PR list unreadable — evaluating nothing"; exit 1; }
+  all=$(jq 'length' <<<"$prs")
+  prs="$(mgmt_same_repo_heads <<<"$prs")" || { log "PROBE-FAIL: PR list unreadable — evaluating nothing"; exit 1; }
+  [ "$(jq 'length' <<<"$prs")" = "$all" ] || log "fork heads not judged unattended: $((all - $(jq 'length' <<<"$prs"))) (a human orders them — mgmt-human-plan)"
   count=$(jq 'length' <<<"$prs"); log "open PRs on ${ORG}/${MGMT_REPO} (base master or goal/**): $count"
 fi
 

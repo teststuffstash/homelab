@@ -284,7 +284,12 @@ never executes PR content; `tofu plan` does.** It downloads and runs the provide
 `required_providers`/lockfile name, evaluates `data` sources (`external` runs a program, `http`
 exfiltrates), reads the PR's locals and var files — all with the root's credentials in the
 environment. A worker-authored head is hostile by assumption (the sentinel runs BEFORE review), so
-plan-on-PR without a pre-execution gate is remote code execution on the recovery root.
+plan-on-PR without a pre-execution gate is remote code execution on the recovery root. And the repo
+is public, so a fork PR is anyone's head: the unattended judges (this timer and the router verdict)
+take only heads whose branch lives in the repo itself (`mgmt_same_repo_heads` in `mgmt-lib.sh`), which
+needs push access. A fork head's `management-sentinel` waits for a human order (`mgmt-human-plan`);
+`opnsense-test-vm` has no human path, so a fork head that touches a router path merges only after a
+re-push as a same-repo branch.
 
 **One verdict per (head, engine revision).** The timer judges a head once — the `management-sentinel`
 status IS the memo — but the memo is keyed to the engine that wrote it: the status description
@@ -488,7 +493,8 @@ check that can be absent deadlocks the merge).
   runs as the system user `mgmt-opnsense-test` with a clean environment (`OPN_TEST_RUN_AS`); the
   harness, guard, inventory and overrides are master's and alone hold the hypervisor key; the plays'
   own root ssh to the VM gets a per-run key. The sentinel's stage-1 allowlist is the tofu answer to the
-  same threat; for ansible the answer is the sandbox, not a deny list.
+  same threat; for ansible the answer is the sandbox, not a deny list. The sandbox is a uid, not a
+  network boundary, so a fork head never reaches it: only same-repo heads are judged.
 - **One VM, newest head.** Its own flock (never the sentinel/apply lock — a 15-min run must not stall
   an apply), its own clone under `/var/lib/mgmt-router` (0711; `/var/lib/mgmt` stays 0700). A run whose
   PR head moves is killed by the watchdog; the new head is judged next tick. Memo per head sha.
