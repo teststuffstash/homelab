@@ -7,36 +7,9 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-331** (2026-12-12: FU-330 minted for the shared registry push token a jail bot can reach through a workflow — the #4360 security review. 2026-12-06: FU-328 minted for nx-02's VM disk wear-out, FU-329 for the longhorn-csi-plugin throttle on wk-04 — both from second-jail handoffs. 2026-11-27: FU-327 minted for the specs reviewer's false findings on a goal branch that is behind master (#3821). FU-325 minted for the agent pods' credential boundary and its leak belt, FU-326 for the stack tenancy holes left beside ADR-168 — both from second-jail handoffs. 2026-11-23: FU-324 minted for the coordinator's duplicate worker launch under `timeout 590`. 2026-11-21: FU-323 minted for prod Postgres frozen at 18.3 with `imageName` undeclared. FU-322 minted for Prometheus holding ~18 days, not 30. 2026-11-12: FU-321 minted for deploying in-repo images without a pin commit on master. 2026-10-31: FU-319 minted for the class-6 substrate bump queue. FU-320 was minted 2026-10-29 out of order by the island-intake session. 2026-10-24: FU-317 minted for apiserver audit logs to Loki, FU-318 for the Kargo install residuals (homelab#2798). 2026-10-24: FU-316 minted for the ghcr/docker-io cold-blob warmer, blocked on the mcr warmer's soak (S9 sweep). 2026-10-22: FU-314 minted for the specs reviewer's legacy-artifact read fallback (#2796), FU-315 for wk-metal-02's apiserver re-converging on the 3200MiB GOMEMLIMIT. 2026-10-17: FU-313 minted for the 30-day OpenCode Go key (expires 2026-11-16) + the service-account move. 2026-10-13: FU-312 minted for in-cluster pulls of registry.teststuff.net stalling mid-stream on the router hairpin (oracle handoff, the ert-corpus roll). 2026-10-10: FU-311 minted for the jails' shared user-PAT rate pool (#2442, claude-jail#4). 2026-10-09: FU-310 minted for dind's HTTPS-first probe of the HTTP-only registry mirrors (a drop + dial timeout per pull, `AgentWorkerEgressDropped`) — operator weighing hosts.toml vs mirror TLS. FU-309 minted for the descheduler — displaced pods never move back after a window, operator-deferred. FU-307 minted for the "MASTER with WAN down" belt the pair lacks — blocked on an attended gate restart; FU-308 for a dead-man `leave` on unattended router proofs — both from the 2026-10-08 incident. 2026-10-08: FU-306 minted for the ci-runner VM replace the box cannot yet run itself — the attended verb is proven. 2026-10-07: FU-305 minted for the box loops a devbox bump wedged — sentinel silent). (2026-10-05: FU-304 minted for the laptop CP that cannot hold the apiserver — the sizing lever is the operator's, the detector shipped first (PR#2264). 2026-10-03: FU-303 minted for the etcd/scheduler/controller-manager scrape gaps the ADR-148 upstream classification found. 2026-10-02: FU-299 minted for Longhorn having no backup at all, FU-300 for the box's window-blind apply loop, FU-301 for helm_release applies (evidence first), FU-302 for the box's missing Prometheus-free view of the cluster. 2026-09-29: FU-298 minted for the OPNsense plays not converging a FRESH router (found by the FU-297 test VM). 2026-09-29: FU-297 minted for the OPNsense test VM on nx-02 that validates router-config PRs against a real 26.1 API (#2033 first). 2026-09-28 night: FU-295 minted for the box sentinel never reporting on homelab goal/** PRs (found by the ADR-142 control drill), FU-296 for governance-lint's untested worker match (found by drill D3). 2026-09-28: FU-294 minted for the npm Renovate lane no fixer ride can serve (lockfile regeneration needs a registry, homelab's claim egress is `none`, no baseline npm mirror) — #2032 parked on a human; FU-293 minted for the flat `scripts/` directory that path-based CODEOWNERS rules cannot cut, the iac-lane.md debt parked 2026-08-12. 2026-09-27: FU-292 minted for the runtime-major adoptables harvest gap — a dependency PR has no container, so the lens's follow-up bullets land nowhere. 2026-09-27: FU-291 minted for late-round reviewer findings. 2026-09-25: FU-290 minted for the homelab-agents GraphQL pool exhaustion under Renovate PR churn (the detector fix is PR#1979). FU-289 minted for nx-02 NUMA pressure swapping CI memory after wk-04 PCI passthrough. 2026-09-24: the counter read FU-288 after FU-288 was minted — corrected by the fu-sweep. 2026-09-23: FU-287 minted for the kernel-oops counter re-counting old
-  lines on every Alloy restart, measured at the belt's own acceptance; FU-286 minted for the box's talosctl trailing the fleet by a
-  minor, which devbox cannot resolve past yet — found by the belt's own FAIL, which nothing read;
-  FU-285 minted for the replica co-location a disk pull
-  caused, which `replica-replenishment-wait-interval` did NOT prevent; FU-284 minted for
-  fleet-wide disk-health metering — nothing watched any drive's SMART and the fleet buys used
-  drives with disclosed defects; FU-283 minted for the hung-CI-run watchdog, from oracle's
-  fleet-strike handoff; FU-282 minted for the origin mark's `wg.`-named egress
-  record, deferred because it needs a live OPNsense apply; FU-281 minted for the goal-checkpoint trigger side waking on
-  nothing — operator's fix; **FU-280 is taken by the registry-backend spike, PR #1905 in flight**.
-  2026-09-24: FU-288 minted for `node-maintenance` having no IPMI/BMC power path, found when nx-01 would not boot after a drive fit.
-  2026-09-22: FU-279 minted for the uncollected Garage-side multipart debris, found running the registry GC by hand; FU-278 minted for the rollout's missing workload-health hold; FU-277 minted for the Talos 1.14 DHCP search-domain → loopback trap; FU-276 minted for the reconciler's failure paths found on nx-01 in the first box-run rollout; FU-275 minted for the canary override's seed-image churn; FU-274 minted for first-party images off the ghcr pull-through mirror; FU-273 minted for the substrate rollout's missing soak/halt + version-split attribution. 2026-09-21: FU-269..272 minted for ADR-139 (broker split, agent-gateway, gateway HA) + the vendor-status split; FU-268 minted for the CP-divergence/undeclared-component detector (#1845); FU-266 minted for the single CI runner VM (pve window), FU-267 for cilium-agent at its 512 Mi limit; FU-265 minted for wk-metal-04's unparseable firmware boot entry, found by the worker rollout; FU-264 minted for the Talos API CA rotation the public-master talosconfig leak makes necessary; FU-263 minted for the nocloud-VM substrate-upgrade fork found bumping the CPs; FU-262 minted for wk-metal-02's now-misleading name, deferred to its next reinstall.
-  2026-09-20: FU-261 minted for the PXE chainload gap found reinstalling wk-metal-02; FU-260 minted for the Argo controller's apiserver-restart
-  hot-loop flooding Loki; FU-259 minted for `talos_cluster_kubeconfig` rendering a stale
-  endpoint while plan reads clean; FU-258 minted for Cilium dropping the `kubernetes` Service
-  backend on an apiserver restart, parked behind the 1.20.2 upgrade; FU-257 minted for the ownerless loop-CNP enforce flip;
-  FU-256 minted for the worker-rides-into-`<stack>-agents`
-  question, from oracle's corpus-bucket handoff; FU-255 minted for the mirror floating-tag
-  revalidation audit, homelab#1739/#1779/#1796.
-  2026-09-18: FU-254 no detector for a substrate version going stale or EOL, FU-253 the VMs' generic+stale declared `install.image` — both from the upgrade-verb probes; FU-252 the management-apply refusal has no detector — it stood four days and 1101 ticks unseen. 2026-09-17: FU-251 the opencode.ai re-park after the session header proved wrong, FU-250 the RUM 403 wedging the consumer Workspace red, found at FU-206's build. 2026-09-16: FU-246 the workers' Talos version, FU-247 the kernel-oops alert, FU-248 the targeted-apply guard, FU-249 the responder pause; FU-242 the tofu-controller spike, FU-243 the CP endpoint VIP, FU-244 transient PXE flags out of git — the box-first program, ADR-132/-133. 2026-09-15: FU-241 minted for the shared pve/nx-02 SSH seed key, #1718. 2026-09-13: FU-240 minted for the box↔jail devbox version skew; FU-239 minted for the read-all token's standing group-order permutation; FU-238 minted for the box planning tofu/github; FU-237 minted for the management sentinel build, ADR-131; FU-236 minted for the sentinel-App cutover, ADR-130. 2026-09-12: FU-235 minted for the kata-label drift; FU-234 minted for the homeless Optane/`fast` tier after thinkcentre left cluster duty. Previously 2026-09-10: FU-229 minted for the Garage SLO/churn loose end; a SEVENTH mis-mint of the 09-07 shape — a grep for `\*\*FU-228\*\*` matched THIS line and the author minted 229; renumbered before merge. The counter lagged a SIXTH time — it read FU-214 while FU-215 was live; before that it read FU-209 while FU-210..212 were live — FU-200/FU-201 minted 2026-09-01 while it read 200; before that FU-190..194 / FU-183/FU-185. ⚠ 2026-09-07 was the OPPOSITE failure and is worth its own line: the counter was CORRECT at FU-223, and the author minted FU-224 anyway — having grepped `FU-[0-9]{3}` and matched this very line, reading the counter's own value as an existing entry. Caught in review, renumbered. Grep for a `**FU-NNN**` ITEM, never a bare id, and trust this line.). Burned ids (issued, then retracted without ever being work) are declared
-  right here in the form `FU-NNN burned — <why>`, permanently — the declaration IS the record, and
-  the lint reads this line so a reference to a burned id doesn't register as dangling:
-  **FU-122 burned** — filed then retracted 2026-07-31 as already-shipped (ADR-093).
-  **FU-226 burned** — minted 2026-09-08 for a pve GPU swap, retracted the same hour: a hardware
-  want, not a platform loose end — it lives in the private hardware repo (R9), homelab has no stake.
-  **FU-141 burned** — filed 2026-08-05 for un-reaped ephemeral OpenRouterKey CRs, retracted the
-  same day: already **openrouter-operator#10**, and a fixer-enabled repo's own issue is where that
-  belongs (routing table) — the prior-art grep covered this tracker but not the repo's issues.
-  **FU-175 burned** — skipped in numbering, never issued: FU-176/FU-177 were filed without
-  touching the counter (found by the PR#596 review reconciling it, 2026-08-19).
+  Next free id: **FU-331**. The counter line carries the number and nothing else: why an id was
+  minted is the item's own text and `git log`. Ids never issued or retracted the day they were
+  filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
   `- **FU-NNN** *(archived YYYY-MM-DD)* — …` and `- **FU-NNN** — … *(archived YYYY-MM-DD)*` are
   read by the freshness check. Prefer the first; it sorts and scans better.
@@ -96,47 +69,8 @@ tracker.
   shortfalls go to the governing repo's `specs/` as id-free `⚑ gap` flags (ADR-086, oracle-fleet
   ADR-OF-003); coordinator session findings go to the TICK-LOG.
 
-_Last updated: 2026-11-23 (fu-sweep after /board-sweep 10-31→11-23: machine lane reconciled since 10-24, ALL sections classified by 4 slice subagents — island-first, no corpus load. **Archived (8):** FU-314, FU-186, FU-286, FU-290, FU-170, FU-181, FU-251, FU-095. **Moved to island issues (5):** FU-307→#3711, FU-310→#3712, FU-324→#3713, FU-174→#3714, FU-058→#3715. **Soaks:** FU-013 router leg ACCEPTED, FU-319 soak clean, FU-249(g) proven. FU-314 done (#3718). 24 archive entries expired. 130 → 117 open.)_
-slice subagents, machine lane reconciled since 09-24, Agents classified WITHOUT the corpus load
-(operator-typed only), so design-shaped agents items were left untouched. **Archived (10):** FU-246,
-FU-212, FU-129, FU-219, FU-154, FU-148, FU-150, FU-224, FU-097, FU-151 (+FU-173/149/184 expired). **Soaks FAILED:**
-FU-134 (both real-ride `/search` calls timed out), FU-102 (6/28 probe ticks die at max-turns inside a
-Succeeded workflow). **PRs:** #2198, #2201, sleep-tracking#168, snore-recorder#43 + #2199 (FU-244),
-circles#97 (FU-151) merged; #2200 (Argo v4.0.8, FU-198/FU-260) unarmed — a live controller restart.
-Previous 2026-09-24 (fu-sweep over **Hardware & nodes + GitOps & platform**, the two fastest-growing
-sections since 08-25; the Agents block was out of scope. **Archived:** FU-215 (quiet 8 d after the do-ip6 fix),
-FU-203 (the 09-23 GC took the bucket 19.6→9.8 GiB), FU-076 (now a detector, `MgmtNodeInstallDrift`).
-**Soak FAILED, re-scoped:** FU-224 (bucket-sync still 58–70 % throttled at 2 CPU → it is CPU-bound).
-**Re-scoped on evidence:** FU-192 (b) answered — the largest tenant peaks at 1.23 MB/s against 8, so the
-limit stays; FU-235 (all 7 axes 0 on 13 nodes → only `install_disk` left); FU-208 (the pve hold is
-gone at 48 %); FU-274 (the store is the fs volume now). **DO-NOW:** FU-286's talosctl pin → PR#1963.
-FU-288 moved into its section, and the counter was corrected. Previous 2026-08-25 (fu-sweep after the evening board-sweep, machine-lane reconciled by
-substance: **FU-149 archived** — the 14d read says ordinary days 0–6, the cap bound only on real
-storm days; **FU-168's (a) soak read FAILED** — cron-woken dispatches persist (2 and 5 in 24h),
-the emitter hunt is live on #459; **FU-147 fired live 2026-08-24 and mis-fired** — the landing-PR
-class fixed via #868→PR#873, one clean organic fire still owed; FU-058 re-fire DELIVERED r1
-(PR#918) + the batch filed #927–#932; FU-093's Garage-metrics leg queued as #934, fstrim
-scheduled PR#925; FU-102's first enablement = platform, wedged on #933 (checkpoint counts the
-post-launch bucket as an open child — G-B cannot assemble); FU-173 pinned + archived. Previous
-2026-08-11 (fu-sweep over the Observability & evidence subsection, after the
-first board-sweep: **FU-058 corrected** — the 08-10 "guard-refused" reading was false, five
-latent retro-lane bugs fixed + first report DELIVERED (PR#246); **FU-133 pointer-ized** —
-remaining legs (a)/(c) queued as homelab#252/#253 (#253 blocked-by #244); FU-159 + FU-158 to
-the operator (FU-158's self-test pattern hit its third instance); FU-164/140/160/102/067 still
-valid; out-of-scope flags for the next pass: FU-147, FU-144 (Merge-path/Dispatch). Previous
-pass 2026-08-07 (fu-sweep over the Dispatch + Merge-path subsections: **FU-111
-archived** — body-line dep reader retired after native edges proven flowing, oracle-fleet#84
-migrated first; FU-133's set-pass watch VERIFIED on the first live ≥2 set (#68 vs #118, correct);
-FU-143 UNBLOCKED (#34 in the pinned image) — re-soak gated on homelab#118; FU-146 2-of-3 clauses
-proven live via Loki; FU-144/FU-150 pointer-ized. Previous 2026-08-06 (docs-cleanup comb:
-FU-130 re-scoped after its three merges, FU-106
-widened to own the schema-blind kinds, FU-046/FU-102 pointers corrected, **FU-144 filed**.
-Previous pass 2026-08-05 (bug sweep before the next stack launch): archived FU-068, FU-120,
-FU-128, FU-132, FU-138, FU-139; FU-127/130/131/134 part-shipped and re-scoped in place; new gates
-`stack-lint` KEY-01/KEY-02/PVC-01/CACHE-01 + `devbox run model-id-test`. Pass 2026-08-03:
-six OVERSIZE items pointer-ized into
-`docs/agents/{iac-lane,issue-authoring,observability-and-retro,model-routing}.md` +
-`docs/storage-ledger.md`)._
+_Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep did is its commit and
+`agents/coordinator/TICK-LOG.md`._
 
 ## Secrets (the "secret cleanup" track)
 
