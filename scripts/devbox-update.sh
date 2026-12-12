@@ -60,6 +60,17 @@
 # revs move, each reachable from its declared branch upstream).
 # `flake_moves` is the self-test's seam.
 #
+# THE KNOWN ISSUES (operator ruling 2026-12-12: a recorded known issue instead of a hand pin — a pin
+# never moves on its own). `<DEVBOX_DIR>/known-issues.json` beside the lock lists upstream bugs that
+# touch a package (`{"issues": [{package, upstream: "owner/repo#n", since, symptom, workaround}]}`).
+# After the cache hold, each entry's upstream issue is read (`gh api …/issues/<n>`, state only) and
+# decided (`known_issue_decide`): closed AND this pass moved the package's version → the entry leaves
+# the file in THIS PR; closed but unchanged → kept until a version move; open → kept (a moved version
+# "may still be affected"); a failed read → kept, never removed. The decisions are a body section the
+# migration lens reads (agents/lenses/migration.md §Lock bumps): a listed open issue is KNOWN, not a
+# reason to pin. Absent file → the step does nothing; any error warns and leaves the file untouched.
+# `known_issue_state` (stub `gh`) and `known_issues_step` are the self-test's seams.
+#
 # Env: GH_TOKEN (contents + pull_requests write on $REPO — a homelab-renovate App token),
 #      REPO (owner/name), DEVBOX_DIR (subdir holding devbox.json; default ".", agent-runtime = "agent-base").
 # Needs: devbox (on PATH — the workflow sets up single-user Nix), git, gh (the workflow adds it via
@@ -206,6 +217,75 @@ sync_island_lock() {
   local tmp; tmp="$(mktemp)"
   jq --slurpfile r "$1" '.packages |= with_entries(if $r[0].packages[.key] != null then .value = $r[0].packages[.key] else . end)' "$2" > "$tmp" && mv "$tmp" "$2"
 }
+# THE KNOWN ISSUES (header): the per-entry decision, the upstream read,
+# and the step that rewrites `<DEVBOX_DIR>/known-issues.json` and renders its body section.
+# known_issue_decide <entry-json> <old-lock-json> <new-lock-json> <upstream-state> → one line
+# "<decision><TAB><plain words>". Pure (jq only). <upstream-state> is `open`, `closed`, or anything
+# else = the read failed. The package's versions are those of every lock key `<package>@<anything>`.
+#   kept         the package is not in the NEW lock — nothing to judge (checked first)
+#   unread       the upstream read failed — the entry stays (an error is never read as "closed")
+#   removed      closed AND the package's version moved between the old and the new lock
+#   kept-closed  closed, version unchanged — removed by the first pass that moves the version
+#   kept-open    still open (when the version moved: the new version may still be affected)
+known_issue_decide() {
+  jq -rn --argjson e "$1" --argjson old "$2" --argjson new "$3" --arg st "$4" '
+    def vers($l): [ ($l.packages // {}) | to_entries[] | select((.key | sub("@[^@]*$"; "")) == $e.package)
+                    | .value.version // "?" ] | unique | join(", ");
+    vers($old) as $ov | vers($new) as $nv
+    | ($ov != $nv) as $moved
+    | (if $moved then "\(if $ov == "" then "none" else $ov end) → \($nv)" else $nv end) as $v
+    | if $nv == "" then "kept\tpackage not in the lock — kept"
+      elif ($st | IN("open", "closed") | not) then "unread\tupstream state could not be read — kept (a failed read never removes an entry)"
+      elif $st == "closed" and $moved then "removed\tupstream closed and the version moved (\($v)) — entry removed in this PR"
+      elif $st == "closed" then "kept-closed\tupstream closed, version unchanged (\($v)) — kept; removed on the next version move"
+      elif $moved then "kept-open\tupstream still open, version moved (\($v)) — kept: the new version may still be affected"
+      else "kept-open\tupstream still open (\($v)) — kept" end'
+}
+# known_issue_state <owner/repo#n> → `open` | `closed`, or nothing when the read failed or the reference
+# is malformed. `gh` with the job's GH_TOKEN — the self-test's seam (it stubs `gh` on PATH).
+known_issue_state() {
+  local ref="$1" st
+  [[ "$ref" =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$ ]] || return 0
+  st="$(GH_TOKEN="${GH_TOKEN:-}" gh api "repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/${BASH_REMATCH[3]}" --jq .state 2>/dev/null)" || return 0
+  case "$st" in open|closed) echo "$st" ;; esac
+  return 0
+}
+# known_issues_step <known-issues-file> <old-lock-file> <new-lock-file> [<display-path>] → the body
+# section on stdout (nothing for an absent file or an empty list); rewrites the file without the
+# `removed` entries (`jq --indent 2`; all removed → `"issues": []`, the file stays). Fail-safe: any
+# error prints a ::warning:: on stderr, leaves the file untouched and returns 0 — never fails the run.
+known_issues_step() {
+  local f="$1" shown="${4:-$1}" old new n i entry pkg up st line dec words tmp keep="[]" body=""
+  [ -f "$f" ] || return 0
+  _ki_fail() { echo "::warning::[${REPO:-?}] known issues ($shown): $1 — file left untouched" >&2; }
+  n="$(jq -e '.issues | if type == "array" then length else error("issues is not a list") end' "$f" 2>/dev/null)" \
+    || { _ki_fail "not a {\"issues\": [...]} document"; return 0; }
+  [ "$n" -gt 0 ] || return 0
+  old="$(jq -c . "$2" 2>/dev/null)" || old='{}'
+  new="$(jq -c . "$3" 2>/dev/null)" || { _ki_fail "cannot read the lock $3"; return 0; }
+  for ((i = 0; i < n; i++)); do
+    entry="$(jq -c ".issues[$i]" "$f")" || { _ki_fail "cannot read entry $i"; return 0; }
+    pkg="$(jq -r '.package // empty' <<<"$entry")"; up="$(jq -r '.upstream // empty' <<<"$entry")"
+    [ -n "$pkg" ] || { _ki_fail "entry $i has no package"; return 0; }
+    st="$(known_issue_state "$up")"
+    line="$(known_issue_decide "$entry" "$old" "$new" "$st")" || { _ki_fail "cannot decide $pkg"; return 0; }
+    dec="${line%%$'\t'*}"; words="${line#*$'\t'}"
+    [ "$dec" = removed ] || keep="$(jq -c --argjson e "$entry" '. + [$e]' <<<"$keep")" || { _ki_fail "cannot keep $pkg"; return 0; }
+    if [[ "$up" =~ ^([^/#]+/[^/#]+)#([0-9]+)$ ]]; then
+      up="[$up](https://github.com/${BASH_REMATCH[1]}/issues/${BASH_REMATCH[2]})"
+    else up="\`${up:-no upstream}\`"; fi
+    body+="- \`$pkg\` — $up — $words"$'\n'
+  done
+  if [ "$(jq length <<<"$keep")" != "$n" ]; then
+    tmp="$(mktemp)"
+    jq --indent 2 --argjson k "$keep" '.issues = $k' "$f" > "$tmp" 2>/dev/null && jq -e . "$tmp" >/dev/null 2>&1 \
+      && mv "$tmp" "$f" || { rm -f "$tmp"; _ki_fail "cannot rewrite"; return 0; }
+  fi
+  printf '### Known issues (`%s`)\n\n' "$shown"
+  printf 'Recorded upstream bugs (`scripts/devbox-update.sh` §KNOWN ISSUES): an entry leaves the file in the weekly PR that moves its package once the upstream issue is closed; an open issue listed here is known, not a reason to pin.\n\n'
+  printf '%s' "$body"
+  return 0
+}
 [ "${DEVBOX_UPDATE_LIB:-0}" = 1 ] && return 0
 
 REPO="${REPO:?set REPO=owner/name}"
@@ -268,6 +348,14 @@ if [ -z "$(git status --porcelain -- "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR"} ${F
   echo "[$REPO] devbox.lock already current — nothing to do"; exit 0
 fi
 
+# The known issues (header): after the cache hold, so the decisions read the lock actually proposed.
+KI_FILE=""; KI_SECTION=""
+if [ -f "$DIR/known-issues.json" ]; then
+  KI_FILE="known-issues.json"; [ "$DIR" = "." ] || KI_FILE="$DIR/known-issues.json"
+  KI_SECTION="$(known_issues_step "$KI_FILE" "$WORK/old.lock" "$DIR/devbox.lock" "$KI_FILE")" \
+    || { echo "::warning::[$REPO] known issues step failed — $KI_FILE left as it was"; KI_SECTION=""; git checkout -q -- "$KI_FILE" 2>/dev/null || true; }
+fi
+
 # The three move lists over the lock diff (lock_moves above): MAJORS decides the lane; the other two
 # are the second body section the lens reads.
 LOCK="devbox.lock"; [ "$DIR" = "." ] || LOCK="$DIR/devbox.lock"
@@ -295,7 +383,7 @@ LINES="$(jq -r '.lines[]' <<<"$MOVES")"
 git config user.name "homelab-renovate[bot]"
 git config user.email "homelab-renovate[bot]@users.noreply.github.com"
 git checkout -q -B "$BRANCH"
-git add "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR/devbox.lock" "$VS_DIR/devbox.json"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} ${ISLAND_LOCK:+"$ISLAND_LOCK"} $GEN_FILES
+git add "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR/devbox.lock" "$VS_DIR/devbox.json"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} ${ISLAND_LOCK:+"$ISLAND_LOCK"} ${KI_FILE:+"$KI_FILE"} $GEN_FILES
 git commit -q -m "chore: devbox update — align the toolchain lock (FU-022)" \
   -m "Weekly synchronized devbox.lock bump so shared tools resolve to the same version across repos (nix cache + agent-base bake hits)."
 git push -q --force origin "$BRANCH"
@@ -313,6 +401,7 @@ G17_SECTION="$(lock_moves_section "$DOWNGRADES" "$LINES")"
 [ -z "$FLAKE_SECTION" ] || G17_SECTION="$(printf '%s\n\n%s' "$G17_SECTION" "$FLAKE_SECTION")"
 HELD_SECTION="$(cache_hold_section "$HELD")"
 [ -z "$HELD_SECTION" ] || G17_SECTION="$(printf '%s\n\n%s' "$G17_SECTION" "$HELD_SECTION")"
+[ -z "$KI_SECTION" ] || G17_SECTION="$(printf '%s\n\n%s' "$G17_SECTION" "$KI_SECTION")"
 LANE="$(lock_lane "$MOVES")"   # arm | human <pkg: old → new …>
 if [ -n "$MAJORS" ] && [ "$LANE" != arm ]; then
   TITLE="chore: devbox update — MAJOR bump, human review (align toolchain lock)"

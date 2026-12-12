@@ -160,6 +160,14 @@ crossing (opentofu — `lock-lane: human — …`), where your four headings fee
 **Graduation:** the first time a listed move turns out to have mattered, say so under `## Evidence` —
 that class then joins the `major` gate the ADR-141 way (one `matchPackageNames`/gate line, operator-direct).
 
+**Recorded known issues.** When the repo carries `known-issues.json` beside the lock, an upstream issue
+listed there is RECORDED: name it under `## Known issues` as recorded, with the decision the body's
+**Known issues** section states for it — by itself it is not a reason for `--request-changes`. The
+weekly job reads each entry's upstream state and drops the entry once the issue is closed and the
+package's version moved (`scripts/devbox-update.sh` §KNOWN ISSUES). An UNRECORDED open upstream issue
+that touches our usage is still an adaptation to request — and the adaptation is an entry in that
+file, never a version pin: a pin never moves on its own.
+
 ## Verdict
 
 `--approve` only once every breaking change is N/A or handled in the diff, the known-issues read

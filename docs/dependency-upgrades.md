@@ -457,6 +457,16 @@ stands in for a stage is §What is still manual.
   named: one reverted version holds the WHOLE weekly PR red (one lock, all packages) — the lever
   out is a `devbox.json` pin of that one package, or an `exonerated-locks:` line on the revert
   when the chain blamed a package that was not the cause.
+- **Class 7 known issues replace hand pins (operator ruling 2026-12-12).** An open upstream bug in a
+  locked tool is recorded in `known-issues.json` beside that repo's `devbox.lock` (package, upstream
+  `owner/repo#n`, since, symptom, workaround — the first one is agent-runtime's
+  `agent-base/known-issues.json`, ripgrep's BurntSushi/ripgrep#3642), not in a `devbox.json` version
+  pin, which never moves on its own. The weekly job ([`scripts/devbox-update.sh`](../scripts/devbox-update.sh)
+  §KNOWN ISSUES) reads each entry's upstream state after the cache hold: closed AND the pass moved
+  the package's version → the entry leaves the file in that same PR; closed but unchanged → kept
+  until a version move; open → kept; a failed read → kept. The decisions are a **Known issues** body
+  section, and the migration lens treats a listed open issue as known, not as a reason to request
+  changes ([`agents/lenses/migration.md`](../agents/lenses/migration.md) §Lock bumps).
 - **Platform-specific review question the app lanes don't ask:** *does this bump violate a platform
   invariant?* The ip-plan ranges (ADR-088), storage caps (ADR-089,
   [`storage-ledger.md`](storage-ledger.md)), the `bgp=advertise` label contract, secret
