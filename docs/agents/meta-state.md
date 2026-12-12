@@ -33,10 +33,18 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `gitsyncmarks` token is revoked (the extension holds the bot's — no bot-authored commit seen yet, newest is 12-10);
   #4361 merged in a window, Forgejo restarted, a `jail-games` token's fork answers 409 "reached maximum limit";
   claude-jail #22 MERGED, pulled and launched end to end (`life-codex --shell`: refs over HTTPS with the bot's
-  token, revoked on exit, list empty after). OPERATOR: (1) FU-330 ruling; (2) #22's open HIGH:
+  token, revoked on exit, list empty after). FU-330 is ruled (pickup below). OPERATOR: #22's open HIGH:
   the `platform` stack jail mounts the homelab checkout read-write, so it can rewrite what the host launcher runs
   (mint helper, `tofu/kubeconfig`) — closing it means that jail stops mounting the host checkout read-write
   (operator ruling). `games`/`kindergarten`/`school` are still mono aliases: their bots apply only once launched scoped.
+- **⚑ PICKUP (2026-12-12 — registry push per path, FU-330).** LIVE: nginx per-path users (#4404, restart 20:47Z in
+  a window, live proof 40/40), the four Forgejo sites publish as their own user (#4432; access log shows each
+  user's 201s, pods rolled). OPEN: homelab#4434 (eso-guard + oracle-fleet sync row) approved, `ci` green, waits on
+  the `iac-sentinel` status (queue, #4433); when it merges ARM oracle-iac#1247 (left unarmed on purpose — the
+  guard denies the new key before #4434), then OPERATOR on the host: `devbox run github-secrets-sync -- --repo
+  teststuffstash/oracle-fleet` (the jail PAT has no Secrets permission). Then FU-330's tail: fallback removal,
+  `releaser` rotation (breaks agent-runtime/agent-coordinator pushes until re-synced), the `ci.yaml` step
+  (operator-direct), and ADR-121 still names one push credential.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
