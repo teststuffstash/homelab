@@ -21,10 +21,12 @@ Plus, the repos themselves are managed here (fully, not click-ops):
   `SECURITY.md` (source: `files/SECURITY.md` — the disclosure policy's only home) + GitHub private
   vulnerability reporting on every public repo — done by `scripts/github-tf.sh` after each successful
   `apply` (an API PUT per repo: no provider resource, and the sentinel refuses provisioners).
-- **Outsiders off** (`scripts/github-tf.sh`, same after-apply loop): every public repo is limited to
-  collaborators: no issues, PRs or comments from outside accounts, because that text reaches the agents
-  and the [management box](../../docs/management-box.md). GitHub caps the limit at six months and the provider has no resource for it,
-  so each apply re-asserts it and renews the expiry. The printed `until` date is the lapse date.
+- **Outsiders off** (`scripts/github-tf.sh`, same after-apply loop): every public repo lets only
+  collaborators open issues and PRs (GitHub's `issueCreationPolicy` / `pullRequestCreationPolicy`,
+  permanent repo settings), because that text reaches the agents and the
+  [management box](../../docs/management-box.md). No provider attribute exists and REST has only the PR
+  one, so the loop sets both through GraphQL `updateRepository` and checks the answer. Outsiders can
+  still comment on existing issues and PRs; the agents' comment trust predicate covers that.
 - **Deploy keys** (`deploy_keys.tf`): the rasmus-soot-cv write deploy key + its org PR-ruleset
   exclusion (#751; key material in the wallet, `homelab-cv-deploy/`).
 - **Agent labels** — NOT here anymore: `labels.tf` was retired 2026-08-04 (FU-068); the whole
