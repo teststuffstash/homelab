@@ -75,7 +75,9 @@ We bootstrap against **GitHub** so there's no Forgejo/Postgres dependency on Arg
 git source. Forgejo is the GitHub-major-outage FALLBACK only, never the live read path (FU-007, operator
 ruling 2026-09-13) — this recipe is a documented emergency procedure, not a plan:
 
-1. Configure a pull-mirror of `teststuffstash/homelab` on `forgejo.teststuff.net`.
+1. The copy already exists: `teststuffstash-mirror/homelab` on `forgejo.teststuff.net`, pushed from
+   GitHub every 6 h by `argocd/resources/github-mirror/` (ADR-173) — check it is fresh first
+   (`GithubMirrorRepoStale` / `GithubMirrorRunFailing` quiet). It is private, so step 2 is required.
 2. Deliver a Forgejo read credential to ArgoCD via an `ExternalSecret` (now that ESO works).
 3. Change `var.argocd_repo_url` (and the `repoURL` in the child apps) to the Forgejo URL,
    `tofu apply`, let ArgoCD re-sync from Forgejo. After that ArgoCD survives GitHub/WAN down.
