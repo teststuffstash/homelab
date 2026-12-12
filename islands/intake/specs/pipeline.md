@@ -74,14 +74,14 @@ Legend: each row is an issue list of one open issue, number 7, served through `I
 
 #### The counts, and a read that failed
 
-| description | island | issue list | counts? | items? | stderr starts with? | exit? |
+| description | island | issue list | counts? | items? | stderr? | exit? |
 |---|---|---|---|---|---|---|
 | counts-name-every-state | `scan` | #7 `scan island: a`, labels `agent/queued`; #8 `scan island: b`, labels `agent/blocked`; #9 `scan island: c`, no labels, no comments; #10 `launch island: d`, labels `agent/queued` | `{"queued":1,"riding":0,"review":0,"blocked":1,"breaker":0,"standing":0,"unruled":1}` | numbers 7, 8, 9, in that order | not read | 0 |
 | no-members | `scan` | `[]` | `{"queued":0,"riding":0,"review":0,"blocked":0,"breaker":0,"standing":0,"unruled":0}` | `[]` | not read | 0 |
 | unknown-island ⚖ | `nosuch` | `[]` | — | — | `intake-select: no membership row for island 'nosuch'` | 2 |
-| issue-list-unreadable | `scan` | the seam names a file that does not exist | — | — | `intake-select:` | 2 |
+| issue-list-unreadable | `scan` | the seam names a file that does not exist | — | — | `intake-select: …` | 2 |
 
-Legend: `island` = the `--island` value; `scan` and `launch` are the islands of the legend above. `issue list` = what `INTAKE_ISSUES_JSON` serves: open issues, each with its number, title and labels, no `Touches`, and no comments unless stated; `[]` = an empty list. `counts?` = the `counts` object, whole. `items?` = the numbers of `items`, in order. `—` in `counts?` and `items?` = nothing on stdout. `stderr starts with?` = the text stderr's one line starts with (in `unknown-island` it is the whole line), `not read` = not asserted. `exit?` = the exit status.
+Legend: `island` = the `--island` value; `scan` and `launch` are the islands of the legend above. `issue list` = what `INTAKE_ISSUES_JSON` serves: open issues, each with its number, title and labels, no `Touches`, and no comments unless stated; `[]` = an empty list. `counts?` = the `counts` object, whole. `items?` = the numbers of `items`, in order. `—` in `counts?` and `items?` = nothing on stdout. `stderr?` = stderr's one line, whole; a cell ending in `…` = the line starts with the text before `…`; `not read` = not asserted. `exit?` = the exit status.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
