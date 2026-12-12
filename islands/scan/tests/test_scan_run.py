@@ -1,6 +1,7 @@
-"""SCAN-LANE-WALK, the pass entry (specs/scan-decision.md), over the recorded world `issue-board`.
+"""SCAN-LANE-WALK, the pass entry (specs/scan-decision.md), over the recorded worlds `issue-board` and `pr-board`, served together.
 
-One case per row of `What does one pass print?`, id = the description cell verbatim; every other header cell a
+One case per row of `What does one pass print?` and of `What does one pass print for a worker pull request with
+CHANGES_REQUESTED?`, id = the description cell verbatim; every other header cell a
 parameter read through tests/page.py and decoded here. The legend's state is applied as value overrides on the
 recorded world. Unlabelled cases hold what the page marks "unverified, no row".
 """
@@ -21,6 +22,7 @@ from .world import World
 TABLES = tables(SPECS / "scan-decision.md")
 QUESTION = "What does one pass print?"
 WORLD = "issue-board"
+ALSO = "pr-board"
 REPO = World(WORLD).provenance["repo"]
 RECORDED = json.loads((World(WORLD).dir / "issue-list.json").read_text("utf-8"))
 INDEX = {e["number"]: i for i, e in enumerate(RECORDED)}
@@ -28,6 +30,14 @@ HOLDER, QUEUED = 3448, 3887
 ISSUE_READ = f"api.issues.{QUEUED}.json"
 HOLDER_READ = f"api.issues.{HOLDER}.json"
 NAMES, CASES = params(TABLES, QUESTION)
+PR_QUESTION = "What does one pass print for a worker pull request with CHANGES_REQUESTED?"
+PR_NAMES, PR_CASES = params(TABLES, PR_QUESTION)
+PR_LIST = f"{ALSO}/pr-list.json"
+PR_PROBE = f"{ALSO}/pr-view-3557.commits,reviews.json"
+PR_EDITED = f"{ALSO}/api.graphql.a904c9bffcad.json"
+WORKER = "app/homelab-agents-1234"
+CR_UNIT = "changes-requested|homelab|pr-3557"
+CR_BASE = "goal/3490-scan-island-worlds"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 PR_NUMBER = 910001
 UNIT = f"queued-dispatch|homelab|issue-{QUEUED}|build"
@@ -40,9 +50,12 @@ LINES = {
     "cap": f"hold transient pr-cap-per-base {REPO}#{QUEUED} base=goal/x armed=3 cap=3",
     "redispatch": "spawn c4c5-redispatch|homelab|issue-3448|fix master",
     "undecidable": f"report c4c5-undecidable {REPO}#{HOLDER}",
+    "fix-round": f"spawn {CR_UNIT} {CR_BASE}",
+    "rereview": f"report changes-requested-rereview-pending {REPO}#3557",
+    "blocked": f"report changes-requested-blocked {REPO}#3557",
     "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
-ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY")
+ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY", "WORKER_AUTHOR")
 FOUR = "GUARDED='argocd/platform/arc-runners\\.yaml|agents/coordinator/reflexes-argo\\.yaml|agents/coordinator/sentinel-argo\\.yaml|argocd/platform/openrouter-operator\\.yaml'\n"
 THREE = "GOVERNANCE='^(\\.agents/|scripts/node-maintenance\\.sh$|policy/)'\n"
 FAULTS = {"#3887's issue read fails": ISSUE_READ, "#3448's issue read fails": HOLDER_READ}
@@ -59,7 +72,7 @@ def body_of(touches: str) -> str:
 
 
 def board(holder_touches: str, age_s: int, armed: int, queued_touches: str = WALK, holder_base: str = "none") -> World:
-    w = World(WORLD)
+    w = World(WORLD, also=ALSO)
     for i, entry in enumerate(RECORDED):
         names = [x["name"] for x in entry["labels"]]
         swap = {"agent/queued": "agent/blocked", "agent/in-progress": "agent/blocked"}
@@ -116,12 +129,44 @@ def test_one_pass_prints(
     tmp_path, world, pr3887_touches, pr3448_touches, pr3448_base, pr3448_updated, live_workers, session_pods, live_worker_pods, armed_on_goal_x, fault,
     expected_lines, expected_exit,
 ):
-    assert world == WORLD
+    assert world == f"{WORLD}, {ALSO}"
     w = board(tick(pr3448_touches), int(pr3448_updated.removesuffix(" s")), int(armed_on_goal_x), tick(pr3887_touches), pr3448_base)
     if fault != "none":
         assert fault in FAULTS
         w.fault(FAULTS[fault], "fail")
     facts = {k: v for k, v in (("live_workers", numbers(live_workers)), ("session_pods", numbers(session_pods)), ("live_worker_pods", int(live_worker_pods))) if v is not None}
+    r = run(w, tmp_path, facts)
+    assert r.rc == int(expected_exit), r.stderr
+    if expected_lines == "unreadable":
+        assert r.stdout == ""
+        assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
+        return
+    assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
+
+
+def pr_board(w: World, author: str, labels: str, edited: str, fault: str) -> World:
+    """The legend's state of pull request #3557 on `pr-board`, as `build` of test_scan_pr_changes_requested.py applies it."""
+    i = next(k for k, pr in enumerate(json.loads((World(ALSO).dir / "pr-list.json").read_text("utf-8"))) if pr["number"] == 3557)
+    if author == "worker":
+        w.set(PR_LIST, (i, "author", "login"), WORKER)
+    if labels != "as recorded":
+        first = w.get(PR_LIST, (i, "labels", 0))
+        w.set(PR_LIST, (i, "labels"), [{**first, "name": tick(labels)}])
+    if edited == "before the verdict":
+        w.set(PR_EDITED, ("data", "repository", "pullRequest", "lastEditedAt"), "2026-11-19T22:20:00Z")
+    if fault != "none":
+        w.fault({"#3557's commit and review probe fails": PR_PROBE, "the changes-requested entry's open list read fails": PR_LIST}[fault], "fail")
+    return w
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(PR_NAMES), [c.values for c in PR_CASES], ids=[c.id for c in PR_CASES])
+def test_one_pass_prints_for_a_worker_pull_request(
+    tmp_path, world, pr3557_author, pr3557_labels, pr3557_body_last_edited, pr3448_touches, live_workers, live_worker_pods, fault, expected_lines, expected_exit,
+):
+    assert world == f"{WORLD}, {ALSO}"
+    w = pr_board(board(tick(pr3448_touches), 2000, 0), pr3557_author, pr3557_labels, pr3557_body_last_edited, fault)
+    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods)}
     r = run(w, tmp_path, facts)
     assert r.rc == int(expected_exit), r.stderr
     if expected_lines == "unreadable":
@@ -194,11 +239,13 @@ def test_two_queued_on_one_base_give_one_spawn(tmp_path):
     """The lower number's spawn only; the other's `unit` line leaves standard output."""
     root = tmp_path / "worlds"
     shutil.copytree(World(WORLD).dir, root / WORLD)
+    shutil.copytree(World(ALSO).dir, root / ALSO)
     other = 3885
     shutil.copy(root / WORLD / ISSUE_READ, root / WORLD / f"api.issues.{other}.json")
     shutil.copy(root / WORLD / f"api.issues.{QUEUED}.dependencies.blocked_by@per_page=100.json", root / WORLD / f"api.issues.{other}.dependencies.blocked_by@per_page=100.json")
     w = board("docs/intake/scan.md", 2000, 0)
     w.dir = root / WORLD
+    w.also_dir = root / ALSO
     reads = w.provenance["reads"]
     for entry in [e for e in reads if f"/{QUEUED}" in e["argv"][1]]:
         reads.append({**entry, "argv": [entry["argv"][0], entry["argv"][1].replace(f"/{QUEUED}", f"/{other}")], "file": entry["file"].replace(str(QUEUED), str(other))})

@@ -255,3 +255,30 @@ def test_a_graphql_call_that_is_not_a_recorded_query_is_unrecorded():
         World("pr-board").run(mutation)
     with pytest.raises(UnrecordedCall, match="unrecorded write"):  # no `query=` field at all
         World("pr-board").run(["gh", "api", "graphql", "-f", "owner=x"])
+
+
+# 6 — two recorded worlds of one repository served to one run
+
+
+def test_two_worlds_answer_one_read_of_each_in_one_run():
+    w = World("issue-board", also="pr-board")
+    first = next(r for r in World("issue-board").provenance["reads"] if r["argv"][0] == "pr")
+    second = next(r for r in World("pr-board").provenance["reads"] if r["file"] == "pr-list.json")
+    a = w.run(["gh", *first["argv"]])
+    b = w.run(["gh", *second["argv"]])
+    assert a.rc == b.rc == 0, a.stderr + b.stderr
+    assert a.stdout.encode() == (WORLDS / "issue-board" / first["file"]).read_bytes()
+    assert b.stdout.encode() == (WORLDS / "pr-board" / "pr-list.json").read_bytes()
+
+
+def test_an_override_of_the_second_worlds_answer_is_served():
+    w = World("issue-board", also="pr-board")
+    w.set("pr-board/pr-list.json", (0, "baseRefName"), "goal/zz")
+    argv = next(r["argv"] for r in World("pr-board").provenance["reads"] if r["file"] == "pr-list.json")
+    run = w.run(["gh", *argv])
+    assert json.loads(run.stdout)[0]["baseRefName"] == "goal/zz"
+
+
+def test_a_read_both_worlds_hold_is_refused():
+    with pytest.raises(ValueError):
+        World("pr-board", also="pr-board")
