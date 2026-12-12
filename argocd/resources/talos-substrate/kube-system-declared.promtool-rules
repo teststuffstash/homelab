@@ -1,0 +1,17 @@
+# HAND COPY of the kube-system-declared group in prometheusrule.yaml (this dir) — the drift pin in
+# scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name against the CR.
+# Re-render with:  devbox run -- yq '[.spec.groups[] | select(.name == "kube-system-declared") | del(.rules[].annotations)] | ... comments=""' prometheusrule.yaml
+# Loaded by kube-system-declared.promtool-test.
+groups:
+  - name: kube-system-declared
+    rules:
+      - alert: KubeSystemWorkloadUndeclared
+        expr: |
+          max by (namespace, kind, name) (
+            label_replace(label_replace(kube_daemonset_created{namespace="kube-system", daemonset!~"cilium|cilium-envoy"}, "name", "$1", "daemonset", "(.+)"), "kind", "DaemonSet", "", "")
+            or label_replace(label_replace(kube_deployment_created{namespace="kube-system", deployment!~"cilium-operator|coredns|hubble-relay|metrics-server"}, "name", "$1", "deployment", "(.+)"), "kind", "Deployment", "", "")
+            or label_replace(label_replace(kube_statefulset_created{namespace="kube-system"}, "name", "$1", "statefulset", "(.+)"), "kind", "StatefulSet", "", "")
+          )
+        for: 10m
+        # triage dig: who created it decides the fix — a CP's config or a forgotten declaration
+        labels: {severity: warning, triage: dig}
