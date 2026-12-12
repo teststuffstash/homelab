@@ -80,6 +80,14 @@ def _login(c: Any) -> Any:
     return user.get("login") if isinstance(user, dict) else None
 
 
+def _where(c: dict[str, Any]) -> str:
+    if c.get("line") is not None:
+        return f"{c.get('path')}:{c.get('line')}"
+    if c.get("original_line") is not None:
+        return f"{c.get('path')}:{c.get('original_line')}, outdated"
+    return f"{c.get('path')}"
+
+
 def _time(r: Any, key: str) -> str:
     if not isinstance(r, dict):
         return ""
@@ -133,11 +141,8 @@ def read_fix_round(repo: str, pr: int, issue_comments: Sequence[Any], read: Read
     if shown:
         lines += ["", "## Inline comments (file:line)"]
         for c in shown:
-            lines += [
-                "",
-                f"- **{_login(c)}** at {c.get('path')}:{c.get('line')} ({c.get('created_at')})",
-                "  " + (c.get("body") or ""),
-            ]
+            lines += ["", f"- **{_login(c)}** at {_where(c)} ({c.get('created_at')})"]
+            lines += ["  " + ln for ln in str(c.get("body") or "").splitlines()]
     reviews_md = "\n".join(lines) + "\n"
 
     conversation, _ = _read_list(conversation_call, repo, pr, read)
