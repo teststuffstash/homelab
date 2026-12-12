@@ -94,15 +94,6 @@ dig for days by being listed). Write the marker only when the cause is known; th
   --instance 192.168.2.58:9100 --device nvme1n1 --start 2026-12-06T00:00:00Z --end 2026-12-12T23:59:00Z` → verdict in
   docs/spikes/ephemeral-trim-cadence.md; revert `fstrim-nx-01` to `"47 3,15 * * *"` unless it says keep hourly (a PR);
   then carry the purchase ranking to the hardware repo's R2.
-- **⚑ PICKUP (2026-12-06 — jail-host scrape, the laptop detector).** LANDED: #4177 (PKI in ns monitoring —
-  certs Ready, app `jail-host-metrics` Synced/Healthy; DHCP pin pop-os e8:2a:ea:09:8a:58 → .165) + #4189
-  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). The pin is live on both
-  router nodes (Kea 12-09 by the second jail, dnsmasq 12-10 by the seat; 0 differences). WAITING ON OPERATOR: claude-jail
-  `tools/jail-metrics.sh init` → `/workspace/.node-exporter/server.crt`; `trust argocd/resources/jail-host-metrics/client-ca.crt`; `up`.
-  THEN: ScrapeConfig PR (job `jail-host-node`, host pop-os, 192.168.2.165:9100, HTTPS, ca = server.crt ConfigMap,
-  cert/keySecret = secret jail-host-scrape-client, serverName jail-node-exporter, minVersion TLS13, no alerts; pattern
-  ci-runner-metrics) → verify up == 1 + curl without client cert refused.
-
 - **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
   secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
   ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted

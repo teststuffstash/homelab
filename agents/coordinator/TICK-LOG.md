@@ -16409,3 +16409,10 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - #4299 (subagent build, unarmed): the move + every reader; render diff = tags only; all gates 0 (pre-push 1159/1159
   clauses, pin-only-lint-test 96, island-intake 433, chart-revert 45). New chart-revert rule for the shared file is a
   design point for the next session. DIRTY vs #4296 — rebase after #4298.
+
+## 2026-12-12 ~18:40Z — jail-host scrape LIVE (the laptop detector)
+- Operator ran claude-jail#20's `tools/jail-metrics.sh init` / `trust` / `up` on pop-os. From the jail: no client cert → refused
+  (curl 56); cluster client cert → metrics served. #4405 (server-cert ConfigMap + ScrapeConfig `jail-host-node`) merged,
+  ArgoCD Synced; Prometheus target `up`, `/boot` avail 102.8 MB (sda1 473 MB, two 141–203 MB initrds — the
+  operator's kernel upgrade was disk-full; cleared with MODULES=dep + old kernel purge; host rebuild/replacement = R13).
+  Meta-state pickup removed.
