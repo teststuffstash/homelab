@@ -19,6 +19,7 @@ and evidence: [docs/spikes/island-intake.md](../../docs/spikes/island-intake.md)
 | [`scripts/sitting.sh`](scripts/sitting.sh) | the launcher script: select → admit → the author session → rulings → lenses and repair → the label belt → receipt → the `/coordinate` ring |
 | [`scripts/claims-read.sh`](scripts/claims-read.sh) | the one read of the live AgentStack claims — where the stack islands are declared (§Stack islands) |
 | [`scripts/listed-push.sh`](scripts/listed-push.sh) | the list step's gauge of which islands the full walk holds — the gate that keeps `IslandIntakeStale` quiet for an island that left the list |
+| [`scripts/pipeline-publish.sh`](scripts/pipeline-publish.sh) | the pipeline publisher: every listed island's items, their states and waits (`intake-select.sh --source pipeline`) as one Pushgateway group, `island_intake_pipeline` — what the Islands dashboard reads |
 | [`scripts/facts-check.sh`](scripts/facts-check.sh) | the one test of "this facts file can carry a sitting", run by the launcher before any session and by the harness |
 | [`scripts/intake-wait-ledger.py`](scripts/intake-wait-ledger.py), [`scripts/intake-wait-cases.py`](scripts/intake-wait-cases.py) | the wait read's tally (which rule line is at the bar) and the recorded wait cases' validator |
 | [`scripts/experiment.py`](scripts/experiment.py) | the experiment block's loader: `load <file\|->` reads an issue body's `## Experiment` section and prints it as validated JSON, or exits with the first fault (`2` malformed, `3` `Experiment: none — <why>`, `4` neither) |
