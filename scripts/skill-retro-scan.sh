@@ -23,7 +23,7 @@ for f in "$PROJ"/*.jsonl; do
   [ -f "$f" ] || continue
   if [ -f "$WM" ] && [ "$WM" -nt "$f" ]; then continue; fi
   # a transcript written to in the last 10 min is a live session — not finished, skip
-  if [ -n "$(find "$f" -newermt '-10 minutes' 2>/dev/null)" ]; then
+  if [ -n "$(find "$f" -mmin -10)" ]; then   # -mmin is POSIX-portable (bfs rejects -newermt '-10 minutes'); no 2>/dev/null — a find error must show
     echo "skip (active): $(basename "$f")"
     continue
   fi
