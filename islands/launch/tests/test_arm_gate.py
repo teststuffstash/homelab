@@ -12,7 +12,15 @@ import test_arm_open_pr_cases
 import test_arm_override_cases
 from gh_worlds import load_gh_world
 from launch.argv import parse_argv
-from launch.arm import arm_lines, base_and_no_arm, derive_no_arm, fix_round_no_arm
+from launch.arm import (
+    MAJOR_LINE,
+    UNREADABLE_LINE,
+    arm_lines,
+    base_and_no_arm,
+    derive_no_arm,
+    fix_round_arming,
+    fix_round_no_arm,
+)
 from launch.duplicate import open_prs_call
 from page import table_under
 from test_arm_cases import CASES, DISPATCH, ROWS
@@ -29,10 +37,10 @@ def test_every_arming_row_has_a_case_and_every_case_a_row() -> None:
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
 
 
-def test_the_open_pr_table_has_6_rows_and_their_cases() -> None:
+def test_the_open_pr_table_has_7_rows_and_their_cases() -> None:
     rows = table_under("A fix round's open PR", page=DISPATCH)
     ids = [r.id for r in rows]
-    assert len(rows) == 6 and len(set(ids)) == 6 and not set(ids) & set(CASES)
+    assert len(rows) == 7 and len(set(ids)) == 7 and not set(ids) & set(CASES)
     marks = test_arm_open_pr_cases.test_arm_open_pr.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]
@@ -40,6 +48,34 @@ def test_the_open_pr_table_has_6_rows_and_their_cases() -> None:
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert {r["world"] for r in rows} == {"homelab-open-prs"}
     assert set(test_arm_open_pr_cases.MAJOR) | {test_arm_open_pr_cases.UNREADABLE} <= set(ids)
+    assert test_arm_open_pr_cases.NOT_READ in ids
+    assert sum(1 for r in rows if r["line?"] != "—") == 2
+
+
+def test_the_fix_round_lines_and_answers() -> None:
+    major = MAJOR_LINE.format(branch="b", pr=1)
+    unreadable = UNREADABLE_LINE.format(branch="b")
+    assert major == "→ --no-arm derived: b is the branch of an UN-ARMED major PR #1 — a fix round never arms the human-merge lane (homelab#2033)"
+    assert unreadable == "→ --no-arm derived: could not read the open PR for b (rule #6 — a fix round must not arm what it cannot classify; the coordinator arms a worker PR itself if it should be armed)"
+
+    def arming(prs):
+        return fix_round_arming("o/r", "b", "", answer_with({open_prs_call("o/r"): prs}))
+
+    assert arming([pr(1, "b", MAJOR_LABELS)]) == ("1", (major,))
+    assert arming([pr(1, "b", MAJOR_LABELS, {"merge_method": "squash"})]) == ("", ())
+    assert arming([pr(1, "b", [])]) == ("", ())
+    assert arming([]) == ("", ())
+    assert arming([pr(1, "b", None)]) == ("1", (unreadable,))
+    assert arming({"message": "x"}) == ("1", (unreadable,))
+    assert fix_round_arming("o/r", "b", "", answer_with({})) == ("1", (unreadable,))
+    assert fix_round_arming("o/r", "", "", answer_with({})) == ("", ())
+    assert fix_round_arming("o/r", "b", "1", answer_with({})) == ("1", ())
+
+
+def test_the_no_arm_is_the_first_part_of_the_arming() -> None:
+    for prs in ([pr(1, "b", MAJOR_LABELS)], [pr(1, "b", [])], [pr(1, "b", None)], {"message": "x"}, []):
+        read = answer_with({open_prs_call("o/r"): prs})
+        assert fix_round_arming("o/r", "b", "", read)[0] == fix_round_no_arm("o/r", "b", "", read)
 
 
 def test_over_the_recorded_world_unvaried() -> None:
