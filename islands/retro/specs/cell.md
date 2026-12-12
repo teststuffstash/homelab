@@ -123,7 +123,7 @@ waiting up to 120 s for `.status.openrouter.hash` before the hand-off. ⚖ There
 that fails ends the ride; the stack fixer's standing key is never spent. A `claude` cell mints
 nothing (subscription); `RETRO_OPENROUTER_SECRET` pins a pre-minted key and mints nothing.
 
-**World: [key-world](worlds/README.md)** — `STACK=oracle`, run `r4`, `CELL=goose` unless a row overrides; the stubbed `kubectl` applies the CR and answers `.status.openrouter.hash` on the first read. `—` in `RETRO_OPENROUTER_SECRET` = unset; `—` in `cr_shape` and `budgetUSD?` = no CR is emitted.
+**World: [key-world](worlds/README.md)** — `STACK=oracle`, run `r4`, `CELL=goose` unless a row overrides; the stubbed `kubectl` applies the CR and answers `.status.openrouter.hash` on the first read. `—` in `RETRO_OPENROUTER_SECRET` = unset; `—` in `cr_shape` and `budgetUSD?` = no CR is emitted. `cr_shape` is the form of the OpenRouterKey CR the cell's key-mint step emits and then reads back (the stubbed `kubectl apply` input): `inline` = flow-style `metadata` on one line with `name` first, `block` = the same CR with `metadata` rewritten to block style, `labels before name` = flow-style `metadata` on one line with the `labels` key before `name`.
 
 | description | world | CELL | RETRO_OPENROUTER_SECRET | cr_shape | minted? | budgetUSD? | handoff_secret? |
 |---|---|---|---|---|---|---|---|
