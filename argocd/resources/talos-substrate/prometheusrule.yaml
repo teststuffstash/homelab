@@ -254,7 +254,7 @@ spec:
           # triage dig: a standing disk condition; the read is the member's host disk, not etcd
           labels: { severity: warning, triage: dig }
           annotations:
-            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of WAL fsyncs over 128 ms for 30 m (baseline under 0.2 %)"
+            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of WAL fsyncs over 128 ms, sustained ~1 h (baseline under 0.2 %)"
             description: >-
               More than 1 % of this etcd member's WAL fsyncs have taken over 128 ms for an hour
               (a 30-minute p99 above 128 ms). The fleet's members run a p99 of 4–60 ms and at most
@@ -280,11 +280,14 @@ spec:
           # triage dig: as EtcdWalFsyncSlow — a standing disk condition
           labels: { severity: warning, triage: dig }
           annotations:
-            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of backend commits over 128 ms for 30 m (baseline under 0.4 %)"
+            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of backend commits over 128 ms, sustained ~1 h (baseline under 0.4 %)"
             description: >-
               More than 1 % of this etcd member's backend (bbolt) commits have taken over 128 ms
               for an hour. The fleet's members run a commit p99 of 4–44 ms and at most 0.4 % over
-              128 ms. Usually seen together with EtcdWalFsyncSlow (the same disk); a commit-only
-              firing points at a large database or defrag rather than the disk — read
-              `etcd_mvcc_db_total_size_in_bytes` alongside the host's disk busy time. The stock
+              128 ms. This is the symptom only. Read the host's disk busy time
+              (`rate(node_disk_io_time_seconds_total[10m])` on the member, its hypervisor and VM
+              neighbours), whether EtcdWalFsyncSlow fires on the same member,
+              `etcd_mvcc_db_total_size_in_bytes`, and
+              `histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{node="{{ $labels.node }}"}[30m]))`.
+              The stock
               etcdHighCommitDurations (p99 over 0.25 s) is the next step of the same slope.
