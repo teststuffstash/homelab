@@ -1,0 +1,21 @@
+# The laptop exporter's SERVER identity, pinned as the scrape's CA (kustomization.yaml has the
+# contract): the self-signed cert `tools/jail-metrics.sh init` wrote on pop-os, exported with
+# `tools/jail-metrics.sh server-cert`. Public. Re-export only if the laptop re-runs `init`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jail-host-scrape-server
+data:
+  server.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIB0zCCAXigAwIBAgIUQrVG2fvq803iaHS/Ii4uGCwQTxkwCgYIKoZIzj0EAwIw
+    HTEbMBkGA1UEAwwSamFpbC1ub2RlLWV4cG9ydGVyMB4XDTI2MTIxMjE4MjYwMFoX
+    DTM2MTIwOTE4MjYwMFowHTEbMBkGA1UEAwwSamFpbC1ub2RlLWV4cG9ydGVyMFkw
+    EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEX7JPMQtrcm9WFmTKqu87OzkA+2B/C223
+    2J4LhgmGj3POqhWCU3SFJ+5b6Qly48tGQoOQG/Aj2bnwcA6cwZN5EKOBlTCBkjAd
+    BgNVHQ4EFgQUlShtc/HODfZSMse11mcojFJMWo8wHwYDVR0jBBgwFoAUlShtc/HO
+    DfZSMse11mcojFJMWo8wHQYDVR0RBBYwFIISamFpbC1ub2RlLWV4cG9ydGVyMAwG
+    A1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMB
+    MAoGCCqGSM49BAMCA0kAMEYCIQCLGVZ9zh0zQVuUUWmxtN9H8XUB5NFxQ4KA65cl
+    qGokKQIhAKjPbmY8eB/mbLxN3bXJYdINMI+m/7uE5PEJT80Z5OVb
+    -----END CERTIFICATE-----

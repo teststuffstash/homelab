@@ -6,7 +6,7 @@
 > (ADR-160) —
 > [gateway](../../../docs/intake/gateway.md), [agent-loop](../../../docs/intake/agent-loop.md), [substrate](../../../docs/intake/substrate.md),
 > [dependency-upgrades](../../../docs/intake/dependency-upgrades.md), [mgmt-box](../../../docs/intake/mgmt-box.md),
-> [router-pair](../../../docs/intake/router-pair.md), [scan](../../../docs/intake/scan.md), [launch](../../../docs/intake/launch.md), [retro](../../../docs/intake/retro.md). A sitting reads this brief, then
+> [router-pair](../../../docs/intake/router-pair.md), [scan](../../../docs/intake/scan.md), [launch](../../../docs/intake/launch.md), [retro](../../../docs/intake/retro.md), [intake](../../../docs/intake/intake.md). A sitting reads this brief, then
 > its island's facts file (§Island facts); membership is `intake-select.sh --island <island>`. Design, evidence and the open
 > questions: [`docs/spikes/island-intake.md`](../../../docs/spikes/island-intake.md) (tracked by FU-320). The ancestor is
 > the coordinator's `goal-decompose` clause
