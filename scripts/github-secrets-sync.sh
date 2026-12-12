@@ -65,13 +65,13 @@ SINGLES="
 teststuffstash/oracle-fleet      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-runtime     | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-coordinator | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:teststuff/teststuff-site | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:rasmus/games             | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:rasmus/kindergarten      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:rasmus/school            | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:teststuff/teststuff-site | registry | registry-push-token-teststuff-site | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/games             | registry | registry-push-token-games          | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/kindergarten      | registry | registry-push-token-kindergarten   | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/school            | registry | registry-push-token-school         | token | REGISTRY_PUSH_TOKEN
 "
-# ^ REGISTRY_PUSH_TOKEN: an ADR-121 first-party registry push credential. Every row still carries
-#   user `releaser` (writes everywhere) —
+# ^ REGISTRY_PUSH_TOKEN: an ADR-121 first-party registry push credential. The three GitHub rows
+#   carry user `releaser` (writes everywhere) —
 #   consumed by oracle-fleet release-corpus.yaml's dual-publish (PR#352), and by the build-image.yaml
 #   of agent-runtime and agent-coordinator, which publish ONLY there: both images carry the Claude
 #   Code binary, which is not ours to hand out from a public ghcr package (FU-274).
@@ -85,8 +85,9 @@ forgejo:rasmus/school            | registry | registry-push-token | token | REGI
 #   A row moves to that Secret ONLY once the repo's publish step logs in with the user its token
 #   belongs to — a scoped token synced into a repo that still logs in as `releaser` fails its next
 #   publish, and any full sync (a Garage rotation) would do that to every such row at once. The
-#   user NAME is not a secret and this table has no literal column: the repo's publish script
-#   names it.
+#   four forgejo: rows have moved: each site's scripts/publish.sh derives the user from the token
+#   (an authenticated ping as the repo's own user; else `releaser`), so a sync of these rows is
+#   safe at any time. The user NAME is not a secret and this table has no literal column.
 
 CHECK=0; FORGE=""; ONLY=""
 while [ $# -gt 0 ]; do
