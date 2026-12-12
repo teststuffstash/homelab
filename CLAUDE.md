@@ -94,8 +94,8 @@ OPNsense web UI: `https://opnsense.teststuff.net`. Storage is **Longhorn** (defa
 replicated) + a `longhorn-fast` node-local scratch tier on nx-01's 7600p.
 
 **Remote access (live):** Home Assistant is reachable from anywhere at **`https://ha.teststuff.net`**
-via a **Cloudflare Tunnel** (`cloudflared` in-cluster) gated by **client-certificate mTLS** — see
-`tofu/cloudflare/` + `docs/cloudflare.md`. The `teststuff.net` zone now lives on **Cloudflare**
+via a **Cloudflare Tunnel** gated by **client-certificate mTLS** — a PublicRoute claim since 2026-10-26
+(`argocd/resources/ha-publicroute/`; `tofu/cloudflare/` keeps the mTLS credential half) — see `docs/cloudflare.md`. The `teststuff.net` zone now lives on **Cloudflare**
 (moved off Route53), so OPNsense **ACME is DNS-01 via Cloudflare** (`ansible/opnsense-acme.yml`), not
 Route53. LAN HTTPS names above stay on the local HAProxy path; only `ha.teststuff.net` is public.
 **Full-LAN remote access** is WireGuard on OPNsense (`wg.teststuff.net:51820/udp`, ADR-090,
@@ -108,14 +108,15 @@ as if at home; recipe in `docs/runbook.md`.
   monitoring, bare-metal nodes `metal.tf`, image factory). State lives on the management box
   since 2026-09-13: `devbox run mgmt-tf -- plan`, then `apply <plan-id>` (docs/runbook.md). **Always `plan` and review before `apply`.**
 - `tofu/provisioning/` — Matchbox LXC + PXE content (separate root/state).
-- `tofu/cloudflare/` — remote access (tunnel, `cloudflared` Deployment, DNS, mTLS cert + WAF rule;
-  separate root/state). `tofu/cloudflare-token/` mints the scoped CF tokens (run once with an admin
+- `tofu/cloudflare/` — the credential/singleton half of the public edge (mTLS client cert, records the
+  claims do not own; separate root/state — the ha tunnel moved to a PublicRoute claim 2026-10-26). `tofu/cloudflare-token/` mints the scoped CF tokens (run once with an admin
   token, outside the jail). See `docs/cloudflare.md`.
 - `ansible/` — OPNsense + Matchbox as code, **thin playbooks → `roles/`** with config in
   `group_vars/` (`opnsense-bgp`, `-acme`, `-haproxy`, `-unbound`; `matchbox*`). Run OPNsense playbooks via
   **`bash scripts/opnsense-playbook.sh ansible/opnsense-<play>.yml`** (handles the httpx
   interpreter + creds + `ANSIBLE_CONFIG` — see `ansible/readme.md`, `docs/runbook.md`).
-- `opnsense/` — `dnsmasq-dhcp.py` (LAN DHCP config-as-code, applied via the OPNsense API).
+- `opnsense/` — LAN DHCP config-as-code via the OPNsense API: `kea-dhcp.py` (the serving Kea, ADR-145) reads
+  the reservations from `dnsmasq-dhcp.py`; plus the drill / router-node / test-VM helpers.
 - `agents/` — the agent platform: session launchers (`agent-session.sh`, `coordinator-session.sh`,
   `reviewer-session.sh`), the deterministic scan (`coordinator-scan.sh` + `footprint.sh`),
   `stacks.json` (claims mirror), reflex/cron manifests (`coordinator/*-argo.yaml`), fixer claims
@@ -169,12 +170,12 @@ wallet strings now — the old per-service dirs are gone, FU-001.) Tofu state, `
 **In-cluster agent secrets** (k8s Secrets, not `~/.claude/` files): per-project `<project>-openrouter`
 (operator-minted OpenRouter key) + the worker `agent-git-token` (per-repo, ~1h, from the `homelab-agents`
 GitHub App). The **coordinator** (`agents/coordinator/`) adds two in ns `agent-coordinator`:
-`coordinator-claude` (`CLAUDE_CODE_OAUTH_TOKEN` — a ~1y `claude setup-token`, the operator's Pro/Max
-subscription) and `coordinator-git` (`GH_TOKEN` — `issues:write`+`pull_requests:write`+`contents` across
-the agent repos; prefer minting from the `homelab-agents` App over a new PAT — see
+`coordinator-claude` (a ~1y `claude setup-token`, the operator's Pro/Max subscription — an ExternalSecret
+from Infisical, `agents/coordinator/claude-token.yaml`) and `coordinator-git` (`GH_TOKEN`, an ESO
+`GithubAccessToken` on the `homelab-agents` App, `agents/coordinator/git-token.yaml` — see
 `agents/coordinator/README.md` §Git token). The coordinator and agent-base **image** CI pushes to
 `registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (never ghcr — the images carry the
-Claude Code binary; `scripts/github-secrets-sync.sh` writes the copy). Imperative for now; fold into Infisical/ESO later (FU-001).
+Claude Code binary; `scripts/github-secrets-sync.sh` writes the copy).
 
 ## Where things get written down (the routing table)
 

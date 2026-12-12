@@ -32,7 +32,7 @@ different result by runtime.
 - `cilium-dbg bpf lb list` from the node agent, compared between a kata and a runc endpoint.
 - Upstream cilium + kata issues; this smells like a known interaction.
 
-## Workaround (in place)
+## Workaround (removed 2026-09-04, PR#1372)
 
 Kata CI-gate pods run `dnsPolicy: None` with the LAN resolver (192.168.2.1). Fine for k3d/registry
 work. **Blocks in-cluster consumers** — notably Garage transcript upload from kata pods.
