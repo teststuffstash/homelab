@@ -33,8 +33,13 @@ dig for days by being listed). Write the marker only when the cause is known; th
   rebuild images, restart jails; (2) paste wallet `forgejo-gitsyncmarks-token` into the GitSyncMarks extension (user
   `gitsyncmarks`), confirm a sync, then `devbox run forgejo-tofu revoke-owner-token gitsyncmarks`; (3) #4361 (bots
   cannot fork) is open UNARMED — merging restarts Forgejo, so merge it in a window, then check a jail token's
-  `POST /repos/<repo>/forks` is 403; (4) FU-330 ruling. IN FLIGHT: claude-jail launcher PR (launch-time mint in
-  `stack-jail.sh`/`codex-jail.sh`, codex `.git` hooks protection) — see its PR for state.
+  `POST /repos/<repo>/forks` is 403; (4) FU-330 ruling. claude-jail #22 (launch-time mint in
+  `stack-jail.sh`/`codex-jail.sh`, token as a read-only file, codex `.git` hooks protection + exit audit) is OPEN,
+  UNMERGED, never launched end to end — operator: merge, pull, `jail-pin`, rebuild both images, then the one-launch
+  check in its PR body (`life-codex --shell`). Its open HIGH: the `platform` stack jail mounts the homelab checkout
+  read-write, so it can rewrite what the host launcher runs (mint helper, `tofu/kubeconfig`) — closing it means that
+  jail stops mounting the host checkout read-write (operator ruling). `games`/`kindergarten`/`school` are still mono
+  aliases: their bots apply only once launched scoped.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
