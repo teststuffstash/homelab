@@ -22,7 +22,7 @@ the shared helper `agents/gateway-admit.sh`; the brief templates `docs/agents/re
 
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
-| [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-gateway-cell`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
+| [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-cell-path` and `retro-gateway-cell` clauses of `agents/retro-session.sh`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
 | [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-key`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
 | [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
 | [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-window-run-id` lines of `agents/retro-session.sh`) |
@@ -62,28 +62,25 @@ with `--harness` (the ride command is harness-literal, so the harness narrows th
 dialect) and no model, no key; the caller is the retro pod's projected ServiceAccount token (audience
 `agent-gateway`), granted role `retro` and the bind into `openrouter-operator` by the gateway
 policy's `callers`. A platform cell that names a model (`claude:opus`) is refused before anything is
-assembled. A defer exits like any failed hand-off (unverified — expected to hold; the cell-bridge hand-off answers an exit code, not a defer). Exit 75 from the hand-off (a refusal before any
+assembled. A defer exits like any failed hand-off (unverified — expected to hold; the hand-off answers the cell an exit code, not a defer). Exit 75 from the hand-off (a refusal before any
 request, or a fail-closed admission) is the transition fallback: the cell rides the old proxy on its
 harness's transition model (`claude` → `opus`, `goose` → `deepseek/deepseek-v4-pro`). Off-platform
-stacks ride the old proxy directly — a bare harness on its transition model, `<harness>:<model>` as
-given. A harness with no transition model and no model is refused. The cross-review leg (`--review`)
-takes the same path with task `retro-rN-xrev`.
+stacks ride the old proxy directly — a bare harness on its transition model, `<harness>:<model>` as given. A harness with no transition model and no model is refused with exit 2: off-platform before any hand-off, and ⚖ on the platform stack after the hand-off's exit 75, when the fallback would need the model: the platform stack hands a bare harness to the gateway whatever its name (the option not taken: exit 1, as a failed hand-off exits). The cross-review leg (`--review`) takes the same path with task `retro-rN-xrev` (unverified off the gateway path — expected to hold).
 
-**World: [cell-bridge](worlds/README.md)** — run id `r10`, `STACK=platform`, `CELL=claude` unless a
-row overrides; `path?` legend: `gateway` = the gateway hand-off with role `retro`, `old-proxy h/m` =
-`--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`; otherwise `task?` is `retro-rN`, rN being the run id, with `-xrev` appended under `--review`. `—` in `REVIEW` = no `--review`; `HANDOFF_RC` is the exit code of the gateway hand-off, `—` = no gateway hand-off is made. `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy — this world stops before the old-proxy hand-off.
+**World:** none — every input is a cell of the row, and `—` in `world` = the row runs in no world. `STACK` is the stack and `CELL` the cell as given (`<harness>` or `<harness>:<model>`). `REVIEW` is the report a cross-review leg reads; `—` = no `--review`. `run_id` is the cell's run id ([RETRO-CELL-RUNID](#retro-cell-runid)). `HANDOFF_RC` is the exit code the gateway hand-off answers; `—` = no gateway hand-off is made. `path?` lists the hand-offs the cell decides, in order: `gateway` = the gateway hand-off with role `retro`, for the row's harness and task; `old-proxy h/m` = the cell rides the old proxy next with `--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`; otherwise `task?` is `retro-rN`, rN being `run_id`, with `-xrev` appended under `--review`. `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy: the old-proxy hand-off is not this requirement's, and its exit code has no row here.
 
-| description | world | STACK | CELL | REVIEW | HANDOFF_RC | path? | task? | rc? |
-|---|---|---|---|---|---|---|---|---|
-| gateway-claude | cell-bridge | platform | claude | — | 0 | gateway | retro-r10 | 0 |
-| gateway-goose-review | cell-bridge | platform | goose | `docs/agents/retros/x.md` | 0 | gateway | retro-r10-xrev | 0 |
-| gateway-handoff-fails | cell-bridge | platform | claude | — | 1 | gateway | retro-r10 | 1 |
-| ⚖ gateway-fallback-claude | cell-bridge | platform | claude | — | 75 | gateway, then old-proxy claude/opus | retro-r10 | 0 |
-| gateway-fallback-goose | cell-bridge | platform | goose | — | 75 | gateway, then old-proxy goose/deepseek/deepseek-v4-pro | retro-r10 | 0 |
-| ⚖ platform-model-refused | cell-bridge | platform | claude:opus | — | — | none | — | 2 |
-| oracle-bare-harness | cell-bridge | oracle | goose | — | — | old-proxy goose/deepseek/deepseek-v4-pro | retro-r10 | 0 |
-| oracle-pinned | cell-bridge | oracle | claude:sonnet | — | — | old-proxy claude/sonnet | retro-r10 | 0 |
-| oracle-unknown-harness | cell-bridge | oracle | opencode | — | — | none | — | 2 |
+| description | world | STACK | CELL | REVIEW | run_id | HANDOFF_RC | path? | task? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| gateway-claude | — | platform | claude | — | r10 | 0 | gateway | retro-r10 | 0 |
+| gateway-goose-review | — | platform | goose | `docs/agents/retros/x.md` | r10 | 0 | gateway | retro-r10-xrev | 0 |
+| gateway-handoff-fails | — | platform | claude | — | r10 | 1 | gateway | retro-r10 | 1 |
+| ⚖ gateway-fallback-claude | — | platform | claude | — | r10 | 75 | gateway, then old-proxy claude/opus | retro-r10 | 0 |
+| gateway-fallback-goose | — | platform | goose | — | r10 | 75 | gateway, then old-proxy goose/deepseek/deepseek-v4-pro | retro-r10 | 0 |
+| ⚖ platform-model-refused | — | platform | claude:opus | — | r10 | — | none | — | 2 |
+| oracle-bare-harness | — | oracle | goose | — | r10 | — | old-proxy goose/deepseek/deepseek-v4-pro | retro-r10 | 0 |
+| oracle-pinned | — | oracle | claude:sonnet | — | r10 | — | old-proxy claude/sonnet | retro-r10 | 0 |
+| oracle-unknown-harness | — | oracle | opencode | — | r10 | — | none | — | 2 |
+| ⚖ gateway-fallback-unknown-harness | — | platform | opencode | — | r10 | 75 | gateway | retro-r10 | 2 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
