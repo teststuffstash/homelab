@@ -291,3 +291,56 @@ spec:
               `histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{node="{{ $labels.node }}"}[30m]))`.
               The stock
               etcdHighCommitDurations (p99 over 0.25 s) is the next step of the same slope.
+
+    # FU-268 leg 2 — a kube-system workload that git does not declare (docs/controlplane-ha.md §CP9).
+    #
+    # 2026-09-21 05:50Z wk-metal-02 rejoined as a control plane WITHOUT the cluster-scoped CP patch
+    # (tofu/talos.tf cp_cluster_patch), so Talos applied its default bootstrap manifests: a
+    # `kube-flannel` DaemonSet on all 13 nodes beside Cilium, until a seat `talosctl` read found it
+    # ~10 h later. Nothing fired — the DaemonSet was healthy, so every stock belt read green. Its
+    # existence was the signal: kube-state-metrics' kube_daemonset_created{daemonset="kube-flannel"}
+    # from 05:50Z on.
+    #
+    # The declared set, one owner each — a new kube-system workload is added HERE in the same PR
+    # that declares it (the alert's description points here):
+    #   DaemonSet  cilium, cilium-envoy               tofu/cilium.tf (helm_release.cilium)
+    #   Deployment cilium-operator, hubble-relay      tofu/cilium.tf (helm_release.cilium)
+    #   Deployment metrics-server                     argocd/platform/metrics-server.yaml
+    #   Deployment coredns                            Talos's own bootstrap manifest (cluster.coreDNS,
+    #                                                 left enabled by tofu/talos.tf)
+    #   StatefulSet (none)
+    # Hand-declared, not rendered: the Cilium names come from the chart, and rendering it needs a
+    # chart pull (WAN) — the reason scripts/prometheus-rules-lint.sh is hermetic. The set was read
+    # live 2026-12-12 as last_over_time over the full 31 d retention: exactly these six, and this
+    # expr replayed 12-01 → 12-12 at 5 m steps returns nothing (dropping hubble-relay and
+    # cilium-envoy from the lists returns those two — the positive control).
+    #
+    # Shape: kube_*_created exists per object while the object does, so the expr is the live set
+    # minus the declared names; `for: 10m` rides out a kube-state-metrics restart. The 09-21 day is
+    # past retention: kube-system-declared.promtool-test rebuilds its series shape.
+    - name: kube-system-declared
+      rules:
+        - alert: KubeSystemWorkloadUndeclared
+          expr: |
+            max by (namespace, kind, name) (
+              label_replace(label_replace(kube_daemonset_created{namespace="kube-system", daemonset!~"cilium|cilium-envoy"}, "name", "$1", "daemonset", "(.+)"), "kind", "DaemonSet", "", "")
+              or label_replace(label_replace(kube_deployment_created{namespace="kube-system", deployment!~"cilium-operator|coredns|hubble-relay|metrics-server"}, "name", "$1", "deployment", "(.+)"), "kind", "Deployment", "", "")
+              or label_replace(label_replace(kube_statefulset_created{namespace="kube-system"}, "name", "$1", "statefulset", "(.+)"), "kind", "StatefulSet", "", "")
+            )
+          for: 10m
+          # triage dig: who created it decides the fix — a CP's config or a forgotten declaration
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "kube-system {{ $labels.kind }} {{ $labels.name }} is running but not declared in git"
+            description: >-
+              A {{ $labels.kind }} named {{ $labels.name }} exists in kube-system and is not in
+              the declared set (argocd/resources/talos-substrate/prometheusrule.yaml, group
+              kube-system-declared). SYMPTOM ONLY. First read who made it: `kubectl -n kube-system
+              get {{ $labels.kind | toLower }} {{ $labels.name }} -o yaml` (managedFields,
+              creationTimestamp, labels). Talos bootstrap names (kube-flannel, kube-proxy) mean a
+              control plane runs without the cluster patch: diff `talosctl -n <cp> get
+              machineconfig -o yaml` section cluster across every control plane (the 2026-09-21
+              wk-metal-02 case, docs/controlplane-ha.md §CP9) — fixing the config does not prune
+              what Talos already applied, the objects and the node's CNI files go by hand. A Helm
+              or ArgoCD owner that git does declare means the list is stale: add the name there
+              in the same PR.
