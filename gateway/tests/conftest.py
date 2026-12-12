@@ -380,6 +380,14 @@ def _write_allure_run_meta(config, doc: dict) -> None:
         "artifact": "pr-head (not the built image)",
         "suite": "gateway/tests (in-process ASGI, fake upstreams)",
     }
+    # The commit the suite actually RAN (FU-327): a pull_request run checks out the test merge of
+    # the head into the base as it stood then, so a BEHIND head's source is not what ran. The
+    # specs reviewer reads its tree/ at this merge (agents/specs-reviewer-session.sh
+    # pack_tested_tree) — git.commit stays the head (the stamp contract above).
+    tested, parents = _tested_commit()
+    if head and tested and tested != head:
+        props["git.tested"] = tested
+        props["git.tested.parents"] = " ".join(parents)
     (out / "environment.properties").write_text("".join(f"{k}={v}\n" for k, v in props.items()), encoding="utf-8")
     server, repo, run = (os.environ.get(k) for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
     if server and repo and run:
@@ -400,6 +408,20 @@ def _pr_head_sha() -> str | None:
         return json.loads(Path(path).read_text(encoding="utf-8"))["pull_request"]["head"]["sha"] or None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def _tested_commit() -> tuple[str | None, list[str]]:
+    """The checked-out commit and its parents, read from the raw object: under actions/checkout's
+    depth-1 fetch the test merge is the shallow boundary, so `HEAD^@` does not resolve but the
+    object's own `parent` lines are present."""
+    import subprocess
+
+    try:
+        raw = subprocess.run(["git", "cat-file", "-p", "HEAD"], capture_output=True, text=True, cwd=ISLAND, check=True).stdout
+    except Exception:  # noqa: BLE001
+        return None, []
+    parents = [ln.split()[1] for ln in raw.split("\n\n", 1)[0].splitlines() if ln.startswith("parent ")]
+    return _git_sha(), parents
 
 
 def _git_sha() -> str | None:
