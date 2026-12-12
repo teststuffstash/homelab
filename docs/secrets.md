@@ -145,7 +145,7 @@ workflow run reads that repo's Actions secrets and runs on the Forgejo runner. S
 reach is its repos *and what their CI holds* — today the shared registry push credential
 (`REGISTRY_PUSH_TOKEN`, one user for the whole registry) and the repo's `ROLLOUT_TOKEN` on the
 site repos. That is narrower than what the same sessions held as mono jails (the wallet), and
-wider than the repo alone; a per-repo registry credential would close it. A bot can also fork a
+wider than the repo alone; a per-repo registry credential would close it (Tracked by: FU-330). A bot can also fork a
 repo it reads (verified 2026-12-11) until `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` is set on
 the instance. The private list's own repo is never grantable (a precondition in `jails.tf`).
 

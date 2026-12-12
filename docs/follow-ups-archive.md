@@ -111,5 +111,8 @@ coordinate in a never-reused namespace — and stays untouched, forever.
   2026-10-13: Renovate #90 (python:3.15-slim) → deploy build failed (`uv sync`, aiohttp has no cp315 wheel) → fix #93 →
   homelab#2529 deploy PR bot-reviewed + bot-merged in 6 min. Gotcha: a base-image major can need a human dep
   fix-forward; the pipe itself held.
-
-
+- **FU-007** *(archived 2026-12-11)* — **Forgejo = major-outage FALLBACK ONLY (operator ruling 2026-09-13), never the
+  live read path.** Closed by ADR-173: Forgejo repos are code (`tofu/forgejo/`), every GitHub repo is push-copied
+  into org `teststuffstash-mirror` every 6 h (`argocd/resources/github-mirror/`, first sync 2026-12-11), and the two
+  frozen `sleep-lab` pull-mirrors plus their org were deleted. The cutover recipe in `argocd/README.md` §Forgejo
+  cutover stays an emergency procedure.
