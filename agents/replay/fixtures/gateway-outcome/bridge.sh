@@ -21,7 +21,7 @@ curl() {
   # recorded as a GET and answered with the row's fields the launcher reads (model, tokens_out).
   case "$_u" in */sessions/0123abcd)
     printf 'CALL curl GET %s\n' "$_u" >> "$REPLAY_ACTIONS"
-    printf '{"id":"0123abcd","model":"opencode-go/minimax-m4","requests":3,"tokens_out":812}'; return 0;;
+    printf '{"id":"0123abcd","model":"opencode-go/minimax-m4","requests":3,"tokens_out":812}' 2>/dev/null; return 0;;
   esac
   printf 'CALL curl POST %s %s\n' "$_u" "$_d" >> "$REPLAY_ACTIONS"
   [ -z "$GW_OUTCOME_FAILS" ] || return 22
