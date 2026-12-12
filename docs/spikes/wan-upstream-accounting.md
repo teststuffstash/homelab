@@ -93,7 +93,7 @@ is the sum of four legs.
    are out of reach here, so the settle test below checks it. Names exist only where L7 DNS
    visibility is on (12/61 namespaces, the agent namespaces that make the GitHub volume). Without
    the `ip` fallback the cardinality stays bounded by those egress allowlists. Cost: one line in
-   `tofu/cilium.tf`'s `metrics.enabled` and a Cilium rollout (a declared window).
+   `tofu/cilium.tf`'s `metrics.enabled` and a Cilium rollout (a [declared window](../agents/roles.md)).
 2. **The mirrors (the funnel).** The registry legs are live. The three nginx caches need
    upstream accounting: a conditional `access_log` (only `$upstream_cache_status != HIT`, JSON with
    `$upstream_bytes_received`) to stdout. Alloy already ships it to Loki, and Grafana reads it with
