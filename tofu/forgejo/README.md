@@ -40,6 +40,7 @@ is in neither a saved plan nor the state.
 | `private.tf` | reads the private list `.private/repos.yaml` | fetched per run by `scripts/forgejo-tf.sh` |
 | `users.tf` | the copy job's push identity: restricted non-admin user `github-mirror`, team `github-mirror` in `teststuffstash-mirror` (write, all repos, unit `repo.code` only, no repo creation) with that user its only member | created 2026-12-11 |
 | `keys.tf` | the operator identity's public keys on user `rasmus`: SSH key `jail-rasmus` (git over SSH) and the GPG key commits to Forgejo remotes are signed with. Public halves in `keys/`; private halves are the wallet's `forgejo-keys` attachments | registered by hand in 2026-06 and 2026-10; the provider cannot import a key, so both were deleted and re-created here on 2026-12-11. Rotation: §The operator's keys |
+| `jails.tf` | the bot users for everything that is not the operator: `jail-<scope>` per scoped jail and one per service (`gitsyncmarks`), each a restricted non-admin user that can create nothing, with a collaborator row (read or write, never admin) per repo it may reach. Which bot reaches which repo: `jail_access` and `bot_access` in the private list | created 2026-12-11 (ADR-174) |
 | `orgs.tf` | org `teststuffstash-mirror` (created 2026-12-11 as `teststuffstash`, renamed in place the same day; managed); `teststuff` and `idp` READ as data sources | the provider (svalabs/forgejo 1.7.0) cannot import an organization, so the two live orgs stay as they are |
 
 **The private list.** This repo is public, so the repo names that describe the household rather
@@ -123,6 +124,47 @@ and apply — the key is created again.
 revert). Read the plan: a destroy of `forgejo_ssh_key` or `forgejo_gpg_key` is never a side effect
 of another change.
 
+## The bots' tokens (not in tofu)
+
+No bot token is a tofu resource: a value would sit in state. The boundary rule and the table of
+identities are in [`docs/secrets.md`](../../docs/secrets.md) §Forgejo access.
+
+**A scoped jail** gets its token from its launcher, at launch — nothing is stored:
+
+```bash
+sh scripts/forgejo-jail-token.sh mint <scope> [--label <name>]   # stdout, one line: <token-id> <token>
+sh scripts/forgejo-jail-token.sh revoke <scope> <token-id>       # when the jail exits
+sh scripts/forgejo-jail-token.sh list <scope>                    # ids and names, never a value
+sh scripts/forgejo-jail-token.sh sweep <scope> [--all]           # leftovers older than 72 h (--all: every one)
+sh scripts/forgejo-jail-token.sh sweep-all                       # the aged sweep over every jail bot
+```
+
+Every `devbox run forgejo-tofu plan|apply` runs `sweep-all` first, so a token whose jail died
+without its launcher's trap is revoked within 72 hours plus the time to the next run.
+
+(`devbox run -q forgejo-jail-token -- …` where curl, jq or kubectl are not on the PATH.) The script
+acts only for a user `jail-<scope>` that is restricted and not an admin, as the chart admin with
+`Sudo:`; the token carries `write:repository read:user`. **Add a scoped jail:** an entry under
+`jail_access` in the private list, push, `devbox run forgejo-tofu plan` and `apply` — then the
+launcher can mint for it. Removing the entry deactivates the bot (`deactivate_on_destroy`) and drops
+its grants; its tokens stop working with it. Stop the jail and `sweep <scope> --all` BEFORE removing
+an entry (the script refuses an inactive bot), and expect re-adding the same scope to need the old
+user reactivated or deleted by hand first — the create meets an existing login. An emptied
+`jail_access` plans every jail bot for deactivation: read the plan.
+
+**The bookmark extension** holds a token of the bot `gitsyncmarks`:
+
+```bash
+devbox run forgejo-tofu rotate-gitsyncmarks-token                  # mint → prove → wallet entry forgejo-gitsyncmarks-token
+devbox run forgejo-tofu rotate-gitsyncmarks-token --revoke-older   # after the extension has the new one
+```
+
+The first form leaves the bot's older tokens valid, because the extension still holds one; paste
+the wallet's value into the extension on every device, then run the second form.
+
+`devbox run forgejo-tofu revoke-owner-token <name>` retires one named token of the owner identity —
+for a hand-made token whose consumer has moved to a bot.
+
 ## Safety
 
 - `forgejo_repository.repo` carries `prevent_destroy`: dropping an entry fails the plan. Retire a
@@ -137,12 +179,10 @@ of another change.
 
 ## Not managed here
 
-- **Actions secrets.** Values would sit in state. Copies of cluster-minted credentials are rows in
+- **Actions secrets.** Their one home is a table of copies, not this root (provider 1.7.0 could keep
+  a value out of state with its write-only `data_wo`, so state is no longer the reason). Copies of cluster-minted credentials are rows in
   [`scripts/github-secrets-sync.sh`](../../scripts/github-secrets-sync.sh) (`forgejo:<owner>/<repo>`,
   `devbox run github-secrets-sync -- --forge forgejo`); a ServiceAccount `ROLLOUT_TOKEN` is minted by
   hand as its rollout manifest says (e.g. `argocd/resources/teststuff-site/teststuff-site-rollout.yaml`).
-- **The two broken `sleep-lab/{sleep-tracking,snore-recorder}` pull-mirrors** (frozen since 2026-07).
-  Not imported, not deleted: they are retired by hand, together with the `sleep-lab` org, once
-  `teststuffstash-mirror/sleep-tracking` and `teststuffstash-mirror/snore-recorder` receive their first sync.
 - Org settings of `teststuff` and `idp` (no provider import; see above), and the account `rasmus`
   itself (its password is the wallet's `forgejo-rasmus-password`).

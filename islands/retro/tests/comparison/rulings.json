@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "requirement": "RETRO-CELL-RUNID",
+    "case": "⚖ the frozen run id wins",
+    "old": "r99 retro-r6",
+    "new": "r99 retro-r99",
+    "ruling": "old",
+    "why": "The page says the task key carries the cell's run id (specs/cell.md RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before the frozen run id replaces RUN_ID (agents/retro-session.sh), so a retry whose counted id has moved on stores the frozen run's transcripts under the counted run's prefix."
+  },
+  {
+    "requirement": "RETRO-CELL-RUNID",
+    "case": "⚖ a named series has its own key",
+    "old": "r99 retro-feedback-triage-r6",
+    "new": "r99 retro-feedback-triage-r99",
+    "ruling": "old",
+    "why": "The page says the task key carries the cell's run id (specs/cell.md RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before the frozen run id replaces RUN_ID (agents/retro-session.sh), so a retry whose counted id has moved on stores the frozen run's transcripts under the counted run's prefix."
+  },
+  {
+    "requirement": "RETRO-CELL-PATH",
+    "case": "⚖ gateway-fallback-unknown-harness",
+    "old": "gateway opencode retro-r10; rc 1",
+    "new": "gateway opencode retro-r10; rc 2",
+    "ruling": "old",
+    "why": "The page says a harness with no transition model and no model is refused with exit 2 (specs/cell.md RETRO-CELL-PATH; cell.schema.json `exit`: 2 usage, no transition model). The old launcher exits 2 for that refusal off-platform and 1 for the same refusal after a platform hand-off's exit 75 (agents/retro-session.sh, the retro-gateway-cell clause), the code of a failed hand-off."
+  }
+]

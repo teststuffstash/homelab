@@ -101,6 +101,30 @@ fj_wallet_get() {
   fi
 }
 
+# fj_wallet_set <entry>: write the value on STDIN (one line) as the entry's Password — the entry
+# is created when missing, updated otherwise. Read back by the caller, never echoed here.
+fj_wallet_set() {
+  fj_name_ok "$1" || return 2
+  _fj_kd=""
+  for _fj_d in "${KP_DIR:-}" "$HOME/.claude/homelab-keepass" "$HOME/Projects/.claude-data/homelab-keepass"; do
+    [ -n "$_fj_d" ] && [ -f "$_fj_d/homelab.kdbx" ] && _fj_kd="$_fj_d" && break
+  done
+  [ -n "$_fj_kd" ] || {
+    echo "forgejo-run-token: no KeePass wallet found (KP_DIR / ~/.claude/homelab-keepass)" >&2
+    return 1
+  }
+  if command -v keepassxc-cli >/dev/null 2>&1; then
+    _fj_kp() { keepassxc-cli "$@"; }
+  else
+    _fj_kp() { DEVBOX_QUIET=1 NIX_CONFIG="${NIX_CONFIG:-experimental-features = nix-command flakes}" devbox run --quiet -- keepassxc-cli "$@"; }
+  fi
+  if _fj_kp show -q --no-password -k "$_fj_kd/homelab.keyx" "$_fj_kd/homelab.kdbx" "$1" >/dev/null 2>&1 </dev/null; then
+    _fj_kp edit -q --no-password -k "$_fj_kd/homelab.keyx" -p "$_fj_kd/homelab.kdbx" "$1" >/dev/null
+  else
+    _fj_kp add -q --no-password -k "$_fj_kd/homelab.keyx" -p "$_fj_kd/homelab.kdbx" "$1" >/dev/null
+  fi
+}
+
 # fj_owner_basic <file> [user]: the owner identity's basic-auth file, password from the wallet's
 # `forgejo-rasmus-password`.
 fj_owner_basic() {

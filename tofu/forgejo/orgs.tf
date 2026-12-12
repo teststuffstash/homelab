@@ -4,8 +4,6 @@
 # forgejo_organization ("Resource Import Not Implemented", 2026-12-11), and creating them over the
 # live ones is not an option. Their settings stay as live until the provider can adopt them; the
 # data sources at least fail the plan if either org disappears.
-# `sleep-lab` is deliberately NOT referenced: it holds only the two frozen pull-mirrors that the push
-# targets replace — retired by hand once those sync (README.md).
 # The provider has no delete protection for an org; the API refuses to delete an org that still owns
 # repos, and every repo here archives on destroy.
 
