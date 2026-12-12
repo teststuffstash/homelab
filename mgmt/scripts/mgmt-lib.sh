@@ -91,7 +91,8 @@ gh_api_paged() {
 # the base repo. The repo is public: any GitHub account can open a fork PR, and the box's unattended
 # judges execute head content (the sentinel's `tofu plan`, the router verdict's playbooks). A
 # same-repo head needs push access, so these are the org's own identities. A fork head is never
-# judged unattended; a human orders it (`mgmt-human-plan`) or re-pushes it as a same-repo branch.
+# judged unattended. Its sentinel plan needs a human order (`mgmt-human-plan`); the router verdict
+# has no human path, so a router-path fork head needs a re-push as a same-repo branch.
 # A deleted fork has `head.repo: null` and is dropped too.
 mgmt_same_repo_heads() {
   jq -c '[.[] | select(.head.repo.full_name != null and .head.repo.full_name == .base.repo.full_name)]'

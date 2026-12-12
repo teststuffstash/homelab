@@ -287,7 +287,9 @@ environment. A worker-authored head is hostile by assumption (the sentinel runs 
 plan-on-PR without a pre-execution gate is remote code execution on the recovery root. And the repo
 is public, so a fork PR is anyone's head: the unattended judges (this timer and the router verdict)
 take only heads whose branch lives in the repo itself (`mgmt_same_repo_heads` in `mgmt-lib.sh`), which
-needs push access. A fork head waits for a human order (`mgmt-human-plan`).
+needs push access. A fork head's `management-sentinel` waits for a human order (`mgmt-human-plan`);
+`opnsense-test-vm` has no human path, so a fork head that touches a router path merges only after a
+re-push as a same-repo branch.
 
 **One verdict per (head, engine revision).** The timer judges a head once — the `management-sentinel`
 status IS the memo — but the memo is keyed to the engine that wrote it: the status description
