@@ -154,10 +154,10 @@ data:
         // while you sleep and the evidence is gone by morning.
         // 24h, not "forever": the counter is in-memory anyway (an Alloy restart clears it — see
         // the KernelOopsCaptured comment), so this is about surviving the QUIET between a fault
-        // and someone reading the alert, not about durability. A kmsg-reader restart still
-        // replays the ring buffer under a NEW pod label, and the rule's 6h-offset comparison is
-        // what keeps that replay from re-firing forever (it compares the node's TOTAL, not a
-        // child's value).
+        // and someone reading the alert, not about durability.
+        // ⚠ The counter cannot tell an old line from a new one — it counts what the source READS.
+        // What keeps an Alloy restart from re-reading (and re-counting) the kmsg-reader's whole
+        // log is the read cursors persisting on the node (alloy.yaml `data` hostPath, FU-287).
         stage.metrics {
           metric.counter {
             name              = "kernel_oops_lines_total"

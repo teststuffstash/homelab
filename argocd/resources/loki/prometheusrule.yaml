@@ -98,32 +98,36 @@ spec:
     - name: kernel-oops
       rules:
         - alert: KernelOopsCaptured
-          # RESTART SEMANTICS — why this is not a plain increase(). Two restarts move this counter:
-          #   • ALLOY restarts (config-hash bump, node reboot) → the counter RESETS. increase()
-          #     bridges resets, which is the second disjunct's job.
-          #   • KMSG-READER restarts → it REPLAYS the kernel ring buffer (kmsg-reader.yaml §RESTART
-          #     REPLAY), so an old oops is counted again — under a NEW pod label, i.e. a new child
-          #     series starting at 1. `sum by (node)` first, then compare to 6 h ago, is what keeps
-          #     one six-day-old oops from re-firing this alert on every replay: the node's total
-          #     only has to be HIGHER than it was 6 h ago.
-          # And why not `> 0` alone: the metric does not exist until the first matching line (the
-          # stage's `source` gate), so a plain increase() misses the FIRST oops on a node — a single
-          # sample, never a delta — which is the exact event this alert is for. The
-          # `or <current> * 0` fallback supplies the missing 6 h-ago value as zero, so a series that
-          # was BORN inside the window fires; 6 h after the last line both disjuncts fall to 0 and
-          # the alert self-clears without any reliance on metric pruning.
-          # ⚠ That last clause is only true because the stage sets `max_idle_duration = "24h"`.
-          # Shipped WITHOUT it, the counter's 5-minute default idle prune deleted the series and
-          # this alert resolved itself ~10 minutes after firing — measured live on 2026-09-23, a
-          # 300-second series lifetime with Alloy never restarting. The counter is still
-          # in-memory: an ALLOY restart (a config-hash bump, a node reboot) clears it outright, so
-          # an oops whose alert has not been read before such a restart is lost to this belt — the
-          # LINES remain in Loki, which is what the annotation sends the reader to.
+          # NEW LINES PER CHILD SERIES, SUMMED PER NODE — never a node LEVEL compared across time.
+          # A child is one (Alloy pod, kmsg-reader pod) pair; its new lines in the last 6 h are
+          #   • its whole value, if it did not exist 6 h ago (`unless ... offset 6h`): the metric
+          #     does not exist until the first matching line (the stage's `source` gate), so the
+          #     FIRST oops is a series born at 1 — one sample, no delta, invisible to increase();
+          #   • else increase() over 6 h, which bridges a counter reset (an Alloy CONTAINER restart
+          #     keeps the pod label and the state dir, and starts the counter from 0).
+          # Why not the level shape this replaced (node total now minus node total 6 h ago):
+          # an Alloy POD replacement (config-hash bump, image bump, drain) changes the `pod` label.
+          # With the read cursors persisted (alloy.yaml `data` hostPath, FU-287) the new child is
+          # absent until a NEW line, so the node total DROPS — and the first new oops, born at 1
+          # under the new pod, read as "lower than 6 h ago" and was missed. Summing deltas also
+          # means two children of one node can never add LEVELS: a re-count (state dir lost, e.g. a
+          # reinstall) reports the true line count, not double it.
+          # What this rule does NOT do: tell an old line re-read from a new one — the metric carries
+          # no line timestamp. That is the read cursors' job (FU-287), not this expression's. A
+          # kmsg-reader ROLLOUT on a live node replays its ring buffer under a new reader pod (a
+          # new child) and fires once; that is a deliberate act, and the annotation sends the reader
+          # to the lines' timestamps.
+          # The 6 h window clears the alert by itself; that is only true while the child outlives
+          # it, which `max_idle_duration = "24h"` on the stage guarantees (shipped without it, the
+          # 5-minute default prune ended the series and the alert ~10 min after firing — measured
+          # 2026-09-23). The counter is in-memory: an Alloy restart clears it, so an unread alert
+          # can vanish early — the LINES remain in Loki, which is where the annotation points.
           expr: |
-            (sum by (node) (loki_process_custom_kernel_oops_lines_total)
-               - (sum by (node) (loki_process_custom_kernel_oops_lines_total offset 6h)
-                  or sum by (node) (loki_process_custom_kernel_oops_lines_total) * 0)) > 0
-            or sum by (node) (increase(loki_process_custom_kernel_oops_lines_total[6h])) > 0
+            sum by (node) (
+                (loki_process_custom_kernel_oops_lines_total
+                   unless loki_process_custom_kernel_oops_lines_total offset 6h)
+              or increase(loki_process_custom_kernel_oops_lines_total[6h])
+            ) > 0
           # No `for:` — one captured fault dump IS the event (the incident shipped only 3 of 7), and
           # the 6 h window already debounces it. Same reasoning as node-reboots' changes() rules.
           for: 0m

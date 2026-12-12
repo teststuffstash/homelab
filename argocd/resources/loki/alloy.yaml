@@ -1,5 +1,6 @@
 # Alloy log collector — one per node (DaemonSet), tolerating all taints so the tainted metal/compute
-# nodes are covered too. API-based (no hostPath), so it runs fully non-root.
+# nodes are covered too. API-based tailing (no log-file hostPath), so Alloy itself runs fully
+# non-root. Its ONE hostPath is its own state dir (the `data` volume below — FU-287).
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -24,7 +25,7 @@ spec:
         # BUMP THIS IN THE SAME COMMIT AS ANY alloy-config.yaml CHANGE.
         # (The durable fix is a real content hash — needs a kustomize configMapGenerator here,
         # which this directory does not use today; FU-190.)
-        config-hash: v6-kernel-oops-rip-not-call-trace
+        config-hash: v7-positions-on-hostpath
     spec:
       serviceAccountName: alloy
       tolerations:
@@ -35,6 +36,25 @@ spec:
         runAsGroup: 10001
         fsGroup: 10001
         seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Hands the hostPath state dir to Alloy's uid: kubelet creates a DirectoryOrCreate hostPath
+        # root-owned 0755 and fsGroup does not apply to hostPath, so without this Alloy cannot write
+        # its positions. Root with CHOWN only, one non-recursive chown, then exits.
+        - name: state-dir-owner
+          image: docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          imagePullPolicy: IfNotPresent
+          command: ["chown", "10001:10001", "/tmp/alloy"]
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"], add: ["CHOWN"] }
+          volumeMounts:
+            - { name: data, mountPath: /tmp/alloy }
+          resources:
+            requests: { cpu: "5m", memory: "8Mi" }
+            limits:   { cpu: "50m", memory: "16Mi" }
       containers:
         - name: alloy
           image: docker.io/grafana/alloy:v1.22.0
@@ -62,5 +82,15 @@ spec:
       volumes:
         - name: config
           configMap: { name: alloy-config }
+        # FU-287 — THE STATE DIR MUST OUTLIVE THE POD. loki.source.kubernetes keeps a per-container
+        # timestamp cursor in <storage.path>/loki.source.kubernetes.pods/positions.yml (keyed
+        # namespace/pod:container:uid; dead containers are dropped from it, so it stays bounded).
+        # On an emptyDir every Alloy POD replacement (config-hash bump, image bump, node drain)
+        # lost the cursors and re-read every container log on the node from its start: duplicate
+        # pushes for every pod, and the kernel-oops counter (alloy-config.yaml) re-counting any
+        # fault dump still in the kmsg-reader's log, so KernelOopsCaptured re-fired on old faults
+        # (measured 2026-09-23: a pod delete on wk-03 brought the counter back at 2 with no new
+        # line). On the node's /var the cursors survive pod replacement and reboots; a node
+        # reinstall wipes them, which costs one re-read — today's behaviour, once.
         - name: data
-          emptyDir: {}
+          hostPath: { path: /var/lib/alloy, type: DirectoryOrCreate }

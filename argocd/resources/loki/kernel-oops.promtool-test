@@ -10,13 +10,26 @@
 #      cannot see that, which is the whole reason for the `or <current> * 0` fallback. Case 1 also
 #      pins the SELF-CLEAR: 6 h after the last line the alert goes quiet on its own, with no
 #      reliance on Alloy pruning the metric.
-#   2. A FLAT COUNTER IS SILENT. A node that oopsed days ago keeps a non-zero counter forever (no
-#      max_idle_duration, deliberately — a pruned-and-recreated series is how a six-day-old oops
-#      would re-fire on every kmsg-reader ring-buffer replay). "Non-zero" must therefore not mean
-#      "firing", and case 2 asserts exactly that for wk-01 while nx-01 re-fires beside it.
+#   2. A FLAT COUNTER IS SILENT. A node that oopsed earlier keeps a non-zero counter for as long as
+#      the child lives (`max_idle_duration = "24h"` in alloy-config.yaml). "Non-zero" must
+#      therefore not mean "firing", and case 2 asserts exactly that for wk-01 while nx-01 re-fires
+#      beside it.
 #   3. A SECOND OOPS AFTER THE ALERT CLEARED RE-FIRES, and names only the node that oopsed.
-#   4. A COUNTER RESET (Alloy pod restart) FOLLOWED BY A NEW OOPS STILL FIRES — the level is LOWER
-#      than 6 h ago there, so this case is carried by the increase() disjunct alone.
+#   4. A COUNTER RESET (an Alloy CONTAINER restart: same pod label, counter from 0) FOLLOWED BY A
+#      NEW OOPS STILL FIRES — the level is LOWER than 6 h ago there, so this case is carried by
+#      increase() bridging the reset.
+#   5. FU-287 — AN ALLOY *POD* REPLACEMENT (new `pod` label) WITH THE READ CURSORS PERSISTED
+#      (alloy.yaml `data` hostPath): the old child goes stale, the new pod re-reads NOTHING, so
+#      the restart is silent — including the ~5 min the old child still answers an instant query
+#      — and the first new oops, born at 1 under the new pod, FIRES. The level-comparison shape
+#      this rule replaced missed that oops (node total 1 < 3 six hours ago, and increase() sees a
+#      born series as a single sample); this case is what failed on it.
+#   6. FU-287 — A RE-COUNT (cursors lost: a node reinstall wipes /var) is the shape the 2026-09-23
+#      measurement saw: the new pod's child is born at the full count while the old child still
+#      lingers. The rule CANNOT tell those re-read lines from new ones (no line timestamp in the
+#      metric) and fires — pinned so nobody removes the hostPath believing the rule covers it — but
+#      it reports the true count (2), never the two children's levels added (the transient
+#      doubling of `sum by (node)` over levels).
 #
 # The clock: 5 min per sample. `_` runs are the series not existing yet (cases 1-3) or the gap
 # across an Alloy restart (case 4).
@@ -96,3 +109,52 @@ tests:
           - exp_labels: { severity: warning, node: nx-01 , triage: dig}
             exp_annotations:
               summary: "nx-01 printed 1 kernel fault-dump line(s) in the last 6 h"
+  # ── 5. Alloy pod replaced, cursors persisted: the restart is silent, the next oops fires ───────
+  - interval: 5m
+    name: an Alloy pod replacement re-counts nothing and the first new oops under the new pod fires
+    input_series:
+      # old Alloy pod: an earlier, already-cleared oops burst (3), until the pod is replaced at t=8h
+      - series: 'loki_process_custom_kernel_oops_lines_total{job="alloy",namespace="loki",pod="alloy-4kq7d",node="nx-01",exported_pod="kmsg-reader-8xv2n",exported_container="kmsg-reader"}'
+        values: '3+0x96'
+      # new Alloy pod, same kmsg-reader: its cursor resumed past the old lines, so NO child exists
+      # until a genuinely new line at t=9h
+      - series: 'loki_process_custom_kernel_oops_lines_total{job="alloy",namespace="loki",pod="alloy-z7r2m",node="nx-01",exported_pod="kmsg-reader-8xv2n",exported_container="kmsg-reader"}'
+        values: '_x108 1+0x72'
+    alert_rule_test:
+      # t=8h05m: the old child's last sample (t=8h) is still inside the 5 m lookback; it existed
+      # 6 h ago and is flat → increase 0 → quiet. The replacement itself fires nothing.
+      - eval_time: 8h5m
+        alertname: KernelOopsCaptured
+        exp_alerts: []
+      # t=9h05m: the new child did not exist 6 h ago → its whole value, 1, counts → fires, value 1.
+      # (Old shape: node total 1 minus 3 six hours ago < 0, and increase() of a one-sample series
+      # is empty → silent. The miss this case pins.)
+      - eval_time: 9h5m
+        alertname: KernelOopsCaptured
+        exp_alerts:
+          - exp_labels: { severity: warning, node: nx-01 , triage: dig}
+            exp_annotations:
+              summary: "nx-01 printed 1 kernel fault-dump line(s) in the last 6 h"
+      # t=15h10m: 6 h ago (t=9h10m) the new child already read 1 and is flat since → quiet.
+      - eval_time: 15h10m
+        alertname: KernelOopsCaptured
+        exp_alerts: []
+  # ── 6. Cursors lost (reinstall): a re-count fires once, with the true count, never doubled ─────
+  - interval: 5m
+    name: a re-count with the cursors lost fires with the true line count, not the two levels summed
+    input_series:
+      # old Alloy pod: 2 lines, replaced at t=8h
+      - series: 'loki_process_custom_kernel_oops_lines_total{job="alloy",namespace="loki",pod="alloy-4kq7d",node="wk-03",exported_pod="kmsg-reader-q9t4c",exported_container="kmsg-reader"}'
+        values: '2+0x96'
+      # new Alloy pod with no cursors: re-reads the reader's log from the start → born at 2, at t=8h
+      - series: 'loki_process_custom_kernel_oops_lines_total{job="alloy",namespace="loki",pod="alloy-x5b8n",node="wk-03",exported_pod="kmsg-reader-q9t4c",exported_container="kmsg-reader"}'
+        values: '_x96 2+0x72'
+    alert_rule_test:
+      # t=8h: both children answer (sum of LEVELS would read 4). Old child: flat → 0. New child:
+      # born inside the window → 2. Value 2 = the lines in the reader's log, not 4.
+      - eval_time: 8h
+        alertname: KernelOopsCaptured
+        exp_alerts:
+          - exp_labels: { severity: warning, node: wk-03 , triage: dig}
+            exp_annotations:
+              summary: "wk-03 printed 2 kernel fault-dump line(s) in the last 6 h"

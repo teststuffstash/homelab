@@ -10,10 +10,11 @@ groups:
     rules:
       - alert: KernelOopsCaptured
         expr: |
-          (sum by (node) (loki_process_custom_kernel_oops_lines_total)
-             - (sum by (node) (loki_process_custom_kernel_oops_lines_total offset 6h)
-                or sum by (node) (loki_process_custom_kernel_oops_lines_total) * 0)) > 0
-          or sum by (node) (increase(loki_process_custom_kernel_oops_lines_total[6h])) > 0
+          sum by (node) (
+              (loki_process_custom_kernel_oops_lines_total
+                 unless loki_process_custom_kernel_oops_lines_total offset 6h)
+            or increase(loki_process_custom_kernel_oops_lines_total[6h])
+          ) > 0
         for: 0m
         labels:
           severity: warning
