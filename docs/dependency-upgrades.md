@@ -462,11 +462,14 @@ stands in for a stage is §What is still manual.
   `owner/repo#n`, since, symptom, workaround — the first one is agent-runtime's
   `agent-base/known-issues.json`, ripgrep's BurntSushi/ripgrep#3642), not in a `devbox.json` version
   pin, which never moves on its own. The weekly job ([`scripts/devbox-update.sh`](../scripts/devbox-update.sh)
-  §KNOWN ISSUES) reads each entry's upstream state after the cache hold: closed AND the pass moved
-  the package's version → the entry leaves the file in that same PR; closed but unchanged → kept
-  until a version move; open → kept; a failed read → kept. The decisions are a **Known issues** body
-  section, and the migration lens treats a listed open issue as known, not as a reason to request
-  changes ([`agents/lenses/migration.md`](../agents/lenses/migration.md) §Lock bumps).
+  §KNOWN ISSUES) reads each entry's upstream `state` and `state_reason` after the cache hold: closed
+  as completed AND the pass moved the package's version → removed; closed as completed but unchanged
+  → kept until a version move; closed any other way (not_planned, duplicate) → kept; open → kept; a
+  failed read → kept. The lock PR stays lock-only, so the lock revert chain still admits it; a
+  removal rides a separate `known-issues-prune` PR touching only that file, on the mechanical lane
+  (`automerge` + `dependencies`, armed). The lock PR's **Known issues** body section lists every
+  decision and links the prune PR, and the migration lens treats a listed open issue as known, not
+  as a reason to request changes ([`agents/lenses/migration.md`](../agents/lenses/migration.md) §Lock bumps).
 - **Platform-specific review question the app lanes don't ask:** *does this bump violate a platform
   invariant?* The ip-plan ranges (ADR-088), storage caps (ADR-089,
   [`storage-ledger.md`](storage-ledger.md)), the `bgp=advertise` label contract, secret

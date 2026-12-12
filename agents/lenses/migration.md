@@ -163,8 +163,9 @@ that class then joins the `major` gate the ADR-141 way (one `matchPackageNames`/
 **Recorded known issues.** When the repo carries `known-issues.json` beside the lock, an upstream issue
 listed there is RECORDED: name it under `## Known issues` as recorded, with the decision the body's
 **Known issues** section states for it — by itself it is not a reason for `--request-changes`. The
-weekly job reads each entry's upstream state and drops the entry once the issue is closed and the
-package's version moved (`scripts/devbox-update.sh` §KNOWN ISSUES). An UNRECORDED open upstream issue
+weekly job reads each entry's upstream state and drops the entry through a separate prune PR once
+the issue is closed as completed and the package's version moved; the lock PR itself stays
+lock-only (`scripts/devbox-update.sh` §KNOWN ISSUES). An UNRECORDED open upstream issue
 that touches our usage is still an adaptation to request — and the adaptation is an entry in that
 file, never a version pin: a pin never moves on its own.
 

@@ -17,10 +17,13 @@
 #   cache hold (homelab#3233): scripts/lock-cache-check.sh's own offline self-test runs here (one ci
 #                step, one MAP row), and the body section names a held and an un-holdable package
 #   island lock sync (homelab#4012): sync_island_lock gives every shared key the root's entry, whole; a key the root lacks stays; idempotent
-#   known issues (2026-12-12): closed + version moved → removed (file rewritten, `"issues": []` when
-#                none remain); closed + unchanged → kept; open + moved → kept, "may still be affected";
-#                a failed or garbage read → kept, unread; package not in the lock → kept; absent file →
-#                no section, no output; a malformed file → a warning, untouched
+#   known issues (2026-12-12): closed AS COMPLETED + version moved → removed (pruned.json, the file
+#                itself untouched, `"issues": []` when none remain); closed as completed + unchanged →
+#                kept; not_planned / duplicate / no reason → kept, reason named; open + moved → kept,
+#                "may still be affected"; a failed or garbage read → kept, unread; package not in the
+#                lock → kept; an unreadable old lock → a warning, nothing judged; absent file → no
+#                section, no output; a malformed file → a warning, untouched; the prune PR touches
+#                only that file, from the base, on the mechanical lane, and a failure only warns
 #   devbox run devbox-update-test
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -174,16 +177,17 @@ check "cache hold: the section names the held package" 1 "$(grep -c -- '^- `argo
 check "cache hold: an un-holdable package is marked NOT held" 1 "$(grep -c -- '^- \*\*NOT held.*`newtool@latest` 1.0' <<<"$sec")"
 check "cache hold: nothing held → no section" "" "$(cache_hold_section "")"
 
-# THE KNOWN ISSUES (the header's rule): `gh` is stubbed on PATH — it answers `gh api <path> --jq .state`
-# from a map file ("<path> <state>" lines) and fails for a path not in the map (a failed read).
-# Expected decisions follow the header: removed ⇔ state closed AND the package's version set differs
-# between the old and new lock; a read that is not exactly open/closed never removes.
+# THE KNOWN ISSUES (the header's rule): `gh` is stubbed on PATH — `gh api <path> --jq …` answers the
+# rest of the map line for <path> ("<path> <state> [<state_reason>]", i.e. what the real --jq join
+# prints) and fails for a path not in the map (a failed read). Expected decisions follow the header:
+# removed ⇔ closed AS COMPLETED and the package's version set differs between the old and new lock;
+# any other close, or a read that is not exactly one of those shapes, never removes. The judge never
+# edits the file; it writes decisions.tsv (+ pruned.json when an entry is removed).
 ki="$(mktemp -d)"; mkdir -p "$ki/bin"
 cat >"$ki/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = api ] && [ "$3" = --jq ] || exit 9
-v="$(awk -v p="$2" '$1 == p { print $2; f = 1 } END { exit !f }' "$GH_STUB_MAP")" || exit 1
-echo "$v"
+awk -v p="$2" '$1 == p { sub(/^[^ ]+ /, ""); print; f = 1 } END { exit !f }' "$GH_STUB_MAP"
 STUB
 chmod +x "$ki/bin/gh"
 export GH_STUB_MAP="$ki/map"
@@ -191,55 +195,129 @@ ki_old='{"packages":{"ripgrep@latest":{"version":"16.0.0"},"jq@latest":{"version
 ki_new='{"packages":{"ripgrep@latest":{"version":"16.1.0"},"jq@latest":{"version":"1.8.1"}}}'
 printf '%s' "$ki_old" >"$ki/old.lock"; printf '%s' "$ki_new" >"$ki/new.lock"; printf '%s' "$ki_old" >"$ki/same.lock"
 rg_entry='{"package":"ripgrep","upstream":"BurntSushi/ripgrep#3642","since":"16.0.0","symptom":"two -g globs skip every file","workaround":"grep -rn"}'
+RGP="repos/BurntSushi/ripgrep/issues/3642"
 ki_same() { cmp -s "$ki/before" "$ki/known-issues.json" && echo 0 || echo 1; }  # errexit-safe (the sourced lib sets -e)
-ki_write() { jq --indent 2 -n --argjson e "$1" '{issues: $e}' >"$ki/known-issues.json"; }
-ki_run() { (PATH="$ki/bin:$PATH" known_issues_step "$ki/known-issues.json" "$ki/old.lock" "$1" agent-base/known-issues.json) 2>"$ki/err"; }
+ki_write() { jq --indent 2 -n --argjson e "$1" '{issues: $e}' >"$ki/known-issues.json"; cp "$ki/known-issues.json" "$ki/before"; }
+# ki_run <new-lock> [<old-lock>] → judge into a fresh $ki/o, then render the lock PR section (prune ref "#77")
+ki_run() {
+  rm -rf "$ki/o"; mkdir "$ki/o"
+  (PATH="$ki/bin:$PATH" known_issues_judge "$ki/known-issues.json" "${2:-$ki/old.lock}" "$1" "$ki/o" agent-base/known-issues.json) 2>"$ki/err"
+  known_issues_section "$ki/o/decisions.tsv" agent-base/known-issues.json "#77"
+}
+ki_pruned() { [ -f "$ki/o/pruned.json" ] && jq -c . "$ki/o/pruned.json" || echo none; }
 
-# closed + moved (16.0.0 → 16.1.0) → removed; the only entry gone → the file stays with "issues": []
-echo "repos/BurntSushi/ripgrep/issues/3642 closed" >"$ki/map"; ki_write "[$rg_entry]"
+# known_issue_state maps the --jq join onto the decide input (header: only "closed completed" is closed)
+for pair in "open |open" "closed completed|closed" "closed not_planned|closed:not_planned" "closed duplicate|closed:duplicate" "closed |closed:" "Closed completed|" "|"; do
+  echo "$RGP ${pair%%|*}" >"$ki/map"
+  check "known: state '${pair%%|*}' reads as '${pair#*|}'" "${pair#*|}" "$(PATH="$ki/bin:$PATH" known_issue_state BurntSushi/ripgrep#3642)"
+done
+: >"$ki/map"; check "known: a failed read → nothing" "" "$(PATH="$ki/bin:$PATH" known_issue_state BurntSushi/ripgrep#3642)"
+check "known: a malformed reference → nothing (gh not called)" "" "$(PATH="$ki/bin:$PATH" known_issue_state 'not a ref')"
+
+# closed as completed + moved (16.0.0 → 16.1.0) → removed: the FILE is untouched (lock PR stays lock-only),
+# pruned.json keeps "issues": [], the section line links the prune PR
+echo "$RGP closed completed" >"$ki/map"; ki_write "[$rg_entry]"
 sec="$(ki_run "$ki/new.lock")"
-check "known: closed + moved → the entry leaves the file, which keeps \"issues\": []" '{"issues":[]}' "$(jq -c . "$ki/known-issues.json")"
-check "known: closed + moved → the section line says removed, with the link" 1 \
-      "$(grep -c -- '^- `ripgrep` — \[BurntSushi/ripgrep#3642\](https://github.com/BurntSushi/ripgrep/issues/3642) — upstream closed and the version moved (16.0.0 → 16.1.0) — entry removed in this PR$' <<<"$sec")"
+check "known: completed + moved → the file itself is untouched" 0 "$(ki_same)"
+check "known: completed + moved → pruned.json keeps \"issues\": []" '{"issues":[]}' "$(ki_pruned)"
+check "known: completed + moved → the section line says removed, links upstream and the prune PR" 1 \
+      "$(grep -c -- '^- `ripgrep` — \[BurntSushi/ripgrep#3642\](https://github.com/BurntSushi/ripgrep/issues/3642) — upstream closed as completed and the version moved (16.0.0 → 16.1.0) — entry removed in #77$' <<<"$sec")"
 check "known: the section heading names the file" 1 "$(grep -c '^### Known issues (`agent-base/known-issues.json`)$' <<<"$sec")"
-# two entries, one removed: the kept one survives verbatim, 2-space indent (jq --indent 2 of the expected doc)
+# two entries, one removed: pruned.json holds the other verbatim, 2-space indent (jq --indent 2 of the expected doc)
 jq_entry='{"package":"jq","upstream":"jqlang/jq#1","since":"1.8.1","symptom":"s","workaround":"w"}'
-printf '%s\n' "repos/BurntSushi/ripgrep/issues/3642 closed" "repos/jqlang/jq/issues/1 open" >"$ki/map"; ki_write "[$rg_entry,$jq_entry]"
+printf '%s\n' "$RGP closed completed" "repos/jqlang/jq/issues/1 open" >"$ki/map"; ki_write "[$rg_entry,$jq_entry]"
 sec="$(ki_run "$ki/new.lock")"
-check "known: one of two removed → the other kept verbatim, stable formatting" \
-      "$(jq --indent 2 -n --argjson e "$jq_entry" '{issues: [$e]}')" "$(cat "$ki/known-issues.json")"
-check "known: the kept open entry with an unchanged version is a plain kept line" 1 "$(grep -c -- '^- `jq` — .* — upstream still open (1.8.1) — kept$' <<<"$sec")"
-# closed + unchanged → kept, file byte-identical
-echo "repos/BurntSushi/ripgrep/issues/3642 closed" >"$ki/map"; ki_write "[$rg_entry]"; cp "$ki/known-issues.json" "$ki/before"
+check "known: one of two removed → pruned.json keeps the other verbatim, stable formatting" \
+      "$(jq --indent 2 -n --argjson e "$jq_entry" '{issues: [$e]}')" "$(cat "$ki/o/pruned.json")"
+check "known: the kept open entry with an unchanged version is a plain kept line (no prune ref)" 1 "$(grep -c -- '^- `jq` — .* — upstream still open (1.8.1) — kept$' <<<"$sec")"
+body="$(known_issues_prune_body "$ki/o/decisions.tsv" agent-base/known-issues.json)"
+check "known: the prune body lists the removed entry with its link and why" 1 \
+      "$(grep -c -- '^- `ripgrep` — \[BurntSushi/ripgrep#3642\](https://github.com/BurntSushi/ripgrep/issues/3642) — upstream closed as completed and the version moved' <<<"$body")"
+check "known: the prune body lists no kept entry" 0 "$(grep -c -- '^- `jq`' <<<"$body" || true)"
+# closed as completed + unchanged → kept, no prune
+echo "$RGP closed completed" >"$ki/map"; ki_write "[$rg_entry]"
 sec="$(ki_run "$ki/same.lock")"
-check "known: closed + unchanged → file untouched" 0 "$(ki_same)"
-check "known: closed + unchanged → kept until a version move" 1 "$(grep -c -- 'upstream closed, version unchanged (16.0.0) — kept; removed on the next version move$' <<<"$sec")"
+check "known: completed + unchanged → no prune, file untouched" "none|0" "$(ki_pruned)|$(ki_same)"
+check "known: completed + unchanged → kept until a version move" 1 "$(grep -c -- 'upstream closed as completed, version unchanged (16.0.0) — kept; removed on the next version move$' <<<"$sec")"
+# closed NOT as completed + moved → kept, the reason named (duplicate → repoint by hand)
+echo "$RGP closed not_planned" >"$ki/map"; sec="$(ki_run "$ki/new.lock")"
+check "known: not_planned + moved → kept, no prune, reason named" "none|0|1" \
+      "$(ki_pruned)|$(ki_same)|$(grep -c -- 'upstream closed as not_planned — kept: only a close as completed removes an entry$' <<<"$sec")"
+echo "$RGP closed duplicate" >"$ki/map"; sec="$(ki_run "$ki/new.lock")"
+check "known: duplicate + moved → kept, no prune, repoint by hand" "none|1" \
+      "$(ki_pruned)|$(grep -c -- 'upstream closed as duplicate — kept; repoint the entry to the canonical issue by hand$' <<<"$sec")"
+echo "$RGP closed " >"$ki/map"; sec="$(ki_run "$ki/new.lock")"
+check "known: closed with no state_reason + moved → kept, no prune" "none|1" \
+      "$(ki_pruned)|$(grep -c -- 'upstream closed as (no reason recorded) — kept' <<<"$sec")"
 # open + moved → kept, "may still be affected"
-echo "repos/BurntSushi/ripgrep/issues/3642 open" >"$ki/map"
-sec="$(ki_run "$ki/new.lock")"
-check "known: open + moved → file untouched" 0 "$(ki_same)"
+echo "$RGP open " >"$ki/map"; sec="$(ki_run "$ki/new.lock")"
+check "known: open + moved → no prune" none "$(ki_pruned)"
 check "known: open + moved → the new version may still be affected" 1 "$(grep -c -- 'upstream still open, version moved (16.0.0 → 16.1.0) — kept: the new version may still be affected$' <<<"$sec")"
-# a failed read (path not in the stub map → gh exits 1) and a garbage answer → kept, unread, even though the version moved
-: >"$ki/map"
-rc=0; sec="$(ki_run "$ki/new.lock")" || rc=$?
-check "known: failed read → file untouched (never removed on an error)" "0|0" "$(ki_same)|$rc"
+# a failed read (path not in the stub map → gh exits 1) and a garbage answer → kept, unread, though the version moved
+: >"$ki/map"; rc=0; sec="$(ki_run "$ki/new.lock")" || rc=$?
+check "known: failed read → no prune, file untouched, rc 0" "none|0|0" "$(ki_pruned)|$(ki_same)|$rc"
 check "known: failed read → unread line" 1 "$(grep -c -- 'upstream state could not be read — kept' <<<"$sec")"
-echo "repos/BurntSushi/ripgrep/issues/3642 Closed" >"$ki/map"
-sec="$(ki_run "$ki/new.lock")"
-check "known: an answer that is not exactly open/closed is unread, file untouched" "0|1" "$(ki_same)|$(grep -c 'could not be read' <<<"$sec")"
+echo "$RGP Closed completed" >"$ki/map"; sec="$(ki_run "$ki/new.lock")"
+check "known: an answer that is not exactly open/closed is unread, no prune" "none|1" "$(ki_pruned)|$(grep -c 'could not be read' <<<"$sec")"
 check "known: decide — an empty state never removes" unread "$(known_issue_decide "$rg_entry" "$ki_old" "$ki_new" "" | cut -f1)"
 # package not in the lock → kept, a line saying so
-echo "repos/BurntSushi/ripgrep/issues/3642 closed" >"$ki/map"; printf '%s' '{"packages":{"jq@latest":{"version":"1.8.1"}}}' >"$ki/norg.lock"
+echo "$RGP closed completed" >"$ki/map"; printf '%s' '{"packages":{"jq@latest":{"version":"1.8.1"}}}' >"$ki/norg.lock"
 sec="$(ki_run "$ki/norg.lock")"
-check "known: package not in the lock → kept, file untouched" "0|1" "$(ki_same)|$(grep -c -- '^- `ripgrep` — .* — package not in the lock — kept$' <<<"$sec")"
+check "known: package not in the lock → kept, no prune" "none|1" "$(ki_pruned)|$(grep -c -- '^- `ripgrep` — .* — package not in the lock — kept$' <<<"$sec")"
+# an unreadable OLD lock → a warning, nothing judged (it would read every package as moved)
+printf 'not json' >"$ki/bad.lock"; rc=0; sec="$(ki_run "$ki/new.lock" "$ki/bad.lock")" || rc=$?
+check "known: unreadable old lock → no section, no prune, rc 0, untouched, a ::warning::" "|none|0|0|1" \
+      "$sec|$(ki_pruned)|$rc|$(ki_same)|$(grep -c '^::warning::.*cannot read the old lock' "$ki/err")"
 # absent file → no section, no output at all; empty list → no section
 rm "$ki/known-issues.json"
-out="$(ki_run "$ki/new.lock")"; check "known: absent file → no section, nothing on stderr, no file created" "||1" "$out|$(cat "$ki/err")|$([ -e "$ki/known-issues.json" ]; echo $?)"
+out="$(ki_run "$ki/new.lock")"; check "known: absent file → no section, nothing on stderr, nothing written" "||0" "$out|$(cat "$ki/err")|$(ls "$ki/o" | wc -l)"
 ki_write '[]'; check "known: an empty list → no section" "" "$(ki_run "$ki/new.lock")"
 # a malformed file → a warning, untouched, still rc 0
 printf '{"issues": {"x": 1}}\n' >"$ki/known-issues.json"; cp "$ki/known-issues.json" "$ki/before"
 rc=0; out="$(ki_run "$ki/new.lock")" || rc=$?
 check "known: malformed → no section, rc 0, untouched, a ::warning::" "|0|0|1" "$out|$rc|$(ki_same)|$(grep -c '^::warning::' "$ki/err")"
+
+# known_issues_prune_pr: a real git repo with a bare `origin`, `gh` stubbed to log its calls. Contract
+# (header): branch known-issues-prune from <base>, ONLY the known-issues file changed, labels
+# automerge,dependencies (the mechanical lock PR's), armed --auto --squash, number on stdout, the
+# caller's branch restored; a create failure warns, prints nothing, returns 0.
+pp="$ki/pp"; mkdir -p "$pp/bin"
+git init -q --bare "$pp/origin.git"
+git init -q -b master "$pp/r"; git -C "$pp/r" config user.name t; git -C "$pp/r" config user.email t@t
+mkdir -p "$pp/r/agent-base"; jq --indent 2 -n --argjson e "[$rg_entry,$jq_entry]" '{issues: $e}' >"$pp/r/agent-base/known-issues.json"
+echo '{}' >"$pp/r/agent-base/devbox.lock"
+git -C "$pp/r" add -A; git -C "$pp/r" commit -qm base; git -C "$pp/r" remote add origin "$pp/origin.git"
+pbase="$(git -C "$pp/r" rev-parse HEAD)"
+git -C "$pp/r" checkout -q -b devbox-update; echo '{"x":1}' >"$pp/r/agent-base/devbox.lock"; git -C "$pp/r" commit -qam lock
+jq --indent 2 -n --argjson e "[$jq_entry]" '{issues: $e}' >"$pp/pruned.json"
+printf '%s\tBurntSushi/ripgrep#3642\tremoved\tupstream closed as completed and the version moved (16.0.0 → 16.1.0) — entry removed\n' ripgrep >"$pp/dec.tsv"
+cat >"$pp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$GH_PP_LOG"
+case "$1 $2" in
+  "pr list") echo "" ;;
+  "pr create") [ "${GH_PP_FAIL:-0}" = 1 ] && exit 1; echo "https://github.com/o/r/pull/77" ;;
+esac
+exit 0
+STUB
+chmod +x "$pp/bin/gh"; export GH_PP_LOG="$pp/gh.log"; : >"$GH_PP_LOG"
+rc=0; out="$(cd "$pp/r" && REPO=o/r PATH="$pp/bin:$PATH" known_issues_prune_pr agent-base/known-issues.json "$pp/pruned.json" "$pbase" "$pp/dec.tsv" 2>"$pp/err")" || rc=$?
+check "prune: prints the new PR's number, rc 0" "77|0" "$out|$rc"
+check "prune: the pushed branch changes ONLY the known-issues file, from the base" "agent-base/known-issues.json" \
+      "$(git -C "$pp/origin.git" diff --name-only "$pbase" known-issues-prune 2>&1)"
+check "prune: the pushed file is the pruned one" "$(cat "$pp/pruned.json")" "$(git -C "$pp/origin.git" show known-issues-prune:agent-base/known-issues.json 2>&1)"
+check "prune: the branch's parent is the base (force-reset from the default branch, not the lock branch)" "$pbase" \
+      "$(git -C "$pp/origin.git" rev-parse known-issues-prune^ 2>&1)"
+check "prune: created on the mechanical lane's labels with the title" 1 \
+      "$(grep -c -- '^pr create --repo o/r --base master --head known-issues-prune --label automerge,dependencies --title chore: known-issues — drop entries fixed upstream --body ' "$GH_PP_LOG")"
+check "prune: armed --auto --squash" 1 "$(grep -c -- '^pr merge 77 --repo o/r --auto --squash$' "$GH_PP_LOG")"
+check "prune: the caller's branch is restored" devbox-update "$(git -C "$pp/r" rev-parse --abbrev-ref HEAD)"
+: >"$GH_PP_LOG"; rc=0
+out="$(cd "$pp/r" && GH_PP_FAIL=1 REPO=o/r PATH="$pp/bin:$PATH" known_issues_prune_pr agent-base/known-issues.json "$pp/pruned.json" "$pbase" "$pp/dec.tsv" 2>"$pp/err")" || rc=$?
+check "prune: a create failure prints nothing, rc 0, warns, never arms, restores the branch" "|0|1|0|devbox-update" \
+      "$out|$rc|$(grep -c '^::warning::.*could not open the known-issues prune PR' "$pp/err")|$(grep -c '^pr merge' "$GH_PP_LOG" || true)|$(git -C "$pp/r" rev-parse --abbrev-ref HEAD)"
+check "known: a failed prune → the lock section says so on the removed line" 1 \
+      "$(known_issues_section "$pp/dec.tsv" agent-base/known-issues.json "no prune PR (it could not be opened — see the job log; remove by hand)" | grep -c 'entry removed in no prune PR (it could not be opened')"
 rm -rf "$ki"
 
 echo "devbox-update-test: $n check(s), $fails failure(s)"
