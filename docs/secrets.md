@@ -155,7 +155,7 @@ and its row in [`github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) cop
 builds, and with oracle-fleet until its copies move (Tracked by: FU-330). A bot cannot fork a
 repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
 ([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
-bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 403. The private list's own repo is never grantable (a precondition in `jails.tf`).
+bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 409, "reached maximum limit of repositories" (seen 2026-12-12). The private list's own repo is never grantable (a precondition in `jails.tf`).
 
 The bots and their grants are [`tofu/forgejo/jails.tf`](../tofu/forgejo/jails.tf) and `users.tf`;
 which bot reaches which repo is private data in `teststuff/homelab-private`.

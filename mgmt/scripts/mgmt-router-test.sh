@@ -15,6 +15,13 @@ pass=0; fail=0
 ok() { pass=$((pass+1)); echo "PASS $1"; }
 no() { fail=$((fail+1)); echo "FAIL $1 — $2"; }
 
+# ── fork heads are never judged: only PRs whose head lives in the base repo survive ──
+heads_fixture='[{"number":1,"head":{"repo":{"full_name":"teststuffstash/homelab"}},"base":{"repo":{"full_name":"teststuffstash/homelab"}}},
+ {"number":2,"head":{"repo":{"full_name":"stranger/homelab"}},"base":{"repo":{"full_name":"teststuffstash/homelab"}}},
+ {"number":3,"head":{"repo":null},"base":{"repo":{"full_name":"teststuffstash/homelab"}}}]'
+got="$(mgmt_same_repo_heads <<<"$heads_fixture" | jq -c '[.[].number]')"
+[ "$got" = "[1]" ] && ok "same-repo heads: fork and deleted-fork heads dropped" || no "same-repo heads" "want [1], got $got"
+
 # ── path classification: every router input is in, its neighbours are out ──
 path_case() { # <path> <want: router|no>
   local got
