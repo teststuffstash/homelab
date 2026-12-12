@@ -905,7 +905,7 @@ run_list() { # <island> [PATH prefix]
   ( cd "$TMP" && H="$TMP" PATH="${2:-$BIN}:$PATH" HOME="$TMP/home" ISLAND="$1" GH_TOKEN=x bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
 run_list all; rc=$?
-{ [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
+{ [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
   && ok "island=all: the list step clones and writes the selector's list as a JSON array to its output parameter's path" || bad "list step, all" "rc=$rc out=$LIST_OUT $(tail -2 "$TMP/list.log")"
 [ ! -s "$TMP/devbox.calls" ] && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .synchronization // "none"')" = none ] \
   && ok "…with no devbox and no semaphore slot (it starts no session)" || bad "list step cost" "$(cat "$TMP/devbox.calls")"
@@ -2262,16 +2262,16 @@ slist() { # [env…]
   rm -rf "$TMP/work" "$TMP/run"/*; rm -f "$TMP/skubectl.calls" "$TMP/pgw.body"; : > "$TMP/curl.calls"; mkdir -p "$TMP/work"
   ( cd "$TMP" && H="$TMP" PATH="$SB:$BIN:$PATH" HOME="$TMP/home" ISLAND=all GH_TOKEN=x PUSHGATEWAY=http://pgw env "$@" bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
-NINE='"gateway","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"'
+TEN='"gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"'
 slist; rc=$?
-{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$NINE,\"alpha/alpha-app\",\"beta/beta-svc\",\"beta/beta-web\"]" ]; } \
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$TEN,\"alpha/alpha-app\",\"beta/beta-svc\",\"beta/beta-web\"]" ]; } \
   && ok "the list step reads the live claims and emits the platform islands, then the stack islands" || bad "list step, claims" "rc=$rc $(cat "$LIST_OUT" 2>&1) $(tail -2 "$TMP/list.log")"
 { grep -qx 'island_intake_claims_read_ok 1' "$TMP/pgw.body" && [ "$(grep -c -- '--data-binary @-' "$TMP/curl.calls")" = 1 ] && grep -q '/metrics/job/island_intake_claims$' "$TMP/curl.calls" \
     && ! grep -q 'claims read FAILED' "$TMP/list.log"; } 2>/dev/null \
   && ok "…and pushes island_intake_claims_read_ok 1 from the list step (its own Pushgateway group — no island's gauges replaced)" || bad "claims gauge ok" "$(cat "$TMP/pgw.body" "$TMP/curl.calls" 2>&1)"
 for mode in fail empty; do
   slist STUB_KUBECTL=$mode; rc=$?
-  { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$NINE]" ] && grep -qx 'island-intake: claims read FAILED — stack islands not walked' "$TMP/list.log" \
+  { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$TEN]" ] && grep -qx 'island-intake: claims read FAILED — stack islands not walked' "$TMP/list.log" \
       && grep -qx 'island_intake_claims_read_ok 0' "$TMP/pgw.body" && grep -q '/metrics/job/island_intake_claims$' "$TMP/curl.calls"; } 2>/dev/null \
     && ok "a claims read that $( [ $mode = fail ] && echo fails || echo 'answers no items' ): the platform islands are still emitted, the FAILED line printed, island_intake_claims_read_ok 0 pushed" \
     || bad "list step, claims $mode" "rc=$rc $(cat "$LIST_OUT" 2>&1) $(tail -3 "$TMP/list.log")"
