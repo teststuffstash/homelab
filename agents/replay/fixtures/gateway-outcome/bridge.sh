@@ -6,7 +6,7 @@ STRIKE_APPLIES="1"; STRIKE_LINE=""; STRIKE_BY_POD="false"; ERR_CLASS=""; KEY_RET
 ORIG_ARGS=(--project homelab --task issue-42 --round 1 --recipe .agents/fix.yaml)
 RUNLOG="$(mktemp)"; GW_REPLY_STRIKE="null"; GW_OUTCOME_FAILS=""; POD_PHASE="Failed"
 . "$REPLAY_WORLD/vars.sh"
-gw_auth_header() { printf 'Authorization: Bearer fake-caller-token-projected\n'; }
+gw_auth_header() { printf 'Authorization: Bearer fake-caller-token-projected\n' 2>/dev/null; }
 gw_release() { printf 'CALL gw_release %s\n' "$GW_SESSION_ID" >> "$REPLAY_ACTIONS"; GW_SESSION_ID=""; }
 kubectl() { printf '%s' "$POD_PHASE"; }
 bash() { printf 'CALL bash %s [AGENT_GATEWAY_ATTEMPT=%s]\n' "$*" "${AGENT_GATEWAY_ATTEMPT:-}" >> "$REPLAY_ACTIONS"; return 0; }

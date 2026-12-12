@@ -12,7 +12,7 @@ STATS='{"exit_status":"clean","error_class":"","cost_usd":0}'
 RUNLOG="/dev/null"
 GW_ROW='{"id":"0123abcd","model":"opencode-go/minimax-m4","requests":3,"tokens_out":812}'; GW_ROW_FAILS=""
 . "$REPLAY_WORLD/vars.sh"
-gw_auth_header() { printf 'Authorization: Bearer fake-caller-token-projected\n'; }
+gw_auth_header() { printf 'Authorization: Bearer fake-caller-token-projected\n' 2>/dev/null; }
 gw_release() { printf 'CALL gw_release %s\n' "$GW_SESSION_ID" >> "$REPLAY_ACTIONS"; GW_SESSION_ID=""; }
 kubectl() { printf 'Succeeded'; }
 curl() {
