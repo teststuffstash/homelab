@@ -579,8 +579,9 @@ PLATFORM retro and per-stack retros — built in that order.**
 2. **Stack retros SECOND, their briefs authored AGAINST the platform retro's coverage** —
    deliberately non-overlapping: stack-local concerns only (recipe quality, spec adherence,
    the stack's own model cells); the cross-cutting classes the platform retro owns are
-   ESCALATED from a stack retro (ADR-146), never fixed there. Every stack runs one by default
-   since ADR-146 (the claim knob is an opt-out, not a graduation gate); the escalation contract
+   ESCALATED from a stack retro (ADR-146), never fixed there. ADR-146 makes it default-on for every
+   stack (the claim knob is an opt-out, not a graduation gate) — unbuilt: only the platform series
+   runs (homelab#3715); the escalation contract
    is authored INTO the stack brief template with the platform reports in hand.
    **Stack series (ADR-146, accepted 2026-10-04).** The same workflow with `stack=<name>`:
    ride ns = the stack's fixer ns (`agents/retro-project.sh`), git identity = the stack's own
@@ -598,11 +599,11 @@ PLATFORM retro and per-stack retros — built in that order.**
    takes a per-finding repo; the seat adds the cross-repo `blockedBy` edge; board intake, or
    INTO a covering platform Goal per ADR-122 (4)). The platform series keeps the bundle's
    fleet-wide population counters and narrows its deep-dive set to the platform claim's repos.
-   Build = FU-058's next; oracle first, hand-fired after platform r7.
+   Build = homelab#3715 (the retro island; FU-058 archived 2026-11-23 — only the platform series runs).
    **Named series (homelab#3140, operator ruling 2026-11-02).** A stack may run MORE than its
    loop retro on this mechanism: `retro-argo.yaml` is one WorkflowTemplate and one CronWorkflow
    per *(stack, series)* — the platform series (`retro-session`, Mondays) and the first named
-   series, oracle's `feedback-triage` (`retro-feedback-triage`, Wednesdays, born suspended): the
+   series, oracle's `feedback-triage` (`retro-feedback-triage`, Wednesdays; born suspended, unsuspended 2026-11-07, homelab#3140): the
    batched read of the `give_feedback` rows no FB-RULES rule decides, ending in one rules PR on
    oracle-fleet. What a named series owns and what it reuses: its **brief** is the stack repo's
    `.agents/<series>.md`, reached through the platform's pointer
@@ -683,9 +684,9 @@ stint: rename + ride-ns guard #623, fleet read token + KPI drop #619, content fl
 RetroReportOverdue restart-gap hardening #623). The first unattended platform fire (Mon
 2026-08-24) FAILED (the 529 storm + the #861 cell-model collapse, fixed PR#864); the re-fire
 DELIVERED platform r1 2026-08-25 (PR#918; batch #927–#932); the series has run weekly since —
-r2 2026-08-31 through r9 2026-10-19, both cells each round ([`retros/`](retros/)). Remaining
-FU-058 legs: ledger emitter gaps (brief-v2(b) + r4's three blind spots), MCP transcript slices,
-stack retros second (§The split point 2) — the tracker item holds the current next step.
+r2 2026-08-31 through r15 2026-12-07, both cells each round ([`retros/`](retros/)). FU-058 was
+archived 2026-11-23; the per-stack series is homelab#3715. Its other legs (ledger emitter gaps —
+brief-v2(b) + r4's three blind spots — and MCP transcript slices) have no tracker home now.
 
 #### The multi-model pilot — what runs 1–3 taught
 
