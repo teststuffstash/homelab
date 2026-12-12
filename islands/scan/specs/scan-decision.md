@@ -32,12 +32,12 @@ grammar, the hold report line and the clause enum.
 | [SCAN-CLAUSE-QUEUED](#scan-clause-queued) | `unit` (4/5-field) | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_queued.py` over recorded world `issue-board`; no evidence publisher for this root (comparison: `queued-body-tsv`, `queued-derivation`) · the report-only lines, the context-only report, a queued issue of class `goal`, a blocker closed as not planned or as a duplicate, and the rows its `🚧 WIP — no row yet` sentence lists → #3448 (fixture: `queued-classification`, `review-only-label-combinations`, `unblocked-unlabeled`, `blocked-by-duplicate`) |
 | [SCAN-HOLD-STRUCTURAL](#scan-hold-structural) | `hold.kind = structural` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_hold_structural.py` over recorded world `issue-board`; no evidence publisher for this root (fixture: `scan-guarded`, `scan-governance`, `classify-touches-repo`, not compared yet) · another repository's guarded set, and the tables `#### Is this footprint dispatchable?` and `#### Who may author this path? (the operator-lane classification)` → #3448 |
 | [SCAN-HOLD-TRANSIENT](#scan-hold-transient) | `hold.kind = transient` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_hold_footprint.py`, `islands/scan/tests/test_scan_hold_item_session.py`, `islands/scan/tests/test_scan_hold_wip.py` and `islands/scan/tests/test_scan_hold_pr_cap.py` over recorded world `issue-board`, and in `islands/scan/tests/test_scan_facts.py` over recorded worlds `kube-workers` and `kube-sessions`; no evidence publisher for this root (comparison: `scan-touches-footprint-hold`, `footprint-hold-goal-exempt`, `footprint-hold-writerless`, `pr-cap-per-base`, `session-belt`, `live-worker-pod`) · the tables `#### Does the footprint entry hold?` and `#### Is a worker live?`, a `goal-decompose` unit under the cap, and the codeowner-park cap → #3448 (fixture: `footprint-entry-split`, `footprint-conflict-predicate`) |
-| [SCAN-CLAUSE-PR](#scan-clause-pr) | `unit` (3-field), `clause` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `changes-requested`, `merge-conflict`, `unarmed-major`, `arbitrate`, `ci-red-*`, `unowned-pr-backstop`, `fu124-nudge`) · ⚑ gap (2026-11-29, PR #3859 → work #3448): the old scan's `merge-conflict` filter leaves every CHANGES_REQUESTED PR to `changes-requested`, and no replay row holds the four `merge-conflict-cr-*` rows |
+| [SCAN-CLAUSE-PR](#scan-clause-pr) | `unit` (3-field), `clause` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_pr_changes_requested.py` over recorded world `pr-board`; no evidence publisher for this root (fixture: `changes-requested`, `merge-conflict`, `unarmed-major`, `arbitrate`, `ci-red-*`, `unowned-pr-backstop`, `fu124-nudge`, not compared yet) · the `blocked-on:` marker and the other holds of `changes-requested`, the `merge-conflict`, `unarmed-major`, `ci-red` and `arbitrate` entries, and the entry as a stage of the pass → #3448 · ⚑ gap (2026-11-29, PR #3859 → work #3448): the old scan's `merge-conflict` filter leaves every CHANGES_REQUESTED PR to `changes-requested`, and no replay row holds the four `merge-conflict-cr-*` rows |
 | [SCAN-CLAUSE-DEBOUNCE](#scan-clause-debounce) | (marker — [github-grammar.schema.json](github-grammar.schema.json) `markers.state_fp`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `state-fp`, `assembly-cr-debounced`, `merge-conflict/debounced`, `unarmed-major/debounced`) |
-| [SCAN-CLAUSE-PHANTOM](#scan-clause-phantom) | `clause` (`c4c5-redispatch`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `c4c5-*`, `review-phantom-belt`, `done-phantom-belt`, `review-flip-belt`) |
+| [SCAN-CLAUSE-PHANTOM](#scan-clause-phantom) | `clause` (`c4c5-redispatch`) | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_c4c5.py` over recorded world `issue-board`; no evidence publisher for this root (comparison: `c4c5-open-pr-link`, `c4c5-pod-liveness`; fixture: `c4c5-bodies-probe-fail`, `c4c5-infeasible`, `c4c5-ambig-decidable`, `c4c5-ambig-decidable-cross-repo`, `review-phantom-belt`, `done-phantom-belt`, `review-flip-belt`, not compared yet) · a goal child's decidability, the reconciles that write, and the `strike-held` class row → #3448 |
 | [SCAN-CLAUSE-FLEET](#scan-clause-fleet) | — | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `fleet-reader-rekey`, `fleet-strike-reader`, `fleet-fault-unlatch-*`, `ci-red-fleet-hold`) · ⚑ gap (2026-11-15, PR #3450 → work #3448): reads the old proxy's `/router-status` |
 | [SCAN-CLAUSE-GOAL](#scan-clause-goal) | `unit` (`goal-*`, `merged-closeout`) | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `goal`, `goal-ancestor`, `harvest`, `merged-closeout-*`, `fu143-goal-child-closeout`, `assembly-cr-*`, `goal-budget-gate`) · trigger (b) hold → #3448 — rule-labelled tests in `islands/scan/tests/test_checkpoint_b.py` over recorded world `goal-checkpoint` (comparison: `goal`, the trigger (b) rows) ⚖ |
-| [SCAN-LANE-WALK](#scan-lane-walk) | `clause` (priority order), `lane` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_walk.py` and `islands/scan/tests/test_scan_run.py` over recorded world `issue-board`; no evidence publisher for this root (comparison: `scan-lane-walk`) · the units of every clause but the queued clause → #3448 |
+| [SCAN-LANE-WALK](#scan-lane-walk) | `clause` (priority order), `lane` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_scan_walk.py` and `islands/scan/tests/test_scan_run.py` over recorded world `issue-board`; no evidence publisher for this root (comparison: `scan-lane-walk`) · the units of every clause but the queued clause and `c4c5-redispatch` → #3448 |
 
 ## The wake
 
@@ -68,7 +68,7 @@ Legend: `—` in `stacks` means the row's outcome does not read the stack list.
 | description | world | ring | stacks | expect? |
 |---|---|---|---|---|
 | collapse | doorbell/collapse | full scan starting with pending sibling `coordinate*` workflows | — | the siblings deleted before the GitHub list |
-| switchboard-capacity | doorbell/switchboard-capacity | `source: capacity` | `circles` graduated, `newborn` not | every graduated stack rung (`circles` only, with `source`, `rail`, `loop_ns`), no board scan, no no-scan-path warning |
+| switchboard-capacity | doorbell/switchboard-capacity | `source: capacity`, no `loop_ns` | `circles` graduated, `newborn` not | every graduated stack rung (`circles` only, with `source`, `rail`, `loop_ns`), no board scan, no no-scan-path warning |
 | ⚖ switchboard-fanout | doorbell/switchboard-fanout | repo-dumb full ring | `circles` graduated, `newborn` not | `circles` (the one graduated stack) rung into its namespace; a no-scan-path warning names `newborn` |
 | switchboard-routed | doorbell/switchboard-routed | a ring already carrying `loop_ns`, reaching a switchboard pass | — | exit, nothing rung |
 | switchboard-unit | doorbell/switchboard-unit | `unit: changes-requested\|<repo>\|pr-N`, no `loop_ns` | the ring's repo belongs to a graduated stack | the repo's stack rung with that unit |
@@ -331,7 +331,7 @@ Legend: every row runs `python -m scan_island.scan.holds.structural <repo>` with
 #### Is this footprint dispatchable?
 
 Legend: `CASE_TOUCHES` = the issue's declared footprint; `guarded set` = whether the repo's
-declaration of its guarded set can be read, what it holds of the row's footprint, and, where it holds none of it, whether a path of the footprint is operator-lane or in the GOVERNANCE set; `expect?` = held or dispatched, and the report line. In a homelab row the GOVERNANCE set is readable: the row reads the checkout's `scripts/governance-lint.sh`, as it reads `scripts/pin-only-lint.sh`.
+declaration of its guarded set can be read, what it holds of the row's footprint, and, where it holds none of it, whether a path of the footprint is operator-lane or in the GOVERNANCE set; `expect?` = held or dispatched, and the report line. In a homelab row the GOVERNANCE set is readable: the row reads the checkout's `scripts/governance-lint.sh`, as it reads `scripts/pin-only-lint.sh`. A homelab row whose `guarded set` is `unreadable` is given a path for `scripts/pin-only-lint.sh` at which no file exists. A row of another repository states neither of the two: the operator-lane hold and the GOVERNANCE set are homelab's alone, and neither is read for another repository.
 
 | description | world | CASE_REPO | CASE_TOUCHES | guarded set | expect? |
 |---|---|---|---|---|---|
@@ -634,7 +634,7 @@ wakes `goal-checkpoint` for its Goal instead of a fix round, and is debounced by
 mechanism under its own clause, `state-fp:assembly-cr:<hash>`: while the marker equals the current
 fingerprint the scan reports `DEBOUNCED` and emits no unit.
 
-**World:** per-case recorded PR views and comment timelines. In every row the condition of the clause whose marker is the last one still holds.
+**World:** per-case recorded PR views and comment timelines, one family world per row, named by its `world` cell ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)); the old member (`agents/coordinator-scan.sh`) runs in them. In every row the condition of the clause whose marker is the last one still holds.
 
 #### Does an unchanged condition re-emit?
 
@@ -671,8 +671,8 @@ abandoned work from work merged into the goal branch by a PR that did not cite i
 keyword is inert off the default branch — circles#36). It is held, with one `undecidable` report
 line and a `strike-held` class row, unless it is decidable:
 (a) its newest `AGENT_STRIKE:`/`AGENT_REPORT:` comment names a `Resumable branch pushed:` branch —
-`c4c5-redispatch` resuming that branch (FU-199); a terminal comment without one stays held; or
-(b) it has **no terminal comment at all**, no non-terminal worker pod, has been untouched past
+`c4c5-redispatch` resuming that branch (FU-199); an `AGENT_REPORT:` without one stays held; or
+(b) it has **no terminal comment at all**, or its newest terminal comment is an `AGENT_STRIKE:` that names no resumable branch (⚖ a strike is a wall the ride hit, not a stop it chose, so the merge evidence decides it as it decides a child with no terminal comment; the alternative holds it, as the old member did until pull request #4325), no non-terminal worker pod, has been untouched past
 `C4C5_PERSIST_S`, and the merged PRs into its own `Base:` (read for that base, up to 100 — a full
 page holds) carry none of: a head `fix/issue-<n>-*`, a strong link, a bare `#<n>` mention. It is
 then abandoned: `c4c5-redispatch` resuming the origin `fix/issue-<n>-*` branch with the most
@@ -688,7 +688,7 @@ The clause's entry is `python -m scan_island.scan.clauses.c4c5_redispatch <owner
 
 **World:** `verdict` / `inert` (`c4c5-infeasible`), `done-phantom-belt`, the `c4c5-pod-liveness` cases (`both-issues`, `probe-fail`), the `c4c5-ambig-decidable` cases (`strike-resumable`, `strike-no-resumable`, `no-strike`, `goal-abandoned-branch`, `goal-own-head-merged`), recorded pod lists. A probe that cannot read
 an issue's comments skips the park for that issue: nothing is written, one `PROBE_FAILED` report
-line names it, and the issue keeps its ordinary `c4c5-redispatch` unit. No issue in the table `#### What does an abandoned in-progress issue become?` has an open PR referencing it. In the table `#### Is a goal child with no open PR decidable?` #329 has no non-terminal worker pod, a dated `#329 updated` lies more than `C4C5_PERSIST_S` before the pass, and a merged PR carries only the head and body text its cell quotes. The table `#### What does the clause's entry print for an in-progress issue?` runs on the recorded world `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides, and the facts file is an input of the row, not something the world holds. The other two tables run in their replay worlds, on the old member (`agents/coordinator-scan.sh`): of what they state, the entry builds the unit of an abandoned issue and nothing else yet.
+line names it, and the issue keeps its ordinary `c4c5-redispatch` unit. No issue in the table `#### What does an abandoned in-progress issue become?` has an open PR referencing it, and none is a goal child. In the table `#### Is a goal child with no open PR decidable?` #329 has no non-terminal worker pod, a dated `#329 updated` lies more than `C4C5_PERSIST_S` before the pass, and a merged PR carries only the head and body text its cell quotes. The table `#### What does the clause's entry print for an in-progress issue?` runs on the recorded world `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides, and the facts file is an input of the row, not something the world holds. The other two tables run in their replay worlds, on the old member (`agents/coordinator-scan.sh`): of what they state, the entry builds the unit of an abandoned issue and nothing else yet.
 
 #### What does the clause's entry print for an in-progress issue?
 
@@ -728,7 +728,9 @@ Legend: every row runs `python -m scan_island.scan.clauses.c4c5_redispatch tests
 | description | world | terminal comment | #329 updated | merged PRs into the base | origin `fix/issue-329-*` branches | expect? |
 |---|---|---|---|---|---|---|
 | strike-resumable | c4c5-ambig-decidable/strike-resumable | `AGENT_STRIKE:` + `Resumable branch pushed: fix/issue-329-loop` | 2026-09-01 | not read | not read | `c4c5-redispatch` with work-branch `fix/issue-329-loop` |
-| strike-no-resumable | c4c5-ambig-decidable/strike-no-resumable | `AGENT_STRIKE:`, no resumable line | 2026-09-01 | not read | not read | held: `undecidable` line, `strike-held` row |
+| ⚖ strike-no-resumable | c4c5-ambig-decidable/strike-no-resumable | `AGENT_STRIKE:`, no resumable line | 2026-09-01 | none | none | plain `c4c5-redispatch`, no work-branch |
+| strike-no-resumable-recent | c4c5-ambig-decidable/strike-no-resumable | `AGENT_STRIKE:`, no resumable line | inside the 900 s guard | not read | not read | held: `undecidable` line, `strike-held` row |
+| report-no-resumable | c4c5-ambig-decidable/strike-no-resumable | `AGENT_REPORT:`, no resumable line | 2026-09-01 | not read | not read | held: `undecidable` line, `strike-held` row |
 | ⚖ no-strike | c4c5-ambig-decidable/no-strike | none | 2026-09-01 | none | none | plain `c4c5-redispatch`, no work-branch |
 | goal-abandoned-branch | c4c5-ambig-decidable/goal-abandoned-branch | none | 2026-09-01 | #341 (`fix/issue-327-seam`, `Implements #327`), #340 (`fix/issue-328-probe`) | `fix/issue-329-x`, 1 ahead | `c4c5-redispatch` with work-branch `fix/issue-329-x` |
 | ⚖ goal-own-head-merged | c4c5-ambig-decidable/goal-own-head-merged | none | 2026-09-01 | #342 from `fix/issue-329-loop`, body not citing #329 | not read | held: a line naming #342, then `undecidable` |
@@ -860,6 +862,7 @@ another number.
 `(b) this wake?` — what `evaluate` prints; the case compares the whole line.
 `(b) next wake?` — what `evaluate` prints on the following wake, which reads the world plus the writes this wake issued, with no `fault`.
 `since the marker` — what happened on the pull request after the marker was written; `—` where nothing did.
+`fault` — the read or write that fails in this wake; `—` where none does. `(b) markers on it` is `—` where no assembly pull request is open.
 
 | literal | stdout, one line | stderr | exit |
 |---|---|---|---|
