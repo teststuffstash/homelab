@@ -73,7 +73,12 @@ spec:
         # whose WAN died) — the soft spread cannot help once only nx-01 has room; and the runner
         # requests no ephemeral-storage, so the scheduler does not guard disk at all — harmless on
         # nx-01's NVMe, the very thing that evicted the small nodes in the #1657 wave.
-        maxRunners: 8
+        # 2026-12-12 → 12 (operator): the pool sat at 8/8 with runs queued (ARC pickup median 45 s, max
+        # 4.6 min; homelab `ci` = 489 of 558 runner-minutes in 2 h) while nx-01 was 50 % memory-requested
+        # and 22 % CPU with no ride running. The ~6-on-nx-01 stop above is relaxed to ~10: +4 runners
+        # ≈ +10 GiB → ~66 % requested, ~20 GiB left for rides (requests == limits). If rides go Pending
+        # on nx-01, that is the signal to come back down or add ephemeral capacity.
+        maxRunners: 12
         # NO containerMode: the spec below is the chart's own dind template (rendered at 0.14.2 and
         # transcribed), owned here because dind customization requires it (the chart APPENDS user
         # initContainers — a name-merge dupes the dind container; render-verified). We own it to:
