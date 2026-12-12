@@ -144,7 +144,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(kube_pod_status_phase{phase=~\"Running|Pending\", pod=~\"coordinator-[0-9]{6}\"}) or vector(0)",
+          "expr": "sum(kube_pod_status_phase{phase=~\"Running|Pending\", pod=~\"coordinator-[0-9]{6}|coordinator-.+-(issue|pr)-[0-9]+\"}) or vector(0)",
           "instant": true
         }
       ],
@@ -652,7 +652,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(kube_pod_status_phase{phase=~\"Running|Pending\", pod=~\"coordinator-[0-9]{6}\"}) or vector(0)",
+          "expr": "sum(kube_pod_status_phase{phase=~\"Running|Pending\", pod=~\"coordinator-[0-9]{6}|coordinator-.+-(issue|pr)-[0-9]+\"}) or vector(0)",
           "legendFormat": "coordinator sessions"
         },
         {
@@ -931,7 +931,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "kube_pod_status_phase{phase=~\"Running|Pending\", pod=~\"agent-.+-(issue|pr)-[0-9]+-r[0-9]+|agent-.+-[0-9]{6}|reviewer-.+|coordinator-[0-9]{6}|coordinate-.+|review-reflex-.+|coordinator-reflex-.+|ledger-reflex-.+|model-scout-.+\"} == 1",
+          "expr": "kube_pod_status_phase{phase=~\"Running|Pending\", pod=~\"agent-.+-(issue|pr)-[0-9]+-r[0-9]+|agent-.+-[0-9]{6}|reviewer-.+|coordinator-[0-9]{6}|coordinator-.+-(issue|pr)-[0-9]+|coordinate-.+|review-reflex-.+|coordinator-reflex-.+|ledger-reflex-.+|model-scout-.+\"} == 1",
           "format": "table",
           "instant": true
         }
