@@ -8,7 +8,8 @@ transition, and the worked scenarios. The lint-checked state machine is
 **Where the machinery lives:** the updater is **in-cluster** (ADR-111, cutover executed
 2026-08-26/homelab#745) — the exporter's `maybe_dispatch_behind` edge + a `*/15` Argo CronWorkflow
 ([`../../agents/coordinator/update-pr-argo.yaml`](../../agents/coordinator/update-pr-argo.yaml))
-running [`../../agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) as the
+running [`islands/scan/bin/update-pr-branch.sh`](../../islands/scan/bin/update-pr-branch.sh) (the scan island's
+updater; `SCAN_ISLAND_FALLBACK=1` runs the old [`agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh)) as the
 `homelab-merge` App via ESO ([`updater-git.yaml`](../../agents/coordinator/updater-git.yaml));
 the mechanical lane's approval is the in-cluster **automerge stamp**
 ([§The automerge stamp](#the-automerge-stamp-mp-t15-adr-170) — an exporter edge + a `*/15`
@@ -109,7 +110,8 @@ Four deterministic pieces around the existing gates:
 1. **Worker arms auto-merge** at PR creation: `gh pr merge <N> --auto --squash` (already documented
    in `agents/reviewer-session.sh`'s header; becomes a mandatory step in `agent-session.sh`).
 2. **Updater** — in-cluster since the ADR-111 cutover (2026-08-26, homelab#745):
-   [`agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh), dispatched by the exporter's
+   [`islands/scan/bin/update-pr-branch.sh`](../../islands/scan/bin/update-pr-branch.sh) (old member
+   [`agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) behind `SCAN_ISLAND_FALLBACK`), dispatched by the exporter's
    `maybe_dispatch_behind` edge (repo-scoped, near-instant) with a `*/15` Argo CronWorkflow
    sweeping the whole stacks.json universe
    ([`update-pr-argo.yaml`](../../agents/coordinator/update-pr-argo.yaml)). Semantics carried over

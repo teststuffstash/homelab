@@ -30,7 +30,7 @@ G="devbox run -- kubectl $KC -n garage exec -i garage-0 -- /garage"
 $G status
 
 # 2. Give this single node a layout role, then commit it (v2 capacity is a size; live value
-#    2026-10-31: 130.4 GiB per zone × 3 zones on longhorn-local-xfs, layout v5 — §Target architecture).
+#    2026-10-31: 130.4 GiB per zone × 3 zones on longhorn-local-xfs, layout v5; v7 since 2026-12-09 — §Target architecture).
 #    Use the node id from step 1. Verify flag names with `$G layout assign --help` (v2 syntax).
 $G layout assign -z dc1 -c 140G <NODE_ID>
 $G layout apply --version 1

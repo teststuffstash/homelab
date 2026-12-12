@@ -139,9 +139,8 @@ devbox run codex-seed                 # = login + store
 devbox run codex-seed verify          # later: the Secret's structure (names, expiry, lengths — never a value)
 ```
 
-Nothing to restart: the gateway imports the seed on the codex rail's first use, and the deployed
-policy still omits the codex rail — the policy block is the step after this one (the spike's list
-after leg E). **Unverified, watch for it:** whether a second device login on the same account
+Nothing to restart: the gateway imports the seed on the codex rail's first use, and the codex rail
+is in the deployed policy since 2026-10-22 (FU-270). **Unverified, watch for it:** whether a second device login on the same account
 invalidates the first (the jail's). If the homelab-codex jail asks to log in again in the days
 after the mint, that settles it — record the observation in the spike either way.
 

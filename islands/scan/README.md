@@ -44,7 +44,7 @@ The old members — the running scan family. A build reads them to explain a dif
 | [`agents/coordinator/update-pr-argo.yaml`](../../agents/coordinator/update-pr-argo.yaml) | `/update-pr` Sensor + WorkflowTemplate + `*/15` sweep |
 | [`agents/coordinator/README.md`](../../agents/coordinator/README.md) | **the coordinator brief — runtime-read, never moved.** The specs cite its clauses: §State machine, §The `merged-closeout` clause, §The `goal-decompose` / `goal-checkpoint` clauses, §The `arbitrate` / `merge-conflict` / `ci-red` clauses, §Dependency major bumps, §Blocked-on marker |
 | [`docs/agents/issue-lifecycle-fsm.yaml`](../../docs/agents/issue-lifecycle-fsm.yaml) → generated [`.md`](../../docs/agents/issue-lifecycle-fsm.md) | the issue machine the clauses implement (IL-T*; read by `scripts/merge-path-lint.py` — stays in place) |
-| [`docs/agents/merge-path.md`](../../docs/agents/merge-path.md) + [`merge-path-fsm.yaml`](../../docs/agents/merge-path-fsm.yaml) | the PR machine (MP-T*); the updater/reflex mechanism sections moved to [docs/merge-path-mechanism.md](../../docs/agents/merge-path.md) |
+| [`docs/agents/merge-path.md`](../../docs/agents/merge-path.md) + [`merge-path-fsm.yaml`](../../docs/agents/merge-path-fsm.yaml) | the PR machine (MP-T*) — the updater/reflex mechanism is its §Reflexes vs judgment and §Updater decision logic |
 
 Replay fixtures (`agents/replay/fixtures/<dir>/`, read-only — the comparison for the new build): the dirs whose
 `fixture.yaml` sources a member above — about 95, listed per requirement in
@@ -110,8 +110,8 @@ decision logic. Never `docs/agents/` wholesale.
   under `extraSpecs` (#3379): the specs reviewer reviews these pages' rows, with no tests root declared and
   no evidence, so an unproven row needs its `🚧 WIP` / `⚑ gap` mark.
 - **Evidence is local and partial.** `tests/` (run by `scripts/ci.sh` at `pr-open` via `diff-ci` and
-  in required `ci`, #3391) carries `rule()`-labelled cases for six requirements (`SCAN-UPDATER-*`,
-  `SCAN-HANDOFF-*`, Goal #3490) over recorded worlds; the specs site renders them for browsing, and
+  in required `ci`, #3391) carries `rule()`-labelled cases over recorded worlds (the specs index's Status column names
+  each requirement's test file); the specs site renders them for browsing, and
   nothing reaches the specs reviewer, so every requirement stays `🚧 WIP` / `⚑ gap`
   ([specs/README.md](specs/README.md) §Rule 5).
 - **Self-routing in the old scan** (`coordinator_rail`, `rail_model`, the goal-lane Go deferral,

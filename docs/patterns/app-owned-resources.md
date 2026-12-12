@@ -81,7 +81,7 @@ empty plan. Gate: `devbox run -- bash scripts/agentstack-provision-test.sh`.
 
 ## Not yet self-service (FU-039 — the platform gap)
 
-- **Git repos + branch protection + labels** — `tofu/github/`, applied outside the jail with an
+- **Git repos + branch protection** (labels are claim-rendered since FU-068) — `tofu/github/`, applied outside the jail with an
   admin PAT. A new repo is a homelab-side step today.
 - **HTTPS names / DNS** — only a NEW top-level name for a non-delegated stack needs the OPNsense
   path from homelab; a delegated stack adds names as HTTPRoutes in its own `-iac` (ADR-092), and
