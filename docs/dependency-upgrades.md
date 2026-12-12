@@ -457,6 +457,25 @@ stands in for a stage is §What is still manual.
   named: one reverted version holds the WHOLE weekly PR red (one lock, all packages) — the lever
   out is a `devbox.json` pin of that one package, or an `exonerated-locks:` line on the revert
   when the chain blamed a package that was not the cause.
+- **Class 7 known issues replace hand pins (operator ruling 2026-12-12).** An open upstream bug in a
+  locked tool is recorded in `known-issues.json` beside that repo's `devbox.lock` (package, upstream
+  `owner/repo#n`, since, symptom, workaround — the first one is agent-runtime's
+  `agent-base/known-issues.json`, ripgrep's BurntSushi/ripgrep#3642), not in a `devbox.json` version
+  pin, which never moves on its own. The weekly job ([`scripts/devbox-update.sh`](../scripts/devbox-update.sh)
+  §KNOWN ISSUES) judges every entry against master's COMMITTED lock, never the proposed one, reading
+  the upstream `state`, `state_reason` and `closed_at`. An entry is removed only when all three hold:
+  closed as completed; master locks a version other than the entry's `since` (the recorded affected
+  version); that lock entry's `last_modified` is later than `closed_at`. Otherwise it is kept and the
+  body names the failing condition (not_planned and duplicate mean not fixed; a failed read is
+  unread). A move in this week's lock PR is informational until it lands, so a human-lane, red or
+  reverted lock PR never drops an entry, and the judgement is level-triggered (recomputed every run,
+  also when the lock is already current). The lock PR stays lock-only, so the lock revert chain
+  still admits it; a removal rides a separate `known-issues-prune` PR touching only that file, based
+  on master and armed on the mechanical lane (`automerge` + `dependencies`). The lock PR's **Known
+  issues** body section lists every decision and links the prune PR, and the migration lens treats
+  a listed open issue as known, not as a reason to request changes
+  ([`agents/lenses/migration.md`](../agents/lenses/migration.md) §Lock bumps). Residual: a version
+  other than `since` built after the close is strong evidence, not proof, that the fix shipped.
 - **Platform-specific review question the app lanes don't ask:** *does this bump violate a platform
   invariant?* The ip-plan ranges (ADR-088), storage caps (ADR-089,
   [`storage-ledger.md`](storage-ledger.md)), the `bgp=advertise` label contract, secret
