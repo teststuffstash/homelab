@@ -16431,3 +16431,4 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   post-merge check.
 - Hardware side (hardware repo): pop-os iowait = cosmic-files io_uring artefact (R13 EXPLAINED); laptop/desktop/tower/
   DDR4 ECC reads filed; R13 allows a gaming-class desktop.
+- 22:10Z: Global view CPU read 0.07 %% — $job defaulted to ci-runner-node; #4439 pins it to node-exporter (regex + default), live (operator confirmed). A branch-ref mgmt-tf apply errors (box applies master's checkout) — merge first, then plan.
