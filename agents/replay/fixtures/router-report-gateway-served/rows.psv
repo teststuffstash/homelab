@@ -1,0 +1,6 @@
+# router-report-gateway-served — the decision table (family contract in fixture.yaml). Row state lives in rows/<id>/vars.sh.
+# id          | world | patch | env | expect      | params
+served        |       |       |     | served      |
+no-requests   |       |       |     | no-served   |
+unanswered    |       |       |     | no-served   |
+read-fails    |       |       |     | no-served   |

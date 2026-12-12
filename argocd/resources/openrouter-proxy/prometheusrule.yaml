@@ -268,7 +268,8 @@ spec:
         # ── ADR-107 flip-acceptance 1: the requested≠served model drift belt (homelab#515) ───────
         # The router holds BOTH sides for the OpenRouter and Go rails: run_reports / the
         # forwarded request's model id (requested) and the /generation harvest's served_model +
-        # provider (served), or the go_usage self-metered rows (Go). `router_run_model_drift_total`
+        # provider (served), or for Go the report's own served_model (a gateway-served ride,
+        # homelab#4319), else the go_usage self-metered rows. `router_run_model_drift_total`
         # counts (7d) runs whose SERVED family differs from the REQUESTED family; the
         # `unverifiable` twin counts runs whose rail had NO served evidence (a harvest miss, an
         # OTLP failure — absence never reads as agreement, the FU-108/FU-125 class).
