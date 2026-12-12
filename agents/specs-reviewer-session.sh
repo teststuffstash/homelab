@@ -531,6 +531,32 @@ self_test() {
   printf 'git.commit=%s\ngit.tested=%s\ngit.tested.parents=%s %s\n' "$hsha" "$tsha" "$m1" "$hsha" > "$ev/environment.properties"
   check "tested tree: the head already holds the tested base → nothing overlaid" "" "$(pack_tested_tree "$tr" pr-current "$ev" 2>/dev/null)"
   rm -rf "$tr"
+  # overlay + the goal/** graft composed (the live order: pack_tested_tree, then pack_diff_base).
+  # master m0 → goal adds a.md; master m1 adds guard.md; the PR (from goal) edits a.md and merges
+  # master; the goal then gains g.md; CI ran at merge(goal tip, head). Expected: after BOTH, the
+  # head's tree still holds g.md (the graft must not rebuild from the original object), keeps its
+  # sha, and three-dot from the diff base lists only the PR's own a.md.
+  tr="$(mktemp -d)"
+  (
+    set -e; cd "$tr"; git init -q -b master .; git config user.email t@t; git config user.name t
+    echo s > shared.md; git add -A; git commit -qm m0
+    git checkout -qb goal; echo a > a.md; git add -A; git commit -qm goal
+    git checkout -q master; echo g > guard.md; git add -A; git commit -qm m1
+    git checkout -qb pr goal; echo a2 > a.md; git commit -qam "pr edit"; git merge -q --no-edit master
+    git checkout -q goal; echo h > g.md; git add -A; git commit -qm "goal g"
+    git checkout -q --detach goal; git merge -q --no-edit pr; git rev-parse HEAD > "$tr/tested"
+    git checkout -q master
+  ) >/dev/null 2>&1 || { echo "  FAIL tested tree + graft: the fixture repo could not be built"; fails=$((fails+1)); }
+  ev="$tr/ev"; mkdir -p "$ev"
+  hsha="$(git -C "$tr" rev-parse pr)"; m1="$(git -C "$tr" rev-parse goal)"; tsha="$(cat "$tr/tested" 2>/dev/null)"
+  printf 'git.commit=%s\ngit.tested=%s\ngit.tested.parents=%s %s\n' "$hsha" "$tsha" "$m1" "$hsha" > "$ev/environment.properties"
+  check "tested tree + graft: the overlay applies on the goal PR" "$m1" "$(pack_tested_tree "$tr" pr "$ev" 2>/dev/null)"
+  db="$(pack_diff_base "$tr" goal pr master 2>/dev/null)"
+  check "tested tree + graft: the diff base narrowed (a synthetic commit, not goal)" 1 "$([ "$db" != goal ] && [ -n "$db" ] && echo 1 || echo 0)"
+  check "tested tree + graft: the overlay's tree survives the graft" "a.md g.md guard.md shared.md" "$(git -C "$tr" ls-tree --name-only pr | paste -sd' ')"
+  check "tested tree + graft: the head keeps its sha" "$hsha" "$(git -C "$tr" rev-parse pr)"
+  check "tested tree + graft: three-dot from the diff base lists only the PR's change" "a.md" "$(git -C "$tr" diff --name-only "$db...pr" | paste -sd' ')"
+  rm -rf "$tr"
   CLAIMS_JSON=null
   check "pack roots: homelab, claim read failed → table" "gateway/specs gateway/tests" "$(pack_roots homelab 2>/dev/null)"
   check "pack roots: default island layout, claim read failed → table" "specs tests" "$(pack_roots some-island 2>/dev/null)"
@@ -1008,7 +1034,7 @@ evidence_baseline_download() {
 # byte-identical to M's (present in both, or absent from both) is not the PR's change — upstream
 # content carried in whole. A path the base side changed since X stays in the diff even when head
 # == M: there the merge DISCARDED the base's edit, and that is the PR's change. a synthetic commit = B0's tree with those paths taken from M, made
-# an ANCESTOR of head by a graft in this throwaway clone (`git replace --graft`, the head keeps its
+# an ANCESTOR of head by a graft in this throwaway clone (a `git replace` by commit-tree, the head keeps its
 # sha and tree — the evidence stamp compares the sha), so three-dot's merge-base is that commit and
 # the diff carries only paths the PR made differ. Path-level: a path both sides changed keeps the
 # upstream's hunks too (no merge-tree, no conflict handling). Reads stay in the clone: no API call.
@@ -1037,10 +1063,17 @@ pack_diff_base() {
                                      <(git -C "$g" diff -z --no-renames --name-only "$m" "$head" | sort -z)) \
                       <(git -C "$g" diff -z --no-renames --name-only "$x" "$b0" | sort -z))
   if [ "$n" -eq 0 ]; then rm -f "$idx"; printf '%s' "$base"; return 0; fi
+  # The graft is an explicit commit-tree from the head AS READ (replace refs honoured: a
+  # pack_tested_tree overlay's tree and parents), never `git replace --graft` — that reads the
+  # ORIGINAL object and would silently drop the overlay.
+  local htree hsha gc; local -a gparents=()
   mapfile -t parents < <(git -C "$g" rev-parse "${head}^@")
+  for p in "${parents[@]}"; do gparents+=(-p "$p"); done
   if tree="$(GIT_INDEX_FILE="$idx" git -C "$g" write-tree)" \
      && bp="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree -p "$b0" -p "$m" -m "specs-review: diff base (${b0:0:8} + ${n} path(s) as at upstream ${m:0:8})" "$tree")" \
-     && git -C "$g" replace -f --graft "$(git -C "$g" rev-parse "$head")" "${parents[@]}" "$bp"; then
+     && hsha="$(git -C "$g" rev-parse "$head")" && htree="$(git -C "$g" rev-parse "${head}^{tree}")" \
+     && gc="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree "${gparents[@]}" -p "$bp" -m "specs-review: head ${hsha:0:8} grafted onto diff base ${bp:0:8}" "$htree")" \
+     && git -C "$g" replace -f "$hsha" "$gc"; then
     rm -f "$idx"
     log "pack diff base: head holds upstream ${m:0:8}; ${n} path(s) identical to it are not this PR's change (diff base ${bp:0:8})" >&2
     printf '%s' "$bp"; return 0
