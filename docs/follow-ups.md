@@ -496,7 +496,8 @@ the block needs pruning, not more headings.
       3 days while the run finished elsewhere — found when the pool saturated (queue p90 3.6 min); deleted by hand.
       Both are invisible to `GithubRunnerQueued` (it reads queued RUNS, not dead slots). **Next:** pick the cheap
       belts — alert/cancel a run at 2× its workflow's p95 wall; alert an EphemeralRunner pod with a job and no
-      `Runner.Worker` (or older than 2× the max job wall). Relates FU-200.
+      `Runner.Worker` (or older than 2× the max job wall). Also seen 12-12: the push-triggered `sync`
+      (argocd-refresh) job queues behind a full pool, so a capacity fix waits on itself. Relates FU-200.
 
 - [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
       reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at

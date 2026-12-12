@@ -94,6 +94,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
   --instance 192.168.2.58:9100 --device nvme1n1 --start 2026-12-06T00:00:00Z --end 2026-12-12T23:59:00Z` → verdict in
   docs/spikes/ephemeral-trim-cadence.md; revert `fstrim-nx-01` to `"47 3,15 * * *"` unless it says keep hourly (a PR);
   then carry the purchase ranking to the hardware repo's R2.
+- **⚑ PICKUP (2026-12-12 — iac-sentinel verdict reuse, #4433).** Armed; round 1 CHANGES_REQUESTED (post-on-change
+  guard lost its test) fixed at badaf845, re-review pending. AFTER MERGE: the next sentinel ring's log shows
+  `verdict key …` + `already judged … reused` lines and its run time drops from 5–11 min to the new heads' cost (the
+  first ring re-posts every head once with the `[key:…]` tag). Same night: ARC maxRunners 8 → 12 (#4435, seat-reviewed,
+  admin-merged) — if rides go Pending on nx-01, come back down.
+
 - **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
   secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
   ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted

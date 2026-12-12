@@ -16416,3 +16416,18 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   ArgoCD Synced; Prometheus target `up`, `/boot` avail 102.8 MB (sda1 473 MB, two 141–203 MB initrds — the
   operator's kernel upgrade was disk-full; cleared with MODULES=dep + old kernel purge; host rebuild/replacement = R13).
   Meta-state pickup removed.
+
+## 2026-12-12 ~21:00Z → 21:45Z — CI throughput: zombie runner, ARC 8 → 12, sentinel verdict reuse
+- Operator: "cluster/CI can't keep up". ARC 8/8 with runs queued (pickup median 21–45 s, max 5.7 min, vs 3 s earlier);
+  homelab `ci` = 489 of 558 runner-min in 2 h (13 merges × 13 open PRs, update-branch churn). nx-01 22 % CPU — not node capacity.
+- Zombie: `homelab-ephemeral-runner-lh5df` acked PR #4247's job 12-09 16:42Z, never started a Worker, held a slot 3 days
+  (run finished elsewhere). Deleted; ARC replaced it. FU-283 extended (runner side + refresh-behind-full-pool).
+- ARC maxRunners 8 → 12: #4435, seat review round 1 REQUEST_CHANGES (headroom ignored the large set: 66–88 % on nx-01),
+  fixed, round 2 APPROVE, comment on the PR, admin-merged on the operator's order. The `sync` refresh job was itself
+  queued behind the pool → manual `argocd.argoproj.io/refresh` on `platform`; live maxRunners=12, scaling seen.
+- iac-sentinel: runs 5.3 → 10.6 min, mutex queue 5 deep; per homelab head ~50–70 s (gitleaks full tree, collect ~800
+  docs), nearly all "status unchanged". Operator ruled fix 1 (reuse a verdict judged under the same key). #4433 open,
+  armed; bot round 1 CHANGES_REQUESTED (post-on-change guard untested) → fixed badaf845. Meta-state pickup holds the
+  post-merge check.
+- Hardware side (hardware repo): pop-os iowait = cosmic-files io_uring artefact (R13 EXPLAINED); laptop/desktop/tower/
+  DDR4 ECC reads filed; R13 allows a gaming-class desktop.
