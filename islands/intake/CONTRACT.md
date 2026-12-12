@@ -168,7 +168,8 @@ the ledger: an input with no receipt line is offered again the next day.
 watch them ([`argocd/resources/pushgateway/prometheusrule.yaml`](../../argocd/resources/pushgateway/prometheusrule.yaml)):
 `IslandIntakeStale` fires for an island that ran before and has not for two days;
 `IslandIntakeClaimsUnread` fires when the claims could not be read for two days, which is when
-every stack island is skipped. Both are labelled `platform_machinery`: the platform acts on them, not you.
+every stack island is skipped. Both are labelled `platform_machinery`: the platform acts on them, not you. A third,
+`IslandIntakeUnruledOld`, fires when an island's oldest unruled issue is older than 72 h (`triage: dig`).
 
 **The identity, tools and reach.** The sitting runs as ServiceAccount `island-intake` in
 `agent-coordinator`, read-only on the kube API

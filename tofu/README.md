@@ -236,6 +236,8 @@ goes in git.
 - **`../tofu/provisioning/`** — Matchbox PXE LXC (separate root/state); see `../docs/provisioning.md`.
 - **`../tofu/github/`** — GitHub repos, branch-protection rulesets, org Actions secrets, deploy keys (separate root;
   applied outside the jail with an admin PAT — see its README).
+- **`../tofu/forgejo/`** — Forgejo orgs, repos and bot users as code, plus the GitHub copy targets (separate
+  root; run from the jail with `devbox run forgejo-tofu` — see its README, ADR-173/174).
 - **`tofu/infisical/`** — Infisical project + `eso-reader` identity (separate state; `apply.sh`).
 
 ## Not included yet (next steps)

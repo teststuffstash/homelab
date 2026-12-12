@@ -1,7 +1,7 @@
 # Spike — Flux tofu-controller as the [management box](../management-box.md)'s controller substrate
 
 **Record:** FU-242 (archived 2026-09-21). **Status:** RUN 2026-09-21. **Verdict: NO. Keep the hand-rolled loops** (§Verdict
-below). Adopting it, or retiring the spike, is the operator's call. Written 2026-09-16 from the design sitting that produced
+below). Ruled out since: [`management-box.md`](../management-box.md) §MB4 builds the hand-rolled loops (`mgmt/scripts/mgmt-reconcile.sh`) instead (FU-242). Written 2026-09-16 from the design sitting that produced
 ADR-132; design: [`management-box.md`](../management-box.md) §MB4. **Nothing runs on the box during this spike** — the box is the recovery root and a spike is the
 thing not yet trusted. **Where:** a throwaway VM, created by hand and deleted after; plain k3s +
 Flux + tofu-controller. It ran on `nx-02`, not `pve`, because nx-02 has more room for VMs (operator, 2026-09-21). Phase two, if phase one says yes: the same VM built as a NixOS closure

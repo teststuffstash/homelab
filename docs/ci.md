@@ -13,13 +13,13 @@ project:
 | Source of truth | GitHub (`teststuffstash/*`) | Forgejo (`forgejo.teststuff.net`) |
 | CI runner | **ARC** (Actions Runner Controller), `runs-on: homelab-ephemeral` | **act_runner** (`runs-on: docker`) |
 | Registry | **ghcr.io** | Forgejo registry |
-| Local copy | Forgejo **pull-mirror** (read-only DR) | n/a (already local) |
+| Local copy | Forgejo **push copy** in org `teststuffstash-mirror`, every 6 h (ADR-173; DR only) | n/a (already local) |
 | For | projects that want exposure / SaaS (sleep-tracking, snore-recorder) | fully-private, self-contained projects |
 
 Both runners are **in-cluster, privileged (DinD) namespaces**. The **ARC** pool stays on the
 ephemeral tier (`homelab.io/ephemeral`, now a per-node `arc` flag) so CI noise and privilege stay
 off the service nodes. The **Forgejo** runner was unpinned on 2026-09-20 (operator): Forgejo is the
-GitHub-outage fallback, not a live read path, so its single mostly-idle runner does not earn a tier
+GitHub-outage fallback, not a live read path, so its mostly-idle runner (two replicas since 2026-09-28, ADR-140) does not earn a tier
 — it keeps the ephemeral toleration (so the tainted boxes stay available to it) and no selector.
 
 ## The one rule that makes this cheap: the `devbox run` seam
@@ -91,7 +91,7 @@ same-sha runs serialize, different PRs still use both slots.
   decision: [`spikes/arc-runner-memory-budget.md`](spikes/arc-runner-memory-budget.md) §2026-11-01
   (FU-218)) + `github-runner-secrets.yaml` →
   `argocd/resources/github-runner/` (ns + the `arc-github-app` ESO `ExternalSecret`).
-  Docker/kind-heavy jobs stay on Tier B's runner VMs.
+  Docker/kind-heavy jobs stay on the Proxmox VM runners (ADR-082).
 - Auth: a **GitHub App** on the org (permissions: Organization → Self-hosted runners: R/W, +
   Metadata: Read); creds in Infisical (`GHARC_APP_ID`/`GHARC_INSTALL_ID`/`GHARC_PRIVATE_KEY`) → ESO →
   `arc-github-app` secret → chart `githubConfigSecret`. Bootstrap is scripted:
@@ -113,10 +113,10 @@ class has merged through which lane.
 repo on Forgejo, push images to the Forgejo registry, run `.forgejo/workflows/` (same `devbox run`
 seam). Repo Actions secrets that copy a cluster-minted credential (a Garage writer pair) are rows
 in [`scripts/github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) (`forgejo:` repos, see
-[github-setup.md](github-setup.md) §Garage-read secrets), never a hand-set value. ⚠ **Pull-mirrors of Tier-A repos must have Actions DISABLED** (`PATCH …/repos/<r>
-{"has_actions": false}`): Forgejo Actions also reads `.github/workflows/`, so an enabled mirror
-shows the GitHub workflows as perpetually-waiting runs (no runner serves them; found on the
-sleep-lab mirrors 2026-07-25, both disabled). This is also where the self-hosted **SLSA** story continues (cosign + SBOM on a hosted,
+[github-setup.md](github-setup.md) §Garage-read secrets), never a hand-set value. ⚠ **Copies of Tier-A repos must have Actions DISABLED** (`has_actions = false` on every
+`teststuffstash-mirror` target, `tofu/forgejo/mirror-targets.tf`): Forgejo Actions also reads `.github/workflows/`, so an enabled copy
+shows the GitHub workflows as perpetually-waiting runs (no runner serves them; found on the old
+sleep-lab pull-mirrors 2026-07-25, deleted with FU-007). This is also where the self-hosted **SLSA** story continues (cosign + SBOM on a hosted,
 not-a-laptop builder) — see `slsa.md`.
 
 ## Execution environments — VM vs container, and the nix-in-CI problem
@@ -138,7 +138,7 @@ flowchart TB
     a["Runner is a <b>container</b> on a Talos node — no systemd"]
     a --> an["nix-installer → no init → 'docker shim' supervisor → ✗ docker 125"]
   end
-  subgraph pvm["Self-hosted Proxmox VM: runs-on proxmox-vm (LIVE — ci-runner-01, ADR-082)"]
+  subgraph pvm["Self-hosted Proxmox VM: runs-on proxmox-vm (LIVE — ci-runner-01/-02, ADR-082)"]
     direction TB
     p["Debian/Ubuntu VM on pve<br/>own kernel · systemd · dockerd · <b>persistent /nix</b>"]
     p --> pn["nix-installer → systemd daemon ✓<br/>warm /nix ⇒ no multi-minute cold install"]
