@@ -103,7 +103,8 @@ echo "github-tf: GITHUB_TOKEN set → tofu -chdir=tofu/github $*" >&2
 [ "${1:-}" = apply ] || exec tofu -chdir="$ROOT/tofu/github" "$@"
 tofu -chdir="$ROOT/tofu/github" "$@" || exit $?
 
-# After a successful apply: GitHub private vulnerability reporting ON for every public repo in the org
+# After a successful apply, for every public repo in the org: private vulnerability reporting ON, and
+# interactions limited to collaborators (below).
 # (tofu/github/security.tf says why it lives here — no provider resource, provisioners refused). The
 # PUT is idempotent; PVR exists for public repos only; never turned off here (one-way, deliberately).
 ORG="${TF_VAR_org:-teststuffstash}"   # tofu/github/variables.tf var.org default
@@ -115,4 +116,15 @@ for r in $repos; do
     "https://api.github.com/repos/$r/private-vulnerability-reporting" \
     || { echo "github-tf: PVR enable failed on $r" >&2; exit 1; }
   echo "github-tf: PVR on: $r" >&2
+  # Outsiders off: only collaborators may open issues/PRs or comment. The repos are public and their
+  # issue and PR text reaches unattended agents and the management box's judges, so a stranger's text
+  # must never enter. No provider resource exists, and GitHub caps the limit at six months: every
+  # apply re-asserts it, which also renews the expiry (printed, so a lapse is visible).
+  il="$(curl -fsS -X PUT -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' \
+    -d '{"limit":"collaborators_only","expiry":"six_months"}' \
+    "https://api.github.com/repos/$r/interaction-limits")" \
+    || { echo "github-tf: interaction limit failed on $r" >&2; exit 1; }
+  exp="$(printf '%s' "$il" | jq -er '.expires_at')" \
+    || { echo "github-tf: interaction limit on $r returned no expiry: $il" >&2; exit 1; }
+  echo "github-tf: collaborators-only on: $r (until $exp)" >&2
 done
