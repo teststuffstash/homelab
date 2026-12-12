@@ -14,17 +14,26 @@ against the two reviewed heads with local git only (`git show <oid>:<path>`):
                  requirement id (E-NO_EVIDENCE-style keys with no case) — existence of a
                  name is not proof the defect existed
   late-touched   snippet present at head N-1, but the N-1..N diff edits a line carrying it
-  new            snippet absent at head N-1, present at head N (the fix round introduced it)
+  new            snippet absent at head N-1, present at head N (the fix round introduced it),
+                 or the cited line range at head N was written by the N-1..N diff
   indeterminate  no usable snippet, path/oid unreadable, or snippet absent at both heads
+
+A finding with several snippets takes the most conservative class any snippet earns, by the
+fixed rank new > late-touched > late > late-weak (CLASS_RANK) — never by snippet order.
 
 Subcommands (data flow: GitHub GraphQL -> cache JSON -> local git -> results JSON):
   fetch    --repo O/R --since YYYY-MM-DD   phase 1: date-windowed PR search, verdict skeleton
                                            only; phase 2: bodies+inline comments for PRs with
-                                           a bot CR at round>=2. Every page cached, never
-                                           re-fetched (~1 point per list page / detail batch)
+                                           a bot CR at round>=2. Cached per window (keyed by
+                                           both ends) and per PR; a window reaching today and
+                                           an OPEN PR are re-fetched, --refresh re-fetches all
+                                           (~1 point per list page / detail batch)
   analyze  --repo O/R --git <clone>        offline from the cache; `git fetch origin <oids>`
                                            for missing reviewed heads unless --offline
   report   <results.json>...               per-repo counts, late rate, worst examples (md)
+
+The cache defaults to $XDG_CACHE_HOME/review-late-findings (else ~/.cache/…): it holds review
+bodies of private repos and must never land inside a (public) checkout.
 
 Heuristic by construction: findings are free prose (agents/reviewer-session.sh STEP FINAL
 asks for a one-paragraph summary; the bot's habit is `path:line` + a backticked quote). The
@@ -48,7 +57,8 @@ query($q:String!,$after:String){
     issueCount pageInfo{hasNextPage endCursor}
     nodes{... on PullRequest{
       number
-      reviews(first:30, states:[APPROVED, CHANGES_REQUESTED]){nodes{state author{login}}}
+      reviews(first:30, states:[APPROVED, CHANGES_REQUESTED]){
+        pageInfo{hasNextPage} nodes{state author{login}}}
     }}
   }
   rateLimit{cost remaining}
@@ -57,9 +67,9 @@ query($q:String!,$after:String){
 DETAIL_FRAGMENT = """
   p%(n)d: pullRequest(number:%(n)d){
     number title state createdAt mergedAt url
-    reviews(first:30, states:[APPROVED, CHANGES_REQUESTED]){nodes{
+    reviews(first:30, states:[APPROVED, CHANGES_REQUESTED]){pageInfo{hasNextPage} nodes{
       state submittedAt body author{login} commit{oid}
-      comments(first:25){nodes{path line originalLine body}}
+      comments(first:25){pageInfo{hasNextPage} nodes{path line originalLine body}}
     }}
   }"""
 
@@ -88,6 +98,8 @@ PATH_RE = re.compile(
 BARE_PATH_RE = re.compile(r"(?<![\w/.`-])((?:[\w.@+-]+/)+[\w.@+-]+\.[A-Za-z0-9]{1,8})"
                           r"(?::(\d+)(?:[-–](\d+))?)?(?![\w/`])")
 MIN_SNIP = 10
+# Most conservative first: a finding any of whose snippets the fix wrote is not late.
+CLASS_RANK = {"new": 0, "late-touched": 1, "late": 2, "late-weak": 3}
 # The finding's own prose says it was raised before (an unfixed ask / a standing hold).
 REPEAT_TEXT_RE = re.compile(
     r"unchanged (?:from|since) (?:my )?(?:the )?(?:earlier|previous|prior|last|round)|"
@@ -139,13 +151,16 @@ def cmd_fetch(a) -> None:
     out = Path(a.cache) / a.repo.replace("/", "__")
     out.mkdir(parents=True, exist_ok=True)
     bot = re.compile(a.bot)
-    until = a.until or date.today().isoformat()
+    today = date.today().isoformat()
+    until = a.until or today
     cands: set[int] = set()
     for w0, w1 in windows(a.since, until, a.window):
+        # A window that reaches today is still filling: never trust its cached pages.
+        stale = a.refresh or w1 >= today
         after, page = None, 0
         while True:
-            f = out / f"list-{w0}-{page:02d}.json"
-            if f.exists():
+            f = out / f"list-{w0}_{w1}-{page:02d}.json"
+            if f.exists() and not stale:
                 data = json.loads(f.read_text())
             else:
                 data = gql(LIST_QUERY, a.floor, after=after,
@@ -155,7 +170,10 @@ def cmd_fetch(a) -> None:
             if page == 0 and s["issueCount"] > 1000:
                 die(f"window {w0}..{w1} has {s['issueCount']} PRs (>1000 search cap): lower --window")
             for n in s["nodes"]:
-                vs = [r for r in (n or {}).get("reviews", {}).get("nodes", [])
+                rv = (n or {}).get("reviews", {})
+                if rv.get("pageInfo", {}).get("hasNextPage"):
+                    warn(f"{a.repo}#{n['number']}: >30 verdicts, skeleton truncated")
+                vs = [r for r in rv.get("nodes", [])
                       if r.get("author") and bot.search(r["author"]["login"])]
                 if any(r["state"] == "CHANGES_REQUESTED" for r in vs[1:]):
                     cands.add(n["number"])
@@ -164,28 +182,40 @@ def cmd_fetch(a) -> None:
             after, page = s["pageInfo"]["endCursor"], page + 1
     cands_l = sorted(cands)
     print(f"{a.repo}: {len(cands_l)} PRs with a bot CR at round>=2", file=sys.stderr)
-    for i in range(0, len(cands_l), a.batch):
-        chunk = cands_l[i:i + a.batch]
-        f = out / f"detail-{chunk[0]}-{chunk[-1]}.json"
-        if f.exists():
-            continue
-        owner, name = a.repo.split("/")
+
+    def needs(n: int) -> bool:  # one file per PR; an OPEN PR can still gain verdicts
+        f = out / f"pr-{n}.json"
+        return a.refresh or not f.exists() or json.loads(f.read_text()).get("state") == "OPEN"
+
+    todo = [n for n in cands_l if needs(n)]
+    owner, name = a.repo.split("/")
+    for i in range(0, len(todo), a.batch):
+        chunk = todo[i:i + a.batch]
         q = ('query{repository(owner:"%s",name:"%s"){' % (owner, name)
              + "".join(DETAIL_FRAGMENT % {"n": n} for n in chunk) + "} rateLimit{cost remaining}}")
-        f.write_text(json.dumps(gql(q, a.floor)))
-    print(f"{a.repo}: cached in {out}", file=sys.stderr)
+        for node in gql(q, a.floor)["data"]["repository"].values():
+            if node:
+                (out / f"pr-{node['number']}.json").write_text(json.dumps(node))
+    print(f"{a.repo}: {len(todo)} PR details fetched, cached in {out}", file=sys.stderr)
+
+
+def warn(msg: str) -> None:
+    print(f"review-late-findings: warning: {msg}", file=sys.stderr)
 
 
 def load_prs(cache: str, repo: str) -> list[dict]:
     d = Path(cache) / repo.replace("/", "__")
-    prs: dict[int, dict] = {}
-    for f in sorted(d.glob("detail-*.json")):
-        for n in json.loads(f.read_text())["data"]["repository"].values():
-            if n:
-                prs[n["number"]] = n
+    prs = [json.loads(f.read_text()) for f in d.glob("pr-*.json")]
     if not prs:
-        die(f"no cached pages for {repo} under {d} (run fetch first)")
-    return [prs[k] for k in sorted(prs)]
+        die(f"no cached PRs for {repo} under {d} (run fetch first)")
+    for pr in prs:
+        rv = pr["reviews"]
+        if rv.get("pageInfo", {}).get("hasNextPage"):
+            warn(f"{repo}#{pr['number']}: >30 verdicts cached, later rounds missing")
+        for r in rv["nodes"]:
+            if r["comments"].get("pageInfo", {}).get("hasNextPage"):
+                warn(f"{repo}#{pr['number']}: a review has >25 inline comments, rest missing")
+    return sorted(prs, key=lambda p: p["number"])
 
 
 # ── git helpers ──────────────────────────────────────────────────────────────
@@ -194,7 +224,8 @@ class Git:
         self.path, self.offline, self._blob = path, offline, {}
 
     def run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "-C", self.path, *args], capture_output=True, text=True)
+        return subprocess.run(["git", "-C", self.path, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
 
     def has(self, oid: str) -> bool:
         return self.run("cat-file", "-e", f"{oid}^{{commit}}").returncode == 0
@@ -335,7 +366,9 @@ def extract_findings(review: dict) -> list[dict]:
     for c in review["comments"]["nodes"]:
         if not c.get("path"):
             continue
-        line = c.get("line") or c.get("originalLine")
+        # an outdated comment has line=None; originalLine counts lines at ANOTHER commit, so
+        # it would point at the wrong text in head N — keep the path, drop the line
+        line = c.get("line")
         paths, snips = parse_unit(c["body"] or "", c["path"], line)
         out.append({"src": "inline", "text": norm(c["body"] or "")[:400],
                     "paths": paths, "snips": snips})
@@ -357,7 +390,8 @@ def resolve_paths(f: dict, git: "Git", oids: list[str]) -> list[tuple]:
             if path in tree:
                 real.append((path, l1, l2))
                 continue
-            hits = [t for t in tree if t.endswith("/" + path.lstrip("./"))]
+            rel = path.removeprefix("./").lstrip("/")  # never strip the dot of `.github`
+            hits = [t for t in tree if t == rel or t.endswith("/" + rel)]
             if len(hits) == 1:
                 real.append((hits[0], l1, l2))
     seen, out = set(), []
@@ -405,7 +439,7 @@ def classify(f: dict, prev: dict, cur: dict, git: "Git", earlier: list[dict]) ->
             return {"cls": "repeat", "path": path, "snip": s}
     if not f["snips"] and all(f"{p[0]}:{p[1]}" in prev_body for p in real if p[1]):
         return {"cls": "repeat", "path": real[0][0], "snip": "(same path:line)"}
-    best = None
+    cands = []
     for path, s, how in tests:
         pb, cb = git.show(p_oid, path), git.show(c_oid, path)
         in_p = pb is not None and s in pb
@@ -417,13 +451,12 @@ def classify(f: dict, prev: dict, cur: dict, git: "Git", earlier: list[dict]) ->
             cls = "late-touched" if touched else ("late-weak" if weak else "late")
             r = {"cls": cls, "path": path, "snip": s, "how": how}
             r["file_touched"] = bool(git.new_ranges(p_oid, c_oid, path))
-            if cls == "late":
-                return r
-            if best is None or (best["cls"] != "late-weak" and cls == "late-weak"):
-                best = r
-        elif in_c and best is None:
-            best = {"cls": "new", "path": path, "snip": s, "how": how}
-    return best or {"cls": "indeterminate", "why": "snippet absent at both heads (paraphrase?)"}
+            cands.append(r)
+        elif in_c:
+            cands.append({"cls": "new", "path": path, "snip": s, "how": how})
+    if cands:
+        return min(cands, key=lambda r: CLASS_RANK[r["cls"]])  # stable: first of the best rank
+    return {"cls": "indeterminate", "why": "snippet absent at both heads (paraphrase?)"}
 
 
 # ── analyze ──────────────────────────────────────────────────────────────────
@@ -490,9 +523,10 @@ def hours(a: str, b: str) -> float:
 def cmd_report(a) -> None:
     CLS = ["late", "late-weak", "late-touched", "new", "repeat", "indeterminate"]
     hdr = ("| repo · lane | PRs | CR rounds N≥2 | findings | " + " | ".join(CLS) +
-           " | late rate strict–loose | rounds w/ late (incl. weak) | avoidable rounds | median fix-round h |")
+           " | late rate strict–loose | rounds w/ late (incl. weak) | avoidable rounds (+w/ indet.) | median fix-round h |")
     lines = [hdr, "|" + "---|" * hdr.count(" | ") + "---|"]
-    worst, tot = [], {k: 0 for k in CLS + ["rounds", "w_late", "avoid", "admits", "admits_hit", "late_ft"]}
+    worst, tot = [], {k: 0 for k in CLS + ["rounds", "w_late", "avoid", "avoid_ind", "admits", "admits_hit", "late_ft"]}
+    gaps = []
     for p in a.results:
         r = json.loads(Path(p).read_text())
         for ln in ("code", "specs"):
@@ -507,17 +541,21 @@ def cmd_report(a) -> None:
                     f" (/{decided})" if decided else "–")
             w_late = [x for x in rounds if any(f["cls"] == "late" for f in x["findings"])]
             w_any = [x for x in rounds if any(f["cls"] in ("late", "late-weak") for f in x["findings"])]
-            # avoidable: every classified finding of the round was already visible at N-1's head
-            # (late/late-touched) — no new defect, no unfixed repeat; the round would not exist
-            avoid = [x for x in w_late
-                     if all(f["cls"] in ("late", "late-weak", "late-touched", "indeterminate")
-                            for f in x["findings"])]
+            # avoidable: EVERY finding of the round was already visible at N-1's head (late /
+            # late-weak / late-touched) — no new defect, no repeat, nothing unclassified; the
+            # round would not exist. Rounds that qualify only by ignoring indeterminate findings
+            # are counted apart (avoid_ind), never folded in.
+            vis = ("late", "late-weak", "late-touched")
+            avoid = [x for x in w_late if all(f["cls"] in vis for f in x["findings"])]
+            avoid_ind = [x for x in w_late if x not in avoid and
+                         all(f["cls"] in vis + ("indeterminate",) for f in x["findings"])]
+            gaps += [hours(x["at"], x["next_at"]) for x in rounds if x.get("next_at")]
             cost = [hours(x["at"], x["next_at"]) for x in avoid if x.get("next_at")]
             med = f"{statistics.median(cost):.1f} (n={len(cost)})" if cost else "–"
             lines.append(f"| {r['repo'].split('/')[-1]} · {ln} | {len({x['pr'] for x in allr})} | "
                          f"{len(allr)}{f' ({len(allr) - len(rounds)} skipped)' if len(allr) != len(rounds) else ''}"
                          f" | {len(fs)} | " + " | ".join(str(c[k]) for k in CLS)
-                         + f" | {rate} | {len(w_late)} ({len(w_any)}) | {len(avoid)} | {med} |")
+                         + f" | {rate} | {len(w_late)} ({len(w_any)}) | {len(avoid)} (+{len(avoid_ind)}) | {med} |")
             adm = [x for x in rounds if x.get("admits")]
             tot["admits"] += len(adm)
             tot["admits_hit"] += sum(1 for x in adm if x in w_any)
@@ -525,13 +563,19 @@ def cmd_report(a) -> None:
             for k in CLS:
                 tot[k] += c[k]
             tot["rounds"] += len(rounds); tot["w_late"] += len(w_late); tot["avoid"] += len(avoid)
+            tot["avoid_ind"] += len(avoid_ind)
             for x in w_late:
                 n = sum(f["cls"] == "late" and f.get("how") != "req" for f in x["findings"])
                 worst.append((n, x["round"], r["repo"].split("/")[-1], x))
     d = tot["late"] + tot["late-weak"] + tot["late-touched"] + tot["new"]
+    gs = sorted(gaps)
+    fr = (f"median {statistics.median(gs):.2f} h, p75 {gs[int(len(gs) * .75)]:.1f} h (n={len(gs)})"
+          if gs else "–")
     lines += ["", f"**Total:** {tot['rounds']} CR rounds N≥2; {tot['late']} late / {d} decided "
               f"findings ({(tot['late'] / d * 100 if d else 0):.0f}%; +{tot['late-weak']} weak); {tot['w_late']} rounds carry "
-              f"≥1 late finding, {tot['avoid']} are wholly avoidable. Cross-check: the reviewer itself "
+              f"≥1 late finding, {tot['avoid']} are wholly avoidable (+{tot['avoid_ind']} more if their "
+              f"indeterminate findings were late too). Fix-round cost (bot CR at N → the lane's next "
+              f"bot verdict = worker ride + CI + reviewer ride), all CR rounds N≥2: {fr}. Cross-check: the reviewer itself "
               f"admits an earlier-round miss in {tot['admits']} rounds; the detector flags "
               f"{tot['admits_hit']} of them (late or late-weak). Of the strict late findings, "
               f"{tot['late_ft']} sit in a file the fix round edited elsewhere — the fix-induced-"
@@ -546,13 +590,22 @@ def cmd_report(a) -> None:
     print("\n".join(lines))
 
 
+def default_cache() -> str:
+    """Outside any checkout: private-repo review bodies must never sit in a public tree."""
+    if os.environ.get("RLF_CACHE"):
+        return os.environ["RLF_CACHE"]
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "review-late-findings")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fetch")
     f.add_argument("--repo", required=True)
     f.add_argument("--since", required=True)
-    f.add_argument("--cache", default=os.environ.get("RLF_CACHE", "rlf-cache"))
+    f.add_argument("--cache", default=default_cache())
+    f.add_argument("--refresh", action="store_true", help="re-fetch every cached page")
     f.add_argument("--until", help="default: today")
     f.add_argument("--window", type=int, default=10, help="days per search window (<1000 PRs each)")
     f.add_argument("--batch", type=int, default=8, help="PRs per detail query")
@@ -561,7 +614,7 @@ def main() -> None:
     n = sub.add_parser("analyze")
     n.add_argument("--repo", required=True)
     n.add_argument("--git", required=True, help="local clone whose origin is the GitHub repo")
-    n.add_argument("--cache", default=os.environ.get("RLF_CACHE", "rlf-cache"))
+    n.add_argument("--cache", default=default_cache())
     n.add_argument("--bot", default=r"reviewer", help="regex on the reviewer's login")
     n.add_argument("--offline", action="store_true")
     n.add_argument("--out", required=True)
