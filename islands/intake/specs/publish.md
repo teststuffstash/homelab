@@ -46,12 +46,12 @@ No `**World:**` line: each row's cells and the named blocks, read through the Le
 | description | arguments | seam directory | environment | curl exits | request? | body? | stdout? | exit? |
 |---|---|---|---|---|---|---|---|---|
 | one-island-one-blocked-item | `scan` | `scan.json` = answer S1 | `PUSHGATEWAY=http://pgw:9091`, `INTAKE_NOW=1797100000` | 0 | one `PUT` to `http://pgw:9091/metrics/job/island_intake_pipeline` | body B1 | empty | 0 |
-| island-without-items | `retro` | `retro.json` = answer S2 | as the first row | 0 | as the first row | body B2 | empty | 0 |
+| island-without-items ⚖ | `retro` | `retro.json` = answer S2 | as the first row | 0 | as the first row | body B2 | empty | 0 |
 | failed-read-of-one-island | `scan`, `retro` | `scan.json` = answer S1; no `retro.json` | as the first row | 0 | as the first row | body B3 | empty | 0 |
-| answer-not-json | `scan` | `scan.json` holds the text `not json` | as the first row | 0 | as the first row | body B4 | empty | 0 |
+| answer-not-json ⚖ | `scan` | `scan.json` holds the text `not json` | as the first row | 0 | as the first row | body B4 | empty | 0 |
 | label-values-escaped | `scan` | `scan.json` = answer S1 with the item's `title` set to `a "quoted" \ title` and its `line` to the two lines `one` and `two` | as the first row | 0 | as the first row | body B1 with `title="a \"quoted\" \\ title"` and `line="one\ntwo"` in the item sample | empty | 0 |
 | title-cut-at-80-characters | `scan` | `scan.json` = answer S1 with the item's `title` set to 100 characters: `scan island: ` (13 characters) then 87 `y` | as the first row | 0 | as the first row | body B1 with `title="scan island: ` then 67 `y` and `"` (80 characters between the quotes) in the item sample | empty | 0 |
-| no-argument-takes-the-listed-islands | none | empty | as the first row | 0 | as the first row | the publish-timestamp family of body B1, then the `# TYPE island_intake_pipeline_probe_ok gauge` line and one `island_intake_pipeline_probe_ok{island="<name>"} 0` sample per name that `intake-select.sh --list-islands` prints in the checkout, in that order; nothing else | empty | 0 |
+| no-argument-takes-the-listed-islands ⚖ | none | empty | as the first row | 0 | as the first row | the publish-timestamp family of body B1, then the `# TYPE island_intake_pipeline_probe_ok gauge` line and one `island_intake_pipeline_probe_ok{island="<name>"} 0` sample per name that `intake-select.sh --list-islands` prints in the checkout, in that order; nothing else | empty | 0 |
 | no-pushgateway | `scan` | `scan.json` = answer S1 | `INTAKE_NOW=1797100000`; `PUSHGATEWAY` not set | not called | none | — | `island-intake: no PUSHGATEWAY — island_intake_pipeline_* not pushed` | 0 |
 | pushgateway-unreachable ⚖ | `scan` | `scan.json` = answer S1 | as the first row | 7 | as the first row | body B1 | `island-intake: pushgateway unreachable — island_intake_pipeline_* not pushed (the previous publish stays in force)` | 0 |
 

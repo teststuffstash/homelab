@@ -122,7 +122,7 @@ def test_one_island_one_blocked_item(desc, tmp_path: Path) -> None:
     _check(tmp_path, desc, ("scan",), {"scan.json": json.dumps(S1)}, B1)
 
 
-@pytest.mark.parametrize("desc", [pytest.param("island-without-items", marks=MARKS, id="island-without-items")])
+@pytest.mark.parametrize("desc", [pytest.param("island-without-items ⚖", marks=MARKS, id="island-without-items ⚖")])
 def test_island_without_items(desc, tmp_path: Path) -> None:
     _check(tmp_path, desc, ("retro",), {"retro.json": json.dumps(S2)}, B2)
 
@@ -132,7 +132,7 @@ def test_failed_read_of_one_island(desc, tmp_path: Path) -> None:
     _check(tmp_path, desc, ("scan", "retro"), {"scan.json": json.dumps(S1)}, B3)
 
 
-@pytest.mark.parametrize("desc", [pytest.param("answer-not-json", marks=MARKS, id="answer-not-json")])
+@pytest.mark.parametrize("desc", [pytest.param("answer-not-json ⚖", marks=MARKS, id="answer-not-json ⚖")])
 def test_answer_not_json(desc, tmp_path: Path) -> None:
     _check(tmp_path, desc, ("scan",), {"scan.json": "not json"}, B4)
 
@@ -152,8 +152,8 @@ def test_title_cut_at_80_characters(desc, tmp_path: Path) -> None:
     _check(tmp_path, desc, ("scan",), {"scan.json": _answer(S1, title=long)}, want)
 
 
-@pytest.mark.parametrize("desc", [pytest.param("no-argument-takes-the-listed-islands", marks=MARKS,
-                                               id="no-argument-takes-the-listed-islands")])
+@pytest.mark.parametrize("desc", [pytest.param("no-argument-takes-the-listed-islands ⚖", marks=MARKS,
+                                               id="no-argument-takes-the-listed-islands ⚖")])
 def test_no_argument_takes_the_listed_islands(desc, tmp_path: Path) -> None:
     listed = run.script("intake-select.sh", "--list-islands").stdout.split()
     assert listed
