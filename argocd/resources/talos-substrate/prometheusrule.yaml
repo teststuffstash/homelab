@@ -217,3 +217,77 @@ spec:
               physical NIC in the fleet is gigabit, so this is never a design choice. Reseat or
               replace the cable, or move it to another switch port. A slow link BETWEEN switches
               does not show here; NodeNetworkReceiveDropStorm is what catches that shape.
+    # ── etcd-disk: is a control-plane member's disk getting slow? (FU-303) ────────────────────────
+    #
+    # The stock etcdHighFsyncDurations / etcdHighCommitDurations fire at a p99 of 0.5 s / 0.25 s —
+    # a disk that slow is already costing leader elections. This belt fires at "more than 1 % of
+    # this member's WAL fsyncs (backend commits) took over 128 ms across 30 minutes", held 30 m —
+    # exactly a 30-minute p99 above the 0.128 bucket boundary, 4× under the stock fsync line.
+    #
+    # Sizing: the first 3 days of the scrape, 2026-12-09 20:20Z → 12-12 20:00Z, ~15 fsyncs/s per
+    # member (~27k per 30 m). Worst 30-minute fraction of WAL fsyncs over 128 ms: cp-02 0.20 %
+    # (12-10 05:44Z), cp-01 0.07 % (12-09 21:49Z), cp-03 0.01 %; backend commits over 128 ms:
+    # cp-02 0.39 % (12-12 06:49Z), cp-01 0.11 %, cp-03 0.04 %. 1 % is 5× / 2.5× over those. The
+    # worst 30-minute p99s: WAL fsync cp-01 62 ms, cp-02 22 ms, cp-03 14 ms; commit cp-02 44 ms.
+    # cp-02's two worst windows line up with its nx-02 neighbour wk-04's disk at 58 % busy (12-12
+    # 06:45Z) — a noisy neighbour, benign at this size. cp-01 (pve VM) is the noisiest member at
+    # rest (6-hour p99 16–49 ms, no trend), cp-03 (laptop NVMe) flat at ~12 ms.
+    #
+    # The count floor (> 100 slow in 30 m) keeps a near-idle member's handful of slow syncs from
+    # reading as a ratio; at the observed ~15/s it never binds (the ratio crosses at ~270). The
+    # replay of both exprs over the whole period returns nothing (the positive control at 0.1 % /
+    # 10 returns cp-02 and cp-01): etcd-disk.promtool-test carries the worst window's real counters.
+    - name: etcd-disk
+      rules:
+        - alert: EtcdWalFsyncSlow
+          expr: |
+            (
+              1 - sum by (instance, node) (rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+                / sum by (instance, node) (rate(etcd_disk_wal_fsync_duration_seconds_count{job="kube-etcd"}[30m]))
+            ) > 0.01
+              and on (instance)
+            (
+              sum by (instance, node) (increase(etcd_disk_wal_fsync_duration_seconds_count{job="kube-etcd"}[30m]))
+                - sum by (instance, node) (increase(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+            ) > 100
+          for: 30m
+          # triage dig: a standing disk condition; the read is the member's host disk, not etcd
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of WAL fsyncs over 128 ms, sustained ~1 h (baseline under 0.2 %)"
+            description: >-
+              More than 1 % of this etcd member's WAL fsyncs have taken over 128 ms for an hour
+              (a 30-minute p99 above 128 ms). The fleet's members run a p99 of 4–60 ms and at most
+              0.2 % of fsyncs over 128 ms. This is the symptom only: a disk going bad, a noisy
+              neighbour on the hypervisor (cp-01 on pve, cp-02 on nx-02), or the host's disk
+              filling. Read the host's disk busy time and latency
+              (`rate(node_disk_io_time_seconds_total[10m])` on the member and its hypervisor and
+              VM neighbours), the drive's SMART health, and
+              `histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{node="{{ $labels.node }}"}[30m]))`.
+              The stock etcdHighFsyncDurations (p99 over 0.5 s) is the next step of the same slope.
+        - alert: EtcdBackendCommitSlow
+          expr: |
+            (
+              1 - sum by (instance, node) (rate(etcd_disk_backend_commit_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+                / sum by (instance, node) (rate(etcd_disk_backend_commit_duration_seconds_count{job="kube-etcd"}[30m]))
+            ) > 0.01
+              and on (instance)
+            (
+              sum by (instance, node) (increase(etcd_disk_backend_commit_duration_seconds_count{job="kube-etcd"}[30m]))
+                - sum by (instance, node) (increase(etcd_disk_backend_commit_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+            ) > 100
+          for: 30m
+          # triage dig: as EtcdWalFsyncSlow — a standing disk condition
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of backend commits over 128 ms, sustained ~1 h (baseline under 0.4 %)"
+            description: >-
+              More than 1 % of this etcd member's backend (bbolt) commits have taken over 128 ms
+              for an hour. The fleet's members run a commit p99 of 4–44 ms and at most 0.4 % over
+              128 ms. This is the symptom only. Read the host's disk busy time
+              (`rate(node_disk_io_time_seconds_total[10m])` on the member, its hypervisor and VM
+              neighbours), whether EtcdWalFsyncSlow fires on the same member,
+              `etcd_mvcc_db_total_size_in_bytes`, and
+              `histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{node="{{ $labels.node }}"}[30m]))`.
+              The stock
+              etcdHighCommitDurations (p99 over 0.25 s) is the next step of the same slope.
