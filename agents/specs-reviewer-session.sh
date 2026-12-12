@@ -51,7 +51,7 @@
 #              each held as a SPECS ROOT REVIEW comment, and ONE verdict — aggregate_review),
 #              built BEFORE admission by the pinned allure-behavior-snippets wheel
 #              (`evidence-pack`, digest-checked): touched rules + their sections + the spec diff, the
-#              specs tree (the diff base: pack_diff_base), the head's raw Allure results (the pack ci publishes to the bucket) with
+#              specs tree (the diff base: pack_diff_base; read at the merge CI tested: pack_tested_tree), the head's raw Allure results (the pack ci publishes to the bucket) with
 #              evidence.json + digest.md + attachments, the base branch's evidence as baseline, the
 #              PR body, the closing issue's acceptance text, the previous review, and process/ (the
 #              pinned RULES, CONVENTIONS and briefs). When the pinned pack offers --mask-descriptions the pass is the
@@ -498,6 +498,65 @@ self_test() {
   db="$(pack_diff_base "$gr" goal pr-discard master 2>/dev/null)"
   check "diff base: a base-side edit the merge discarded (head == upstream) stays the PR's change" "launch/specs/o.md" "$(git -C "$gr" diff --name-only "$db...pr-discard" | paste -sd' ')"
   rm -rf "$gr"
+  # pack_tested_tree (FU-327, the #3821 shape): the PR branches from m0 and edits sessions.md; master
+  # then gains a row in catalog.md (m1, the #3784 shape); CI ran at merge(m1, head) and recorded it.
+  # Expected from the contract: the head's tree reads master's catalog.md row (what the run proved),
+  # keeps its sha, three-dot from master lists ONLY the PR's sessions.md, and m1 is returned. No
+  # record, a record that is not `<base> <head>`, or a head already holding the base → "" and the
+  # head's own tree.
+  local tr; tr="$(mktemp -d)"
+  (
+    set -e; cd "$tr"; git init -q -b master .; git config user.email t@t; git config user.name t
+    mkdir -p specs; echo old > specs/catalog.md; echo s > specs/sessions.md; git add -A; git commit -qm m0
+    git checkout -qb pr; echo s2 > specs/sessions.md; git commit -qam "pr edit"
+    git checkout -qb pr-current master
+    git checkout -q master; echo new > specs/catalog.md; git commit -qam m1
+    git checkout -q pr-current; git merge -q --no-edit master; echo s3 > specs/sessions.md; git commit -qam "pr-current edit"
+    git checkout -q --detach master; git merge -q --no-edit pr; git rev-parse HEAD > "$tr/tested"
+    git checkout -q master
+  ) >/dev/null 2>&1 || { echo "  FAIL tested tree: the fixture repo could not be built"; fails=$((fails+1)); }
+  local tsha m1 ev="$tr/ev"; mkdir -p "$ev"
+  hsha="$(git -C "$tr" rev-parse pr)"; m1="$(git -C "$tr" rev-parse master)"; tsha="$(cat "$tr/tested" 2>/dev/null)"
+  check "tested tree: no environment.properties → nothing overlaid" "" "$(pack_tested_tree "$tr" pr "$ev" 2>/dev/null)"
+  printf 'git.commit=%s\ngit.tested=%s\ngit.tested.parents=%s %s\n' "$hsha" "$tsha" "$hsha" "$m1" > "$ev/environment.properties"
+  check "tested tree: parents not <base> <head> → nothing overlaid" "" "$(pack_tested_tree "$tr" pr "$ev" 2>/dev/null)"
+  check "tested tree: … and the head's tree stays its own" old "$(git -C "$tr" show pr:specs/catalog.md)"
+  printf 'git.commit=%s\ngit.tested=%s\ngit.tested.parents=%s %s\n' "$hsha" "$tsha" "$m1" "$hsha" > "$ev/environment.properties"
+  check "tested tree: a merge of a base the head lacks → the tested base returned" "$m1" "$(pack_tested_tree "$tr" pr "$ev" 2>/dev/null)"
+  check "tested tree: the head's tree reads the base's new row (what the run proved)" new "$(git -C "$tr" show pr:specs/catalog.md)"
+  check "tested tree: the head's own edit kept" s2 "$(git -C "$tr" show pr:specs/sessions.md)"
+  check "tested tree: the head keeps its sha" "$hsha" "$(git -C "$tr" rev-parse pr)"
+  check "tested tree: three-dot from the base lists only the PR's change" "specs/sessions.md" "$(git -C "$tr" diff --name-only "master...pr" | paste -sd' ')"
+  hsha="$(git -C "$tr" rev-parse pr-current)"
+  printf 'git.commit=%s\ngit.tested=%s\ngit.tested.parents=%s %s\n' "$hsha" "$tsha" "$m1" "$hsha" > "$ev/environment.properties"
+  check "tested tree: the head already holds the tested base → nothing overlaid" "" "$(pack_tested_tree "$tr" pr-current "$ev" 2>/dev/null)"
+  rm -rf "$tr"
+  # overlay + the goal/** graft composed (the live order: pack_tested_tree, then pack_diff_base).
+  # master m0 → goal adds a.md; master m1 adds guard.md; the PR (from goal) edits a.md and merges
+  # master; the goal then gains g.md; CI ran at merge(goal tip, head). Expected: after BOTH, the
+  # head's tree still holds g.md (the graft must not rebuild from the original object), keeps its
+  # sha, and three-dot from the diff base lists only the PR's own a.md.
+  tr="$(mktemp -d)"
+  (
+    set -e; cd "$tr"; git init -q -b master .; git config user.email t@t; git config user.name t
+    echo s > shared.md; git add -A; git commit -qm m0
+    git checkout -qb goal; echo a > a.md; git add -A; git commit -qm goal
+    git checkout -q master; echo g > guard.md; git add -A; git commit -qm m1
+    git checkout -qb pr goal; echo a2 > a.md; git commit -qam "pr edit"; git merge -q --no-edit master
+    git checkout -q goal; echo h > g.md; git add -A; git commit -qm "goal g"
+    git checkout -q --detach goal; git merge -q --no-edit pr; git rev-parse HEAD > "$tr/tested"
+    git checkout -q master
+  ) >/dev/null 2>&1 || { echo "  FAIL tested tree + graft: the fixture repo could not be built"; fails=$((fails+1)); }
+  ev="$tr/ev"; mkdir -p "$ev"
+  hsha="$(git -C "$tr" rev-parse pr)"; m1="$(git -C "$tr" rev-parse goal)"; tsha="$(cat "$tr/tested" 2>/dev/null)"
+  printf 'git.commit=%s\ngit.tested=%s\ngit.tested.parents=%s %s\n' "$hsha" "$tsha" "$m1" "$hsha" > "$ev/environment.properties"
+  check "tested tree + graft: the overlay applies on the goal PR" "$m1" "$(pack_tested_tree "$tr" pr "$ev" 2>/dev/null)"
+  db="$(pack_diff_base "$tr" goal pr master 2>/dev/null)"
+  check "tested tree + graft: the diff base narrowed (a synthetic commit, not goal)" 1 "$([ "$db" != goal ] && [ -n "$db" ] && echo 1 || echo 0)"
+  check "tested tree + graft: the overlay's tree survives the graft" "a.md g.md guard.md shared.md" "$(git -C "$tr" ls-tree --name-only pr | paste -sd' ')"
+  check "tested tree + graft: the head keeps its sha" "$hsha" "$(git -C "$tr" rev-parse pr)"
+  check "tested tree + graft: three-dot from the diff base lists only the PR's change" "a.md" "$(git -C "$tr" diff --name-only "$db...pr" | paste -sd' ')"
+  rm -rf "$tr"
   CLAIMS_JSON=null
   check "pack roots: homelab, claim read failed → table" "gateway/specs gateway/tests" "$(pack_roots homelab 2>/dev/null)"
   check "pack roots: default island layout, claim read failed → table" "specs tests" "$(pack_roots some-island 2>/dev/null)"
@@ -975,7 +1034,7 @@ evidence_baseline_download() {
 # byte-identical to M's (present in both, or absent from both) is not the PR's change — upstream
 # content carried in whole. A path the base side changed since X stays in the diff even when head
 # == M: there the merge DISCARDED the base's edit, and that is the PR's change. a synthetic commit = B0's tree with those paths taken from M, made
-# an ANCESTOR of head by a graft in this throwaway clone (`git replace --graft`, the head keeps its
+# an ANCESTOR of head by a graft in this throwaway clone (a `git replace` by commit-tree, the head keeps its
 # sha and tree — the evidence stamp compares the sha), so three-dot's merge-base is that commit and
 # the diff carries only paths the PR made differ. Path-level: a path both sides changed keeps the
 # upstream's hunks too (no merge-tree, no conflict handling). Reads stay in the clone: no API call.
@@ -1004,16 +1063,66 @@ pack_diff_base() {
                                      <(git -C "$g" diff -z --no-renames --name-only "$m" "$head" | sort -z)) \
                       <(git -C "$g" diff -z --no-renames --name-only "$x" "$b0" | sort -z))
   if [ "$n" -eq 0 ]; then rm -f "$idx"; printf '%s' "$base"; return 0; fi
+  # The graft is an explicit commit-tree from the head AS READ (replace refs honoured: a
+  # pack_tested_tree overlay's tree and parents), never `git replace --graft` — that reads the
+  # ORIGINAL object and would silently drop the overlay.
+  local htree hsha gc; local -a gparents=()
   mapfile -t parents < <(git -C "$g" rev-parse "${head}^@")
+  for p in "${parents[@]}"; do gparents+=(-p "$p"); done
   if tree="$(GIT_INDEX_FILE="$idx" git -C "$g" write-tree)" \
      && bp="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree -p "$b0" -p "$m" -m "specs-review: diff base (${b0:0:8} + ${n} path(s) as at upstream ${m:0:8})" "$tree")" \
-     && git -C "$g" replace -f --graft "$(git -C "$g" rev-parse "$head")" "${parents[@]}" "$bp"; then
+     && hsha="$(git -C "$g" rev-parse "$head")" && htree="$(git -C "$g" rev-parse "${head}^{tree}")" \
+     && gc="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree "${gparents[@]}" -p "$bp" -m "specs-review: head ${hsha:0:8} grafted onto diff base ${bp:0:8}" "$htree")" \
+     && git -C "$g" replace -f "$hsha" "$gc"; then
     rm -f "$idx"
     log "pack diff base: head holds upstream ${m:0:8}; ${n} path(s) identical to it are not this PR's change (diff base ${bp:0:8})" >&2
     printf '%s' "$bp"; return 0
   fi
   rm -f "$idx"
   log "WARN pack diff base: synthetic base failed — the spec diff stays ${base}...head" >&2; printf '%s' "$base"
+}
+
+# pack_tested_tree <git-dir> <head-ref> <allure-results-dir> → the tested base sha on stdout when
+# the head was overlaid, "" otherwise (rc 0 always; a skipped overlay says why on stderr). A
+# pull_request CI run tests refs/pull/N/merge (actions/checkout's default), while the suite stamps
+# git.commit = the head (gateway/tests/conftest.py) — so evidence and tree/ disagree whenever the
+# base moved past the head: rows the base gained (and the run proves) read ROW_UNSPECIFIED, rows it
+# tombstoned read VANISHED (FU-327, #3821). The suite records the commit it ran at and its parents
+# (environment.properties git.tested / git.tested.parents). When that is a merge `<base> <head>`
+# whose base is not already in the head, the head is REPLACED in this throwaway clone by a commit
+# with the merge's tree (merge-tree of the two) and parents head^@ + that base: the head keeps its
+# sha (the evidence stamp compares it), tree/ and the spec sections read what the run tested, and
+# three-dot from the base finds the tested base as its merge-base. A pack without the record (an
+# older run, a push run, a root with no evidence) keeps the head's tree, as before.
+pack_tested_tree() {
+  local g="$1" head="$2" props="$3/environment.properties" tested parents hsha p1 p2 extra out tree syn p
+  local -a hp pargs=()
+  [ -f "$props" ] || return 0
+  tested="$(sed -n 's/^git\.tested=//p' "$props" | head -n 1)"
+  parents="$(sed -n 's/^git\.tested\.parents=//p' "$props" | head -n 1)"
+  hsha="$(git -C "$g" rev-parse "$head" 2>/dev/null)" || return 0
+  { [ -n "$tested" ] && [ "$tested" != "$hsha" ]; } || return 0
+  read -r p1 p2 extra <<< "$parents"
+  if [ -z "$p1" ] || [ "$p2" != "$hsha" ] || [ -n "$extra" ]; then
+    log "WARN tested tree: the run at ${tested:0:8} is not a merge of a base and head ${hsha:0:8} (parents: ${parents:-none}) — tree/ stays the head's" >&2; return 0
+  fi
+  if ! git -C "$g" cat-file -e "${p1}^{commit}" 2>/dev/null && ! git -C "$g" fetch -q origin "$p1" 2>/dev/null; then
+    log "WARN tested tree: the tested base ${p1:0:8} is unreachable — tree/ stays the head's" >&2; return 0
+  fi
+  # the head already holds the tested base: the merge's tree IS the head's
+  git -C "$g" merge-base --is-ancestor "$p1" "$hsha" 2>/dev/null && return 0
+  out="$(git -C "$g" merge-tree --write-tree "$p1" "$hsha" 2>/dev/null)" || {
+    log "WARN tested tree: merge-tree ${p1:0:8} × ${hsha:0:8} failed or conflicted — tree/ stays the head's" >&2; return 0; }
+  tree="${out%%$'\n'*}"
+  mapfile -t hp < <(git -C "$g" rev-parse "${hsha}^@")
+  for p in "${hp[@]}" "$p1"; do pargs+=(-p "$p"); done
+  if syn="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree "${pargs[@]}" \
+              -m "specs-review: the tested tree (base ${p1:0:8} × head ${hsha:0:8}, as CI ran at ${tested:0:8})" "$tree")" \
+     && git -C "$g" replace -f "$hsha" "$syn"; then
+    log "tested tree: CI ran at merge ${tested:0:8} (base ${p1:0:8} × head); the pack reads that tree, head ${hsha:0:8} keeps its sha" >&2
+    printf '%s' "$p1"; return 0
+  fi
+  log "WARN tested tree: overlay commit failed — tree/ stays the head's" >&2
 }
 
 # ── the context pack (ADR-156): ONE builder for the live pass and the shadow run ────────────────
@@ -1056,7 +1165,34 @@ build_pack() {
       || { log "[$repo#$num] merge-base origin/${base} × ${head:0:8} FAILED — no review"; return 1; }
     SHADOW_BASE_COMMIT="$base_rev"
   fi
-  # 2a) the diff base: on a non-default base, the default branch's content the head merged in is
+  # 2a) evidence: the head's raw Allure results + the base branch's evidence.json (the baseline),
+  #     both from the bucket (evidence_fetch). Absent evidence is NOT a refusal: an empty results dir makes
+  #     the pack say so, and the evidence brief turns that into E-STALE / NO_EVIDENCE findings.
+  #     The repo's bucket is its PRIMARY root's (evidence_bucket: homelab →
+  #     gateway-specs): an extra root has no evidence publisher, so its pack carries none and says
+  #     why (PACK_NOTE → the prompt) instead of borrowing another root's records.
+  local results="$WORK/head-ev/allure-results" bl_json="" bl_commit=""
+  mkdir -p "$WORK/head-ev"
+  if [ "$specs_root" = "$primary_root" ]; then
+    evidence_download "$slug" "$head" "$WORK/head-ev" "$num" || true
+    mkdir -p "$results"
+    if read -r bl_json bl_commit <<< "$(evidence_baseline_download "$slug" "$base" "$WORK/base-ev" ${SHADOW:+"$base_rev"})" && [ -n "$bl_json" ]; then
+      log "[$repo#$num] baseline: ${base}@${bl_commit:0:8}"
+    else
+      bl_json=""; log "[$repo#$num] baseline: none (no pack under evidence/${base}/ on the last 100 first-parent commits)"
+    fi
+  else
+    mkdir -p "$results"
+    PACK_NOTE=" This pack's specs root is ${specs_root} (tests root: $([ "$tests_root" = - ] && echo 'none declared' || echo "$tests_root")). No evidence pipeline publishes for this root yet, so the pack's evidence is absent by construction, not by a failed fetch."
+    log "[$repo#$num] evidence: none for ${specs_root} (no evidence pipeline for an extra root; the pack states it)"
+  fi
+  # 2b) the tree the evidence ran at: CI's pull_request run tests the MERGE of the head into the
+  #     base as it stood then, not the head; a BEHIND head's tree/ lacks rows the base gained and
+  #     the run proves (FU-327). pack_tested_tree overlays that merge's tree onto the head (sha kept);
+  #     a shadow replay's base is then the tested base, as the live pass's three-dot would find it.
+  local tested_base; tested_base="$(pack_tested_tree "$WORK/repo" "pr-${num}" "$results")"
+  if [ -n "$tested_base" ] && [ -n "${SHADOW:-}" ]; then base_rev="$tested_base"; SHADOW_BASE_COMMIT="$base_rev"; fi
+  # 2c) the diff base: on a non-default base, the default branch's content the head merged in is
   #     not the PR's change (pack_diff_base). The default branch is the remote's HEAD symref — a
   #     git read, no API call; a default-branch PR skips it entirely (its three-dot already holds M).
   local diff_base="$base_rev" upstream
@@ -1068,7 +1204,7 @@ build_pack() {
       log "[$repo#$num] WARN fetch of ${upstream} FAILED — the spec diff stays ${base}...head (upstream content the head merged in reads as the PR's)"
     fi
   fi
-  # 2b) the pinned process: the wheel, verified by digest, extracted (never zip-imported)
+  # 2d) the pinned process: the wheel, verified by digest, extracted (never zip-imported)
   curl -fsSL --max-time 60 --retry 3 --retry-all-errors --retry-max-time 90 "$SNIPPETS_WHEEL" -o "$WORK/snippets.whl" \
     || { log "[$repo#$num] snippets wheel fetch FAILED — no review"; return 1; }
   [ "$(sha256sum "$WORK/snippets.whl" | cut -d' ' -f1)" = "$SNIPPETS_SHA256" ] \
@@ -1093,27 +1229,6 @@ build_pack() {
     printf '%s\n' "${prior:-previous review: none, this is round 1}" > "$ctx/prior-review.md"
   else
     printf 'previous review: the reviews read FAILED; treat this as round 1 and say so\n' > "$ctx/prior-review.md"
-  fi
-  # 3b) evidence: the head's raw Allure results + the base branch's evidence.json (the baseline),
-  #     both from the bucket (evidence_fetch). Absent evidence is NOT a refusal: an empty results dir makes
-  #     the pack say so, and the evidence brief turns that into E-STALE / NO_EVIDENCE findings.
-  #     The repo's bucket is its PRIMARY root's (evidence_bucket: homelab →
-  #     gateway-specs): an extra root has no evidence publisher, so its pack carries none and says
-  #     why (PACK_NOTE → the prompt) instead of borrowing another root's records.
-  local results="$WORK/head-ev/allure-results" bl_json="" bl_commit=""
-  mkdir -p "$WORK/head-ev"
-  if [ "$specs_root" = "$primary_root" ]; then
-    evidence_download "$slug" "$head" "$WORK/head-ev" "$num" || true
-    mkdir -p "$results"
-    if read -r bl_json bl_commit <<< "$(evidence_baseline_download "$slug" "$base" "$WORK/base-ev" ${SHADOW:+"$base_rev"})" && [ -n "$bl_json" ]; then
-      log "[$repo#$num] baseline: ${base}@${bl_commit:0:8}"
-    else
-      bl_json=""; log "[$repo#$num] baseline: none (no pack under evidence/${base}/ on the last 100 first-parent commits)"
-    fi
-  else
-    mkdir -p "$results"
-    PACK_NOTE=" This pack's specs root is ${specs_root} (tests root: $([ "$tests_root" = - ] && echo 'none declared' || echo "$tests_root")). No evidence pipeline publishes for this root yet, so the pack's evidence is absent by construction, not by a failed fetch."
-    log "[$repo#$num] evidence: none for ${specs_root} (no evidence pipeline for an extra root; the pack states it)"
   fi
   # 3c) the context pack (allure-behavior-snippets evidence-pack): touched rules + sections + the
   #     spec diff + the specs tree + evidence + digest + attachments + baseline + process/ briefs.
