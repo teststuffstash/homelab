@@ -305,7 +305,12 @@ Structural fix: `local.cp_common_patches` is the one list both configs consume (
 Per-apiserver acceptance, reusable for any admission question: `kubectl --server=https://<cp>:6443
 apply --dry-run=server -f <pod>` against each control plane, not the VIP.
 
-**Tracked by:** FU-268 — the belt for the next divergence (nothing fired for ~10 h this time).
+The flannel half now has a belt: `KubeSystemWorkloadUndeclared` (`argocd/resources/talos-substrate/`,
+group `kube-system-declared`) fires on any kube-system DaemonSet/Deployment/StatefulSet outside the
+declared set — its fixture replays this day, firing 10 min after 05:50Z.
+
+**Tracked by:** FU-268 — the belt for the next divergence (nothing fired for ~10 h this time);
+the per-CP `cluster:` config comparison is still open.
 
 ## CP10. Replacing a control plane, and demoting the old one to a worker
 
