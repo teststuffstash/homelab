@@ -33,7 +33,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `gitsyncmarks` token is revoked (the extension holds the bot's — no bot-authored commit seen yet, newest is 12-10);
   #4361 merged in a window, Forgejo restarted, a `jail-games` token's fork answers 409 "reached maximum limit";
   claude-jail #22 MERGED, pulled and launched end to end (`life-codex --shell`: refs over HTTPS with the bot's
-  token, revoked on exit, list empty after). OPERATOR: (1) FU-330 ruling; (2) #22's open HIGH:
+  token, revoked on exit, list empty after). FU-330 is ruled (pickup below). OPERATOR: #22's open HIGH:
   the `platform` stack jail mounts the homelab checkout read-write, so it can rewrite what the host launcher runs
   (mint helper, `tofu/kubeconfig`) — closing it means that jail stops mounting the host checkout read-write
   (operator ruling). `games`/`kindergarten`/`school` are still mono aliases: their bots apply only once launched scoped.
