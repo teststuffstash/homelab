@@ -21,8 +21,10 @@ What this island adds, by rule:
 - **Rule 1 (gate):** reviewer-gated, not codeowner-gated. homelab's claim lists this root under
   `extraSpecs`, and the selector's `island_specs_root` names it for the intake island
   ([`docs/intake/intake.md`](../../../docs/intake/intake.md)). The gap source reads the marks of
-  this index only, and the Index below carries none (each page's own requirement index holds
-  them), so no sitting reads a row here as a gap input yet.
+  this index only, so each row of the Index below repeats, in its `Status` cell, the mark or marks
+  of the requirement's Status cell on its page — the marks alone (`🚧 WIP`, `⚑ gap`, or both as
+  `🚧 WIP · ⚑ gap`), never their text. The page's own requirement index holds the full Status; a
+  PR that changes a requirement's mark there changes the cell here.
 - **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS`, `ISLANDS` and `WAIT-LEDGER`.
 - **Rule 5 (evidence):** the tests root is [`../specs-tests/`](../specs-tests/) (its own devbox and
   uv project, apart from `../devbox.json`, which every live sitting installs), run by
@@ -42,22 +44,22 @@ What this island adds, by rule:
 
 ## Index
 
-| Requirement | Page | What it pins |
-|---|---|---|
-| [INTAKE-ACCESS-IDENTITY](access.md#intake-access-identity) | access | which identity the sitting acts as, followed through the declared records |
-| [INTAKE-ACCESS-GOAL-BRANCH](access.md#intake-access-goal-branch) | access | the sitting can cut a Goal's branch at the default branch's head |
-| [INTAKE-ACCESS-ISSUES](access.md#intake-access-issues) | access | label, comment, close, file, edit, sub-issue |
-| [INTAKE-ACCESS-READ-PR](access.md#intake-access-read-pr) | access | a PR's body, reviews and checks |
-| [INTAKE-ACCESS-CLONE](access.md#intake-access-clone) | access | homelab and a stack island's repo |
-| [INTAKE-ACCESS-GATEWAY](access.md#intake-access-gateway) | access | the gateway admits the sitting's sessions |
-| [INTAKE-ACCESS-TRANSCRIPTS](access.md#intake-access-transcripts) | access | ride records read, receipts written |
-| [INTAKE-ACCESS-METRICS](access.md#intake-access-metrics) | access | alerts and gauges read, the sitting's gauges pushed |
-| [INTAKE-ACCESS-DENIED](access.md#intake-access-denied) | access | no bypass, no unchecked update, no unreviewed change, no administration, no workflow push, no PR write, no rerun |
-| [INTAKE-ACCESS-OWN-APP](access.md#intake-access-own-app) | access | the sitting's own App: one mint site, one consumer, exactly the least permission set |
-| [INTAKE-FACTS-USABLE](facts.md#intake-facts-usable) | facts | which facts file can carry a sitting, and the line printed for each missing part |
-| [INTAKE-FACTS-LISTED](facts.md#intake-facts-listed) | facts | every platform island the scheduled run lists has a usable facts file |
-| [INTAKE-ISLANDS-LIST](islands.md#intake-islands-list) | islands | the islands the scheduled run holds a sitting for |
-| [INTAKE-ISLANDS-RESOLVE](islands.md#intake-islands-resolve) | islands | the repo and facts file a name of the island table resolves to |
-| [INTAKE-ISLANDS-CLAIMS](islands.md#intake-islands-claims) | islands | the stack islands a claims file declares |
-| [INTAKE-WAIT-LEDGER-KEY](wait-ledger.md#intake-wait-ledger-key) | wait-ledger | the key two records share when they name the same rule line |
-| [INTAKE-WAIT-LEDGER-BAR](wait-ledger.md#intake-wait-ledger-bar) | wait-ledger | which records count, and when a key is at the bar |
+| Requirement | Page | What it pins | Status |
+|---|---|---|---|
+| [INTAKE-ACCESS-IDENTITY](access.md#intake-access-identity) | access | which identity the sitting acts as, followed through the declared records | 🚧 WIP |
+| [INTAKE-ACCESS-GOAL-BRANCH](access.md#intake-access-goal-branch) | access | the sitting can cut a Goal's branch at the default branch's head | 🚧 WIP · ⚑ gap |
+| [INTAKE-ACCESS-ISSUES](access.md#intake-access-issues) | access | label, comment, close, file, edit, sub-issue | 🚧 WIP |
+| [INTAKE-ACCESS-READ-PR](access.md#intake-access-read-pr) | access | a PR's body, reviews and checks | 🚧 WIP |
+| [INTAKE-ACCESS-CLONE](access.md#intake-access-clone) | access | homelab and a stack island's repo | 🚧 WIP |
+| [INTAKE-ACCESS-GATEWAY](access.md#intake-access-gateway) | access | the gateway admits the sitting's sessions | 🚧 WIP |
+| [INTAKE-ACCESS-TRANSCRIPTS](access.md#intake-access-transcripts) | access | ride records read, receipts written | 🚧 WIP |
+| [INTAKE-ACCESS-METRICS](access.md#intake-access-metrics) | access | alerts and gauges read, the sitting's gauges pushed | 🚧 WIP |
+| [INTAKE-ACCESS-DENIED](access.md#intake-access-denied) | access | no bypass, no unchecked update, no unreviewed change, no administration, no workflow push, no PR write, no rerun | 🚧 WIP |
+| [INTAKE-ACCESS-OWN-APP](access.md#intake-access-own-app) | access | the sitting's own App: one mint site, one consumer, exactly the least permission set | 🚧 WIP |
+| [INTAKE-FACTS-USABLE](facts.md#intake-facts-usable) | facts | which facts file can carry a sitting, and the line printed for each missing part | 🚧 WIP |
+| [INTAKE-FACTS-LISTED](facts.md#intake-facts-listed) | facts | every platform island the scheduled run lists has a usable facts file | 🚧 WIP |
+| [INTAKE-ISLANDS-LIST](islands.md#intake-islands-list) | islands | the islands the scheduled run holds a sitting for | 🚧 WIP |
+| [INTAKE-ISLANDS-RESOLVE](islands.md#intake-islands-resolve) | islands | the repo and facts file a name of the island table resolves to | 🚧 WIP |
+| [INTAKE-ISLANDS-CLAIMS](islands.md#intake-islands-claims) | islands | the stack islands a claims file declares | 🚧 WIP |
+| [INTAKE-WAIT-LEDGER-KEY](wait-ledger.md#intake-wait-ledger-key) | wait-ledger | the key two records share when they name the same rule line | 🚧 WIP |
+| [INTAKE-WAIT-LEDGER-BAR](wait-ledger.md#intake-wait-ledger-bar) | wait-ledger | which records count, and when a key is at the bar | 🚧 WIP |
