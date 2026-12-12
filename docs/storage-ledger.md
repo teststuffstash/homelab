@@ -764,9 +764,25 @@ rather than for buying more drives.
   (b) **`DiskMediaErrorsGrowing` is silently BLIND on one drive.** nx-01's SK hynix BC711 reports a
   misparsed 128-bit `media_errors` of 1.388e26. `critical_warning` 0, `available_spare` 100 % and
   `percentage_used` 0 % prove it is a parse artifact, not a defect. It does not false-fire, because the
-  value is constant (max − min = 0). But float64's ULP at that magnitude is ~1.5e10, so a genuine +1 on
-  that drive rounds away and can never trip the alert. Fix shape: clamp or exclude implausible values
-  in the expr, with a promtool fixture that pins the blind case.
+  value is constant (max − min = 0). But float64's ULP at that magnitude is 2^34 ≈ 1.7e10, so a genuine +1 on
+  that drive rounds away and can never trip the alert.
+  **2026-12-12 — the blindness is now a belt (leg (a) closed).** A host-side raw read was rejected:
+  nx-01 is a Talos node with no host shell, so it would mean a second collector in the DaemonSet for
+  one drive, and the float is lost at ingestion either way. A fleet survey (every `smartctl_device_*`
+  series, both jobs, max over 30 d) found exactly ONE value at or above 2^53 — this one. The packed
+  vendor raws (`Temperature_Celsius` raw ~1e11 on eight SATA drives, nx-01's SU630
+  `Unknown_Attribute`/`Media_Wearout_Indicator`) are implausible as readings but below 2^53 and read by
+  no belt; every belt-read field was in range (spare ≤ 100, wear ≤ 56 %, critical_warning 0, defect
+  raws ≤ 100). The boundary is the float format's, not a guess about what a drive can count: at 2^53
+  the next integer is unrepresentable. So each growth belt (`DiskMediaErrorsGrowing`,
+  `DiskDefectsGrowing`, `DiskCrcErrorsGrowing`) now drops a counter at or above 2^53 (an `unless`),
+  and the record `disk:health_counter_unrepresentable` lists exactly those — every counter is either
+  watched or listed. The list is the disks live page's `DISK-HEALTH-SIGHTED` row (requirement: empty;
+  next step written on the page); `DiskHealthCounterUnrepresentable` (warning, `triage: dig`) fires
+  only for the first 3 days of a NEW listing, so the standing BC711 lives on the page instead of
+  repeating every 3 h. Replay on 2026-12-12: the record lists nx-01 nvme1 `media_errors` and nothing
+  else; the alert fires on nothing (the BC711 predates the 3–10-days-ago window). Fixture:
+  `disk-health.promtool-test`, last test group.
 - **Longhorn metering — BUILT 2026-08-04** (`02cf8bb`,
   `argocd/resources/longhorn-alerts/prometheusrule.yaml`). Both sums, as specified:
   `LonghornDiskFillingUp`/`LonghornDiskAlmostFull` on physical bytes (85%/93%) and
