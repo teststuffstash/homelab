@@ -7,9 +7,13 @@
 #
 # Shape:
 #   nginx (:5001, the Service/LB target) → registry:3 (:5000, localhost only)
-#   - nginx exists ONLY for per-method auth, which distribution cannot express: GET/HEAD are
-#     anonymous (LAN pull — same accepted consequence as the ADR-091 FU-196 v0 update),
-#     everything else (push, delete) requires basic auth (htpasswd, Infisical→ESO).
+#   - nginx exists ONLY for auth, which distribution cannot express: GET/HEAD are anonymous
+#     (LAN pull — same accepted consequence as the ADR-091 FU-196 v0 update), everything else
+#     (push, delete) requires basic auth (htpasswd, Infisical→ESO), and WHO may write WHERE is
+#     decided per path: user `releaser` writes everywhere; each of the users `games`,
+#     `kindergarten`, `school`, `teststuff-site`, `oracle-fleet` writes only under /v2/<its name>/. Every
+#     Distribution write endpoint is under /v2/<name>/, so the path IS the image repository.
+#     The decision table is scripts/registry-auth-test.sh, run against a real nginx.
 #   - Storage is a filesystem volume since FU-280's 2026-09-24 cutover: the Deployment
 #     `registry-fs` + claim `registry-data` live in registry-fs.yaml. The S3 Deployment that
 #     ran here and its Garage bucket `registry` were removed 2026-10-14; the s3-driver lessons
@@ -55,22 +59,61 @@ data:
           add_header WWW-Authenticate 'Basic realm="registry push"' always;
           return 401;
         }
+        # Any of the six users may ping: a scoped user's client pings before it pushes.
         auth_basic "registry push";
-        auth_basic_user_file /etc/nginx/htpasswd/htpasswd;
+        auth_basic_user_file /etc/nginx/htpasswd/ping;
+        # The ping is a GET. Every user is in this file, so nothing else may pass here: a write
+        # whose path normalises to /v2/ (/v2/games/..) would otherwise be proxied as written.
+        limit_except GET HEAD { deny all; }
         proxy_pass http://127.0.0.1:5000;
         proxy_set_header Host $http_host;
       }
+      # WRITE SCOPE PER PATH. A prefix location per scoped user; nginx picks the LONGEST matching
+      # prefix, and each one ends in "/" so it matches a whole path segment — `games` never
+      # matches /v2/games-evil/. Locations are chosen on the NORMALISED path (`..` and %-escapes
+      # resolved), so /v2/games/../school/ is judged as /v2/school/. Each user file holds that
+      # user's line and releaser's.
+      # Adding a user = a location here + a file in htpasswd-externalsecret.yaml + a row in
+      # scripts/registry-push-mint.sh; scripts/registry-auth-test.sh refuses a set that disagrees.
+      location ^~ /v2/games/ {
+        include /etc/nginx/conf.d/registry-proxy.inc;
+        limit_except GET HEAD {
+          auth_basic "registry push";
+          auth_basic_user_file /etc/nginx/htpasswd/games;
+        }
+      }
+      location ^~ /v2/kindergarten/ {
+        include /etc/nginx/conf.d/registry-proxy.inc;
+        limit_except GET HEAD {
+          auth_basic "registry push";
+          auth_basic_user_file /etc/nginx/htpasswd/kindergarten;
+        }
+      }
+      location ^~ /v2/school/ {
+        include /etc/nginx/conf.d/registry-proxy.inc;
+        limit_except GET HEAD {
+          auth_basic "registry push";
+          auth_basic_user_file /etc/nginx/htpasswd/school;
+        }
+      }
+      location ^~ /v2/teststuff-site/ {
+        include /etc/nginx/conf.d/registry-proxy.inc;
+        limit_except GET HEAD {
+          auth_basic "registry push";
+          auth_basic_user_file /etc/nginx/htpasswd/teststuff-site;
+        }
+      }
+      # A stack's user covers every image repository under its name (oracle-fleet/ert-corpus).
+      location ^~ /v2/oracle-fleet/ {
+        include /etc/nginx/conf.d/registry-proxy.inc;
+        limit_except GET HEAD {
+          auth_basic "registry push";
+          auth_basic_user_file /etc/nginx/htpasswd/oracle-fleet;
+        }
+      }
+      # Everything else under /v2/ (the platform images agent-base, agent-coordinator): releaser only.
       location /v2/ {
-        proxy_pass http://127.0.0.1:5000;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Real-IP $remote_addr;
-        # NB deliberately NO X-Forwarded-Proto here: HAProxy terminates TLS upstream and
-        # sends none, so nginx cannot know the original scheme — RELATIVEURLS on the
-        # registry (see Deployment env) is the actual fix for Location headers.
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_read_timeout 900s;
-        proxy_send_timeout 900s;
+        include /etc/nginx/conf.d/registry-proxy.inc;
         # Anonymous pull, authenticated push: auth on every method EXCEPT GET/HEAD.
         limit_except GET HEAD {
           auth_basic "registry push";
@@ -78,6 +121,20 @@ data:
         }
       }
     }
+  # The proxy settings every /v2/<name>/ location shares — ONE copy, so a new prefix location
+  # cannot drop one. Not *.conf on purpose: the image's nginx.conf loads conf.d/*.conf at http
+  # level, where these directives would be read as a second, broken config.
+  registry-proxy.inc: |
+    proxy_pass http://127.0.0.1:5000;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    # NB deliberately NO X-Forwarded-Proto here: HAProxy terminates TLS upstream and
+    # sends none, so nginx cannot know the original scheme — RELATIVEURLS on the
+    # registry (see Deployment env) is the actual fix for Location headers.
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_read_timeout 900s;
+    proxy_send_timeout 900s;
 ---
 apiVersion: v1
 kind: Service

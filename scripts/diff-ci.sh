@@ -149,6 +149,12 @@ MAP=(
   "governance-lint-test:^scripts/governance-lint"
   # the keep-set's selection rule; its only input is the script itself (FU-274)
   "registry-keep-set-test:^scripts/registry-keep-set"
+  # who may push where on the first-party registry: the deployed nginx config in a real nginx (from
+  # the devbox closure) against a stub upstream, the htpasswd files rendered from the deployed
+  # ExternalSecret template, and the mint verb against a stub writer. ~20s, no network. No ci.yaml
+  # step yet (ci.yaml is pin-only-guarded; operator-direct) — until then `devbox run diff-ci` and
+  # the pre-push hook run this row; GitHub's `ci` does not.
+  "registry-auth-test:^(argocd/resources/registry/(registry|htpasswd-externalsecret)\\.yaml$|scripts/registry-(auth-test|push-mint)\\.sh$|scripts/fixtures/registry-auth/|devbox\\.(json|lock)$)"
   # the belt's own CI invocation, covered by the belt: ci.yaml's `devbox run diff-ci -- --coverage-only`
   # is extracted below as task `diff-ci` and matches this row's first word. Locally this is one
   # level of recursion (a belt-only run, no git base) that exits in well under a second.
