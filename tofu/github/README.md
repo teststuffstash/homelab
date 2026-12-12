@@ -23,7 +23,7 @@ Plus, the repos themselves are managed here (fully, not click-ops):
   `apply` (an API PUT per repo: no provider resource, and the sentinel refuses provisioners).
 - **Outsiders off** (`scripts/github-tf.sh`, same after-apply loop): every public repo is limited to
   collaborators: no issues, PRs or comments from outside accounts, because that text reaches the agents
-  and the management box. GitHub caps the limit at six months and the provider has no resource for it,
+  and the [management box](../../docs/management-box.md). GitHub caps the limit at six months and the provider has no resource for it,
   so each apply re-asserts it and renews the expiry. The printed `until` date is the lapse date.
 - **Deploy keys** (`deploy_keys.tf`): the rasmus-soot-cv write deploy key + its org PR-ruleset
   exclusion (#751; key material in the wallet, `homelab-cv-deploy/`).
