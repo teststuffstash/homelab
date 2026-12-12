@@ -24,10 +24,10 @@ the exit-code contract.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-workers`; no evidence publisher for this root (comparison: `coordinator-pod-manifest`) · ⚑ gap (2026-11-30, PR #3968 → work #3890): `--model` still sent |
-| [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-sessions`; no evidence publisher for this root (comparison: `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`) |
+| [SCAN-DISPATCH-ITEM](#scan-dispatch-item) | `argv`, `item` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-workers`; no evidence publisher for this root (comparison: `fu146-resumable-quoted`; fixture: `coordinator-pod-manifest`, not compared yet) · the rendered pod and the theme tokens → #3890 · ⚑ gap (2026-11-30, PR #3968 → work #3890): `--model` still sent |
+| [SCAN-DISPATCH-ATOMIC](#scan-dispatch-atomic) | `exit` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_dispatch.py` over recorded world `kube-sessions`; no evidence publisher for this root (comparison: `session-atomic-gate`; fixture: `fu146-dispatch-loop-scan`, `fu146-dispatch-loop-exit1`, not compared yet) · the `create` entry runs in production since Goal #4305 ([switch-over.md](switch-over.md#scan-switch-select)) · the scan's two exit rows → #3890 |
 | [SCAN-DISPATCH-ADMISSION](#scan-dispatch-admission) | `admission` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-gateway-session`, `coordinator-pick-rail`, `coordinator-adopt-model`) · ⚑ gap (2026-11-30, PR #3968 → work #3890): platform stack only; scan-side rail probe |
-| [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP → #3890 — no evidence pipeline yet (fixture: `coordinator-launch-mode`, `arbitrate/no-op-after-directive*`) |
+| [SCAN-DISPATCH-RERUN](#scan-dispatch-rerun) | `launch` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_dispatch_rerun.py` over recorded world `kube-workers` (the `launch` entry reads none); no evidence publisher for this root (fixture: `coordinator-launch-mode`, `arbitrate/no-op-after-directive*`, not compared yet) · the `--launch` pod and the emit side → #3890 |
 
 ### SCAN-DISPATCH-ITEM
 
@@ -49,7 +49,7 @@ request from the session identity ([GW-MODEL-RESOLVE](../../../gateway/specs/end
 so `--model` leaves this argv; the only routing input the scan keeps is the clause, which maps to
 the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 
-**World:** [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### What reaches the launcher?` and the three tables that follow it; the launcher's row keeps its replay world.
+**World:** [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### What reaches the launcher?` and the three tables that follow it; the row of `#### What does the launcher render?` keeps its replay world, the family `coordinator-pod-manifest` (`agents/replay/fixtures/coordinator-pod-manifest/`, one case). Its bridge passes no flag: it pins as variables the stack, the namespace and the service account that a dispatch given `--loop-ns platform-agents` has in the old member (`agents/coordinator-session.sh`), and the old member's manifest template renders the pod of the row's item session from them. The row's `service account?` cell is that pin as rendered; that `--loop-ns` gives the service account has no row yet (#3890).
 
 - The entry `python -m scan_island.dispatch argv` takes the stack arguments, `--unit`, for a resumable branch `--work-branch`, and the caller's harvest disposition (`--goal`, `--bucket`, `--harvest`) and bump class (`--bump-class`); the rows hold `--stack platform --repos "agent-runtime agent-coordinator homelab openrouter-operator" --main-repo homelab`, and `--loop-ns platform-agents` and `REPO_MAX_WIP` unset unless a table's own column gives them. On exit 0 it prints the argv as one JSON array: the stack arguments as given (`--loop-ns` only when given), then `--wip <wip?>`, `--detach`, `--item "<item?>"`. The argv never holds `--model`. `exit?` is the entry's own exit (0 = the argv printed, 2 = the unit refused), not the launcher's `exit` of SCAN-DISPATCH-ATOMIC. `stderr?` is the start of the one line on stderr; `—` there means stderr is empty. In the other columns `—` means: no work branch given; no fault; nothing printed on stdout (`wip?`, `item?`); under a fault, no pod answer.
 - A unit is the [glossary's `unit`](glossary.md#unit), `clause|repo|item[|class[|parent]]`. `item?` is its tokens joined by one space, in this order: `repo=`, `item=`, `clause=`, then `class=` and `parent=` when the unit carries them, then `work-branch=` when a work branch is given and passes the check below, then `goal=`, `bucket=` and `harvest=`, then `bump-class=`, each when its flag is given (below). An empty fourth field carries no class: the `class=` token is left out and the exit is 0.
@@ -57,12 +57,12 @@ the gateway's `tier` (`goal-decompose`/`goal-checkpoint` → heavy).
 - ⚖ At the ceiling the argv carries the ceiling as `--wip`. New work is held there before it reaches the dispatch ([SCAN-HOLD-TRANSIENT](scan-decision.md#scan-hold-transient)); the in-flight recovery clauses are exempt from that hold and do reach it. The alternative sends `--wip 1` at the ceiling, which is what the old member sends.
 - When the pod read fails or its answer is not JSON, `wip?` is 1, one line on stderr starts `scan-island: dispatch: worker-pod probe failed`, and the argv is printed as for any other unit.
 - ⚖ A work branch is carried only when it is one token of the schema's `token` pattern (`^[A-Za-z0-9._/=-]+$`). Any other value — whitespace, a glob character — is left out of `item?`, one line on stderr starts `scan-island: dispatch: work branch refused` and names the value, and the exit stays 0. The alternatives: carry the value as one quoted argument (what the old member's replay row holds for both shapes), or refuse the unit with exit 2.
-- Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum, a non-empty `class` outside the schema's enum, a `parent` that is not digits, a `repo` that is not one token, a `--goal` or `--bucket` that is not digits, a `--harvest` outside `store` and `inert`, a `--bump-class` outside `automerge` and `deps-review`, or `--bucket` or `--harvest` given without `--goal`. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
+- Exit 2, with one line on stderr that starts `scan-island: dispatch: unit refused`, nothing on stdout and no read made: a unit that has fewer than three or more than five `|`-separated fields, an `item` field that is not `issue-<n>` or `pr-<n>`, a `clause` outside the schema's enum (`c4c5-redispatch`, `arbitrate`, `changes-requested`, `merge-conflict`, `unarmed-major`, `infra-enrich`, `ci-red`, `merged-closeout`, `goal-checkpoint`, `goal-decompose`, `queued-dispatch`, `noop-rerun`), a non-empty `class` outside the schema's enum (`fix`, `build`, `goal`, `research`), a `parent` that is not digits, a `repo` that is not one token, a `--goal` or `--bucket` that is not digits, a `--harvest` outside `store` and `inert`, a `--bump-class` outside `automerge` and `deps-review`, or `--bucket` or `--harvest` given without `--goal`. ⚖ An unknown clause is refused; the alternative passes it through for the session to judge (the launcher requires only `repo=` and `item=`).
 - The harvest disposition the scan resolved for the unit ([SCAN-CLAUSE-GOAL](scan-decision.md#scan-clause-goal)) is given as `--goal <n>`, `--bucket <n>` and `--harvest <store|inert>`. Each flag given adds its token (`goal=<n>`, `bucket=<n>`, `harvest=<value>`); a flag not given, or given the empty text, adds none (as an empty `--work-branch` adds none), so a unit with no Goal ancestor carries none of the three and a Goal whose bucket was not resolved carries no `bucket=`. ⚖ They are flags of this entry, beside `--work-branch`; the alternative carries them as further `|` fields of the unit, and lost because the doorbell's `unit` field shares the [glossary's `unit`](glossary.md#unit). ⚖ `--bucket` or `--harvest` without `--goal` is refused; the alternative carries them, and lost because a disposition names its Goal first. ⚖ A disposition may be partial, each flag given adds its own token; the alternative refuses a disposition missing its bucket or its harvest with exit 2, and lost because a Goal whose bucket was not resolved still carries `goal=` and `harvest=` and a `goal-checkpoint` unit carries `goal=` and `bucket=` without a harvest, and which units carry which tokens is the clauses' rule, not the entry's.
 - `--bump-class <automerge|deps-review>` adds `bump-class=<value>` as the last token of `item?`: the class of an `unarmed-major` unit's pull request, as the brief reads it on the dispatch line (`agents/coordinator/README.md` §Dependency major bumps, ADR-162).
 - ⚖ The entry checks neither a disposition nor a bump class against the unit's clause: which units carry them is the rule of the clause that emits the unit, and a copy of it here would drift. The alternative refuses `--bump-class` on a clause other than `unarmed-major`, and a disposition on a clause other than `merged-closeout`, `goal-checkpoint`, `arbitrate` and `changes-requested`.
 - The launcher renders the item Pod with `serviceAccountName` `agentstack-loop` when `--loop-ns` is given (else `agent-coordinator`), whatever the stack; a projected `gateway-token` volume (`serviceAccountToken`, audience `agent-gateway`, `expirationSeconds` 600, path `token`) mounted read-only at `/var/run/secrets/agent-gateway` on every pod it renders; and, for the platform stack only, the env `AGENT_GATEWAY=sessions` (absent, not empty, for any other stack).
-- 🚧 WIP → #3890 — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); the theme tokens of a `goal-checkpoint` unit (`themes=`, `theme-complete=`: no page states their grammar, and the entry takes no flag for them); the argv of a `noop-rerun` unit (SCAN-DISPATCH-RERUN's); a work branch on a unit whose clause is not `c4c5-redispatch`; a work branch given together with a disposition (`work-branch=` comes before `goal=`, as the order above states — unproven); a `REPO_MAX_WIP` that is a whole number written with a sign or with spaces around it; a `REPO_MAX_WIP` of exactly `1`; a disposition flag or `--bump-class` given the empty text (read as not given — unproven); a bump class on a unit whose clause is not `unarmed-major` (carried — unproven).
+- 🚧 WIP → #3890 — no row yet: a `Running` pod whose `agent` container has terminated, and a `Pending` pod that cannot be scheduled and is older than 30 s (neither is counted; the recorded world holds no field a row could override to state either); the theme tokens of a `goal-checkpoint` unit (`themes=`, `theme-complete=`: no page states their grammar, and the entry takes no flag for them); a work branch on a unit whose clause is not `c4c5-redispatch`; a work branch given together with a disposition (`work-branch=` comes before `goal=`, as the order above states — unproven); a `REPO_MAX_WIP` that is a whole number written with a sign or with spaces around it; a `REPO_MAX_WIP` of exactly `1`; a disposition flag or `--bump-class` given the empty text (read as not given — unproven); a bump class on a unit whose clause is not `unarmed-major` (carried — unproven).
 
 #### What reaches the launcher?
 
@@ -134,9 +134,9 @@ Legend: every row calls the entry with the stack arguments of the row `scan`, no
 
 #### What does the launcher render? (replay world, not re-sourced)
 
-| description | world | item session | service account? | gateway-token volume? | `AGENT_GATEWAY` env? |
-|---|---|---|---|---|---|
-| coordinator-pod-manifest | coordinator-pod-manifest | `repo=homelab item=issue-2700` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
+| description | world | item session | stack | namespace (the bridge's pin for `--loop-ns`) | service account? | gateway-token volume? | `AGENT_GATEWAY` env? |
+|---|---|---|---|---|---|---|---|
+| coordinator-pod-manifest | coordinator-pod-manifest | `repo=homelab item=issue-2700` | `platform` | `platform-agents` | `agentstack-loop` | projected, audience `agent-gateway`, 600 s, mounted read-only at `/var/run/secrets/agent-gateway` | `sessions` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -155,7 +155,7 @@ report line and walks to the next unit in the lane; any other non-zero exit flus
 rows and ends the scan with that code (`coordinator-scan.sh:7268-7278`). Exit 0 counts the
 lane as dispatched. When exit 3 leaves no unit to try in a lane, that lane dispatches nothing this pass and the scan goes on to the next lane; a pass that ends with no other failure exits 0.
 
-**World:** [`kube-sessions`](worlds/README.md#recorded-kube-worlds) for `#### What does the launcher do with a same-key pod?` and `#### Does the launcher wait for the pod to be Ready?`; the scan's two rows keep their replay worlds (constructed dispatch loops, `cases.sh`).
+**World:** [`kube-sessions`](worlds/README.md#recorded-kube-worlds) for `#### What does the launcher do with a same-key pod?` and `#### Does the launcher wait for the pod to be Ready?`; the two rows of `#### What does the scan do with the launcher's exit?` keep their replay worlds, the families `fu146-dispatch-loop-scan` and `fu146-dispatch-loop-exit1` (`agents/replay/fixtures/<family>/`, one case each: a constructed dispatch loop in `cases.sh`, in which the launcher exits with the row's `exit`).
 
 - The island's launcher step is the entry `python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file> [--main-repo <repo>]`. With `--main-repo` it also pushes the launcher's spin-up row after the wait ([SCAN-SIGNAL-DISPATCH](signals.md#scan-signal-dispatch)). It takes one item and a Pod manifest, a JSON object in `<file>`; it names the pod, runs the gate and creates the pod. ⚖ The manifest is an input of this entry; the alternative renders it inside the entry, as the old member does, and waits on the container's command, which no section of this page states.
 - The pod's name is `coordinator-<repo>-<item key>`, from the item's `repo=` and `item=` tokens, with every character outside `a-z0-9-` replaced by `-` in each (`coordinator-session.sh:265`). The namespace is the `--loop-ns` value, and `agent-coordinator` without it (`:222`). An item with no `repo=` token or no `item=` token is refused: exit 2, one line on stderr that starts `scan-island: dispatch: item refused`, nothing on stdout, no `kubectl` call (`:261-262`).
@@ -213,8 +213,8 @@ Legend: every row calls `create` as in the table above, with the same manifest, 
 The item session's LLM is admitted by the gateway: on the platform stack, a headless item session
 calls `gw_admit --stack platform --role coordinator --task <pod> --tier <heavy|""> --harness
 claude` in-pod (the `coordinator-gateway-session` block, `coordinator-session.sh:374-440`) and
-runs claude on the env the gateway returned; a `defer` ends the tick with exit 0 and no doorbell;
-a refusal before any request or a fail-closed answer falls back, with one loud line, to the old
+runs claude on the env the gateway returned; a `defer` ends the tick with exit 0, no claude run and no doorbell;
+a refusal before any request or a fail-closed answer (an HTTP 503 among them) falls back, with one loud line, to the old
 proxy path (FU-270 transition fallback). The pod's projected token is pod-bound, so the gateway
 reaps the session when the pod ends ([GW-SESSIONS-LIVENESS](../../../gateway/specs/endpoints/sessions.md#gw-sessions-liveness)).
 The tier follows the unit's clause: `goal-decompose` and `goal-checkpoint` ask `--tier heavy`, every
@@ -229,21 +229,23 @@ makes no admission: it runs no LLM.
   ends the pass when both rails are latched, and **defers a `goal-decompose`/`goal-checkpoint` unit
   rather than dispatch it on the Go rail** (`goal_lane_clause`, ⚖ — the class pins a specific
   subscription model). In the redrawn contract this is the gateway's `defer` with
-  `retry_after_s`; the scan keeps no rail knowledge.
+  `retry_after_s`; the scan keeps no rail knowledge. Until then, today's scan: with the subscription clear it dispatches a unit on the stack's `coordinatorModel`; with Anthropic latched and the Go rail clear, it defers a `goal-decompose` or `goal-checkpoint` unit of a stack other than `platform` — no dispatch, and the unit's [item class](glossary.md#item-class) is written `deferred-capacity` — and dispatches a unit of any other clause with the Go model id. On the `platform` stack, whose item session the gateway admits, it dispatches such a goal unit on the stack's `coordinatorModel` (fixture: `coordinator-pick-rail/go-goal-lane-gateway`; no row yet → #3890).
 
-**World:** constructed gateway answers (`rows.psv`); latch answers stubbed.
+**World:** for `#### What does the item session do with the gateway's answer?`, the replay family `coordinator-gateway-session` (`agents/replay/fixtures/coordinator-gateway-session/`, table mode): its rows name no world (`—`), and each row's state is its `gateway / latch` cell, a constructed gateway answer. The family holds ten cases and seven have a row here; `unreachable-latched`, `go-model-fallback` and `interactive` have no row yet (#3890). For `#### Which rail does the scan pick before a spawn?`, the replay family `coordinator-pick-rail`: each row's case is named by its `world` cell (`coordinator-pick-rail/<case>`), and the latch answers what the row's `latch` cell states, from a stub. The family holds five cases and four have a row here; `go-goal-lane-gateway` (the `platform` stack's goal units on a Go pick) has no row yet (#3890). The old member runs in both (`agents/coordinator-session.sh`, `agents/coordinator-scan.sh`).
 
 #### What does the item session do with the gateway's answer?
 
 | description | world | gateway / latch | expect? |
 |---|---|---|---|
-| dispatch | — | `dispatch` | dispatch (claude on the returned env) |
-| goal-heavy-tier | — | `dispatch`, clause `goal-decompose` | goal-heavy-tier (asks `tier: heavy`) |
-| defer | — | `defer` | defer (exit 0, no claude) |
-| http-503-fallback | — | 503 | http-503-fallback (old-proxy fallback, one loud line) |
-| no-token-fallback | — | no caller token mounted | falls back to the old proxy path, one loud line |
+| dispatch | — | stack `platform`, `dispatch` | dispatch (claude on the returned env) |
+| goal-heavy-tier | — | stack `platform`, `dispatch`, clause `goal-decompose` | goal-heavy-tier (asks `tier: heavy`) |
+| defer | — | stack `platform`, `defer` | defer (exit 0, no claude) |
+| http-503-fallback | — | stack `platform`, HTTP 503 | http-503-fallback (old-proxy fallback, one loud line) |
+| no-token-fallback | — | stack `platform`, no caller token mounted | falls back to the old proxy path, one loud line |
 | oracle-stack | — | stack ≠ platform | oracle-stack (no gateway admission) |
 | launch-pod | — | `--launch` pod | launch-pod (no LLM, no admission) |
+
+Legend: `—` in `world`: the row names no world. In `gateway / latch`, a stack is the session's stack, a backticked `dispatch` or `defer` the gateway's decision, `HTTP 503` its answer's status. Where an `expect?` cell has brackets, the words before them are the row's name again and what the session does is in the brackets; a cell with no brackets states what the session does.
 
 #### Which rail does the scan pick before a spawn? (⚑ self-routing, leaves with the gateway defer)
 
@@ -251,7 +253,7 @@ makes no admission: it runs no LLM.
 |---|---|---|---|
 | anthropic | coordinator-pick-rail/anthropic | subscription clear | dispatch, stack's coordinatorModel |
 | go | coordinator-pick-rail/go | Anthropic latched, Go clear | dispatch with the Go model id |
-| go-goal-lane ⚖ | coordinator-pick-rail/go-goal-lane | Anthropic latched, Go clear, unit `goal-decompose` | deferred-capacity, no dispatch |
+| go-goal-lane ⚖ | coordinator-pick-rail/go-goal-lane | Anthropic latched, Go clear, unit `goal-decompose` of a stack other than `platform` | deferred-capacity, no dispatch |
 | both | coordinator-pick-rail/both | both latched | no dispatch this pass |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
@@ -273,7 +275,7 @@ argv — verbatim the brief's fix-round line — and no LLM, no model, no rail (
 re-run; a refusal is a report line, never a second unit. A no-op round whose directive's re-run is
 already spent is not launched a second time: the scan emits the `arbitrate` unit instead.
 
-**World:** the launch-mode bridge; the `arbitrate/no-op-after-directive*` worlds for the emit side; [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### Which item does a no-op re-run carry?`; none for `#### What does the scan hand a no-op re-run?` — the `launch` entry makes no read.
+**World:** for `#### When does a no-op round re-run without a session?`, the replay family `coordinator-launch-mode` (one case: the launcher given `--launch`) and the cases `arbitrate/no-op-after-directive-cr-first` and `arbitrate/no-op-after-directive-cr-rerun-spent` of the replay family `arbitrate` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)), the old member running in each; [`kube-workers`](worlds/README.md#recorded-kube-worlds) for `#### Which item does a no-op re-run carry?`; none for `#### What does the scan hand a no-op re-run?` — the `launch` entry makes no read.
 
 - The scan builds the call of a `noop-rerun` unit from two entries of the island. The `--item` comes from the entry `python -m scan_island.dispatch argv` given the three-field unit `noop-rerun|<repo>|<key>`, with the stack arguments of [SCAN-DISPATCH-ITEM](#scan-dispatch-item) and no other flag; it exits 0, and the `--item` of the argv it prints is `repo=<repo> item=<key> clause=noop-rerun`. The `--launch` comes from the entry `python -m scan_island.dispatch launch --repo <repo> --task <key> --round <round> --work-branch <branch> --class <class>`, and the scan appends what that entry prints to the argv. ⚖ The launch line is its own entry; the alternative builds it inside `argv` from a further flag `--round`, and lost because a `noop-rerun` unit would then carry its class and its work branch by rules other than the ones `argv` holds for every other clause.
 - On exit 0 the `launch` entry prints one JSON array of two strings: `--launch`, then the launch line `<repo> --task <key> --round <round> --work-branch <branch> --recipe /work/<repo>/.agents/<class>.yaml`, every value as given. stderr is empty.
