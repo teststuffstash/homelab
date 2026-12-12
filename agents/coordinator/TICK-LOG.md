@@ -16431,3 +16431,23 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   post-merge check.
 - Hardware side (hardware repo): pop-os iowait = cosmic-files io_uring artefact (R13 EXPLAINED); laptop/desktop/tower/
   DDR4 ECC reads filed; R13 allows a gaming-class desktop.
+- 22:10Z: Global view CPU read 0.07 %% — $job defaulted to ci-runner-node; #4439 pins it to node-exporter (regex + default), live (operator confirmed). A branch-ref mgmt-tf apply errors (box applies master's checkout) — merge first, then plan.
+
+## 2026-12-12 ~16:50Z → 22:25Z — Forgejo access close-out, registry push per path (FU-330)
+
+- #4361 (bots cannot fork): review findings fixed (docs/secrets.md, jails.tf header), merged 17:13Z in window
+  `seat-1797095254-6844`, Forgejo restarted clean. A `jail-games` fork answers 409 "reached maximum limit", not 403.
+- Owner token `gitsyncmarks` revoked ~17:06Z on the operator's word; bot-token pushes seen 17:08Z. One sync run
+  (17:15Z, 6 min after the restart) broke off after 432 files with a 503 Forgejo never logged; later runs read all
+  1629 paths with 200. Operator: ignore the UI error.
+- claude-jail #22 launch check passed (`life-codex --shell`: HTTPS as the bot, token 168 revoked on exit).
+- Tracker header: mint log + sweep history cut (66 lines).
+- Gateway question: the gateway session row already holds the served model; #4373 only bridges it into the old
+  router's drift belt. 7 d of `/sessions`: platform coordinator/reviewer/worker/responder + probers; other stacks old.
+- FU-330: operator ruled the threat is a LEAK, not jail misuse, no sidecars. Map (Opus subagent): every pusher on its
+  own path. Build subagent → #4404 (auth-matrix test, 234 checks; ping made read-only after `PUT /v2/games/..`
+  reached upstream). Reviewer blocked the early sync-row flip; fixed. CI (20 min, all gates) starved by master
+  moving every ~10 min → admin-merged on the operator's order 20:43Z. Rollout (Opus subagent): mint ×5, window
+  `seat-1797108424-2220` 20:47→20:48Z, proof 40/40, four sites switched via #4432 (`--repo` filter + row flips).
+  oracle-fleet#1189 merged (user detection); #4434 + oracle-iac#1247 open at wind-down.
+- ~18:40Z a host `apt update` killed every container; /tmp clones lost, nothing pushed was lost, subagent resumed.
