@@ -117,7 +117,8 @@ The margin in the joint worst case is the over-commit posture above, not slack. 
 the ceilings question below.
 
 **Ceilings — the data volume, not the disk** (Longhorn node + volume CRs, 2026-10-29; volumes are
-thin, so `actual` includes freed but untrimmed blocks):
+thin, so `actual` includes freed but untrimmed blocks) — **superseded 2026-12-09**: each Garage data
+volume now sits on a `garage`-tagged dedicated disk (§2026-12-08/09); the rows below are the 10-29 reading:
 
 | zone | disk under `data-garage-N` | disk max / available | volume actual / size | can the disk hold the full volume? |
 |---|---|---|---|---|
@@ -129,8 +130,8 @@ Every zone can hold its full 150Gi data volume today, so **usable is bounded by 
 the 130.4 GiB layout**, not by a disk. That reverses the 2026-09-14 reading, when `wk-metal-04`'s
 `intel1` was over-committed and had zero room. Raising usable above ≈130 GiB per zone means a data
 volume grow plus a layout bump. On `intel1` and `mx500` that is a scheduling question, because
-both disks are heavily scheduled with thin volumes. It remains FU-137's residual: dedicated,
-larger zone disks.
+both disks are heavily scheduled with thin volumes. Dedicated zone disks landed 2026-12-08/09 (§2026-12-08/09); a larger usable still means a volume
+grow plus a layout bump.
 **Splitting a bucket
 buys no placement** — rf=3 over three zones puts every block on every zone regardless of bucket;
 split only for quota isolation (e.g. the ert-delta step artifacts out of `ert-snapshots`) or
@@ -657,12 +658,13 @@ consumer migration, not a tag.
 **`bulk` still gains hp-01's SN530** (always-on, untainted), which is the capacity half and is
 unaffected by any of this. FU-280's store sits on `longhorn-bulk` across `mx500`/`intel0`/`intel1`/
 `sn530` — **4 disks on 3 nodes**, better anti-affinity than today's 3 on 2, and it never needed
-nx-01.
+nx-01. (2026-12-08: `intel1` is `garage`-only and `intel0` went to pve, so `bulk` is `mx500` + `sn530`.)
 
 **Also true and not a tier decision:** `bulk`-tagged disks today carry garage-0 and garage-2's
 data+meta volumes, which are `longhorn-local-xfs` — **selector-less**, so they landed there only
 because they are node-pinned to those nodes. Nobody chose that. It is the same selector-less hole the
-plan lists as its blocker, which makes that audit a live cleanup rather than hygiene.
+plan lists as its blocker, which makes that audit a live cleanup rather than hygiene. Fenced 2026-12-08 (#4228): the six Garage
+volumes carry `diskSelector: [garage]`; the class-level selector is still open (§2026-12-08/09).
 
 ### The fleet rule this is really about
 
@@ -826,7 +828,7 @@ for this document: keep stating the need and its evidence here, and let the supp
 |---|---|---|---|---|
 | **pve thin pool honest** — promised ≤ pool, or the pool grows | today **488 GB promised on a 353.84 GB pool** (`lvs`: <353.84g after the 09-03 +1 GB extend) (wk-02 240, ci-runner-01 80, wk-01 80, cp-01 40, wk-03 40, LXC 8 — 408 only while ci-runner-01 was destroyed, 09-03/04); a second NVMe extends the pool (cheapest — see §hypervisor), a 1 TB NVMe replaces the 500 GB, or wk-02's 240 GB disk leaves the pool | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
 | **bulk scratch for 5 concurrent docker rides per stack** | 100Gi × 4 namespaces (the three stacks + `homelab`, homelab#3563) = 400Gi worst case, replica-1 on the four bulk disks: 714 GiB available, 420 GiB of it above Longhorn's 25 % floor (read 2026-11-20) | 60Gi wedged the fourth dispatch inside an hour (homelab#1321) | need | #1321 (done 2026-09-04) |
-| **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s, nothing of Garage on the pool) | residual **want**: a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
+| **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s at the time; since 2026-12-09 wk-metal-04 / m70s / wk-02 on pve — §2026-12-08/09) | residual **want** (met 2026-12-08 — garage-1 on the dedicated `pm961`): a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
 | **Longhorn in-volume reclaim** | ~41 GiB one-off on wk-02 (Prometheus 12, loki 10, garage-meta 8), then the volumes' own churn | node fstrim cannot reach blocks inside replica sparse files; measured 2026-09-04 | want → built 2026-10-30 | §Second layer above |
 | **registry mirrors never wipe** | grow the PVC (ghcr 100Gi at ~19 G actual) whenever `RegistryMirrorWipedRepeatedly` fires — never lower the threshold | a wipe costs a day of slow builds (homelab#116) | want | §mirrors above |
 | **image store off the Longhorn bulk partition on the kata laptops** | a second partition or disk per laptop, or kubelet imageGC below the Longhorn reserve | <25 % free on the shared partition = no scratch PVC = every docker ride wedged (2026-09-01) | want | PR#1193's floor alert is the belt |
