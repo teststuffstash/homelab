@@ -145,9 +145,10 @@ workflow run reads that repo's Actions secrets and runs on the Forgejo runner. S
 reach is its repos *and what their CI holds* — today the shared registry push credential
 (`REGISTRY_PUSH_TOKEN`, one user for the whole registry) and the repo's `ROLLOUT_TOKEN` on the
 site repos. That is narrower than what the same sessions held as mono jails (the wallet), and
-wider than the repo alone; a per-repo registry credential would close it (Tracked by: FU-330). A bot can also fork a
-repo it reads (verified 2026-12-11) until `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` is set on
-the instance. The private list's own repo is never grantable (a precondition in `jails.tf`).
+wider than the repo alone; a per-repo registry credential would close it (Tracked by: FU-330). A bot cannot fork a
+repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
+([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
+bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 403. The private list's own repo is never grantable (a precondition in `jails.tf`).
 
 The bots and their grants are [`tofu/forgejo/jails.tf`](../tofu/forgejo/jails.tf) and `users.tf`;
 which bot reaches which repo is private data in `teststuff/homelab-private`.
