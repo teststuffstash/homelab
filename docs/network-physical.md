@@ -7,7 +7,8 @@ service exposure / BGP rationale: [`adr.md`](adr.md) ADR-021._
 > ⚠ **The router changed after the last capture:** `.1` is the nx-02 + pve CARP pair since 2026-10-09
 > ([`router-move.md`](router-move.md) §Status); Big Data's router role is RETIRED (2026-10-20 — its
 > hardware is now `wk-metal-04`, OPNsense disk wiped). The diagram below predates the pair and needs a
-> re-capture.
+> re-capture — its `pop-os (.57)` is stale: `.57` is `cp-03` since 2026-12-09 and pop-os is on wifi at
+> `.165` (`machines/machines.yaml`).
 
 Cabling/switch layout (distinct from the logical/IP view). Captured 2026-06-03; re-captured
 2026-08-12 (operator cabling + live guest-agent reads: the wk-metal fleet, hp-01, ci-runner-01).

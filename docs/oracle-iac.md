@@ -19,8 +19,8 @@ of this repo._
 - **oracle-iac is private** → ArgoCD reads it via the `repo-oracle-iac-github` repository Secret
   (`tofu/argocd.tf`, same org PAT as `repo-homelab-github`) instead of anonymously. If that PAT is
   fine-grained/repo-scoped, oracle-iac must be added to its repository list.
-- **Namespaces:** `oracle-fleet` (the single deployable stack — gateway + MCP servers — and the
-  only AppProject destination) plus the agent-platform pair added since: `oracle-iac` (the fixer
+- **Namespaces:** `oracle-fleet` (the single deployable stack — gateway + MCP servers — and, with
+  `oracle-kargo` (the Kargo Project namespace), the AppProject's destinations) plus the agent-platform pair added since: `oracle-iac` (the fixer
   ns, FU-106 2026-08-02) and `oracle-agents` (the graduated loop home). App workloads stay in
   `oracle-fleet`; a NEW app namespace still needs AppProject + namespaces-file additions.
 - **Subdomain delegation (ADR-092, first consumer)**: oracle is the first stack to own

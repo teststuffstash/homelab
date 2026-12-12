@@ -25,7 +25,7 @@ then apply the matching playbook with the wrapper. Never click-ops it.
 | Want to... | Edit (group_vars/opnsense.yml) | Run |
 |---|---|---|
 | Add/repoint a LAN DNS name | `unbound_hosts` | `ansible/opnsense-unbound.yml` |
-| Expose an in-cluster service as `<name>.teststuff.net` (HTTPS) | `haproxy_proxied_services` — ⚠️ acme play only CREATES the cert spec; **SIGN it before the haproxy play** (`POST /api/acmeclient/certificates/sign/<uuid>`, poll `statusCode==200`) or the frontend binds an empty cert and serves the opnsense CN (recovery = delFrontend + re-run; full order: `docs/runbook.md` §HTTPS name — bit twice, forgejo 2026-06-11 + oracle-specs 2026-07-14) | `ansible/opnsense-haproxy.yml` |
+| Expose an in-cluster service as `<name>.teststuff.net` (HTTPS) | `haproxy_proxied_services` — ⚠️ acme play only CREATES the cert spec; **SIGN it before the haproxy play** (`POST /api/acmeclient/certificates/sign/<uuid>`, poll `statusCode==200`) or the frontend binds an empty cert and serves the opnsense CN (recovery = delFrontend + re-run; full order: `docs/runbook.md` §Expose an in-cluster service over HTTPS — bit twice, forgejo 2026-06-11 + oracle-specs 2026-07-14) | `ansible/opnsense-haproxy.yml` |
 | Issue/renew a cert | `acme_cert_specs` | `ansible/opnsense-acme.yml` |
 | BGP/FRR peering with Cilium | `bgp_node_ips` / ASNs | `ansible/opnsense-bgp.yml` |
 | WireGuard VPN (peers, tunnel) | `wireguard_*` vars | `ansible/opnsense-wireguard.yml` |

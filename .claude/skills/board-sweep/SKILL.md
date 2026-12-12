@@ -48,7 +48,7 @@ deliberately deferred (§Graduation).
   lab). "Platform-lane" always resolves through the platform claim's repo list.
 - **Classify first, act second.** Every item leaves the pass in exactly one bucket with a
   reason; only then act on do-nows (≲5-min rule, each with its own end-state check —
-  CLAUDE.md §Safety). Never "tidy" machine state you have not root-caused.
+  `agents/jail-seat-card.md` §Safety). Never "tidy" machine state you have not root-caused.
 
 ## The pass
 
@@ -108,7 +108,7 @@ deliberately deferred (§Graduation).
 **board-sweep → [`intake`](../intake/SKILL.md) → [`fu-sweep`](../fu-sweep/SKILL.md) → [`docs-cleanup`](../docs-cleanup/SKILL.md).**
 This pass establishes machine truth; fu-sweep's step-2 machine-lane reconcile consumes the
 HANDLED bucket instead of re-deriving it; docs-cleanup propagates what both changed. One session
-running all three shares the slices already read.
+running all four shares the slices already read.
 
 ## Graduation — RULED 2026-10-14: no reflex
 

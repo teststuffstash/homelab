@@ -4,6 +4,8 @@
 > [patterns/app-owned-resources.md](patterns/app-owned-resources.md#buckets-keys-and-passwords-reposprovision-adr-169).
 > This page is the migration of the eleven LIVE stack-authored Workspaces and what stays open until it
 > is done. Transient: delete it (keep the ADR) once the last row is migrated and the whitelist is gone.
+>
+> _Tracked by: FU-326 ([`follow-ups.md`](follow-ups.md)) — status and next step live there._
 
 **The hole, until step 6 lands:** the `oracle`, `sleep` and `circles` AppProjects whitelist the
 cluster-scoped `tf.upbound.io/Workspace`, so a merged stack-repo Workspace runs any Terraform in
@@ -55,7 +57,7 @@ changed since must be re-captured and re-checked first.
 
 | # | Step | Who | Verify (read-only) |
 |---|---|---|---|
-| 0 | This platform PR merges (field + bounds + gate). Nothing renders until a claim uses it. | platform | `kubectl explain agentstacks.spec.repos.provision`; live AgentStacks unchanged (xr-render of the three stack claims is identical) |
+| 0 | ✅ Done: #3782 merged 2026-11-27 (field + bounds + gate). Nothing renders until a claim uses it. | platform | `kubectl explain agentstacks.spec.repos.provision`; live AgentStacks unchanged (xr-render of the three stack claims is identical) |
 | 1 | Add the entry to the stack's AgentStack with `adopt: {workspace: <legacy>, mode: observe}`. Renders `<repo>.<name>` with management policy Observe only and NO connection Secret: it only plans (provider-terraform plans with `-lock=false`, so it never touches the state or the legacy object). | stack PR (`<stack>-iac//<repo>/agent/agentstack.yaml`) | `kubectl get workspace <repo>.<name>` → `READY=True` (= empty plan); `python3 scripts/provision-adopt-check.py --live <legacy> <repo>.<name>` → equivalent; `.status.atProvider.outputs` equal to the legacy's. Not Ready = the fields differ: fix the entry, nothing happened. |
 | 2 | Legacy manifest: annotate `crossplane.io/paused: "true"` and set `deletionPolicy: Orphan` (the two sleep rows have Orphan already). Module untouched. | stack PR | legacy `Synced` reason `ReconcilePaused`; `.spec.deletionPolicy` = Orphan |
 | 3 | Release the connection Secret: `kubectl -n <ns> patch secret <secret> --type=json -p '[{"op":"remove","path":"/metadata/ownerReferences"}]'` — Crossplane writes only a Secret it controls or nobody does. Skip for the two feedback rows (no Secret). | **operator** (or the stack's jail: namespace admin) | `ownerReferences` empty; key list unchanged |

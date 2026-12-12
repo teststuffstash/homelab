@@ -68,8 +68,8 @@ homelab runs **three reconciliation regimes**:
   provider pins that plan empty (class 5). Everything else in a tofu root is a human apply.
 - **Outside both** — ansible (OPNsense, Matchbox, the backup Garage LXC), Home Assistant config,
   the Proxmox hosts. A merge deploys nothing unless the box applies it (ADR-152): Matchbox is
-  box-applied, the router's CARP BACKUP node is the box's to converge by policy but it is refusing
-  (§What is still manual), the rest is by hand.
+  box-applied, the router's CARP BACKUP node is the box's to converge by policy (`backup-only`; its drift
+  refusal ended 2026-11-17), the rest is by hand.
 
 **Canary, by ruling (operator, 2026-10-10):** in this one-cluster homelab most classes below have
 no second instance to canary against, so the per-class canary cell in `docs/dependency-classes.yaml`
@@ -289,7 +289,7 @@ operator decided a person stays — nothing is being built to remove that step.
 | **7 — the opentofu major** in the weekly lock | Merges it | By ruling: the first apply stamps the state and an older binary cannot read it back, so a lock revert is not a revert | By ruling — no open item | Not planned |
 | **A red or stalled armed bump** (any mechanical lane) | Diagnoses it once the loop gives up — the weekly lock PR #3233 sat red a day on 2026-11-09/10 | The fix ride changed nothing; since ADR-162 the scan retries a dead run and hands a ride that changes nothing to a person | By design (ADR-162); the ride's first working proof rides homelab#1985 (gap G12b) | The worker adapts the PR in place, or closes it and files the gap |
 | **9 — router config** (OPNsense plays, the `oxlorg.opnsense` collection) | Converges the CARP MASTER per node (`scripts/opnsense-router-node.sh converge`); reverts by `git revert` + a re-converge. The BACKUP is the box's (`backup-only`); its 2026-10-31 drift refusal ended 2026-11-17 when the seat converged both nodes | The rolling path through `carp-maintenance` is not built and the flip from "human-applied" is not ruled; `--check` cannot see advanced-settings drift; the box will not converge over live drift it did not make | ROADMAP §Deploy paths, program step 3 (ADR-152) | The box converges BACKUP then MASTER under a lease with a node-local restore armed |
-| **14 — router firmware** | Updates/upgrades per node (BACKUP first) when `MgmtRouterFirmwareBehind` says an update has been offered for a week; a major is attended, read beside its report-only major trial on the drill VM ([`opnsense-test-vm.md`](opnsense-test-vm.md) §The major trial) | The box's belt only detects (it runs `firmware/check`, never `update`); no revert is written down (a `qm snapshot` exists) | ROADMAP §Deploy paths, step 4 (the box run) | The box updates test VM → BACKUP → MASTER under one lease |
+| **14 — router firmware** | Updates/upgrades per node (BACKUP first) when `MgmtRouterFirmwareBehind` says an update has been offered for a week; a major is attended, read beside its report-only major trial on the drill VM ([`opnsense-test-vm.md`](opnsense-test-vm.md) §The major trial) | The box updates the test VM (`router_firmware.mode: on` since 2026-12-04, #4086) and has a BACKUP leg in `shadow` (#4097) — BACKUP/MASTER updates stay a person's until that flips; no revert is written down (a `qm snapshot` exists) | ROADMAP §Deploy paths, step 4 (the box run) | The box updates test VM → BACKUP → MASTER under one lease |
 | **15 — Matchbox** | Hand-edits the pin and reads the PR as codeowner (the box applies it once merged) | No Renovate manager reads the `group_vars` literals | Not tracked (no FU matches `matchbox_version`) | Renovate proposes the pin; the rest already runs |
 | **16 — Proxmox hosts** | Runs `ansible/pve-upgrade.yml` and the reboots (`devbox run host-maint`), one host per attended window | Nothing in git declares the intent; a host reboot takes its guests down | FU-306 (the per-guest verb on the box), then compute High Availability (ROADMAP §"HA model", layer 3); ADR-152 keeps it out of the box program | The box drains, upgrades and reboots one host at a time |
 | **20 — in-cluster Garage** | Merges a minor in an attended window after the migration lens, running `scripts/garage-upgrade.sh preflight` before and `verify` after (a patch merges on review); decides a major (v2 → v3) | By ruling (operator, 2026-11-13): a Garage release can be one-way (v2.5.0 was), so no automatic revert stands behind the merge; a one-way release stops and escalates | Nothing — the owner stays. First run: homelab#3344, 2026-11-13 ([`garage.md` §Upgrading](garage.md#upgrading)) | The two verbs run as PreSync / PostSync hooks that stop and page; the merge stays a person's |
@@ -318,7 +318,7 @@ with no person on the path:
 - **Class 10** runner base image and `DEVBOX_VERSION`, and **class 17** the Renovate helm pin.
 - **Class 13**, the box's flake lock, moves in the weekly lock PR and the box re-activates itself
   hourly; the register's proof column has not caught up, and the activation was not re-read for
-  this pass. **Class 18** has the lane but no bump has used it yet.
+  this pass. **Class 18** carried its first bump 2026-11-19 (#3537, kyverno-policies v3.10.0).
 - **Class 15 applies** — the box, on merge.
 
 ### Last proven end to end — per LANE, org-wide (hand-kept)
@@ -563,7 +563,7 @@ A bump is not done when it merges; it is done when nothing broke. What exists an
 | **Renovate liveness** | ✅ | `github_renovate_last_pr_timestamp` per repo on the github-exporter → `RenovateSilent` (14 d org-wide, `warning`) |
 | **Coverage-table rot** | ✅ | `github_dependency_coverage_gap_rows` / `_complete` / `_last_proven_timestamp` per class → `DependencyClassProofStale` (a complete class whose proof is >90 d old) — §The dependency inventory |
 | **Substrate currency / support window** | ✅ | the management box's belt compares the declared Talos / Kubernetes / Cilium versions against upstream releases and alerts on "a newer minor exists" (`MgmtSubstrateBehind` — firing for Kubernetes, read 2026-11-23) and on "ours is EOL" — [`management-box.md`](management-box.md) §MB2. Not a thing Renovate could have covered: class 6 must not auto-deploy |
-| **Router firmware currency** | ✅ live since 2026-11-17 (#3525) | the management box's belt runs each node's own `firmware/check` daily and reads `firmware/status` → `MgmtRouterFirmwareBehind` (an update offered > 7 d) / `MgmtRouterFirmwareUnread` — [`management-box.md`](management-box.md) §MB2 (class 14's detector cell). Read 2026-11-23: `Behind` firing for opnsense-nx02, `Unread` for opnsense-pve (the BACKUP cannot reach the mirror — FU-297) |
+| **Router firmware currency** | ✅ live since 2026-11-17 (#3525) | the management box's belt runs each node's own `firmware/check` daily and reads `firmware/status` → `MgmtRouterFirmwareBehind` (an update offered > 7 d) / `MgmtRouterFirmwareUnread` — [`management-box.md`](management-box.md) §MB2 (class 14's detector cell). Read 2026-11-23: `Behind` firing for opnsense-nx02, `Unread` for opnsense-pve (the BACKUP cannot reach the mirror — FU-297) — resolved 2026-12-04: every router fetches from the box's LAN mirror (#4096) |
 | Drift between tofu applies | ⚠ partial — `MgmtApplyResidueStanding` + `MgmtNode*Drift` | FU-235 (the `install_disk` axis is the one not covered) |
 
 **The observation window** ([`agents/iac-lane.md`](agents/iac-lane.md) §Progressive delivery) is
