@@ -58,6 +58,8 @@ spec:
               -
               min_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}[7d])
             ) > 0
+            unless
+            max_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}[7d]) >= 9007199254740992
           for: 1h
           # triage dig: growth vs disclosed baseline plus what sits on the drive is readable in-cluster
           labels: { severity: warning, triage: dig }
@@ -77,6 +79,8 @@ spec:
               -
               min_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}[1h])
             ) > 0
+            unless
+            max_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}[1h]) >= 9007199254740992
           for: 0m
           # triage none: CRC errors mean the cable; reseat or replace is physical
           labels: { severity: warning, triage: none }
@@ -188,6 +192,8 @@ spec:
               -
               min_over_time(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}[24h])
             ) > 0
+            unless
+            max_over_time(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}[24h]) >= 9007199254740992
           for: 0m
           # triage dig: what sits on the drive is readable; informs the evict decision
           labels: { severity: warning, triage: dig }
@@ -197,6 +203,65 @@ spec:
               The NVMe controller logged unrecovered data-integrity errors. Unlike wear, this is not
               a planning signal — check what sits on the drive (Longhorn replicas, a Garage zone)
               and read the drive before deciding whether to evict.
+
+        # ── the growth belts' own blindness (FU-284 leg a) ─────────────────────────────────────
+        #    The three growth belts above read max − min of a counter. Prometheus stores every
+        #    sample as a float64, which holds integers exactly only up to 2^53 = 9007199254740992;
+        #    from there on the gap between neighbouring floats is ≥ 2, so a +1 on the drive rounds
+        #    away at ingestion and max − min stays 0 for ever. nx-01's SK hynix BC711 reads
+        #    media_errors = 1.388e26 (gap ~1.7e10 there) — no clamp in PromQL can restore what the
+        #    scrape already lost (docs/storage-ledger.md §Build (Disk HEALTH metering)).
+        #    So the boundary is the float format's, not a guess about what a drive could count: each
+        #    growth belt now ignores a counter at or above 2^53 (its `unless`), and this record
+        #    lists exactly those counters — the partition is total, every counter is either watched
+        #    or listed here. The selector is the growth belts' fields in one regex; media_errors
+        #    carries no attribute_name/attribute_value_type, hence the empty alternatives, and gets
+        #    `field="media_errors"` from the second label_replace. 15 m smoothing as in
+        #    disk-inventory.yaml (5 m scrape = the lookback; one late scrape must not drop a row).
+        #    The disks live page lists this record (DISK-HEALTH-SIGHTED) for as long as it holds.
+        - record: disk:health_counter_unrepresentable
+          expr: |
+            max by (job, node, device, field) (
+              label_replace(
+                label_replace(
+                  max_over_time({__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"}[15m]) >= 9007199254740992,
+                  "field", "$1", "attribute_name", "(.+)"),
+                "field", "media_errors", "field", "")
+            )
+
+        # Delivered once per onset, not for ever: a drive that stays unrepresentable is a standing
+        # fact the live page carries, and a standing warning repeating every 3 h would teach the
+        # reader to skip the name. Fires while the record holds AND the same field was not
+        # unrepresentable at any sample 3–10 days ago, i.e. for the first 3 days of a new blindness
+        # (a new drive, a firmware change, a drive back after > 10 days away). The past side reads
+        # the RAW series, not the record, because a record has no history before its deploy — on the
+        # record nx-01's standing BC711 would re-announce itself for 3 days after this merged.
+        - alert: DiskHealthCounterUnrepresentable
+          expr: |
+            disk:health_counter_unrepresentable
+            unless on (job, node, device, field)
+            max by (job, node, device, field) (
+              label_replace(
+                label_replace(
+                  max_over_time({__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"}[7d] offset 3d) >= 9007199254740992,
+                  "field", "$1", "attribute_name", "(.+)"),
+                "field", "media_errors", "field", "")
+            )
+          for: 0m
+          # triage dig: reading the drive's own log (a node-pinned probe pod) tells a real count from a misread
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "{{ $labels.node }} {{ $labels.device }}: {{ $labels.field }} reads {{ $value }}, past what its growth belt can see change"
+            description: >-
+              This drive's {{ $labels.field }} counter reads at or above 2^53 (9.007e15). Above that
+              value Prometheus cannot store the next integer, so the growth belt that reads the
+              counter (DiskMediaErrorsGrowing, DiskDefectsGrowing or DiskCrcErrorsGrowing) no longer
+              watches this drive for that field. Read the counter on the drive itself and its
+              neighbouring health fields (critical_warning, available_spare, percentage_used) with
+              docs/runbook.md §Reading a fleet disk's identity and health, and compare it with the
+              exported value. This alert fires for the first 3 days only; for as long as the
+              counter stays this high the drive is listed on live/disks.md under
+              DISK-HEALTH-SIGHTED.
 
         # ── the meter's own liveness (PveMetricsAbsent's shape: a belt that cannot say it is blind
         #    is not a belt) ──────────────────────────────────────────────────────────────────────

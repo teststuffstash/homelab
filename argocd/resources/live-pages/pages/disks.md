@@ -36,6 +36,7 @@ Terms on this page:
 |---|---|---|
 | [DISK-INVENTORY](#disk-inventory) | P1 | live, informational |
 | [DISK-WEAR-HORIZON](#disk-wear-horizon) | P1 | live — ⚖ target proposed, not ruled |
+| [DISK-HEALTH-SIGHTED](#disk-health-sighted) | P1 | live |
 
 ## DISK-INVENTORY
 
@@ -75,4 +76,26 @@ written / day, 7 d: disk:written_bytes:per_day_7d
 % gained in 7 d: disk:percentage_used:gain_7d
 by bytes: disk:wear_days_to_full:written_basis
 by 7 d slope: disk:wear_days_to_full:slope_basis
+```
+
+## DISK-HEALTH-SIGHTED
+
+Every error counter the disk-health growth belts read can show a +1. Those belts (`DiskMediaErrorsGrowing`,
+`DiskDefectsGrowing`, `DiskCrcErrorsGrowing`) fire on a counter's growth, and Prometheus stores a
+sample as a float64, which cannot hold the next integer once a value is at or above 2^53
+(9.007e15). A counter that large is ignored by its belt, so a row here is a drive whose errors for
+that field are **not watched** — the requirement holds when the list is empty. The record is
+`disk:health_counter_unrepresentable` in [`prometheusrule.yaml`](../../smartctl-exporter/prometheusrule.yaml)
+(group `disk-health`); `DiskHealthCounterUnrepresentable` announces a new row once, for 3 days, and
+this list carries it for as long as it lasts.
+
+**Next step for a row:** read the counter on the drive itself (the node-pinned probe in
+[`docs/runbook.md`](../../../../docs/runbook.md) §Reading a fleet disk's identity and health — its
+`nvme smart-log` prints `media_errors`) and compare it with the value below; record which it is in
+[`docs/storage-ledger.md`](../../../../docs/storage-ledger.md) §Build (Disk HEALTH metering), where
+nx-01's BC711 is. A drive whose own log agrees with a sane count is a
+misread by the exporter; one whose log shows the same huge number is the drive's own report.
+
+```promql live id=DISK-HEALTH-SIGHTED by=node,device,field format=number expect=empty
+exported value: disk:health_counter_unrepresentable
 ```
