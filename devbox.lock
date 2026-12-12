@@ -638,6 +638,9 @@
         }
       }
     },
+    "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230#nginx": {
+      "resolved": "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230#nginx"
+    },
     "github:NixOS/nixpkgs/f05535a0efcb2134c478d1e88434fadf486d42b5#python315": {
       "resolved": "github:NixOS/nixpkgs/f05535a0efcb2134c478d1e88434fadf486d42b5#python315"
     },

@@ -118,7 +118,8 @@
     },
     "shellcheck": {
       "version": "latest"
-    }
+    },
+    "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230#nginx": ""
   },
   "env": {
     "TALOSCONFIG": "$PWD/tofu/talosconfig",
@@ -236,6 +237,12 @@
       ],
       "registry-keep-set-test": [
         "bash scripts/registry-keep-set.sh --self-test"
+      ],
+      "registry-auth-test": [
+        "bash scripts/registry-auth-test.sh"
+      ],
+      "registry-push-mint": [
+        "bash scripts/registry-push-mint.sh \"$@\""
       ],
       "manifest-lint": [
         "bash scripts/manifest-lint.sh \"$@\""

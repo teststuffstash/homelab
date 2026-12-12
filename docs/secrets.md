@@ -142,10 +142,16 @@ jail credential reaches beyond the `teststuffstash` org.
 
 **What "its declared repos" includes.** A bot with `write` can push a workflow file, and a
 workflow run reads that repo's Actions secrets and runs on the Forgejo runner. So a scoped jail's
-reach is its repos *and what their CI holds* — today the shared registry push credential
-(`REGISTRY_PUSH_TOKEN`, one user for the whole registry) and the repo's `ROLLOUT_TOKEN` on the
-site repos. That is narrower than what the same sessions held as mono jails (the wallet), and
-wider than the repo alone; a per-repo registry credential would close it (Tracked by: FU-330). A bot cannot fork a
+reach is its repos *and what their CI holds* — on the site repos, the registry push credential
+in `REGISTRY_PUSH_TOKEN` and the repo's `ROLLOUT_TOKEN`. That is narrower than what the same
+sessions held as mono jails (the wallet), and wider than the repo alone. The registry half closes
+per repo: the registry has one scoped push user per site and stack, which can write only under
+`/v2/<its name>/` (the users and their files:
+[`htpasswd-externalsecret.yaml`](../argocd/resources/registry/htpasswd-externalsecret.yaml); the
+rule and its test: [`registry.yaml`](../argocd/resources/registry/registry.yaml)). A site repo's
+secret still holds the registry-wide user `releaser` until its `publish.sh` logs in as the
+repo's own user and the copy is re-synced; until then the whole registry is in that repo's reach
+(Tracked by: FU-330). A bot cannot fork a
 repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
 ([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
 bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 403. The private list's own repo is never grantable (a precondition in `jails.tf`).
