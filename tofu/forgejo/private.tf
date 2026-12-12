@@ -18,4 +18,8 @@ locals {
   retired_mirror_copies = tolist(local.private.retired_mirror_copies)
   # Default-branch repairs for copies whose name is not public (mirror-targets.tf)
   private_mirror_default_branch = tomap(local.private.mirror_default_branch)
+  # Scoped jails: <scope> => { "<owner>/<repo>" => "read"|"write" } (jails.tf)
+  private_jail_access = { for scope, repos in local.private.jail_access : scope => tomap(repos) }
+  # Service bots: <login> => { "<owner>/<repo>" => "read"|"write" } (jails.tf)
+  private_bot_access = { for login, repos in local.private.bot_access : login => tomap(repos) }
 }

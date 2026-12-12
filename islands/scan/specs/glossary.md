@@ -95,8 +95,8 @@ A pull request's red that is its base's, not its own: the newest `ci` check run 
 
 ## entry point
 
-A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions of another script (the signals), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)).
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)).
 
 ## erred
 
-A run whose exit code is outside its member's contract: the major handoff anything but 0, 3, 4 or 5; every other member anything but 0 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
+A run whose exit code is outside its member's contract: the major handoff anything but 0, 3, 4 or 5; the dispatch anything but 0 or 3; every other member anything but 0 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).

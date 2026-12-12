@@ -1322,7 +1322,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-base:2026.12.10-g14d2c14c5bcf
+                      image: registry.teststuff.net/agent-base:2026.12.11-gded1f80dfc2a
                       command: ["bash", "-lc"]
                       args:
                         - |

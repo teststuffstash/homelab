@@ -25,9 +25,9 @@ the shared helper `agents/gateway-admit.sh`; the brief templates `docs/agents/re
 | [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-gateway-cell`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
 | [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-key`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
 | [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
-| [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-window-run-id` lines of `agents/retro-session.sh`) |
 | [RETRO-REPORT-FLOOR](#retro-report-floor) | `$defs.report_floor` | `1` with one reason line | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
-| [RETRO-CELL-SELFCHECK](#retro-cell-selfcheck) | `$defs.cell_step` | `1` no report | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-cell-report`) |
+| [RETRO-CELL-SELFCHECK](#retro-cell-selfcheck) | `$defs.cell_step` | `1` no report | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
 
 ## Flow overview
 
@@ -62,7 +62,7 @@ with `--harness` (the ride command is harness-literal, so the harness narrows th
 dialect) and no model, no key; the caller is the retro pod's projected ServiceAccount token (audience
 `agent-gateway`), granted role `retro` and the bind into `openrouter-operator` by the gateway
 policy's `callers`. A platform cell that names a model (`claude:opus`) is refused before anything is
-assembled. A defer exits like any failed hand-off. Exit 75 from the hand-off (a refusal before any
+assembled. A defer exits like any failed hand-off (unverified — expected to hold; the cell-bridge hand-off answers an exit code, not a defer). Exit 75 from the hand-off (a refusal before any
 request, or a fail-closed admission) is the transition fallback: the cell rides the old proxy on its
 harness's transition model (`claude` → `opus`, `goose` → `deepseek/deepseek-v4-pro`). Off-platform
 stacks ride the old proxy directly — a bare harness on its transition model, `<harness>:<model>` as
@@ -71,13 +71,13 @@ takes the same path with task `retro-rN-xrev`.
 
 **World: [cell-bridge](worlds/README.md)** — run id `r10`, `STACK=platform`, `CELL=claude` unless a
 row overrides; `path?` legend: `gateway` = the gateway hand-off with role `retro`, `old-proxy h/m` =
-`--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`. `—` in `REVIEW` = no `--review`; `HANDOFF_RC` is the exit code of the gateway hand-off, `—` = no gateway hand-off is made. `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy — this world stops before the old-proxy hand-off.
+`--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`; otherwise `task?` is `retro-rN`, rN being the run id, with `-xrev` appended under `--review`. `—` in `REVIEW` = no `--review`; `HANDOFF_RC` is the exit code of the gateway hand-off, `—` = no gateway hand-off is made. `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy — this world stops before the old-proxy hand-off.
 
 | description | world | STACK | CELL | REVIEW | HANDOFF_RC | path? | task? | rc? |
 |---|---|---|---|---|---|---|---|---|
 | gateway-claude | cell-bridge | platform | claude | — | 0 | gateway | retro-r10 | 0 |
 | gateway-goose-review | cell-bridge | platform | goose | `docs/agents/retros/x.md` | 0 | gateway | retro-r10-xrev | 0 |
-| gateway-defer | cell-bridge | platform | claude | — | 1 | gateway | retro-r10 | 1 |
+| gateway-handoff-fails | cell-bridge | platform | claude | — | 1 | gateway | retro-r10 | 1 |
 | ⚖ gateway-fallback-claude | cell-bridge | platform | claude | — | 75 | gateway, then old-proxy claude/opus | retro-r10 | 0 |
 | gateway-fallback-goose | cell-bridge | platform | goose | — | 75 | gateway, then old-proxy goose/deepseek/deepseek-v4-pro | retro-r10 | 0 |
 | ⚖ platform-model-refused | cell-bridge | platform | claude:opus | — | — | none | — | 2 |
@@ -154,18 +154,18 @@ launch island's `argv-payload/retro-handoff` family.
 
 ## RETRO-CELL-RUNID
 
-The cell's run id is the frozen bundle's `run_id` when present (it must match `r[1-9][0-9]*`, else the
-cell refuses with exit 1 and no run id), so a report PR still unmerged when a retry fires keeps its number; only a bare
-invocation counts the committed reports. The task key is `retro-rN` for the stack's own series and
-`retro-<series>-rN` for a named one (`-xrev` appended on a cross-review), so two series never share a
-transcript prefix.
+The cell's run id is the frozen bundle's `run_id` when present (it must match `r[1-9][0-9]*` as a whole, else the cell refuses with exit 1 and no run id), so a report PR still unmerged when a retry fires keeps its number; only an invocation with no frozen run id (no bundle, or a bundle without a `run_id`) takes the counted one: the number after the last committed report of the series (unverified — expected to hold; the count is an input of every row). The task key is `retro-rN` for the stack's own series and `retro-<series>-rN` for a named one, with `-xrev` appended on a cross-review (unverified for a named series' cross-review — expected to be `retro-<series>-rN-xrev`; no row), ⚖ rN being the cell's run id, so two series never share a transcript prefix (unverified — expected to hold; no row reads a prefix).
 
-**World: [local-store](worlds/README.md)** — the `retro-window-run-id` clause run alone. `—` in `RUN_ID?` = no run id.
+**World:** none — every input is a cell of the row, and `—` in `world` = the row runs in no world. `bundle_run_id` is the frozen bundle's `run_id`; `—` = no frozen run id (no bundle, or a bundle without a `run_id`). `counted_run_id` is the run id counted from the committed reports. `series` names a named series; `—` = the stack's own series. `review` says whether the leg is a cross-review. `—` in `RUN_ID?` and in `task_key?` = the cell refuses: no run id and no task key. `rc?` is this requirement's refusal only: `1` when the frozen run id is refused, else `0` (a leg refused for another reason, such as a retro leg with no bundle, has no row here).
 
-| description | world | bundle_run_id | counted_run_id | RUN_ID? | rc? |
-|---|---|---|---|---|---|
-| ⚖ the frozen run id wins | local-store | r99 | r6 | r99 | 0 |
-| an injected run id is refused | local-store | `r99; malicious` | r6 | — | 1 |
+| description | world | bundle_run_id | counted_run_id | series | review | RUN_ID? | task_key? | rc? |
+|---|---|---|---|---|---|---|---|---|
+| ⚖ the frozen run id wins | — | r99 | r6 | — | no | r99 | `retro-r99` | 0 |
+| an injected run id is refused | — | `r99; malicious` | r6 | — | no | — | — | 1 |
+| no frozen run id | — | — | r6 | — | no | r6 | `retro-r6` | 0 |
+| a run id of zero is refused | — | r0 | r6 | — | no | — | — | 1 |
+| ⚖ a named series has its own key | — | r99 | r6 | feedback-triage | no | r99 | `retro-feedback-triage-r99` | 0 |
+| a cross-review | — | — | r6 | — | yes | r6 | `retro-r6-xrev` | 0 |
 
 ## RETRO-REPORT-FLOOR
 
@@ -199,21 +199,18 @@ exit 1 prints exactly one reason line; exit 2 is usage (unverified — expected 
 
 ## RETRO-CELL-SELFCHECK
 
-The `retro-cell` step runs under `pipefail` (a session that died fails the step) and then checks its
-OWN ride log with the report floor: no report → the step fails with the floor's reason, even when the
-ride exited 0 (a session that died clean). The DAG's `continueOn {failed, error}` keeps the sibling
-cell and the harvest running, and the ride log is still an artifact. A single-cell series' empty
-`harnessB` leg is a no-op that writes no log and succeeds — no report is its contract.
+The `retro-cell` step runs under `pipefail` (a session that died fails the step: a ride that exits non-zero is a failed step, whatever its log holds, and the floor does not run) and then checks its OWN ride log with the report floor: no report → the step fails with the floor's reason, even when the ride exited 0 (a session that died clean); a report → the step succeeds. The floor reads the log as [RETRO-REPORT-FLOOR](#retro-report-floor)'s kind `log`: a log that does not hold both marker lines gives `no-markers`; a block that holds no line gives `empty`; any other block of N content lines (lines that are neither blank nor start with `#`), N under 20, gives `under-floor: N content lines < 20`; and a log that holds both marker lines and a block of 20 or more content lines holds a report. The DAG's `continueOn {failed, error}` keeps the sibling cell and the harvest running, and the ride log is still an artifact (unverified — expected to hold; the DAG is not this step's, no row). A single-cell series' empty `harnessB` leg is a no-op that starts no ride and succeeds — no report is its contract (unverified — expected to write no log; no row reads a log's absence).
 
-**World: [cell-report-logs](worlds/README.md)** — `—` in `world` = the row runs in no world: an empty `CELL` reads no ride log.
+**World: [ride-logs](worlds/README.md)** — a row that names the world runs on the entry `platform-r12-claude`, the session's output from the ride log of a `claude` cell: `as recorded` is its `body` unchanged, and each other `input` cell names the ONE change made to it. A marker line is a line holding `BEGIN-RETRO-REPORT` or `END-RETRO-REPORT`; the recorded log holds one of each, and the block is the 181 lines between them, 155 of them content lines. `ride_rc` is the exit code of the cell's ride. `(empty)` in `CELL` = no harness is configured (a single-cell series' `harnessB`). `—` in `world` = the row runs in no world: an empty `CELL` starts no ride, so the row has no exit code and no ride log (`—` in `ride_rc` and in `input`). `rides?` says whether the step started the ride. `step?` is the step's phase. `reason?` is the floor's reason line; `—` = no reason line (the floor found a report, or did not run).
 
-| description | world | CELL | ride_log | step? |
-|---|---|---|---|---|
-| present | cell-report-logs | goose | a full report | Succeeded |
-| ⚖ missing | cell-report-logs | goose | ride exited 0, no markers | Failed |
-| harnessB empty | — | (empty) | none | Succeeded, nothing rides |
-
-The single-cell no-op is unverified — expected to behave as its row says.
+| description | world | CELL | ride_rc | input | rides? | step? | reason? |
+|---|---|---|---|---|---|---|---|
+| present | ride-logs | claude | 0 | as recorded | yes | Succeeded | — |
+| ⚖ missing | ride-logs | claude | 0 | cut before the `BEGIN-RETRO-REPORT` line (10 lines stay) | yes | Failed | `no-markers` |
+| ⚖ a skeleton between the markers | ride-logs | claude | 0 | the block cut to its 10 lines that start with `#` | yes | Failed | `under-floor: 0 content lines < 20` |
+| an empty block | ride-logs | claude | 0 | every line of the block removed | yes | Failed | `empty` |
+| ⚖ a ride that exits non-zero | ride-logs | claude | 1 | as recorded | yes | Failed | — |
+| harnessB empty | — | (empty) | — | — | no | Succeeded | — |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
