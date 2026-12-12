@@ -489,15 +489,14 @@ the block needs pruning, not more headings.
       sized so reads stay flat. Relates FU-131, observability §B1.
 
 
-- [ ] **FU-283** — **A hung CI run has no run-level watchdog, so the ci-red directive never
-      fires and the issue stays parked** (oracle handoff, 2026-09-23). oracle-fleet PR #716's run
-      35839762985 sat `in_progress` from 08:54Z — the `ci` job hung 53 min on attempt 1 and 41+
-      min on attempt 2 against a normal 16–31 min wall — and the coordinator's ci-red directive
-      gates on a run-level `failure`, so a run that never FINISHES is invisible to it: #709 parked
-      at 10:35Z and stayed there until a human cancelled at ~13:20Z. **Next:** pick the cheap belt
-      (alert or cancel at 2× that workflow's p95 wall), then find what hung — ARC runner pod stuck
-      on the large-runner set vs. a test that never returned; the runner-side logs are the
-      platform's, the stack sees only the run view. Relates FU-200.
+- [ ] **FU-283** — **A hung CI run or runner has no watchdog** (oracle handoff, 2026-09-23). Run side: oracle-fleet
+      PR #716's `ci` hung 53 + 41 min (normal 16–31) and the coordinator's ci-red directive gates on a run-level
+      `failure`, so #709 sat parked ~3 h until a human cancelled. Runner side (2026-12-12): ARC runner `lh5df`
+      acked a job for homelab PR #4247 on 12-09 16:42Z, never started a Worker, and held one of the 8 slots for
+      3 days while the run finished elsewhere — found when the pool saturated (queue p90 3.6 min); deleted by hand.
+      Both are invisible to `GithubRunnerQueued` (it reads queued RUNS, not dead slots). **Next:** pick the cheap
+      belts — alert/cancel a run at 2× its workflow's p95 wall; alert an EphemeralRunner pod with a job and no
+      `Runner.Worker` (or older than 2× the max job wall). Relates FU-200.
 
 - [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
       reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at
