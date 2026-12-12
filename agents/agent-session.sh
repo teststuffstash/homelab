@@ -3879,7 +3879,7 @@ if [ -n "$RUN_CMD" ]; then
     # itself with the SAME argv (same --round: an infra failure consumes no round) and attempt + 1 —
     # at most AGENT_GATEWAY_AUTO_ATTEMPTS (2) automatic re-admissions; the gateway's walk excludes the
     # struck cell. A failed report is non-fatal (no retry: the gateway saw no strike from us).
-    GW_OUTCOME=""; GW_STRUCK=""
+    GW_OUTCOME=""; GW_STRUCK=""; GW_SERVED_MODEL=""
     if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
       if [ -n "${STRIKE_APPLIES:-}" ]; then
         if [ -n "${STRIKE_LINE:-}" ] || [ "${STRIKE_BY_POD:-false}" = "true" ]; then
@@ -3918,6 +3918,16 @@ if [ -n "$RUN_CMD" ]; then
           && echo "→ gateway(sessions): outcome ${GW_OUTCOME} reported for ${GW_SESSION_ID} (attempt ${AGENT_GATEWAY_ATTEMPT:-1})${GW_STRUCK:+ — strike ${GW_STRUCK} counted}" \
           || echo "WARN gateway(sessions): outcome ${GW_OUTCOME} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
       fi
+      # homelab#4319: the served side of the old router's requested-vs-served belt. The session row
+      # (GW-SESSIONS-TOKEN: GET /sessions/{id}, the admitting caller's read) carries the pinned
+      # `model` and `tokens_out`, which grows only when an upstream answer (2xx) reported output
+      # tokens. `requests` is NOT the test: it also counts attempts nothing answered (504, 502,
+      # 403, 424). tokens_out >= 1 = "the upstream answered, with this model" (GW-MODEL-RESOLVE:
+      # no other model reaches it). Read BEFORE the release (gw_release clears GW_SESSION_ID).
+      # A failed read or tokens_out 0 leaves it empty: the router report then carries no served
+      # side and the belt counts the row, as before.
+      GW_SERVED_MODEL="$(curl -fsS --max-time 10 -H @<(gw_auth_header) "${GW_URL}/sessions/${GW_SESSION_ID}" 2>/dev/null \
+        | jq -r 'if ((.tokens_out // 0) >= 1) then (.model // "") else "" end' 2>/dev/null || true)"
       gw_release
       _gw_attempt="${AGENT_GATEWAY_ATTEMPT:-1}"
       _gw_salvage="none"
@@ -3950,18 +3960,21 @@ if [ -n "$RUN_CMD" ]; then
     # Issue #1268: the report carries the session key ref so the proxy can look up the
     # served provider from provider_events. The reply includes the resolved provider for
     # composing into strike/key-retry lines.
+    # homelab#4319: on a /sessions ride the body also carries `served_model` (GW_SERVED_MODEL, the
+    # gateway-outcome block's session-row read) when the session's tokens_out >= 1; else no such key.
     _report_provider=""
     if [ -n "${PROXY_URL:-}" ] && { [ -n "${STATS:-}" ] || [ -n "${ERR_CLASS:-}" ]; }; then
       _rstack="$(jq -r --arg r "$PROJECT" '.stacks[]|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)" || _rstack=""
       _report="$(jq -cn --arg session "$POD" --arg task "$TASK" --arg stack "${_rstack:-}" \
         --arg model "$MODEL" --arg round "$ROUND" --arg err "${ERR_CLASS:-}" --arg pr "$PR_URL" \
-        --arg rail "${AGENT_RAIL:-}" \
+        --arg rail "${AGENT_RAIL:-}" --arg served "${GW_SERVED_MODEL:-}" \
         --argjson stats "${STATS:-null}" '
         {session: $session, task: $task, stack: $stack, role: "worker",
          round: ($round | tonumber? // 1), model: $model, rail: $rail,
          cost_usd: (($stats.cost_usd? // 0) | tonumber? // 0),
          error_class: (if $err != "" then $err else ($stats.error_class? // "") end),
-         outcome: (if $pr != "" then "pr" else ($stats.exit_status? // "no-pr") end)}' 2>/dev/null)"
+         outcome: (if $pr != "" then "pr" else ($stats.exit_status? // "no-pr") end)}
+        + (if $served != "" then {served_model: $served} else {} end)' 2>/dev/null)"
       if [ -n "$_report" ]; then
         if [ -n "${_keyref:-}" ]; then
           _reply="$(curl -fsS -m 5 -X POST -H 'Content-Type: application/json' \

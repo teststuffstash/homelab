@@ -137,3 +137,109 @@ tests:
               member: review-reflex
               repo: platform
               job: scan_island_member
+  # ScanIslandDispatchRefusing (homelab#4321): the dispatch's exit 3 is not erred, so a stack whose
+  # every create fails is read from the exit code and the run timestamp of the same group.
+  - name: every-run-refused-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '3+0x130'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x29 2800+0x29 4600+0x29 6400+0x29 8200+0x10'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: dispatch
+              repo: platform
+              job: scan_island_member
+  - name: three-changes-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '3+0x130'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x29 2800+0x29 4600+0x29 6400+0x40'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: dispatch
+              repo: platform
+              job: scan_island_member
+  - name: two-changes-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '3+0x130'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x59 4600+0x29 6400+0x40'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts: []
+  - name: one-stale-refusal-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '3+0x1100'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x1100'
+    alert_rule_test:
+      - eval_time: 18h
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts: []
+  - name: a-success-in-the-window-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '3+0x59 0+0x29 3+0x40'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x29 2800+0x29 4600+0x29 6400+0x29 8200+0x10'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts: []
+  - name: read-failures-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '4+0x130'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x29 2800+0x29 4600+0x29 6400+0x29 8200+0x10'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts: []
+  - name: refusing-old-impl-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="old",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '3+0x130'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="old",member="dispatch",repo="platform",job="scan_island_member"}'
+        values: '1000+0x29 2800+0x29 4600+0x29 6400+0x29 8200+0x10'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts: []
+  - name: another-member-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_exit_code{impl="new",member="major-handoff",repo="homelab",job="scan_island_member"}'
+        values: '3+0x130'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="major-handoff",repo="homelab",job="scan_island_member"}'
+        values: '1000+0x29 2800+0x29 4600+0x29 6400+0x29 8200+0x10'
+    alert_rule_test:
+      - eval_time: 121m
+        alertname: ScanIslandDispatchRefusing
+        exp_alerts: []
