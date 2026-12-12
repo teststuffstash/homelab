@@ -24,10 +24,10 @@ fixed rank new > late-touched > late > late-weak (CLASS_RANK) — never by snipp
 Subcommands (data flow: GitHub GraphQL -> cache JSON -> local git -> results JSON):
   fetch    --repo O/R --since YYYY-MM-DD   phase 1: date-windowed PR search, verdict skeleton
                                            only; phase 2: bodies+inline comments for PRs with
-                                           a bot CR at round>=2. Cached per window (keyed by
-                                           both ends) and per PR; a window reaching today and
-                                           an OPEN PR are re-fetched, --refresh re-fetches all
-                                           (~1 point per list page / detail batch)
+                                           a bot CR at round>=2. List pages are re-fetched
+                                           every run (candidates must see current verdicts);
+                                           details are cached per PR, OPEN PRs re-fetched,
+                                           --refresh re-fetches all (~1 point per page/batch)
   analyze  --repo O/R --git <clone>        offline from the cache; `git fetch origin <oids>`
                                            for missing reviewed heads unless --offline
   report   <results.json>...               per-repo counts, late rate, worst examples (md)
@@ -155,17 +155,15 @@ def cmd_fetch(a) -> None:
     until = a.until or today
     cands: set[int] = set()
     for w0, w1 in windows(a.since, until, a.window):
-        # A window that reaches today is still filling: never trust its cached pages.
-        stale = a.refresh or w1 >= today
+        # List pages are always re-fetched (~1 point each): candidates are chosen from this
+        # skeleton, and a cached page freezes the verdicts of PRs that were OPEN when it was taken.
+        # The copy on disk is a record of the last run, never read back.
         after, page = None, 0
         while True:
             f = out / f"list-{w0}_{w1}-{page:02d}.json"
-            if f.exists() and not stale:
-                data = json.loads(f.read_text())
-            else:
-                data = gql(LIST_QUERY, a.floor, after=after,
-                           q=f"repo:{a.repo} is:pr created:{w0}..{w1}")
-                f.write_text(json.dumps(data))
+            data = gql(LIST_QUERY, a.floor, after=after,
+                       q=f"repo:{a.repo} is:pr created:{w0}..{w1}")
+            f.write_text(json.dumps(data))
             s = data["data"]["search"]
             if page == 0 and s["issueCount"] > 1000:
                 die(f"window {w0}..{w1} has {s['issueCount']} PRs (>1000 search cap): lower --window")
