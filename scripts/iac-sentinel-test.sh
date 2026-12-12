@@ -8,6 +8,9 @@
 # sentinel posted last tick, unchanged → no POST; a changed verdict → POST; an unreadable status →
 # POST (fail toward judging); a head at the cap → logged as such, not a POST failure, run exits 0;
 # and exactly ONE status read per head per tick.
+# Verdict reuse: a success/failure posted under the CURRENT verdict key ("[key:…]" in the
+# description) is reused without fetching the tree; an older key, an `error`, an unreadable status
+# and a worker-authored head are all re-evaluated.
 # Also pins the kyverno fail-closed branches (homelab#3704) through a stub kyverno over a one-doc
 # tree: an all-zero summary from the enforce pass (the CLI loaded no policy) and a summary-less
 # error from the audit pass (policy/iac-audit) are each a PROBE failure — `error` status +
@@ -70,7 +73,7 @@ bad=0
 run() {
   export WORLD="$T/w-$1"; mkdir -p "$WORLD"; : >"$WORLD/curl.log"; : >"$WORLD/gh.log"
   cp "${TREE:-$T/tree.tgz}" "$WORLD/tree.tgz"
-  printf '[{"number":7,"headRefOid":"%s","author":{"login":"someone"}}]\n' "$SHA" >"$WORLD/pr-list.json"
+  printf '[{"number":7,"headRefOid":"%s","author":{"login":"%s"}}]\n' "$SHA" "${AUTHOR:-someone}" >"$WORLD/pr-list.json"
   echo '{"commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' >"$WORLD/commit.json"
   [ -n "${STATUS_JSON:-}" ] && printf '%s\n' "$STATUS_JSON" >"$WORLD/status.json"
   PATH="$T/bin:$PATH" ORG=testorg SENTINEL_REPOS=testrepo SENTINEL_STATUS_TOKEN=dummy \
@@ -86,23 +89,34 @@ check() {  # <name> <condition-cmd...>
 status_from_post() {  # <curl.log line's JSON body>
   jq -c '{state: .state, statuses: [{context: .context, state: .state, description: .description}]}' <<<"$1"
 }
+# the same status, judged under an OLDER verdict key (the rules or engines changed since)
+stale_key() { jq -c '.statuses[0].description |= sub("\\[key:[0-9a-f]+\\]$"; "[key:000000000000]")' <<<"$1"; }
+fetched() { grep -q '/tarball/' "$WORLD/gh.log"; }
+not_fetched() { ! fetched; }
 
 # 1. no prior status → POST (and the same single read still feeds the cron-serviced accounting)
 STATUS_JSON='{"state":"pending","statuses":[{"context":"other-ctx","state":"success","description":"x"}]}' run first
 check "no prior iac-sentinel status → one POST" [ "$(posts)" = 1 ]
 check "no prior status → state success (clean tree)" grep -q '"state":"success"' "$WORLD/curl.log"
+check "a final verdict carries the verdict key" grep -q '\[key:[0-9a-f]\{12\}\]' "$WORLD/curl.log"
 check "no prior status on an old head → CRON-SERVICED still logged" grep -q 'CRON-SERVICED' "$WORLD/out"
 check "exactly one status read for the head" [ "$(grep -c '/commits/.*/status' "$WORLD/gh.log")" = 1 ]
 PREV_POST="$(sed -n 's|^[^ ]*/statuses/[^ ]* ||p' "$WORLD/curl.log")"
 
-# 2. the status the sentinel itself posted last tick, same tree → NO POST
+# 2. the verdict the sentinel itself posted last tick, same key → reused: NO fetch, NO POST
 STATUS_JSON="$(status_from_post "$PREV_POST")" run unchanged
-check "unchanged verdict → no POST" [ "$(posts)" = 0 ]
-check "unchanged verdict → said in the log" grep -q 'status unchanged (success)' "$WORLD/out"
+check "same-key verdict → no POST" [ "$(posts)" = 0 ]
+check "same-key verdict → the tree is not fetched" not_fetched
+check "same-key verdict → said in the log" grep -q 'already judged (success) under key' "$WORLD/out"
+
+# 2b. same verdict under an OLDER key, same tree → re-evaluated; unchanged apart from the key → POST
+STATUS_JSON="$(stale_key "$(status_from_post "$PREV_POST")")" run stale-key
+check "older-key verdict → the tree is fetched" fetched
+check "older-key verdict → one POST (the key moved)" [ "$(posts)" = 1 ]
 check "exactly one status read for the head" [ "$(grep -c '/commits/.*/status' "$WORLD/gh.log")" = 1 ]
 
-# 3. same prior status, the tree now leaks → the verdict changes → POST failure
-STATUS_JSON="$(status_from_post "$PREV_POST")" GITLEAKS_RC=9 run changed
+# 3. a prior verdict under an older key, the rules now find a leak → the verdict changes → POST failure
+STATUS_JSON="$(stale_key "$(status_from_post "$PREV_POST")")" GITLEAKS_RC=9 run changed
 check "changed verdict → one POST" [ "$(posts)" = 1 ]
 check "changed verdict → state failure" grep -q '"state":"failure"' "$WORLD/curl.log"
 LEAK_POST="$(sed -n 's|^[^ ]*/statuses/[^ ]* ||p' "$WORLD/curl.log")"
@@ -116,7 +130,7 @@ STATUS_JSON="" run probe-fail
 check "status read failed → one POST" [ "$(posts)" = 1 ]
 
 # 6. a head at GitHub's cap: the changed verdict is refused with 422 → logged as the cap, not a failure
-STATUS_JSON="$(status_from_post "$PREV_POST")" GITLEAKS_RC=9 POST_CODE=422 \
+STATUS_JSON="$(stale_key "$(status_from_post "$PREV_POST")")" GITLEAKS_RC=9 POST_CODE=422 \
   POST_BODY='{"message":"Validation Failed","errors":[{"resource":"Status","code":"custom","message":"This SHA and context has reached the maximum number of statuses."}]}' run capped
 check "capped head → POST attempted once" [ "$(posts)" = 1 ]
 check "capped head → STATUS CAP REACHED logged" grep -q 'STATUS CAP REACHED' "$WORLD/out"
@@ -124,7 +138,7 @@ check "capped head → not a STATUS POST FAILED" bash -c '! grep -q "STATUS POST
 check "capped head → the run exits 0" [ "$RC" = 0 ]
 
 # 7. a plain server error still reads as a POST failure (the cap branch is not a catch-all)
-STATUS_JSON="$(status_from_post "$LEAK_POST")" POST_CODE=500 run server-error
+STATUS_JSON="$(stale_key "$(status_from_post "$LEAK_POST")")" POST_CODE=500 run server-error
 check "server error → STATUS POST FAILED (HTTP 500)" grep -q 'STATUS POST FAILED (success, HTTP 500)' "$WORLD/out"
 
 # 8. kyverno control: both passes summarize normally → success (the stub and tree are live)
@@ -152,6 +166,21 @@ check "all-zero audit summary → state error" grep -q '"state":"error"' "$WORLD
 KYV=1 TREE="$T/tree-k8s.tgz" STATUS_JSON="" KYV_AUDIT_OUT='pass: 0, fail: 2, warn: 0, error: 0, skip: 0' KYV_AUDIT_RC=1 run kyv-audit-warn
 check "audit fails → state success" grep -q '"state":"success"' "$WORLD/curl.log"
 check "audit fails → AUDIT warnings logged" grep -q 'kyverno AUDIT warnings: 2' "$WORLD/out"
+
+# 13. a same-key verdict on a WORKER-authored head is re-evaluated (the path rule reads the PR and
+#     the default branch, which move under a fixed sha)
+AUTHOR=app/homelab-agents-1234 STATUS_JSON="$(status_from_post "$PREV_POST")" run worker
+check "worker head, same key → the tree is fetched" fetched
+
+# 14. an `error` status is never reused, whatever its description says
+STATUS_JSON="$(jq -c '.statuses[0].state = "error" | .state = "error"' <<<"$(status_from_post "$PREV_POST")")" run prior-error
+check "prior error → the tree is fetched" fetched
+check "prior error → one POST (success)" [ "$(posts)" = 1 ]
+
+# 15. a same-key FAILURE is reused too (it stays red without a recompute)
+STATUS_JSON="$(status_from_post "$LEAK_POST")" GITLEAKS_RC=0 run reuse-failure
+check "same-key failure → no POST" [ "$(posts)" = 0 ]
+check "same-key failure → the tree is not fetched" not_fetched
 
 [ "$bad" -eq 0 ] || { echo "iac-sentinel-test: $bad check(s) failed"; exit 1; }
 echo "iac-sentinel-test: OK"
