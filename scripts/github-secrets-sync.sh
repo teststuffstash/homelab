@@ -65,7 +65,8 @@ forgejo:rasmus/games             | registry | registry-push-token | token | REGI
 forgejo:rasmus/kindergarten      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/school            | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 "
-# ^ REGISTRY_PUSH_TOKEN: the ADR-121 first-party registry push credential (user `releaser`) —
+# ^ REGISTRY_PUSH_TOKEN: an ADR-121 first-party registry push credential. Every row still carries
+#   user `releaser` (writes everywhere) —
 #   consumed by oracle-fleet release-corpus.yaml's dual-publish (PR#352), and by the build-image.yaml
 #   of agent-runtime and agent-coordinator, which publish ONLY there: both images carry the Claude
 #   Code binary, which is not ours to hand out from a public ghcr package (FU-274).
@@ -74,6 +75,13 @@ forgejo:rasmus/school            | registry | registry-push-token | token | REGI
 #   minted by hand — argocd/resources/teststuff-site/teststuff-site-rollout.yaml.
 #   forgejo:rasmus/{games,kindergarten,school}: the same ship.yml shape (argocd/resources/<name>/);
 #   their copies were set by hand until 2026-12-11.
+#   Each pusher has its own scoped user too (it writes only under /v2/<its name>/,
+#   argocd/resources/registry/registry.yaml; its token in Secret registry/registry-push-token-<name>).
+#   A row moves to that Secret ONLY once the repo's publish step logs in with the user its token
+#   belongs to — a scoped token synced into a repo that still logs in as `releaser` fails its next
+#   publish, and any full sync (a Garage rotation) would do that to every such row at once. The
+#   user NAME is not a secret and this table has no literal column: the repo's publish script
+#   names it.
 
 CHECK=0; FORGE=""
 while [ $# -gt 0 ]; do
