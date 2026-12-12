@@ -29,17 +29,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
   homelab side 12-11: run-token library + sync on per-run tokens (#4358), operator SSH/GPG keys in `keys.tf` (#4359), bot
   `jail-<scope>` per scoped jail (life-codex, games, kindergarten, school) + `scripts/forgejo-jail-token.sh` (#4360);
   tokens `teststuff-bootstrap`, `registry-write`, `jail-api` revoked, wallet `forgejo-api-token` removed; claude-jail #21
-  merged (`FORGEJO_TOKEN` + `tea` gone). OPERATOR: (1) delete the `FORGEJO_TOKEN=` line from host `~/Projects/.env`,
-  rebuild images, restart jails; (2) paste wallet `forgejo-gitsyncmarks-token` into the GitSyncMarks extension (user
-  `gitsyncmarks`), confirm a sync, then `devbox run forgejo-tofu revoke-owner-token gitsyncmarks`; (3) #4361 (bots
-  cannot fork) is open UNARMED — merging restarts Forgejo, so merge it in a window, then check a jail token's
-  `POST /repos/<repo>/forks` is 403; (4) FU-330 ruling. claude-jail #22 (launch-time mint in
-  `stack-jail.sh`/`codex-jail.sh`, token as a read-only file, codex `.git` hooks protection + exit audit) is OPEN,
-  UNMERGED, never launched end to end — operator: merge, pull, `jail-pin`, rebuild both images, then the one-launch
-  check in its PR body (`life-codex --shell`). Its open HIGH: the `platform` stack jail mounts the homelab checkout
-  read-write, so it can rewrite what the host launcher runs (mint helper, `tofu/kubeconfig`) — closing it means that
-  jail stops mounting the host checkout read-write (operator ruling). `games`/`kindergarten`/`school` are still mono
-  aliases: their bots apply only once launched scoped.
+  merged (`FORGEJO_TOKEN` + `tea` gone). DONE 12-12: the `FORGEJO_TOKEN=` line is out of the host `.env`; the owner's
+  `gitsyncmarks` token is revoked (the extension holds the bot's — no bot-authored commit seen yet, newest is 12-10);
+  #4361 merged in a window, Forgejo restarted, a `jail-games` token's fork answers 409 "reached maximum limit";
+  claude-jail #22 MERGED, pulled and launched end to end (`life-codex --shell`: refs over HTTPS with the bot's
+  token, revoked on exit, list empty after). OPERATOR: (1) FU-330 ruling; (2) #22's open HIGH:
+  the `platform` stack jail mounts the homelab checkout read-write, so it can rewrite what the host launcher runs
+  (mint helper, `tofu/kubeconfig`) — closing it means that jail stops mounting the host checkout read-write
+  (operator ruling). `games`/`kindergarten`/`school` are still mono aliases: their bots apply only once launched scoped.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
@@ -97,14 +94,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
   --instance 192.168.2.58:9100 --device nvme1n1 --start 2026-12-06T00:00:00Z --end 2026-12-12T23:59:00Z` → verdict in
   docs/spikes/ephemeral-trim-cadence.md; revert `fstrim-nx-01` to `"47 3,15 * * *"` unless it says keep hourly (a PR);
   then carry the purchase ranking to the hardware repo's R2.
-- **⚑ PICKUP (2026-12-06 — jail-host scrape, the laptop detector).** LANDED: #4177 (PKI in ns monitoring —
-  certs Ready, app `jail-host-metrics` Synced/Healthy; DHCP pin pop-os e8:2a:ea:09:8a:58 → .165) + #4189
-  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). The pin is live on both
-  router nodes (Kea 12-09 by the second jail, dnsmasq 12-10 by the seat; 0 differences). WAITING ON OPERATOR: claude-jail
-  `tools/jail-metrics.sh init` → `/workspace/.node-exporter/server.crt`; `trust argocd/resources/jail-host-metrics/client-ca.crt`; `up`.
-  THEN: ScrapeConfig PR (job `jail-host-node`, host pop-os, 192.168.2.165:9100, HTTPS, ca = server.crt ConfigMap,
-  cert/keySecret = secret jail-host-scrape-client, serverName jail-node-exporter, minVersion TLS13, no alerts; pattern
-  ci-runner-metrics) → verify up == 1 + curl without client cert refused.
+- **⚑ PICKUP (2026-12-12 — iac-sentinel verdict reuse, #4433).** Armed; round 1 CHANGES_REQUESTED (post-on-change
+  guard lost its test) fixed at badaf845, re-review pending. AFTER MERGE: the next sentinel ring's log shows
+  `verdict key …` + `already judged … reused` lines and its run time drops from 5–11 min to the new heads' cost (the
+  first ring re-posts every head once with the `[key:…]` tag). Same night: ARC maxRunners 8 → 12 (#4435, seat-reviewed,
+  admin-merged) — if rides go Pending on nx-01, come back down.
 
 - **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
   secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in
