@@ -87,8 +87,8 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   ```sh
   devbox run github-tofu plan     # then: devbox run github-tofu apply   (OUTSIDE the jail)
   ```
-  `scripts/github-tf.sh` sources the `TF_VAR_{deploy,renovate,reviewer}_app_*` pairs (the merge
-  App retired from this root 2026-08-26, ADR-111) and
+  `scripts/github-tf.sh` sources the `TF_VAR_{deploy,renovate}_app_*` pairs (the merge
+  App retired from this root 2026-08-26, ADR-111; the reviewer App's 2026-12, ADR-170 phase 2) and
   `GITHUB_TOKEN` from the dedicated org-admin wallet (`~/Documents/homelab-admin.kdbx`, entry
   `github-homelab-admin`, keyfile `~/Documents/homelab-admin.keyx` — override via `GH_ADMIN_KP_DB`/`GH_ADMIN_KP_KEY`/`GH_ADMIN_KP_ENTRY`).
   This is the one spot those App keys are
@@ -141,7 +141,7 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
 7. Create + install the **homelab-agents**, **homelab-reviewer**, **homelab-sentinel** and **homelab-specs-reviewer**
    Apps — `scripts/github-app-bootstrap.sh <slug>` `manifest` → `catch` → Install → `secrets` → `register` (§2's chain;
    one App per writing role, ADR-130/ADR-155) — and every other App [`github-apps.yaml`](github-apps.yaml)
-   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`, `-mirror`), by the same chain.
+   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`, `-mirror`, `-intake`), by the same chain.
    Install each as **"Only select repositories"** and pick the agent repos — the install's repo scope
    is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2). The exceptions are
    the Apps declared `installs: all` — `homelab-mirror` (the GitHub → Forgejo copy,
