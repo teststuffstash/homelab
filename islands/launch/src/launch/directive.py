@@ -3,6 +3,10 @@
 `read_directive(repo, n, read)` takes an injected `read(call)` that answers the parsed JSON of one REST
 call (raising on failure) and answers a `Directive` (the `issue.md` text) or a `Deferral` (exit 0, one
 line). It prints nothing and ends no process.
+
+`read_directive_and_comments(repo, n, read)` makes the same reads in the same order and answers a pair:
+what `read_directive` answers, and — beside a `Directive` — every item of every page of the comments
+answer as a tuple, in the answer's order, trusted or not (beside a `Deferral`, the empty tuple).
 """
 
 from __future__ import annotations
@@ -57,13 +61,17 @@ def _login(comment: dict[str, Any]) -> Any:
 
 
 def read_directive(repo: str, n: int, read: Read) -> Directive | Deferral:
+    return read_directive_and_comments(repo, n, read)[0]
+
+
+def read_directive_and_comments(repo: str, n: int, read: Read) -> tuple[Directive | Deferral, tuple[Any, ...]]:
     call = issue_call(repo, n)
     try:
         issue = read(call)
     except Exception:
-        return _deferral(call)
+        return _deferral(call), ()
     if not isinstance(issue, dict):
-        return _deferral(call)
+        return _deferral(call), ()
 
     comments: list[Any] = []
     page = 1
@@ -72,9 +80,9 @@ def read_directive(repo: str, n: int, read: Read) -> Directive | Deferral:
         try:
             answer = read(call)
         except Exception:
-            return _deferral(call)
+            return _deferral(call), ()
         if not isinstance(answer, list):
-            return _deferral(call)
+            return _deferral(call), ()
         comments.extend(answer)
         if len(answer) != PAGE:
             break
@@ -93,4 +101,4 @@ def read_directive(repo: str, n: int, read: Read) -> Directive | Deferral:
             withheld += 1
     if withheld:
         lines += ["", f"_({withheld} comment(s) by non-collaborators withheld — untrusted input, never a directive.)_"]
-    return Directive("\n".join(lines) + "\n")
+    return Directive("\n".join(lines) + "\n"), tuple(comments)
