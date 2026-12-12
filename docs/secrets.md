@@ -150,7 +150,9 @@ per repo: the registry has one scoped push user per site and stack, which can wr
 [`htpasswd-externalsecret.yaml`](../argocd/resources/registry/htpasswd-externalsecret.yaml); the
 rule and its test: [`registry.yaml`](../argocd/resources/registry/registry.yaml)). A site repo's
 secret still holds the registry-wide user `releaser` until its `publish.sh` logs in as the
-repo's own user and the copy is re-synced; until then the whole registry is in that repo's reach
+repo's own user, its row in
+[`github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) moves to that user's Secret, and the
+copy is re-synced; until then the whole registry is in that repo's reach
 (Tracked by: FU-330). A bot cannot fork a
 repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
 ([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
