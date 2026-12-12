@@ -19,8 +19,10 @@ pinned by version: **[RULES.md @ v0.6.9](https://github.com/teststuffstash/allur
 What this island adds, by rule:
 
 - **Rule 1 (gate):** reviewer-gated, not codeowner-gated. homelab's claim lists this root under
-  `extraSpecs`; the selector's `island_specs_root` does not name it, so no sitting reads its rows
-  as gap inputs yet.
+  `extraSpecs`, and the selector's `island_specs_root` names it for the intake island
+  ([`docs/intake/intake.md`](../../../docs/intake/intake.md)). The gap source reads the marks of
+  this index only, and the Index below carries none (each page's own requirement index holds
+  them), so no sitting reads a row here as a gap input yet.
 - **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS`, `ISLANDS` and `WAIT-LEDGER`.
 - **Rule 5 (evidence):** the tests root is [`../specs-tests/`](../specs-tests/) (its own devbox and
   uv project, apart from `../devbox.json`, which every live sitting installs), run by

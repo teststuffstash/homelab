@@ -374,11 +374,12 @@ def self_test():
         if not cond:
             fails.append(name)
 
-    # 1. the LIVE derivation pins what the operator named: the four gateway intake files + the facts.
+    # 1. the LIVE derivation pins what the operator named: the four intake rule files + the facts. Their
+    # island is the selector's answer for islands/intake/ — `intake` since homelab#4333 (`gateway` before).
     live = {f["path"]: f for f in rules_set(real)["files"]}
     for p in ("islands/intake/rules/intake.md", "islands/intake/rules/intake-escape.md", "islands/intake/rules/intake-review-rows.md",
               "islands/intake/rules/intake-review-unit.md"):
-        check(f"live set holds {p} (island gateway)", live.get(p, {}).get("island") == "gateway", live.get(p))
+        check(f"live set holds {p} (island intake)", live.get(p, {}).get("island") == "intake", live.get(p))
     for p in sorted(glob.glob(os.path.join(real, "docs/intake/*.md"))):
         rel = os.path.relpath(p, real)
         stem = os.path.basename(rel)[:-3]
@@ -435,9 +436,9 @@ def self_test():
         git("commit", "-q", "-m", "base", date="2026-01-01T12:00:00Z")
         fset = {f["path"]: f for f in rules_set(tmp)["files"]}
         expect = {
-            "islands/intake/rules/intake.md": "gateway",          # R1 direct
-            "islands/intake/rules/intake-escape.md": "gateway",   # R2 closure
-            "islands/intake/rules/intake-review-unit.md": "gateway",  # R1 read (_lens_run)
+            "islands/intake/rules/intake.md": "intake",           # R1 direct
+            "islands/intake/rules/intake-escape.md": "intake",    # R2 closure
+            "islands/intake/rules/intake-review-unit.md": "intake",   # R1 read (_lens_run)
             "docs/intake/scan.md": "scan",           # R1 assign glob + R3, attributed by stem
             "docs/intake/notanisland.md": "commons",  # R3, stem is no island, no prefix owns it
             "agents/ground-rules.md": "agent-loop",  # R1 assign via $HERE default

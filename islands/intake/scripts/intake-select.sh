@@ -344,7 +344,9 @@ stack_none() {
 # (`<island> island:`) is narrower than agent-loop's `^scan` and their prefix (`islands/<island>/`)
 # is nobody else's, so placing them before agent-loop moves no existing selection and keeps a
 # "scan island: …" title off the agent-loop sitting.
-ISLANDS="gateway scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop"
+# intake (homelab#4333) sits with them for the same reason: its title row (`intake island:`) and its
+# prefix (`islands/intake/`) are nobody else's — the gateway row gave the prefix up in that change.
+ISLANDS="gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop"
 # The island whose sitting receives the bot-filed issues no island claims (header: ATTRIBUTION
 # inputs) — the loop's own filings, so the loop's island owns their first ruling.
 ATTRIBUTION_ISLAND=agent-loop
@@ -365,6 +367,7 @@ island_alert_rules() {
 island_pattern() {
   case "$1" in
     gateway)             printf '%s' '(?!)';;
+    intake)              printf '%s' 'islands/intake/|IslandIntake|IntakeExperiment';;   # text, not an island_alert_rules row: its alerts sit in the shared pushgateway rule file, whose other alerts are not intake's
     scan|launch|retro)   printf '%s' "islands/$1/";;   # new islands: no alerts yet; a finding citing their tree
     router-pair)         printf '%s' '[Oo][Pp][Nn][Ss]ense|CARP|RouterPair|RouterWan|Unbound|router-move|ansible/opnsense';;
     mgmt-box)            printf '%s' 'mgmt/|Mgmt[A-Z]|UpgradeLease|management box|mgmt-(tf|lease|reconcile|apply)';;
@@ -384,7 +387,8 @@ island_pattern() {
 island_members() {
   case "$1" in
     gateway) printf '%s\n' '^gateway([:/ ]|$)|\bGW-[A-Z]' \
-      gateway/ islands/intake/;;   # islands/intake/ = the intake files that lived under gateway/ until homelab#3575 (same owner, moved)
+      gateway/;;
+    intake) printf '%s\n' '^intake island:' islands/intake/ docs/intake/intake.md;;   # island intake itself — its own sitting since homelab#4333
     scan|launch|retro) printf '%s\n' "^$1 island:" "islands/$1/";;   # islands/README.md (provisional home)
     router-pair) printf '%s\n' '^(opnsense|carp|router[- ]pair|router-move|haproxy|unbound|wireguard|dnsmasq)\b' \
       opnsense/ ansible/opnsense- ansible/roles/opnsense- ansible/group_vars/opnsense.yml ansible/router-nodes/ \
@@ -422,7 +426,7 @@ island_members() {
 island_specs_root() {
   case "$1" in
     gateway) printf '%s' 'gateway/specs';;
-    scan|launch|retro) printf '%s' "islands/$1/specs";;
+    intake|scan|launch|retro) printf '%s' "islands/$1/specs";;
     *) ;;
   esac
 }

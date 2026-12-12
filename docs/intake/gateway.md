@@ -10,8 +10,7 @@ Body shape: spec
 - Repo `teststuffstash/homelab`; island root `gateway/`; specs `gateway/specs/` (`GW-` ids, pages
   under `specs/endpoints/`, worlds under `specs/worlds/`, each row names its world); tests
   `gateway/tests/`; the deploy surface `argocd/resources/agent-gateway/` (an image bump rolls the pod).
-- Membership: `Touches` entirely under `gateway/**` or `islands/intake/**` (island intake's own
-  files ride this sitting — `intake-select.sh`'s gateway row), or a title starting `gateway` /
+- Membership: `Touches` entirely under `gateway/**`, or a title starting `gateway` /
   naming a `GW-` id. `.github/workflows/gateway-image.yaml` is `codeowner-author` (entry (d)).
 - The specs reviewer is the second required approval on `gateway/specs/**` + `gateway/tests/**`
   (ADR-155); the `Spec changes:` PR-body heading, ⚖ on judgment rows, per-row OBSERVED values —
