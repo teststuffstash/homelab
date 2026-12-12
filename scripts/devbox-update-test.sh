@@ -315,7 +315,7 @@ git -C "$pp/r" add -A; git -C "$pp/r" commit -qm "no lock yet"; git -C "$pp/r" r
 printf '%s\t%s\t%s\t%s\n' "$RGP" closed completed "$CLOSED_AT" "repos/jqlang/jq/issues/1" open "" "" >"$ki/map"
 rc=0; (cd "$pp/r" && PATH="$ki/bin:$PATH" known_issues_pass agent-base "$pp/o" agent-base/devbox.lock) 2>"$pp/err" || rc=$?
 check "caller: no committed lock → rc 0, a ::warning::, nothing judged (never the {} fallback)" "0|1|0" \
-      "$rc|$(grep -c '^::warning::.*no committed agent-base/devbox.lock to judge against' "$pp/err")|$(ls "$pp/o" | grep -vc '^$' || true)"
+      "$rc|$(grep -c '^::warning::.*no committed agent-base/devbox.lock to judge against' "$pp/err")|$(find "$pp/o" -mindepth 1 | wc -l)"
 cp "$ki/fixed.lock" "$pp/r/agent-base/devbox.lock"; git -C "$pp/r" add -A; git -C "$pp/r" commit -qm "fixed lock"
 pbase="$(git -C "$pp/r" rev-parse HEAD)"
 cp "$ki/affected.lock" "$pp/r/agent-base/devbox.lock"    # the working tree's (proposed) lock says otherwise — must not be read as committed
