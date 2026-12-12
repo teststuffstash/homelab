@@ -252,7 +252,7 @@ Legend: `—` in `world`: the row names no world. In `gateway / latch`, a stack 
 | description | world | latch | expect? |
 |---|---|---|---|
 | anthropic | coordinator-pick-rail/anthropic | subscription clear | dispatch, stack's coordinatorModel |
-| go | coordinator-pick-rail/go | Anthropic latched, Go clear | dispatch with the Go model id |
+| go | coordinator-pick-rail/go | Anthropic latched, Go clear, unit of any clause other than `goal-decompose`/`goal-checkpoint` | dispatch with the Go model id |
 | go-goal-lane ⚖ | coordinator-pick-rail/go-goal-lane | Anthropic latched, Go clear, unit `goal-decompose` of a stack other than `platform` | deferred-capacity, no dispatch |
 | both | coordinator-pick-rail/both | both latched | no dispatch this pass |
 
