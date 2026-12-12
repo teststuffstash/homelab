@@ -126,7 +126,7 @@
       "id": 3,
       "type": "stat",
       "title": "Coordinator sessions live",
-      "description": "LLM coordinator/item sessions (coordinator-HHMMSS) in ANY namespace — the global reflex home and the FU-080 per-stack <stack>-agents homes. The Sensor deployment pod does not match.",
+      "description": "LLM coordinator/item sessions (item sessions coordinator-<repo>-<issue|pr>-<n>; the whole-stack fallback coordinator-HHMMSS) in ANY namespace — the global reflex home and the FU-080 per-stack <stack>-agents homes. The Sensor deployment pod and the janitor do not match.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
