@@ -24,7 +24,7 @@ it lacks, or a close with evidence — well enough that the operator reads PRs i
 
 ## What was built
 
-- **The brief** — [`gateway/intake.md`](../../islands/intake/rules/intake.md): seven outcomes (`queue`, `goal`,
+- **The brief** — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md): seven outcomes (`queue`, `goal`,
   `seat`, `fold`, `close`, `standing`, `file`), a five-step procedure (still real? → already
   owned? → needs a human fact? → how big? → worth a ride now?), a queue-ready body shape that
   carries the KEY ROWS (pinned rule 2: "an issue carries a handful of key rows … the implementing
@@ -33,7 +33,7 @@ it lacks, or a close with evidence — well enough that the operator reads PRs i
   human point, and an assembly has a codeowner read only where its paths are owned), the hard limits (no code, no PRs, never close a human-filed issue — by age
   for the operator's own since ADR-163, §Run 3 — ≤ 3
   queued per sitting, one `intake:` comment per ruling), and the island facts.
-- **The selector** — [`gateway/scripts/intake-select.sh`](../../islands/intake/scripts/intake-select.sh) (since moved to `islands/intake/scripts/`):
+- **The selector** — [`islands/intake/scripts/intake-select.sh`](../../islands/intake/scripts/intake-select.sh):
   the deterministic half, in the scan's own shape. Island membership (title, else every `Touches`
   entry under `gateway/**` through the one parser), no `agent/*` label, not a Goal or container,
   no standing `intake:` ruling. Fires at ≥ 3 unruled issues or the oldest ≥ 24 h; exit 2 when a
@@ -143,9 +143,10 @@ recorded on the page under another name". All four queued issues closed by merge
 **What the rides showed that the sittings could not:** three of the four finished their work and
 could not open a PR — the worker's `pr-open` gate selects a docker leg
 (`gateway-specs-site-e2e`) and a chart-fetch leg (`component-check`) that no worker pod can run.
-The seat opened those PRs by hand; the class fix is homelab#3262 (a gate whose environment is
-absent is a loud skip). Until it lands, a queue ruling on a `gateway/specs/**.md` change ends
-`agent/blocked` with the work done.
+The seat opened those PRs by hand; the proposed class fix, homelab#3262 (a gate whose environment
+is absent is a loud skip), closed unmerged — rides and CI run the same gates
+([`deploy-pin-without-git-commits.md`](deploy-pin-without-git-commits.md)); the chart-fetch half closed
+as #3088 (2026-11-22).
 
 **The cron, in-cluster (dry-run, 22:40Z):** the gateway served the sitting `claude/fable` (the
 admission's `prefer: strongest`, homelab#3266/#3271, over a heavy list that reads `[opus, fable]`
@@ -164,7 +165,7 @@ drifted from `gateway/specs/README.md`.
 the worker PRs' reviewers later found? **Truth:** six gateway worker PRs built from intake bodies
 (#3260, #3264, #3324, #3327, #3336, #3337) plus a held-out stack Goal (private repo, not
 committed here); each blocking review finding classed A–E by the brief that is now
-[`gateway/intake-escape.md`](../../islands/intake/rules/intake-escape.md). **Method:** each Goal or single was
+[`islands/intake/rules/intake-escape.md`](../../islands/intake/rules/intake-escape.md). **Method:** each Goal or single was
 frozen as a case (bodies, human comments, edges, base sha); two lenses ran on each, as fresh
 sessions with no view of the PRs — a unit review (cross-issue, against the base) and the pinned
 specs reviewer's `rows.md` mapped onto the issue body with its masked first pass. Two brief
@@ -191,7 +192,7 @@ iterations (v0, v1) and one cross-model run, each finding scored against what me
   unchanged plus an input mapping.
 
 **Decided (operator, 2026-11-14).** Review live, platform first:
-[`gateway/intake.md`](../../islands/intake/rules/intake.md) §Review and repair — two lenses once each
+[`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md) §Review and repair — two lenses once each
 ([unit](../../islands/intake/rules/intake-review-unit.md), [rows](../../islands/intake/rules/intake-review-rows.md)), one
 author repair pass answering every finding by id, queue regardless, unresolved findings and
 advisories posted for the worker (the trial's one landed defect was an advisory nobody carried:
@@ -231,7 +232,7 @@ exception names the universal it breaks — #3302's allowlist contradicted a sib
    markers all key on an item) and the scan pod holds no bucket READER key, while an intake
    sitting is a batch over a pile. `agents/coordinator/island-intake-argo.yaml` runs daily at
    05:00Z (after the 03:30Z [deep dig](../agents/roles.md)): `intake-select.sh --source dig` →
-   one sitting (goal-decompose class) on `gateway/intake.md` → a `receipt.json` per run (the
+   one sitting (goal-decompose class) on `islands/intake/rules/intake.md` → a `receipt.json` per run (the
    ledger of ruled inputs) → one `/coordinate` ring when it queued. Spend is a budget knob
    (`INTAKE_DAILY_MAX`, the responder's cap shape), not code. Why the dig first: its
    `cause-found` findings reached a worker only through the seat (the 10-25 Go-catalog cause was
@@ -276,8 +277,8 @@ exception names the universal it breaks — #3302's allowlist contradicted a sib
 4. **The `⚑ gap` flag grammar for a closed work issue** (run 1's finding): rule 10 names a work
    issue; the island already uses `⚑ gap (date, homelab#N)` for residue. One form or the other
    belongs in the pinned text (allure-behavior-snippets), not here.
-5. **Other islands.** The brief's rules are island-agnostic; the §Island facts block is the
-   gateway's. oracle-fleet has the same shape (specs, reviewer, read map) — the second island is
+5. **Other islands.** The brief's rules are island-agnostic; §Island facts now names a per-island
+   facts file (`docs/intake/<island>.md`; the gateway's is `docs/intake/gateway.md`). oracle-fleet has the same shape (specs, reviewer, read map) — the second island is
    where the brief's generality is tested. **Facts + membership written for five platform islands**
    (agent-loop, substrate, dependency-upgrades, mgmt-box, router-pair): [`../intake/`](../intake/) +
    `intake-select.sh --island` (one table, first row wins); open until a sitting runs on one.

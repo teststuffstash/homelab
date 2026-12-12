@@ -58,5 +58,5 @@ Leaning (seat, not ruled): **A**, with **B** as the fallback if every deploy mus
 
 Whether the gateway stays an in-repo island or becomes its own repo, and how its rides get a
 docker daemon (`fixer.docker` is one switch per repo). Option A and B work either way. Rides and
-CI must run the same gates, so a ride-side skip (#3262) is not the route; #3088 holds the
-chart-fetch half.
+CI must run the same gates, so a ride-side skip (#3262) is not the route; #3088 closed the
+chart-fetch half (2026-11-22).
