@@ -33,7 +33,7 @@ it lacks, or a close with evidence — well enough that the operator reads PRs i
   human point, and an assembly has a codeowner read only where its paths are owned), the hard limits (no code, no PRs, never close a human-filed issue — by age
   for the operator's own since ADR-163, §Run 3 — ≤ 3
   queued per sitting, one `intake:` comment per ruling), and the island facts.
-- **The selector** — [`gateway/scripts/intake-select.sh`](../../gateway/scripts/intake-select.sh):
+- **The selector** — [`gateway/scripts/intake-select.sh`](../../islands/intake/scripts/intake-select.sh) (since moved to `islands/intake/scripts/`):
   the deterministic half, in the scan's own shape. Island membership (title, else every `Touches`
   entry under `gateway/**` through the one parser), no `agent/*` label, not a Goal or container,
   no standing `intake:` ruling. Fires at ≥ 3 unruled issues or the oldest ≥ 24 h; exit 2 when a

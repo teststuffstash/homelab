@@ -4,6 +4,8 @@
 > [patterns/app-owned-resources.md](patterns/app-owned-resources.md#buckets-keys-and-passwords-reposprovision-adr-169).
 > This page is the migration of the eleven LIVE stack-authored Workspaces and what stays open until it
 > is done. Transient: delete it (keep the ADR) once the last row is migrated and the whitelist is gone.
+>
+> _Tracked by: FU-326 ([`follow-ups.md`](follow-ups.md)) — status and next step live there._
 
 **The hole, until step 6 lands:** the `oracle`, `sleep` and `circles` AppProjects whitelist the
 cluster-scoped `tf.upbound.io/Workspace`, so a merged stack-repo Workspace runs any Terraform in
