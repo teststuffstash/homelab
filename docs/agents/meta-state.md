@@ -418,10 +418,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ OPEN GOALS / CONTAINERS (verdicts are the operator's):** #818 G-B HELD (4-clause verdict posted). #1302 G-G post-launch
   (#1311/#1334; RUM residual = FU-250). #1418 S8 stint closes after #2589. Newest: #3384 #3390 #3389 (top bullet).
 - **⚑ OPERATOR-OWED (one list, re-verified 2026-11-16):**
-  (2) Garage: prod is on **v2.5.0** since 2026-11-13 17:29Z (#3341 proposer, #3345 verbs, #3344 the bump —
+  (2) Garage: prod v2.6.0 since 2026-12-13 (#4233); backup LXC v2.6.0 via the box's apply_ansible.garage_backup (#4464/#4485) — lockstep now gated + detected. Earlier: prod was on **v2.5.0** since 2026-11-13 17:29Z (#3341 proposer, #3345 verbs, #3344 the bump —
   ONE-WAY, attended). Rulings: a one-way release = stop and escalate; v2 → v3 stays human. Owed by the seat: the
   verbs as PreSync/PostSync hooks with stop-and-page, no revert lease (#3358 fixed preflight/verify; its
-  node-by-node snapshot has not run live yet). Owed by a person: the backup LXC (`ansible/garage-backup.yml`, still v2.3.0).
+  node-by-node snapshot has not run live yet). 
   (3) Reads owed: #2183's three calls (`MgmtApplyDeferredByWindow` at 6 h; reconciler node windows hold the apply loop;
   `--admit-apply` apart from `--admit-reconciler` — the DEFERRED path is proven live 10-05); the `fu-mint-gate` trial
   verdict (replace it if it doesn't change behaviour); the ADR-142 re-read **2026-10-28** (gate-change PRs, lens
