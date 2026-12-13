@@ -16532,3 +16532,20 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   (THE BAR test 2; memory merge-path-floor) — a deflake is a subagent build if it resights. Gap "pr-wait misses a PR-body
   edit after CHANGES_REQUESTED and reads an older per-reviewer verdict" (#4427) is script work, not a skill gap — relayed
   to the seat as a build.
+
+## 2026-12-12 late → 2026-12-13 — second jail: platform security re-review + outsider-input fixes (filed from seat handoff 20261212-2350)
+
+- Operator /second-jail: "run security reviews subagents on all of the platform in a systematic way, store results in
+  teststuff repo not in public github" → 9 read-only reviewer subagents (no live probing) re-verified the 2026-10-24
+  review's surfaces and the new ones at homelab 119a12b85; a 10th consolidated → the PRIVATE teststuff repo
+  `docs/homelab-security-review-2026-12/` (cfed239). Totals: prior 4 fixed / 28 partial / 76 open; new 1 critical /
+  14 high / 22 medium / 25 low; 110 merged rows, 84 untracked. Details stay private until fixed.
+- Internet-reachable subset: the only outsider paths were fork PRs reaching the management box's unattended judges and
+  outsider issues reaching intake; zero PRs/issues ever from non-org accounts (positive control 3121 PRs).
+  → #4437 (both box timers judge only same-repo heads; mgmt-router-test 66/66), merged, live on the box's next pull.
+  → operator set homelab's issue + PR creation to collaborators-only by hand (read back COLLABORATORS_ONLY);
+  #4438 makes `scripts/github-tf.sh` set both policies on every public repo after apply, merged — takes effect on
+  the next host `github-tofu apply`.
+- Filing (primary): FU-331 minted (verdict sandbox egress, non-exploitable text). The "secret scanning + push
+  protection off on public repos" fu-new was held by fu-mint-gate as a bounded build: enable both for public repos in
+  `tofu/github` (PR) so the same host `github-tofu apply` that spreads #4438 carries it — relayed to the seat.

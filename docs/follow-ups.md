@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-331**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-332**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -85,6 +85,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       then arm oracle-iac#1247, then on the host `devbox run github-secrets-sync -- --repo
       teststuffstash/oracle-fleet`. After that: drop the `releaser` fallback from the five scripts, rotate
       `releaser` (four site CIs could read it until 12-12), add `registry-auth-test` to `ci.yaml`.
+- [ ] **FU-331** — **A management-box verdict sandbox has no egress limit.** Found by the private 2026-12 platform
+      security re-review (row GOV-N3; details stay there until fixed). Since #4437 only same-repo heads reach it, so
+      this is defence against a hostile agent-authored head. **Next:** list one verdict run's destinations, then an
+      owner-matched egress rule in the box's NixOS firewall allowing only those, inside a maintenance window.
 - [ ] **FU-325** — **Agent pods hold credentials where the model can print them; nothing watches transcripts for one.**
       Incident [2026-10-29](incidents/2026-10-29-worker-env-dump-to-breached-provider.md): a worker ran `printenv`
       into a prompt and a vendor notice told us 24 days later. The exposed key is rotated (#3684); the class is open.
