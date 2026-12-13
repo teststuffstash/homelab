@@ -84,7 +84,7 @@ received** (URL, headers, body) as much as on the response the gateway returned.
 | `upstream-403-edge` | 403 `text/plain` `error code: 1010` — Cloudflare's client-signature refusal (the 2026-10-17 self-latch) | 403 `upstream-edge-refused`; nothing marked |
 | `upstream-403-html` | 403 with an HTML block page (what opencode.ai's edge answered `Python-urllib`, probed live 2026-10-17) | 403 `upstream-edge-refused`; nothing marked |
 | `upstream-403-refused` | 403 with OpenRouter's harness-gate body (`… only available on agentic harnesses`, `failed_routing_step`) — no credential reason | 403 `upstream-refused`; the credential untouched |
-| `upstream-slow` | holds the response past the read timeout | timeout rows (connect 10 s / read 600 s) — 🚧 WIP, clock-faked only |
+| `upstream-slow` | the read passes the read timeout, clock-faked: the shared transport raises the read timeout before the request reaches the fake backend, which receives none | timeout rows (connect 10 s / read 600 s) — 🚧 WIP, clock-faked only |
 | `upstream-down` | the connection fails before any byte is sent (refused / DNS / reset — not a timeout) | 502 `upstream-unreachable` rows on every rail |
 | `upstream-stream-truncated` | `upstream-stream` cut after its first event: no usage, no terminal event (`data: [DONE]` / `message_stop`) | the stream-completeness rows (`no-terminal`) |
 | `upstream-stream-cut` | the status and a first chunk arrive, then the read fails (`RailTransport.cut[rail]` = `timeout` → `ReadTimeout`, `transport-error` → `RemoteProtocolError`) | the `timeout` / `transport-error` completeness rows |

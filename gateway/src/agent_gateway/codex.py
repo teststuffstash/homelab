@@ -4,7 +4,7 @@ spoken by the `codex` harness in the `responses` dialect at `POST /openai/v1/res
 Lit 2026-10-22 (FU-270) as the explicit canary cell: the deployed policy declares the rail for the
 `prober` role only (last in its list — only `harness: codex` speaks responses, so nothing lands on it
 by default). `create_app` wires a backend only when it is handed a credential `Store` + refresh
-`exchange` AND `CODEX_UPSTREAM` is set — production: the SQLite store seeded from the gateway's own
+`exchange` AND `CODEX_UPSTREAM` is set — production: the selected store's record (SQLite or Postgres) seeded from the gateway's own
 login (`devbox run codex-seed`), the native refresh. Without a backend the rail is a definitive
 credential miss: admission skips it (`credential-unresolved`) and the data plane answers 401
 `credential-unresolved`.

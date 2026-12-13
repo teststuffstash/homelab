@@ -402,11 +402,12 @@ ENDS = {  # the `chunks` cell → (chunks, event bound, stop_after)
     pytest.param("the consumer stops after the completed event, a trailer still queued", "completed", "the completed event", "the first chunk only", 1,
                  id="a consumer that stops after the terminal event keeps the terminal outcome ⚖"),
 ])
-async def test_relay_ends(chunks, expected_outcome, expected_bytes_out, expected_pulled, expected_closes):
+async def test_relay_ends(caplog, chunks, expected_outcome, expected_bytes_out, expected_pulled, expected_closes):
     world("policy-codex")
     row(chunks=chunks, expected_outcome=expected_outcome, expected_bytes_out=expected_bytes_out,
         expected_pulled=expected_pulled, expected_closes=expected_closes)
     raw, bound, stop_after = ENDS[chunks]
+    caplog.set_level("DEBUG")  # every logger, every level: the sanitised row reads them all
     with when(f"relay chunks {chunks} (event bound {bound or responses.MAX_EVENT_BYTES}" + (f", the consumer stops after {stop_after}" if stop_after else "") + ")"):
         obs, out, closes, pulled = await _drive(raw, bound or responses.MAX_EVENT_BYTES, stop_after)
     verdicts(
@@ -416,6 +417,9 @@ async def test_relay_ends(chunks, expected_outcome, expected_bytes_out, expected
         closes=(closes, expected_closes),
     )
     if chunks.startswith("one chunk, then"):
-        then_eq("observation carries no secret", "DUMMY-SECRET" in repr(obs), False)
+        # The fault's text is the secret: none of it may reach the observation, the client's bytes or a log line.
+        then_eq("no secret in the observation", "DUMMY-SECRET" not in repr(obs), True)
+        then_eq("no secret in the bytes the client got", b"DUMMY-SECRET" not in out, True)
+        then_eq("no secret in any log line", not any("DUMMY-SECRET" in r.getMessage() for r in caplog.records), True)
     if chunks.startswith("the consumer stops after the completed"):
         then_eq("usage counted", (obs.input_tokens, obs.output_tokens), (7, 3))

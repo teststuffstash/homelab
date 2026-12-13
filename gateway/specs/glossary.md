@@ -268,7 +268,8 @@ paragraph or a fixture.
 The `Store` seam the codex OAuth lifecycle runs behind — `lock()` / `load()` / `save()`, one
 account per store, the lock held across load → refresh → save, `save` atomic and durable
 ([GW-CODEX-OAUTH](endpoints/openai-responses.md#gw-codex-oauth)). Tests drive a FAKE (process-memory)
-implementation; production runs gateway-local SQLite in `GATEWAY_DB` (`sqlite_oauth.py`).
+implementation; production keeps the record in the store `GATEWAY_DB` selects — a SQLite file behind a
+`flock` (`sqlite_oauth.py`) or Postgres behind an advisory lock (`pg_oauth.py`).
 
 ## control plane / data plane
 

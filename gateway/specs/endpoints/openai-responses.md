@@ -44,7 +44,7 @@ admission reasons and the error envelope.
 | [GW-CODEX-ADMISSION](#gw-codex-admission) | `admission.reasons` | — | v0 — the verdict composed into the [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) walk; reservation is `⚑ gap` |
 | [GW-CODEX-USAGE-POLL](#gw-codex-usage-poll) | `headroom.poll` | — | v0 — the gateway polls its own account (operator ruling 2026-10-19); two alerts read its counter |
 | [GW-CODEX-UPSTREAM-HEADERS](#gw-codex-upstream-headers) | `headroom.upstream` | — | v0 — the second producer, read on the wire 2026-10-22 (the spike §The second ride) |
-| [GW-CODEX-OAUTH](#gw-codex-oauth) | `upstream.codex.auth`, `credential_errors` | `credential-store-unavailable`, `credential-recovery-required`, `credential-revoked`, `credential-refresh-uncertain`, `credential-invalid`, `credential-unresolved`, `credential-transient` | gateway-local SQLite with hash-gated seed recovery; live durability remains unverified |
+| [GW-CODEX-OAUTH](#gw-codex-oauth) | `upstream.codex.auth`, `credential_errors` | `credential-store-unavailable`, `credential-recovery-required`, `credential-revoked`, `credential-refresh-uncertain`, `credential-invalid`, `credential-unresolved`, `credential-transient` | the record in the selected store (SQLite behind a `flock`, Postgres behind an advisory lock) with hash-gated seed recovery; live durability remains unverified |
 | [GW-CODEX-REFRESH](#gw-codex-refresh) | `refresh` | `credential-revoked`, `credential-refresh-uncertain`, `credential-recovery-required` | native transport wired; the deployed policy declares the rail (2026-10-22) |
 | [GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve) (owned there) | `input.body.model` | `model-not-session` | linked — exact on this rail |
 | [GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary) (owned there) | `input.headers.authorization` | `session-unknown`, `session-expired`, `session-released` | linked |
@@ -105,7 +105,7 @@ Every requirement of this page, in reading order; the section flowcharts below l
 | [GW-CODEX-ADMISSION](#gw-codex-admission) | the account | v0 — reservation is `⚑ gap` |
 | [GW-CODEX-USAGE-POLL](#gw-codex-usage-poll) | the account | v0 |
 | [GW-CODEX-UPSTREAM-HEADERS](#gw-codex-upstream-headers) | the account | v0 |
-| [GW-CODEX-OAUTH](#gw-codex-oauth) | the credential | gateway-local SQLite with hash-gated seed recovery; live durability remains unverified; cross-process fencing `⚑ gap` (FU-271) |
+| [GW-CODEX-OAUTH](#gw-codex-oauth) | the credential | the record in the selected store (SQLite behind a `flock`, Postgres behind an advisory lock) with hash-gated seed recovery; live durability remains unverified |
 | [GW-CODEX-REFRESH](#gw-codex-refresh) | the credential | native transport wired; the deployed policy declares the rail (2026-10-22) |
 
 ## The ride — the request, the stream, its capture
@@ -141,8 +141,12 @@ flowchart LR
 
 The `codex` rail serves one shape: **streaming** Responses with **`store: false`** and an
 **array** `input` — what the pinned Codex CLI sends (`experiments/codex-rail/evidence.json`). Any
-other mode is a 400 before the credential is touched. The body's `model` must equal the session's
-wire id exactly (absent = filled, as on every rail). Upstream: `<CODEX_UPSTREAM>/responses` — the
+other mode is a 400 before the credential is touched: `stream: false` or `store: true` is
+`responses-mode-unsupported`, a non-array `input` is `responses-input-invalid`, a body that is not a
+JSON object is `malformed-body`. The body's `model` must equal the session's wire id exactly (absent =
+filled, as on every rail); another model is 403 `model-not-session`. A request with no session token
+is 401 `session-unknown`; a codex session on another dialect's path, or another rail's session on
+this path, is 501 `dialect-unsupported-on-rail`. None of these reaches the backend. Upstream: `<CODEX_UPSTREAM>/responses` — the
 upstream base has **no default**; the deployment selects the native Codex backend
 `https://chatgpt.com/backend-api/codex` (operator ruling 2026-10-19). SIWC is unselected. The
 upstream base header set is **complete and fixed**, with the bounded [turn
@@ -156,8 +160,21 @@ the terminal event and counts its `usage` **once** into the four token classes (
 cache-write class, `out` = `output_tokens`; missing or malformed usage is unknown — nothing
 counted, never a zero claimed). `response.failed` / `response.incomplete` / `error` keep their own
 outcome; EOF or `[DONE]` without a terminal is **truncated**; an invalid or oversized event **ends
-the stream** before its bytes reach the client ⚖ (the client's own completion check sees the
-missing terminal; the gateway never invents an event). Upstream is closed exactly once on every
+the stream**. An event is **invalid** when its `data` is not JSON or not a JSON object, when a
+terminal event's `response` is not an object, or when a `response.completed` event's
+`response.status` is anything but `completed` — a terminal whose status contradicts its type (events
+after the first terminal, and `[DONE]`, are not parsed). It ends the stream before its bytes reach the client ⚖ (the client's own completion check sees the
+missing terminal; the gateway never invents an event). The request row records the stream's
+outcome as a status: `completed`, `failed` and `incomplete` as 200; `truncated`, `protocol-error`
+and `transport-error` as 502 (the client got 200 and bytes; the break is the gateway's); `cancelled`
+as 499. A request whose usage is unknown records 0 in each of the four token classes — nothing
+counted, not a claimed zero.
+Upstream answers that are not a relayed stream: 401 / 403 → 502 `upstream-auth` (the body never
+read); any other non-200 but 429 — a 5xx, a redirect, which is never followed — → 502
+`upstream-http-error`; a 200 whose `content-type` is present and not `text/event-stream` → 502
+`upstream-content-type`; a 429 passes through with its body and its `retry-after` (30 when the
+backend sends none); a connection that fails → 502 `upstream-unreachable`; a read past the read
+timeout → 504 `upstream-timeout`. Upstream is closed exactly once on every
 path — completion, failure, client cancellation — and a generation is never retried once a byte
 reached the client.
 
@@ -260,7 +277,8 @@ with no state); `client_state?`, `replay?`, `backend_calls?` as above.
 Legend: `upstream` = the fake backend's behaviour ([worlds](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy));
 `client_bytes?` = the client's bytes against the upstream's; `outcome?` = the relay outcome the
 log line carries; `tokens?` = `in / cache_read / cache_write / out` recorded on the session's one
-request; `status?` = the recorded status.
+request (`0 / 0 / 0 / 0` on an unknown usage = nothing counted, not a claimed zero); `status?` = the
+recorded status (502 for a stream that ends `truncated` or `protocol-error`).
 
 | description | upstream | client_bytes? | outcome? | status? | tokens? |
 |---|---|---|---|---|---|
@@ -275,9 +293,10 @@ request; `status?` = the recorded status.
 #### Upstream failures
 
 Legend: `upstream` as above (`upstream-down` = the connection fails before any byte;
-`upstream-slow` = the read passes the read timeout, clock-faked); `code?` = the error envelope's
+`upstream-slow` = the read passes the read timeout, clock-faked: the fake transport raises the read
+timeout itself, before the request reaches the backend, so the backend receives none); `code?` = the error envelope's
 code (`—` = not an error envelope: the upstream body passes through); `retry_after?` = the
-`retry-after` header the client received.
+`retry-after` header the client received (the `upstream-429` fake sends `retry-after: 30`).
 
 | description | upstream | status? | code? | retry_after? | upstream_calls? |
 |---|---|---|---|---|---|
@@ -327,6 +346,10 @@ closes.
 | [DONE] alone is truncation | `data: [DONE]` | `truncated` | `unknown` | `identical` | 1 |
 
 #### The relay seam: the stream ends
+
+A transport fault mid-stream is **sanitised**: the stream ends at the bytes already relayed, the
+outcome is the fixed `transport-error`, and the fault's own text reaches neither the observation, the
+client's bytes nor any log line.
 
 Legend: `chunks` as above; `bytes_out?` = what reached the consumer (`none` = not a byte of it);
 `pulled?` = the chunks pulled from upstream (`all`; `the first chunk only`); `closes?` = upstream
@@ -400,7 +423,8 @@ equal across all four boundaries of a session; numbers, booleans and structure s
 keep their presence and type. It is **bounded**: `CODEX_CAPTURE_MAX_BYTES` per request (default
 256 KiB); overflow writes one `truncated` marker and the bundle says `complete: false` — a missing
 record is never an observed absence; a ride the gateway itself refuses persists its `client-response`
-too, and concurrent requests of one session (a side call beside the main stream) persist back to
+too; the `client-response` record carries the answer's status and outcome (the refusal code for a
+refusal, `rate-limited` for a passed-through 429), and concurrent requests of one session (a side call beside the main stream) persist back to
 back under their own `request` ordinal. Records persist in the gateway's own store (table `captures`,
 `CODEX_CAPTURE_RETENTION_DAYS`, default 7) and are read back as one
 [capture bundle](../glossary.md#capture-bundle) by `GET /sessions/{id}/capture` under the session's
@@ -505,12 +529,16 @@ Goal homelab#4465 pin 3) — ⚖ a restart onto the fail-open `:memory:` store
 ([GW-HEALTH](health.md#gw-health)) forgets it, as that store forgets the sessions (the alternative, a
 second durable home for one snapshot, outlives the store it gates). Freshness (`max_age_s`), the ceiling and the window profile are policy
 (`rails.codex.headroom`) ⚖ — never code literals. Verdicts: `admit`, `quota-unknown`,
-`quota-stale` (past freshness, a clock rollback, or a window's reset passed — a reset passing is
+`quota-stale` (aged at or beyond `max_age_s`, a clock rollback, or a window's reset passed — a reset passing is
 not evidence capacity returned), `quota-limited` (a window at or above the ceiling, or the
 explicit `limited` flag). A report's `observed_at` is invalid (`quota-time-invalid`) when it is
 not a finite number, lies in the future, or is aged at or beyond `max_age_s` at the moment it is
 offered; validity is checked before ordering, so an invalid report is never `quota-out-of-order`
-and the snapshot never holds a report that would already be stale.
+and the snapshot never holds a report that would already be stale. The rest of a report is `quota-invalid` unless: it is an object;
+its `source` is one of `poll`, `upstream`, `jail`; `limited` is a boolean; and `windows` holds
+exactly one entry per profile window, each with a finite `used_percent` in 0–100 (held as the
+fraction `used_percent / 100`), a finite `resets_at` still in the future, and a window key in the
+profile.
 
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** — the
 experiment's fixture profile: `max_age_s` 120, ceiling 0.95, the 300- and 10080-minute windows;
@@ -682,15 +710,27 @@ answered.
 
 The gateway polls the account usage endpoint **itself** — the one credential owner observes its
 own account (the operator ruling of 2026-10-19: the account is enrolled in the gateway, so no second
-reader holds its token). Every `poll_interval_s` (policy, required, strictly below `max_age_s` so a
-healthy schedule never goes stale ⚖) one `GET CODEX_USAGE_URL` (no default; unset = no poll, the
-rail stays `quota-unknown`) goes out with `authorization: Bearer <access_token>` and
-`chatgpt-account-id`, through `Lifecycle.acquire()` — so a poll inside the refresh margin rotates
+reader holds its token). Every `poll_interval_s` (policy, required, a finite number strictly above 0
+— else a `PolicyError` at load — and strictly below `max_age_s` so a healthy schedule never goes
+stale ⚖) one `GET CODEX_USAGE_URL` (no default; unset = no poll, the
+rail stays `quota-unknown`) goes out with `authorization: Bearer <access_token>`,
+`chatgpt-account-id` and `accept: application/json`; the first poll goes out as soon as the
+schedule starts, before the first interval ⚖ (a restart needs a fresh observation — the alternative,
+waiting one interval, leaves the rail `quota-unknown` that long). Each poll goes through `Lifecycle.acquire()` — so a poll inside the refresh margin rotates
 the credential exactly like a request would, under the same lock. The answer is translated into a
 [headroom report](../glossary.md#headroom-report) (`source: poll`, `observed_at` = now):
 `rate_limit.limit_reached || !allowed` → `limited`; each of `primary_window` / `secondary_window` →
 `{used_percent, resets_at: reset_at, window_minutes: limit_window_seconds / 60}` (the native
-client's basis is the absolute `reset_at`, so is this one's ⚖). A null window is **omitted**, which
+client's basis is the absolute `reset_at`, so is this one's ⚖). The translation refuses as
+`quota-invalid`: a `rate_limit` that is not an object; an `allowed` or `limit_reached` that is not a
+boolean; a present window that is not an object, or whose `used_percent`, `limit_window_seconds` or
+`reset_at` is not a JSON integer (`20.5` and `"soon"` are not); a span that is not a positive whole
+number of minutes. Before that, the answer itself is bounded at 64 KiB ⚖ (a usage payload is well
+under 1 KiB; the alternative, an unbounded read, lets a misbehaving endpoint fill memory): a 200
+whose `content-type` is not `application/json`, whose body exceeds the bound, or whose body does not
+parse as JSON is counted `upstream-content-type`. A non-200 answer is not read: 401 / 403 is `upstream-auth`, any
+other status (429 included) `upstream-http-error`; a connection that fails is `upstream-unreachable`,
+a request past its 10 s timeout `upstream-timeout`. A null window is **omitted**, which
 the profile check refuses whole — a missing window is unknown, never zero. The payload shape is the
 2026-10-22 observation (the spike §Live usage payload shape; `tests/fixtures/codex-usage-observed.json`
 mirrors it with synthetic values); the identity fields it carries (`account_id`, `email`, `user_id`)
@@ -851,7 +891,7 @@ Legend: `arranged` = the answer or the policy the row reads under; `counter?` = 
 
 ```mermaid
 flowchart LR
-  SEED["ESO-mounted seed\nSHA-256 gated import"] --> ST["the SQLite record\nready / refreshing / revoked"]
+  SEED["ESO-mounted seed\nSHA-256 gated import"] --> ST["the store's record\nready / refreshing / revoked"]
   ST --> L{"acquire:\ninside refresh_margin_s?"}
   L -->|no| TOK["the stored access token"]
   L -->|yes| M["persist refreshing"]
@@ -860,7 +900,7 @@ flowchart LR
   EX -->|invalid_grant, 401| REV["revoked"]
   EX -->|anything else| UNC["refreshing stays\ncredential-recovery-required"]
   click SEED href "#gateway-local-durable-ownership-operator-ruling-2026-10-19" "Durable ownership" _self
-  click ST href "#gateway-local-durable-ownership-operator-ruling-2026-10-19" "Durable ownership" _self
+  click ST href "#fencing-across-processes" "Fencing across processes" _self
   click L href "#a-rotation" "A rotation" _self
   click TOK href "#a-rotation" "A rotation" _self
   click M href "#a-store-fault" "A store fault" _self
@@ -881,54 +921,157 @@ next call reloads. The lifecycle returns the stored access token while it is mor
 `refreshing` **before** contacting upstream, exchanges once, and returns the replacement only after
 saving it `ready`. A persisted `refreshing` — a crash, an uncertain exchange, an invalid
 replacement — fails closed as `credential-recovery-required` and is never retried automatically
-(replaying a rotated refresh token is the one unrecoverable move). An authoritative revocation
-persists `revoked`. No failure carries a credential in its message, its exception chain or any
+(replaying a rotated refresh token is the one unrecoverable move). The acquire that meets the
+fault answers its own code first: an exchange that raised anything but a revocation is
+`credential-refresh-uncertain`; a replacement that is not a valid credential for the same account
+(another account, a CR/LF in a token, a non-finite or already-past expiry, none at all) is
+`credential-invalid`; a store fault is `credential-store-unavailable`. An authoritative revocation
+persists `revoked` and answers `credential-revoked`, as does every later acquire. No failure carries a credential in its message, its exception chain or any
 repr. The deployed policy declares the rail since 2026-10-22 (every role lists it since 2026-10-23).
 
 On the data plane a lifecycle failure answers before upstream is contacted:
-`credential-store-unavailable` → 503 with `retry-after` (the store may answer next time); every
+`credential-store-unavailable` → 503 with `retry-after` = the policy's `defer_retry_s` (60 in
+`policy-codex`, the loader's default; the store may answer next time); every
 other code → 401 with that code (a durable state only an operator act changes). At admission the
 durable state is read without refreshing: `ready` admits, `revoked` / `refreshing` skip the rail
-(`credential-unresolved`), a store that does not answer is 503 `credential-transient`.
+(`credential-unresolved`), a rail with no credential backend at all is the same definitive miss
+(`credential-unresolved`), a store that does not answer is 503 `credential-transient` — except that
+on Postgres a `refreshing` marker whose fence a live owner holds reads `ready`
+([§Postgres faults around the fence](#postgres-faults-around-the-fence)).
 
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** —
 `refresh_margin_s` 30; the stored credential 1 s from expiry, its rotation 2000 s away; the FAKE
 store (`MemoryStore`, process memory with injectable save failures) at the `oauth.Lifecycle` seam
-and behind the gateway; the durable-ownership rows run a real SQLite store on a temporary path;
-the deployed-policy row reads a committed file, not the world.
+and behind the gateway; the durable-ownership, fencing and Postgres-fault rows run a real store — `sqlite` (a file
+on a temporary path) or `postgres` (a fresh database on the throwaway Postgres 18.6 server the gateway
+devbox starts, as [GW-STORE](health.md#gw-store)'s rows do); the deployed-policy row reads a committed
+file, not the world.
 
 #### Gateway-local durable ownership (operator ruling 2026-10-19)
 
-`CODEX_UPSTREAM` plus `CODEX_SEED_FILE` wires SQLite and the native refresh transport.
-The ESO-mounted seed is a JSON record with the four credential fields above. Infisical
-holds only the seed; SQLite in `GATEWAY_DB` owns rotations. No write-back.
-Each lock checks the mounted file's SHA-256; unchanged bytes are not decoded/imported again.
+`CODEX_UPSTREAM` plus `CODEX_SEED_FILE` wires the record into the store `GATEWAY_DB` selects
+([GW-STORE](health.md#gw-store): a path is SQLite, a `postgresql://` URI is Postgres) and the native
+refresh transport. The ESO-mounted seed is a JSON record with the four credential fields above.
+Infisical holds only the seed; the store owns rotations. No write-back.
+Each lock checks the mounted file's SHA-256 (on Postgres the admission read compares it too and
+takes the fenced path when it differs); unchanged bytes are not decoded/imported again.
 A changed valid seed atomically replaces record and hash, including a recovery marker.
-A missing seed after import preserves the record. Invalid/oversized seeds fail closed.
+Unverified — no row of this table: a missing seed after import preserves the record, and an invalid
+or oversized seed fails closed (`credential-store-unavailable`).
 ⚖ Seed bound: 64 KiB. ⚖ A changed seed is also the recovery operation: it replaces a persisted
 `refreshing` marker (the former "lost-rotation recovery", "production write-back" and "refresh
 production wiring" gap rows close here — recovery is an operator re-seed with a fresh login,
-never a gateway write-back). A POSIX file lock spans load/exchange/save; each SQLite FULL-synchronous
-transaction commits independently so the marker survives process exit. Single replica,
-Recreate on the PVC; distributed fencing remains FU-271. No credential memory fallback.
+never a gateway write-back). On SQLite a POSIX file lock spans load/exchange/save and each
+FULL-synchronous transaction commits independently, so the marker survives process exit; on Postgres
+the fence and the commits are [the next section's](#fencing-across-processes). The seed rule is one
+on both backends. No credential memory fallback, and no fallback from Postgres to a file.
 
-Legend: `sequence` = what happens to the store, in order; `result?` = the durable state read back
+Legend: `store` = the backend (`sqlite` = a file on a temporary path, `postgres` = a fresh database on
+the throwaway server); `sequence` = what happens to the store, in order; `result?` = the durable state read back
 (or the failure code); `refresh_token?` = WHICH refresh token the record holds, by name (`seed`,
 `rotation`, `reseed`); `imports?` = the seed imports the last owner made (`—` = not read).
 
-| description | sequence | result? | refresh_token? | imports? |
+| description | store | sequence | result? | refresh_token? | imports? |
+|---|---|---|---|---|---|
+| seed once | `sqlite` | `an empty database, a mounted seed` | `ready` | `seed` | 1 |
+| seed unchanged is not imported again | `sqlite` | `rotate, restart on the same seed bytes` | `ready` | `rotation` | 0 |
+| changed seed replaces ⚖ | `sqlite` | `rotate and leave a refreshing marker, reseed, restart` | `ready` | `reseed` | 1 |
+| restart recovers state | `sqlite` | `rotate, revoke, restart` | `revoked` | `rotation` | 0 |
+| crash between exchange and save ⚖ | `sqlite` | `the child exits in the exchange; the parent acquires; reseed; acquire` | `refreshing, then credential-recovery-required, then ready after the reseed` | `reseed` | 1 |
+| memory fallback is refused | `sqlite` | `a :memory: store path` | `credential-store-unavailable` | — | — |
+| seed once on Postgres | `postgres` | `an empty database, a mounted seed` | `ready` | `seed` | 1 |
+| seed unchanged is not imported again on Postgres | `postgres` | `rotate, restart on the same seed bytes` | `ready` | `rotation` | 0 |
+| changed seed replaces on Postgres ⚖ | `postgres` | `rotate and leave a refreshing marker, reseed, restart` | `ready` | `reseed` | 1 |
+| restart recovers state on Postgres | `postgres` | `rotate, revoke, restart` | `revoked` | `rotation` | 0 |
+| crash between exchange and save on Postgres ⚖ | `postgres` | `the child exits in the exchange; the parent acquires; reseed; acquire` | `refreshing, then credential-recovery-required, then ready after the reseed` | `reseed` | 1 |
+| an unreachable database is the store class | `postgres` | `a URI to a database that does not exist` | `credential-store-unavailable` | — | — |
+
+#### Fencing across processes
+
+Two gateway processes on one store never both refresh. On Postgres, `lock()` takes
+`pg_advisory_lock` on the record's key on the owner's own connection — dedicated, not the gateway
+store's, which keeps answering session writes while the lock is held through the exchange — and
+releases it after the save; each `save` is its own transaction, committed with `synchronous_commit =
+on` before it returns. A connection that is lost releases the lock server-side; the next owner reads
+what the dead one committed (`refreshing` fails closed, the crash row above). unverified — no row
+exercises TCP (the test server listens on a unix socket, where Postgres ignores these and reads the
+server-side ones as 0): TCP keepalives (10 s idle, 5 s interval, 3 probes) and a 30 s
+`tcp_user_timeout`, set on BOTH ends of each store connection — the client's libpq options and the
+server backend's `tcp_keepalives_idle` / `_interval` / `_count` / `tcp_user_timeout`, set per session,
+since the advisory lock lives in the server backend and outlives a vanished holder until that end's
+keepalive fires — make a vanished peer's session — and its
+lock — end in well under a minute rather than the kernel's two-hour default. ⚖ A session-level lock
+with per-save commits, not one transaction holding `pg_advisory_xact_lock` across load → exchange →
+save: that transaction would roll the write-ahead `refreshing` marker back with a crash mid-exchange,
+and the next owner would replay a rotated refresh token — the one unrecoverable move.
+
+Legend: `store` as above; `owners` = how many processes acquire at the same instant (a barrier), each
+with its own store client — its own file descriptor (SQLite) or its own connection (Postgres) — on a
+record the seed made `ready`, 1 s from expiry (clock 1000, inside the 30 s margin, so every owner that
+loads it unfenced would refresh); `exchange` = what each process's exchange does when called (it counts
+itself in shared memory first); `results?` = what each owner's `acquire()` returned (`both owners get
+the rotation` = every owner returned the exchange's credential); `exchanges?` = exchange calls across
+all owners; `state?` = the durable state after, and which credential a `ready` record holds
+(`rotated` = the exchange's).
+
+| description | store | owners | exchange | results? | exchanges? | state? |
+|---|---|---|---|---|---|---|
+| two processes on one SQLite file never both refresh | `sqlite` | 2 | `the rotation, after 0.3 s` | `both owners get the rotation` | 1 | `ready, rotated` |
+| two processes on one Postgres never both refresh ⚖ | `postgres` | 2 | `the rotation, after 0.3 s` | `both owners get the rotation` | 1 | `ready, rotated` |
+
+#### Postgres faults around the fence
+
+The wait for the fence is bounded: `lock_timeout` on the owner's connection is `lock_wait_s`
+(production 30 s, longer than one whole exchange — the native refresh's 10 s per phase — so a waiter
+behind a live refresh still gets the rotation); a wait that runs out answers
+`credential-store-unavailable`, the retriable class. ⚖ Bounded at 30 s; the alternatives are an
+unbounded wait (a holder whose node vanished blocks every acquire until its session is reaped) or a
+bound shorter than an exchange (a waiter behind a healthy refresh answers 503).
+
+The admission read (`status()`) does not take the fence: it reads the state on a second connection of
+the owner's own. A `refreshing` marker is told apart by the fence itself — a non-blocking
+`pg_try_advisory_lock` that fails means a live owner is mid-refresh, read as `ready` (the ride's
+`acquire()` then waits for the rotation within the bound, as the fenced read always waited); one that
+succeeds means no owner is finishing the marker, and the state is re-read under it and answered as
+stored. ⚖ A live holder's marker reads `ready`; the alternative, deferring every admission while
+another process refreshes (`credential-unresolved` for a second or so), defers healthy work and logs
+it as a credential fault. With no record yet, or a mounted seed whose bytes differ from the imported ones, the read takes
+the fenced path, where the import runs. ⚖ A read without the fence; the alternative, the fenced read
+moved off the event loop (`asyncio.to_thread`), still holds every codex admission for as long as
+another process refreshes.
+
+An unlock that fails after the body already failed ends the session (which releases the lock) and
+keeps the body's failure: a definitive code is never replaced by the store class. A connection the
+server ended while idle — a restart, a switchover — still looks open until used; the first statement
+of a call, before any lock is held, is retried once on a fresh connection. ⚖ Retried before the lock
+only; the alternative, no retry, fails one real request per switchover, and a retry after the lock is
+taken could repeat a write the server committed.
+
+Legend: `fault` = what is true of the Postgres store when the call is made (`another connection holds
+the lock` = a second connection, standing in for another gateway process, takes the record's advisory
+lock and keeps it for 10 s; the record is the seed's, `ready`, 1001 s expiry); `call` = the store
+call (`status()` = the admission read; `acquire()` = the ride's credential read at clock 1000, inside
+the 30 s margin, except the stale-connection row's clock 0, outside it; `lock_wait_s 0.5` = the
+owner's bound for that row, every other row 30 s); `answer?` = what the call returned (`ready` =
+admissible, a code = that failure, `the stored credential` = the seed's credential, no exchange);
+`a marker says refreshing` = the record saved `refreshing` first, as an owner does before its exchange;
+`returned?` = when the call returned relative to the holder (`while the lock is still held` = before
+the 10 s were up; `—` = no holder in the row).
+
+| description | fault | call | answer? | returned? |
 |---|---|---|---|---|
-| seed once | `an empty database, a mounted seed` | `ready` | `seed` | 1 |
-| seed unchanged is not imported again | `rotate, restart on the same seed bytes` | `ready` | `rotation` | 0 |
-| changed seed replaces ⚖ | `rotate and leave a refreshing marker, reseed, restart` | `ready` | `reseed` | 1 |
-| restart recovers state | `rotate, revoke, restart` | `revoked` | `rotation` | 0 |
-| crash between exchange and save ⚖ | `the child exits in the exchange; the parent acquires; reseed; acquire` | `refreshing, then credential-recovery-required, then ready after the reseed` | `reseed` | 1 |
-| memory fallback is refused | `a :memory: store path` | `credential-store-unavailable` | — | — |
+| the admission read does not wait for the fence ⚖ | `another connection holds the lock and keeps it` | `status()` | `ready` | `while the lock is still held` |
+| a holder that never releases bounds the waiter ⚖ | `another connection holds the lock and keeps it` | `acquire(), lock_wait_s 0.5` | `credential-store-unavailable` | `while the lock is still held` |
+| a refresh in flight elsewhere stays admissible ⚖ | `another connection holds the lock while a marker says refreshing` | `status()` | `ready` | `while the lock is still held` |
+| a marker no owner is finishing is not admissible | `a marker says refreshing; nobody holds the lock` | `status()` | `credential-recovery-required` | — |
+| a failed unlock keeps the body's failure | `the record is revoked; the server ends the session inside the body, so the unlock fails` | `acquire()` | `credential-revoked` | — |
+| a stale connection is reconnected once before the lock ⚖ | `the server ended the store's idle connection (a restart, a switchover)` | `acquire()` | `the stored credential` | — |
 
 #### A rotation
 
-Legend: `store` = the record when the row starts (`ready, 1 s from expiry` = inside the margin);
-`exchange` = what the exchange returns (`—` = never called); `result?` = what `acquire()`
+Legend: `store` = the record when the row starts (`ready, 1 s from expiry` = inside the margin),
+then any acquire made before the one the row judges (`acquired once (the rotation)` = one acquire
+that exchanges the rotation, its call counted in `exchanges?`); `exchange` = what the exchange returns, per call in order (`—` = never called); `result?` = what `acquire()`
 returned; `exchanges?` = exchange calls; `state?` = the durable state after, and which credential
 a `ready` record holds (`rotated` = the exchange's; `unchanged` = the one it started with).
 
@@ -937,7 +1080,7 @@ a `ready` record holds (`rotated` = the exchange's; `unchanged` = the one it sta
 | concurrent owners share one rotation | `ready, 1 s from expiry; 16 owners at once` | `the rotation` | `every owner gets the rotation` | 1 | `ready, rotated` |
 | a fresh credential is returned without refresh | `ready, 100 s from expiry` | — | `the stored credential` | 0 | `ready, unchanged` |
 | the marker is durable before the exchange | `ready, 1 s from expiry` | `the rotation` | `the rotation` | `1 — it saw refreshing` | `ready, rotated` |
-| the next refresh uses the persisted rotation | `rotated once, 10 s from the rotation's expiry` | `a third credential` | `the third credential, exchanged from the rotated one` | 2 | `ready` |
+| the next refresh uses the persisted rotation | `ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry` | `the rotation, then a third credential` | `the third credential, exchanged from the rotated one` | 2 | `ready` |
 | no record or failure shows a credential | `the stored credential, its record, a Failure` | — | `no DUMMY-SECRET in reprs, messages or tracebacks` | — | — |
 
 #### A store fault
@@ -1005,10 +1148,6 @@ order is the weekly knob (operator ruling 2026-10-23 —
 [GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harness-follows-the-cell)); the
 metered `openrouter` rail walks LAST except for the `prober`, whose probes are that rail's.
 
-| description | input | v0 answer | the gap |
-|---|---|---|---|
-| "⚑ gap: cross-process fencing" | two gateway replicas | one replica only (ADR-139) | distributed fencing — FU-271 |
-
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "GW-CODEX-OAUTH.md"
@@ -1019,7 +1158,7 @@ metered `openrouter` rail walks LAST except for the `prober`, whose probes are t
 
 The native Codex refresh transport is an injectable callable for [GW-CODEX-OAUTH](#gw-codex-oauth),
 not a login/import operation and not the SIWC token-sharing profile. Production wires it beside the
-SQLite store when `CODEX_UPSTREAM` and `CODEX_SEED_FILE` are set (`__main__.py`; [§Gateway-local durable ownership](#gateway-local-durable-ownership-operator-ruling-2026-10-19)).
+store `GATEWAY_DB` selects (SQLite or Postgres) when `CODEX_UPSTREAM` and `CODEX_SEED_FILE` are set (`__main__.py`; [§Gateway-local durable ownership](#gateway-local-durable-ownership-operator-ruling-2026-10-19)).
 The [profile investigation](../../../docs/spikes/codex-subscription-rail.md#upstream-profile-investigation--2026-10-17-fu-270)
 explains why these profiles must stay separate (FU-270).
 

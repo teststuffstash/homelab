@@ -64,7 +64,7 @@ from agent_gateway.store import Store, is_postgres
 # - Isolation: the template is only ever read (copied); each test gets its own file. A path that
 #   already exists (restart/migration/corrupt/read-only cases) and ":memory:" take the real path.
 # - Parallel workers: built per process in its own mkdtemp dir, so xdist workers never share it.
-#   Lazy, so a spawned child that imports this module but opens no Store (test_codex_sqlite's
+#   Lazy, so a spawned child that imports this module but opens no Store (test_codex_oauth_store's
 #   crash worker, which leaves by os._exit and skips atexit) builds nothing and leaks nothing.
 # - A failed copy (unwritable/missing dir) falls through to the real __init__ and its fail-open.
 _store_init = Store.__init__
