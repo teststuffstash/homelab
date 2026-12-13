@@ -457,7 +457,7 @@ A firmware MAJOR (26.7 → 27.1) never moves test VM 9110: its `baseline` is pro
 there would judge every router PR on firmware prod does not run. The major is tried on the drill's
 throwaway VM instead — `bash scripts/opnsense-drill.sh --major <X.Y> [--ref <rev>]`:
 
-- **build** as the plain drill (prod's series head), then a stage **upgrade** — the bootstrap's
+- **build** at the series head (unlike the plain drill, which builds prod's release — §What the drill builds), then a stage **upgrade** — the bootstrap's
   `upgrade-major` (`OPN_TEST_MAJOR`, ephemeral VMs only): the router's own check must offer exactly
   that major (`status: upgrade`), then `firmware/upgrade` by the official path (§The official update
   path: ~3 reboots, API down for minutes), judged by outcome (`firmware/info` names the new series),

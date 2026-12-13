@@ -214,7 +214,7 @@ classes:
   - id: 14
     name: Router firmware (OPNsense)
     extract: opnsense_firmware
-    where: "nothing pinnable — the mirror serves only each series' head; git declares the SERIES: `scripts/opnsense-test-vm-bootstrap.sh` `SERIES` (the SERIES, `26.7` — never a point: the bootstrap converges on whatever head the mirror serves, #2501 after two head moves broke every build) and `NANO_VERSION` = `tofu/opnsense-test.tf` `var.opnsense_test_nano_version` (the birth image, one nano per major). Inside a series the policy is latest; the live build is a reading, not a pin (docs/opnsense-test-vm.md §The official update path)"
+    where: "nothing pinnable in git — the mirror's `latest` serves only each series' head (each release also keeps a frozen `MINT/<release>` repo, which the rebuild drill builds prod's LIVE-READ release from, OPN_TEST_POINT — no git pin); git declares the SERIES: `scripts/opnsense-test-vm-bootstrap.sh` `SERIES` (the SERIES, `26.7` — never a point: the test VM converges on whatever head the mirror serves, #2501 after two head moves broke every build) and `NANO_VERSION` = `tofu/opnsense-test.tf` `var.opnsense_test_nano_version` (the birth image, one nano per major). Inside a series the policy is latest; the live build is a reading, not a pin (docs/opnsense-test-vm.md §The official update path)"
     manager: "none — no Renovate, by ruling (operator 2026-09-29: the official update path; `opnsense/core` tags precede packages and hotfix `_N` builds have no tag)"
     proof_head_prefixes: []
     proof_paths: []
