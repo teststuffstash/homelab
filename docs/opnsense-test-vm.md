@@ -31,7 +31,9 @@ so `baseline` took the official check → update (12 packages, no reboot), and p
 path the same morning in window seat-1790760478-4482 (14 packages, 16 s, no reboot). On 2026-10-11 the
 head moved again (`26.7.6_3`) and the hand-started drill failed its build the same way — the bootstrap
 now declares the SERIES and runs `update` passes until the version stops moving, so a head move is
-never a build failure again; prod (26.7.5) follows on its own attended window. Prod's other
+never a build failure again; prod (26.7.5) follows on its own attended window. (Only `latest` is
+head-only: each release also keeps a frozen `MINT/<release>` repo, which the rebuild drill builds
+from — §What the drill builds.) Prod's other
 plugins (`os-isc-dhcp`, `os-tftp`) are not installed: no play touches them.
 
 **`os-frr` 2.0 (26.7.7, met on the 2026-10-26 rebaseline):** the neighbour model dropped
@@ -192,7 +194,8 @@ build → probe-setup → converge → probe → compare → destroy) and the en
 
 - **build** reuses the test VM's bootstrap: its `create`/`destroy` verbs make the tofu-shaped VM
   by `qm` (and refuse vmid `9110` and the name `opnsense-test`), then `bootstrap` as above — with a
-  throwaway root password + API pair minted in memory per run instead of wallet entries.
+  throwaway root password + API pair minted in memory per run instead of wallet entries — at
+  **prod's release**, not the series head (below).
 - **converge** is the harness's step `all` (`--ref <rev> --steps "1 all"`): every
   `ansible/opnsense-*.yml` play plus every `opnsense/*.py` (the two DHCP scripts — `OPN_DHCP_SERVER`
   picks dnsmasq or Kea, the other converges off, ADR-145 — and `tuya-egress.py`),
@@ -203,6 +206,48 @@ build → probe-setup → converge → probe → compare → destroy) and the en
 - **preflight** reads nx-02's `nvme-thin` and free memory before anything writes and refuses above
   70 % / below 4 GiB (read the pool before writing GBs to a VM node); a leftover `opnsense-drill` from a
   crashed run is destroyed by name.
+
+### What the drill builds — prod's release, never a newer one
+
+**The drill builds at the firmware release prod's CARP MASTER runs** (operator, 2026-12-13: "put
+the drill on prod"). It answers "can prod be rebuilt from git, and does prod hold what git doesn't
+explain?" A build at a newer release answers neither: every field the newer release adds to
+`config.xml` counts as a click-ops row. The score went 17 → 18 → 21 → 25 over three weeks with the
+drill on 26.7.11p1 and the MASTER on 26.7.5, and about 21 of the 25 rows were fields only the drill
+had (16 `AcmeClient/actions/action[*]/acme_*` defaults, 4 `monit/service[*]/invertpolltime`,
+`IDS/general/eveLog/quic/enable`, `IPsec/charon/retry_initiate_interval`). **Whether a NEWER release
+works is the test-VM leg's question** (candidate → harness → promote,
+[`management-box.md`](management-box.md) §MB3 "Router firmware — the test-VM leg"); the major trial
+below is the one drill run that builds the series head.
+
+- **Where the version comes from**: preflight reads the box belt's
+  `mgmt_router_firmware_info{node=<MASTER>,version}` with `read_ok` 1 (`mgmt/scripts/mgmt-probe.sh`
+  `check_firmware`, the one reader of the routers' running firmware) from the box's node_exporter
+  (`OPN_DRILL_FW_METRICS`, default `http://192.168.2.53:9100/metrics`; the same URL from the box and
+  the jail). The MASTER is the compare target already (the lowest `router_carp_advskew`). A live read
+  and not a declared value: prod's release moves by an attended window or the BACKUP leg, never by a
+  commit, so a declaration would lag the thing it describes. No reading → the preflight stage
+  FAILS: the drill never builds at a guessed version.
+- **How the build gets there**: the mirror's `<ABI>/<SERIES>/latest` serves only the head, but
+  `pkg.opnsense.org` keeps a frozen repo per release, **`<ABI>/<SERIES>/MINT/<release>/latest`**.
+  It holds that release's last hotfix (MINT/26.7.6 = `26.7.6_3`, MINT/26.7.10 = `26.7.10p2`), its
+  plugins (MINT/26.7.5: `os-frr` 1.55, prod's), and the kernel/base sets of every point under
+  `<SERIES>/sets/`. The drill passes `OPN_TEST_POINT=<release>` to the bootstrap (ephemeral VMs
+  only, never `9110`), which sets `firmware.flavour` = `<SERIES>/MINT/<release>/latest` before the
+  first update (opnsense-update writes it into the repo URL). The `update` passes and the plugin
+  installs then read that repo. The box's mirror is a pull-through cache of the same tree, so it
+  serves the MINT paths too (read 2026-12-13: `MINT/26.7.1` … `MINT/26.7.11`, and 26.1's).
+  `opnsense/drill/compare-map.txt` holds the flavour as `env` while prod's is empty.
+- **A mismatch fails, loudly**: a build that ends at any other version than prod's FAILS the build
+  stage, and no score is written. That covers a mirror that does not serve the MINT repo (the
+  update cannot move off the nano's base) and prod sitting on an intermediate hotfix the MINT repo
+  has already moved past. A prod whose version changes during the run fails the compare stage (an unreadable second
+  reading is a report warning, not a failure).
+  The report's header names both versions (`firmware: built X, prod's MASTER … runs Y — match`), and
+  the metrics carry `mgmt_opnsense_drill_version_info{built,prod,prod_node}` and
+  `mgmt_opnsense_drill_version_match`. A prod release outside the declared `SERIES` fails the build
+  too, because the birth image is per series. `bash opnsense/drill/fw-version-test.sh` is the version reader's
+  self-test. The drill runs it before it trusts a reading.
 
 ### The behaviour probes — proven by what it does, not what it saved
 
@@ -293,7 +338,8 @@ prod's config.xml (the MASTER, `.70`) and the test VM's code-built one:
   moved only the 8 pair rows (clickops → env) and exposed nothing.
 
 Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied. (The score rose again
-afterwards — prod's 26.7.5 trailing the test VM's 26.7.10p1; the live count is FU-297's (2).)
+afterwards — prod's 26.7.5 trailing the drill's newer builds — until the drill moved to prod's
+release, §What the drill builds.)
 
 ### The router rehearsal — the drill in the future router's shape
 

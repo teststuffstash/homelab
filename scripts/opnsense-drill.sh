@@ -45,12 +45,16 @@
 #
 # Stages (each timed; the report + metrics say which one failed):
 #   lock       one drill per vmid at a time (OPN_DRILL_LOCK): the weekly drill and a major trial share 9199
-#   preflight  nx-02 thin pool + free memory read, BEFORE anything writes (a stale drill VM from a
+#   preflight  PROD's firmware: the version the MASTER runs, from the box belt's reading
+#              (mgmt_router_firmware_info, OPN_DRILL_FW_METRICS) — no reading fails the stage;
+#              then nx-02 thin pool + free memory, BEFORE anything writes (a stale drill VM from a
 #              crashed run is destroyed first — by name, never anything else)
 #   build      scripts/opnsense-test-vm-bootstrap.sh create + bootstrap: the tofu-shaped VM by qm,
-#              first boot through the config importer, firmware to prod's series, the three
-#              config plugins, snapshot `baseline` — with a THROWAWAY root password + API pair
-#              minted here, in memory, dying with the VM
+#              first boot through the config importer, firmware to PROD's release
+#              (OPN_TEST_POINT: the MINT repo of the version preflight read; --major: the series
+#              head), the config plugins, snapshot `baseline` — with a THROWAWAY root password +
+#              API pair minted here, in memory, dying with the VM. A build that ends at any other
+#              version than prod's FAILS here (the compare would score release drift as click-ops)
 #   upgrade    --major only: bootstrap `upgrade-major` to the offered series, its head + PLUGINS
 #   converge   scripts/opnsense-test-vm.sh --ref <rev> --steps "1 all": every ansible/opnsense-*
 #              play + every opnsense/*.py (OPN_DHCP_SERVER picks dnsmasq or kea), at <rev>, through the
@@ -61,7 +65,8 @@
 #              DNS override answering, HAProxy answering TLS on a VIP, and a REAL BGP session
 #              from a fake ASN-64513 peer (FRR) whose /32 the router must learn
 #   compare    GET both config.xml (prod: GET /api/core/backup/download/this — the ONLY call this
-#              script makes to 192.168.2.1), opnsense/drill/config-compare.py → the realism score
+#              script makes to 192.168.2.1), opnsense/drill/config-compare.py → the realism score;
+#              prod's version is read again first — a prod that moved during the run fails it
 #   destroy    always (trap), unless --keep; the pool must return to its preflight reading
 #
 # SECRETS: prod's config.xml holds private keys and hashes. Both documents live in a 0700 dir
@@ -78,7 +83,9 @@
 # OPN_DRILL_MEM_MIN_MB (4096 — refuse below this MemAvailable on nx-02),
 # OPN_DRILL_TEXTFILE (unset — the box sets its node_exporter textfile: mgmt_opnsense_drill_*),
 # OPN_DRILL_STATE (unset — the box keeps the previous run's score there, for "score regressed"),
-# OPN_DRILL_LOCK (${TMPDIR:-/tmp}/opnsense-drill-<vmid>.lock — the box sets one path for every unit).
+# OPN_DRILL_LOCK (${TMPDIR:-/tmp}/opnsense-drill-<vmid>.lock — the box sets one path for every unit),
+# OPN_DRILL_FW_METRICS (http://192.168.2.53:9100/metrics — the box's node_exporter, where the belt's
+# mgmt_router_firmware_info lives; the same URL works on the box and from the jail).
 # Exit: 0 drill passed, 1 a stage failed (report says which), 2 refused / environment.
 set -euo pipefail
 
@@ -126,10 +133,21 @@ die() { log "REFUSED: $*"; exit 2; }
 # The drill scores against the MASTER (lowest `router_carp_advskew` — the node serving `.1`), so
 # the score stays comparable run over run whichever node the file lists first.
 # NODES = every router node, live or standing: never a drill host.
-LIVE="$(yq -r '.all.children.opnsense.hosts[]? | select(.opnsense_standby != true) | "\(.router_carp_advskew // 0) \(.ansible_host)"' "$ROOT/ansible/inventory.yml" "$ROOT/ansible/router-nodes/inventory.yml" | grep -E '^[0-9]+ ' | sort -n -k1,1 || true)"   # `|| true`: no live node → empty, so the die below names it (pipefail)
-PROD="$(sed -n '1s/^[^ ]* //p' <<< "$LIVE")"
+# PROD_NODE = the MASTER's inventory name: the belt's mgmt_router_firmware_info{node} label.
+LIVE="$(yq -r '.all.children.opnsense.hosts // {} | to_entries[] | select(.value.opnsense_standby != true) | "\(.value.router_carp_advskew // 0) \(.value.ansible_host) \(.key)"' "$ROOT/ansible/inventory.yml" "$ROOT/ansible/router-nodes/inventory.yml" | grep -E '^[0-9]+ ' | sort -n -k1,1 || true)"   # `|| true`: no live node → empty, so the die below names it (pipefail)
+PROD="$(awk 'NR == 1 {print $2}' <<< "$LIVE")"
+PROD_NODE="$(awk 'NR == 1 {print $3}' <<< "$LIVE")"
 NODES="$(yq -r '.all.children.opnsense.hosts[]?.ansible_host' "$ROOT/ansible/router-nodes/inventory.yml" | tr '\n' ' ')"
 grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' <<< "$PROD" || die "could not read a live prod router address from the ansible inventories (got: $(echo $LIVE))"
+# What the drill builds (docs/opnsense-test-vm.md §The rebuild drill, operator 2026-12-13): the release
+# PROD's MASTER runs, read from the box belt's mgmt_router_firmware_info — the one reader of the
+# routers' running firmware (mgmt/scripts/mgmt-probe.sh check_firmware). The drill answers "can prod
+# be rebuilt from git, and does prod hold what git doesn't explain"; NEWER releases are the test-VM
+# leg's (candidate → harness → promote), never the drill's. --major keeps the series head (the trial).
+. "$ROOT/opnsense/drill/fw-version.sh"
+FW_METRICS="${OPN_DRILL_FW_METRICS:-http://192.168.2.53:9100/metrics}"
+prod_version() { curl -sf --max-time 20 "$FW_METRICS" | fw_info_version "$PROD_NODE"; }
+PROD_VERSION=''; BUILT_VERSION=''
 pve() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes \
           -o UserKnownHostsFile="$ROOT/machines/hypervisor_known_hosts" "root@$PVE" "$@"; }   # pinned host key
 # fetch_backup <out> — the newest FU-013 object, decrypted (scripts/opnsense-backup-fetch.sh).
@@ -345,6 +363,16 @@ emit_metrics() {
     echo "# TYPE ${P}_success gauge"; echo "${P}_success $ok"
     echo "# TYPE ${P}_last_run_timestamp_seconds gauge"; echo "${P}_last_run_timestamp_seconds $(date +%s)"
     echo "# TYPE ${P}_duration_seconds gauge"; echo "${P}_duration_seconds $DURATION"
+    if [ -n "$PROD_VERSION" ]; then
+      echo "# HELP ${P}_version_info 1: the release the drill built at and the one prod's MASTER ran (built=\"\" when the build never finished)."
+      echo "# TYPE ${P}_version_info gauge"
+      echo "${P}_version_info{built=\"$BUILT_VERSION\",prod=\"$PROD_VERSION\",prod_node=\"$PROD_NODE\"} 1"
+      if [ -n "$BUILT_VERSION" ]; then
+        echo "# HELP ${P}_version_match 1 if the drill built at exactly prod's release (a mismatch fails the build stage)."
+        echo "# TYPE ${P}_version_match gauge"
+        echo "${P}_version_match $([ "$BUILT_VERSION" = "$PROD_VERSION" ] && echo 1 || echo 0)"
+      fi
+    fi
     echo "# TYPE ${P}_stage_seconds gauge"
     for s in "${!STAGE_S[@]}"; do echo "${P}_stage_seconds{stage=\"$s\"} ${STAGE_S[$s]}"; done
     echo "# TYPE ${P}_stage_failed gauge"
@@ -375,7 +403,7 @@ finish() {
   fi
   rm -f "$SEC/prod.curl"; [ "$KEEP" -eq 1 ] || rm -rf "$SEC"
   DURATION=$(( $(date +%s) - T0 ))
-  if [ -n "$POOL_AFTER" ] && [ "$POOL_AFTER" != '?' ] \
+  if [ -n "$POOL_BEFORE" ] && [ -n "$POOL_AFTER" ] && [ "$POOL_AFTER" != '?' ] \
      && awk -v a="$POOL_AFTER" -v b="$POOL_BEFORE" 'BEGIN { exit !(a - b > 1.0) }'; then
     rep "- ⚠ nvme-thin rose ${POOL_BEFORE}% → ${POOL_AFTER}% across the run (> 1 point; the other VMs on nx-02 write too — check the pool)"
   fi
@@ -384,6 +412,7 @@ finish() {
     echo "## OPNsense $([ "$ROUTER" -eq 1 ] && echo 'ROUTER REHEARSAL' || { [ -n "$MAJOR" ] && echo "MAJOR TRIAL $MAJOR" || echo 'rebuild drill'; })$([ "$STANDBY" -eq 1 ] && echo ' — STANDBY profile') (FU-297) — $(date -u +%FT%TZ)"
     echo
     echo "- rev \`$SHA\`, vm $VMID on $PVE, WAN $HOST, LAN $LAN_BRIDGE; duration **${DURATION}s**"
+    [ -z "$MAJOR" ] && echo "- firmware: built **${BUILT_VERSION:-—}**, prod's MASTER $PROD_NODE ($PROD) runs **${PROD_VERSION:-unread}** — $([ -n "$BUILT_VERSION" ] && [ "$BUILT_VERSION" = "$PROD_VERSION" ] && echo match || echo '**MISMATCH / not built**')"
     echo "- stages: $(for s in preflight build upgrade probe-setup converge probe compare destroy; do [ -n "${STAGE_S[$s]:-}" ] && printf '%s %ss · ' "$s" "${STAGE_S[$s]}"; done)"
     echo "- nvme-thin data%: before $POOL_BEFORE → after ${POOL_AFTER:-kept}"
     echo "- verdict: **$([ -z "$FAILED" ] && [ "$rc" -eq 0 ] && echo PASS || echo "FAIL (${FAILED:-exit $rc})")**"
@@ -397,6 +426,14 @@ trap finish EXIT
 
 # ================================================================ preflight =====================
 stage preflight
+if [ -z "$MAJOR" ]; then
+  bash "$ROOT/opnsense/drill/fw-version-test.sh" > "$WORK/fw-version-test.log" 2>&1 \
+    || { cat "$WORK/fw-version-test.log" >&2; fail "the version reader's self-test failed — not trusting a reading"; exit 1; }
+  PROD_VERSION="$(prod_version || true)"
+  [ -n "$PROD_VERSION" ] || { fail "no firmware reading for prod's MASTER $PROD_NODE in $FW_METRICS (mgmt_router_firmware_info / read_ok — the belt's MgmtRouterFirmwareUnread) — not building at a guessed version"; exit 1; }
+  export OPN_TEST_POINT; OPN_TEST_POINT="$(fw_point "$PROD_VERSION")"
+  log "prod's MASTER $PROD_NODE runs $PROD_VERSION — building from MINT/$OPN_TEST_POINT"
+fi
 POOL_BEFORE="$(pool_pct)"
 mem_mb="$(pve "awk '/MemAvailable/ {print int(\$2/1024)}' /proc/meminfo")"
 log "nx-02: nvme-thin data ${POOL_BEFORE}%, MemAvailable ${mem_mb} MiB"
@@ -418,9 +455,16 @@ if bootstrap create >&2 && bootstrap bootstrap > "$WORK/bootstrap.log" 2>&1; the
 else
   tail -30 "$WORK/bootstrap.log" >&2 || true
   rm -f "$SEC/carry.xml"
-  fail "the VM did not build (bootstrap log tail above)"; exit 1
+  fail "the VM did not build: $(grep -E 'ERROR' "$WORK/bootstrap.log" | tail -1) (bootstrap log tail above)"; exit 1
 fi
 rm -f "$SEC/carry.xml"   # --router: the seed is on the VM now; the decrypted backup goes
+# The built release must BE prod's: a drill at another version scores release drift as click-ops
+# (2026-11 → 12: 17 → 25, ~21 of them fields only the newer release has).
+if [ -z "$MAJOR" ]; then
+  BUILT_VERSION="$(sed -n 's/^version: //p' "$WORK/bootstrap.log" | tail -1)"
+  [ "$BUILT_VERSION" = "$PROD_VERSION" ] \
+    || { fail "built at ${BUILT_VERSION:-an unread version}, prod's MASTER $PROD_NODE runs $PROD_VERSION — MINT/$OPN_TEST_POINT serves that release's last hotfix; not scoring a version mismatch"; exit 1; }
+fi
 
 # ================================================================ upgrade (--major) =============
 # The official path's major on the freshly built series head; everything after runs on the result.
@@ -621,6 +665,11 @@ fi
 stage compare
 bash "$ROOT/opnsense/drill/config-compare-test.sh" > "$WORK/compare-test.log" 2>&1 \
   || { cat "$WORK/compare-test.log" >&2; fail "the scorer's self-test failed — not scoring with it"; exit 1; }
+if [ -z "$MAJOR" ]; then   # prod updated during the run (a window) → the score would mix releases
+  pv="$(prod_version || true)"
+  if [ -z "$pv" ]; then rep "- ⚠ prod's version unreadable at compare time ($FW_METRICS) — scored on the preflight reading, $PROD_VERSION"
+  elif [ "$pv" != "$PROD_VERSION" ]; then fail "prod's MASTER $PROD_NODE moved during the run: $PROD_VERSION → $pv — not scoring against it"; exit 1; fi
+fi
 curl -sfk -K "$SEC/drill.curl" --max-time 60 -o "$SEC/drill.xml" "https://$HOST/api/core/backup/download/this" \
   || { fail "could not download the drill VM's config.xml"; exit 1; }
 # Retried: a rehearsal run once lost this one GET with prod healthy and the request absent from
