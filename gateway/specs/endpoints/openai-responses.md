@@ -156,7 +156,10 @@ the terminal event and counts its `usage` **once** into the four token classes (
 cache-write class, `out` = `output_tokens`; missing or malformed usage is unknown — nothing
 counted, never a zero claimed). `response.failed` / `response.incomplete` / `error` keep their own
 outcome; EOF or `[DONE]` without a terminal is **truncated**; an invalid or oversized event **ends
-the stream** before its bytes reach the client ⚖ (the client's own completion check sees the
+the stream**. An event is **invalid** when its `data` is not JSON or not a JSON object, when a
+terminal event's `response` is not an object, or when a `response.completed` event's
+`response.status` is anything but `completed` — a terminal whose status contradicts its type (events
+after the first terminal, and `[DONE]`, are not parsed). It ends the stream before its bytes reach the client ⚖ (the client's own completion check sees the
 missing terminal; the gateway never invents an event). Upstream is closed exactly once on every
 path — completion, failure, client cancellation — and a generation is never retried once a byte
 reached the client.
@@ -275,7 +278,8 @@ request; `status?` = the recorded status.
 #### Upstream failures
 
 Legend: `upstream` as above (`upstream-down` = the connection fails before any byte;
-`upstream-slow` = the read passes the read timeout, clock-faked); `code?` = the error envelope's
+`upstream-slow` = the read passes the read timeout, clock-faked: the fake transport raises the read
+timeout itself, before the request reaches the backend, so the backend receives none); `code?` = the error envelope's
 code (`—` = not an error envelope: the upstream body passes through); `retry_after?` = the
 `retry-after` header the client received.
 
@@ -505,7 +509,7 @@ Goal homelab#4465 pin 3) — ⚖ a restart onto the fail-open `:memory:` store
 ([GW-HEALTH](health.md#gw-health)) forgets it, as that store forgets the sessions (the alternative, a
 second durable home for one snapshot, outlives the store it gates). Freshness (`max_age_s`), the ceiling and the window profile are policy
 (`rails.codex.headroom`) ⚖ — never code literals. Verdicts: `admit`, `quota-unknown`,
-`quota-stale` (past freshness, a clock rollback, or a window's reset passed — a reset passing is
+`quota-stale` (aged at or beyond `max_age_s`, a clock rollback, or a window's reset passed — a reset passing is
 not evidence capacity returned), `quota-limited` (a window at or above the ceiling, or the
 explicit `limited` flag). A report's `observed_at` is invalid (`quota-time-invalid`) when it is
 not a finite number, lies in the future, or is aged at or beyond `max_age_s` at the moment it is
@@ -680,15 +684,20 @@ answered.
 
 The gateway polls the account usage endpoint **itself** — the one credential owner observes its
 own account (the operator ruling of 2026-10-19: the account is enrolled in the gateway, so no second
-reader holds its token). Every `poll_interval_s` (policy, required, strictly below `max_age_s` so a
-healthy schedule never goes stale ⚖) one `GET CODEX_USAGE_URL` (no default; unset = no poll, the
+reader holds its token). Every `poll_interval_s` (policy, required, a finite number strictly above 0
+— else a `PolicyError` at load — and strictly below `max_age_s` so a healthy schedule never goes
+stale ⚖) one `GET CODEX_USAGE_URL` (no default; unset = no poll, the
 rail stays `quota-unknown`) goes out with `authorization: Bearer <access_token>` and
 `chatgpt-account-id`, through `Lifecycle.acquire()` — so a poll inside the refresh margin rotates
 the credential exactly like a request would, under the same lock. The answer is translated into a
 [headroom report](../glossary.md#headroom-report) (`source: poll`, `observed_at` = now):
 `rate_limit.limit_reached || !allowed` → `limited`; each of `primary_window` / `secondary_window` →
 `{used_percent, resets_at: reset_at, window_minutes: limit_window_seconds / 60}` (the native
-client's basis is the absolute `reset_at`, so is this one's ⚖). A null window is **omitted**, which
+client's basis is the absolute `reset_at`, so is this one's ⚖). The translation refuses as
+`quota-invalid`: a `rate_limit` that is not an object; an `allowed` or `limit_reached` that is not a
+boolean; a present window that is not an object, or whose `used_percent`, `limit_window_seconds` or
+`reset_at` is not a JSON integer (`20.5` and `"soon"` are not); a span that is not a positive whole
+number of minutes. A null window is **omitted**, which
 the profile check refuses whole — a missing window is unknown, never zero. The payload shape is the
 2026-10-22 observation (the spike §Live usage payload shape; `tests/fixtures/codex-usage-observed.json`
 mirrors it with synthetic values); the identity fields it carries (`account_id`, `email`, `user_id`)
@@ -884,15 +893,18 @@ persists `revoked`. No failure carries a credential in its message, its exceptio
 repr. The deployed policy declares the rail since 2026-10-22 (every role lists it since 2026-10-23).
 
 On the data plane a lifecycle failure answers before upstream is contacted:
-`credential-store-unavailable` → 503 with `retry-after` (the store may answer next time); every
+`credential-store-unavailable` → 503 with `retry-after` = the policy's `defer_retry_s` (60 in
+`policy-codex`, the loader's default; the store may answer next time); every
 other code → 401 with that code (a durable state only an operator act changes). At admission the
 durable state is read without refreshing: `ready` admits, `revoked` / `refreshing` skip the rail
-(`credential-unresolved`), a store that does not answer is 503 `credential-transient`.
+(`credential-unresolved`), a store that does not answer is 503 `credential-transient` — except that
+on Postgres a `refreshing` marker whose fence a live owner holds reads `ready`
+([§Postgres faults around the fence](#postgres-faults-around-the-fence)).
 
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** —
 `refresh_margin_s` 30; the stored credential 1 s from expiry, its rotation 2000 s away; the FAKE
 store (`MemoryStore`, process memory with injectable save failures) at the `oauth.Lifecycle` seam
-and behind the gateway; the durable-ownership and fencing rows run a real store — `sqlite` (a file
+and behind the gateway; the durable-ownership, fencing and Postgres-fault rows run a real store — `sqlite` (a file
 on a temporary path) or `postgres` (a fresh database on the throwaway Postgres 18.6 server the gateway
 devbox starts, as [GW-STORE](health.md#gw-store)'s rows do); the deployed-policy row reads a committed
 file, not the world.
@@ -903,9 +915,11 @@ file, not the world.
 ([GW-STORE](health.md#gw-store): a path is SQLite, a `postgresql://` URI is Postgres) and the native
 refresh transport. The ESO-mounted seed is a JSON record with the four credential fields above.
 Infisical holds only the seed; the store owns rotations. No write-back.
-Each lock checks the mounted file's SHA-256; unchanged bytes are not decoded/imported again.
+Each lock checks the mounted file's SHA-256 (on Postgres the admission read compares it too and
+takes the fenced path when it differs); unchanged bytes are not decoded/imported again.
 A changed valid seed atomically replaces record and hash, including a recovery marker.
-A missing seed after import preserves the record. Invalid/oversized seeds fail closed.
+Unverified — no row of this table: a missing seed after import preserves the record, and an invalid
+or oversized seed fails closed (`credential-store-unavailable`).
 ⚖ Seed bound: 64 KiB. ⚖ A changed seed is also the recovery operation: it replaces a persisted
 `refreshing` marker (the former "lost-rotation recovery", "production write-back" and "refresh
 production wiring" gap rows close here — recovery is an operator re-seed with a fresh login,
@@ -941,8 +955,8 @@ Two gateway processes on one store never both refresh. On Postgres, `lock()` tak
 store's, which keeps answering session writes while the lock is held through the exchange — and
 releases it after the save; each `save` is its own transaction, committed with `synchronous_commit =
 on` before it returns. A connection that is lost releases the lock server-side; the next owner reads
-what the dead one committed (`refreshing` fails closed, the crash row above). TCP keepalives (10 s
-idle, 5 s interval, 3 probes) and a 30 s `tcp_user_timeout` make a vanished peer's session — and its
+what the dead one committed (`refreshing` fails closed, the crash row above). unverified — no row
+exercises TCP: TCP keepalives (10 s idle, 5 s interval, 3 probes) and a 30 s `tcp_user_timeout` make a vanished peer's session — and its
 lock — end in well under a minute rather than the kernel's two-hour default. ⚖ A session-level lock
 with per-save commits, not one transaction holding `pg_advisory_xact_lock` across load → exchange →
 save: that transaction would roll the write-ahead `refreshing` marker back with a crash mid-exchange,
@@ -976,7 +990,9 @@ the owner's own. A `refreshing` marker is told apart by the fence itself — a n
 `pg_try_advisory_lock` that fails means a live owner is mid-refresh, read as `ready` (the ride's
 `acquire()` then waits for the rotation within the bound, as the fenced read always waited); one that
 succeeds means no owner is finishing the marker, and the state is re-read under it and answered as
-stored. With no record yet, or a mounted seed whose bytes differ from the imported ones, the read takes
+stored. ⚖ A live holder's marker reads `ready`; the alternative, deferring every admission while
+another process refreshes (`credential-unresolved` for a second or so), defers healthy work and logs
+it as a credential fault. With no record yet, or a mounted seed whose bytes differ from the imported ones, the read takes
 the fenced path, where the import runs. ⚖ A read without the fence; the alternative, the fenced read
 moved off the event loop (`asyncio.to_thread`), still holds every codex admission for as long as
 another process refreshes.
@@ -1003,7 +1019,7 @@ the 10 s were up; `—` = no holder in the row).
 |---|---|---|---|---|
 | the admission read does not wait for the fence ⚖ | `another connection holds the lock and keeps it` | `status()` | `ready` | `while the lock is still held` |
 | a holder that never releases bounds the waiter ⚖ | `another connection holds the lock and keeps it` | `acquire(), lock_wait_s 0.5` | `credential-store-unavailable` | `while the lock is still held` |
-| a refresh in flight elsewhere stays admissible | `another connection holds the lock while a marker says refreshing` | `status()` | `ready` | `while the lock is still held` |
+| a refresh in flight elsewhere stays admissible ⚖ | `another connection holds the lock while a marker says refreshing` | `status()` | `ready` | `while the lock is still held` |
 | a marker no owner is finishing is not admissible | `a marker says refreshing; nobody holds the lock` | `status()` | `credential-recovery-required` | — |
 | a failed unlock keeps the body's failure | `the record is revoked; the server ends the session inside the body, so the unlock fails` | `acquire()` | `credential-revoked` | — |
 | a stale connection is reconnected once before the lock ⚖ | `the server ended the store's idle connection (a restart, a switchover)` | `acquire()` | `the stored credential` | — |
@@ -1098,7 +1114,7 @@ metered `openrouter` rail walks LAST except for the `prober`, whose probes are t
 
 The native Codex refresh transport is an injectable callable for [GW-CODEX-OAUTH](#gw-codex-oauth),
 not a login/import operation and not the SIWC token-sharing profile. Production wires it beside the
-SQLite store when `CODEX_UPSTREAM` and `CODEX_SEED_FILE` are set (`__main__.py`; [§Gateway-local durable ownership](#gateway-local-durable-ownership-operator-ruling-2026-10-19)).
+store `GATEWAY_DB` selects (SQLite or Postgres) when `CODEX_UPSTREAM` and `CODEX_SEED_FILE` are set (`__main__.py`; [§Gateway-local durable ownership](#gateway-local-durable-ownership-operator-ruling-2026-10-19)).
 The [profile investigation](../../../docs/spikes/codex-subscription-rail.md#upstream-profile-investigation--2026-10-17-fu-270)
 explains why these profiles must stay separate (FU-270).
 

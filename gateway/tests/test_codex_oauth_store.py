@@ -272,7 +272,7 @@ FAULTS = [
     pytest.param("another connection holds the lock and keeps it", "acquire(), lock_wait_s 0.5", "credential-store-unavailable",
                  "while the lock is still held", id="a holder that never releases bounds the waiter ⚖"),
     pytest.param("another connection holds the lock while a marker says refreshing", "status()", "ready", "while the lock is still held",
-                 id="a refresh in flight elsewhere stays admissible"),
+                 id="a refresh in flight elsewhere stays admissible ⚖"),
     pytest.param("a marker says refreshing; nobody holds the lock", "status()", "credential-recovery-required", "—",
                  id="a marker no owner is finishing is not admissible"),
     pytest.param("the record is revoked; the server ends the session inside the body, so the unlock fails", "acquire()",
