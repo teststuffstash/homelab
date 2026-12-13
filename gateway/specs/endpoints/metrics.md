@@ -414,7 +414,8 @@ The store mode is decided once, at start, and it decides what a restart keeps: a
 open to `memory` admits as normal and forgets every session at the next restart. So the mode is a
 gauge for the process's life — all three modes (`pvc`, `memory`, `postgres`) render on every gateway,
 the active one at 1. A `postgres` gateway whose store has not answered since start serves no
-`/metrics` at all (503 `db-unavailable`, [GW-HEALTH](health.md#a-postgres-store-is-waited-for-never-failed-open)), so it renders no series. The alert
+`/metrics` at all (503 `db-unavailable` — the code is `health.schema.json`'s, which owns it for every path but `/livez`;
+[GW-HEALTH](health.md#a-postgres-store-is-waited-for-never-failed-open)), so it renders no series. The alert
 that reads it is `GatewayStoreMemoryMode` (group `agent-gateway-db-mode`, `severity: warning`,
 `triage: now`): it fires when `gateway_db_mode{mode="memory"}` has been 1 for 5 minutes. A PVC store
 is silent, a Postgres store is silent (it never falls open to memory), and so is an image that predates
@@ -435,7 +436,7 @@ and the database opens writable; `missing-dir` = the directory is absent, so the
 | a postgresql:// store reads postgres | `postgres` | `0` | `0` | `1` |
 
 > Tombstone (removed by PR #3264; one cycle): ~~both modes render on every gateway, the inactive one
-> at 0~~ ⚖ → the two rows above: each reads both series, the inactive one at `0`.
+> at 0~~ ⚖ → the three rows above: each reads all three series, the inactive ones at `0`.
 
 #### Gaps
 

@@ -1,10 +1,13 @@
-"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Three tables, one
-question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
-World: policy-default (no gateway — each row drives `Store` instances directly). The Postgres leg runs on
-the throwaway server tests/_pg.py starts from the gateway devbox; a run without it fails, never skips."""
+"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Eight tables (six
+contract tables, one per operation; the cap; the lost connection), one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
+World: policy-default (no gateway — each row drives `Store` instances directly). `sqlite` = a fresh file under
+a temp dir; `postgres` = a fresh database on the throwaway server tests/_pg.py starts from the gateway devbox's
+`postgresql` package (`initdb` + `pg_ctl` on a unix socket, dropped at the end of the run) — a run without the
+binaries fails, never skips."""
 
 from __future__ import annotations
 
+import json
 import threading
 
 import pytest
@@ -28,8 +31,8 @@ def _fields(**over) -> dict:
     return {**base, **over}
 
 
-# -- the operations: each drives one store instance and answers what it saw, compacted -------------------
-def _a_sessions_life(s: Store) -> str:
+# -- the contract: one table per operation; each operation reads one store and returns one value per column ----
+def _a_sessions_life(s: Store) -> dict:
     s.create_session(**_fields())
     s.create_session(**_fields(id="s2", token_hash=UNMINTED_PREFIX + "s2", harness="codex", bind_namespace="ns",
                                bind_serviceaccount="sa", bind_pod="pod-1"))
@@ -38,18 +41,17 @@ def _a_sessions_life(s: Store) -> str:
     pulls = [s.deliver_env("s2", "h2", 1500.0), s.deliver_env("s2", "h2-again", 1501.0)]
     s.set_live_pod("s2", "ns", "pod-1", "uid-1")
     rotated = s.rotate_pulled_token("s2", "h2", "h3", 1500.0) and (s.get_by_token_hash("h3") or s).id == "s2"
-    r1, r2 = s.release("s1", 1600.0), s.release("s1", 1650.0)
-    live = [x.id for x in s.live_sessions(1700.0)]
-    by_task = [x.id for x in s.sessions_by_task("t")]
-    return " · ".join([
-        f"active {active}" + ("" if counts == {"opencode": active} else f" (counts {counts})"),
-        f"duplicates {','.join(dups) or 'none'}",
-        "pull once" if pulls == [True, False] else f"pull {pulls}",
-        "rotated" if rotated else "not rotated",
-        f"released at {r1.released_at:g} " + ("once" if r2.released_at == r1.released_at else f"then {r2.released_at:g}"),
-        f"live {','.join(live) or 'none'}",
-        f"by task {','.join(by_task)}",
-    ])
+    s.release("s1", 1600.0)
+    released = s.release("s1", 1650.0).released_at
+    return {
+        "expected_active_at_1500": str(active) if counts == {"opencode": active} else f"{active} (all rails: {counts})",
+        "expected_duplicates": ", ".join(dups) or "none",
+        "expected_pulls": ", ".join(str(p).lower() for p in pulls),
+        "expected_rotated": str(bool(rotated)).lower(),
+        "expected_released_at": f"{released:g}",
+        "expected_live_at_1700": ", ".join(x.id for x in s.live_sessions(1700.0)) or "none",
+        "expected_by_task": ", ".join(x.id for x in s.sessions_by_task("t")),
+    }
 
 
 def _ledger(s: Store) -> None:
@@ -59,142 +61,178 @@ def _ledger(s: Store) -> None:
     s.record_request("s1", 429, 5, ts=1300.0)
 
 
-def _the_request_ledger(s: Store) -> str:
+def _the_request_ledger(s: Store) -> dict:
     _ledger(s)
     row = s.get_session("s1")
-    ledger = s.requests_for("s1")
-    window = s.rail_usage_since("opencode", 1150.0)
-    last = s.session_throttled("s1") and s.session_last_throttled("s1")
-    ordered = [r["ts"] for r in ledger] == [1100.0, 1200.0, 1300.0]
-    return " · ".join([
-        f"requests {row.requests}" + ("" if len(ledger) == row.requests and ordered else f" (ledger {[r['ts'] for r in ledger]})"),
-        f"tokens {row.tokens_in}/{row.tokens_out}/{row.tokens_cache_read}/{row.tokens_cache_write}",
-        f"incomplete {row.requests_incomplete}",
-        f"window {len(window)} row" + ("" if window == [(1200.0, "m", 1, 0, 0, 1)] else f" ({window})"),
-        f"providers {','.join(sorted(s.session_providers('s1'))) or 'none'}",
-        "last 429" if last else "last not 429",
-    ])
+    ts = [r["ts"] for r in s.requests_for("s1")]
+    return {
+        "expected_requests": str(row.requests) if ts == [1100.0, 1200.0, 1300.0] and len(ts) == row.requests else f"{row.requests} (ledger {ts})",
+        "expected_tokens": f"{row.tokens_in}/{row.tokens_out}/{row.tokens_cache_read}/{row.tokens_cache_write}",
+        "expected_incomplete": str(row.requests_incomplete),
+        "expected_window_from_1150": "; ".join(f"{t:g} {m} {i}/{cr}/{cw}/{o}" for t, m, i, cr, cw, o in s.rail_usage_since("opencode", 1150.0)) or "none",
+        "expected_providers": ", ".join(sorted(s.session_providers("s1"))) or "none",
+        "expected_last_429": str(s.session_throttled("s1") and s.session_last_throttled("s1")).lower(),
+    }
 
 
-def _outcomes_and_strikes(s: Store) -> str:
+def _outcomes_and_strikes(s: Store) -> dict:
     _ledger(s)
     o = s.add_outcome("s1", "clean", None, None, None, 1400.0)
-    found = s.outcome_by("s1", None) == o  # reporter NULL: matched NULL-safely
-    latest = (s.latest_outcome("s1") or {}).get("class")
+    found = s.outcome_by("s1", None) == o and (s.latest_outcome("s1") or {}).get("id") == o["id"]
     wrote = [s.add_strike("st", "t", "opencode", "m", "", "failed", "cell", "consumer", "s1", 1350.0) for _ in range(2)]
-    every = s.strikes_for("st", "t", counted_only=False)
+    rows = len(s.strikes_for("st", "t", counted_only=False))
     refuted = s.refute_strikes("st", "t", "opencode", "m", 1400.0, {"p1"})
-    counted = s.strikes_for("st", "t")
     rides = s.cell_outcomes("opencode", "m")
-    return " · ".join([
-        f"outcome {o['id']} {latest}",
-        "reporter-less found" if found else "reporter-less missing",
-        "strike once" if wrote == [True, False] and len(every) == 1 else f"strike {wrote} ({len(every)} rows)",
-        f"refuted {refuted}",
-        f"counted {len(counted)}",
-        "clean rides " + ", ".join(f"{p or '(model)'} {c}/{j}" for p, (c, j) in sorted(rides.items())),
-    ])
+    return {
+        "expected_outcome": f"{o['id']} {o['class']}",
+        "expected_reporter_less": "found" if found else "missing",
+        "expected_strike_writes": ", ".join(str(w).lower() for w in wrote) + ("" if rows == 1 else f" ({rows} rows)"),
+        "expected_refuted": str(refuted),
+        "expected_counted_after": str(len(s.strikes_for("st", "t"))),
+        "expected_clean_rides": ", ".join(f"{p or '(model)'} {c}/{j}" for p, (c, j) in sorted(rides.items())),
+    }
 
 
-def _cells_and_the_canary_meter(s: Store) -> str:
+def _cells_and_the_canary_meter(s: Store) -> dict:
     entered = s.cells_sync([("m", "p1"), ("m", "p1"), ("m", "p2")], 1000.0)
     again = s.cells_sync([("m", "p1")], 1001.0)
     s.cell_set("m", "p1", "excluded", "failed", 1000.0, 1500.0)
     s.cell_throttle("m", "p2", 1700.0, 60.0, "rpm", 1000.0)
-    counts = s.cells_count(1600.0)  # p1's exclusion is past its cooldown at 1600: it counts as a candidate
-    p1 = (s.cell_get("m", "p1") or {}).get("state")
     states = s.cell_states("m")
     s.codex_cell_set("c1", "eligible", None, 1000.0, None)
     s.codex_cell_throttle("c1", 1700.0, 60.0, 1000.0)
-    codex = (s.codex_cell_get("c1") or {}).get("state")
     s.create_session(**_fields(id="k1", token_hash="hk", rail="openrouter", canary_provider="p1"))
     s.record_request("k1", 200, 10, Usage(tokens_in=1, tokens_out=1), ts=1100.0, provider="p1")
-    canaries, metered = s.canary_sessions_since(900.0), s.canary_usage_since(900.0)
-    return " · ".join([
-        f"entered {entered} then {again}",
-        ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + " at 1600",
-        f"p1 {p1}" + ("" if set(states) == {"p1", "p2"} and states["p2"]["retry_at"] == 1700.0 else f" (states {states})"),
-        f"codex {codex}",
-        f"canary {canaries} session, {len(metered)} metered row",
-    ])
+    p1 = (s.cell_get("m", "p1") or {}).get("state")
+    return {
+        "expected_entered": str(entered),
+        "expected_entered_again": str(again),
+        "expected_count_at_1600": ", ".join(f"{k} {v}" for k, v in sorted(s.cells_count(1600.0).items())),
+        "expected_p1_state": p1 if set(states) == {"p1", "p2"} and states["p2"]["retry_at"] == 1700.0 else f"{p1} (cells {states})",
+        "expected_codex_state": str((s.codex_cell_get("c1") or {}).get("state")),
+        "expected_canary": f"{s.canary_sessions_since(900.0)} session, {len(s.canary_usage_since(900.0))} request",
+    }
 
 
-def _snapshots_meta_marks_wire(s: Store) -> str:
+def _upserts(s: Store) -> dict:
     s.snapshot_save("config", 1.0, {"a": 1})
     s.snapshot_save("config", 2.0, {"a": 2})
     snap = s.snapshot_load("config")
     s.meta_set("k", 1.0)
     s.meta_set("k", 2.0)
-    meta = s.meta_get("k")
-    s.mark_set("cooled", "opencode|m|", 1500.0)
-    s.mark_set("cooled", "opencode|m|", 1600.0, stack="st")
+    s.mark_set("cooled", "opencode/m", 1500.0)
+    s.mark_set("cooled", "opencode/m", 1600.0, stack="st")
     s.mark_set("latched", "opencode", None)
     s.mark_delete("latched", "opencode")
-    marks = s.marks_load()
     s.wire_ok("src", "public", "https://vendor.test/x", 200, "application/json", b"{}", "sha", 1.0, True)
     s.wire_fail("src", "public", "https://vendor.test/x", "boom", 2.0)
     wire, every = s.wire_get("src") or {}, s.wire_all()
-    return " · ".join([
-        "snapshot replaced" if snap == (2.0, {"a": 2}) else f"snapshot {snap}",
-        "meta replaced" if meta == 2.0 else f"meta {meta}",
-        f"marks {len(marks)}" + ("" if [(m["key"], m["until"], m["stack"]) for m in marks] == [("opencode|m|", 1600.0, "st")] else f" ({marks})"),
-        "wire body kept beside its error" if bytes(wire.get("body") or b"") == b"{}" and wire.get("last_error") == "boom" and len(every) == 1
-        else f"wire {wire}",
-    ])
+    return {
+        "expected_snapshot": f"{snap[0]:g} {json.dumps(snap[1])}" if snap else "none",
+        "expected_meta": f"{s.meta_get('k'):g}",
+        "expected_marks": "; ".join(f"{m['kind']} {m['key']} {m['until']:g} {m['stack']}" for m in s.marks_load()),
+        "expected_wire": f"{bytes(wire.get('body') or b'').decode()} · {wire.get('last_error')}" + ("" if len(every) == 1 else f" ({len(every)} records)"),
+    }
 
 
-def _captures(s: Store) -> str:
+def _captures(s: Store) -> dict:
     for seq, ts in enumerate((100.0, 200.0, 300.0)):
         s.record_capture("s1", seq, "client-request", ts, f"r{seq}")
-    kept, ordered = s.capture_count("s1"), s.captures("s1") == ["r0", "r1", "r2"]
+    kept, order = s.capture_count("s1"), s.captures("s1")
     purged = s.purge_captures(250.0)
-    return f"{kept} kept {'in order' if ordered else 'out of order'} · {purged} purged · {s.capture_count('s1')} left"
+    return {"expected_kept": str(kept), "expected_order": ", ".join(order), "expected_purged": str(purged),
+            "expected_left": str(s.capture_count("s1"))}
 
 
-OPERATIONS = {
-    "a session's life": _a_sessions_life,
-    "the request ledger": _the_request_ledger,
-    "outcomes and strikes": _outcomes_and_strikes,
-    "cells and the canary meter": _cells_and_the_canary_meter,
-    "snapshots, meta, marks, wire": _snapshots_meta_marks_wire,
-    "captures": _captures,
-}
-
-LIFE = "active 2 · duplicates s1 · pull once · rotated · released at 1600 once · live s2 · by task s1,s2"
-LEDGER = "requests 3 · tokens 6/4/1/2 · incomplete 1 · window 1 row · providers p1 · last 429"
-OUTCOMES = "outcome 1 clean · reporter-less found · strike once · refuted 1 · counted 0 · clean rides (model) 1/1, p1 1/1"
-CELLS = "entered 2 then 0 · candidate 2 at 1600 · p1 excluded · codex candidate · canary 1 session, 1 metered row"
-UPSERTS = "snapshot replaced · meta replaced · marks 1 · wire body kept beside its error"
-CAPTURES = "3 kept in order · 2 purged · 1 left"
-CONTRACT_ROWS = [
-    pytest.param("sqlite", "a session's life", LIFE, id="a session's life on SQLite"),
-    pytest.param("postgres", "a session's life", LIFE, id="a session's life on Postgres"),
-    pytest.param("sqlite", "the request ledger", LEDGER, id="the request ledger on SQLite"),
-    pytest.param("postgres", "the request ledger", LEDGER, id="the request ledger on Postgres"),
-    pytest.param("sqlite", "outcomes and strikes", OUTCOMES, id="outcomes and strikes on SQLite"),
-    pytest.param("postgres", "outcomes and strikes", OUTCOMES, id="outcomes and strikes on Postgres"),
-    pytest.param("sqlite", "cells and the canary meter", CELLS, id="cells and the canary meter on SQLite"),
-    pytest.param("postgres", "cells and the canary meter", CELLS, id="cells and the canary meter on Postgres"),
-    pytest.param("sqlite", "snapshots, meta, marks, wire", UPSERTS, id="snapshots, meta, marks, wire on SQLite"),
-    pytest.param("postgres", "snapshots, meta, marks, wire", UPSERTS, id="snapshots, meta, marks, wire on Postgres"),
-    pytest.param("sqlite", "captures", CAPTURES, id="captures on SQLite"),
-    pytest.param("postgres", "captures", CAPTURES, id="captures on Postgres"),
-]
-
-
-@pytest.mark.parametrize(("store", "operation", "expected_answer"), CONTRACT_ROWS)
-def test_the_store_answers_the_same_on_both_backends(tmp_path, store, operation, expected_answer):
+def _contract(tmp_path, store: str, operation: str, read, expected: dict) -> None:
+    """One contract row: a fresh store on the backend, one operation, every column compared."""
     world()
-    with given(f"store {store}: a fresh store on the backend"):
+    with given(f"store {store}: a fresh, empty store on the backend"):
         s = Store(_db(store, tmp_path))
         assert s.mode == ("postgres" if store == "postgres" else "pvc"), s.mode
     try:
-        with when(f"the store is driven through: {operation}"):
-            answer = OPERATIONS[operation](s)
+        with when(f"the store is driven through {operation}, clock fixed by the table"):
+            got = read(s)
     finally:
         s.close()
-    with then(f"answer = {expected_answer}", expected_answer={"expected": expected_answer, "actual": answer}):
-        assert answer == expected_answer
+    claim = ", ".join(f"{k.removeprefix('expected_')} = {v}" for k, v in expected.items())
+    with then(claim, **{k: {"expected": v, "actual": got[k]} for k, v in expected.items()}):
+        assert got == expected
+
+
+LIFE = ("2", "s1", "true, false", "true", "1600", "s2", "s1, s2")
+
+
+@pytest.mark.parametrize(("store", "expected_active_at_1500", "expected_duplicates", "expected_pulls", "expected_rotated",
+                          "expected_released_at", "expected_live_at_1700", "expected_by_task"), [
+    pytest.param("sqlite", *LIFE, id="a session's life on a file store"),
+    pytest.param("postgres", *LIFE, id="the same life on a shared database reads the same"),
+])
+def test_a_sessions_life(tmp_path, store, expected_active_at_1500, expected_duplicates, expected_pulls, expected_rotated,
+                         expected_released_at, expected_live_at_1700, expected_by_task):
+    _contract(tmp_path, store, "a session's life", _a_sessions_life, {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+LEDGER = ("3", "6/4/1/2", "1", "1200 m 1/0/0/1", "p1", "true")
+
+
+@pytest.mark.parametrize(("store", "expected_requests", "expected_tokens", "expected_incomplete", "expected_window_from_1150",
+                          "expected_providers", "expected_last_429"), [
+    pytest.param("sqlite", *LEDGER, id="the ledger on a file store"),
+    pytest.param("postgres", *LEDGER, id="the same ledger on a shared database reads the same"),
+])
+def test_the_request_ledger(tmp_path, store, expected_requests, expected_tokens, expected_incomplete, expected_window_from_1150,
+                            expected_providers, expected_last_429):
+    _contract(tmp_path, store, "the request ledger", _the_request_ledger, {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+OUTCOMES = ("1 clean", "found", "true, false", "1", "0", "(model) 1/1, p1 1/1")
+
+
+@pytest.mark.parametrize(("store", "expected_outcome", "expected_reporter_less", "expected_strike_writes", "expected_refuted",
+                          "expected_counted_after", "expected_clean_rides"), [
+    pytest.param("sqlite", *OUTCOMES, id="outcomes and strikes on a file store"),
+    pytest.param("postgres", *OUTCOMES, id="the same outcomes on a shared database read the same"),
+])
+def test_outcomes_and_strikes(tmp_path, store, expected_outcome, expected_reporter_less, expected_strike_writes, expected_refuted,
+                              expected_counted_after, expected_clean_rides):
+    _contract(tmp_path, store, "outcomes and strikes", _outcomes_and_strikes, {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+CELLS = ("2", "0", "candidate 2", "excluded", "candidate", "1 session, 1 request")
+
+
+@pytest.mark.parametrize(("store", "expected_entered", "expected_entered_again", "expected_count_at_1600", "expected_p1_state",
+                          "expected_codex_state", "expected_canary"), [
+    pytest.param("sqlite", *CELLS, id="cells and the canary meter on a file store"),
+    pytest.param("postgres", *CELLS, id="the same cells on a shared database read the same"),
+])
+def test_cells_and_the_canary_meter(tmp_path, store, expected_entered, expected_entered_again, expected_count_at_1600, expected_p1_state,
+                                    expected_codex_state, expected_canary):
+    _contract(tmp_path, store, "cells and the canary meter", _cells_and_the_canary_meter,
+              {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+UPSERTS = ('2 {"a": 2}', "2", "cooled opencode/m 1600 st", "{} · boom")
+
+
+@pytest.mark.parametrize(("store", "expected_snapshot", "expected_meta", "expected_marks", "expected_wire"), [
+    pytest.param("sqlite", *UPSERTS, id="upserts on a file store"),
+    pytest.param("postgres", *UPSERTS, id="the same upserts on a shared database read the same"),
+])
+def test_upserts_replace_in_place(tmp_path, store, expected_snapshot, expected_meta, expected_marks, expected_wire):
+    _contract(tmp_path, store, "upserts", _upserts, {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+CAPTURES = ("3", "r0, r1, r2", "2", "1")
+
+
+@pytest.mark.parametrize(("store", "expected_kept", "expected_order", "expected_purged", "expected_left"), [
+    pytest.param("sqlite", *CAPTURES, id="captures on a file store"),
+    pytest.param("postgres", *CAPTURES, id="the same captures on a shared database read the same"),
+])
+def test_captures(tmp_path, store, expected_kept, expected_order, expected_purged, expected_left):
+    _contract(tmp_path, store, "captures", _captures, {k: v for k, v in locals().items() if k.startswith("expected_")})
 
 
 # -- One cap across processes -------------------------------------------------------------------------

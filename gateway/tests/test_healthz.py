@@ -100,7 +100,7 @@ async def test_which_store_the_gateway_runs_on(tmp_path, policy, secrets, caplog
     lines = [rec.getMessage() for rec in caplog.records]
     # the gateway's own line: a first-in-process run also logs the suite's store template being built (conftest)
     line = next((ln for ln in lines if ln.startswith("db: ") and named in ln), next((ln for ln in lines if ln.startswith("db: ")), ""))
-    with then(f"200 {{ok: true, db: {expected_db}}}; the store log line starts {expected_log_prefix!r} and names the path",
+    with then(f"200 {{ok: true, db: {expected_db}}}; the store log line starts {expected_log_prefix!r} and names the path (postgres: the database)",
               expected_db={"expected": expected_db, "actual": r.json().get("db")},
               expected_log_prefix={"expected": expected_log_prefix, "actual": line[: len(expected_log_prefix)], "line": line}):
         assert r.status_code == 200 and r.json().get("db") == expected_db and set(r.json()) == {"ok", "db", "release"}, r.text
@@ -112,10 +112,10 @@ UNAVAILABLE = "db: postgres — UNAVAILABLE, the gateway stays unready until the
 PASSWORD = "pw-never-logged"
 DROPPED = "answers, then drops before the first start"
 WAIT_ROWS = [
-    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", "200", UNAVAILABLE, "0",
+    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", "200", UNAVAILABLE, "0", "no",
                  id="a database that does not answer keeps the pod unready — no fail-open ⚖"),
-    pytest.param("created after start", "200 postgres", "200", "200", "db: postgres", "0", id="the pod turns ready once the database answers"),
-    pytest.param(DROPPED, "200 postgres", "200", "200", "db: postgres", "1", id="a start that fails after the store answered is retried"),
+    pytest.param("created after start", "200 postgres", "200", "200", "db: postgres", "0", "no", id="the pod turns ready once the database answers"),
+    pytest.param(DROPPED, "200 postgres", "200", "200", "db: postgres", "1", "no", id="a start that fails after the store answered is retried"),
 ]
 GATE_FAILED = "store gate: the store answered, then the gateway failed to start on it"
 
@@ -126,10 +126,11 @@ def _answer(r: httpx.Response, field: str | None = None) -> str:
     return f"200 {r.json()[field]}" if field else "200"
 
 
-@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_livez", "expected_log_prefix", "expected_start_failures"),
-                         WAIT_ROWS)
+@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_livez", "expected_log_prefix", "expected_start_failures",
+                          "expected_password_in_log"), WAIT_ROWS)
 async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets, pods, caplog, database, expected_healthz, expected_metrics,
-                                                                expected_livez, expected_log_prefix, expected_start_failures):
+                                                                expected_livez, expected_log_prefix, expected_start_failures,
+                                                                expected_password_in_log):
     world()
     caplog.set_level(logging.INFO, logger="gateway.store")
     caplog.set_level(logging.INFO, logger="gateway.app")
@@ -181,20 +182,21 @@ async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets,
     lines = [rec.getMessage() for rec in caplog.records]
     line = next((ln for ln in reversed(lines) if ln.startswith("db: ")), "")
     leaked = [ln for ln in lines if PASSWORD in ln]
+    password_in_log = "yes" if leaked else "no"
     start_failures = str(sum(ln.startswith(GATE_FAILED) for ln in lines))
     healthz, metrics, livez = _answer(r, "db"), _answer(m), str(lz.status_code)
     with then(f"healthz = {expected_healthz}, metrics = {expected_metrics}, livez = {expected_livez}, start_failures = {expected_start_failures}; "
               f"the last store line starts {expected_log_prefix!r}, "
-              "names the database, and no line carries the URI's password",
+              f"names the database, password_in_log = {expected_password_in_log}",
               expected_healthz={"expected": expected_healthz, "actual": healthz},
               expected_metrics={"expected": expected_metrics, "actual": metrics},
               expected_livez={"expected": expected_livez, "actual": livez},
               expected_log_prefix={"expected": expected_log_prefix, "actual": line[: len(expected_log_prefix)], "line": line},
               expected_start_failures={"expected": expected_start_failures, "actual": start_failures},
-              password_lines={"expected": [], "actual": leaked}):
+              expected_password_in_log={"expected": expected_password_in_log, "actual": password_in_log, "lines": leaked}):
         assert (healthz, metrics, livez, start_failures) == (expected_healthz, expected_metrics, expected_livez, expected_start_failures), (r.text, m.status_code, lines)
         assert line.startswith(expected_log_prefix) and name in line, lines
-        assert leaked == []
+        assert password_in_log == expected_password_in_log, leaked
 
 
 # -- The answer names the running release ---------------------------------------------------------
