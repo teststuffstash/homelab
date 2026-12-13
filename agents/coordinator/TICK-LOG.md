@@ -16500,3 +16500,35 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - ripgrep: 1,209 sessions / 4,424 greps / 0 rg searches → operator: known issue, not a hand pin → agent-runtime#207
   (unpin + `agent-base/known-issues.json`, merged) + homelab#4429 (devbox-update KNOWN ISSUES step, open).
 - Operator ruling: the reviewer gets a precomputed tool-usage index, not a transcript read key → #4428 (agent-loop island).
+
+## 2026-12-12 evening — second jail: token-heavy, low-CI batch (filed from seat handoff 20261212-2323)
+
+- Operator at 60 % weekly usage: "what needs lots of tokens without much CI or input from me?" → seven seat subagents in
+  scratchpad clones, then five more at 64 %. Merged: #4408 (FU-205 spike `docs/spikes/wan-upstream-accounting.md`),
+  #4411 (skill-retro-scan `-newermt` under bfs), #4410 (FU-327, 23:22Z), #4416 (FU-291 measurement), #4417 (FU-164 doc-heat
+  v1 + context-repos sweep; the 4.1 GB transcript download deleted), #4418 (FU-303 etcd slow-fsync belt; additive, no
+  window), #4424 (FU-255), #4423 (FU-268 leg 2), #4426 (FU-284 leg a), #4427 (docs comb, 46 files), #4425 (FU-185 scripts/
+  burn-down, merged 2026-12-13 00:18Z). FU-287 option (a) pushed as branch `fix/fu287-oops-restart-refire` only (operator's
+  call: hostPath + root init + PolicyException, rolls alloy on 14 nodes).
+- Updater churn: 9 merges re-merged master into open PRs and cancelled their `ci`; #4425/#4427 lost ~1 h each. One
+  subagent branch was cut from the clone's master (carrying the shared checkout's unpushed bookkeeping) — caught before
+  push, cherry-picked onto origin/master.
+- FU-255 inventory (2026-12-12): exposed = cold pull under a bounded timeout. Left: `playwright/python:v1.62.0` via
+  mirror-mcr in `gateway-specs-site-e2e` (digest identical on mirror and mcr; needs a `PLAYWRIGHT_VERSION` Renovate
+  customManager first — operator-direct; oracle-fleet `static-site-check.sh` same shape). Hand-run only, left:
+  `scripts/jail-cluster-smoke.sh` (k3s/busybox), `tests/kind-kargo/e2e.sh` (httpd). Kubelet CronJobs: node-fstrim alpine
+  PINNED (#4424); registry-gc skipped (node-pinned, must match registry-fs); chart Jobs left. Long-running floating tags
+  (pinning rolls each, proposals only): ARC `docker:29.6.2-dind` (pin-only-lint guarded, needs a manager), unifi
+  `alpine:3.24` with `imagePullPolicy: Always`, forgejo-runner `docker:29-dind`, HA `:stable`, garage busybox init,
+  kube-prometheus busybox/aws-cli, `python:3.15-slim` (github-exporter, openrouter-proxy), nginx/registry/alloy/loki/otel.
+  `dependency-coverage --check` is stale on master (CI does not run it).
+- FU-185 agents/** proposals (46 findings, human tier, clause files need replay fixtures — ADR-103): possibly real —
+  masked `token()` failure in specs-reviewer-session.sh (SC2155), dead `wmodel`/`needs_cause_repost`/`dispatch_succeeded`
+  in coordinator-scan.sh (first two may be lost wiring), re-review.sh `half_avail`, retro-session.sh swallowing an
+  unreadable retros dir; plus mechanical shell directives / disables / dead locals.
+- Filing (primary): 10 STALE-ARCHIVE entries deleted (FU-218 161 316 152 202 281 131 210 204 051; one TODO-shaped ref
+  scrubbed — ride-latency-breakdown.md `Tracked by` FU-218 → ADR-159 doc). FU-326 NO-BACKLINK cleared by #4427 itself.
+- Dropped: fu-new "maintenance-window-self-test timing flake" — one sighting, its next action is conditional on a second
+  (THE BAR test 2; memory merge-path-floor) — a deflake is a subagent build if it resights. Gap "pr-wait misses a PR-body
+  edit after CHANGES_REQUESTED and reads an older per-reviewer verdict" (#4427) is script work, not a skill gap — relayed
+  to the seat as a build.

@@ -137,9 +137,9 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
-      **Next:** (1) DONE 2026-12-04: every router fetches from the box's LAN mirror (#4096, policy
-      `router_firmware.mirror`; [`management-box.md`](management-box.md) §The router package mirror) — both CARP nodes
-      set by the seat 12-04, the leg keeps it; the BACKUP firmware leg merged 12-04 (#4097, `shadow` — the operator flips `on`); (2) prod behind: 26.7.5 vs
+      Routers fetch from the box's LAN mirror since 12-04 (#4096,
+      [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg #4097 in `shadow` (the
+      operator flips `on`). **Next:** (2) prod behind: 26.7.5 vs
       the test VM's 26.7.10p1 (promoted 2026-12-02, #4053; reboot; `os-frr` 2.0, FU-298) — should clear 17 of the drill's
       22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
@@ -162,15 +162,14 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       sentinel-scoped closure (or a second, small image for `agents/coordinator/sentinel-argo.yaml`) —
       hundreds of MB, not 4.9 GiB. Relates FU-015, FU-093, FU-207, #80.
 
-- [ ] **FU-205** — **WAN-upstream accounting: one view of what hits GitHub/PyPI/ghcr/… from
-      where** (operator ask 2026-09-02, after two same-day WAN-limit incidents). **Hard constraint
-      (operator): FAMILY traffic must never reach the cluster.** Raw router NetFlow therefore cannot go
-      to Prometheus unfiltered, and flowd has no src-CIDR filter. So it is either the **homelab VLAN**
-      (per-interface capture as a structural filter) or router data stays router-local. The CI VMs and
-      the jail host are outside Hubble and need host-side counters (nftables per-provider sets →
-      textfile). Live already: Hubble DNS/drops, `github_rate_limit_remaining`, Insight on-router.
-      **Next:** the design pass (VLAN vs router-local, the VM counter leg, the Grafana join). Link:
-      the 2026-09-02 loop-outage postmortem §Residuals.
+- [ ] **FU-205** — **WAN-upstream accounting — what hits GitHub/PyPI/ghcr/… from where: POINTER.** Operator ask
+      2026-09-02 (two same-day WAN-limit incidents); hard constraint: FAMILY traffic never reaches the cluster.
+      Design pass DONE 2026-12-12 → [`spikes/wan-upstream-accounting.md`](spikes/wan-upstream-accounting.md) (#4408):
+      count at the homelab sources (nginx cache-miss logs → Loki, Cilium flows-to-world, nftables textfile counters on
+      the CI VMs / mgmt box / jail host, one Grafana join); Insight stays an on-router completeness check; the homelab
+      VLAN is rejected. **Next:** the operator's closed list in the spike — (1) source-side counting is the design, the
+      VLAN leaves; (2) Insight GUI-only or a homelab-filtered puller; (3) router total WAN bytes into Prometheus?;
+      (4) the jail-host leg in claude-jail? Side finding for FU-322: hubble port-distribution + drop ≈150k series.
 
 - [ ] **FU-223** — **Does Longhorn honour `fsync` end-to-end — and what does it cost in CPU?** The
       2026-09-07 A/B measured a Longhorn replica-1 volume at **1.9× the fsync'd IOPS of raw XFS on the same
@@ -263,7 +262,7 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       homelab#884). **ADR-114** + addendum + 2026-09-07 amendment answer both halves; mechanism and
       numbers live in [`garage.md`](garage.md) and the [ledger](storage-ledger.md). Done: rf=3 across
       three physical zones (09-07); the unattended rotation loop (09-09); garage-1 on its own PM961
-      (09-12; slid onto m70s's shared `nvme` 2026-10-13 — ledger §the selector-less audit, #4218; moved back 2026-12-08 night with the `garage` disk fence, #4228 — ledger §2026-12-08/09; garage-2 → pve `intel0` waits as drafts #4229/#4230); CNPG required zone anti-affinity (09-21, #1840/#1842, oracle-iac#900); CNPG replica-1
+      (09-12; slid onto m70s's shared `nvme` 2026-10-13 — ledger §the selector-less audit, #4218; moved back 2026-12-08 night with the `garage` disk fence, #4228 — ledger §2026-12-08/09; garage-2 → pve `intel0`, #4229/#4230 merged 2026-12-09, leg 3 ran); CNPG required zone anti-affinity (09-21, #1840/#1842, oracle-iac#900); CNPG replica-1
       (09-21, #1843 — ledger §2026-09-21; stack clusters wait on a zone node label). **Next:** the
       backup CronJob (ADR-114's logical-deletion class). Operator intent: metadata maintenance is
       unattended. Relates FU-013, FU-012, FU-093, FU-223, ADR-031.
@@ -376,16 +375,14 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
 - [ ] **FU-017** — Merge the two runner GitHub Apps (`homelab-arc-…` + `homelab-runner-registrar`)
       — both need only org self-hosted-runners R/W. `docs/github-setup.md` §2.
 
-- [ ] **FU-185** — **Shellcheck gate on the agent glue.** The 2026-08-24 audit: ~13 shell
-      defects, disproportionately SILENT — SC2318 names the exact `local`-expansion bug that
-      killed every scout tick for 6 days (#854). ADR-113 rules the split (bash = glue, logic =
-      Python, no wholesale rewrite). Known live instance: `meta-needs-attention.sh` can exit 0
-      on an empty read after an inner gh failure — the NEEDSMETA arm mass-clears + re-emits
-      (flapped 2026-08-23 ×2; the ALERT arm's twin quickfixed f703ec39). **Gate LIVE 2026-10-31:**
-      `shellcheck-lint` (#3081, 145 findings baselined in `scripts/shellcheck-baseline.txt` — ~160 standing,
-      not ~8) + its `ci` step (seat-direct); dataflow analysis OFF since #3102 (it peaked 4.3 GiB on
-      coordinator-scan.sh, OOMKilled every 4Gi worker, #3094; re-enabling needs the `large` runner class, #3132). **Next:**
-      the `meta-needs-attention.sh` empty-read (still `2>/dev/null | tail -1 | jq` per clause — fail loud on a gh error). Relates ADR-113, ADR-103, #854.
+- [ ] **FU-185** — **Shellcheck gate on the agent glue.** The 2026-08-24 audit: ~13 shell defects,
+      disproportionately SILENT (SC2318 = the `local`-expansion bug that killed every scout tick for 6 days, #854).
+      ADR-113 rules the split (bash = glue, logic = Python). **Gate LIVE 2026-10-31:** `shellcheck-lint` (#3081,
+      baseline `scripts/shellcheck-baseline.txt`) + its `ci` step; dataflow analysis OFF since #3102 (4.3 GiB on
+      coordinator-scan.sh, #3094; needs the `large` runner class, #3132). scripts/ burnt to 0 (#4425, 2026-12-13;
+      baseline 135 → 86). **Next:** the 86 left are agents/** (human tier; proposals in the 2026-12-12 TICK-LOG), and
+      `meta-needs-attention.sh` can exit 0 on an empty read after an inner gh failure (the NEEDSMETA arm mass-clears
+      + re-emits; the ALERT twin quickfixed f703ec39) — fail loud on a gh error. Relates ADR-113, #854.
 
 - [ ] **FU-321** — **Deploying an in-repo image costs a second master commit (the auto-bump pin PR).**
       141 of 949 master commits in 30 days were image bumps (127 `agent-gateway`, 14 ARC runner; measured
@@ -396,16 +393,6 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       Relates FU-318, #3088.
 
 ## Agents
-- [ ] **FU-327** — **A goal branch behind master on specs wedges its assembly PR on false specs
-      findings.** #3821 (Goal #3803), 2026-11-27: two CHANGES_REQUESTED rounds carried
-      ROW_UNSPECIFIED / VANISHED on rules its diff never touched (GW-MODEL-TIERS, GW-SESSIONS-ADMIT,
-      GW-CATALOG-OR), the rows master gained in #3784. The goal checkpoint's diagnosis (not
-      independently confirmed): the evidence is CI's run on the merge ref, the pack's `tree/` is
-      `pull/N/head` (`agents/specs-reviewer-session.sh` build_pack). No loop actor can move it — the
-      updater refreshes only merge-ready PRs, a loop `update-branch` 422s on `goal/**` — so it
-      costs an operator touch (the seat merged master in, `6fae61f4`). Deferred: the agent-loop
-      island has no sitting yet. **Next:** confirm the mechanism on #3821's packs, then: evidence
-      and tree read at one ref, or the updater refreshes a BEHIND `goal/**` assembly on a specs CR.
 - [ ] **FU-293** — **`scripts/` is one flat directory and path-based ownership cannot cut it.**
       Inventory by executor 2026-09-28 (~26 CI gates, 16 box, 1 cluster pod, ~45 seat-only; 143/146
       commits in a month seat-authored). First cuts the same day: the box's closure → `mgmt/`
@@ -458,11 +445,12 @@ the block needs pruning, not more headings.
       FU-290 (the App-installation sibling), FU-084.
 
 - [ ] **FU-291** — **The reviewer finds in round N what already existed at round N-1's head.** 2026-09-27:
-      homelab#2002 surfaced 4 same-class siblings one per round; #2004 round 2's findings existed at round 1's
-      head — each = CI run + ride + fix round. "COMPREHENSIVE, in ONE review" (reviewer-session.sh) is prose; the
-      reviewer reads hunks, not the branch. **Next (detector first):** `late-finding` count per CHANGES_REQUESTED
-      round N≥2 (`git show <prev-head>:<path> | grep -F` the cited text) → ledger → retro; then a branch-wide grep
-      per finding term appended to the review. Relates ADR-103, FU-046.
+      homelab#2002/#2004 — each late finding = CI run + ride + fix round. MEASURED 2026-12-12
+      ([`spikes/review-late-findings.md`](spikes/review-late-findings.md), `scripts/review-late-findings.py`, #4416):
+      335 findings in 148 CR rounds N≥2 over 60 d — repeats 50 %, strict late 8 % of decided; a fix round costs a
+      median 0.54 h (p75 3.7 h). **Next (reviewer changes = a loop component → stop-and-ask):** (1) a branch-wide
+      `git grep -nF` "same-term sites" list per blocking finding (≈1.4–2.7 % of rounds); (2) the bigger lever — check
+      round N-1's asks were closed before review N. Re-run the tool after either. Relates ADR-103, FU-046.
 
 - [ ] **FU-178** — **Two readers, one mirror: the doorbells read `agents/stacks.json` while the
       scan reads the live cluster claim** — a claim change (chain redirect, knob flip) reaches
@@ -567,16 +555,14 @@ the block needs pruning, not more headings.
       mirrors) and nix (shared /nix). **Next:** vendor the used schema set into the repo (or bake a
       `-schema-location` cache into the warm ARC runner volume) so the lint is hermetic; grep
       showed no existing FU/ADR covers schema caching (FU-144 is the schema-BLIND-kinds half).
-- [ ] **FU-255** — **audit remaining floating-tag pulls through `mirror-docker-io`/`mirror-ghcr`
-      for the same live-revalidation exposure homelab#1739 found.** Neither mirror bounds its own
-      upstream fetch (no `REGISTRY_PROXY_*` timeout — ADR-091 update, 2026-09-20), and a *tag*
-      pull always revalidates live against the real upstream on every request (only digest pulls
-      are pure cache); measured blob-GET p99 spikes to 9–52s against a 0.2–0.9s baseline. Fixed
-      on the crossplane engine image + both composition function packages (#1779, #1796,
-      digest-pinned). **Next:** grep both mirrors' known consumers (ARC runner images, kata ride
-      base images, anything else pulling `docker.io/`/`ghcr.io/` by tag through either VIP) for
-      ones sitting on a bounded CI/render timeout the same way `publicroute-tf-validate` was —
-      those are the ones actually exposed, not every tag pull equally.
+- [ ] **FU-255** — **floating-tag pulls through the pull-through mirrors (the homelab#1739 exposure).** A *tag*
+      pull revalidates live upstream on every request and neither mirror bounds that fetch (ADR-091 update). Audit
+      DONE 2026-12-12 (inventory in TICK-LOG 2026-12-12 second-jail token batch): #4424 digest-pins `alpine:3.24` in the
+      11 node-fstrim CronJobs (had drifted across 3 digests); xr-render/publicroute-tf-validate refuse undigested refs;
+      `AGENT_DIND_IMAGE` pinned; live `IfNotPresent` floating tags are not exposed (a pin rolls each workload).
+      **Next:** the one exposure left, `playwright/python:v1.62.0` via mirror-mcr in `gateway-specs-site-e2e` — a Renovate
+      customManager for `PLAYWRIGHT_VERSION` in `.github/renovate-global.json` (operator-direct), then the digest pin
+      (oracle-fleet's `static-site-check.sh` has the same shape).
 - [ ] **FU-153** — **in-pod CI and in-CI CI disagree under kind, and no lever says which is right.**
       circles#19 r2 reported `ci_passed: true` from the ride; Actions failed the SAME gate twice
       (`HTTP 000000`, 4 assertions). Not a missing capability — the claim carries
@@ -666,13 +652,12 @@ the block needs pruning, not more headings.
 
 ### Observability & evidence — alerts, transcripts, retro, the prober
 
-- [ ] **FU-303** — **etcd scraped on all three CPs since 2026-12-09; the slow-fsync belt is not sized.** etcd
-      `:2381` (#4253, one reboot per CP) + three node-discovery ScrapeConfigs for etcd/scheduler/controller-manager
-      (`argocd/resources/talos-substrate/scrapeconfig.yaml`, #4257; 9 targets up, re-read 2026-12-10); etcd alerts
-      classified (NoLeader/InsufficientMembers/MembersDown → now, rest → dig). Stock `etcdHighFsyncDurations` fires
-      only at p99 0.5 s; first read p99 cp-01 ≤16 ms (p99.9 ≤64), cp-02 ≤4, cp-03 ≤8. **Next:** size a slow-fsync
-      belt from a day or more of `etcd_disk_wal_fsync_duration_seconds` (data exists from 12-09 20:00Z). Separately:
-      the Talos ingress firewall for `:2381` (plain HTTP on every interface).
+- [ ] **FU-303** — **etcd `:2381` metrics listen in plain HTTP on every interface of the three CPs.** Scraped since
+      2026-12-09 (#4253, #4257); the slow-fsync belt is BUILT (#4418, 2026-12-12: EtcdWalFsyncSlow +
+      EtcdBackendCommitSlow, >1 % of a member's ops over 128 ms in 30 m, floor 100, `for: 30m`, dig; replay silent,
+      positive control at 0.1 %/10 returns cp-01/cp-02; cp-01 runs 16–57 ms 1-hour p99, cp-02 tracks wk-04 disk load on
+      nx-02). **Next:** the Talos ingress firewall for `:2381` (`cp_cluster_patch` in `tofu/talos.tf`; a Talos apply per
+      CP, inside a window).
 
 - [ ] **FU-228** — **`agent-transcripts` has no retention — 5Gi → 20Gi bought time, not a policy.**
       The bucket sat at 98 % (5.3 GB, 26.7k objects, ~1 GB/week of ride exhaust) the hour
@@ -703,9 +688,9 @@ the block needs pruning, not more headings.
 
 - [ ] **FU-164** — **doc-heat — POINTER.** Doctrine, v0 (`devbox run doc-heat`), settle runs 1–3, serving plan:
       [`docs/spikes/doc-heat.md`](spikes/doc-heat.md). PROMOTED 08-30 (docs-cleanup input); post-S5 read 09-05
-      (trims = homelab#1393). **Next:** the v1 cluster leg (spike §v1 — `s3://agent-transcripts`, path
-      normalization, separate + combined views), which also delivers context-repos.md's measurement sweep.
-      Relates FU-058.
+      (trims = homelab#1393). v1 cluster leg BUILT 2026-12-12 (#4417, spike §v1: of 381 living docs 118 read by
+      neither) + the context-repos sweep. **Next:** an "injected" channel — recipes, lenses and the coordinator brief
+      arrive in the prompt, so a Read-based count cannot see them. Relates FU-058.
 
 
 - [ ] **FU-067** — **Hubble flow EXPORT → Alloy → Loki (denied-flows event drill-down) — only if
@@ -897,13 +882,12 @@ the block needs pruning, not more headings.
       NodeID+DiskID set, retries < max, not EvictionRequested). **Next:** name which condition a pulled
       disk fails, then name it in [`runbook.md`](runbook.md) §Single worker maintenance (the knob is
       named there since 2026-10-03). Relates FU-093, ADR-089.
-- [ ] **FU-284** — **Disk health is metered fleet-wide; two gaps remain: POINTER.** `smartctl_exporter`
+- [ ] **FU-284** — **Disk health is metered fleet-wide; one gap remains: POINTER.** `smartctl_exporter`
       on every Talos node + a textfile twin on pve/nx-02, nine growth-based belts (BUILT 2026-09-23).
-      Mechanism + evidence: [`storage-ledger.md`](storage-ledger.md) §Build (Disk HEALTH metering).
-      **Next:** (a) `DiskMediaErrorsGrowing` is blind on nx-01's BC711 (`media_errors` 1.388e26, a parse
-      artifact); a PromQL clamp/exclude cannot restore sight (the +1 is lost at float64 ingestion, 2026-10-03)
-      — choose an explicit "implausible counter → blind" belt or a host-side raw read, promtool fixture
-      either way; (b) decide whether NVMe lane width wants a standing metric beyond the fit-time `LnkSta`
+      Mechanism + evidence: [`storage-ledger.md`](storage-ledger.md) §Build (Disk HEALTH metering). Leg (a) DONE
+      2026-12-12 (#4426): counters ≥ 2^53 are excluded from the growth belts and surfaced as
+      `disk:health_counter_unrepresentable` (`live/disks.md` DISK-HEALTH-SIGHTED; only nx-01 nvme1 today).
+      **Next:** (b) decide whether NVMe lane width wants a standing metric beyond the fit-time `LnkSta`
       check in [`runbook.md`](runbook.md) §Reading a fleet disk's identity and health. Relates FU-222, FU-093.
 - [ ] **FU-288** — **Maintenance verbs lack a usable BMC path** (BMC boxes from `machines.yaml` `remote_power`).
       Half landed 2026-10-09: `host-maintenance up nx-02` powers on via ipmitool keyed to wallet entry
@@ -913,15 +897,13 @@ the block needs pruning, not more headings.
       BMCs (operator; rotation rides the management-segment move), then `--bmc` in node-maintenance
       `up`/`down` keyed off `remote_power`, plus the `cp-down`/`cp-up` pair. Relates FU-284.
 - [ ] **FU-287** — **Every Alloy restart re-counts the kernel-oops lines still in the kmsg-reader's
-      container log, so `KernelOopsCaptured` re-fires on old faults.** Measured 2026-09-23 at
-      FU-247's acceptance: with NO new line injected, deleting the `alloy` pod on wk-03 brought the
-      counter back at **2** — both synthetic lines re-read from the start of the reader's container
-      log (Alloy's positions live on the pod's `emptyDir`). Two consequences: a config-hash bump or
-      a node reboot re-fires the alert for any node whose reader log still holds a fault dump, and
-      for ~5 min after a restart BOTH series exist (old one stale-pending), so `sum by (node)`
-      transiently doubles. **Next:** decide between persisting Alloy's positions (a hostPath dir on
-      the node, which is a DaemonSet change) and making the rule restart-insensitive; the lines
-      themselves are never lost — they are in Loki. Relates FU-247, FU-190.
+      container log, so `KernelOopsCaptured` re-fires on old faults** (measured 2026-09-23; positions on an
+      `emptyDir`; `sum by (node)` transiently doubles). Option (a) BUILT 2026-12-12 on branch
+      `fix/fu287-oops-restart-refire` (pushed, no PR): positions on a hostPath `/var/lib/alloy` + busybox chown init,
+      the rule sums per-series new lines (removes the doubling), promtool cases 5/6. Rule-only (b) rejected (no line
+      timestamp in the metric). **Next:** operator ruling on the hostPath + root init (+5 component-check findings → a
+      PolicyException in `policy/component/exceptions.yaml`, operator file); then the PR inside a window (rolls the
+      alloy DaemonSet on 14 nodes; the first roll re-reads once more). Relates FU-247, FU-190.
 - [ ] **FU-155** — **PSI-stall shared-fate kills RECUR on hardened nodes: POINTER.** Mechanism, evidence
       (incl. the 2026-09-16 FU-246 driver, the 2026-09-28 wk-03 thrash with no kill) and the ⚖ recommendation:
       [`spikes/talos-psi-thresholds.md`](spikes/talos-psi-thresholds.md) §5/§7 (symptom thread homelab#857).
@@ -983,14 +965,14 @@ the block needs pruning, not more headings.
       the DHCP search (Talos ResolverConfig) so cluster lookups stop leaking to the router; and a
       detector — an in-cluster FQDN probe from a metal node (nothing named the cause; ~1 h down).
       [`cloudflare.md`](cloudflare.md) rollout gotcha 1.
-- [ ] **FU-268** — **No detector for control planes that disagree, or for undeclared cluster components.**
-      wk-metal-02 ran without the CP cluster patch for ~10 h (2026-09-21): flannel on all 13 nodes
-      beside Cilium, and an apiserver refusing kata rides. Nothing fired; oracle's issue found the
-      admission half, a seat `talosctl` read found flannel ([controlplane-ha.md §CP9](controlplane-ha.md)).
-      Not FU-235's drift: live matched git, git differed per CP. #1848 fixes this path; the belt
-      catches the next one. **Next:** alert on CP config divergence (the `cluster:` section's hash
-      per CP, via the box or an exporter), and/or on a `kube-system` DaemonSet/Deployment missing
-      from git. Detector-first: replay against 2026-09-21 05:50–16:20Z. Relates FU-235, FU-243, #1845.
+- [ ] **FU-268** — **No detector for control planes whose `cluster:` config differs.** wk-metal-02 ran without the CP
+      cluster patch for ~10 h (2026-09-21, [controlplane-ha.md §CP9](controlplane-ha.md)); live matched git, git
+      differed per CP. Leg 2 BUILT (#4423, 2026-12-12): `KubeSystemWorkloadUndeclared` (6-name hand list; fixture
+      rebuilds 09-21, replay 12-01→12-12 silent). A wholly missing patch now trips `TargetDown` via FU-303's per-CP
+      targets; a PARTIAL divergence (apiServer env, admissionControl, cni) has no metric. **Next (leg 1):** the cheap
+      half alone — a tofu `check {}` that every CP's rendered `cluster:` minus a declared per-node allow-list is
+      identical (plan-time refusal); then a mgmt-probe `cluster_config` axis on `mgmt_node_drift` (declared hash as a
+      tofu output vs live `talosctl get machineconfig`, a box rebuild). Relates FU-235, FU-243, #1845.
 - [ ] **FU-262** — **`wk-metal-02` is a control plane wearing a worker's name.** One of the three
       CPs since 2026-09-21 (ADR-133), still `wk-` in `kubectl get nodes`, etcd membership, BGP peer
       lists and every dashboard. The convention is settled — [ADR-137](adr.md): CPs are `cp-NN`,

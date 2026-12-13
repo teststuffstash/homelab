@@ -21,6 +21,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       answers" (2026-08-11) and "what should I improve in <X>'s setup" — an audit ran as live-probe
       triage and contradicted the stack's own two-tier cache design (2026-10-16, operator).
       **promoted→** both cues in the trigger list; an audit reads the owning decision first.
+- [ ] design-G3 — dates 2026-11-20, 2026-12-04, 2026-12-09 (skill-retro): a design-shaped question about an existing
+      subsystem got options with no read of what had been tried; the skill was never invoked and the operator
+      pointed at the history each time ("We took oracles proposal, tried it and modified it"; "look into the history
+      regarding option 1"). Fix shape (closure step 4 + triggers): cue "a recommendation or option list for an
+      existing subsystem"; before proposing, grep the sediment (TICK-LOG, spikes, handoffs, incidents) for each
+      option's terms and state its earlier outcome.
 
 ## board-sweep
 
@@ -63,6 +69,15 @@ bounded build); handoff-G4 waits on claude-jail#11.
       sibling's PR body. Improvised mid-run: "name your files with a prefix unique to you". Fix shape: the
       dispatch gives each subagent its OWN scratch directory beside its clone (a line for
       `agents/jail-subagent-card.md`, not this skill).
+- [ ] handoff-G6 — dates 2026-11-13, 11-14, 11-22, 11-23, 12-04 (skill-retro): sessions, second jails most often,
+      offered an FU or wrote `fu-new`/`pickup` records for work buildable in-session; memory `solve-dont-file` holds the
+      ruling, no skill text does. Fix shape: seat-records `fu-new` gets a required `why not solved now` field
+      (operator-deferred, or needs the primary); second-jail rule 6: a buildable loose end is built in the PR lane;
+      the seat card's "≲5 min" becomes "decided and bounded: build it; an FU only for an operator-chosen deferral".
+- [ ] handoff-G7 — handoff-G3's class again, `seat/` side: dates 2026-12-04, 12-06, 12-10 (skill-retro). Second-jail
+      wind-down files waited days until the operator raised them, though the seat card says file at session start.
+      Fix shape: mechanical — a SessionStart hook (or the meta-state bootstrap) prints the count and age of `seat/`
+      and `inbox/` files; text-only fallback: the description gains "at the start of every primary session".
 
 ## meta-coordinate
 
@@ -203,6 +218,16 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [x] design-agents-G8 — a change to a loop component designed with no slice read and no
       stop-and-ask (2026-10-20, operator: the dig already groups). **promoted→** §Design questions:
       a proposed change to a loop component IS the stop-and-ask trigger.
+- [ ] design-agents-G9 — G3's class recurs (asks are claims): dates 2026-11-12, 11-19, 11-21, 11-25, 12-04
+      (skill-retro). Island asks reached the operator as relayed rulings without the legwork ("it asks for a decision
+      without doing any of the legwork"); a capability ask came unprobed ("You have loki access"). The machine half
+      is the closed ruling list in `islands/intake/rules/intake.md`. Fix shape (seat card §Claims): before relaying an
+      island's `blocked-on: human`, check it against that closed list — not on it → back to the island's intake with
+      the reason; a capability ask is probed first (memory `probe-before-operator-only`).
+- [ ] design-agents-G10 — G1's class recurs (live-state claims): dates 2026-11-21, 11-27, 12-05 (skill-retro).
+      "reviewers are sonnet" from a script header (they ran opus); a CP answer from doctrine against a node running
+      out of RAM; a pve slot fact from a September doc. Fix shape (seat card §Claims, one example line): a script
+      header's or doc's stated model, slot or role is a claim — read the deployed thing before building on it.
 
 ## tofu-apply
 
@@ -219,6 +244,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       outside the jail with the org-admin wallet; a failed apply is not a no-op (`state rm` +
       `import`, re-plan); a `proxmox_virtual_environment_vm` apply is checked with `qm config`
       against the plan before `node-maintenance up` (2026-10-26).
+- [ ] tofu-apply-G4 — dates 2026-11-22, 11-30, 12-04 (skill-retro): operator-run host applies (github-tofu,
+      cloudflare-token) run from the SHARED checkout; the skill names neither the ref it must be on nor the seat's
+      unpushed bookkeeping commits there (a branch switch hid 9 commits; a host pull hit "divergent branches").
+      Fix shape (§operator-run applies): before the hand-over the seat (1) pushes/rebases its bookkeeping so a host
+      pull fast-forwards; (2) names the ref — a PR branch is switched to only on the operator's word and back on
+      "applied"; (3) gives the exact command, incl. a `GITHUB_TOKEN=` prefix when a host env token would shadow it.
 
 ## intake
 
@@ -226,7 +257,9 @@ bounded build); handoff-G4 waits on claude-jail#11.
       the PVC from a grown volumeClaimTemplate", #4034 from PR #1756) while the 09-17 TICK-LOG already recorded
       a hand patch; the window found it live. Sighted 2026-12-08 (second jail). The fact now lives in
       docs/patterns/observability.md (#4218). Fix shape: a "how it applies" claim in a body is read from the
-      owning doc or a live read, not from a PR description.
+      owning doc or a live read, not from a PR description. Resight 2026-12-05 (skill-retro): #4034 was planned from
+      the month-old storage ledger, not the Longhorn objects ("not the first time I have to correct it"); live pages
+      (ADR-171) followed. Promotion text: a capacity/placement fact comes from the live page or object, never a dated table.
 - [ ] intake-G2 — sighted 2026-12-11 (second jail, two sessions): `INTAKE_DAILY_MAX` (2 apply sittings per island
       per UTC day) counts a hand-submitted sitting, so a morning hand feed refused the evening's hand run ("hold:
       daily cap"), and a sitting that rules nothing (scan's 0 of 2) still spends one. Step 4 names the hand submit,
@@ -268,11 +301,22 @@ bounded build); handoff-G4 waits on claude-jail#11.
       cilium read that was UNREADABLE for a moment although cp-01 had shut down cleanly; the message used the
       upgrade path's "after the install" wording. Sighted 2026-12-08 (second jail). Improvised: `maint
       cilium-check`, then a second `down pve` (it resumed correctly). Fix shape: retry that read before
-      failing the step.
+      failing the step. Resight 2026-11-21 (skill-retro): `down` failed at its first `qm shutdown` (host root
+      read-only); finished by hand (QMP ACPI shutdown + `node-maintenance down` per node); `up` did the CARP take-back
+      inside the verb and the WAN dropped. Fix shape: re-run `down`; the read-only-root fallback; a router host's
+      `up` stops before the take-back and waits for an attended go condition.
 - [ ] maintenance-window-G10 — sighted 2026-12-09 (second jail, #4247). The skill has no class for an additive
       RBAC/admission merge and no rule for a second jail facing the primary's hours-long window. Operator: "Do it
       without the maintenance, it is just a 'small argocd change' … Primary is doing s3 migration so it will take
-      hours". Improvised: armed without a window, verified after the merge.
+      hours". Improvised: armed without a window, verified after the merge. Resight 2026-11-16 (skill-retro): a
+      single-replica Grafana merge — "Grafana downtime does not bother me, do it". Fix shape: narrow the merge
+      trigger to singletons whose outage IS the incident (gateway, router/WAN, Garage, Prometheus/Alertmanager);
+      others merge armed, verified after; a second jail beside the primary's long window opens none of its own.
+- [ ] maintenance-window-G11 — dates 2026-11-21, 11-25 (skill-retro): every new alert is CLAIM or HAND OFF, but a
+      HAND OFF still blocks `close`, so both windows closed with `--force` (reserved for a dead session's slot);
+      #4285 added `scope: vendor` for vendor alerts only. Fix shape: a `maint handoff --id --alert --match` verb that
+      records it, so `check`/`close` print HANDED OFF and stop blocking (a build); until then the skill says plainly
+      that `--force` after a spoken hand-off is the path.
 
 ## opnsense-as-code
 
@@ -295,11 +339,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
 
 ## second-jail
 
-- [x] second-jail-G1 — rule 1 named only `/workspace/homelab`; a session reset and fast-forwarded
-      the operator's `/workspace` checkout unasked (~2026-10-17). **promoted→** rule 1 covers every
-      operator checkout under `/workspace`; rewriting one needs the operator's say (2026-10-26).
-      Resight 2026-12-08: a hardware-repo market read was parked as a patch under this rule; operator:
-      "do the hardware repo change, only homelab is off limits to second jail" (agrees with G2's promotion).
+- [ ] second-jail-G1 — REOPENED 2026-12-12 (skill-retro): the 10-26 promotion (rule 1 covers every operator checkout
+      under `/workspace`, after a ~10-17 reset of `/workspace`) over-reached. Dates 2026-11-22, 11-25, 12-08: hardware-
+      repo work parked or left behind, operator overrode each time ("only homelab is off limits to second jail").
+      Fix shape (rule 1): clone-only for `/workspace/homelab` and `/workspace` (claude-jail); other operator repos are
+      edited, fast-forwarded and pushed directly when clean; ask only before discarding or committing the
+      operator's uncommitted changes.
 - [x] second-jail-G2 — rule 2 over-applied to the hardware repo ("you can edit the hardware repo",
       2026-10-13). **promoted→** rule 2's list is homelab's records; other repos follow their own
       protocol (2026-10-26).
@@ -321,7 +366,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
       cluster-scoped object needs its sentinel baseline on master FIRST (iac-sentinel reads
       `policy/iac/exceptions/homelab.yaml` from its own master clone; #4249). Fix shape: a "PR-lane preflight"
       pointer beside the PR-lane recipe, not in this skill. Resight 2026-12-12 (#4406): a body said "needs a hand
-      mgmt-tf apply" where the management sentinel already says "inside the apply allowlist" — the preflight
+      mgmt-tf apply" where the [management sentinel](../../docs/management-box.md) already says "inside the apply allowlist" — the preflight
       should name the sentinel's line as the source for "is this live on merge".
 - [ ] second-jail-G7 — sighted 2026-12-11: nothing says whether a hand `argo submit --from
       cronworkflow/island-intake` or `devbox run ring platform` is a rule-4 live act; treated as not
@@ -331,6 +376,10 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] second-jail-G8 — sighted 2026-12-11: `pkill -f 'pr-wait.sh 4322'` inside a background shell killed that
       shell (exit 144, the known pkill self-match); the close-out has no line on stopping one's own
       background waits.
+- [ ] second-jail-G9 — sighted 2026-11-21 (skill-retro): rule 1's verb list ("never write, checkout, commit, stash or
+      reset") does not name `fetch`; a second jail ran `git fetch` in `/workspace/homelab` per goal branch and
+      reported it as a rule break. Fix shape: name `fetch` (ref writes are writes) or allow remote-ref updates;
+      either way read with `git -C <clone>`.
 
 ## seat-review
 
@@ -341,3 +390,29 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `gh workflow run CI --ref <branch>` (dispatch skips `pin-only-lint`) ran all gates in ~16 min
       and caught a `github-apps-lint` defect the subagent's diff read missed. Skill should say:
       dispatch CI on the branch, read the PR-only skipped steps against the diff, record both.
+      Resight 2026-11-29 (skill-retro, #3869): handed over as red by `pin-only-lint` while the red gate was the
+      ADR-103 ratchet replay. "Red by design" names every failed step and means only the guarded check.
+- [ ] seat-review-G2 — dates 2026-11-21, 2026-12-09 (skill-retro): the scope line ("a change the bot cannot review
+      … by design") made the seat refuse two legitimate uses until overridden: the reviewer rail latched for hours
+      ("seat review, dont stop because of the latch") and a draft PR the bot skips. Fix shape: both join the
+      description's triggers; the rule against routing around a reviewer that DID run stays.
+- [ ] seat-review-G3 — sighted 2026-11-22 (skill-retro, #3627): the review read the diff and verified none of its
+      runtime claims ("Did it check any of the facts?"). Fix shape: the prompt lists the PR's runtime claims (runs
+      on a runner, needs no credentials, …) and marks each verified/unverified, as the subagent card's report does.
+
+## seat-card
+
+> Cross-cutting seat rules with no owning skill (README routing → `agents/jail-seat-card.md`).
+
+- [ ] seat-card-G1 — dates 2026-11-20, 2026-12-08 (skill-retro): the wind-down bookkeeping push lost the race to
+      master twice — a batch holding a non-bookkeeping commit made the pre-push gates run ~10 min; on 12-08 the
+      operator overrode never-`--no-verify` ("Skip the checks, just push"). Fix shape (§How changes land): a local
+      commit touching a non-bookkeeping path is pushed on its own when made, never in the wind-down batch, so that
+      push stays doc-lint-fast; rebase-and-retry is the recovery; `--no-verify` stays operator-only.
+
+## skill-retro
+
+- [ ] skill-retro-G1 — sighted 2026-12-12 (the run itself). (1) `skill-retro-scan.sh`'s live-session skip used
+      `find -newermt`, which bfs rejects silently — fixed by #4411. (2) Transcripts for 10-26 → 11-12 were gone: the
+      7-week gap outran retention, so step 5 needs a cadence ("at least every ~3 weeks"). (3) The skill does not say
+      stack-jail transcripts (`.claude-data-<stack>/`) are out of scope (they run stack skills with own ledgers).
