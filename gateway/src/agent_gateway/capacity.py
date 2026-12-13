@@ -20,12 +20,13 @@ Three per-rail checks the admission walk consults after the slot count, each dri
   doubling backoff (`reprobe()`, the app's background loop) and cleared by the probe's 2xx; a rail
   without one is re-admitted half-open after `credential_hold_s` (a fresh rejection doubles the
   hold). A 2xx on the credential clears it, and a changed value is a different fingerprint.
-- **the marks survive a restart** (operator ruling 2026-10-21): every cooldown, latch, rejection and
-  the backoff it doubles from is written through to the store's `capacity_marks` table as it is set,
-  cleared or re-scheduled, and a new gateway on the same DB reloads them at start (`_reload`) —
-  minus what the in-memory logic would already have let go: a cooldown or latch past its `until`,
-  and a no-probe rail's rejection past its half-open (its hold stays, so a repeat still doubles).
-  A probe rail's rejection past its due time reloads as due: the first pass after the roll sends it.
+- **the marks are shared and survive a restart** (operator ruling 2026-10-21; Goal homelab#4465 pin 3):
+  every cooldown, latch, rejection, the backoff it doubles from, and the subscription's utilization
+  readings live ONLY in the store (`capacity_marks`, `utilization_readings`) and are read at decision
+  time, so every replica on the same database answers by the same marks, and a new gateway starts
+  from them. At start `_reload` prunes what the logic would already have let go: a cooldown or latch
+  past its `until`, and a no-probe rail's rejection past its half-open (its hold stays, so a repeat
+  still doubles). A probe rail's rejection past its due time stays due: the first pass sends it.
 - **window draw** — the Go rail's spend per MODEL per subscription window, priced from the four
   token classes at the Go catalog's list rates (gometer `window_draw()` semantics), read from the
   gateway's own request ledger; a window at/over `threshold × monthly limit × share` blocks the
@@ -204,25 +205,26 @@ class Capacity:
         self.policy = policy
         self.store = store
         self.catalog = catalog  # the Go catalog (GW-CATALOG-GO); None = every Go model is not-in-catalog
+        # Serialises this process's read-modify-write sequences on the marks. The marks themselves — the
+        # cooldowns, latches, rejections, holds and the subscription readings — live ONLY in the store
+        # (`capacity_marks`, `utilization_readings`) and are read at decision time: no copy in this object
+        # can answer an admission (sessions.md §Shared across replicas, Goal homelab#4465 pin 3).
         self._lock = threading.Lock()
-        self.readings: dict[str, dict[str, Reading]] = {}
-        self.latched_until: dict[str, float] = {}
-        # (rail, policy model id, provider) -> epoch; provider '' = the model's own (unpinned) cooldown, a
-        # slug = that provider's cell on the model (GW-RAIL-OPENROUTER: the cell is (rail, model, provider))
-        self.cooled_until: dict[tuple[str, str, str], float] = {}
-        self.rejected: dict[tuple[str, str], Rejection] = {}  # (rail, credential fingerprint) -> the mark
-        self._hold: dict[tuple[str, str], float] = {}  # the last hold/backoff per credential, for doubling
-        # The four dicts above are store-backed (`capacity_marks`): every set / pop below writes through
-        # under this lock, and a new gateway on the same DB starts from what the last one held.
         self._reload(clock())
 
+    def _latch_counts(self, rail: str) -> bool:
+        """observe()'s own predicate: only a rail with `latch_429_hold_s` under `latch_scope: account` sets
+        (and is blocked by) a latch — one written under an older policy blocks nothing."""
+        rp = self.policy.rails.get(rail)
+        return rp is not None and bool(rp.admission.latch_429_hold_s) and rp.admission.latch_scope == "account"
+
     def _reload(self, now: float) -> None:
-        """Load the stored marks a restart must keep, dropping (and deleting) the ones the in-memory
-        logic would have let go by `now`: an expired cooldown or latch, a no-probe rail's rejection
-        past its half-open (the hold row stays: a repeat still doubles), a latch on a rail that no
-        longer latches (no `latch_429_hold_s`, or a scope other than account), anything on a rail
-        the policy no longer names. A probe rail's rejection past its due time is kept — the first
-        re-probe pass sends it."""
+        """At start: count the stored marks a restart keeps, deleting the ones the logic would already have
+        let go by `now`: an expired cooldown or latch, a no-probe rail's rejection past its half-open (the
+        hold row stays: a repeat still doubles), a latch on a rail that no longer latches (no
+        `latch_429_hold_s`, or a scope other than account), anything on a rail the policy no longer names.
+        A probe rail's rejection past its due time is kept — the first re-probe pass sends it. The reads
+        apply the same predicates, so the prune only keeps the table small and the log line true."""
         kept: dict[str, int] = {"cooled": 0, "latched": 0, "rejected": 0, "hold": 0}
         dropped = 0
         with self._lock:
@@ -234,26 +236,13 @@ class Capacity:
                 if keep and kind in ("cooled", "latched"):
                     keep = until is not None and until > now
                 if keep and kind == "latched":
-                    # observe()'s own predicate: a rail that no longer latches (no latch_429_hold_s,
-                    # or a scope other than account) would never have set this mark
-                    keep = bool(rp.admission.latch_429_hold_s) and rp.admission.latch_scope == "account"
+                    keep = self._latch_counts(rail)
                 if keep and kind == "rejected":
                     keep = until is not None and (rp.credential_probe is not None or until > now)
                 if not keep:
                     self.store.mark_delete(kind, key)
                     dropped += 1
                     continue
-                if kind == "cooled":
-                    r, model, provider = key.split("|", 2)
-                    self.cooled_until[(r, model, provider)] = until
-                elif kind == "latched":
-                    self.latched_until[rail] = until
-                elif kind == "rejected":
-                    fp = key.split("|", 1)[1]
-                    self.rejected[(rail, fp)] = Rejection(row["stack"] or "", float(row["at"] or until), until, float(row["backoff"] or 0.0))
-                else:
-                    fp = key.split("|", 1)[1]
-                    self._hold[(rail, fp)] = float(row["backoff"] or 0.0)
                 kept[kind] += 1
         log.info("capacity: reloaded %d marks from the store (%d cooled, %d latched, %d rejected, %d holds; %d dropped as expired)",
                  sum(kept.values()), kept["cooled"], kept["latched"], kept["rejected"], kept["hold"], dropped)
@@ -265,148 +254,146 @@ class Capacity:
         adm = self.policy.rails[rail].admission
         note = ""
         if adm.utilization_thresholds:
-            seen = subscription_windows(headers)
-            if seen:
-                with self._lock:
-                    r = self.readings.setdefault(rail, {})
-                    for w, (util, reset) in seen.items():
-                        r[w] = Reading(util, reset, now)
+            self.store.readings_set(rail, subscription_windows(headers), now)
         if status == 429:
             until = reset_at(headers, now)
             if until is None:
                 until = now + (adm.latch_429_hold_s or self.policy.defer_retry_s)
             if model is not None:
-                with self._lock:
-                    self.cooled_until[(rail, model, provider)] = until
-                    self.store.mark_set("cooled", _cell_key(rail, model, provider), until)
+                self.store.mark_set("cooled", _cell_key(rail, model, provider), until)
                 log.warning("capacity: %s 429 on %s%s — cell cooled for %.0f s", rail, model,
                             f" @{provider}" if provider else "", until - now)
                 note = "+cell-cooled"
-            if adm.latch_429_hold_s and adm.latch_scope == "account":
-                with self._lock:
-                    self.latched_until[rail] = until
-                    self.store.mark_set("latched", rail, until)
+            if self._latch_counts(rail):
+                self.store.mark_set("latched", rail, until)
                 log.warning("capacity: %s 429 — rail latched for %.0f s (account scope: the rail declares latch_429_hold_s)",
                             rail, until - now)
                 note += "+429-latched"
         elif 200 <= status < 300:
+            # ONE statement clears whatever any replica set on this rail / cell / credential
+            marks = [("latched", rail)]
+            if model is not None:
+                marks.append(("cooled", _cell_key(rail, model, provider)))
+            if credential is not None:
+                ck = _cred_key(rail, fingerprint(credential))
+                marks += [("rejected", ck), ("hold", ck)]
             with self._lock:
-                if rail in self.latched_until:
-                    if self.latched_until.pop(rail) > now:
-                        log.info("capacity: %s 2xx while latched — latch cleared", rail)
-                        note = "+latch-cleared"
-                    self.store.mark_delete("latched", rail)
-                if model is not None and (rail, model, provider) in self.cooled_until:
-                    if self.cooled_until.pop((rail, model, provider)) > now:
-                        log.info("capacity: %s 2xx on %s%s while cooled — cell cleared", rail, model, f" @{provider}" if provider else "")
-                        note += "+cell-cleared"
-                    self.store.mark_delete("cooled", _cell_key(rail, model, provider))
-                if credential is not None:
-                    key = (rail, fingerprint(credential))
-                    if self.rejected.pop(key, None) is not None:
-                        log.info("capacity: %s 2xx on a rejected credential — credential cleared", rail)
-                        note += "+credential-cleared"
-                        self.store.mark_delete("rejected", _cred_key(*key))
-                    if self._hold.pop(key, None) is not None:
-                        self.store.mark_delete("hold", _cred_key(*key))
+                gone = {r["kind"]: r for r in self.store.marks_clear(marks)}
+            if (g := gone.get("latched")) is not None and (g["until"] or 0.0) > now:
+                log.info("capacity: %s 2xx while latched — latch cleared", rail)
+                note = "+latch-cleared"
+            if (g := gone.get("cooled")) is not None and (g["until"] or 0.0) > now:
+                log.info("capacity: %s 2xx on %s%s while cooled — cell cleared", rail, model, f" @{provider}" if provider else "")
+                note += "+cell-cleared"
+            if "rejected" in gone:
+                log.info("capacity: %s 2xx on a rejected credential — credential cleared", rail)
+                note += "+credential-cleared"
         return note
 
     def reject_credential(self, rail: str, credential: str, now: float, stack: str = "") -> None:
         """An upstream credential verdict: mark this credential, due for a re-verification after the
-        rail's first backoff (probe rails) or its hold (no probe), doubling on a repeat."""
+        rail's first backoff (probe rails) or its hold (no probe), doubling on a repeat — the hold read
+        from the store, so a repeat on another replica doubles too."""
         rp = self.policy.rails[rail]
-        key = (rail, fingerprint(credential))
+        ck = _cred_key(rail, fingerprint(credential))
         with self._lock:
-            if key in self.rejected:
+            if self.store.mark_get("rejected", ck) is not None:
                 return
             first = rp.credential_probe.backoff_s[0] if rp.credential_probe else rp.credential_hold_s
             cap = rp.credential_probe.backoff_s[1] if rp.credential_probe else max(rp.credential_hold_s * 4, rp.credential_hold_s)
-            prev = self._hold.get(key)
+            prev = (self.store.mark_get("hold", ck) or {}).get("backoff")
             backoff = min(prev * 2, cap) if prev else first
-            self._hold[key] = backoff
-            self.rejected[key] = Rejection(stack, now, now + backoff, backoff)
-            self.store.mark_set("hold", _cred_key(*key), None, backoff=backoff)
-            self.store.mark_set("rejected", _cred_key(*key), now + backoff, stack=stack, at=now, backoff=backoff)
+            self.store.mark_set("hold", ck, None, backoff=backoff)
+            self.store.mark_set("rejected", ck, now + backoff, stack=stack, at=now, backoff=backoff)
         log.error("capacity: %s credential %s rejected upstream — admission skips it; %s in %.0f s",
-                  rail, key[1], "re-probed" if rp.credential_probe else "re-admitted half-open", backoff)
+                  rail, fingerprint(credential), "re-probed" if rp.credential_probe else "re-admitted half-open", backoff)
 
     def credential_rejected(self, rail: str, credential: str, now: float | None = None) -> float | None:
         """When the rejected credential is next re-verified (epoch), or None when it admits. A no-probe
         rail's mark lifts at its hold (half-open: the next ride is the probe)."""
-        key = (rail, fingerprint(credential))
+        fp = fingerprint(credential)
         with self._lock:
-            mark = self.rejected.get(key)
+            mark = self.store.mark_get("rejected", _cred_key(rail, fp))
             if mark is None:
                 return None
-            if self.policy.rails[rail].credential_probe is None and now is not None and now >= mark.next_at:
-                del self.rejected[key]  # half-open; `_hold` keeps the backoff, so a repeat doubles it
-                self.store.mark_delete("rejected", _cred_key(*key))
-                log.info("capacity: %s credential %s re-admitted half-open after %.0f s", rail, key[1], mark.backoff)
+            next_at = float(mark["until"] or 0.0)
+            if self.policy.rails[rail].credential_probe is None and now is not None and now >= next_at:
+                self.store.mark_delete("rejected", _cred_key(rail, fp))  # half-open; the hold row keeps the backoff, so a repeat doubles it
+                log.info("capacity: %s credential %s re-admitted half-open after %.0f s", rail, fp, float(mark["backoff"] or 0.0))
                 return None
-            return mark.next_at
+            return next_at
+
+    @staticmethod
+    def _rejection(row: dict) -> Rejection:
+        until = float(row["until"] or 0.0)
+        return Rejection(row["stack"] or "", float(row["at"] or until), until, float(row["backoff"] or 0.0))
 
     def due_probes(self, now: float) -> list[tuple[str, str, Rejection]]:
-        with self._lock:
-            return [(rail, fp, m) for (rail, fp), m in self.rejected.items()
-                    if self.policy.rails[rail].credential_probe is not None and m.next_at <= now]
+        out = []
+        for row in self.store.marks_load("rejected"):
+            rail, fp = row["key"].split("|", 1)
+            rp = self.policy.rails.get(rail)
+            if rp is not None and rp.credential_probe is not None and row["until"] is not None and row["until"] <= now:
+                out.append((rail, fp, self._rejection(row)))
+        return out
 
     def probe_result(self, rail: str, fp: str, ok: bool | None, now: float) -> None:
         """ok True = the probe's 2xx (cleared); False = rejected again (backoff doubles); None = no
         verdict (the upstream or the kube API away — retried at the same backoff)."""
+        ck = _cred_key(rail, fp)
         with self._lock:
-            mark = self.rejected.get((rail, fp))
-            if mark is None:
+            row = self.store.mark_get("rejected", ck)
+            if row is None:
                 return
+            mark = self._rejection(row)
             if ok:
-                del self.rejected[(rail, fp)]
-                self._hold.pop((rail, fp), None)
-                self.store.mark_delete("rejected", _cred_key(rail, fp))
-                self.store.mark_delete("hold", _cred_key(rail, fp))
+                self.store.marks_clear([("rejected", ck), ("hold", ck)])
                 log.info("capacity: %s credential %s re-verified by the probe — cleared", rail, fp)
                 return
             if ok is False:
                 cap = self.policy.rails[rail].credential_probe.backoff_s[1]
                 mark.backoff = min(mark.backoff * 2, cap)
-                self._hold[(rail, fp)] = mark.backoff
-                self.store.mark_set("hold", _cred_key(rail, fp), None, backoff=mark.backoff)
+                self.store.mark_set("hold", ck, None, backoff=mark.backoff)
             mark.next_at = now + mark.backoff
-            self.store.mark_set("rejected", _cred_key(rail, fp), mark.next_at, stack=mark.stack, at=mark.since, backoff=mark.backoff)
+            self.store.mark_set("rejected", ck, mark.next_at, stack=mark.stack, at=mark.since, backoff=mark.backoff)
         log.warning("capacity: %s credential %s probe %s — next in %.0f s", rail, fp, "rejected again" if ok is False else "inconclusive",
                     mark.backoff)
 
     def clear_credential(self, rail: str, fp: str, why: str) -> None:
         with self._lock:
-            self.rejected.pop((rail, fp), None)
-            self._hold.pop((rail, fp), None)
-            self.store.mark_delete("rejected", _cred_key(rail, fp))
-            self.store.mark_delete("hold", _cred_key(rail, fp))
+            self.store.marks_clear([("rejected", _cred_key(rail, fp)), ("hold", _cred_key(rail, fp))])
         log.info("capacity: %s credential %s cleared — %s", rail, fp, why)
 
     def cooled(self, rail: str, model: str, now: float, provider: str = "") -> float | None:
         """The cell's cooldown expiry, or None when the cell admits ('' = the model's unpinned cell)."""
-        with self._lock:
-            until = self.cooled_until.get((rail, model, provider), 0.0)
+        row = self.store.mark_get("cooled", _cell_key(rail, model, provider))
+        until = float(row["until"] or 0.0) if row else 0.0
         return until if until > now else None
 
     def cooled_providers(self, rail: str, model: str, now: float) -> dict[str, float]:
         """The model's cooled PROVIDER cells: {slug: expiry} (GW-RAIL-OPENROUTER §Selection skips them)."""
-        with self._lock:
-            return {p: until for (r, m, p), until in self.cooled_until.items() if r == rail and m == model and p and until > now}
+        prefix = _cell_key(rail, model, "")
+        out: dict[str, float] = {}
+        for row in self.store.marks_prefixed("cooled", prefix):
+            provider = row["key"][len(prefix):]
+            if provider and "|" not in provider and (row["until"] or 0.0) > now:
+                out[provider] = float(row["until"])
+        return out
 
     def cooled_counts(self, now: float) -> dict[str, int]:
-        with self._lock:
-            out: dict[str, int] = {}
-            for (rail, _model, _provider), until in self.cooled_until.items():
-                if until > now:
-                    out[rail] = out.get(rail, 0) + 1
-            return out
+        out: dict[str, int] = {}
+        for row in self.store.marks_load("cooled"):
+            if (row["until"] or 0.0) > now:
+                rail = row["key"].split("|", 1)[0]
+                out[rail] = out.get(rail, 0) + 1
+        return out
 
     def rejected_counts(self) -> dict[str, int]:
-        with self._lock:
-            out: dict[str, int] = {}
-            for rail, _fp in self.rejected:
-                out[rail] = out.get(rail, 0) + 1
-            return out
+        out: dict[str, int] = {}
+        for row in self.store.marks_load("rejected"):
+            rail = row["key"].split("|", 1)[0]
+            out[rail] = out.get(rail, 0) + 1
+        return out
 
     # -- the admission walk asks ------------------------------------------------------------
     def blocked(self, rail: str, now: float, model: str | None = None) -> Block | None:
@@ -415,21 +402,22 @@ class Capacity:
         the first listed: the latch, then the cell)."""
         adm = self.policy.rails[rail].admission
         blocks: list[Block] = []
-        with self._lock:
-            until = self.latched_until.get(rail, 0.0)
-            readings = dict(self.readings.get(rail, {}))
+        latch = self.store.mark_get("latched", rail) if self._latch_counts(rail) else None
+        until = float(latch["until"] or 0.0) if latch else 0.0
         if until > now:
             blocks.append(Block("rail-latched", until, f"{rail} 429-latched"))
         if model is not None and (cell := self.cooled(rail, model, now)) is not None:
             blocks.append(Block("cell-cooled", cell, f"{rail} cell {model} cooled (429)"))
-        for w, thr in adm.utilization_thresholds.items():
-            rd = readings.get(w)
-            if rd is None or thr <= 0 or now >= rd.reset:
-                continue  # no reading, window off, or the window already reset (dead data)
-            if now - rd.seen_at > (adm.reading_stale_s or 0):
-                continue  # stale: no header for reading_stale_s — an unavailable reading is no reading
-            if rd.utilization >= thr:
-                blocks.append(Block("rail-window", rd.reset, f"{rail} {w} utilization {rd.utilization:g} >= {thr:g}"))
+        if adm.utilization_thresholds:
+            readings = {w: Reading(u, r, at) for w, (u, r, at) in self.store.readings_get(rail).items()}
+            for w, thr in adm.utilization_thresholds.items():
+                rd = readings.get(w)
+                if rd is None or thr <= 0 or now >= rd.reset:
+                    continue  # no reading, window off, or the window already reset (dead data)
+                if now - rd.seen_at > (adm.reading_stale_s or 0):
+                    continue  # stale: no header for reading_stale_s — an unavailable reading is no reading
+                if rd.utilization >= thr:
+                    blocks.append(Block("rail-window", rd.reset, f"{rail} {w} utilization {rd.utilization:g} >= {thr:g}"))
         if model is not None and (mb := self.model_block(rail, model, now)) is not None:
             blocks.append(mb)
         if not blocks:

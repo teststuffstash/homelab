@@ -1,4 +1,4 @@
-"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Eight tables (six
+"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Nine tables (seven
 contract tables, one per operation; the cap; the lost connection), one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (no gateway — each row drives `Store` instances directly). `sqlite` = a fresh file under
 a temp dir; `postgres` = a fresh database on the throwaway server tests/_pg.py starts from the gateway devbox's
@@ -144,6 +144,31 @@ def _captures(s: Store) -> dict:
             "expected_left": str(s.capture_count("s1"))}
 
 
+def _shared_state(s: Store) -> dict:
+    s.mark_set("cooled", "r:m:p1", 1500.0)
+    s.mark_set("cooled", "r:m:p2", 1600.0)
+    s.mark_set("cooled", "r:mx:p1", 1700.0)
+    prefixed = [m["key"] for m in s.marks_prefixed("cooled", "r:m:")]
+    cleared = s.marks_clear([("cooled", "r:m:p1"), ("latched", "r")])
+    s.readings_set("anthropic", {"5h": (0.5, 2000.0)}, 100.0)
+    s.readings_set("anthropic", {"5h": (0.9, 2100.0)}, 90.0)  # seen earlier: an older reading
+    reading = s.readings_get("anthropic")
+    writes = [s.headroom_save("codex", at, "poll", False, [[0.2, 1000.0, 300]]) for at in (10.0, 10.0, 5.0, 20.0)]
+    turn = [s.turn_state_begin("s1", "a", "t1", 2), s.turn_state_install("s1", "a", "t1", "v1"),
+            s.turn_state_install("s1", "a", "t1", "v2"), s.turn_state_begin("s1", "a", "t1", 2)]
+    s.turn_state_begin("s2", "a", "t1", 2)
+    s.turn_state_begin("s3", "a", "t1", 2)
+    left = s.turn_state_count()
+    return {
+        "expected_prefixed": ", ".join(prefixed) or "none",
+        "expected_cleared": "; ".join(f"{m['kind']} {m['key']} {m['until']:g}" for m in cleared) or "none",
+        "expected_reading": "; ".join(f"{w} {u:g} {r:g} {at:g}" for w, (u, r, at) in reading.items()) or "none",
+        "expected_headroom_writes": ", ".join(str(w).lower() for w in writes) + f" · stored {(s.headroom_load('codex') or {}).get('observed_at', 0):g}",
+        "expected_turn_state": ", ".join("none" if v is None else v for v in turn),
+        "expected_evicted": f"{left}, {s.turn_state_begin('s1', 'a', 't1', 2) or 'none'}",
+    }
+
+
 def _contract(tmp_path, store: str, operation: str, read, expected: dict) -> None:
     """One contract row: a fresh store on the backend, one operation, every column compared."""
     world()
@@ -233,6 +258,19 @@ CAPTURES = ("3", "r0, r1, r2", "2", "1")
 ])
 def test_captures(tmp_path, store, expected_kept, expected_order, expected_purged, expected_left):
     _contract(tmp_path, store, "captures", _captures, {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+SHARED = ("r:m:p1, r:m:p2", "cooled r:m:p1 1500", "5h 0.5 2000 100", "true, false, false, true · stored 20", "none, v1, v1, v1", "2, none")
+
+
+@pytest.mark.parametrize(("store", "expected_prefixed", "expected_cleared", "expected_reading", "expected_headroom_writes",
+                          "expected_turn_state", "expected_evicted"), [
+    pytest.param("sqlite", *SHARED, id="the shared-state operations on a file store"),
+    pytest.param("postgres", *SHARED, id="the same shared-state operations on a shared database read the same"),
+])
+def test_the_shared_state_operations(tmp_path, store, expected_prefixed, expected_cleared, expected_reading, expected_headroom_writes,
+                                     expected_turn_state, expected_evicted):
+    _contract(tmp_path, store, "the shared-state operations", _shared_state, {k: v for k, v in locals().items() if k.startswith("expected_")})
 
 
 # -- One cap across processes -------------------------------------------------------------------------

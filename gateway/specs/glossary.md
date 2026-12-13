@@ -396,9 +396,11 @@ What the gateway's capacity state remembers between admissions, one row of the s
 `capacity_marks` table each: `cooled` (a cell's [cooldown](#cooldown) and its `until`), `latched` (a
 rail's [latch](#latch)), `rejected` (a credential's rail + sha256 fingerprint, its stack, the
 backoff and the next re-verification) and `hold` (the backoff a credential's next rejection doubles
-from) — never a credential value. A new gateway on the same DB reloads them at start, dropping only
-what the in-memory logic would already have let go
-([GW-SESSIONS-CAPACITY §Kept across a restart](endpoints/sessions.md#kept-across-a-restart)).
+from) — never a credential value. The store holds the only copy, read at every admission, so every
+replica on the same store answers by the same marks
+([GW-SESSIONS-CAPACITY §Shared across replicas](endpoints/sessions.md#shared-across-replicas)); a new
+gateway prunes at start only what the admission would already have let go
+([§Kept across a restart](endpoints/sessions.md#kept-across-a-restart)).
 
 ## wire source
 

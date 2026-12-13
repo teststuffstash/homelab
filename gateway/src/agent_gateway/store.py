@@ -161,6 +161,28 @@ CREATE TABLE IF NOT EXISTS capacity_marks (
   backoff REAL,
   PRIMARY KEY (kind, key)
 );
+CREATE TABLE IF NOT EXISTS utilization_readings (
+  rail TEXT NOT NULL,
+  win TEXT NOT NULL,
+  utilization REAL NOT NULL,
+  resets_at REAL NOT NULL,
+  seen_at REAL NOT NULL,
+  PRIMARY KEY (rail, win)
+);
+CREATE TABLE IF NOT EXISTS headroom_snapshots (
+  rail TEXT PRIMARY KEY,
+  observed_at REAL NOT NULL,
+  source TEXT NOT NULL,
+  limited INTEGER NOT NULL,
+  windows TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS codex_turn_states (
+  session_id TEXT PRIMARY KEY,
+  account TEXT,
+  turn TEXT NOT NULL,
+  state TEXT,
+  seq INTEGER NOT NULL
+);
 """
 _STRIKES_REBUILD = """
 CREATE TABLE strikes_v2 (
@@ -1063,13 +1085,14 @@ class Store:
         with self._lock:
             self._x("INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
-    # -- the capacity marks (GW-SESSIONS-CAPACITY §Kept across a restart) --------------
-    # One row per mark the admission's capacity state holds (capacity.py writes through under its own
-    # lock; a new gateway on the same DB reloads them at start): `kind` cooled (key `rail|model|provider`)
+    # -- the capacity marks (GW-SESSIONS-CAPACITY §Shared across replicas, §Kept across a restart) --------------
+    # One row per mark the admission's capacity state holds — the ONLY copy: capacity.py reads it at decision
+    # time, so a mark set or cleared through one store client (replica) is what every other one answers by,
+    # and a new gateway on the same DB starts from it: `kind` cooled (key `rail|model|provider`)
     # | latched (the rail) | rejected (`rail|<credential fingerprint>`, with the mark's stack, at = since,
     # backoff; until = its next re-verification) | hold (`rail|<fingerprint>`: the last backoff a
     # credential's rejection doubled from — no expiry, so `until` is NULL; cleared by the same events
-    # that clear it in memory). Never a credential value: the fingerprint is a sha256 prefix. A new
+    # that clear the rejection). Never a credential value: the fingerprint is a sha256 prefix. A new
     # table, so `CREATE TABLE IF NOT EXISTS` in _SCHEMA builds it on an existing PVC (no _migrate step).
     def mark_set(self, kind: str, key: str, until: float | None, stack: str | None = None, at: float | None = None,
                  backoff: float | None = None) -> None:
@@ -1084,12 +1107,119 @@ class Store:
         with self._lock:
             self._x("DELETE FROM capacity_marks WHERE kind = ? AND key = ?", (kind, key))
 
-    def marks_load(self) -> list[dict]:
-        """Every stored mark, as written (the caller judges expiry: a cooldown's `until` is an expiry,
-        a probe rail's rejected `until` is a due time)."""
+    def marks_load(self, kind: str | None = None) -> list[dict]:
+        """Every stored mark (of `kind`, when named), as written (the caller judges expiry: a cooldown's
+        `until` is an expiry, a probe rail's rejected `until` is a due time)."""
         with self._lock:
-            rows = self._x("SELECT kind, key, until, stack, at, backoff FROM capacity_marks ORDER BY kind, key").fetchall()
+            if kind is None:
+                rows = self._x("SELECT kind, key, until, stack, at, backoff FROM capacity_marks ORDER BY kind, key").fetchall()
+            else:
+                rows = self._x("SELECT kind, key, until, stack, at, backoff FROM capacity_marks WHERE kind = ? ORDER BY key",
+                               (kind,)).fetchall()
         return [dict(r) for r in rows]
+
+    def mark_get(self, kind: str, key: str) -> dict | None:
+        """One stored mark, or None (GW-SESSIONS-CAPACITY §Shared across replicas: read at decision time)."""
+        with self._lock:
+            row = self._x("SELECT kind, key, until, stack, at, backoff FROM capacity_marks WHERE kind = ? AND key = ?",
+                          (kind, key)).fetchone()
+        return dict(row) if row else None
+
+    def marks_prefixed(self, kind: str, prefix: str) -> list[dict]:
+        """The marks of `kind` whose key starts with `prefix` — compared with substr, never LIKE (a model
+        id may carry `_`, LIKE's wildcard)."""
+        with self._lock:
+            rows = self._x("SELECT kind, key, until, stack, at, backoff FROM capacity_marks WHERE kind = ? AND substr(key, 1, ?) = ?"
+                           " ORDER BY key", (kind, len(prefix), prefix)).fetchall()
+        return [dict(r) for r in rows]
+
+    def marks_clear(self, marks: list[tuple[str, str]]) -> list[dict]:
+        """Delete the named (kind, key) marks in ONE statement; return the rows that existed (a 2xx clears
+        whatever any replica set — one round trip whether or not a mark was there)."""
+        if not marks:
+            return []
+        where = " OR ".join("(kind = ? AND key = ?)" for _ in marks)
+        with self._lock:
+            rows = self._x(f"DELETE FROM capacity_marks WHERE {where} RETURNING kind, key, until",
+                           tuple(v for m in marks for v in m)).fetchall()
+        return [dict(r) for r in rows]
+
+    # -- the readings (GW-SESSIONS-CAPACITY §Shared across replicas, GW-CODEX-HEADROOM) ----------------
+    # `utilization_readings`: the subscription's last-seen `anthropic-ratelimit-unified-<w>-*` per (rail, window),
+    # an older reading never replacing a newer one. `headroom_snapshots`: one account headroom snapshot per rail
+    # (codex, opencode), written only when strictly newer than the stored one — the compare is the statement's,
+    # so two replicas accepting reports at once keep the newest. `windows` = JSON [[used 0–1, resets_at, key], …].
+    def readings_set(self, rail: str, seen: dict[str, tuple[float, float]], seen_at: float) -> None:
+        if not seen:
+            return
+        values = ",".join("(?,?,?,?,?)" for _ in seen)
+        with self._lock:
+            self._x("INSERT INTO utilization_readings (rail, win, utilization, resets_at, seen_at) VALUES " + values
+                    + " ON CONFLICT(rail, win) DO UPDATE SET utilization = excluded.utilization, resets_at = excluded.resets_at,"
+                    " seen_at = excluded.seen_at WHERE excluded.seen_at >= utilization_readings.seen_at",
+                    tuple(v for w, (u, r) in seen.items() for v in (rail, w, u, r, seen_at)))
+
+    def readings_get(self, rail: str) -> dict[str, tuple[float, float, float]]:
+        """{window: (utilization, resets_at, seen_at)} for the rail."""
+        with self._lock:
+            rows = self._x("SELECT win, utilization, resets_at, seen_at FROM utilization_readings WHERE rail = ?", (rail,)).fetchall()
+        return {r[0]: (float(r[1]), float(r[2]), float(r[3])) for r in rows}
+
+    def headroom_save(self, rail: str, observed_at: float, source: str, limited: bool, windows: list) -> bool:
+        """Store the snapshot when it is strictly newer than the stored one; False = an older or equal one stands."""
+        with self._lock:
+            cur = self._x(
+                "INSERT INTO headroom_snapshots (rail, observed_at, source, limited, windows) VALUES (?,?,?,?,?)"
+                " ON CONFLICT(rail) DO UPDATE SET observed_at = excluded.observed_at, source = excluded.source,"
+                " limited = excluded.limited, windows = excluded.windows WHERE excluded.observed_at > headroom_snapshots.observed_at",
+                (rail, observed_at, source, 1 if limited else 0, json.dumps(windows)))
+            return cur.rowcount == 1
+
+    def headroom_load(self, rail: str) -> dict | None:
+        with self._lock:
+            row = self._x("SELECT observed_at, source, limited, windows FROM headroom_snapshots WHERE rail = ?", (rail,)).fetchone()
+        if row is None:
+            return None
+        return {"observed_at": float(row[0]), "source": row[1], "limited": bool(row[2]), "windows": json.loads(row[3])}
+
+    # -- the codex turn state (GW-RAIL-CODEX §Opaque turn state) ------------------------------------------
+    # One row per session: the (account, turn) the state is bound to, the upstream-issued value (NULL until the
+    # turn's first successful answer carries one) and `seq`, the recency order the LRU bound evicts by.
+    def turn_state_begin(self, session_id: str, account: str | None, turn: str, max_turns: int) -> str | None:
+        """A request in (account, turn): a new key resets the row to no state; the row becomes the most recent;
+        rows past the `max_turns` most recent are evicted. Returns the state bound to the key (None = none)."""
+        with self._lock, self._be.transaction("codex-turn-state"):
+            row = self._x("SELECT account, turn, state FROM codex_turn_states WHERE session_id = ?", (session_id,)).fetchone()
+            (seq,) = self._x("SELECT COALESCE(MAX(seq), 0) + 1 FROM codex_turn_states").fetchone()
+            if row is None or (row[0], row[1]) != (account, turn):
+                state = None
+                self._x("INSERT INTO codex_turn_states (session_id, account, turn, state, seq) VALUES (?,?,?,NULL,?)"
+                        " ON CONFLICT(session_id) DO UPDATE SET account = excluded.account, turn = excluded.turn, state = NULL,"
+                        " seq = excluded.seq", (session_id, account, turn, seq))
+            else:
+                state = row[2]
+                self._x("UPDATE codex_turn_states SET seq = ? WHERE session_id = ?", (seq, session_id))
+            self._x("DELETE FROM codex_turn_states WHERE seq <= (SELECT seq FROM codex_turn_states ORDER BY seq DESC LIMIT 1 OFFSET ?)",
+                    (max_turns,))
+        return state
+
+    def turn_state_drop(self, session_id: str) -> None:
+        with self._lock:
+            self._x("DELETE FROM codex_turn_states WHERE session_id = ?", (session_id,))
+
+    def turn_state_install(self, session_id: str, account: str | None, turn: str, value: str) -> str | None:
+        """The first value wins within the turn: install `value` only while the row is still bound to
+        (account, turn) and holds none. Returns the state now bound (None = the row moved on or is gone)."""
+        with self._lock:
+            self._x("UPDATE codex_turn_states SET state = ? WHERE session_id = ? AND account IS ? AND turn = ? AND state IS NULL",
+                    (value, session_id, account, turn))
+            row = self._x("SELECT state FROM codex_turn_states WHERE session_id = ? AND account IS ? AND turn = ?",
+                          (session_id, account, turn)).fetchone()
+        return row[0] if row else None
+
+    def turn_state_count(self) -> int:
+        with self._lock:
+            return int(self._x("SELECT count(*) FROM codex_turn_states").fetchone()[0])
 
     def ping(self) -> bool:
         """The store answers `SELECT 1` — on Postgres, a store without a connection tries to open one first."""
