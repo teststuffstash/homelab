@@ -60,6 +60,28 @@ Deploy manifests: `argocd/resources/agent-gateway/` (the Service is
 `agent-gateway.agent-egress.svc.cluster.local:8080`); image built by
 `.github/workflows/gateway-image.yaml`.
 
+### Migrating the PVC store to Postgres (the window)
+
+`python -m agent_gateway migrate --from <sqlite path> --to <postgresql URI>` copies a SQLite store into an
+**empty** Postgres database — every table, the codex OAuth record included — in one transaction, moves each
+identity column past its largest copied id, then verifies on a fresh connection: the row count of every table
+against the source and the codex record read back field for field. Exit 0 only when all of it matches; 1 = a
+mismatch, 2 = refused before anything was written (a non-empty target, a source that is not a SQLite file, a
+source table or column the target lacks). A copy that fails midway rolls back: the target stays empty, the
+verb can be run again. The source is opened read-only. Rows written while it copies are not copied, so run it
+in a window with the gateway stopped:
+
+1. Scale the gateway to zero (`kubectl -n agent-egress scale deploy/agent-gateway --replicas=0` — inside a
+   maintenance window; the PVC is then written by no one).
+2. Copy, from a pod mounting the PVC (or a copy of `gateway.db` taken now) with the `agent-gateway-pg` URI in the
+   environment: `python -m agent_gateway migrate --from /data/gateway.db --to "$GATEWAY_DB"`. Read the per-table
+   lines; stop on any `FAIL` or a nonzero exit.
+3. Switch: point `GATEWAY_DB` at the `postgresql://` URI (the Deployment's manifest, a PR), scale up; each pod's
+   `GET /healthz` answers `db: "postgres"`.
+4. Keep the PVC (and its Longhorn backups) unchanged for **14 days** — it is the rollback: set `GATEWAY_DB` back to
+   the path and the gateway runs on the store as it stood at step 1 (rides written to Postgres since are lost).
+   Delete it after the 14 days.
+
 ## Test
 
 ```sh
