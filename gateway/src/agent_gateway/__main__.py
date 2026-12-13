@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import os
 import time
 
@@ -12,6 +11,7 @@ from .config import Settings
 from .drain import build_server
 from .logging import configure
 from .native_oauth import NativeRefresh
+from .pg_oauth import PostgresStore
 from .sqlite_oauth import SqliteStore
 from .store import is_postgres
 
@@ -22,12 +22,11 @@ def main() -> None:
     seed = os.environ.get("CODEX_SEED_FILE", "")
     backend = None
     if settings.upstreams.get("codex") and seed:
-        if is_postgres(settings.db_path):
-            # The codex OAuth record on Postgres (advisory-lock fencing) is homelab#4470; until it lands the
-            # rail has no credential backend under a postgresql:// GATEWAY_DB rather than a SQLite file named after the URI.
-            logging.getLogger("gateway.main").error("codex: no credential backend — the OAuth store does not run on Postgres yet (homelab#4470)")
-        else:
-            backend = CodexBackend(SqliteStore(settings.db_path, seed), NativeRefresh(time.time))
+        # The codex OAuth record lives in the selected store (GW-CODEX-OAUTH): a postgresql:// GATEWAY_DB keeps it in
+        # Postgres behind an advisory lock; a path keeps it in that SQLite file behind its flock.
+        store = (PostgresStore(settings.db_path, seed) if is_postgres(settings.db_path)
+                 else SqliteStore(settings.db_path, seed))
+        backend = CodexBackend(store, NativeRefresh(time.time))
     app = create_served_app(settings, codex_backend=backend)  # a StoreGate under a postgresql:// GATEWAY_DB — it carries the same drain
     # The drain budget is the upstream read budget: an open stream may take that long to end. uvicorn's
     # graceful-shutdown timeout is set to it too (build_server); the Deployment's grace is budget + 60 s.

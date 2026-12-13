@@ -3,7 +3,7 @@
 admission reads the durable state, the data plane, the deployed policy). World `policy-codex`
 (refresh_margin_s 30). Ported from experiments/codex-rail/test_lifecycle.py (FU-270); the gateway rows
 are new. Argnames = each table's header, ids = its description cells (the scenario a case runs is keyed
-by its id — `request.node.callspec.id`); the durable-ownership table is tests/test_codex_sqlite.py.
+by its id — `request.node.callspec.id`); the durable-ownership and fencing tables are tests/test_codex_oauth_store.py.
 """
 
 from __future__ import annotations

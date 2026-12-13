@@ -44,7 +44,7 @@ admission reasons and the error envelope.
 | [GW-CODEX-ADMISSION](#gw-codex-admission) | `admission.reasons` | — | v0 — the verdict composed into the [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) walk; reservation is `⚑ gap` |
 | [GW-CODEX-USAGE-POLL](#gw-codex-usage-poll) | `headroom.poll` | — | v0 — the gateway polls its own account (operator ruling 2026-10-19); two alerts read its counter |
 | [GW-CODEX-UPSTREAM-HEADERS](#gw-codex-upstream-headers) | `headroom.upstream` | — | v0 — the second producer, read on the wire 2026-10-22 (the spike §The second ride) |
-| [GW-CODEX-OAUTH](#gw-codex-oauth) | `upstream.codex.auth`, `credential_errors` | `credential-store-unavailable`, `credential-recovery-required`, `credential-revoked`, `credential-refresh-uncertain`, `credential-invalid`, `credential-unresolved`, `credential-transient` | gateway-local SQLite with hash-gated seed recovery; live durability remains unverified |
+| [GW-CODEX-OAUTH](#gw-codex-oauth) | `upstream.codex.auth`, `credential_errors` | `credential-store-unavailable`, `credential-recovery-required`, `credential-revoked`, `credential-refresh-uncertain`, `credential-invalid`, `credential-unresolved`, `credential-transient` | the record in the selected store (SQLite behind a `flock`, Postgres behind an advisory lock) with hash-gated seed recovery; live durability remains unverified |
 | [GW-CODEX-REFRESH](#gw-codex-refresh) | `refresh` | `credential-revoked`, `credential-refresh-uncertain`, `credential-recovery-required` | native transport wired; the deployed policy declares the rail (2026-10-22) |
 | [GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve) (owned there) | `input.body.model` | `model-not-session` | linked — exact on this rail |
 | [GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary) (owned there) | `input.headers.authorization` | `session-unknown`, `session-expired`, `session-released` | linked |
@@ -105,7 +105,7 @@ Every requirement of this page, in reading order; the section flowcharts below l
 | [GW-CODEX-ADMISSION](#gw-codex-admission) | the account | v0 — reservation is `⚑ gap` |
 | [GW-CODEX-USAGE-POLL](#gw-codex-usage-poll) | the account | v0 |
 | [GW-CODEX-UPSTREAM-HEADERS](#gw-codex-upstream-headers) | the account | v0 |
-| [GW-CODEX-OAUTH](#gw-codex-oauth) | the credential | gateway-local SQLite with hash-gated seed recovery; live durability remains unverified; cross-process fencing `⚑ gap` (FU-271) |
+| [GW-CODEX-OAUTH](#gw-codex-oauth) | the credential | the record in the selected store (SQLite behind a `flock`, Postgres behind an advisory lock) with hash-gated seed recovery; live durability remains unverified |
 | [GW-CODEX-REFRESH](#gw-codex-refresh) | the credential | native transport wired; the deployed policy declares the rail (2026-10-22) |
 
 ## The ride — the request, the stream, its capture
@@ -806,7 +806,7 @@ Legend: `arranged` = the answer or the policy the row reads under; `counter?` = 
 
 ```mermaid
 flowchart LR
-  SEED["ESO-mounted seed\nSHA-256 gated import"] --> ST["the SQLite record\nready / refreshing / revoked"]
+  SEED["ESO-mounted seed\nSHA-256 gated import"] --> ST["the store's record\nready / refreshing / revoked"]
   ST --> L{"acquire:\ninside refresh_margin_s?"}
   L -->|no| TOK["the stored access token"]
   L -->|yes| M["persist refreshing"]
@@ -815,7 +815,7 @@ flowchart LR
   EX -->|invalid_grant, 401| REV["revoked"]
   EX -->|anything else| UNC["refreshing stays\ncredential-recovery-required"]
   click SEED href "#gateway-local-durable-ownership-operator-ruling-2026-10-19" "Durable ownership" _self
-  click ST href "#gateway-local-durable-ownership-operator-ruling-2026-10-19" "Durable ownership" _self
+  click ST href "#fencing-across-processes" "Fencing across processes" _self
   click L href "#a-rotation" "A rotation" _self
   click TOK href "#a-rotation" "A rotation" _self
   click M href "#a-store-fault" "A store fault" _self
@@ -849,36 +849,73 @@ durable state is read without refreshing: `ready` admits, `revoked` / `refreshin
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** —
 `refresh_margin_s` 30; the stored credential 1 s from expiry, its rotation 2000 s away; the FAKE
 store (`MemoryStore`, process memory with injectable save failures) at the `oauth.Lifecycle` seam
-and behind the gateway; the durable-ownership rows run a real SQLite store on a temporary path;
-the deployed-policy row reads a committed file, not the world.
+and behind the gateway; the durable-ownership and fencing rows run a real store — `sqlite` (a file
+on a temporary path) or `postgres` (a fresh database on the throwaway Postgres 18.6 server the gateway
+devbox starts, as [GW-STORE](health.md#gw-store)'s rows do); the deployed-policy row reads a committed
+file, not the world.
 
 #### Gateway-local durable ownership (operator ruling 2026-10-19)
 
-`CODEX_UPSTREAM` plus `CODEX_SEED_FILE` wires SQLite and the native refresh transport.
-The ESO-mounted seed is a JSON record with the four credential fields above. Infisical
-holds only the seed; SQLite in `GATEWAY_DB` owns rotations. No write-back.
+`CODEX_UPSTREAM` plus `CODEX_SEED_FILE` wires the record into the store `GATEWAY_DB` selects
+([GW-STORE](health.md#gw-store): a path is SQLite, a `postgresql://` URI is Postgres) and the native
+refresh transport. The ESO-mounted seed is a JSON record with the four credential fields above.
+Infisical holds only the seed; the store owns rotations. No write-back.
 Each lock checks the mounted file's SHA-256; unchanged bytes are not decoded/imported again.
 A changed valid seed atomically replaces record and hash, including a recovery marker.
 A missing seed after import preserves the record. Invalid/oversized seeds fail closed.
 ⚖ Seed bound: 64 KiB. ⚖ A changed seed is also the recovery operation: it replaces a persisted
 `refreshing` marker (the former "lost-rotation recovery", "production write-back" and "refresh
 production wiring" gap rows close here — recovery is an operator re-seed with a fresh login,
-never a gateway write-back). A POSIX file lock spans load/exchange/save; each SQLite FULL-synchronous
-transaction commits independently so the marker survives process exit. Single replica,
-Recreate on the PVC; distributed fencing remains FU-271. No credential memory fallback.
+never a gateway write-back). On SQLite a POSIX file lock spans load/exchange/save and each
+FULL-synchronous transaction commits independently, so the marker survives process exit; on Postgres
+the fence and the commits are [the next section's](#fencing-across-processes). The seed rule is one
+on both backends. No credential memory fallback, and no fallback from Postgres to a file.
 
-Legend: `sequence` = what happens to the store, in order; `result?` = the durable state read back
+Legend: `store` = the backend (`sqlite` = a file on a temporary path, `postgres` = a fresh database on
+the throwaway server); `sequence` = what happens to the store, in order; `result?` = the durable state read back
 (or the failure code); `refresh_token?` = WHICH refresh token the record holds, by name (`seed`,
 `rotation`, `reseed`); `imports?` = the seed imports the last owner made (`—` = not read).
 
-| description | sequence | result? | refresh_token? | imports? |
-|---|---|---|---|---|
-| seed once | `an empty database, a mounted seed` | `ready` | `seed` | 1 |
-| seed unchanged is not imported again | `rotate, restart on the same seed bytes` | `ready` | `rotation` | 0 |
-| changed seed replaces ⚖ | `rotate and leave a refreshing marker, reseed, restart` | `ready` | `reseed` | 1 |
-| restart recovers state | `rotate, revoke, restart` | `revoked` | `rotation` | 0 |
-| crash between exchange and save ⚖ | `the child exits in the exchange; the parent acquires; reseed; acquire` | `refreshing, then credential-recovery-required, then ready after the reseed` | `reseed` | 1 |
-| memory fallback is refused | `a :memory: store path` | `credential-store-unavailable` | — | — |
+| description | store | sequence | result? | refresh_token? | imports? |
+|---|---|---|---|---|---|
+| seed once | `sqlite` | `an empty database, a mounted seed` | `ready` | `seed` | 1 |
+| seed unchanged is not imported again | `sqlite` | `rotate, restart on the same seed bytes` | `ready` | `rotation` | 0 |
+| changed seed replaces ⚖ | `sqlite` | `rotate and leave a refreshing marker, reseed, restart` | `ready` | `reseed` | 1 |
+| restart recovers state | `sqlite` | `rotate, revoke, restart` | `revoked` | `rotation` | 0 |
+| crash between exchange and save ⚖ | `sqlite` | `the child exits in the exchange; the parent acquires; reseed; acquire` | `refreshing, then credential-recovery-required, then ready after the reseed` | `reseed` | 1 |
+| memory fallback is refused | `sqlite` | `a :memory: store path` | `credential-store-unavailable` | — | — |
+| seed once on Postgres | `postgres` | `an empty database, a mounted seed` | `ready` | `seed` | 1 |
+| seed unchanged is not imported again on Postgres | `postgres` | `rotate, restart on the same seed bytes` | `ready` | `rotation` | 0 |
+| changed seed replaces on Postgres ⚖ | `postgres` | `rotate and leave a refreshing marker, reseed, restart` | `ready` | `reseed` | 1 |
+| restart recovers state on Postgres | `postgres` | `rotate, revoke, restart` | `revoked` | `rotation` | 0 |
+| crash between exchange and save on Postgres ⚖ | `postgres` | `the child exits in the exchange; the parent acquires; reseed; acquire` | `refreshing, then credential-recovery-required, then ready after the reseed` | `reseed` | 1 |
+| an unreachable database is the store class | `postgres` | `a URI to a database that does not exist` | `credential-store-unavailable` | — | — |
+
+#### Fencing across processes
+
+Two gateway processes on one store never both refresh. On Postgres, `lock()` takes
+`pg_advisory_lock` on the record's key on the owner's own connection — dedicated, not the gateway
+store's, which keeps answering session writes while the lock is held through the exchange — and
+releases it after the save; each `save` is its own transaction, committed with `synchronous_commit =
+on` before it returns. A connection that is lost releases the lock server-side; the next owner reads
+what the dead one committed (`refreshing` fails closed, the crash row above). ⚖ A session-level lock
+with per-save commits, not one transaction holding `pg_advisory_xact_lock` across load → exchange →
+save: that transaction would roll the write-ahead `refreshing` marker back with a crash mid-exchange,
+and the next owner would replay a rotated refresh token — the one unrecoverable move.
+
+Legend: `store` as above; `owners` = how many processes acquire at the same instant (a barrier), each
+with its own store client — its own file descriptor (SQLite) or its own connection (Postgres) — on a
+record the seed made `ready`, 1 s from expiry (clock 1000, inside the 30 s margin, so every owner that
+loads it unfenced would refresh); `exchange` = what each process's exchange does when called (it counts
+itself in shared memory first); `results?` = what each owner's `acquire()` returned (`both owners get
+the rotation` = every owner returned the exchange's credential); `exchanges?` = exchange calls across
+all owners; `state?` = the durable state after, and which credential a `ready` record holds
+(`rotated` = the exchange's).
+
+| description | store | owners | exchange | results? | exchanges? | state? |
+|---|---|---|---|---|---|---|
+| two processes on one SQLite file never both refresh | `sqlite` | 2 | `the rotation, after 0.3 s` | `both owners get the rotation` | 1 | `ready, rotated` |
+| two processes on one Postgres never both refresh ⚖ | `postgres` | 2 | `the rotation, after 0.3 s` | `both owners get the rotation` | 1 | `ready, rotated` |
 
 #### A rotation
 
@@ -959,10 +996,6 @@ The rail was lit 2026-10-22 (FU-270: the seed minted in #2826, the poll in #2828
 order is the weekly knob (operator ruling 2026-10-23 —
 [GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harness-follows-the-cell)); the
 metered `openrouter` rail walks LAST except for the `prober`, whose probes are that rail's.
-
-| description | input | v0 answer | the gap |
-|---|---|---|---|
-| "⚑ gap: cross-process fencing" | two gateway replicas | one replica only (ADR-139) | distributed fencing — FU-271 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

@@ -1,7 +1,8 @@
 """The codex rail's OAuth lifecycle behind a persistence interface (GW-CODEX-OAUTH).
 
-The native exchange and Store are injected. Production uses sqlite_oauth.SqliteStore
-with the ESO seed as an import; rotations remain gateway-local (operator 2026-10-19).
+The native exchange and Store are injected. Production uses the selected store's record —
+sqlite_oauth.SqliteStore (a GATEWAY_DB path) or pg_oauth.PostgresStore (a postgresql:// URI) — with the
+ESO seed as an import; rotations remain gateway-local (operator 2026-10-19).
 
 The store contract: one account per store; `lock()` is exclusive across ALL owners and spans load →
 exchange → save; `save` atomically replaces the record and acknowledges only after durability; a

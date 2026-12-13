@@ -145,7 +145,7 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 | [GW-CODEX-ADMISSION](endpoints/openai-responses.md#gw-codex-admission) | openai-responses | the headroom verdict in the POST /sessions walk: `admit` dispatches, the `quota-*` verdicts defer with `retry_after_s` |
 | [GW-CODEX-USAGE-POLL](endpoints/openai-responses.md#gw-codex-usage-poll) | openai-responses | the gateway's own account usage poll — the first headroom report producer, its outcomes counted |
 | [GW-CODEX-UPSTREAM-HEADERS](endpoints/openai-responses.md#gw-codex-upstream-headers) | openai-responses | a relayed 200's `x-codex-*` window headers — the second headroom report producer, read on the relayed 200 only |
-| [GW-CODEX-OAUTH](endpoints/openai-responses.md#gw-codex-oauth) | openai-responses | the OAuth lifecycle behind the persistence interface (gateway-local SQLite in production, a FAKE store in tests) |
+| [GW-CODEX-OAUTH](endpoints/openai-responses.md#gw-codex-oauth) | openai-responses | the OAuth lifecycle behind the persistence interface (the record in the store `GATEWAY_DB` selects — SQLite behind a `flock`, Postgres behind an advisory lock — in production, a FAKE store in tests); two processes never both refresh |
 | [GW-METRICS](endpoints/metrics.md#gw-metrics) | metrics | the `gateway_*` families and their bounded labels |
 | [GW-HEALTH](endpoints/health.md#gw-health) | health | readiness and the store mode (`/healthz`), liveness (`/livez`), the drain on SIGTERM |
 | [GW-STORE](endpoints/health.md#gw-store) | health | one store interface, two backends (SQLite, Postgres), selected by `GATEWAY_DB`; the rail cap counted once across processes |
