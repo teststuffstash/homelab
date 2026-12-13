@@ -215,7 +215,10 @@ gateway-owned account and the pinned client's `client_metadata.turn_id`. A new t
 The first value wins within a turn (the native client's OnceLock behaviour). A request may return
 only that exact value; otherwise 400 `turn-state-invalid`, without an inference call. No account
 header, cookie or other caller header crosses. A missing or invalid turn id disables state
-issuance. Restart or eviction requires a fresh turn; state is not durable. ⚖ Bounds: printable
+issuance. The state lives in the gateway's store (`codex_turn_states`, one row per session), read and
+written at each request and answer, so whichever replica serves a session's next turn holds the
+state its previous turn was issued (Goal homelab#4465 pin 3; rows below the first table). Eviction,
+or a restart onto the fail-open `:memory:` store, requires a fresh turn. ⚖ Bounds: printable
 ASCII, 4096 bytes for state, 128 for the turn id, 1024 session entries (LRU). An oversized or
 invalid upstream state is dropped. A delayed old-turn response cannot install state into the newer
 turn. These are gateway judgments, not vendor limits.
@@ -234,6 +237,23 @@ backend saw the header; `refused` = 400 `turn-state-invalid`, no backend call);
 | forged state | `no issue, replay` | `none` | `refused` | 1 |
 | oversized state ⚖ | `issued 4097 bytes, replay` | `none` | `refused` | 1 |
 | delayed old turn response ⚖ | `old turn held, new turn done, old answers with state, replay` | `none` | `refused` | 2 |
+
+#### Opaque turn state across replicas
+
+**Replica A** and **replica B** are two gateways, each with its own store client on ONE Postgres
+database ([GW-STORE](health.md#gw-store)), over one backend; the session is admitted through A.
+
+Legend: `sequence` = what happens, in order, and on which replica (`issue on A` = the session's turn
+`dummy-turn` is served by A and the backend answers it with a state value; `replay on B` / `replay on
+A` = the issued value replayed in turn `dummy-turn`, served by that replica; `cross-session` = by a
+second session, admitted through B; `next turn on B` = the session's turn `next` served by B, answered
+with no state); `client_state?`, `replay?`, `backend_calls?` as above.
+
+| description | sequence | client_state? | replay? | backend_calls? |
+|---|---|---|---|---|
+| turn 2 served by a second replica carries turn 1's state | `issue on A, replay on B` | `the issued state` | `accepted` | 2 |
+| another session on the second replica | `issue on A, cross-session replay on B` | `the issued state` | `refused` | 1 |
+| a new turn on the second replica clears the state for the first | `issue on A, next turn on B, replay on A` | `the issued state` | `refused` | 2 |
 
 #### Streams and usage
 
@@ -476,9 +496,14 @@ schema is the gateway's own (`headroom.report` in the schema), not a vendor payl
 be authenticated and account-bound. Two producers exist today, both the gateway's own and
 account-bound by construction — the usage poll ([GW-CODEX-USAGE-POLL](#gw-codex-usage-poll)) and
 the headroom headers of every relayed answer ([GW-CODEX-UPSTREAM-HEADERS](#gw-codex-upstream-headers));
-a third, the jail's own `rate_limits` report, is a `⚑ gap`. A fresh gateway answers
-`quota-unknown` until a report is accepted (fail closed); the headroom is forgotten with the
-process. Freshness (`max_age_s`), the ceiling and the window profile are policy
+a third, the jail's own `rate_limits` report, is a `⚑ gap`. A gateway on an empty store answers
+`quota-unknown` until a report is accepted (fail closed). The snapshot lives in the gateway's store
+(`headroom_snapshots`, one row per rail) and is read at every verdict, and "strictly newer" is judged
+against the stored row: every replica on the same store admits by the newest report any of them
+accepted, and a restart keeps it ([GW-CODEX-ADMISSION §The verdict across replicas](#the-verdict-across-replicas);
+Goal homelab#4465 pin 3) — ⚖ a restart onto the fail-open `:memory:` store
+([GW-HEALTH](health.md#gw-health)) forgets it, as that store forgets the sessions (the alternative, a
+second durable home for one snapshot, outlives the store it gates). Freshness (`max_age_s`), the ceiling and the window profile are policy
 (`rails.codex.headroom`) ⚖ — never code literals. Verdicts: `admit`, `quota-unknown`,
 `quota-stale` (past freshness, a clock rollback, or a window's reset passed — a reset passing is
 not evidence capacity returned), `quota-limited` (a window at or above the ceiling, or the
@@ -494,7 +519,9 @@ rows drive the `Headroom` seam with a clock at `T`.
 #### A report replaces the snapshot
 
 Legend: `last_accepted` = the report the snapshot holds when the row starts (`none` = a fresh
-instance); `report` = the report(s) offered, `source, observed_at, 5h % / 7d %`
+instance; `on the old instance` = accepted by an earlier `Headroom` that the row's instance replaces —
+`the same store` = over the same store, `its own :memory: store` = over a store the row's instance
+does not share); `report` = the report(s) offered, `source, observed_at, 5h % / 7d %`
 (`/`-separated `observed_at`s = one report each, in that order); `accepted?` = `accepted`, the
 refusal code every offered report answers, or `—` (nothing offered); `snapshot?` = the windows the
 snapshot holds after (`none`; `limited` = the explicit flag set); `verdict?` = the headroom verdict
@@ -504,7 +531,8 @@ after.
 |---|---|---|---|---|---|
 | a fresh two-window report admits and normalises | `none` | `poll, T−10, 20 % / 64 %` | `accepted` | `0.2 / 0.64` | `admit` |
 | no report yet is unknown | `none` | `none` | — | `none` | `quota-unknown` |
-| a gateway restart forgets | `poll, T−10, 20 % / 64 % (on the old instance)` | `none` | — | `none` | `quota-unknown` |
+| a gateway restart on the same store keeps the snapshot | `poll, T−10, 20 % / 64 % (on the old instance, the same store)` | `none` | — | `0.2 / 0.64` | `admit` |
+| a restart onto a fresh memory store forgets ⚖ | `poll, T−10, 20 % / 64 % (on the old instance, its own :memory: store)` | `none` | — | `none` | `quota-unknown` |
 | an equal or older timestamp cannot overwrite | `poll, T−10, 20 % / 64 %` | `poll, T−10 / T−11 / T−110, 20 % / 64 %, limited` | `quota-out-of-order` | `0.2 / 0.64` | `admit` |
 | a newer report from another source replaces | `poll, T−10, 20 % / 64 %` | `jail, T−1, 20 % / 64 %, limited` | `accepted` | `0.2 / 0.64, limited` | `quota-limited` |
 
@@ -609,6 +637,21 @@ is 125 s old); `decision?` / `reason?` / `retry_after_s?` = the answer's fields 
 | an exhausted window defers until its reset ⚖ | `96 % / 64 %` | `defer` | `quota-limited` | 1000 |
 | two exhausted windows wait for the later reset ⚖ | `96 % / 97 %` | `defer` | `quota-limited` | 8000 |
 | the explicit flag alone defers by the policy interval ⚖ | `20 % / 64 %, limited` | `defer` | `quota-limited` | 60 |
+
+#### The verdict across replicas
+
+The snapshot is the store's ([GW-CODEX-HEADROOM](#gw-codex-headroom)), so a report one replica
+accepted is what another replica's walk reads. **Replica A** and **replica B** are two gateways, each
+with its own store client on ONE Postgres database ([GW-STORE](health.md#gw-store)); the report is
+observed through A, then `POST /sessions {role: prober, harness: codex}` is asked of B, at `T`.
+
+Legend: `headroom_on_a` = the observation accepted through A (`5h % / 7d %`, as above);
+`decision?` / `reason?` / `retry_after_s?` = B's answer (`—` = absent).
+
+| description | headroom_on_a | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|
+| a report accepted through replica A admits the codex harness on replica B | `20 % / 64 %` | `dispatch` | — | — |
+| an exhausted window observed through A defers B until its reset | `96 % / 64 %` | `defer` | `quota-limited` | 1000 |
 
 #### The gate's place in the walk
 

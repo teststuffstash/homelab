@@ -966,6 +966,7 @@ from ._codex_world import (  # noqa: E402,F401
     codex_app,
     codex_gw,
     codex_policy,
+    codex_replicas,
     codex_store,
     codex_transport,
     codex_upstream,
