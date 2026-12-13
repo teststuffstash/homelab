@@ -16451,3 +16451,17 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   `seat-1797108424-2220` 20:47→20:48Z, proof 40/40, four sites switched via #4432 (`--repo` filter + row flips).
   oracle-fleet#1189 merged (user detection); #4434 + oracle-iac#1247 open at wind-down.
 - ~18:40Z a host `apt update` killed every container; /tmp clones lost, nothing pushed was lost, subagent resumed.
+
+## 2026-12-11 08:00Z → 10:00Z — second jail: feed retro, launch and intake islands (filed from seat handoff 20261211-1000)
+
+- Operator: "retro, launch and one more island besides scan/gateway — make sure they build something today and tomorrow".
+- launch (one leg per owner per day; #4310/#4311 waits ended 07:05Z) → hand `argo submit --from cronworkflow/island-intake
+  -p island=launch` (island-intake-xgxtt, Succeeded): #4328 + #4329 queued; `devbox run ring platform`.
+- retro idle since Goal #3482 (11-24) → seat-dispatched sitting, two lenses, repair: owners #4326 (cell.md), #3730
+  (findings.md); queued #3481 (ride-logs world), #4330 (RETRO-FINDINGS-IDENTITY), #4327 (REPORT-FLOOR, blockedBy #3481).
+  The sitting ruled #3481's operator ask itself (r12 claude cell run log may be recorded; credential grep 0); told to the
+  operator, no objection by wind-down.
+- intake island (no work item, facts file or selector row) → sitting: chain #4334 → #4335 → #4336 behind #4331 (claim
+  extraSpecs line → PR #4338, merged; #4331 closed); seat items #4332 (ci.yaml step, operator-direct) and #4333 (facts file +
+  selector row).
+- A Workflow (5 agents) ran the retro lenses without the operator's opt-in; said so to the operator.

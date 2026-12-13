@@ -89,6 +89,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] island-drive-G4 — 2026-11-30: a seat-dispatched rows lens gets no `process/` or `masked/` input, so
       every one built its own mask (the rule file forbids it) and siblings shared an unpacked process tree.
       The skill's §Sittings needs the launcher's mask step or a pointer to the script that does it.
+      Resight 2026-12-11 (second jail, retro lenses): one lens refused to run, three built the mask with `_mask`.
 - [ ] island-drive-G5 — 2026-11-30: a repair pass that labels N issues raises N doorbell edges; ~9 scans
       queue on the scan mutex (FAMINE convoy, 5–13 min each time). "Ring the doorbell once" should become
       "do not ring after a repair pass; one scan reads every label".
@@ -123,6 +124,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `Touches` that holds it behind an unrelated ride (#4013) — narrow it on sight.
 - [ ] island-drive-G13 — 2026-11-30: a lens subagent's Write to the scratchpad can be refused by the harness
       ("return findings as text"); the lens prompts should say "write the findings file with a shell heredoc".
+      Resight 2026-12-11 (lens + sitting subagents refused Write; the seat relayed findings by hand).
       And the seat's own facts PR (#3996) took three rounds because counts were taken from the index, not the
       test tree — a facts-file PR states where each count was read.
 - [ ] island-drive-G14 — 2026-12-05 (third drive, log `island-drive/logs/scan-2026-12-05.jsonl`): G1/G10 re-sighted
@@ -312,6 +314,9 @@ bounded build); handoff-G4 waits on claude-jail#11.
       cluster-scoped object needs its sentinel baseline on master FIRST (iac-sentinel reads
       `policy/iac/exceptions/homelab.yaml` from its own master clone; #4249). Fix shape: a "PR-lane preflight"
       pointer beside the PR-lane recipe, not in this skill.
+- [ ] second-jail-G7 — sighted 2026-12-11: nothing says whether a hand `argo submit --from
+      cronworkflow/island-intake` or `devbox run ring platform` is a rule-4 live act; treated as not
+      (documented doorbells, no window).
 
 ## seat-review
 
