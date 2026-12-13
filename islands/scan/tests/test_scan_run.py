@@ -1,7 +1,7 @@
 """SCAN-LANE-WALK, the pass entry (specs/scan-decision.md), over the recorded worlds `issue-board` and `pr-board`, served together.
 
 One case per row of `What does one pass print?` and of `What does one pass print for a worker pull request with
-CHANGES_REQUESTED?`, id = the description cell verbatim; every other header cell a
+CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?`, id = the description cell verbatim; every other header cell a
 parameter read through tests/page.py and decoded here. The legend's state is applied as value overrides on the
 recorded world. Unlabelled cases hold what the page marks "unverified, no row".
 """
@@ -32,6 +32,8 @@ HOLDER_READ = f"api.issues.{HOLDER}.json"
 NAMES, CASES = params(TABLES, QUESTION)
 PR_QUESTION = "What does one pass print for a worker pull request with CHANGES_REQUESTED?"
 PR_NAMES, PR_CASES = params(TABLES, PR_QUESTION)
+MC_QUESTION = "What does one pass print for a worker pull request in conflict?"
+MC_NAMES, MC_CASES = params(TABLES, MC_QUESTION)
 PR_LIST = f"{ALSO}/pr-list.json"
 PR_PROBE = f"{ALSO}/pr-view-3557.commits,reviews.json"
 PR_EDITED = f"{ALSO}/api.graphql.a904c9bffcad.json"
@@ -53,6 +55,8 @@ LINES = {
     "fix-round": f"spawn {CR_UNIT} {CR_BASE}",
     "rereview": f"report changes-requested-rereview-pending {REPO}#3557",
     "blocked": f"report changes-requested-blocked {REPO}#3557",
+    "conflict": f"spawn merge-conflict|homelab|pr-3557 {CR_BASE}",
+    "conflict-blocked": f"report merge-conflict-blocked {REPO}#3557",
     "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
 ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY", "WORKER_AUTHOR")
@@ -176,6 +180,43 @@ def test_one_pass_prints_for_a_worker_pull_request(
     assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
 
 
+MC_FAULTS = {"the merge-conflict entry's open list read fails": PR_LIST, "the merge-conflict entry's commit and review probe fails": PR_PROBE}
+
+
+def mc_board(w: World, author: str, labels: str, decision: str, edited: str, fault: str) -> World:
+    """The legend's state of pull request #3557 on `pr-board` for the `merge-conflict` entry."""
+    i = next(k for k, pr in enumerate(json.loads((World(ALSO).dir / "pr-list.json").read_text("utf-8"))) if pr["number"] == 3557)
+    if author == "worker":
+        w.set(PR_LIST, (i, "author", "login"), WORKER)
+    first = w.get(PR_LIST, (i, "labels", 0))
+    w.set(PR_LIST, (i, "labels"), [{**first, "name": n.strip("`")} for n in labels.split(", ")])
+    if decision != "as recorded":
+        w.set(PR_LIST, (i, "reviewDecision"), tick(decision))
+    if edited == "before the verdict":
+        w.set(PR_EDITED, ("data", "repository", "pullRequest", "lastEditedAt"), "2026-11-19T22:20:00Z")
+    if fault != "none":
+        w.fault(MC_FAULTS[fault], "fail", occurrence=2)
+    return w
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(MC_NAMES), [c.values for c in MC_CASES], ids=[c.id for c in MC_CASES])
+def test_one_pass_prints_for_a_worker_pull_request_in_conflict(
+    tmp_path, world, pr3557_author, pr3557_labels, pr3557_review_decision, pr3557_body_last_edited, pr3448_touches, live_workers, live_worker_pods, fault,
+    expected_lines, expected_exit,
+):
+    assert world == f"{WORLD}, {ALSO}"
+    w = mc_board(board(tick(pr3448_touches), 2000, 0), pr3557_author, pr3557_labels, pr3557_review_decision, pr3557_body_last_edited, fault)
+    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods)}
+    r = run(w, tmp_path, facts)
+    assert r.rc == int(expected_exit), r.stderr
+    if expected_lines == "unreadable":
+        assert r.stdout == ""
+        assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
+        return
+    assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
+
+
 # --- unverified, no row ---
 
 GOOD = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
@@ -259,3 +300,13 @@ def test_two_queued_on_one_base_give_one_spawn(tmp_path):
     r = run(w, tmp_path, GOOD)
     assert r.rc == 0, r.stderr
     assert r.stdout.splitlines() == [f"spawn queued-dispatch|homelab|issue-{other}|build goal/x"]
+
+
+@pytest.mark.parametrize("fault", list(MC_FAULTS))
+def test_a_faulted_read_of_the_merge_conflict_entry_is_made_twice_and_stops_the_pass(tmp_path, fault):
+    w = mc_board(board("docs/intake/scan.md", 2000, 0), "worker", "`merge-conflict`", "as recorded" if "probe" in fault else "`REVIEW_REQUIRED`", "before the verdict", fault)
+    r = run(w, tmp_path, {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1})
+    recorded = next(x["argv"] for x in World(ALSO).provenance["reads"] if x["file"] == MC_FAULTS[fault].split("/", 1)[1])
+    assert r.argvs.count(recorded) == 2
+    assert (r.stdout, r.rc) == ("", 4)
+    assert sum(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()) == 1
