@@ -145,6 +145,61 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, triage: dig, namespace: arc-runners, pod: homelab-ephemeral-runner-krhxv }
 
+  # ArcRunnerAliveAfterJobDone — the vq6sm shape (FU-283, 2026-12-12). Runner vq6sm's job (run
+  # attempt 1) failed on GitHub at t=10m (completed_at = 600 s; promtool's clock starts at 0) and
+  # the exporter's poll first emits it at 12m; the pod stays until someone deletes it at 150m.
+  # Arithmetic: time() - 600 > 900 from 25m01s; rules evaluate every 15m (this file's
+  # evaluation_interval), so first true at the 30m evaluation (pending), `for: 5m` elapsed at the
+  # 45m one (firing); the deletion at 150m (kube_pod_info stale from 151m) ends it at the 165m
+  # evaluation. The exporter-side labels (pod/instance/job of the EXPORTER, run_id, run_attempt,
+  # conclusion) must not leak into the join — the alert carries runner_name only. Quiet beside it:
+  #   872bm — the re-run's runner (attempt 2): job done at 25m, pod deleted a minute later
+  #           (healthy: ARC deletes a single-use pod seconds after its job).
+  #   slow5 — a pod that outlives its job (done 10m) to 40m: true at the 30m evaluation, gone by
+  #           the 45m one — pending only, `for: 5m` never elapses while it is true.
+  #   busy1 — a runner mid-job: pod alive, no completion series yet.
+  #   ci-runner-02 — a proxmox-vm job: runner_pool filter, and no EphemeralRunner pod to join.
+  - interval: 1m
+    input_series:
+      - series: 'github_ci_job_completed_timestamp{job="github-exporter",pod="github-exporter-54567665-d679f",owner="teststuffstash",repo="homelab",workflow="CI",ci_job="ci",run_id="49024997526",run_attempt="1",runner_pool="arc",runner_name="homelab-ephemeral-runner-vq6sm",conclusion="failure"}'
+        values: '_x12 600x168'
+      - series: 'github_ci_job_completed_timestamp{job="github-exporter",pod="github-exporter-54567665-d679f",owner="teststuffstash",repo="homelab",workflow="CI",ci_job="ci",run_id="49024997526",run_attempt="2",runner_pool="arc",runner_name="homelab-ephemeral-runner-872bm",conclusion="success"}'
+        values: '_x26 1500x154'
+      - series: 'github_ci_job_completed_timestamp{job="github-exporter",pod="github-exporter-54567665-d679f",owner="teststuffstash",repo="homelab",workflow="CI",ci_job="ci",run_id="49000000001",run_attempt="1",runner_pool="arc",runner_name="homelab-ephemeral-runner-slow5",conclusion="success"}'
+        values: '_x12 600x168'
+      - series: 'github_ci_job_completed_timestamp{job="github-exporter",pod="github-exporter-54567665-d679f",owner="teststuffstash",repo="oracle-fleet",workflow="CI",ci_job="e2e",run_id="49000000002",run_attempt="1",runner_pool="proxmox-vm",runner_name="ci-runner-02",conclusion="success"}'
+        values: '0x180'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="arc-runners",created_by_kind="EphemeralRunner",created_by_name="homelab-ephemeral-runner-vq6sm",pod="homelab-ephemeral-runner-vq6sm",node="nx-01",instance="10.244.11.3:8080"}'
+        values: '1x150 stale'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="arc-runners",created_by_kind="EphemeralRunner",created_by_name="homelab-ephemeral-runner-872bm",pod="homelab-ephemeral-runner-872bm",node="wk-04",instance="10.244.11.3:8080"}'
+        values: '_x14 1x12 stale'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="arc-runners",created_by_kind="EphemeralRunner",created_by_name="homelab-ephemeral-runner-slow5",pod="homelab-ephemeral-runner-slow5",node="m70s",instance="10.244.11.3:8080"}'
+        values: '1x40 stale'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="arc-runners",created_by_kind="EphemeralRunner",created_by_name="homelab-ephemeral-runner-busy1",pod="homelab-ephemeral-runner-busy1",node="m70s",instance="10.244.11.3:8080"}'
+        values: '1x180'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ArcRunnerAliveAfterJobDone
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ArcRunnerAliveAfterJobDone
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: ArcRunnerAliveAfterJobDone
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, runner_name: homelab-ephemeral-runner-vq6sm }
+      - eval_time: 120m
+        alertname: ArcRunnerAliveAfterJobDone
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, runner_name: homelab-ephemeral-runner-vq6sm }
+      - eval_time: 165m
+        alertname: ArcRunnerAliveAfterJobDone
+        exp_alerts: []
+      # the age belt is nowhere near its 16 h on the same input — the job belt is the early one
+      - eval_time: 120m
+        alertname: ArcRunnerPodOverstayed
+        exp_alerts: []
+
   # The sizing signal (ADR-161): the timestamp gauge changes once per cleanup. Two cleanups in the
   # window stay quiet, the third fires. ci-runner-02 never cleaned and stays quiet beside it.
   - interval: 1h

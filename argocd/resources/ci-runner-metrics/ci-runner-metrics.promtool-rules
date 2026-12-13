@@ -49,3 +49,13 @@ groups:
         labels:
           severity: warning
           triage: dig
+      - alert: ArcRunnerAliveAfterJobDone
+        expr: |
+          (time() - max by (runner_name) (github_ci_job_completed_timestamp{runner_pool="arc"})) > 900
+          and on (runner_name)
+            label_replace(max by (pod) (kube_pod_info{namespace="arc-runners",created_by_kind="EphemeralRunner"}),
+              "runner_name", "$1", "pod", "(.+)")
+        for: 5m
+        labels:
+          severity: warning
+          triage: dig
