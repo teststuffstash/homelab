@@ -17,6 +17,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-13 — second-jail handoffs 12-11 → 12-12 filed; detail in TICK-LOG 12-11/12-12).** SEAT: Goal #4409
+  (Islands dashboard) — after its assembly merges, schedule `islands/intake/scripts/pipeline-publish.sh` every 15 min in
+  `agents/coordinator/island-intake-argo.yaml`; verdict = "Pipeline read — age" < 30 min. Retro: check the 05:00Z sittings cut
+  #4326/#3730's next legs; a transcripts-bucket row in `docs/intake/retro.md` (small PR). #4366: read a sitting for a
+  `stopping them` line. Reviewer took 3 h to re-dispatch #4410 (scan intake input). OPERATOR: #4362 (armed major +
+  CHANGES_REQUESTED, no actor) and the old scan's merge-conflict × CHANGES_REQUESTED stopgap (#3841/#4382) — both loop
+  picks; host `devbox run github-tofu apply` for #4438's creation policies (better after a secret-scanning PR for public
+  repos — held by the mint gate, build it); route the private 2026-12 security re-review (84 untracked rows; FU-331 filed);
+  26 docs-comb rulings in TICK-LOG 12-12.
 - **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
   forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash-mirror` (renamed in place, #4351) + 20 empty copy targets, `teststuff/teststuff-site`
   publishing). Sync job LIVE (#4346, ns `github-mirror`, every 6 h): the `homelab-mirror` App is registered (#4355), first run 12-11 16:31Z
@@ -39,10 +48,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (operator ruling). `games`/`kindergarten`/`school` are still mono aliases: their bots apply only once launched scoped.
 - **⚑ PICKUP (2026-12-12 — registry push per path, FU-330).** LIVE: nginx per-path users (#4404, restart 20:47Z in
   a window, live proof 40/40), the four Forgejo sites publish as their own user (#4432; access log shows each
-  user's 201s, pods rolled). OPEN: homelab#4434 (eso-guard + oracle-fleet sync row) approved, `ci` green, waits on
-  the `iac-sentinel` status (queue, #4433); when it merges ARM oracle-iac#1247 (left unarmed on purpose — the
-  guard denies the new key before #4434), then OPERATOR on the host: `devbox run github-secrets-sync -- --repo
-  teststuffstash/oracle-fleet` (the jail PAT has no Secrets permission). Then FU-330's tail: fallback removal,
+  user's 201s, pods rolled). oracle-fleet leg DONE 2026-12-13: #4434 merged, oracle-iac#1247 merged (the ExternalSecret
+  reads `REGISTRY_PUSH_TOKEN_ORACLE_FLEET`, SecretSynced), operator ran the host `github-secrets-sync` (ALLURE_S3_*,
+  ERT_S3_READER_*, REGISTRY_PUSH_TOKEN set). Then FU-330's tail: fallback removal,
   `releaser` rotation (breaks agent-runtime/agent-coordinator pushes until re-synced), the `ci.yaml` step
   (operator-direct), and ADR-121 still names one push credential.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
@@ -71,9 +79,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes). (PyPI-cache leg + index env
   for the intake sitting: done, #4324.) Goal-end design parked:
   `docs/spikes/goal-end-conditions.md`. `ci.yaml` has no `node-recreate-self-test` step (operator-direct
-  file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
-  `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
-  `Succeeded`, then delete this sentence.
+  file).
 - **⚑ PICKUP (2026-12-10 — disk wear, FU-328; the wk-04 live test is answered: probes write ~0, ledger §2026-12-10).**
   #4294 `ImagePinDrift` MERGED + verified live (pending on agent-base 2026.11.16, arc-runner 2026.10.7, coordinator
   2026.10.10 + 10.5; fires ~12-13). Deploy-pins agent-runtime#205 + agent-coordinator#37 admin-merged (operator's
@@ -98,12 +104,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-06 — live pages, from the 12-05 second-jail handoff).** storage (#4159 + demand rows #4194) and
   disks (#4195) pages render in-cluster. OWED: (4) the next island-intake sitting pod has `/work/homelab/live/storage.md`
   (sidecar log `live-pages:` lines); then the TEST: substrate intake re-reads #4034 against `live/storage.md` and its
-  ruling is compared with draft #4151 (never merge/arm #4151). On/after 2026-12-12: `python3 scripts/disk-trim-cycle.py
-  --instance 192.168.2.58:9100 --device nvme1n1 --start 2026-12-06T00:00:00Z --end 2026-12-12T23:59:00Z` → verdict in
-  docs/spikes/ephemeral-trim-cadence.md; revert `fstrim-nx-01` to `"47 3,15 * * *"` unless it says keep hourly (a PR);
-  then carry the purchase ranking to the hardware repo's R2.
-- **⚑ PICKUP (2026-12-12 — iac-sentinel verdict reuse, #4433).** Armed; round 1 CHANGES_REQUESTED (post-on-change
-  guard lost its test) fixed at badaf845, re-review pending. AFTER MERGE: the next sentinel ring's log shows
+  ruling is compared with draft #4151 (never merge/arm #4151). Trim cadence: VERDICT 2026-12-13 keep hourly (matched-load
+  p50 52 → 28 ms; PR #4455). NEXT: carry the purchase ranking (spare area first) to the hardware repo's R2.
+- **⚑ PICKUP (2026-12-12 — iac-sentinel verdict reuse, #4433).** MERGED 2026-12-12 23:52Z. READ: the next sentinel ring's log shows
   `verdict key …` + `already judged … reused` lines and its run time drops from 5–11 min to the new heads' cost (the
   first ring re-posts every head once with the `[key:…]` tag). Same night: ARC maxRunners 8 → 12 (#4435, seat-reviewed,
   admin-merged) — if rides go Pending on nx-01, come back down.
@@ -117,7 +120,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
   (attended first write) — both read 26.7.5 → 26.7.10p2 offered, 87 pkgs, through it. BACKUP LEG: #4097 MERGED 10:30Z (landed
   `shadow`, cap_min 120; live shadow smoke from the jail clean: wait on baseline p1, preflight + `shadow` on a forced p2). NEXT:
-  (1) read the 04:40Z 2026-12-05 pass (`journalctl -u mgmt-router-firmware`): `mirror: … already on`, test VM offer
+  STATUS 2026-12-13: shadow passes clean 12-12 + 12-13 04:46Z ("would update opnsense-pve 26.7.5 → 26.7.11p1", test-VM
+  baseline promoted to 26.7.11p1 12-12 05:11Z). (1) [done] read the 04:40Z 2026-12-05 pass (`journalctl -u mgmt-router-firmware`): `mirror: … already on`, test VM offer
   `firmware.mirror →`, candidate 26.7.10p2 → harness → promote, then the BACKUP leg's line (expect `shadow` on the
   promoted p2 — `mgmt_router_firmware_backup_outcome`; the box closure needs mgmt-pull first); pve `MgmtRouterFirmwareUnread` should clear for good. (2) Ask the
   operator to flip `router_firmware.backup.mode: on` after a clean shadow pass — the first box-run BACKUP update
@@ -272,18 +276,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   docs/renovate.md's own: `[tool.uv] exclude-newer` ≥7 d back + `uv lock` (fixed ≥21.14.13 exists aged, e.g. 21.15.6
   of 11-06), or admin-merge whichever head lock-intake-lint passes. Scan routing armed non-major #111 to unarmed-major:
   unchecked, a loop component → stop-and-ask.
-- **⚑ PICKUP (2026-11-17 → 19 — router session; TICK-LOG 11-17; FU-297).** OPERATOR RULING OWED before any firmware
-  window: how a node gets packages — the BACKUP (`opnsense-pve`) cannot reach the mirror ("Could not find the repository
-  on the selected mirror"; only the CARP master has WAN — inferred, the routing table was not traced). Options in FU-297.
-  Then the attended window: test VM → BACKUP (snapshot) → MASTER, 26.7.5 → 26.7.9_3, 73 packages, reboot; ask before the
-  failover leg; try `carp-maintenance enter|leave` as `automation` on the test VM first (still root today).
-  FIRING BY DESIGN until then: `MgmtRouterFirmwareBehind` (nx02) and `MgmtRouterFirmwareUnread` (pve — the same missing
-  route; it needs a rule for "the BACKUP has no WAN" or the egress fix). `MgmtOpnsenseDrillScoreRegressed`: a drill run was
-  started on the box 11-19 at wind-down and NOT read — expect ~17 (the dnsmasq rows gone, the rest wait on the firmware).
-  #3539 (content-keyed test-VM verdict) MERGED 11-19 05:47Z — the first bot update of an open router PR should
-  post "PASS carried from"; unproven live. Also unproven live from #3528: the hourly re-read of a drifted group and the
-  7-day re-post. JAIL: the running
-  image has no `ssh` (the Dockerfile lists openssh-client — rebuild the container); `~/.ssh/known_hosts` starts empty.
+- **Router residue (from the 2026-11-17 session; the package-route ruling is moot — the mirror #4096 serves both nodes).**
+  `MgmtOpnsenseDrillScoreRegressed` still firing 2026-12-13 (read the last drill's score vs prod). Unproven live from #3539/#3528:
+  "PASS carried from" on a bot update, the hourly re-read of a drifted group, the 7-day re-post.
 
 - **⚑ PICKUP (2026-11-20 — scan island Goal #3490 on master, built overnight by seat subagents; TICK-LOG 11-19/20).**
   Operator instruction 11-19 evening: build unattended, "I can redo decisions in the morning". DONE: #3561 merged
