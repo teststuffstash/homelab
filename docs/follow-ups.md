@@ -487,10 +487,10 @@ the block needs pruning, not more headings.
       12-12, ~3 d) and `vq6sm` (wk-metal-03, 12-12 20:53Z → 12-13 16:16Z, deleted in a window). Cause: the listener acks a
       job and blocks forever on `GetJobMessageAsync` (runner 2.338.2, no deadline) — no Worker starts, GitHub fails the
       job at +10 min, the pod never exits. `ArcRunnerPodOverstayed` caught both only at ~16.5 h, and stood 60 h on
-      sighting 1 with no one acting (a `triage: dig` routing gap). **Next:** the sharper belt — pod alive 15 min after
-      GitHub completed its job (`github_ci_job_completed_timestamp` × `kube_pod_info`; backtest 0 false fires, catches
-      vq6sm ~16 h earlier; a re-run attempt needs `filter=all` + `run_attempt` — a cardinality call); run side: alert at
-      2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
+      sighting 1 with no one acting (a `triage: dig` routing gap). Runner belt LIVE 2026-12-13 (#4492):
+      `ArcRunnerAliveAfterJobDone` (pod alive 15 min after its job completed; vq6sm replay fires ~16 h earlier) + exporter
+      `filter=all`/`run_attempt` (lh5df's re-run gap; partial-re-run copies no longer go negative). **Next:** run side —
+      alert at 2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
 
 - [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
       reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at
