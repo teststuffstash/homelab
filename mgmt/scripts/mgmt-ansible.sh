@@ -123,6 +123,10 @@ _ans_units() {
 }
 _ans_http() { curl -sf -m 10 -o /dev/null "$1"; }
 _ans_date() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
+# The lease ConfigMap's NAME for a group: a k8s name is RFC 1123 (no `_`), a policy group key may carry
+# one (`garage_backup`) — the 2026-12-13 first apply died on "lease not created". The lease's `subject`
+# keeps the group key as written.
+ans_lease_name() { printf 'upgrade-lease-ansible-%s' "${1//_/-}"; }
 _ans_now() { date +%s; }
 _ans_sleep() { [ "${1:-0}" -gt 0 ] && sleep "$1"; return 0; }
 
@@ -231,14 +235,14 @@ ans_tools() {
 # ans_lease_check <group> → rc 0 none; 1 a LIVE one (in flight); 2 PAST DUE → STOP marker written; 3 unreadable
 ans_lease_check() {
   local g="$1" j e m now_
-  j="$(_ak -n "$ANS_LEASE_NS" get cm "upgrade-lease-ansible-$g" -o json 2>&1)" || { grep -q NotFound <<<"$j" && return 0; return 3; }
+  j="$(_ak -n "$ANS_LEASE_NS" get cm "$(ans_lease_name "$g")" -o json 2>&1)" || { grep -q NotFound <<<"$j" && return 0; return 3; }
   e="$(jq -r '.data["expected-end"] // ""' <<<"$j")"; m="$(jq -r '.data["max-end"] // ""' <<<"$j")"
   [ -n "$m" ] && [ "$e" \> "$m" ] && e="$m"
   now_="$(_ans_date now)"
   [ -n "$e" ] && [ "$e" \> "$now_" ] && return 1
   printf '%s\t%s\t%s\t%s\n' "$(jq -r '.data.sha // "?"' <<<"$j")" "ansible/$g" "-" \
-    "stale lease upgrade-lease-ansible-$g by $(jq -r '.data.by // "?"' <<<"$j"), expected-end $e passed with no confirm — its actor died or stopped; read the record, then clear (marker + lease)" >"$ADIR/ansible-stopped"
-  log "ansible: STOP — lease upgrade-lease-ansible-$g is past due ($e) with no actor confirming it; $ADIR/ansible-stopped written"
+    "stale lease $(ans_lease_name "$g") by $(jq -r '.data.by // "?"' <<<"$j"), expected-end $e passed with no confirm — its actor died or stopped; read the record, then clear (marker + lease)" >"$ADIR/ansible-stopped"
+  log "ansible: STOP — lease $(ans_lease_name "$g") is past due ($e) with no actor confirming it; $ADIR/ansible-stopped written"
   return 2
 }
 
@@ -376,7 +380,7 @@ ans_reread() {
   [ -n "$due" ] || return 0
   g="$due"; touch "$ADIR/ansible-reread-$g"
   [ -s "$ADIR/ansible-stopped" ] && { log "ansible $g: re-read skipped — ansible applies are STOPPED"; return 0; }
-  ans_lease_check "$g" || { log "ansible $g: re-read skipped — lease upgrade-lease-ansible-$g held or unreadable"; return 0; }
+  ans_lease_check "$g" || { log "ansible $g: re-read skipped — lease $(ans_lease_name "$g") held or unreadable"; return 0; }
   log "ansible $g: re-reading the standing refusal ($(cut -f2 "$ADIR/ansible-reread-$g")) against ${sha:0:8}"
   # a subshell: the bracket's refusal paths LOG here (a still-refused re-read posts nothing, writes no refused-rev)
   ( refuse() { log "ansible $g: re-read: still refused — $2 (nothing posted)"; }
@@ -525,15 +529,15 @@ ans_bracket() {
   printf '%s' "$conf" >"$ADIR/ansible-confirmed-$g"
   if [ "$mode" = shadow ]; then
     ans_mark "$g" "$mode" shadow "$n"
-    log "[shadow] ansible $g: would apply ${conf:0:8} → ${sha:0:8} now — ${j#*$'\t'} (window + lease upgrade-lease-ansible-$g, cap ${cap}m, confirm = --check changed=0 + health)"
+    log "[shadow] ansible $g: would apply ${conf:0:8} → ${sha:0:8} now — ${j#*$'\t'} (window + lease $(ans_lease_name "$g"), cap ${cap}m, confirm = --check changed=0 + health)"
     return 0
   fi
 
   # 4 begin: a stale lease is a STOP; then the window and the lease
   ans_lease_check "$g"; case $? in
-    1) log "PROBE-FAIL: ansible $g: lease upgrade-lease-ansible-$g still in flight — not begun"; return 1 ;;
+    1) log "PROBE-FAIL: ansible $g: lease $(ans_lease_name "$g") still in flight — not begun"; return 1 ;;
     2) ans_reread_arm "$g" "$sha" ansible-stopped
-       refuse "$sha" "ansible $g: STOPPED — a stale lease upgrade-lease-ansible-$g (see $ADIR/ansible-stopped)"; return 3 ;;
+       refuse "$sha" "ansible $g: STOPPED — a stale lease $(ans_lease_name "$g") (see $ADIR/ansible-stopped)"; return 3 ;;
     3) log "PROBE-FAIL: ansible $g: lease unreadable — not begun"; return 1 ;;
   esac
   _awin open --reason "box ansible apply: $g ${conf:0:8} → ${sha:0:8} — mgmt/scripts/mgmt-ansible.sh (ADR-152)" \
@@ -542,7 +546,7 @@ ans_bracket() {
     >"$d/window-open.log" 2>&1 || { log "PROBE-FAIL: ansible $g: window did not open ($(tail -1 "$d/window-open.log"))"; return 1; }
   wid="$(sed -n 's/^✓ window \([^ ]*\) open .*/\1/p' "$d/window-open.log" | head -1)"
   [ -n "$wid" ] || { log "PROBE-FAIL: ansible $g: window id unreadable"; return 1; }
-  lease="upgrade-lease-ansible-$g"; end="$(_ans_date "+${cap} minutes")"
+  lease="$(ans_lease_name "$g")"; end="$(_ans_date "+${cap} minutes")"
   jq -n --arg n "$lease" --arg ns "$ANS_LEASE_NS" --arg l "$ANS_LEASE_LABEL" --arg subj "ansible/$g" --arg chart "$g" \
         --arg sha "$sha" --arg from "$conf" --arg to "$sha" --arg end "$end" --arg w "$wid" --arg node "$node" \
     '{apiVersion:"v1", kind:"ConfigMap", metadata:{name:$n, namespace:$ns, labels:{($l):"true"}},
