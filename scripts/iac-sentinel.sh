@@ -254,8 +254,9 @@ revert_arm_exempts() {   # <repo> <pr> <ref> <default-branch> <all changed files
   return 0
 }
 
-# evaluate <repo> <ref/sha> <pr-number-or-'-'> <author-or-'-'> → violations counted in $VIOLATIONS
-evaluate() {
+# evaluate_tree <repo> <ref/sha> <pr-number-or-'-'> <author-or-'-'> → violations counted in $VIOLATIONS
+# (callers use evaluate() below, which drops the tree afterwards)
+evaluate_tree() {
   repo="$1"; ref="$2"; pr="$3"; author="$4"
   VIOLATIONS=0
   GITLEAKS_TOOL_ERROR=0
@@ -461,6 +462,19 @@ evaluate() {
     metric "iac_sentinel_engine_seconds{engine=\"${e%%:*}\",repo=\"$repo\",pr=\"$pr\"} $(python3 -c "print(${e##*:}/1000)")"
   done
   return 0
+}
+
+# evaluate — evaluate_tree, then DROP that tree (FU-328). Trees used to pile up in $WORK until
+# EXIT: one ~80 MB homelab tree (10.5 MB tarball + 69 MB extracted) per open head, 230 MB–1 GB a
+# run on the node disk. The workflow's scratch is now a memory-backed emptyDir counted against the
+# pod's 1Gi limit, so only one tree may exist at a time; nothing reads a tree after its verdict
+# (VIOLATIONS / *_TOOL_ERROR / n_docs are plain variables). Every return path drops it, failed
+# fetches included.
+evaluate() {
+  local rc=0
+  evaluate_tree "$@" || rc=$?
+  rm -rf "$WORK/${1}-${2}" "$WORK/${1}-${2}.tgz"
+  return "$rc"
 }
 
 if [ "${1:-}" = "--tree" ]; then

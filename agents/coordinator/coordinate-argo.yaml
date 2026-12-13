@@ -279,7 +279,7 @@ spec:
       - { name: rail, value: "" } # issue#779: capacity doorbell rail
   entrypoint: main
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 256Mi } } # tmpfs (FU-328): the per-run homelab clone (~82 MB) stays off the node disk (SSD wear); counts toward the 512Mi memory limit (RSS peak ≤57 MB)
     - { name: coordinator-git, secret: { secretName: coordinator-git, optional: true } }
   templates:
     - name: main
