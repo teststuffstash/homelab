@@ -80,3 +80,58 @@ tests:
             exp_annotations:
               summary: "The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation"
               description: "gateway_tier_evidence_age_seconds is past 7 d (1), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age."
+
+  # ══ TWO PODS (GW-LEADER): the age and sessions_active are store-derived gauges — the LEADER (pod A)
+  # renders both, the follower (pod B) neither; B renders only its per-pod families (gateway_leader 0). ═══
+  # S4: a fresh benched set on the leader — the follower's missing age is not "absent while serving".
+  - interval: 1m
+    name: S4 two pods — a fresh age on the leader, nothing on the follower, stays silent
+    input_series:
+      - series: 'gateway_tier_evidence_age_seconds{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "600+60x120"
+      - series: 'gateway_sessions_active{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",rail="opencode"}'
+        values: "1x120"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "1x120"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: TierEvidenceStale
+        exp_alerts: []
+
+  # S5: the leader's age is past 7 d from minute 0 (604860 + 60 × minute); for: 1h → firing at 70m with
+  # 604860 + 4200 = 609060 — ONE alert, the follower adding no second series.
+  - interval: 1m
+    name: S5 two pods — a stale age on the leader fires once
+    input_series:
+      - series: 'gateway_tier_evidence_age_seconds{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "604860+60x120"
+      - series: 'gateway_sessions_active{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",rail="opencode"}'
+        values: "1x120"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: TierEvidenceStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+            exp_annotations:
+              summary: "The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation"
+              description: "gateway_tier_evidence_age_seconds is past 7 d (609060), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age."
+
+  # S6: no pod leads (both render gateway_leader 0, so neither renders the age nor sessions_active) — the
+  # "absent while serving" leg has no witness and stays silent; GatewayNoLeader owns that state.
+  - interval: 1m
+    name: S6 two followers — no leader renders nothing store-derived, silent
+    input_series:
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "0x120"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: TierEvidenceStale
+        exp_alerts: []

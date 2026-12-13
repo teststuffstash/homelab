@@ -15,6 +15,11 @@ codex rail the last ACCEPTED headroom report's windows — GW-CODEX-HEADROOM §G
 facts, sessions.md §Capacity) and `gateway_requests_incomplete_total{rail,dialect,reason,traffic}` (a 2xx whose
 body stopped before its end, GW-RAIL-*).
 `gateway_build_info{release}` (gauge — 1 for the release the process started as, GATEWAY_RELEASE or `unknown`).
+`gateway_leader` (gauge — 1 while this process holds the leadership, 0 otherwise; GW-LEADER).
+Two kinds of family (GW-LEADER §Gauges): a STORE-DERIVED gauge (computed from store reads — the session
+count, the capacity marks, the subscription readings, the catalogs' and the evidence's ages) renders on the
+LEADER only, so `sum()` and `max()` over pods both read one value; a per-process family (every counter, the
+store mode, the build, the leader gauge itself) renders on every pod.
 A label value outside its declared set renders as `other` (except `release`, fixed once at start) — a task key, a session id or a model
 string can never become a series (cardinality is a policy decision, not a request's).
 """
@@ -22,9 +27,8 @@ string can never become a series (cardinality is a policy decision, not a reques
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
-from .capacity import subscription_windows  # one parser for the gauges and the admission reading
 from .config import DIALECTS, RAILS, ROLES, SUBSCRIPTION_WINDOWS
 from .outcomes import OUTCOME_CLASSES  # the one vocabulary (GW-SESSIONS-OUTCOME)
 
@@ -113,8 +117,10 @@ class Metrics:
         self.go_declared = False  # the Go poll family renders only under `rails.opencode.headroom` (bind_go_rail)
         self.codex_declared = False  # the family renders only for a declared codex rail (bind_codex_rail)
         self.cp_unauth_total: dict[tuple[str, str], int] = {}
-        self.sub_util: dict[tuple[str, str], float] = {}
-        self.sub_reset: dict[tuple[str, str], float] = {}
+        # GW-LEADER §Gauges: the subscription windows as the store holds them — (rail, window key, used 0–1,
+        # resets_at) per window — read at render time (subscription_source), never a copy set by a report.
+        self._subscription: Callable[[], Iterable[tuple[str, str | int, float, float]]] = lambda: ()
+        self._leader: Callable[[], bool] = lambda: True  # GW-LEADER: a process with no election bound is the leader
         self.upstream_buckets: dict[tuple[str, str], list[int]] = {}
         self.upstream_sum: dict[tuple[str, str], float] = {}
         self.upstream_count: dict[tuple[str, str], int] = {}
@@ -138,6 +144,15 @@ class Metrics:
         self._tier_evidence_age: Callable[[], float | None] = lambda: None
         self._release = "unknown"  # GW-METRICS §gateway_build_info
         self._db_mode: Callable[[], str] = lambda: ""  # GW-METRICS §gateway_db_mode: the store mode the process opened at start
+
+    def bind_leader(self, leader: Callable[[], bool]) -> None:
+        """GW-LEADER: whether this process holds the leadership now — `gateway_leader`, and whether the
+        store-derived gauges render here."""
+        self._leader = leader
+
+    def bind_subscription(self, source: Callable[[], Iterable[tuple[str, str | int, float, float]]]) -> None:
+        """GW-LEADER §Gauges: the subscription windows the two gauges render — subscription_source() in production."""
+        self._subscription = source
 
     def bind_release(self, release: str) -> None:
         """GW-METRICS §gateway_build_info: the release the process started as (config.release_of — already
@@ -202,8 +217,9 @@ class Metrics:
         with self._lock:
             self.incomplete_total[key] = self.incomplete_total.get(key, 0) + 1
 
-    def bind_extra(self, render: Callable[[], list[str]]) -> None:
-        """A module that owns its own families renders them here (the Go catalog — GW-CATALOG-GO)."""
+    def bind_extra(self, render: Callable[[bool], list[str]]) -> None:
+        """A module that owns its own families renders them here (the Go catalog — GW-CATALOG-GO); it is called
+        with whether this process leads, and renders its store-derived gauges only then (GW-LEADER §Gauges)."""
         self._extra.append(render)
 
     def session_decision(self, rail: str, role: str, stack: str, decision: str) -> None:
@@ -237,25 +253,18 @@ class Metrics:
                     self.tokens_total[(r, cls, t)] = self.tokens_total.get((r, cls, t), 0) + n
 
     def subscription_windows(self, rail: str, headers) -> None:
-        """Last-seen 5h/7d utilization (0–1) + reset epoch from `anthropic-ratelimit-unified-<w>-*`;
-        a window with an absent or malformed field is left as it was (no guessing)."""
-        r = _bounded(rail, RAILS)
-        for w, (util, reset) in subscription_windows(headers).items():
-            with self._lock:
-                self.sub_util[(r, w)] = util
-                self.sub_reset[(r, w)] = reset
+        """Nothing: the anthropic window headers reach the gauges through the store (capacity.observe writes the
+        reading, the leader renders it — GW-LEADER §Gauges). The proxy's call stays until homelab#4494, which
+        owns proxy.py on the Goal branch, lands; the assembly drops it."""
 
-    def subscription_report(self, rail: str, windows: Iterable) -> None:
-        """GW-CODEX-HEADROOM §Gauges: an ACCEPTED headroom report's normalised windows (`key`,
-        `used` 0–1, `resets_at`) set the same two gauges the subscription rail renders from headers;
-        the caller (headroom's `on_accept`) never fires for a refused report, so a refusal changes
-        nothing here."""
-        r = _bounded(rail, RAILS)
-        with self._lock:
-            for w in windows:
-                label = _bounded(w.key if isinstance(w.key, str) else window_label(w.key), (*SUBSCRIPTION_WINDOWS, *GO_WINDOWS))
-                self.sub_util[(r, label)] = w.used
-                self.sub_reset[(r, label)] = w.resets_at
+    def _subscription_series(self) -> dict[tuple[str, str], tuple[float, float]]:
+        """{(rail, window label): (used, resets_at)} from the bound source — the `window` label is the
+        window's name, or a codex profile's minutes in the window vocabulary (window_label), bounded."""
+        out: dict[tuple[str, str], tuple[float, float]] = {}
+        for rail, key, used, resets_at in self._subscription():
+            label = _bounded(key if isinstance(key, str) else window_label(key), (*SUBSCRIPTION_WINDOWS, *GO_WINDOWS))
+            out[(_bounded(rail, RAILS), label)] = (used, resets_at)
+        return out
 
     def credential(self, rail: str, outcome: str) -> None:
         key = (_bounded(rail, RAILS), _bounded(outcome, CRED_OUTCOMES))
@@ -304,19 +313,25 @@ class Metrics:
 
     def render(self) -> str:
         lines: list[str] = []
-        active = self._gauge_source() if self._gauge_source else {}
-        cooled = self._cooled_source() if self._cooled_source else {}
-        rejected = self._rejected_source() if self._rejected_source else {}
-        # Every rail renders, zeros included (an absent series reads as "never scraped", not "none").
-        lines += ["# HELP gateway_cells_cooled (rail, model) cells an upstream 429 cooled, until their reset — admission skips them.",
-                  "# TYPE gateway_cells_cooled gauge"]
-        lines += [f"gateway_cells_cooled{_fmt_labels({'rail': rail})} {cooled.get(rail, 0)}" for rail in RAILS]
-        lines += ["# HELP gateway_credentials_rejected Rail credentials an upstream 401/403 rejected, until a 2xx on them or a new credential.",
-                  "# TYPE gateway_credentials_rejected gauge"]
-        lines += [f"gateway_credentials_rejected{_fmt_labels({'rail': rail})} {rejected.get(rail, 0)}" for rail in RAILS]
-        lines += ["# HELP gateway_sessions_active Sessions admitted and neither released nor expired.", "# TYPE gateway_sessions_active gauge"]
-        for rail in RAILS:
-            lines.append(f"gateway_sessions_active{_fmt_labels({'rail': rail})} {active.get(rail, 0)}")
+        leader = bool(self._leader())
+        lines += ["# HELP gateway_leader 1 while this process holds the leadership and runs the background loops, 0 otherwise (GW-LEADER).",
+                  "# TYPE gateway_leader gauge", f"gateway_leader {1 if leader else 0}"]
+        sub: dict[tuple[str, str], tuple[float, float]] = {}
+        if leader:  # GW-LEADER §Gauges: the store-derived gauges render on the leader only
+            active = self._gauge_source() if self._gauge_source else {}
+            cooled = self._cooled_source() if self._cooled_source else {}
+            rejected = self._rejected_source() if self._rejected_source else {}
+            sub = self._subscription_series()
+            # Every rail renders, zeros included (an absent series reads as "never scraped", not "none").
+            lines += ["# HELP gateway_cells_cooled (rail, model) cells an upstream 429 cooled, until their reset — admission skips them.",
+                      "# TYPE gateway_cells_cooled gauge"]
+            lines += [f"gateway_cells_cooled{_fmt_labels({'rail': rail})} {cooled.get(rail, 0)}" for rail in RAILS]
+            lines += ["# HELP gateway_credentials_rejected Rail credentials an upstream 401/403 rejected, until a 2xx on them or a new credential.",
+                      "# TYPE gateway_credentials_rejected gauge"]
+            lines += [f"gateway_credentials_rejected{_fmt_labels({'rail': rail})} {rejected.get(rail, 0)}" for rail in RAILS]
+            lines += ["# HELP gateway_sessions_active Sessions admitted and neither released nor expired.", "# TYPE gateway_sessions_active gauge"]
+            for rail in RAILS:
+                lines.append(f"gateway_sessions_active{_fmt_labels({'rail': rail})} {active.get(rail, 0)}")
         with self._lock:
             lines += ["# HELP gateway_sessions_total POST /sessions decisions.", "# TYPE gateway_sessions_total counter"]
             for (rail, role, stack, decision), n in sorted(self.sessions_total.items()):
@@ -336,12 +351,13 @@ class Metrics:
             lines += ["# HELP gateway_tokens_total Tokens reported by upstream usage, by rail and class (in = uncached input).", "# TYPE gateway_tokens_total counter"]
             for (rail, cls, traffic), n in sorted(self.tokens_total.items()):
                 lines.append(f"gateway_tokens_total{_fmt_labels({'rail': rail, 'class': cls, 'traffic': traffic})} {n}")
-            lines += ["# HELP gateway_subscription_utilization Last-seen subscription window utilization (0-1) per rail and window.", "# TYPE gateway_subscription_utilization gauge"]
-            for (rail, w), v in sorted(self.sub_util.items()):
-                lines.append(f"gateway_subscription_utilization{_fmt_labels({'rail': rail, 'window': w})} {v:g}")
-            lines += ["# HELP gateway_subscription_reset_seconds Last-seen subscription window reset time (unix seconds).", "# TYPE gateway_subscription_reset_seconds gauge"]
-            for (rail, w), v in sorted(self.sub_reset.items()):
-                lines.append(f"gateway_subscription_reset_seconds{_fmt_labels({'rail': rail, 'window': w})} {v:.0f}")
+            if leader:
+                lines += ["# HELP gateway_subscription_utilization Last-seen subscription window utilization (0-1) per rail and window.", "# TYPE gateway_subscription_utilization gauge"]
+                for (rail, w), (used, _reset) in sorted(sub.items()):
+                    lines.append(f"gateway_subscription_utilization{_fmt_labels({'rail': rail, 'window': w})} {used:g}")
+                lines += ["# HELP gateway_subscription_reset_seconds Last-seen subscription window reset time (unix seconds).", "# TYPE gateway_subscription_reset_seconds gauge"]
+                for (rail, w), (_used, reset) in sorted(sub.items()):
+                    lines.append(f"gateway_subscription_reset_seconds{_fmt_labels({'rail': rail, 'window': w})} {reset:.0f}")
             lines += ["# HELP gateway_credential_resolve_total Credential resolves by rail and outcome.", "# TYPE gateway_credential_resolve_total counter"]
             for (rail, outcome), n in sorted(self.cred_total.items()):
                 lines.append(f"gateway_credential_resolve_total{_fmt_labels({'rail': rail, 'outcome': outcome})} {n}")
@@ -388,11 +404,12 @@ class Metrics:
                       "# TYPE gateway_rail_choice_total counter"]
             for (model, rail, reason), n in sorted(self._rail_choices.items()):
                 lines.append(f"gateway_rail_choice_total{_fmt_labels({'model': model, 'rail': rail, 'reason': reason})} {n}")
-            lines += ["# HELP gateway_tier_evidence_age_seconds Seconds since the benched set's as_of behind the walked tier derivation (absent: no derivation) (GW-MODEL-TIERS).",
-                      "# TYPE gateway_tier_evidence_age_seconds gauge"]
-            age = self._tier_evidence_age()
-            if age is not None:
-                lines.append(f"gateway_tier_evidence_age_seconds {age:.0f}")
+            if leader:
+                lines += ["# HELP gateway_tier_evidence_age_seconds Seconds since the benched set's as_of behind the walked tier derivation (absent: no derivation) (GW-MODEL-TIERS).",
+                          "# TYPE gateway_tier_evidence_age_seconds gauge"]
+                age = self._tier_evidence_age()
+                if age is not None:
+                    lines.append(f"gateway_tier_evidence_age_seconds {age:.0f}")
             # Both modes render on every gateway, the inactive one at 0 — a series born at 1 on a fail-open pod
             # would be indistinguishable from one never scraped (GW-METRICS §gateway_db_mode).
             db_mode = self._db_mode()
@@ -418,5 +435,24 @@ class Metrics:
                     n = self.cp_unauth_total.get((route, reason), 0)
                     lines.append(f"gateway_control_plane_unauthenticated_total{_fmt_labels({'route': route, 'reason': reason})} {n}")
         for render in self._extra:
-            lines += render()
+            lines += render(leader)
         return "\n".join(lines) + "\n"
+
+
+def subscription_source(store, rails: Iterable[str], rooms: Mapping[str, object | None]) -> Callable[[], list[tuple[str, str | int, float, float]]]:
+    """GW-LEADER §Gauges: what the two subscription gauges render, read from the store at scrape time — each
+    rail's `utilization_readings` (the anthropic answers' window headers, whichever replica saw them) and each
+    headroom engine's stored snapshot (`rooms`: rail → Headroom, the codex and Go readings, whichever replica
+    accepted them). A refused report changed no row, so it changes no series."""
+
+    def read() -> list[tuple[str, str | int, float, float]]:
+        out: list[tuple[str, str | int, float, float]] = []
+        for rail in rails:
+            out += [(rail, w, used, reset) for w, (used, reset, _seen) in sorted(store.readings_get(rail).items())]
+        for rail, room in rooms.items():
+            snap = room.snapshot if room is not None else None
+            if snap is not None:
+                out += [(rail, w.key, w.used, w.resets_at) for w in snap.windows]
+        return out
+
+    return read

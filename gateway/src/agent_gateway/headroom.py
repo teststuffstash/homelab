@@ -15,8 +15,9 @@ are policy (`rails.codex.headroom`, `rails.opencode.headroom`), never code liter
 `window` (a name) where codex carries `window_minutes`, and the policy's `window_key` says which.
 The snapshot lives in the store (`headroom_snapshots`, one row per rail) and is read at every verdict —
 no copy in this object answers an admission, so every replica admits by the newest accepted report.
-An ACCEPTED snapshot is handed to `on_accept` (§Gauges: `app.py` binds the metrics' two subscription
-gauges there); a refused report reaches no listener. No rendering lives here.
+The two subscription gauges (§Gauges) render the stored snapshot on the leader (GW-LEADER §Gauges —
+metrics.subscription_source reads it at scrape time), so a report accepted on any replica is what the
+leader renders; a refused report changes no row and so no gauge. No rendering lives here.
 """
 
 from __future__ import annotations
@@ -96,7 +97,6 @@ class Headroom:
 
     def __init__(self, clock: Callable[[], float], policy: HeadroomPolicy, store: Store, rail: str):
         self.clock, self.policy, self.store, self.rail = clock, policy, store, rail
-        self.on_accept: Callable[[Snapshot], None] | None = None  # bound by the composition, never a renderer
         self.lock = RLock()
 
     @property
@@ -120,8 +120,6 @@ class Headroom:
             if not self.store.headroom_save(self.rail, snapshot.observed_at, snapshot.source, snapshot.limited,
                                             [[w.used, w.resets_at, w.key] for w in snapshot.windows]):
                 raise ReportError("quota-out-of-order")
-            if self.on_accept is not None:
-                self.on_accept(snapshot)
             return snapshot
 
     def _verdict(self, s: Snapshot | None, now: float) -> Verdict:

@@ -211,6 +211,7 @@
   "families": {
     "gateway_sessions_active": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -294,6 +295,7 @@
     },
     "gateway_subscription_utilization": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -310,6 +312,7 @@
     },
     "gateway_subscription_reset_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -368,6 +371,7 @@
     },
     "gateway_cells_cooled": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -380,6 +384,7 @@
     },
     "gateway_credentials_rejected": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -546,6 +551,7 @@
     },
     "gateway_go_catalog_age_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -559,6 +565,7 @@
     },
     "gateway_go_catalog_models": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -586,6 +593,7 @@
     },
     "gateway_go_catalog_last_outcome": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -601,6 +609,7 @@
     },
     "gateway_go_catalog_policy_models_missing": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -652,6 +661,7 @@
     },
     "gateway_openrouter_catalog_age_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "seconds since the last good OpenRouter catalog refresh; absent until one exists (GW-CATALOG-OR)",
       "x-requirements": [
@@ -661,6 +671,7 @@
     },
     "gateway_openrouter_catalog_models": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "x-requirements": [
         "GW-METRICS",
@@ -681,6 +692,7 @@
     },
     "gateway_openrouter_catalog_last_outcome": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "outcome": {
           "$ref": "#/$defs/catalog_outcome"
@@ -693,6 +705,7 @@
     },
     "gateway_openrouter_cells": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "state": {
           "$ref": "#/$defs/cell_state"
@@ -706,6 +719,7 @@
     },
     "gateway_canary_spend_usd": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "metered canary spend over the trailing day at the cell's endpoint price",
       "x-requirements": [
@@ -715,6 +729,7 @@
     },
     "gateway_canary_budget_exhausted": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "1 while the canary budget is spent and candidate cells wait — the GatewayCanaryBudgetExhausted alert's signal",
       "x-requirements": [
@@ -786,6 +801,7 @@
     },
     "gateway_tier_evidence_age_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "seconds since the benched set's as_of behind the walked tier derivation (the OpenRouter snapshot's fetched_at when the feed names none); absent while there is no derivation — TierEvidenceStale reads it (GW-MODEL-TIERS)",
       "x-requirements": [
@@ -806,6 +822,15 @@
         "GW-METRICS"
       ]
     },
+    "gateway_leader": {
+      "type": "gauge",
+      "labels": {},
+      "description": "1 while this process holds the leadership and runs the background loops, 0 otherwise — every pod renders it (GW-LEADER)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-LEADER"
+      ]
+    },
     "gateway_db_mode": {
       "type": "gauge",
       "labels": {
@@ -819,6 +844,7 @@
       ]
     }
   },
+  "$comment_scope": "x-scope leader = a STORE-DERIVED gauge: it renders on the leader only, so sum() and max() over pods both read one value (GW-LEADER §Gauges, metrics.md §Store-derived gauges come from the leader); every family without it renders on every pod",
   "forbidden_labels": [
     "task",
     "session",

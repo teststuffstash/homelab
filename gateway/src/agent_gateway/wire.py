@@ -272,7 +272,7 @@ class WireProbe:
     def enabled(self) -> bool:
         return bool(self.decl.probes)
 
-    def render(self) -> list[str]:
+    def render(self, leader: bool = True) -> list[str]:  # noqa: ARG002 — a counter: every pod renders its own (GW-LEADER §Gauges)
         out = ["# HELP gateway_wire_probe_total Declared wire probes by source and outcome (GW-WIRE-PROBE); source is a name the declarations file declares.",
                "# TYPE gateway_wire_probe_total counter"]
         out += [f'gateway_wire_probe_total{{source="{n}",outcome="{o}"}} {self.counts.get((n, o), 0)}' for n in self.decl.probes for o in PROBE_OUTCOMES]

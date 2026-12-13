@@ -368,7 +368,9 @@ refreshed both sources at T0; `a config row that is not JSON, no docs row`); `re
 `age_s?` = the view's `age_s`, config · docs; `startup_delay?` = the seconds the loop waits before
 its first refresh; `retry_after_s?` = a `not-in-catalog` defer's `retry_after_s` on #2 before any
 refresh ([sessions.md §Not in the catalog](sessions.md#not-in-the-catalog): the next scheduled
-refresh, or `defer_retry_s` (60) when none is scheduled yet).
+refresh — the latest recorded attempt (#1's, at T0: the store keeps the [leader](health.md#gw-leader)'s
+attempt, so a restart and a follower read the same) + 21600 — or `defer_retry_s` (60) when none is
+scheduled or the scheduled one is already due).
 
 | description | stored | restart_at | age_s? | models? | startup_delay? | retry_after_s? |
 |---|---|---|---|---|---|---|
@@ -781,7 +783,8 @@ A good refresh at T0 on gateway #1; gateway #2 starts on the same DB at `restart
 `age_s?` / `models?` / `cells?` = the view on #2 before any refresh; `startup_delay?` = the seconds
 #2's loop waits before its first refresh; `retry_after_s?` = a canary on a cell the snapshot lacks
 defers `not-in-catalog` with this `retry_after_s` on #2 ([sessions.md §Not in the catalog](sessions.md#not-in-the-catalog)'s rule: the next scheduled
-refresh, or `defer_retry_s` (60) when none is scheduled yet).
+refresh — #1's recorded attempt at T0 + 21600, the store keeping the [leader](health.md#gw-leader)'s attempt — or
+`defer_retry_s` (60) when none is scheduled or the scheduled one is already due).
 
 | description | restart_at | age_s? | models? | cells? | startup_delay? | retry_after_s? |
 |---|---|---|---|---|---|---|

@@ -39,7 +39,7 @@ import httpx
 
 from . import __version__
 from .config import WEEKDAYS, Policy, PriceRow, wire_model
-from .store import Store, iso
+from .store import SnapshotCache, Store, iso
 
 log = logging.getLogger("gateway.catalog")
 
@@ -511,6 +511,20 @@ def _row(d: dict) -> PriceRow:
     return PriceRow(d["in"], d["out"], d.get("cache_read"), d.get("cache_write"))
 
 
+# GW-LEADER: the leader's latest refresh attempt per source, kept in the store beside the snapshots so a
+# follower's view, retry horizon and gauges answer from the same record.
+ATTEMPTS_SOURCE = "go-catalog.attempts"
+
+
+def _parse_snapshot(source: str):
+    def parse(fetched_at: float, body: dict) -> Snapshot:
+        snap = Snapshot(source, fetched_at, body)
+        snap.models  # noqa: B018 — a body of another shape (an older build's) is no snapshot: raises
+        return snap
+
+    return parse
+
+
 # -- the leg ----------------------------------------------------------------------------------
 class GoCatalog:
     """The two snapshots, their refresh, and what /metrics and GET /catalog/opencode read."""
@@ -530,23 +544,49 @@ class GoCatalog:
         self.plan = rail.plan if rail else None
         ids = ([m for tier in rail.models.values() for m in tier] + list(rail.side_models)) if rail else []
         self.policy_models = tuple(sorted({wire_model("opencode", m) for m in ids}))
-        self.snapshots: dict[str, Snapshot] = {}
+        # GW-LEADER §A follower reads the leader's results: the snapshots are the STORE's — a cached parse per
+        # source, re-read whenever the row's version moved, so a refresh the leader wrote is what every
+        # replica's next read answers by (the per-pod counters below stay per pod).
+        self._caches = {s: SnapshotCache(store, s, _parse_snapshot(s), "catalog") for s in SOURCES}
+        self._snapshots: dict[str, Snapshot] = {}
+        self._attempts = SnapshotCache(store, ATTEMPTS_SOURCE, lambda _at, body: dict(body), "catalog")
         self.refreshes: dict[tuple[str, str], int] = {(s, o): 0 for s in SOURCES for o in OUTCOMES}
         self.dropped: dict[tuple[str, str], int] = {(s, r): 0 for s in SOURCES for r in DROPPED_REASONS}
-        self.last_outcome: dict[str, str] = {}
-        self.last_attempt: dict[str, float] = {}
         self.served_from: float | None = None  # the oldest stored snapshot a restart serves instead of refreshing (startup_delay)
-        for s in SOURCES:
-            if (row := store.snapshot_load(s)) is not None:
-                snap = Snapshot(s, row[0], row[1])
-                try:
-                    snap.models  # noqa: B018 — a body of another shape (an older build's) is no snapshot
-                except (KeyError, TypeError, AttributeError):
-                    log.error("catalog: the stored %s snapshot is not this build's shape — ignored", s)
-                    continue
-                self.snapshots[s] = snap
-                log.info("catalog: %s snapshot loaded from the store (fetched %s, %d models)", s, iso(row[0]),
-                         self.snapshots[s].models)
+        for s, snap in self.snapshots.items():
+            log.info("catalog: %s snapshot loaded from the store (fetched %s, %d models)", s, iso(snap.fetched_at), snap.models)
+
+    @property
+    def snapshots(self) -> dict[str, Snapshot]:
+        """The last good snapshot per source, as the store holds it now (GW-LEADER §A follower reads the leader's results)."""
+        for s, cache in self._caches.items():
+            before = cache.version
+            snap = cache.get()
+            if cache.version != before:  # the row moved: the store's copy replaces this process's
+                if snap is None:
+                    self._snapshots.pop(s, None)
+                else:
+                    self._snapshots[s] = snap
+        return self._snapshots
+
+    def _attempt_rows(self) -> dict:
+        """{source: {"outcome", "at"}} — the leader's latest refresh attempt per source, as the store holds it."""
+        return self._attempts.get() or {}
+
+    @property
+    def last_outcome(self) -> dict[str, str]:
+        return {s: a["outcome"] for s, a in self._attempt_rows().items() if s in SOURCES}
+
+    @property
+    def last_attempt(self) -> dict[str, float]:
+        return {s: float(a["at"]) for s, a in self._attempt_rows().items() if s in SOURCES}
+
+    def _record_attempt(self, source: str, outcome: str, at: float) -> None:
+        rows = {**self._attempt_rows(), source: {"outcome": outcome, "at": at}}
+        try:
+            self._attempts.put(at, rows, rows)
+        except self.store.errors:
+            log.warning("catalog: the %s attempt could not be recorded (the store does not answer)", source)
 
     def _headers(self, read: str) -> dict[str, str]:
         """Per READ: the console read carries the key and a client identity (Cloudflare answers 1010
@@ -564,10 +604,9 @@ class GoCatalog:
 
     async def refresh_source(self, source: str) -> str:
         now = self.clock()
-        self.last_attempt[source] = now
         outcome = await self._refresh(source, now)
         self.refreshes[(source, outcome)] += 1
-        self.last_outcome[source] = outcome
+        self._record_attempt(source, outcome, now)
         if outcome == "ok" and self.on_refresh is not None:
             try:
                 self.on_refresh()
@@ -627,8 +666,8 @@ class GoCatalog:
             log.error("catalog: %s implausible — %d models against the last good %d — keeping the last good snapshot",
                       source, fresh.models, last.models if last else 0)
             return "implausible"
-        self.store.snapshot_save(source, now, body)
-        self.snapshots[source] = fresh
+        self._caches[source].put(now, body, fresh)
+        self._snapshots[source] = fresh
         missing = self.missing(source)
         log.info("catalog: %s refreshed — %d models%s", source, fresh.models,
                  f"; policy model(s) not covered: {', '.join(missing)}" if missing else "")
@@ -697,7 +736,8 @@ class GoCatalog:
     def go_model(self, model: str) -> GoModel | str:
         """Admission's read for a WIRE model id: its facts, or why it is not in the catalog (the
         `not-in-catalog` defer's detail — ruling 4: never a fallback price)."""
-        cfg, docs = self.snapshots.get("config"), self.snapshots.get("docs")
+        snaps = self.snapshots
+        cfg, docs = snaps.get("config"), snaps.get("docs")
         if cfg is None:
             return "no Go catalog (config) snapshot yet"
         row = cfg.body["models"].get(model)
@@ -720,12 +760,12 @@ class GoCatalog:
 
     def retry_at(self, now: float, fallback_s: float) -> float:
         """When a `not-in-catalog` verdict may change: the next scheduled refresh — `refresh_s` after
-        this process's last attempt, or, before it attempts one, after the stored snapshot it serves
-        (startup_delay) — else `fallback_s`."""
+        the leader's last attempt (the store's record, so a follower answers the same), or, before one is
+        recorded, after the stored snapshot this process serves (startup_delay) — else `fallback_s`."""
         anchor = max(self.last_attempt.values(), default=self.served_from)
-        if anchor is not None and self.refresh_s > 0:
-            return max(anchor + self.refresh_s, now + 1)
-        return now + fallback_s
+        if anchor is not None and self.refresh_s > 0 and anchor + self.refresh_s > now:
+            return anchor + self.refresh_s
+        return now + fallback_s  # none scheduled, or the scheduled one is already due (a restart past the interval)
 
     def plan_fee(self) -> float | None:
         """The policy plan's monthly fee from the docs snapshot's Plan table (GW-MODEL-TIERS: the Go
@@ -762,7 +802,8 @@ class GoCatalog:
         """`GET /catalog/opencode`; `pricing` = the Go rail's price per model (capacity.go_pricing —
         the plan fee over what the plan bought; the app hands it in, this leg holds no ledger)."""
         now = self.clock()
-        cfg, docs = self.snapshots.get("config"), self.snapshots.get("docs")
+        snaps, outcomes, attempts = self.snapshots, self.last_outcome, self.last_attempt
+        cfg, docs = snaps.get("config"), snaps.get("docs")
         listed = cfg.body["models"] if cfg else {}
         plan_rows = docs.body["plans"].get(self.plan, {}) if docs and self.plan else {}
         shares = docs.body["window_shares"] if docs else {}
@@ -787,11 +828,11 @@ class GoCatalog:
             "plan": self.plan,
             "plan_fee_usd_month": self.plan_fee(),
             "pricing": pricing if pricing is not None else {"fee_usd_month": None, "draw_30d_usd": 0.0, "models": {}},
-            "sources": {s: {"fetched_at": iso(self.snapshots[s].fetched_at) if s in self.snapshots else None,
-                            "age_s": round(now - self.snapshots[s].fetched_at, 3) if s in self.snapshots else None,
-                            "models": self.snapshots[s].models if s in self.snapshots else 0,
-                            "last_outcome": self.last_outcome.get(s),
-                            "last_attempt_at": iso(self.last_attempt.get(s))} for s in SOURCES},
+            "sources": {s: {"fetched_at": iso(snaps[s].fetched_at) if s in snaps else None,
+                            "age_s": round(now - snaps[s].fetched_at, 3) if s in snaps else None,
+                            "models": snaps[s].models if s in snaps else 0,
+                            "last_outcome": outcomes.get(s),
+                            "last_attempt_at": iso(attempts.get(s))} for s in SOURCES},
             "peak_hours_utc": docs.body["peak_hours_utc"] if docs else [],
             "peak_weekdays": docs.body["peak_weekdays"] if docs else [],
             "window_shares": shares,
@@ -799,30 +840,33 @@ class GoCatalog:
             "policy_models": {m: {"listed": m in listed, "monthly_limit_usd": plan_rows.get(m)} for m in self.policy_models},
         }
 
-    def render(self) -> list[str]:
-        """The `gateway_go_catalog_*` families (GW-CATALOG-GO; declared in metrics.schema.json)."""
+    def render(self, leader: bool = True) -> list[str]:
+        """The `gateway_go_catalog_*` families (GW-CATALOG-GO; declared in metrics.schema.json). The gauges are
+        store-derived and render on the leader only; the counters are this process's and render on every pod
+        (GW-LEADER §Gauges: the leader's, counters: every pod's)."""
         now = self.clock()
-        out = ["# HELP gateway_go_catalog_age_seconds Seconds since the source's last good snapshot was fetched (absent: no snapshot yet).",
-               "# TYPE gateway_go_catalog_age_seconds gauge"]
-        out += [f'gateway_go_catalog_age_seconds{{source="{s}"}} {now - self.snapshots[s].fetched_at:.0f}'
-                for s in SOURCES if s in self.snapshots]
-        out += ["# HELP gateway_go_catalog_models Models in the source's last good snapshot (0: none yet).",
-                "# TYPE gateway_go_catalog_models gauge"]
-        out += [f'gateway_go_catalog_models{{source="{s}"}} {self.snapshots[s].models if s in self.snapshots else 0}' for s in SOURCES]
+        out: list[str] = []
+        if leader:
+            snaps, outcomes = self.snapshots, self.last_outcome
+            out += ["# HELP gateway_go_catalog_age_seconds Seconds since the source's last good snapshot was fetched (absent: no snapshot yet).",
+                    "# TYPE gateway_go_catalog_age_seconds gauge"]
+            out += [f'gateway_go_catalog_age_seconds{{source="{s}"}} {now - snaps[s].fetched_at:.0f}' for s in SOURCES if s in snaps]
+            out += ["# HELP gateway_go_catalog_models Models in the source's last good snapshot (0: none yet).",
+                    "# TYPE gateway_go_catalog_models gauge"]
+            out += [f'gateway_go_catalog_models{{source="{s}"}} {snaps[s].models if s in snaps else 0}' for s in SOURCES]
+            out += ["# HELP gateway_go_catalog_last_outcome 1 for the outcome of the source's latest refresh attempt, 0 for the others.",
+                    "# TYPE gateway_go_catalog_last_outcome gauge"]
+            out += [f'gateway_go_catalog_last_outcome{{source="{s}",outcome="{o}"}} {1 if outcomes.get(s) == o else 0}'
+                    for s in SOURCES for o in OUTCOMES]
+            out += ["# HELP gateway_go_catalog_policy_models_missing Policy Go models the source's snapshot does not cover (absent: no snapshot yet).",
+                    "# TYPE gateway_go_catalog_policy_models_missing gauge"]
+            out += [f'gateway_go_catalog_policy_models_missing{{source="{s}"}} {len(self.missing(s))}' for s in SOURCES if s in snaps]
         out += ["# HELP gateway_go_catalog_refresh_total Refresh attempts by source and outcome.",
                 "# TYPE gateway_go_catalog_refresh_total counter"]
         out += [f'gateway_go_catalog_refresh_total{{source="{s}",outcome="{o}"}} {self.refreshes[(s, o)]}'
                 for s in SOURCES for o in OUTCOMES]
-        out += ["# HELP gateway_go_catalog_last_outcome 1 for the outcome of the source's latest refresh attempt, 0 for the others.",
-                "# TYPE gateway_go_catalog_last_outcome gauge"]
-        out += [f'gateway_go_catalog_last_outcome{{source="{s}",outcome="{o}"}} {1 if self.last_outcome.get(s) == o else 0}'
-                for s in SOURCES for o in OUTCOMES]
-        out += ["# HELP gateway_go_catalog_policy_models_missing Policy Go models the source's snapshot does not cover (absent: no snapshot yet).",
-                "# TYPE gateway_go_catalog_policy_models_missing gauge"]
-        out += [f'gateway_go_catalog_policy_models_missing{{source="{s}"}} {len(self.missing(s))}' for s in SOURCES if s in self.snapshots]
         out += ["# HELP gateway_go_catalog_models_dropped_total Listed models the refreshes dropped (#2933: a dialect this parser does not know, drop-and-count), by reason.",
                 "# TYPE gateway_go_catalog_models_dropped_total counter"]
         out += [f'gateway_go_catalog_models_dropped_total{{source="{s}",reason="{r}"}} {self.dropped[(s, r)]}'
                 for s in SOURCES for r in DROPPED_REASONS]
         return out
-

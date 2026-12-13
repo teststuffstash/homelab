@@ -30,7 +30,8 @@ refusing `SELECT 1`; expected to hold). `/livez` reads no store and has no error
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
 | [GW-HEALTH](#gw-health) | `output`, `livez` | `db-unavailable` (503) | v0 — HA (FU-271) is `⚑ gap` (row below) |
-| [GW-STORE](#gw-store) | `output.db` | — | v0 — the shared capacity state and the leader are later children of homelab#4465 |
+| [GW-STORE](#gw-store) | `output.db` | — | v0 |
+| [GW-LEADER](#gw-leader) | `output.db` (the store mode decides how the leader is chosen); `gateway_leader` in [metrics.schema.json](metrics.schema.json) | — | v0 |
 
 ## Flow overview
 
@@ -50,6 +51,7 @@ flowchart LR
   M --> F["sessions are forgotten on restart"]
   A --> D["SIGTERM: still 200 —\nopen requests finish, then exit"]
   L["GET /livez\n(the event loop answers)"] --> LA["200 ok: true"]
+  PG --> LD["one process leads:\nthe advisory-lock holder runs the loops"]
   click P href "#the-probe-needs-no-credential" "The probe needs no credential" _self
   click S href "#which-store-the-gateway-runs-on" "Which store the gateway runs on" _self
   click V href "#which-store-the-gateway-runs-on" "The PVC store" _self
@@ -63,12 +65,14 @@ flowchart LR
   click D href "#the-drain-on-sigterm" "The drain on SIGTERM" _self
   click L href "#liveness" "Liveness" _self
   click LA href "#liveness" "Liveness" _self
+  click LD href "#gw-leader" "GW-LEADER" _self
 ```
 
 The store is chosen once, at start ([which store](#which-store-the-gateway-runs-on)); the probe
 reports it on every call ([no credential](#the-probe-needs-no-credential)); what the choice costs
 is visible at the next restart ([what survives](#what-survives-a-restart)); the end of a process is a
-drain ([the drain](#the-drain-on-sigterm)).
+drain ([the drain](#the-drain-on-sigterm)). Of several processes on one Postgres store, one leads and
+runs the background loops ([GW-LEADER](#gw-leader)).
 
 ## Requirement index
 
@@ -76,6 +80,7 @@ drain ([the drain](#the-drain-on-sigterm)).
 |---|---|---|
 | [GW-HEALTH](#gw-health) | readiness and the store mode, liveness, the drain | v0 — HA (FU-271) is `⚑ gap` (row below) |
 | [GW-STORE](#gw-store) | one store interface, two backends; one cap across processes | v0 |
+| [GW-LEADER](#gw-leader) | one leader runs the background loops; followers read their results from the store | v0 |
 
 ## GW-HEALTH
 
@@ -191,7 +196,8 @@ environment; `empty` = set to the empty string); `release?` = the `release` fiel
 #### What survives a restart
 
 Legend: `store` = the store mode of two gateways started on the same `GATEWAY_DB` in turn
-(`memory` = `:memory:`), the first having dispatched one worker session; `active_after?` =
+(`memory` = `:memory:`), the first having dispatched one worker session; the second has made its
+start's [leadership](#gw-leader) attempt and, alone on the store, leads; `active_after?` =
 `gateway_sessions_active{rail="opencode"}` on the second; `ride_after?` = the second gateway's
 answer to the first's session token on `POST /openai/v1/chat/completions` — the status, and the
 error code when there is one.
@@ -276,7 +282,7 @@ Legend: `drain` as above; `status?` = the HTTP status of `GET /livez`; `body?` =
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), but capacity marks, headroom and the background loops are still per pod | HA, FU-271 — Goal homelab#4465's shared-state and leader children (#4471, #4472) |
+| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), the capacity state is shared ([GW-SESSIONS-CAPACITY](sessions.md#shared-across-replicas)) and one leader runs the background loops ([GW-LEADER](#gw-leader)), but the Deployment still runs one replica on SQLite | HA, FU-271 — Goal homelab#4465's switch-over child (#4475) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -483,5 +489,119 @@ after it.
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "GW-STORE.md"
+
+</details>
+
+## GW-LEADER
+
+The gateway's background loops run on ONE process, the [leader](../glossary.md#leader) (Goal homelab#4465
+pin 4): the credential re-probe ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)), the session
+reaper ([GW-SESSIONS-LIVENESS](sessions.md#gw-sessions-liveness)), the Go catalog's and the OpenRouter
+catalog's schedules ([GW-CATALOG-GO](catalog.md#gw-catalog-go), [GW-CATALOG-OR](catalog.md#gw-catalog-or)),
+the codex usage poll ([GW-CODEX-USAGE-POLL](openai-responses.md#gw-codex-usage-poll)), the Go usage poll
+([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) and the wire probe
+([GW-WIRE-PROBE](wire.md#gw-wire-probe)) — each only when it would run at all (its rail declared, its
+schedule non-zero, its endpoint set, as those requirements say). ⚖ One runner, not one per replica: every
+replica polling would double the vendor reads, the credential probes and the canary admissions.
+
+Under the `postgres` [store mode](../glossary.md#store-mode) the leader is the process holding a
+session-level advisory lock (`pg_try_advisory_lock`, one key every gateway derives the same) on a
+connection of its own — never the store's connection, which reconnects on loss
+([§A lost connection](#a-lost-connection)) and so could not tell a lock it still holds from one the
+server already released. The lock lives exactly as long as that connection. TCP keepalives (10 s idle,
+5 s apart, 3 misses) and a 30 s `tcp_user_timeout` end a vanished holder's connection — and its lock —
+in well under a minute rather than the kernel's two-hour default (the values homelab#4491's review set
+for the codex fence; unverified here — the rows run on a unix socket, where the client ignores them).
+Every `GATEWAY_LEADER_RETRY_S` (10 s) each process makes one **attempt**: a follower asks for the lock
+(never waiting for it), the leader runs `SELECT 1` on the lock's connection ⚖ (the alternatives: 1 s,
+ten times the queries for a hand-over nine seconds sooner, when every loop's own period is 30 s or more;
+60 s, a minute with no loop running). A follower that gets the lock starts the loops; a leader whose
+connection fails stops them and is a follower from then on, asking again at its next attempt. A process
+makes its first attempt at start, before it serves; one that stops ends the lock's connection, so the
+lock is free at once. A follower whose own connection is lost opens a new one at its next attempt.
+⚖ Between the server releasing a lost leader's lock and that process's next attempt, two processes run
+the loops — at most one retry interval; the loops' store writes are upserts, strictly-newer compares or
+idempotent deletes, so the overlap costs a duplicate vendor read, not a wrong row (unverified — no row
+races two leaders' writes). The alternative, checking the lock before every loop write, puts a round
+trip on every write to close a window the schedules rarely land in.
+
+Under SQLite (`pvc`, `memory`) one process owns the store and is always the leader: no lock, no
+connection, and the loops start with the process.
+
+**A follower reads the leader's results.** Everything a loop produces that an admission or a view needs
+is in the store and read there at use: the catalog snapshots (Go `config` / `docs`, the OpenRouter
+snapshot, its cells and its canary window's start), the endpoint snapshot, the tier derivation, the codex
+and Go [headroom](../glossary.md#headroom) snapshots, the [capacity marks](../glossary.md#capacity-mark) the
+re-probe clears, the sessions the reaper releases, the [wire records](../glossary.md#wire-record) — and
+each catalog's latest refresh attempt (outcome and time), so a follower's `not-in-catalog`
+`retry_after_s` and the views' `last_outcome` / `last_attempt_at` are the leader's. A process keeps
+parsed copies of the catalog snapshots, the endpoint snapshot and the derivation only as caches: each
+read checks the row's version (bumped on every save) and re-reads the body when it moved ⚖ (the
+alternative, re-parsing the body at every read, parses the OpenRouter snapshot on every admission). Once
+read, a copy outlives a store that stops answering ⚖ — the store outage's own rules
+([GW-STORE](#gw-store), Goal homelab#4465 pin 6) decide what refuses, not a cached catalog read; the
+first read at start does fail the start. What stays in each process is its own counting: the refresh,
+poll, probe and canary counters (every pod renders its own) and the wire probe's schedule (the leader's).
+The store-derived gauges render on the leader only
+([GW-METRICS §Store-derived gauges come from the leader](metrics.md#store-derived-gauges-come-from-the-leader)).
+
+**World: [policy-default](../worlds/README.md#policy-worlds)**. **Process A** and **process B** are two
+gateways, each with its own store client on ONE fresh Postgres database ([GW-STORE](#gw-store)) and its
+own lock connection, sharing the world's fakes, policy and clock (`sqlite` rows: process A alone on a
+SQLite file). The loops this world declares are four: `go-catalog`, `openrouter-catalog`, `reaper`,
+`reprobe` — written `all four` below (no codex rail, no Go headroom block, no wire declarations).
+
+#### Who leads
+
+Legend: `store` = the backend; `events` = what happens, in order — `A starts` = process A starts (its
+first attempt, then its loops if it leads); `B attempts` = one attempt by B (`×3` = three); `the server
+ends A's lock connection` = the server terminates the process serving A's lock connection (the shape of
+a vanished node or a failover; A's store connection is untouched); `A stops` = A shuts down;
+`leaders?` = the processes that consider themselves the leader after the events (`none` = none);
+`loops_on_a?` / `loops_on_b?` = the loops running in A / B (`none` = no loop; `—` = there is no B).
+
+| description | store | events | leaders? | loops_on_a? | loops_on_b? |
+|---|---|---|---|---|---|
+| under SQLite the one process leads and runs every loop | `sqlite` | `A starts` | `A` | all four | — |
+| two processes on one Postgres: the first to ask leads, the other runs no loop | `postgres` | `A starts; B starts` | `A` | all four | `none` |
+| a follower's further attempts leave the leader in place | `postgres` | `A starts; B starts; B attempts ×3` | `A` | all four | `none` |
+| the leader's connection ended by the server: B leads at its next attempt, A stops its loops at its own | `postgres` | `A starts; B starts; the server ends A's lock connection; B attempts; A attempts` | `B` | `none` | all four |
+| until the old leader's next attempt both run the loops ⚖ | `postgres` | `A starts; B starts; the server ends A's lock connection; B attempts` | `A, B` | all four | all four |
+| a leader that stops releases the lock: B leads at its next attempt | `postgres` | `A starts; B starts; A stops; B attempts` | `B` | `none` | all four |
+| a follower whose connection is lost still follows, and A keeps leading | `postgres` | `A starts; B starts; the server ends B's lock connection; B attempts` | `A` | all four | `none` |
+
+#### Within the retry interval
+
+A and B on Postgres as above, each making its attempts on its own schedule; here no catalog schedule
+and no re-probe are declared, so the leader's one loop is the `reaper`. Legend: `retry_s` =
+`GATEWAY_LEADER_RETRY_S` for both; `event` = what happens once both have started (A leading);
+`b_leads_within?` / `a_stops_within?` = the bound within which B is seen leading / A's loops are seen
+stopped, counted from the event — `2 × retry_s` = within two intervals: the next attempt comes at most
+one interval after the event, and the second interval bounds the attempt's own round trip.
+
+| description | retry_s | event | b_leads_within? | a_stops_within? |
+|---|---|---|---|---|
+| leadership moves to B within the retry interval, and A's loops stop within it | `0.5` | `the server ends A's lock connection` | `2 × retry_s` | `2 × retry_s` |
+
+#### A follower reads the leader's results
+
+A leads and B follows (one attempt each); the leader's loops wait (the Go catalog's stored snapshot is
+fresh, the reaper sleeps its interval, no OpenRouter schedule and no re-probe are declared), so nothing
+but the row writes. The worker's body names `rail`, at T0 = 1800000000. Legend: `on_leader` = what A
+does first — `the Go catalog's config source refreshes against catalog-retired` = A's catalog refresh
+as its `go-catalog` loop runs it, the fake vendor no longer listing `deepseek-v4.1-flash` (the worker's
+opencode model; [worlds/README.md](../worlds/README.md)), at T0; `—` = nothing; `asked_on` = the process
+the admission is asked of; `retry_after_s?` follows [sessions.md §Not in the catalog](sessions.md#not-in-the-catalog):
+the leader's last attempt (T0) + the refresh interval (21600) − now (T0).
+
+| description | world | on_leader | asked_on | rail | decision? | rail? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|---|---|
+| before the leader's refresh the follower admits the Go model | policy-default · catalog-retired | — | B | opencode | dispatch | opencode | — | — |
+| a follower's admission sees the leader's Go catalog refresh | policy-default · catalog-retired | the Go catalog's config source refreshes against catalog-retired | B | opencode | defer | — | not-in-catalog | 21600 |
+| the leader's own admission answers the same | policy-default · catalog-retired | the Go catalog's config source refreshes against catalog-retired | A | opencode | defer | — | not-in-catalog | 21600 |
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "GW-LEADER.md"
 
 </details>

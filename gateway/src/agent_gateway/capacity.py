@@ -253,8 +253,10 @@ class Capacity:
         """Fold one upstream answer into the rail's and the cell's state. Returns a log-safe note suffix."""
         adm = self.policy.rails[rail].admission
         note = ""
-        if adm.utilization_thresholds:
-            self.store.readings_set(rail, subscription_windows(headers), now)
+        # Every answer carrying the subscription's window headers is a reading, whether or not the rail gates on
+        # it: the admission reads it under `utilization_thresholds`, the leader renders it as the
+        # gateway_subscription_* gauges (GW-LEADER §Gauges) — an answer without them writes nothing.
+        self.store.readings_set(rail, subscription_windows(headers), now)
         if status == 429:
             until = reset_at(headers, now)
             if until is None:

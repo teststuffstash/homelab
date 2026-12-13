@@ -23,7 +23,7 @@ import pytest
 from agent_gateway.codex import CodexBackend, CodexRail
 from agent_gateway.codex_usage import OUTCOMES, UsagePoll, translate
 from agent_gateway.config import Policy, PolicyError
-from agent_gateway.metrics import POLL_OUTCOMES, Metrics
+from agent_gateway.metrics import POLL_OUTCOMES, Metrics, subscription_source
 from agent_gateway.oauth import Record
 from agent_gateway.store import Store as GatewayStore
 
@@ -84,7 +84,7 @@ async def poll(clock, codex_store, exchange, usage):
     client = httpx.AsyncClient(transport=httpx.MockTransport(usage.handler))
     rail, metrics = _rail(clock, codex_store, exchange), Metrics(["platform"])
     metrics.bind_codex_rail(True)  # as app.py binds it for a declared rail
-    rail.headroom.on_accept = lambda snapshot: metrics.subscription_report("codex", snapshot.windows)  # as app.py binds it
+    metrics.bind_subscription(subscription_source(rail.headroom.store, (), {"codex": rail.headroom}))  # as app.py binds it
     p = UsagePoll(rail, client, USAGE_URL, metrics, clock)
     yield p
     await client.aclose()

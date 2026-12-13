@@ -569,12 +569,14 @@ flag); `now` = the clock when the verdict is asked.
 #### Gauges
 
 An ACCEPTED report from either producer — and only one — sets the two subscription gauges of
-[GW-METRICS](metrics.md#gw-metrics) for `rail="codex"`, one series per profile window:
+[GW-METRICS](metrics.md#gw-metrics) for `rail="codex"`, one series per profile window (the gauges render
+the stored snapshot, on the [leader](health.md#gw-leader) — so a report accepted on any replica is on the
+leader's exposition, [GW-METRICS §Store-derived gauges come from the leader](metrics.md#store-derived-gauges-come-from-the-leader)):
 `gateway_subscription_utilization` = `used_percent / 100`, `gateway_subscription_reset_seconds` =
 `resets_at`. The `window` label is the profile's minutes spelled in the metrics vocabulary (300 →
 `5h`, 10080 → `7d`) — the policy profile decides which series exist, and a profile minute the
 vocabulary lacks renders `other` like any out-of-set label value ⚖. A refused report reaches no
-gauge; a fresh gateway renders no codex series until a report is accepted. The Grafana panels on
+gauge; a gateway on a store that holds no accepted report renders no codex series. The Grafana panels on
 UID `agent-gateway` (the "Subscription headroom" row of the gateway's own dashboard) read these
 series.
 

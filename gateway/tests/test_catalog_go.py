@@ -431,7 +431,8 @@ async def test_restart(cworld, vendor, clock, stored, restart_at, expected_age_s
             expected_models={"expected": expected_models, "actual": v["sources"]["config"]["models"]},
             expected_startup_delay={"expected": expected_startup_delay, "actual": delay},
             expected_retry_after_s={"expected": expected_retry_after_s, "actual": retry},
-            last_attempt_at={"expected": None, "actual": v["sources"]["config"]["last_attempt_at"]},
+            # GW-LEADER: the view's last attempt is the store's record of the leader's — #1's refresh at T0 (none for the corrupt row)
+            last_attempt_at={"expected": iso(T0) if stored == BOTH else None, "actual": v["sources"]["config"]["last_attempt_at"]},
             stored={"actual": stored}, restart_at={"actual": restart_at})
 
 

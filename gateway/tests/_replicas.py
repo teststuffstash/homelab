@@ -21,15 +21,16 @@ from .conftest import ObservedAsyncClient, given, seed_go_catalog
 
 
 @contextlib.asynccontextmanager
-async def two_replicas(settings, transport, *, policy, secrets, clock, reviews=None, pods=None, codex_backend=None):
-    """Yield ((app A, client A), (app B, client B)) — two gateways, two store clients, one database."""
+async def two_replicas(settings, transport, *, policy, secrets, clock, reviews=None, pods=None, codex_backend=None, **app_kwargs):
+    """Yield ((app A, client A), (app B, client B)) — two gateways, two store clients, one database
+    (`app_kwargs` reach both `create_app` calls)."""
     uri = _pg.fresh_db()
     cfg = dataclasses.replace(settings, db_path=uri)
     stores = [Store(uri), Store(uri)]
     seed_go_catalog(stores[0])
     clients = [httpx.AsyncClient(transport=transport) for _ in stores]
     apps = [create_app(cfg, policy=policy, source=secrets, store=st, client=c, clock=clock, reviewer=reviews, pods=pods,
-                       codex_backend=codex_backend) for st, c in zip(stores, clients, strict=True)]
+                       codex_backend=codex_backend, **app_kwargs) for st, c in zip(stores, clients, strict=True)]
     modes = "/".join(a.state.store.mode for a in apps)
     same = stores[0] is not stores[1] and stores[0].path == stores[1].path
     with given(f"two replicas, A and B: two gateways, each over its own store client (db {modes}) on one fresh Postgres database "

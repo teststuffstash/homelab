@@ -10,7 +10,7 @@
     "required": ["ok", "db", "release"],
     "properties": {
       "ok": { "const": true, "description": "the process is serving; a down process answers nothing", "x-requirements": ["GW-HEALTH"] },
-      "db": { "enum": ["pvc", "memory", "postgres"], "description": "pvc = SQLite on /data/gateway.db; memory = the fail-open in-memory store (sessions do not survive a restart); postgres = GATEWAY_DB is a postgresql:// URI (never failed open — until the store answers, every path but /livez is 503 db-unavailable)", "x-requirements": ["GW-HEALTH", "GW-STORE"] },
+      "db": { "enum": ["pvc", "memory", "postgres"], "description": "pvc = SQLite on /data/gateway.db; memory = the fail-open in-memory store (sessions do not survive a restart); postgres = GATEWAY_DB is a postgresql:// URI (never failed open — until the store answers, every path but /livez is 503 db-unavailable); the mode decides how the leader is chosen (GW-LEADER): under pvc and memory the one process leads, under postgres the holder of the leader advisory lock", "x-requirements": ["GW-HEALTH", "GW-STORE", "GW-LEADER"] },
       "release": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "the release the process is running — GATEWAY_RELEASE read once at start (the image's CalVer-g<sha> tag the deploy pin carries); `unknown` when none valid is declared", "x-requirements": ["GW-HEALTH"] }
     },
     "x-requirements": ["GW-HEALTH"]

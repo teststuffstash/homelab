@@ -252,6 +252,9 @@ async def _restart(policy, secrets, path: str, store: str, migrate: bool = False
             pass
     with when(f"a second gateway starts on the same {store} store: GET /metrics, then the old token rides POST {CHAT}"):
         app2 = _app(policy, secrets, path)
+        # GW-LEADER: the start's leadership attempt (the lifespan's, which an ASGI client does not run) — the one
+        # process on the store leads, so it renders the store-derived gauges
+        assert await app2.state.leadership.step(), "the only gateway on the store did not lead"
         async with _client(app2) as c:
             with quiet():  # the exposition is bulk; the verdict carries the one sample it judged
                 text = (await c.get("/metrics")).text
