@@ -36,6 +36,9 @@ log = logging.getLogger("gateway.ridecache")
 MAX_ROWS = 10_000
 # How often the flush loop tries the store while the outage flag is set — the StoreGate's retry interval.
 FLUSH_S = 5.0
+# ⚖ A buffered row that fails with an error that is not an outage is dropped after 3 flush passes (~15 s): enough
+# for a transient error to clear; the alternative, retrying forever, lets one bad row hold every admission's defer.
+HEAD_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,7 @@ class RideCache:
         self._rows: collections.deque[_Row] = collections.deque()
         self._lock = threading.Lock()  # the buffer and the flag: the event loop appends, the flush thread drains
         self._flush_lock = threading.Lock()  # one flush at a time
+        self._head_failures = 0  # consecutive non-outage failures of the current head row
 
     # -- the outage flag ---------------------------------------------------------------------------
     def lost(self, e: BaseException, what: str) -> None:
@@ -102,35 +106,57 @@ class RideCache:
     # -- the request buffer ------------------------------------------------------------------------
     def record(self, session_id: str, status: int, upstream_ms: int, usage: Usage | None = None, ts: float | None = None,
                incomplete: str | None = None, provider: str = "") -> None:
-        """Store.record_request, or into the buffer when the store does not answer (or the flag is set)."""
+        """Store.record_request, or into the buffer. The choice is made under the lock, together with the append:
+        while the flag is set OR rows still wait, the row queues behind them (order kept, and a flush that is
+        just clearing the flag sees it); a store that fails the direct write sets the flag and takes the row in
+        the same lock hold — the flush can never clear the flag between the decision and the append."""
         r = _Row(session_id, status, upstream_ms, usage or Usage(), self.clock() if ts is None else ts, incomplete, provider)
-        if not self.down:
-            try:
-                self.store.record_request(r.session_id, r.status, r.upstream_ms, r.usage, ts=r.ts, incomplete=r.incomplete,
-                                          provider=r.provider)
-                return
-            except self.store.unavailable as e:
-                self.lost(e, "a request row")
+        if self._buffer(r):
+            return
+        try:
+            self.store.record_request(r.session_id, r.status, r.upstream_ms, r.usage, ts=r.ts, incomplete=r.incomplete,
+                                      provider=r.provider)
+        except self.store.unavailable as e:
+            self.lost(e, "a request row")
+            self._buffer(r, force=True)
+
+    def _buffer(self, r: _Row, force: bool = False) -> bool:
+        """Append `r` when the flag is set or rows wait (or `force`, setting the flag) — one lock hold. False = write it directly."""
         dropped = None
         with self._lock:
+            if not (force or self.down or self._rows):
+                return False
+            self.down = self.down or force
             self._rows.append(r)
             if len(self._rows) > self.max_rows:
                 dropped = self._rows.popleft()
         if dropped is not None:
-            self.on_drop()
-            log.warning("store outage: the request buffer is full (%d rows) — dropped the oldest: session=%s ts=%.3f status=%d",
-                        self.max_rows, dropped.session_id, dropped.ts, dropped.status)
+            self._drop(dropped, f"the request buffer is full ({self.max_rows} rows)")
+        return True
+
+    def _drop(self, row: _Row, why: str) -> None:
+        self.on_drop()
+        log.warning("store outage: %s — dropped a request row: session=%s ts=%.3f status=%d", why, row.session_id, row.ts,
+                    row.status)
 
     def buffered(self) -> int:
         with self._lock:
             return len(self._rows)
 
+    def due(self) -> bool:
+        """The loop flushes while the flag is set OR rows wait (a row can never strand behind a clear flag)."""
+        with self._lock:
+            return self.down or bool(self._rows)
+
     def flush(self) -> int:
         """Write the buffer to the store in arrival order, each row at most once (Store.record_request `once`);
-        stop at the first row the store does not take — it stays at the head. An empty buffer while the flag
-        is set pings the store. The flag clears when the buffer is empty and the store answered. Returns the
-        rows written. Blocking: the loop runs it in a worker thread."""
-        if not self.down:
+        stop at the first row the store does not take — it stays at the head. A head row that fails with an error
+        that is NOT an outage (a defect, not a store that does not answer) is retried on the next passes and
+        dropped after HEAD_ATTEMPTS failures (logged, counted) ⚖ — a deterministic one would otherwise hold the
+        flag, and every admission's defer, forever. An empty buffer while the flag is set pings the store. The
+        flag clears when the buffer is empty and the store answered. Returns the rows written. Blocking: the loop
+        runs it in a worker thread."""
+        if not self.due():
             return 0
         written = 0
         with self._flush_lock:
@@ -146,6 +172,19 @@ class RideCache:
                                                   incomplete=head.incomplete, provider=head.provider, once=True)
                 except self.store.unavailable:
                     return written
+                except Exception as e:  # noqa: BLE001 — a defect on one row, never an outage
+                    self._head_failures += 1
+                    if self._head_failures < HEAD_ATTEMPTS:
+                        log.warning("store outage: a buffered request row failed (%s: %s) — retried on the next pass (%d/%d)",
+                                    type(e).__name__, e, self._head_failures, HEAD_ATTEMPTS)
+                        return written
+                    with self._lock:
+                        if self._rows and self._rows[0] is head:
+                            self._rows.popleft()
+                    self._head_failures = 0
+                    self._drop(head, f"it failed {HEAD_ATTEMPTS} flushes ({type(e).__name__}: {e})")
+                    continue
+                self._head_failures = 0
                 with self._lock:
                     if head is None:
                         if not self._rows:  # nothing arrived while the ping ran: the outage is over
@@ -158,12 +197,16 @@ class RideCache:
         log.info("store outage over: the store answers again — %d buffered request rows written", written)
         return written
 
+    def tick(self) -> int:
+        """One pass of the loop: a flush when one is due."""
+        return self.flush() if self.due() else 0
+
     async def run(self, every_s: float = FLUSH_S) -> None:
         """The lifespan's flush loop: per pod, never leader-only (each pod's buffer is its own)."""
         while True:
             await asyncio.sleep(every_s)
-            if self.down:
+            if self.due():
                 try:
-                    await asyncio.to_thread(self.flush)
+                    await asyncio.to_thread(self.tick)
                 except Exception:  # noqa: BLE001 — the loop must outlive any one pass's failure
                     log.exception("store outage: one flush pass failed")

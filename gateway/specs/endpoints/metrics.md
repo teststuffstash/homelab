@@ -154,7 +154,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 
 | family | type | labels | what it reads |
 |---|---|---|---|
-| `gateway_store_outage` | gauge | — | 1 while this pod's store does not answer (its store-outage flag is set), else 0 ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage)): readiness stays green through an outage, so this is the series an alert reads; no alert rule reads it yet |
+| `gateway_store_outage` | gauge | — | 1 while this pod's store does not answer (its store-outage flag is set), else 0 ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage)): readiness stays green through an outage, so this is the series an alert reads — `GatewayStoreUnreachable` (2 m, per pod) |
 | `gateway_sessions_active` | gauge | `rail` | sessions neither released nor expired, per rail — the admission counter |
 | `gateway_upstream_seconds` | histogram | `rail`, `traffic` | upstream round-trip, first byte to last |
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | last-seen `anthropic-ratelimit-unified-<window>-utilization` (0–1) on the subscription rail — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |

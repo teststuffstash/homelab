@@ -256,3 +256,73 @@ async def test_readiness_through_an_outage(pgw, settings, clock, started, store,
         if gw is not pgw.gw:
             await gw.aclose()
             gate.store.close()
+
+
+# -- The buffer's edges: description | state | passes | stored? | flag_after? | dropped? ----------------
+EDGE_ROWS = [
+    # the stranded-row state (a row in the buffer, the flag clear): the loop flushes while rows wait, not only while the flag is set
+    pytest.param("flag clear, row 1 waiting", "1", "1", "clear", 0, id="a row waiting behind a clear flag is still written"),
+    # a request recorded while row 1 waits queues behind it (never written ahead of it): the pass writes 1 then 2
+    pytest.param("flag clear, row 1 waiting, then request 2", "1", "1, 2", "clear", 0, id="a request while rows wait queues behind them"),
+    # row 1 fails every flush with a defect (not an outage): retried on passes 1 and 2, dropped on pass 3 (HEAD_ATTEMPTS = 3), row 2 then written
+    pytest.param("flag set, rows 1 and 2 waiting, row 1 a defect on every flush", "3", "2", "clear", 1,
+                 id="a row that fails three flushes for a defect is dropped, the rest flows ⚖"),
+    # the defect clears before the third pass: row 1 is written on pass 3, nothing dropped
+    pytest.param("flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes", "3", "1, 2", "clear", 0,
+                 id="a defect that clears before the third pass is written in order"),
+]
+
+
+@pytest.mark.parametrize(("state", "passes", "expected_stored", "expected_flag_after", "expected_dropped"), EDGE_ROWS)
+def test_the_buffers_edges(state, passes, expected_stored, expected_flag_after, expected_dropped):
+    import psycopg
+
+    from agent_gateway.ridecache import RideCache
+
+    from . import _pg
+    from .conftest import Clock
+
+    world(note="no gateway: a RideCache over a Postgres store")
+    store = Store(_pg.fresh_db())
+    store.create_session(id="s1", token_hash="h1", stack="st", role="worker", task="t", rail="opencode", harness="opencode",
+                         model="m", created_at=0.0, expires_at=10_000.0)
+    clock = Clock(0.0)
+    dropped = []
+    ride = RideCache(store, clock, on_drop=lambda: dropped.append(1))
+    defect = {"flushes": 0}
+    if "a defect" in state:
+        defect["flushes"] = 10**6 if "every flush" in state else 2
+        real = store.record_request
+
+        def record_request(session_id, status, upstream_ms, usage=None, ts=None, incomplete=None, provider="", once=False):
+            if ts == 1.0 and defect["flushes"] > 0:
+                defect["flushes"] -= 1
+                raise psycopg.errors.DataError("a defect on this row (injected)")
+            return real(session_id, status, upstream_ms, usage, ts=ts, incomplete=incomplete, provider=provider, once=once)
+
+        store.record_request = record_request  # type: ignore[method-assign]
+    with given(f"state: {state}"):
+        ride._buffer(_row("s1", 1.0), force=True)  # row 1 in the buffer, the flag set (the outage that took it)
+        if "rows 1 and 2" in state:
+            ride._buffer(_row("s1", 2.0))
+        if state.startswith("flag clear"):
+            ride.down = False  # the stranded state: the flag cleared with row 1 still waiting
+        if "then request 2" in state:
+            ride.record("s1", 200, 5, ts=2.0)
+        attach_json("the buffer", {"rows": ride.buffered(), "flag": ride.down})
+    with when(f"passes = {passes} pass(es) of the flush loop"):
+        for _ in range(int(passes)):
+            ride.tick()
+    with then(f"stored {expected_stored}, flag {expected_flag_after}, dropped {expected_dropped}"):
+        written = [r[0] for r in store._x("SELECT ts FROM requests WHERE session_id = ? ORDER BY id", ("s1",)).fetchall()]
+        check("expected_stored", ", ".join(f"{t:g}" for t in written) or "none", expected_stored)  # in the order written
+        check("expected_flag_after", "set" if ride.down else "clear", expected_flag_after)
+        check("expected_dropped", len(dropped), expected_dropped)
+    store.close()
+
+
+def _row(session_id: str, ts: float):
+    from agent_gateway.ridecache import _Row
+    from agent_gateway.store import Usage
+
+    return _Row(session_id, 200, 5, Usage(), ts, None, "")

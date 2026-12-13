@@ -607,9 +607,11 @@ class Store:
 
     @property
     def unavailable(self) -> tuple[type[BaseException], ...]:
-        """GW-STORE-OUTAGE: the exceptions that mean "the store does not answer" — Postgres: no connection
-        could be opened, or the one in use broke; SQLite: the file could not be read or written. A store
-        error outside this set (a constraint, a bad statement) is a defect, never an outage."""
+        """GW-STORE-OUTAGE: the exceptions read as "the store does not answer" — Postgres: no connection could be
+        opened, or the one in use broke (a constraint or a bad statement is outside the set: a defect, never an
+        outage); SQLite: `sqlite3.OperationalError`, which covers the file being unreadable or unwritable but ALSO
+        a bad statement ("no such column") — on SQLite a defect reads as an outage. SQLite is not the production
+        backend after ADR-175."""
         return self._be.unavailable
 
     def _x(self, sql: str, params=()):

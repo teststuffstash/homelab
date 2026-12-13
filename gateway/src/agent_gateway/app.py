@@ -180,7 +180,6 @@ def create_app(
     wire = WireRecorder(store, clock, settings.wire_max_bytes, secrets=(settings.opencode_go_api_key or "",), declarations=declarations)
     catalog = GoCatalog(policy, store, client, settings.go_catalog_urls, settings.opencode_go_api_key, clock,
                         settings.go_catalog_refresh_s, wire)
-    m.bind_extra(catalog.render)
     # GW-SESSIONS-PULL's identity check: the kube TokenReview API (tests hand a StaticTokenReviews in).
     sessions = SessionService(policy, store, resolver, m, settings.self_url, clock,
                               capacity=Capacity(policy, store, catalog, clock), reviewer=reviewer or KubeTokenReviews())
@@ -188,7 +187,9 @@ def create_app(
     # GW-STORE-OUTAGE: the store-derived series hold their last read value through an outage (/metrics keeps answering)
     m.bind_active_sessions(outage_safe(lambda: store.active_counts(clock()), sessions.ride, store, {}))
     m.bind_store_outage(lambda: sessions.ride.down)
-    m.bind_transport_facts(lambda: sessions.capacity.cooled_counts(clock()), sessions.capacity.rejected_counts)
+    m.bind_extra(outage_safe(catalog.render, sessions.ride, store, []))
+    m.bind_transport_facts(outage_safe(lambda: sessions.capacity.cooled_counts(clock()), sessions.ride, store, {}),
+                           outage_safe(sessions.capacity.rejected_counts, sessions.ride, store, {}))
     # The openrouter rail's provider axis (GW-RAIL-OPENROUTER): the endpoint snapshot the catalog leg
     # writes (homelab#2742) and selection reads; no snapshot = every openrouter request rides unpinned.
     providers = EndpointSnapshot(store)
@@ -231,7 +232,7 @@ def create_app(
     orcatalog.derivation_pending = tier_derivation.pending  # the OpenRouter leg carries the benchmark rows: it refreshes at once when none is stored
     # The walked derivation's evidence age is the staleness alert's signal (a comparison on a month-old
     # price is a wrong answer — #2718 item 3); absent while no derivation exists.
-    m.bind_tier_evidence(lambda: tier_derivation.evidence_age(clock()))
+    m.bind_tier_evidence(outage_safe(lambda: tier_derivation.evidence_age(clock()), sessions.ride, store, None))
     proxy = Proxy(sessions, m, settings.upstreams, client)
     # The codex rail exists only when the policy declares it; it has a credential backend only when
     # one is handed in (tests: the FAKE store; production: __main__'s SqliteStore + NativeRefresh).

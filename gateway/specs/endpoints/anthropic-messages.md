@@ -624,7 +624,9 @@ admitted (Goal homelab#4465 pin 6). This holds on both data-plane dialects, this
   authorised from it as [GW-CRED-BOUNDARY](#gw-cred-boundary) authorises from the store: a live row
   rides, a released or expired one is the same typed 401. A release another pod performed during the
   outage is not seen ⚖ (the alternative, refusing every cached row, ends every ride the outage
-  touches);
+  touches): a session revoked on the other replica keeps riding on this one until the outage ends —
+  never past its own `expires_at` (the policy's `session_ttl_s`) — the worst case for whoever revokes a
+  token during an incident;
 - **the request buffer** — the request row and its session's counter update that the store could not
   take, held in memory in arrival order and written in that order once the store answers, each row
   at most once (a row the store already holds — its commit landed before the connection broke — is
@@ -632,7 +634,12 @@ admitted (Goal homelab#4465 pin 6). This holds on both data-plane dialects, this
   ~2 MB; the alternatives: unbounded, which grows the pod for as long as an outage lasts, or ~100,
   which loses rows in a busy hour's outage); past the bound the oldest row is dropped, one `WARNING`
   line names it and `gateway_store_buffer_dropped_total` counts it
-  ([GW-METRICS](metrics.md#gw-metrics)). A pod that ends during an outage loses its unflushed rows ⚖
+  ([GW-METRICS](metrics.md#gw-metrics)). While any row waits, a new request row queues behind it,
+  never written ahead of it, and the loop writes the buffer whether the flag is set or not. A row the
+  store refuses for a reason that is not an outage (a defect in the row, not a store that does not
+  answer) is retried on the next passes and dropped after its third failed flush, logged and counted
+  the same ⚖ (the alternative, retrying it forever, leaves the flag — and every admission's defer — set
+  for good behind one bad row). A pod that ends during an outage loses its unflushed rows ⚖
   (accepted by the Goal: the alternative is a durable local queue — the volume two replicas exist to
   shed);
 - **the outage flag** — set by the first data-plane or admission store call that finds the store not
@@ -667,7 +674,8 @@ start, does that for any outage longer than the window. The `store` key is absen
 pins). The probe sets the outage flag when its ping finds the store gone, and pings nothing while the flag is
 set. A SQLite store that stops answering keeps GW-HEALTH's 503. Because readiness stays green, the outage is
 a gauge: `gateway_store_outage` is `1` while the pod's flag is set, else `0`
-([GW-METRICS](metrics.md#gw-metrics)). `GET /metrics` answers through the outage: a series derived from the
+([GW-METRICS](metrics.md#gw-metrics)); `GatewayStoreUnreachable` fires on a pod whose gauge has read `1`
+for 2 m (`argocd/resources/agent-gateway/prometheusrule.yaml`, a switchover's write gap stays silent). `GET /metrics` answers through the outage: a series derived from the
 store (the active-session gauge, the OpenRouter catalog's and the wire probe's) holds the value of its last
 good read ⚖ (the alternative, dropping the series, reads as a gateway that never had them; zeros read as
 an empty gateway).
@@ -752,6 +760,27 @@ ran once); `probes` = `GET /healthz` calls, 15 s apart; `statuses?` = their stat
 | an outage past the readiness window leaves the pod ready, the outage visible ⚖ | started | refusing | 4 | 200, 200, 200, 200 | unavailable | 1 |
 | once the store answers again and the flush ran, the outage is over | started | answering again | 1 | 200 | — | 0 |
 | a gateway whose store never answered since start stays unready | not started | refusing | 1 | 503 | — | — |
+
+#### The buffer's edges
+
+**World:** no gateway — the pod's buffer over a Postgres store, as in [GW-STORE](health.md#gw-store);
+rows are request rows of one session, numbered by when they were made (1, 2).
+
+Legend: `state` = the buffer before the passes — `flag clear, row 1 waiting` = row 1 is in the buffer
+and the outage flag is clear (the state a row recorded just as the outage ended could once be left
+in); `then request 2` = after that, a request records row 2; `flag set, rows 1 and 2 waiting` = both
+rows buffered, the flag set; `row 1 a defect on every flush` / `on 2 flushes` = writing row 1 fails with
+an error that is not an outage (a Postgres `DataError`) on every flush, or on the first two; `passes`
+= passes of the flush loop, run one after another; `stored?` = the rows in the store, in the order they
+were written; `flag_after?` = the outage flag after the passes; `dropped?` = the rows dropped (the
+`gateway_store_buffer_dropped_total` increments).
+
+| description | state | passes | stored? | flag_after? | dropped? |
+|---|---|---|---|---|---|
+| a row waiting behind a clear flag is still written | flag clear, row 1 waiting | 1 | 1 | clear | 0 |
+| a request while rows wait queues behind them | flag clear, row 1 waiting, then request 2 | 1 | 1, 2 | clear | 0 |
+| a row that fails three flushes for a defect is dropped, the rest flows ⚖ | flag set, rows 1 and 2 waiting, row 1 a defect on every flush | 3 | 2 | clear | 1 |
+| a defect that clears before the third pass is written in order | flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes | 3 | 1, 2 | clear | 0 |
 
 #### Gaps: what a store outage still ends
 
