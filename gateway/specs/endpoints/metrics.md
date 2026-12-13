@@ -5,7 +5,7 @@ schema: metrics.schema.json
 ---
 # GET /metrics — the `gateway_*` families, with bounded labels only
 
-The evidence surface the alert belts read. Forty-one families in the schema (the codex rail's
+The evidence surface the alert belts read. Forty-three families in the schema (the codex rail's
 two render only while the policy declares that rail, the Go usage poll's one only while the policy carries `rails.opencode.headroom`), Prometheus text format, no auth (in-cluster,
 scraped by the ServiceMonitor). **Every label value is drawn from a bounded set** declared in the
 schema — a [bounded label](../glossary.md#bounded-label): never a task key, a session id, or a model
@@ -143,6 +143,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_opencode_usage_poll_total` | `outcome` | the Go rail's usage polls by outcome ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)): `accepted` = the headroom took the reading; the rest name why it did not. The family exists only while the policy carries `rails.opencode.headroom`, then every outcome renders from 0 ⚖ |
 | `gateway_codex_upstream_headroom_total` | `outcome` | the codex rail's relayed answers read for their `x-codex-*` headroom headers ([GW-CODEX-HEADROOM §Upstream headers](openai-responses.md#upstream-headers)): `accepted` = the headroom took the report, `absent` = no window header on the answer, the rest name the refusal. Declared-gated and rendered from 0 exactly like the poll family ⚖ |
 | `gateway_wire_probe_total` | `source`, `outcome` | the declared wire probes ([GW-WIRE-PROBE](wire.md#gw-wire-probe)): `ok` = an answer recorded, `no-credential` = the rail's lifecycle gave none so nothing was fetched, `fetch-failed` = a non-200 or an unreachable upstream; `source` is a name the declarations file declares. With no declarations the family has HELP and TYPE and no series ⚖ |
+| `gateway_store_buffer_dropped_total` | — | request rows dropped from the full request buffer during a store outage — the oldest, past the bound ([GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage)); renders from 0 |
 | `gateway_credential_probes_total` | `rail`, `outcome` | re-verifications of a rejected credential ([§Capacity](sessions.md#gw-sessions-capacity)): `cleared` (a 2xx), `rejected` (a credential verdict again), `inconclusive` (no verdict) |
 | `gateway_requests_incomplete_total` | `rail`, `dialect`, `reason`, `traffic` | 2xx answers whose body stopped before its end — `no-terminal`, `timeout`, `transport-error`, `client-closed` ([GW-RAIL-ANTHROPIC](anthropic-messages.md#gw-rail-anthropic)) |
 | `gateway_go_catalog_refresh_total` | `source`, `outcome` | refresh attempts by outcome; every pair renders from 0 ([GW-CATALOG-GO](catalog.md#gw-catalog-go)) |
@@ -159,6 +160,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 
 | family | type | labels | what it reads |
 |---|---|---|---|
+| `gateway_store_outage` | gauge | — | 1 while this pod's store does not answer (its store-outage flag is set), else 0 ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage)): readiness stays green through an outage, so this is the series an alert reads — `GatewayStoreUnreachable` (2 m, per pod) |
 | `gateway_sessions_active` | gauge | `rail` | sessions neither released nor expired, per rail — the admission counter |
 | `gateway_upstream_seconds` | histogram | `rail`, `traffic` | upstream round-trip, first byte to last |
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-utilization` (0–1) seen on the subscription rail, by whichever pod — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
@@ -510,6 +512,26 @@ at T0 + 18000, weekly 46 %, monthly 36 %); `series`, `on_leader?`, `on_follower?
 |---|---|---|---|---|---|
 | a Go reading accepted on the follower renders on the leader ⚖ | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_utilization{rail="opencode",window="rolling"}` | 0.2 | absent |
 | its reset renders on the leader too | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_reset_seconds{rail="opencode",window="rolling"}` | 1800018000 | absent |
+
+Through a [store outage](../glossary.md#store-outage) the two kinds keep apart. `gateway_store_outage` and
+`gateway_store_buffer_dropped_total` are each pod's own (its outage flag, its request buffer) and render on every
+pod. A follower's exposition reads no store-derived source, so it answers through the outage as it does
+otherwise; a leader's store-derived sources answer their last good value ([GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage)), kept per role, so a pod never replays as follower the gauges it rendered as leader. The outage ends the
+leader's lock connection with every other one, so at its next attempt it leads no more and renders no
+store-derived gauge until it takes the lock again ([GW-LEADER](health.md#gw-leader)).
+
+Legend: `event` = what happens after A leads and B follows (A's loops cancelled) — `the database refuses
+connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt` = the
+database stops taking connections and ends the open ones (the store connections and A's lock connection), each
+pod's readiness probe meets the outage (its outage flag set), and each makes one attempt; `series` = the sample
+line read (`the /metrics status` = the HTTP status of `GET /metrics`); `on_a?` / `on_b?` = its value on A / B.
+
+| description | world | event | series | on_a? | on_b? |
+|---|---|---|---|---|---|
+| through a store outage /metrics answers on the leader and the follower | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | the /metrics status | 200 | 200 |
+| the outage gauge is each pod's own | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | `gateway_store_outage` | 1 | 1 |
+| the leader whose lock connection the outage ended leads no more | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | `gateway_leader` | 0 | 0 |
+| with no leader no pod renders a store-derived gauge | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | `gateway_sessions_active{rail="opencode"}` | absent | absent |
 
 #### Gaps
 

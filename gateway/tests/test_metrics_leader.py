@@ -162,3 +162,46 @@ async def test_a_reading_accepted_on_the_follower(settings, secrets, clock, revi
         text_a, text_b = await _expositions(a, gw_a, b, gw_b, poll_b)
     expect({"on_leader": _sample(text_a, series), "on_follower": _sample(text_b, series)},
            on_leader=expected_on_leader, on_follower=expected_on_follower)
+
+
+# -- through a store outage (GW-STORE-OUTAGE): the outage gauge stays per pod, /metrics answers on both ----
+OUTAGE = "the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt"
+OUTAGE_ROWS = [
+    pytest.param("policy-default", OUTAGE, "the /metrics status", "200", "200", id="through a store outage /metrics answers on the leader and the follower"),
+    pytest.param("policy-default", OUTAGE, "gateway_store_outage", "1", "1", id="the outage gauge is each pod's own"),
+    # A's lock connection was ended with the others, and its attempt cannot open a new one: A no longer leads
+    pytest.param("policy-default", OUTAGE, "gateway_leader", "0", "0", id="the leader whose lock connection the outage ended leads no more"),
+    pytest.param("policy-default", OUTAGE, 'gateway_sessions_active{rail="opencode"}', ABSENT, ABSENT,
+                 id="with no leader no pod renders a store-derived gauge"),
+]
+
+
+@pytest.mark.parametrize(("world", "event", "series", "expected_on_a", "expected_on_b"), OUTAGE_ROWS)
+async def test_through_a_store_outage(settings, policy, secrets, mcp_transport, clock, reviews, pods, world, event, series,
+                                      expected_on_a, expected_on_b):
+    from . import _pg
+
+    enter_world(world)
+    inputs(event=event, series=series)
+    async with two_replicas(_cfg(settings), mcp_transport, policy=policy, secrets=secrets, clock=clock, reviews=reviews, pods=pods,
+                            leader_retry_s=0, reprobe_every_s=0) as ((a, gw_a), (b, gw_b)):
+        uri = a.state.store.path
+        try:
+            with given("A leads, B follows (each one attempt); A's loops are cancelled before they run"):
+                assert await a.state.leadership.step() and not await b.state.leadership.step()
+                await a.state.leadership.loops.stop()
+            with given(f"event = {event}"), quiet():
+                _pg.refuse_connections(uri)
+                for app, gw in ((a, gw_a), (b, gw_b)):
+                    await gw.get("/healthz")
+                    await app.state.leadership.step()
+            with when("GET /metrics on A, then on B"), quiet():
+                ra, rb = await gw_a.get("/metrics"), await gw_b.get("/metrics")
+        finally:
+            _pg.allow_connections(uri)
+            await a.state.leadership.close()
+    if series == "the /metrics status":
+        got = {"on_a": str(ra.status_code), "on_b": str(rb.status_code)}
+    else:
+        got = {"on_a": _sample(ra.text, series), "on_b": _sample(rb.text, series)}
+    expect(got, on_a=expected_on_a, on_b=expected_on_b)
