@@ -1,0 +1,29 @@
+# armed-major-report/cr-and-red — an ARMED `major` PR with no actor is named on the report surface
+# (homelab#4362, operator ruling 2026-12-13: report-only, no new dispatch class, until the scan
+# island decides the lane).
+#
+# CONDITION UNDER REPLAY. teststuffstash/agent-runtime#198 — the weekly `devbox-update` lock PR,
+# labels `dependencies,major`, armed by the lock lane — drew CHANGES_REQUESTED on 2026-11-30 and
+# again on 2026-12-07 and sat 11 days: the unarmed-major pick admits `major ∧ un-armed` or
+# `(deps-review ∨ automerge) ∧ armed ∧ ¬major`, so an armed major matched neither, and no report
+# line covered it.
+#
+# THE CONTRACT (each expectation from the ruling's predicate: `major` ∧ armed ∧ no human/parked/
+# breaker/merge-conflict label ∧ (CHANGES_REQUESTED ∨ a concluded FAILURE/TIMED_OUT/ERROR check)):
+#   1. #198 — armed major, CHANGES_REQUESTED (read from the list) → one ⚠ ORPHAN line, no view read.
+#   2. #199 — armed major, not CR → ONE view of its rollup; `ci` FAILURE → one ⚠ ORPHAN line, "CI red".
+#   3. #200 — armed major, not CR → one view; all green → silent (the reflex's / auto-merge's track).
+#   4. #201 — un-armed major → not this line's (the unarmed-major unit owns every un-armed state).
+#   5. #202 — armed major wearing `agent/arbitrate` → already a human's → silent, no read.
+#   6. #203 — armed `deps-review`, not `major` → the unarmed-major unit's class → silent, no read.
+#   No UNIT and no write anywhere: report-only.
+name: armed-major-report-cr-and-red
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - file:bridge.sh
+  - block:armed-major-report
+  - file:post.sh
+env:
+  - IN_SLUG=teststuffstash/agent-runtime
+  - IN_REPO=agent-runtime

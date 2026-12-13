@@ -1,0 +1,6 @@
+[
+  {"number":610,"title":"fixture: a fix round pushed onto a stale base (the #4382 shape)","labels":[{"name":"merge-conflict"}],"reviewDecision":"CHANGES_REQUESTED","author":{"login":"app/homelab-agents-1234"},"headRefName":"fix/issue-4377"},
+  {"number":611,"title":"fixture: CR, fix round still owed","labels":[{"name":"merge-conflict"}],"reviewDecision":"CHANGES_REQUESTED","author":{"login":"app/homelab-agents-1234"},"headRefName":"fix/issue-611"},
+  {"number":612,"title":"fixture: CR answered by a body edit only","labels":[{"name":"merge-conflict"}],"reviewDecision":"CHANGES_REQUESTED","author":{"login":"app/homelab-agents-1234"},"headRefName":"fix/issue-612"},
+  {"number":613,"title":"fixture: CR, round pushed, PR itself agent/blocked","labels":[{"name":"merge-conflict"},{"name":"agent/blocked"}],"reviewDecision":"CHANGES_REQUESTED","author":{"login":"app/homelab-agents-1234"},"headRefName":"fix/issue-613"}
+]
