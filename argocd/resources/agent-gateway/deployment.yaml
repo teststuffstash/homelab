@@ -103,9 +103,9 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 15
+          # tcpSocket, not /healthz: a draining pod answers /healthz 503 but keeps its socket listening (GW-HEALTH §The drain on SIGTERM), so liveness stays green while readiness drops.
           livenessProbe:
-            httpGet:
-              path: /healthz
+            tcpSocket:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 60
