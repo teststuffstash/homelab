@@ -120,7 +120,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
   fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
   (attended first write) — both read 26.7.5 → 26.7.10p2 offered, 87 pkgs, through it. BACKUP LEG: #4097 MERGED 10:30Z (landed
   `shadow`, cap_min 120; live shadow smoke from the jail clean: wait on baseline p1, preflight + `shadow` on a forced p2). NEXT:
-  STATUS 2026-12-13: shadow passes clean 12-12 + 12-13 04:46Z ("would update opnsense-pve 26.7.5 → 26.7.11p1", test-VM
+  FIRST LIVE BACKUP UPDATE 2026-12-13 16:31–16:37Z (attended, #4458 flipped `on`): opnsense-pve 26.7.5 → 26.7.11p1 CONFIRMED
+  (check ok, CARP map unchanged, snapshot dropped, outcome `updated`; .70 MASTER / .71 BACKUP after). NEXT: the MASTER leg (not built);
+  the drill score's rise is firmware SKEW (drill builds newest, compares the 26.7.5 MASTER — ~21 of 25 rows are drill-only new fields):
+  operator pick — build the drill at prod's version, or a version bucket. Earlier: shadow passes clean 12-12 + 12-13 04:46Z ("would update opnsense-pve 26.7.5 → 26.7.11p1", test-VM
   baseline promoted to 26.7.11p1 12-12 05:11Z). (1) [done] read the 04:40Z 2026-12-05 pass (`journalctl -u mgmt-router-firmware`): `mirror: … already on`, test VM offer
   `firmware.mirror →`, candidate 26.7.10p2 → harness → promote, then the BACKUP leg's line (expect `shadow` on the
   promoted p2 — `mgmt_router_firmware_backup_outcome`; the box closure needs mgmt-pull first); pve `MgmtRouterFirmwareUnread` should clear for good. (2) Ask the

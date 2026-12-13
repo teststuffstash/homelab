@@ -16549,3 +16549,15 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Filing (primary): FU-331 minted (verdict sandbox egress, non-exploitable text). The "secret scanning + push
   protection off on public repos" fu-new was held by fu-mint-gate as a bounded build: enable both for public repos in
   `tofu/github` (PR) so the same host `github-tofu apply` that spreads #4438 carries it — relayed to the seat.
+
+## 2026-12-13 — primary seat: handoffs filed, facts pass, attended maintenance
+
+- Handoffs: five second-jail `seat/` files filed by a subagent (51c22dd37…930a8b5ca; FU-331 minted, FU-327 archived). Stack inboxes empty.
+- FU-330 oracle-fleet leg: #4434 merged → oracle-iac#1247 armed + merged; ExternalSecret reads REGISTRY_PUSH_TOKEN_ORACLE_FLEET; operator ran host github-secrets-sync.
+- Trim cadence verdict: keep hourly (#4455; matched-load p50 52 → 28 ms; the saturation-minute rise is the trims' own busy time, :44–:59).
+- Cloudflare: #4456 expires_on → 2028-01-01; operator renewed the mint-root (→ 2027-12-13) and applied on the host (4 changed; first run hit a stale shared checkout, behind origin by 3). jail_read_all catalog change still unreviewed.
+- GitHub: #4457 secret scanning on managed public repos, #4460 the after-apply loop for unmanaged ones (claude-jail, xrdsst, idp-login); operator applied #4438's creation policies (13 repos). #4459: TF_ENCRYPTION declares the unencrypted method only with its fallback (warning gone; throwaway-root test).
+- Garage v2.6.0 (#4233) in window seat-1797174829-3089: preflight (3 snapshots + repair) → merge (two updater-churn ci restarts) → roll → verify confirmed; check clean, closed 16:35Z.
+- Stuck ARC runner vq6sm deleted in window seat-1797178508-9846 (cause: listener blocks on GetJobMessageAsync after ack, 2nd sighting; FU-283 extended with the sharper belt proposal). maxRunners 12: busy never exceeded 8 since; untested under load.
+- Router BACKUP leg: #4458 `on` (two doc-currency review rounds); hand-started mgmt-router-firmware 16:30Z → opnsense-pve 26.7.5 → 26.7.11p1 CONFIRMED 16:37Z; `check pve` ok, .70 MASTER / .71 BACKUP.
+- Subagents in flight at entry time: #4299 rebase (Component carries master's tags, render-diff), FU-328 scratch → tmpfs PR.
