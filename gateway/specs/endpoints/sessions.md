@@ -225,7 +225,7 @@ typed defer `draining`, `retry_after_s` the policy's `defer_retry_s` (60) — no
 ⚖ After those checks, not before: a refused caller or a malformed body is refused the same while draining, so
 the drain never turns a refusal into a wait; the alternative, deferring before the caller check, would answer
 an unauthenticated caller with a 200. ⚖ The wait is `defer_retry_s`, the full rail's wait: by then the
-caller's next ask reaches a ready pod (the Service has dropped this one, [GW-HEALTH](health.md#the-drain-on-sigterm));
+caller's next ask reaches a ready pod where one exists (Kubernetes marks the terminating pod not-ready, [GW-HEALTH](health.md#the-drain-on-sigterm));
 the alternative, the drain's remaining budget (up to 600 s), would idle a caller for a drain it does not need to
 outwait. The data plane, `POST /sessions/{id}/env`, `/outcome`, `GET` and `DELETE` of sessions already admitted
 are served as before.

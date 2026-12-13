@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://teststuff.net/agent-gateway/specs/endpoints/health.schema.json",
-  "$comment": "MACHINE half of the /healthz contract; the HUMAN half is health.md. The service imports this file for the response shape. Two error codes: a process that is not serving answers nothing; one whose opened store stops answering mid-life answers 503 db-unavailable (unverified by any row — health.md §Interface); one that received SIGTERM answers 503 draining until it exits (health.md §The drain on SIGTERM).",
+  "$comment": "MACHINE half of the /healthz and /livez contract; the HUMAN half is health.md. The service imports this file for the response shape. One error code: a process that is not serving answers nothing; one whose opened store stops answering mid-life answers 503 db-unavailable (unverified by any row — health.md §Interface). A draining process answers both probes unchanged (health.md §The drain on SIGTERM).",
   "x-endpoint": "health",
   "x-use-cases": ["UC-1"],
   "output": {
@@ -15,8 +15,16 @@
     },
     "x-requirements": ["GW-HEALTH"]
   },
+  "livez": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["ok"],
+    "properties": {
+      "ok": { "const": true, "description": "the event loop answered; nothing else is read (no store, no credential), and a drain changes nothing", "x-requirements": ["GW-HEALTH"] }
+    },
+    "x-requirements": ["GW-HEALTH"]
+  },
   "errors": {
-    "db-unavailable": { "status": 503, "description": "the opened store does not answer SELECT 1 (unverified — no row; GW-HEALTH)", "x-requirements": ["GW-HEALTH"] },
-    "draining": { "status": 503, "description": "the process received SIGTERM: it admits nothing, serves what is open, and exits when nothing is open or at GATEWAY_READ_TIMEOUT_S — readiness drops (GW-HEALTH)", "x-requirements": ["GW-HEALTH"] }
+    "db-unavailable": { "status": 503, "description": "the opened store does not answer SELECT 1 (unverified — no row; GW-HEALTH)", "x-requirements": ["GW-HEALTH"] }
   }
 }

@@ -29,9 +29,9 @@ spec:
     spec:
       serviceAccountName: agent-gateway
       # GW-HEALTH §The drain on SIGTERM (gateway/specs/endpoints/health.md): on SIGTERM the gateway defers
-      # admissions `draining`, answers /healthz 503, lets open streams finish and exits when nothing is open
-      # or at GATEWAY_READ_TIMEOUT_S (600, the default). Grace = that budget + 60 s, so the kubelet's SIGKILL
-      # never lands inside the drain (Goal #4465 pin 7).
+      # admissions `draining`, keeps both probes unchanged, lets open streams finish and exits when nothing is
+      # open or at the drain's wall-clock cap, GATEWAY_READ_TIMEOUT_S (600, the default). Grace = that cap + 60 s,
+      # so the kubelet's SIGKILL never lands inside the drain (Goal #4465 pin 7).
       terminationGracePeriodSeconds: 660
       securityContext:
         runAsNonRoot: true
@@ -103,9 +103,11 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 15
-          # tcpSocket, not /healthz: a draining pod answers /healthz 503 but keeps its socket listening (GW-HEALTH §The drain on SIGTERM), so liveness stays green while readiness drops.
+          # /livez, not /healthz or tcpSocket: answered on the event loop (a wedged loop fails it — a TCP handshake
+          # would still pass from the listen backlog), reads no store, ignores the drain (GW-HEALTH §Liveness).
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /livez
               port: http
             initialDelaySeconds: 10
             periodSeconds: 60

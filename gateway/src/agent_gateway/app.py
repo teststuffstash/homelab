@@ -50,12 +50,17 @@ log = logging.getLogger("gateway.app")
 
 
 async def healthz(request: Request) -> JSONResponse:
-    if request.app.state.drain.draining:  # GW-HEALTH §The drain on SIGTERM: readiness drops, the pod stays up
-        return JSONResponse({"error": {"code": "draining", "message": "the gateway is draining: it admits nothing"}}, status_code=503)
+    # GW-HEALTH §The drain on SIGTERM: unchanged while draining — Kubernetes marks a terminating pod not-ready
+    # itself, and a still-passing probe keeps its endpoint `serving` for the terminating-endpoint fallback.
     store: Store = request.app.state.store
     if not store.ping():
         return JSONResponse({"error": {"code": "db-unavailable", "message": "the store does not answer"}}, status_code=503)
     return JSONResponse({"ok": True, "db": store.mode, "release": request.app.state.release})
+
+
+async def livez(request: Request) -> JSONResponse:
+    """GW-HEALTH §Liveness: answered on the event loop, reads nothing — a wedged loop answers nothing; a drain changes nothing."""
+    return JSONResponse({"ok": True})
 
 
 async def catalog_opencode(request: Request) -> JSONResponse:
@@ -277,6 +282,7 @@ def create_app(
     app = Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
+            Route("/livez", livez, methods=["GET"]),
             Route("/metrics", metrics, methods=["GET"]),
             Route("/catalog/opencode", catalog_opencode, methods=["GET"]),
             Route("/catalog/openrouter", catalog_openrouter, methods=["GET"]),

@@ -89,18 +89,22 @@ class HeldGo(httpx.AsyncBaseTransport):
 
 ROWS = [
     # nothing open → the first tick after SIGTERM sees open == 0 → exit; uvicorn ticks every 0.1 s.
-    pytest.param("nothing", 600, "no", DASH, DASH, "at once", id="nothing open: the process exits at once"),
+    pytest.param("nothing", 600, "none", "no", DASH, DASH, "at once", id="nothing open: the process exits at once"),
     # the stream is held 1.2 s into the drain (longer than "at once"), the second ride is sent in that time,
     # then released: it ends with [DONE], and the process exits after it, long before the 600 s budget.
-    pytest.param("a stream", 600, "yes", "complete", 200, "after the stream",
+    pytest.param("a stream", 600, "none", "yes", "complete", 200, "after the stream",
                  id="an open stream runs to its end and an admitted session still rides, then the process exits"),
     # never released: the budget (2 s) runs out with the stream open → it is cut; the exit lands in [2, 3) s.
-    pytest.param("a stream", 2, "no", "cut", DASH, "at the budget", id="a stream still open at the budget is cut ⚖"),
+    pytest.param("a stream", 2, "none", "no", "cut", DASH, "at the budget", id="a stream still open at the budget is cut ⚖"),
+    # a second SIGTERM 1.5 s in: uvicorn gets the cap's remainder (0.5 s) → exit in [2, 3) s; a fresh 2 s budget
+    # would exit at ≈ 3.5 s (1.5 + 2), outside the bucket.
+    pytest.param("a stream", 2, "SIGTERM at 1.5 s", "no", "cut", DASH, "at the budget",
+                 id="a second SIGTERM keeps the cap's remainder, never a fresh budget"),
 ]
 
 
-@pytest.mark.parametrize(("open_at_sigterm", "budget_s", "released", "expected_stream", "expected_ride_during_drain", "expected_exit"), ROWS)
-async def test_what_a_drain_lets_finish(tmp_path, policy, secrets, open_at_sigterm, budget_s, released, expected_stream,
+@pytest.mark.parametrize(("open_at_sigterm", "budget_s", "second_signal", "released", "expected_stream", "expected_ride_during_drain", "expected_exit"), ROWS)
+async def test_what_a_drain_lets_finish(tmp_path, policy, secrets, open_at_sigterm, budget_s, second_signal, released, expected_stream,
                                         expected_ride_during_drain, expected_exit):
     world("policy-default", "upstream-stream-held")
     upstream = HeldGo()
@@ -135,9 +139,12 @@ async def test_what_a_drain_lets_finish(tmp_path, policy, secrets, open_at_sigte
                 await asyncio.wait_for(upstream.first_sent.wait(), 10)
         ride_status = DASH
         release_at = None
-        with when(f"SIGTERM reaches the server (released {released})"):
+        with when(f"SIGTERM reaches the server (second_signal {second_signal}, released {released})"):
             t0 = time.monotonic()
             server.handle_exit(signal.SIGTERM, None)
+            if second_signal == "SIGTERM at 1.5 s":
+                await asyncio.sleep(1.5)
+                server.handle_exit(signal.SIGTERM, None)
             if released == "yes":
                 await asyncio.sleep(0.6)
                 ride_status = (await gw.post(CHAT, json={"stream": True, "messages": []}, headers=bearer(doc))).status_code

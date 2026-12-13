@@ -2,12 +2,12 @@
 §A draining gateway admits nothing).
 
 On SIGTERM the pod keeps its listening socket and stops ADMITTING: `POST /sessions` answers the
-typed defer `draining`, `GET /healthz` answers 503 `draining` (readiness drops), and every other
-request — the data plane of an already-admitted session above all — is served as before. The
-process exits once no HTTP request is open, or when the drain budget (`GATEWAY_READ_TIMEOUT_S`,
-the upstream read budget) runs out; uvicorn's graceful-shutdown timeout is the budget's remainder,
-so the whole drain is bounded by the budget. Plain uvicorn closes its socket at the signal, which
-would refuse the admissions and probes the drain must answer.
+typed defer `draining`, and every other request — the data plane of an already-admitted session
+above all, and the probes — is served as before. The process exits once no HTTP request is open,
+or when the drain budget runs out: a fixed wall-clock cap on the whole drain, `GATEWAY_READ_TIMEOUT_S`
+seconds from the signal. uvicorn's graceful-shutdown timeout is only ever the budget's remainder
+(a second SIGTERM or a SIGINT included), so the whole exit stays within the cap. Plain uvicorn
+closes its socket at the signal, which would refuse the admissions the drain must answer.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ class Drain:
     def begin(self) -> None:
         if not self.draining:
             self.draining = True
-            log.warning("drain: SIGTERM — admissions defer `draining`, /healthz answers 503; %d request(s) open", self.open)
+            log.warning("drain: SIGTERM — admissions defer `draining`, the rest is served; %d request(s) open", self.open)
 
 
 class TrackOpen:
@@ -68,6 +68,9 @@ class DrainingServer(uvicorn.Server):
             self.deadline = self.clock() + self.budget_s
             self.drain.begin()
             return
+        if self.deadline is not None:
+            # a second SIGTERM / a SIGINT mid-drain: uvicorn's shutdown gets what is left of the cap, never a fresh one
+            self.config.timeout_graceful_shutdown = max(self.deadline - self.clock(), 0.1)
         super().handle_exit(sig, frame)
 
     async def on_tick(self, counter: int) -> bool:
@@ -83,6 +86,6 @@ class DrainingServer(uvicorn.Server):
 
 
 def build_server(app, budget_s: float, **config) -> DrainingServer:
-    """The production server (`__main__`): uvicorn's graceful-shutdown timeout = the drain budget."""
+    """The production server (`__main__`): uvicorn's graceful-shutdown timeout starts at the drain cap."""
     cfg = uvicorn.Config(app, timeout_graceful_shutdown=budget_s, **config)
     return DrainingServer(cfg, app.state.drain, budget_s)
