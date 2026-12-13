@@ -113,9 +113,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   First numbers: TICK-LOG 12-13 wind-down. WATCH meanwhile: `gateway_subscription_utilization{rail="anthropic",window="7d"}`
   (0.24 at 21:13Z, latch at 0.95, reset 12-19 22:00Z) — if it runs ahead of ~0.13/day, lower `INTAKE_DAILY_MAX` (6) first.
   No design was done in the wind-down session; do not build attribution before that session.
-- **⚑ PICKUP (2026-12-13 late — scan island on hourly intake ticks; TICK-LOG 12-13 late).** (a) READ whether the
-  ticks cut #3448 unattended: #4484 closed 12-13 21:06Z, so the 22:00Z tick should have re-read
-  #3448 and queue the next slice; a tick that re-reads it with a part still moving = the `Origin:` hold (#4487) missed.
+- **⚑ PICKUP (2026-12-13 late — scan island on hourly intake ticks; TICK-LOG 12-13 late).** (a) OBSERVED 12-13 22:39Z: the
+  22:00Z tick re-read #3448 unattended and cut #4503 (one slice, as designed). Still to watch: a tick that re-reads
+  #3448 with a part still moving = the `Origin:` hold (#4487) missed.
   Cap: `INTAKE_DAILY_MAX=6` per UTC day — a `hold: daily cap` line in Loki (tenant `agent-coordinator`) means raise it or
   accept. (b) OPERATOR, open: add `launch` / `retro` to `INTAKE_HOURLY_ISLANDS` (each has trackers whose wait ended: #3861,
   #4024, #3730). (c) "Slow down" = delete the second `schedules` line in `island-intake-argo.yaml`; its replacement is a
