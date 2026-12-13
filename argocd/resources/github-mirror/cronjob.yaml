@@ -48,10 +48,10 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           containers:
             - name: mirror
-              # A tool image the platform already runs (git, curl, jq, bash — the gc-mirrors shape):
-              # the agent-coordinator deploy-pin sweep rewrites this literal with the other homes,
-              # and manifest-lint holds it equal to agents/coordinator/kustomization.yaml's newTag.
-              image: registry.teststuff.net/agent-coordinator:2026.12.10-gbefda72bb36c
+              # A tool image the platform already runs (git, curl, jq, bash), and the tag is
+              # deliberately absent: the agent-images Component (kustomization.yaml, FU-328) supplies
+              # the tag the agent-coordinator deploy-pin last wrote.
+              image: registry.teststuff.net/agent-coordinator
               command: ["bash", "/app/mirror.sh"]
               env:
                 - { name: HOME, value: /tmp }

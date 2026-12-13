@@ -195,10 +195,11 @@ spec:
 # its own mutex (a shadow run never holds the live tick's), its own deadline (a PR list outlasts
 # one tick's 900 s) and an image the caller picks — the opencode/goose cells need agent-base (the
 # harness image), the claude cells ride the live reviewer's agent-coordinator image. The image is a
-# runtime parameter with NO default, taken from agents/images.env (the probe-argo.yaml shape — no
-# first-party tag is written here):
+# runtime parameter with NO default, taken from argocd/components/agent-images/images.env (the
+# probe-argo.yaml shape — no first-party tag is written here):
 #   argo submit -n agent-coordinator --from workflowtemplate/specs-review-shadow \
-#     -p image="$(sed -n 's/^AGENT_BASE_IMAGE=//p' agents/images.env)" -p harness=goose -p rail=openrouter \
+#     -p image="$(sed -n 's/^AGENT_BASE_IMAGE=//p' argocd/components/agent-images/images.env)" \
+#     -p harness=goose -p rail=openrouter \
 #     -p prs="homelab#2640@9639e99ede9bf4c1deb77c8231837db73ee790bc homelab#2635@02c7fb58…"
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
@@ -210,7 +211,7 @@ spec:
   serviceAccountName: specs-review
   arguments:
     parameters:
-      - name: image                   # REQUIRED — an agents/images.env pin (AGENT_BASE_IMAGE / AGENT_COORDINATOR_IMAGE)
+      - name: image                   # REQUIRED — an agent-images images.env pin (AGENT_BASE_IMAGE / AGENT_COORDINATOR_IMAGE)
       - name: harness                 # REQUIRED — claude | opencode | goose
       - { name: rail, value: "" }     # optional POST /sessions override (anthropic | opencode | openrouter)
       - { name: tier, value: "" }     # optional POST /sessions tier (light | standard | heavy)

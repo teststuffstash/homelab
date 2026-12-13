@@ -70,6 +70,7 @@ SUBSTRATE_VARS = {"talos_version_controlplane": "Talos (control planes)",
 # the operator's `:main` site images there have no deploy-pin and stay class 2.
 # str.startswith takes the tuple as-is.
 FIRST_PARTY = ("ghcr.io/teststuffstash/", "registry.teststuff.net/agent-")
+IMAGES_ENV = "argocd/components/agent-images/images.env"  # the agent image pins (FU-328)
 IMAGE_GLOBS = ("argocd/resources/**/*.yaml", "agents/coordinator/*.yaml", "agents/fixer/**/*.yaml")
 IMAGE_RE = re.compile(r'^\s*(?:-\s*)?image:\s*"?([^"\s]+)"?\s*(?:#.*)?$')
 REF_RE = re.compile(r"^(?P<name>[^:@\s]+(?::\d+/[^:@\s]+)?)(?::(?P<tag>[^@\s]+))?(?:@(?P<digest>sha256:[0-9a-f]+))?$")
@@ -154,18 +155,36 @@ def kustomize_pins():
     rewrites the tag of every matching `image:` in the resources it renders, so a manifest that names
     the image bare (or with a stale tag) runs the kustomization's newTag — the agent-coordinator
     manifests (FU-152) and agent-gateway pin this way. Until 2026-10-26 the generator read the `image:`
-    literal alone and printed those refs as floating to :latest (the drift audit's class-3 finding)."""
+    literal alone and printed those refs as floating to :latest (the drift audit's class-3 finding).
+    A kustomization's `components:` contribute their `images:` too, recorded with the COMPONENT's file
+    (the agent-images Component, FU-328 — the file a deploy/* PR touches); the dir's own entry wins.
+    Value: {dir: {image name: (newTag, pin file path)}}."""
+    def images_of(path):
+        out = {}
+        for doc in yaml_docs(path):
+            if isinstance(doc, dict):
+                for img in doc.get("images") or []:
+                    if isinstance(img, dict) and img.get("name") and img.get("newTag"):
+                        out[img["name"]] = (str(img["newTag"]), path)
+        return out
+
+    def components_of(path):
+        return [c for doc in yaml_docs(path) if isinstance(doc, dict)
+                for c in (doc.get("components") or []) if isinstance(c, str)]
+
     pins = {}
     for pattern in IMAGE_GLOBS:
         for path in repo_files(pattern):
             if os.path.basename(path) != "kustomization.yaml":
                 continue
-            for doc in yaml_docs(path):
-                if not isinstance(doc, dict):
-                    continue
-                for img in doc.get("images") or []:
-                    if isinstance(img, dict) and img.get("name") and img.get("newTag"):
-                        pins.setdefault(os.path.dirname(path), {})[img["name"]] = str(img["newTag"])
+            merged = {}
+            for comp in components_of(path):
+                cfile = os.path.normpath(os.path.join(os.path.dirname(path), comp, "kustomization.yaml"))
+                if os.path.isfile(cfile):
+                    merged.update(images_of(cfile))
+            merged.update(images_of(path))
+            if merged:
+                pins[os.path.dirname(path)] = merged
     return pins
 
 
@@ -175,7 +194,7 @@ def kustomize_tag(pins, path, name):
     d = os.path.dirname(path)
     while d.startswith(ROOT) and d != ROOT:
         if name in pins.get(d, {}):
-            return pins[d][name], os.path.join(d, "kustomization.yaml")
+            return pins[d][name]
         d = os.path.dirname(d)
     return None, None
 
@@ -246,15 +265,15 @@ def extract_images_gitops(refs):
         if not ref or ref.group("name").startswith(FIRST_PARTY):
             continue
         ver = (ref.group("tag") or "") + ("@" + ref.group("digest")[:19] if ref.group("digest") else "")
-        rows.append({"name": ref.group("name"), "version": ver, "where": ["agents/images.env"],
+        rows.append({"name": ref.group("name"), "version": ver, "where": [IMAGES_ENV],
                      "match": [ref.group("name").rsplit("/", 1)[-1]],
-                     "overrides": {"proposer": {"status": "gap", "text": f"no Renovate manager reads `agents/images.env` (`{var}`)"}}})
+                     "overrides": {"proposer": {"status": "gap", "text": f"no Renovate manager reads `{IMAGES_ENV}` (`{var}`)"}}})
     return rows
 
 
 def images_env():
     out = {}
-    for line in read(os.path.join(ROOT, "agents", "images.env")).splitlines():
+    for line in read(os.path.join(ROOT, IMAGES_ENV)).splitlines():
         m = re.match(r"^([A-Z_]+_IMAGE)=(\S+)", line)
         if m:
             out[m.group(1)] = m.group(2)
@@ -278,7 +297,7 @@ def extract_first_party_images(refs):
         row = {"name": short, "where": sorted(where), "match": [short.rsplit("/", 1)[-1]]}
         if name in pinned:
             var, tag = pinned[name]
-            where.add("agents/images.env")
+            where.add(IMAGES_ENV)
             row["where"] = sorted(where)
             stray = {v: n for v, n in versions.items() if v != tag}
             row["version"] = f"`{var}`={tag}" + (f"; {sum(versions.values())} manifest ref(s)" if versions else "")

@@ -15,6 +15,8 @@ coord-restore-stamped        | restore | gh/pr-list.json @ patches/add-revert-co
 # chart/coord deploy on merge and nobody else guards their paths: the reverted commit must be pin-only in the producer's grammar
 chart-non-pin-refused        | restore | gh/pr-list.json @ patches/add-revert-chart.jq  |     | restore-not-pin-only | ref=revert-chart-57a92bd9
 coord-non-pin-refused        | restore | gh/pr-list.json @ patches/add-revert-coord.jq  |     | restore-not-pin-only | ref=revert-coord-57a92bd9
+# the agent-images Component holds the agent-base pin beside the coordinator one: its flow line is not a coordinator pin
+coord-base-pin-refused       | restore | gh/pr-list.json @ patches/add-revert-coord.jq  |     | restore-not-pin-only | ref=revert-coord-57a92bd9
 # ── the lease arm, and the sentinel App outside it ──
 lease-revert-stamped         | board   | gh/pr-list.json @ patches/add-lease-revert.jq  |     | stamp-lease        |
 sentinel-non-lease-refused   | board   | gh/pr-list.json @ patches/add-sentinel-non-lease.jq |  | refuse             | author=app/homelab-sentinel ref=fix/not-a-lease
