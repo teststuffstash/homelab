@@ -42,6 +42,14 @@ prints: each island that has a membership row in the selector's table and a fact
 a selector row and a facts file, and no manifest edit; `commons` has no facts file and gets no
 sitting.
 
+- **Hourly ticks for the islands on `INTAKE_HOURLY_ISLANDS`** (the list step's env; `scan` today).
+  The same CronWorkflow also fires on the hour at 00–04Z and 08–23Z, and those runs walk only
+  that list. A build island's tracker is cut one slice at a time, so on the daily edge its lane
+  waited about 23 hours after each merge; the selector offers a wait whose `blocked-on:` target
+  closed at once, and the hourly tick reads it. A tick with no input costs the experiment read and
+  a bootstrap pod, no session. Ticks may overlap (`concurrencyPolicy: Allow`, so the full walk is
+  never skipped); a mutex on the sitting's leaf keeps two sittings from running at once, and one on the experiment read keeps two reads from commenting twice. It is a stopgap: the manifest header's `edge` line says what replaces it.
+
 - **The run reads experiments first** (Goal #3586). Before the island list, the workflow's `experiments`
   step runs [`scripts/experiment-read.sh`](scripts/experiment-read.sh) through this island's devbox: every
   closed issue labelled `experiment/open` has its `## Experiment` block decided from Prometheus
@@ -61,7 +69,7 @@ sitting.
   `island-intake: <island> — no inputs`, pushes its metrics and exits 0.
 - **Each island keeps its own records and caps**: receipts under
   `s3://agent-transcripts/homelab/intake-<island>-<day>/`, `island_intake_*` metrics with its own
-  `island` label, `INTAKE_DAILY_MAX` apply sittings a day and ≤ 3 `queue` outcomes a sitting.
+  `island` label, `INTAKE_DAILY_MAX` (6) apply sittings a day and ≤ 3 `queue` outcomes a sitting.
 - **One island's failure does not stop the others**; the workflow ends Failed if any island did.
   `IslandIntakeStale` is per island: it fires for an island that ran before and has not for 2 days.
 - **Deadlines**: one sitting has 4 h (the `intake` template, = the script's `RUN_DEADLINE_S`); the
