@@ -31,9 +31,20 @@
 #                that loop, islands/intake/rules/intake-wait.md), plus its STALE waits (a named target closed or merged)
 #                as `reread:` rows merged into the pile's by id. Any one firing starts the ONE sitting over
 #                all five sets.
-#   edge       = this CronWorkflow, daily 05:00Z (after the 03:30Z dig). No Sensor: nothing here is
-#                urgent, and one sitting per island over the day's batch is the cost shape (≈150k
-#                tokens a sitting; an island with no inputs starts no session).
+#   edge       = this CronWorkflow, daily 05:00Z (after the 03:30Z dig): the FULL walk, one sitting
+#                per island over the day's batch (≈150k tokens a sitting; an island with no inputs
+#                starts no session). Plus HOURLY ticks (00–04Z, 08–23Z) that walk only the islands of
+#                INTAKE_HOURLY_ISLANDS (the list step): a build island's tracker is cut one slice at a
+#                time — the next slice stands on what the sitting finds on master after the last one
+#                merged — so its lane idled ~23 h a slice on the daily edge (homelab#3448: 11 slices of
+#                35–80 min in 105 h, 2026-12-08 → 12-13). A closed `blocked-on:` target is a stale wait
+#                the selector offers at once; the hourly tick is what reads it. A tick with no input
+#                costs the experiment read (its clone and devbox install — verdicts land within the
+#                hour; a failed read fails that hourly workflow) and one bootstrap pod, no session;
+#                INTAKE_DAILY_MAX bounds the sittings. The
+#                hourly ticks are a stopgap for the scan island's build: the edge they stand in for is
+#                a ring from the scan when a blocker closes, built on the scan island after its
+#                switch-over — then the hourly schedule line goes.
 #   key        = the receipts — homelab/intake-<island>-<date>/<run>/receipt.json, read back with the
 #                READER key (the dig's own re-dig key pattern); `ruled` lines carry dig ids and issue
 #                ids (`<owner/repo>#<n>`). An input with no ruling line in the session's output is NOT
@@ -143,20 +154,30 @@ metadata:
   namespace: agent-coordinator
 spec:
   schedules:
+    # the full walk (every island) …
     - "0 5 * * *"
-  concurrencyPolicy: Forbid
+    # … and the hourly ticks (INTAKE_HOURLY_ISLANDS only — the list step). None at 05–07Z: the full
+    # walk reads those islands then.
+    - "0 0-4,8-23 * * *"
+  # Allow, not Forbid: `Forbid` skips a tick while a run is live, and nothing ends an hourly run (one
+  # retried sitting is hours) before 05:00Z — the day's full walk would be skipped for every island,
+  # unalerted for two days. Every tick starts; what must not overlap is two SITTINGS, and the mutex
+  # on the `intake` leaf holds that across runs (a hand-submitted run included).
+  concurrencyPolicy: Allow
   startingDeadlineSeconds: 3600
   workflowSpec:
     serviceAccountName: island-intake
-    # THE WALK's deadline (homelab#3579): 23 h, so a run always ends before the next 05:00Z and
-    # `concurrencyPolicy: Forbid` never skips a day. One SITTING's deadline is the `intake` leaf's own
+    # THE WALK's deadline (homelab#3579): 23 h, so a full walk has ended before the next one starts;
+    # no tick is ever skipped (`concurrencyPolicy: Allow`, above). One SITTING's deadline is the `intake` leaf's own
     # (14400 s, below). The walk is sequential, so 82800 s holds every island's bootstrap (≤ 600 s
-    # each) plus five sittings at the leaf's full 14400 s; an island the walk does not reach is read
+    # each) plus five sittings at the leaf's full 14400 s, less what its leaves wait on the sitting mutex
+    # behind an hourly run's sitting; an island the walk does not reach is read
     # by the next run (no receipt line → its inputs re-present), and one that is not reached for two
     # days fires IslandIntakeStale with its own `island` label.
     activeDeadlineSeconds: 82800
     # One pod of this workflow at a time: the sittings run in sequence (the subscription rail latched
-    # for 3.5 h on three concurrent heavy sessions, 2026-11-14). Workflow-level on purpose — a
+    # for 3.5 h on three concurrent heavy sessions, 2026-11-14); across workflows — an hourly run
+    # beside the full walk — the `intake` leaf's mutex holds the same. Workflow-level on purpose — a
     # template-level `parallelism` does not count the pods of the steps templates it invokes.
     parallelism: 1
     ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
@@ -235,6 +256,12 @@ spec:
         metadata:
           labels: { app: island-intake-workflow }
         activeDeadlineSeconds: 3600
+        # one experiment read at a time across runs (ticks overlap: Allow): the read looks for its
+        # verdict marker once at start and writes later, so two at once could both comment. Its own
+        # mutex — it never waits behind a sitting.
+        synchronization:
+          mutexes:
+            - name: island-intake-experiments
         retryStrategy:
           limit: "2"
           retryPolicy: OnFailure
@@ -314,6 +341,12 @@ spec:
           env:
             - { name: HOME, value: "/home/devbox" }
             - { name: ISLAND, value: "{{workflow.parameters.island}}" }
+            # The tick this run was started for: a scheduled run carries the schedule's own instant
+            # (`…T<HH>:00:00Z`), a hand-submitted one the submit time (not on the hour, or with an offset).
+            - { name: SCHEDULED, value: "{{workflow.scheduledTime}}" }
+            # A scheduled tick at any other hour walks only these islands (space-separated).
+            - { name: INTAKE_FULL_WALK_HOUR, value: "05" }
+            - { name: INTAKE_HOURLY_ISLANDS, value: "scan" }
             - name: GH_TOKEN
               valueFrom: { secretKeyRef: { name: intake-git, key: GH_TOKEN, optional: true } }
             - { name: PUSHGATEWAY, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
@@ -324,6 +357,12 @@ spec:
             - |
               set -uo pipefail
               OUT=/tmp/island-intake-islands.json
+              # an hourly tick: the scheduled instant is on the hour and not the full walk's. Like a
+              # named island it clones nothing and leaves the last full list in force (listed-push).
+              if [ "$ISLAND" = all ] && [[ "${SCHEDULED:-}" =~ T([0-9]{2}):00:00Z$ ]] && [ "${BASH_REMATCH[1]}" != "${INTAKE_FULL_WALK_HOUR:-05}" ]; then
+                jq -nc --arg l "${INTAKE_HOURLY_ISLANDS:-}" '$l | split(" ") | map(select(length > 0))' > "$OUT" || { echo "island-intake: could not write the island list"; exit 1; }
+                echo "island-intake: hourly tick $SCHEDULED — islands $(cat "$OUT")"; exit 0
+              fi
               if [ "$ISLAND" != all ]; then
                 jq -nc --arg i "$ISLAND" '[$i]' > "$OUT" || { echo "island-intake: could not write the island list"; exit 1; }
                 echo "island-intake: islands $(cat "$OUT")"; exit 0
@@ -382,6 +421,9 @@ spec:
         synchronization:
           semaphores:
             - configMapKeyRef: { name: subscription-capacity, key: claude }
+          # one sitting at a time across every run of this CronWorkflow (ticks overlap: Allow)
+          mutexes:
+            - name: island-intake-sitting
         # Live pages (ADR-171, docs/live-pages.md): the rendered pages (argocd/resources/live-pages/)
         # synced every 60 s into /work/homelab/live/, so the sitting's grep finds each requirement's
         # live numbers beside its template. Anonymous read of the Garage web endpoint — this pod
@@ -458,7 +500,9 @@ spec:
             - { name: MODE, value: "{{workflow.parameters.mode}}" }
             - { name: ISLAND, value: "{{inputs.parameters.island}}" }
             - { name: REVIEW, value: "{{workflow.parameters.review}}" }
-            - { name: INTAKE_DAILY_MAX, value: "2" }
+            # 6 since the hourly ticks (the edge note in the header): a slice is a sitting (~50 min) plus
+            # its ride (35–80 min), so an island on the hourly list can use about that many a day.
+            - { name: INTAKE_DAILY_MAX, value: "6" }
             # The pile's waits: re-read once the wait is this old, and the same wait at most this often.
             - { name: INTAKE_REREAD_AGE_D, value: "3" }
             - { name: INTAKE_REREAD_EVERY_D, value: "7" }
