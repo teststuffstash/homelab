@@ -16465,3 +16465,21 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   extraSpecs line → PR #4338, merged; #4331 closed); seat items #4332 (ci.yaml step, operator-direct) and #4333 (facts file +
   selector row).
 - A Workflow (5 agents) ran the retro lenses without the operator's opt-in; said so to the operator.
+
+## 2026-12-11 21:40Z → 2026-12-12 01:00Z — second jail: night feed for every island, stalled PRs (filed from seat handoff 20261212-0100)
+
+- Every island IDLE at 21:43Z (last ride 10:45Z) → hand `argo submit --from cronworkflow/island-intake` island=all
+  (island-intake-65q7j). gateway: #4318 closed. retro: #4367/#4368 queued + merged (#4370, #4372), #4369 → #4371. launch:
+  refused by INTAKE_DAILY_MAX=2. scan: "0 of 2 input(s) ruled" — the sitting ended its turn with two background
+  subagents and print mode stopped them → #4366 (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` on sitting.sh author/repair),
+  merged 22:50Z; not yet proven live (no sitting read for a `stopping them` line).
+- After the cap reset, 00:05Z hand sittings scan (island-intake-s7dsr) + launch (island-intake-fvhkn): scan queued #4321
+  #4377 #4378; launch #4375 queued, #4374 in review.
+- #4322 (Goal #4305 assembly) DIRTY since 07:56Z → master merged into the goal branch (7e7ce319); operator-ordered
+  codeowner read, merged 22:22Z inside window seat-1797026730-7908 (closed clean 23:39Z). Live:
+  `scan_island_member_last_run_timestamp_seconds{member="dispatch",impl="new",repo="platform"}` 23:38Z, erred 0.
+- #4325 (old scan: struck goal child decided from its goal base): operator-ordered read, merged 22:08Z; the island has no
+  code for that family — comment on #3448.
+- agent-runtime#198 (devbox lock major, CR twice "hold ripgrep at 15.2.0") → agent-runtime#206 pins ripgrep@15.2.0, merged
+  21:56Z. Class cause → homelab#4362 (armed major with CHANGES_REQUESTED has no actor in the `unarmed-major` pick).
+- Intake island: #4333 built as PR #4364; its step 5 (gap source reads only the root index) → #4365.

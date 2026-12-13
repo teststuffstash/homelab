@@ -225,6 +225,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       a hand patch; the window found it live. Sighted 2026-12-08 (second jail). The fact now lives in
       docs/patterns/observability.md (#4218). Fix shape: a "how it applies" claim in a body is read from the
       owning doc or a live read, not from a PR description.
+- [ ] intake-G2 — sighted 2026-12-11 (second jail, two sessions): `INTAKE_DAILY_MAX` (2 apply sittings per island
+      per UTC day) counts a hand-submitted sitting, so a morning hand feed refused the evening's hand run ("hold:
+      daily cap"), and a sitting that rules nothing (scan's 0 of 2) still spends one. Step 4 names the hand submit,
+      not the cap. Improvised: waited for 00:00Z, submitted per island. Fix shape: one clause on that line — the
+      cap, how to read today's count, "a hand run spends one of today's two".
 
 ## maintenance-window
 
@@ -316,7 +321,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       pointer beside the PR-lane recipe, not in this skill.
 - [ ] second-jail-G7 — sighted 2026-12-11: nothing says whether a hand `argo submit --from
       cronworkflow/island-intake` or `devbox run ring platform` is a rule-4 live act; treated as not
-      (documented doorbells, no window).
+      (documented doorbells, no window). Resight 2026-12-11 (night feed, same reading). Same night: a Goal
+      assembly merge that switches a loop member live (#4322) was treated AS a rule-4 act (window before
+      the approval, closed after the first live read).
+- [ ] second-jail-G8 — sighted 2026-12-11: `pkill -f 'pr-wait.sh 4322'` inside a background shell killed that
+      shell (exit 144, the known pkill self-match); the close-out has no line on stopping one's own
+      background waits.
 
 ## seat-review
 
