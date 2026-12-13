@@ -334,12 +334,12 @@
       }
     },
     {
-      "description": "In-cluster Garage, the vendored chart (class 20 — docs/dependency-upgrades.md §The dependency inventory): a bump of the tag pin in scripts/vendor-garage-chart.sh RIDES WITH the rebuilt chart — the script re-fetches `script/helm/garage` at the new tag and re-applies the local patches on the Renovate branch (the G12 shape, third consumer; the kyverno rule above is the sibling). A patch anchor that no longer exists upstream fails the command, the branch is born without the rebuilt chart, and `argocd-validate-pins` (its `--verify` leg) reds it. The command string must match `allowedCommands` exactly.",
+      "description": "In-cluster Garage, the vendored chart (class 20 — docs/dependency-upgrades.md §The dependency inventory): a bump of the tag pin in scripts/vendor-garage-chart.sh RIDES WITH the rebuilt chart AND the backup LXC's pin (ansible/group_vars/garage_backup.yml garage_version + garage_sha256, the class-19 lockstep, #4464 — hence its second fileFilters entry) — the script re-fetches `script/helm/garage` at the new tag and re-applies the local patches on the Renovate branch (the G12 shape, third consumer; the kyverno rule above is the sibling). A patch anchor that no longer exists upstream fails the command, the branch is born without the rebuilt chart, and `argocd-validate-pins` (its `--verify` leg) reds it. The command string must match `allowedCommands` exactly.",
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["deuxfleurs/garage"],
       "postUpgradeTasks": {
         "commands": ["bash scripts/vendor-garage-chart.sh"],
-        "fileFilters": ["argocd/charts/garage/**"],
+        "fileFilters": ["argocd/charts/garage/**", "ansible/group_vars/garage_backup.yml"],
         "executionMode": "branch"
       }
     },
