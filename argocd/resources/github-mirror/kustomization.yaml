@@ -19,3 +19,9 @@ configMapGenerator:
     namespace: github-mirror
     files:
       - mirror.sh
+
+# The tool image (cronjob.yaml) rides the agent-coordinator pin through the agent-images Component
+# (FU-328): the manifest names it untagged, the Component supplies the tag. A tagged literal here
+# would be a pin the deploy-pin never writes (it sweeps only the Composition and gc-mirrors).
+components:
+  - ../../components/agent-images

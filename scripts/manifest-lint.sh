@@ -143,8 +143,8 @@ done
 #     an old tag is the POINT of the fixture.
 #   * the `:latest` fallback default in agents/{coordinator,reviewer}-session.sh — a runtime default,
 #     not a pin, and not a manifest.
-#   * UNTAGGED references (agents/coordinator/*.yaml, chart-revert, the lease reader + hooks) —
-#     kustomize supplies those tags; there is no literal to compare. (chart-revert's own
+#   * UNTAGGED references (agents/coordinator/*.yaml, chart-revert, the lease reader + hooks,
+#     github-mirror) — kustomize supplies those tags; there is no literal to compare. (chart-revert's own
 #     deliberately lagging `newTag` is a block-style kustomize entry, not a literal: not compared.)
 AGENT_PIN_COMPONENT='argocd/components/agent-images/kustomization.yaml'
 AGENT_PIN_IMAGES='registry.teststuff.net/agent-coordinator registry.teststuff.net/agent-base'

@@ -3,7 +3,8 @@
 # A kustomize Component: a consumer lists this directory under `components:` and carries no
 # `images:` / `configurations:` entry of its own for these two images. Consumers today:
 # agents/coordinator/ (the coordinator subsystem + the island intake sitting's agent-base pods),
-# argocd/resources/upgrade-lease-reader/ and argocd/resources/kube-prometheus-stack-lease/hooks/.
+# argocd/resources/upgrade-lease-reader/, argocd/resources/kube-prometheus-stack-lease/hooks/ and
+# argocd/resources/github-mirror/.
 # NOT argocd/resources/chart-revert/ — it reverts the coordinator pin, so it must keep running the
 # tag it ran before the bump (its own kustomization holds a deliberately lagging pin).
 #
