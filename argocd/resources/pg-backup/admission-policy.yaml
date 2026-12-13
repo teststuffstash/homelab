@@ -40,7 +40,7 @@ spec:
         resources: [clusters]
   matchConditions:
     - name: namespace-has-a-store
-      expression: "request.namespace in ['infisical', 'forgejo', 'monitoring', 'oracle-fleet']"
+      expression: "request.namespace in ['infisical', 'forgejo', 'monitoring', 'oracle-fleet', 'agent-egress']"
     - name: not-opted-out
       expression: "!has(object.metadata.annotations) || !('homelab.io/pg-backup' in object.metadata.annotations) || object.metadata.annotations['homelab.io/pg-backup'] != 'disabled'"
     - name: no-backup-declared
