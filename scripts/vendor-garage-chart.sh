@@ -230,7 +230,12 @@ grep -qx "garage_version: $GARAGE_CHART_TAG" "$tmp/garage_backup.yml" && grep -q
 
 # ---------------------------------------------------------------------------------------------------
 if [ "$MODE" = check ]; then
-  if out="$(diff -r "$DEST" "$tmp/out" 2>&1; diff "$BACKUP_VARS" "$tmp/garage_backup.yml" 2>&1)"; then
+  # two diffs, two statuses: a substitution's status is only its LAST command's
+  rc_chart=0; rc_backup=0
+  out_chart="$(diff -r "$DEST" "$tmp/out" 2>&1)" || rc_chart=$?
+  out_backup="$(diff "$BACKUP_VARS" "$tmp/garage_backup.yml" 2>&1)" || rc_backup=$?
+  out="$(printf '%s\n%s' "$out_chart" "$out_backup")"
+  if [ "$rc_chart" -eq 0 ] && [ "$rc_backup" -eq 0 ]; then
     echo "vendor-garage-chart --check: $DEST + $BACKUP_VARS in sync with Deuxfleurs/garage $GARAGE_CHART_TAG @ ${GARAGE_CHART_SHA:0:12} (chart $chart_ver, backup binary ${bsha:0:12})"
     exit 0
   fi

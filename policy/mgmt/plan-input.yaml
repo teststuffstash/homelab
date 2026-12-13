@@ -279,7 +279,7 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
       - "ansible/ansible.cfg"
       - "ansible/requirements.yml"
     cap_min: 20             # one play: the snapshot (~150 MB LMDB) + the binary fetch + restart, then the confirm
-    window_alerts: [LonghornBackupTargetDown, GarageBackupMetricsAbsent]   # the restart's gap, both `for:` ≥ 15m
+    window_alerts: [LonghornBackupTargetDown, GarageBackupMetricsAbsent]   # the restart's gap (TargetDown: 10m window + 5m for; Absent: 30m for)
     health:
       http:
         - "http://192.168.2.73:3903/health"
