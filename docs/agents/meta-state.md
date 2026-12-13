@@ -17,8 +17,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-13 wind-down — primary seat).** READ FIRST: the old-scan stopgap PR (branch
-  `fix/old-scan-cr-stopgaps`, opened UNARMED at wind-down: merge-conflict takes a CR PR whose newest push postdates the
+- **⚑ PICKUP (2026-12-13 wind-down — primary seat).** READ FIRST: the old-scan stopgap PR **#4502** (branch
+  `fix/old-scan-cr-stopgaps`, opened UNARMED at wind-down; replay 1168/0, pr-gate 20 gates green; one predicate
+  `pr_reviewable_again` agents/coordinator-scan.sh:924; arm with `gh pr merge 4502 --auto --squash`.
+  Found, NOT fixed: the merge-conflict clause's PR read lacks `body`, so its linked-issue holds never fire live): merge-conflict takes a CR PR whose newest push postdates the
   review; armed major + CR/red → report line, #4362 stays open for the scan island) — read its replay counts, then arm.
   CHECKS DUE: 12-14 nx-02 nvme1 daily writes after the FU-328 tmpfs legs (#4461/#4462/#4463; was 180–250 GB/day); the first
   `coordinate-perstack-*` run on tmpfs Succeeded; Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match` 1 and
