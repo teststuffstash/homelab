@@ -622,3 +622,63 @@ spec:
             # The clone + `devbox install` is not the load (done 14 s after start, 2026-11-20 probe).
             requests: { cpu: "100m", memory: "384Mi" }
             limits: { memory: "2Gi" }
+---
+# island-intake-pipeline — the PUBLISHER of the Islands dashboard (Goal #4409, its production leg):
+# every 15 minutes, `islands/intake/scripts/pipeline-publish.sh` reads every listed platform island's
+# pipeline (islands/intake/specs/pipeline.md) and PUTs it as the one Pushgateway group
+# `island_intake_pipeline` (islands/intake/specs/publish.md). In this file because the read needs the
+# sitting's GitHub identity (Secret intake-git) and nothing else of the sitting: no model, no devbox
+# (git, gh, jq and curl are the image's own), no semaphore, no bucket key.
+#   predicate = none: every tick publishes (the group is replaced whole, so a closed item keeps no series)
+#   edge      = this CronWorkflow, */15; `Forbid` — a run is ~30 s, and a hung one is ended at 600 s
+#   output    = island_intake_pipeline_* (publish timestamp, probe_ok per island, items per state, one
+#               series per item with what it waits on, whether that wait has ended and who moves next)
+#   belts     = the dashboard's "Pipeline read — age" panel (the publish timestamp); the script itself
+#               never fails on a failed read or push (INTAKE-PUBLISH-GROUP) — only a missing token or a
+#               failed clone fails the run
+#   by hand   = `argo -n agent-coordinator submit --from cronworkflow/island-intake-pipeline`
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: island-intake-pipeline
+  namespace: agent-coordinator
+spec:
+  schedules:
+    - "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    serviceAccountName: island-intake
+    activeDeadlineSeconds: 600
+    ttlStrategy: { secondsAfterCompletion: 3600, secondsAfterFailure: 86400 }
+    entrypoint: publish
+    volumes:
+      - { name: work, emptyDir: {} }
+    templates:
+      - name: publish
+        metadata:
+          labels: { app: island-intake-workflow }
+        container:
+          image: registry.teststuff.net/agent-base
+          env:
+            - { name: HOME, value: "/home/devbox" }
+            - name: GH_TOKEN
+              valueFrom: { secretKeyRef: { name: intake-git, key: GH_TOKEN, optional: true } }
+            - { name: PUSHGATEWAY, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
+          volumeMounts:
+            - { name: work, mountPath: /work }
+          command: [bash, -lc]
+          args:
+            - |
+              set -uo pipefail
+              rm -rf /work/homelab
+              [ -n "${GH_TOKEN:-}" ] || { echo "island-intake: GH_TOKEN is empty — Secret intake-git (the homelab-intake App) absent or unsynced; no other identity is used (the pipeline publish)"; exit 1; }
+              _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+              git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "island-intake: clone failed (the pipeline publish)"; exit 1; }
+              cd /work/homelab || exit 1
+              exec bash islands/intake/scripts/pipeline-publish.sh
+          resources:
+            requests: { cpu: "50m", memory: "128Mi" }
+            limits: { memory: "512Mi" }

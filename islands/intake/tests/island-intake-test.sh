@@ -597,7 +597,18 @@ fwd gateway
 
 # ── the CronWorkflow, structurally (the dig's FU-198 pins) ──────────────────────────────────────
 section "island-intake-argo.yaml — shape"
-CW='select(.kind == "CronWorkflow")'
+CW='select(.kind == "CronWorkflow" and .metadata.name == "island-intake")'
+# the file's second CronWorkflow: the Islands dashboard's publisher (Goal #4409's production leg)
+PW='select(.kind == "CronWorkflow" and .metadata.name == "island-intake-pipeline")'
+ypw() { yq -r "$PW | $1" "$YAML" | grep -v -e '^---$' -e '^$'; }
+{ [ "$(ypw '.spec.schedules | join("|")')" = '*/15 * * * *' ] && [ "$(ypw '.spec.concurrencyPolicy')" = Forbid ] \
+    && [ "$(ypw '.spec.workflowSpec.serviceAccountName')" = island-intake ] \
+    && [ "$(ypw '.spec.workflowSpec.templates[0].container.env[] | select(.name == "GH_TOKEN") | .valueFrom.secretKeyRef.name')" = intake-git ] \
+    && [ -n "$(ypw '.spec.workflowSpec.templates[0].container.env[] | select(.name == "PUSHGATEWAY") | .value')" ] \
+    && [ "$(ypw '.spec.workflowSpec.templates[0].synchronization // "none"')" = none ] \
+    && ypw '.spec.workflowSpec.templates[0].container.args[0]' | grep -qx 'exec bash islands/intake/scripts/pipeline-publish.sh' \
+    && [ -f "$REPO/islands/intake/scripts/pipeline-publish.sh" ]; } \
+  && ok "island-intake-pipeline: every 15 min, the intake identity and the Pushgateway, no semaphore; it runs pipeline-publish.sh from the clone" || bad "pipeline publisher" "$(ypw '.spec.schedules')"
 yqw() { yq -r "$CW | $1" "$YAML" | grep -v -e '^---$' -e '^$'; }
 [ "$(yqw '.spec.workflowSpec.synchronization // "none"')" = none ] && ok "no workflow-level semaphore" || bad "FU-198" "workflowSpec.synchronization set"
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization.semaphores != null) | .name')" = intake ] \
@@ -2624,7 +2635,7 @@ erun pass $NOW_AFTER --dry-run; rc=$?
 kill "$EPID" 2>/dev/null; wait "$EPID" 2>/dev/null
 
 # the workflow shape: the `experiments` step runs before the sittings, continues on failure, the workflow still fails
-SPEC='.spec.workflowSpec'
+SPEC='select(.metadata.name == "island-intake") | .spec.workflowSpec'
 steps="$(yq -r "$SPEC.templates[] | select(.name == \"intake-islands\") | .steps | map(.[].name) | join(\" \")" "$YAML")"
 [ "$steps" = "experiments islands sitting experiments-failed" ] && ok "intake-islands runs experiments → islands → sitting → experiments-failed, in that order" || bad "step order" "$steps"
 [ "$(yq -r "$SPEC.templates[] | select(.name == \"intake-islands\") | .steps[0][0].continueOn | [.failed, .error] | join(\",\")" "$YAML")" = true,true ] \
