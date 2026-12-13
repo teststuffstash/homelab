@@ -9,6 +9,7 @@ import time
 
 import httpx
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
@@ -22,6 +23,7 @@ from .codex_catalog import CodexCatalog, catalog_codex
 from .codex_usage import UsagePoll
 from .config import Policy, Settings, load_codex_canary, wire_model
 from .credentials import CredentialResolver, CredentialSource, KubeSecrets
+from .drain import Drain, TrackOpen
 from .go_usage import GoUsagePoll
 from .headroom import Headroom
 from .liveness import KubePods, PodSource
@@ -48,10 +50,17 @@ log = logging.getLogger("gateway.app")
 
 
 async def healthz(request: Request) -> JSONResponse:
+    # GW-HEALTH §The drain on SIGTERM: unchanged while draining — Kubernetes marks a terminating pod not-ready
+    # itself, and a still-passing probe keeps its endpoint `serving` for the terminating-endpoint fallback.
     store: Store = request.app.state.store
     if not store.ping():
         return JSONResponse({"error": {"code": "db-unavailable", "message": "the store does not answer"}}, status_code=503)
     return JSONResponse({"ok": True, "db": store.mode, "release": request.app.state.release})
+
+
+async def livez(request: Request) -> JSONResponse:
+    """GW-HEALTH §Liveness: answered on the event loop, reads nothing — a wedged loop answers nothing; a drain changes nothing."""
+    return JSONResponse({"ok": True})
 
 
 async def catalog_opencode(request: Request) -> JSONResponse:
@@ -265,6 +274,7 @@ def create_app(
             await client.aclose()
             store.close()
 
+    drain = Drain()  # GW-HEALTH §The drain on SIGTERM — __main__'s DrainingServer flips it
     openai_routes = [
         Route("/chat/completions", openai_chat, methods=["POST"]),
         Route("/models", openai_models, methods=["GET"]),
@@ -272,6 +282,7 @@ def create_app(
     app = Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
+            Route("/livez", livez, methods=["GET"]),
             Route("/metrics", metrics, methods=["GET"]),
             Route("/catalog/opencode", catalog_opencode, methods=["GET"]),
             Route("/catalog/openrouter", catalog_openrouter, methods=["GET"]),
@@ -297,11 +308,13 @@ def create_app(
             *[Route("/api/v1" + r.path, r.endpoint, methods=list(r.methods or [])) for r in openai_routes],
         ],
         lifespan=lifespan,
+        middleware=[Middleware(TrackOpen, drain=drain)],
     )
     app.state.settings = settings
     app.state.policy = policy
     app.state.store = store
     app.state.release = settings.release
+    app.state.drain = drain
     app.state.resolver = resolver
     app.state.metrics = m
     app.state.sessions = sessions

@@ -1,4 +1,4 @@
-"""GW-HEALTH — liveness and the store mode (specs/endpoints/health.md). Four tables, one question
+"""GW-HEALTH — liveness, the drain and the store mode (specs/endpoints/health.md). Seven tables here (the eighth, §What a drain lets finish, is tests/test_health_drain.py), one question
 each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (one world — declared here, not per row)."""
 
@@ -209,6 +209,51 @@ async def test_the_probe_needs_no_credential(gw, authorization, expected_status,
         pass
     with when(f"GET /healthz, authorization {authorization}"):
         r = await gw.get("/healthz", headers=headers)
+    with then(f"status = {expected_status}, body = {expected_body}",
+              expected_status={"expected": expected_status, "actual": r.status_code},
+              expected_body={"expected": json.loads(expected_body), "actual": r.json()}):
+        assert r.status_code == expected_status and r.json() == json.loads(expected_body), r.text
+
+
+# -- The drain on SIGTERM --------------------------------------------------------------------------
+DRAIN_ROWS = [
+    pytest.param("serving", 200, BODY, id="a serving gateway answers its normal body"),
+    # unchanged while draining (health.md §The drain on SIGTERM): the whole body equals the serving row's.
+    pytest.param("draining", 200, BODY, id="a draining gateway answers the same — Kubernetes marks it not-ready, the probe keeps it serving ⚖"),
+]
+
+
+async def _probe(app, gw, drain: str, path: str):
+    with given(f"drain {drain}" + (": the gateway received SIGTERM (its Drain is entered — the state "
+                                   "DrainingServer.handle_exit(SIGTERM) flips)" if drain == "draining" else ": no SIGTERM")):
+        if drain == "draining":
+            app.state.drain.begin()
+    with when(f"GET {path}, drain {drain}"):
+        return await gw.get(path)
+
+
+@pytest.mark.parametrize(("drain", "expected_status", "expected_body"), DRAIN_ROWS)
+async def test_the_drain_on_sigterm(app, gw, drain, expected_status, expected_body):
+    world()
+    r = await _probe(app, gw, drain, "/healthz")
+    with then(f"status = {expected_status}, body = {expected_body}",
+              expected_status={"expected": expected_status, "actual": r.status_code},
+              expected_body={"expected": json.loads(expected_body), "actual": r.json()}):
+        assert r.status_code == expected_status and r.json() == json.loads(expected_body), r.text
+
+
+# -- Liveness --------------------------------------------------------------------------------------
+LIVEZ = '{"ok": true}'
+LIVEZ_ROWS = [
+    pytest.param("serving", 200, LIVEZ, id="the event loop answers"),
+    pytest.param("draining", 200, LIVEZ, id="a drain changes nothing"),
+]
+
+
+@pytest.mark.parametrize(("drain", "expected_status", "expected_body"), LIVEZ_ROWS)
+async def test_liveness(app, gw, drain, expected_status, expected_body):
+    world()
+    r = await _probe(app, gw, drain, "/livez")
     with then(f"status = {expected_status}, body = {expected_body}",
               expected_status={"expected": expected_status, "actual": r.status_code},
               expected_body={"expected": json.loads(expected_body), "actual": r.json()}):

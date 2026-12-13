@@ -88,6 +88,7 @@ received** (URL, headers, body) as much as on the response the gateway returned.
 | `upstream-down` | the connection fails before any byte is sent (refused / DNS / reset — not a timeout) | 502 `upstream-unreachable` rows on every rail |
 | `upstream-stream-truncated` | `upstream-stream` cut after its first event: no usage, no terminal event (`data: [DONE]` / `message_stop`) | the stream-completeness rows (`no-terminal`) |
 | `upstream-stream-cut` | the status and a first chunk arrive, then the read fails (`RailTransport.cut[rail]` = `timeout` → `ReadTimeout`, `transport-error` → `RemoteProtocolError`) | the `timeout` / `transport-error` completeness rows |
+| `upstream-stream-held` | `upstream-stream` (openai dialect) whose FIRST answer sends its first chunk, then holds the rest until the row releases them (or never); later answers are sent at once (`tests/test_health_drain.py` `HeldGo`) | the drain rows ([GW-HEALTH §What a drain lets finish](../endpoints/health.md#what-a-drain-lets-finish)) |
 
 ## The codex rail's fakes (`tests/_codex_world.py`)
 

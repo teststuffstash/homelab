@@ -26,7 +26,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
-| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
+| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
 | [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
 | [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
@@ -219,6 +219,16 @@ held — the typed defer `tiers-underived`, `retry_after_s` the policy's `defer_
 the role's next rail; every rail held answers that defer, so a gateway on an empty store defers every session
 until its first derivation lands. A tier a derived rail holds no list for is passed over on that rail. The last
 good derivation is stored and a restart on a file store dispatches from it at once.
+**A draining gateway admits nothing** ([GW-HEALTH §The drain on SIGTERM](health.md#the-drain-on-sigterm)): once the
+process has received SIGTERM, every `POST /sessions` that passes the caller check and the body check answers the
+typed defer `draining`, `retry_after_s` the policy's `defer_retry_s` (60) — no walk runs, no session is minted.
+⚖ After those checks, not before: a refused caller or a malformed body is refused the same while draining, so
+the drain never turns a refusal into a wait; the alternative, deferring before the caller check, would answer
+an unauthenticated caller with a 200. ⚖ The wait is `defer_retry_s`, the full rail's wait: by then the
+caller's next ask reaches a ready pod where one exists (Kubernetes marks the terminating pod not-ready, [GW-HEALTH](health.md#the-drain-on-sigterm));
+the alternative, the drain's remaining budget (up to 600 s), would idle a caller for a drain it does not need to
+outwait. The data plane, `POST /sessions/{id}/env`, `/outcome`, `GET` and `DELETE` of sessions already admitted
+are served as before.
 
 #### The policy walk
 
@@ -461,6 +471,22 @@ Legend: `active`, `credential` as in [§The policy walk](#the-policy-walk) (`ant
 |---|---|---|---|---|---|---|---|---|
 | a well-formed request that must wait | policy-default | worker | 0/3/20 | all resolve | 200 | — | defer | — |
 | the kube API is away while resolving the credential | policy-default | reviewer | 0/0/0 | anthropic_ref transient fault | 503 | credential-transient | — | 20 |
+
+#### A draining gateway admits nothing
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** — no rail is full, every credential
+resolves: a gateway not draining dispatches.
+Legend: `drain` = the process's state (`serving` = no SIGTERM; `draining` = SIGTERM received);
+`body` = the `POST /sessions` body (`worker` = `{stack: platform, role: worker, task}`; `not JSON` =
+an undecodable body); `status?` = the HTTP status; `decision?` = the answer's `decision`;
+`reason?` = the defer's `reason`, or the error code of a non-200; `retry_after_s?` = the defer's
+`retry_after_s`.
+
+| description | drain | body | status? | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|
+| a serving gateway dispatches | serving | worker | 200 | dispatch | — | — |
+| a draining gateway defers every admission ⚖ | draining | worker | 200 | defer | draining | 60 |
+| a malformed body is refused while draining, never deferred ⚖ | draining | not JSON | 400 | — | malformed-body | — |
 
 #### Counting
 
