@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable
 
 import httpx
 from starlette.applications import Starlette
@@ -319,3 +320,71 @@ def create_app(
     app.state.orcatalog = orcatalog
     app.state.tier_derivation = tier_derivation
     return app
+
+
+UNREADY = {"error": {"code": "db-unavailable", "message": "the store has not answered since start — the pod stays unready"}}
+
+
+class StoreGate:
+    """GW-HEALTH §A Postgres store is waited for (Goal homelab#4465 pin 6): under a postgresql:// GATEWAY_DB
+    the gateway does NOT fail open. Until the store answers, every path — `/healthz` included — answers
+    503 `db-unavailable` (the readiness probe keeps the pod out of the Service, so the other replica
+    serves), and a retry loop pings the store every `retry_s`. On the first answer the real app is built
+    (its constructors read the store) and its lifespan entered; from then on every request is its."""
+
+    def __init__(self, store: Store, build: Callable[[], Starlette], retry_s: float = 5.0):
+        self.store = store
+        self._build = build
+        self.retry_s = retry_s
+        self.app: Starlette | None = None
+        self._task: asyncio.Task | None = None
+        self._stack: contextlib.AsyncExitStack | None = None
+
+    async def start(self) -> None:
+        self._stack = contextlib.AsyncExitStack()
+        self._task = asyncio.create_task(self._wait(), name="store-gate")
+
+    async def _wait(self) -> None:
+        while not await asyncio.to_thread(self.store.ping):
+            await asyncio.sleep(self.retry_s)
+        app = self._build()
+        assert self._stack is not None
+        await self._stack.enter_async_context(app.router.lifespan_context(app))
+        self.app = app
+        log.info("store gate: the store answers — serving")
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+        if self._stack is not None:
+            await self._stack.aclose()  # the real app's lifespan closes the store
+        if self.app is None:
+            self.store.close()
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "lifespan":
+            while True:
+                message = await receive()
+                if message["type"] == "lifespan.startup":
+                    await self.start()
+                    await send({"type": "lifespan.startup.complete"})
+                elif message["type"] == "lifespan.shutdown":
+                    await self.stop()
+                    await send({"type": "lifespan.shutdown.complete"})
+                    return
+        if self.app is None:
+            if scope["type"] == "http":
+                await JSONResponse(UNREADY, status_code=503)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+def create_served_app(settings: Settings, store: Store | None = None, retry_s: float = 5.0, **kwargs):
+    """The process's app (`__main__`): a SQLite store serves `create_app` at once (its fail-open already
+    decided at open); a Postgres store is served behind the StoreGate until it answers."""
+    store = store or Store(settings.db_path)
+    if store.mode != "postgres":
+        return create_app(settings, store=store, **kwargs)
+    return StoreGate(store, lambda: create_app(settings, store=store, **kwargs), retry_s)

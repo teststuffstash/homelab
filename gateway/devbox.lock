@@ -85,6 +85,34 @@
       "last_modified": "2026-10-14T08:20:44Z",
       "resolved": "github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a?lastModified=1791966044&narHash=sha256-t1hT8UW97rFCWCJO7%2FpClvu0AhLN5V3uir2M0ic4w%2FQ%3D"
     },
+    "glibcLocales@latest": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#glibcLocales",
+      "source": "devbox-search",
+      "version": "2.44-57",
+      "systems": {
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/pbgiqbswqbvil4d6ywj74cxnndzb48ca-glibc-locales-2.44-57",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/pbgiqbswqbvil4d6ywj74cxnndzb48ca-glibc-locales-2.44-57"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/rr187hlabvpgqfvq1q90c76w0di1zhzl-glibc-locales-2.44-57",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/rr187hlabvpgqfvq1q90c76w0di1zhzl-glibc-locales-2.44-57"
+        }
+      }
+    },
     "lychee@latest": {
       "last_modified": "2026-10-02T22:55:44Z",
       "resolved": "github:NixOS/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679#lychee",
@@ -135,7 +163,7 @@
     },
     "nodejs@22": {
       "last_modified": "2026-10-02T22:55:44Z",
-      "plugin_version": "0.0.5",
+      "plugin_version": "0.0.6",
       "resolved": "github:NixOS/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679#nodejs_22",
       "source": "devbox-search",
       "version": "22.23.3",
@@ -169,6 +197,152 @@
             }
           ],
           "store_path": "/nix/store/qshvhyv92g772jjsm2zrgzxc4ai4iqfx-nodejs-22.23.3"
+        }
+      }
+    },
+    "postgresql@18": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "plugin_version": "0.0.2",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#postgresql",
+      "source": "devbox-search",
+      "version": "18.7",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/1d3mwn5jnzxp5bljcfih0bk34a8dzwzk-postgresql-18.7",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/hq7002ma2ca7xfssczln34420kcfy9i2-postgresql-18.7-man",
+              "default": true
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/ln0p5i7w2946brmwgrjxzkx3vqwlj9dg-postgresql-18.7-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/7l87hgljqc7691j7h88lww2lzci3f8pk-postgresql-18.7-doc"
+            },
+            {
+              "name": "jit",
+              "path": "/nix/store/3vxshnf2ldirwq94r22zjnbcqik642dr-postgresql-18.7-jit"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/nml168cj5r4fsbv7wy4s74b9c9zqj3g3-postgresql-18.7-lib"
+            },
+            {
+              "name": "plperl",
+              "path": "/nix/store/d0z4bzvq6k1fgqggpqgmsmn4mgqx6m57-postgresql-18.7-plperl"
+            },
+            {
+              "name": "plpython3",
+              "path": "/nix/store/b86kbpk2zk0qixbnxgw36r59dygng45d-postgresql-18.7-plpython3"
+            },
+            {
+              "name": "pltcl",
+              "path": "/nix/store/hvikdcw81qy276c0pjr3hn2cmxkymxf0-postgresql-18.7-pltcl"
+            }
+          ],
+          "store_path": "/nix/store/1d3mwn5jnzxp5bljcfih0bk34a8dzwzk-postgresql-18.7"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/cnggj4d48xrl91anpkz2zivgv1mfcsl1-postgresql-18.7",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/6zyny37zhq5dgpm88r46rdlvp1ryrssm-postgresql-18.7-man",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/0hscmv6hk4436fdj3631zg54pnayxfif-postgresql-18.7-debug"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/cx2sdlfiai6kggkfflpc8ipgjypp0zy8-postgresql-18.7-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/gkrj5lr4zr6sa4izd1xyn7x8aw05r2d0-postgresql-18.7-doc"
+            },
+            {
+              "name": "jit",
+              "path": "/nix/store/cixdvwxsyxy7i2am9v2mj1g4v2v5940l-postgresql-18.7-jit"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/5mghdw4dzxq3c6qzziayk65k1l6xsxk8-postgresql-18.7-lib"
+            },
+            {
+              "name": "plperl",
+              "path": "/nix/store/hf2s7023dfrr2lzvilc4sbz8zw3m94n0-postgresql-18.7-plperl"
+            },
+            {
+              "name": "plpython3",
+              "path": "/nix/store/srmr0zx8i24rz0j77siv9s04fw4q0xf3-postgresql-18.7-plpython3"
+            },
+            {
+              "name": "pltcl",
+              "path": "/nix/store/gx9b88n01dwahwz7jqwzmq1ih0f26arh-postgresql-18.7-pltcl"
+            }
+          ],
+          "store_path": "/nix/store/cnggj4d48xrl91anpkz2zivgv1mfcsl1-postgresql-18.7"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/0kmncvhd3fwlqvi8qgkg3zmk7y914yhs-postgresql-18.7",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/vbj4l2s170m41j44q5bbcbb4svxggz1v-postgresql-18.7-man",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/7m4r2ild1j59b5y1vpzv71a90iihxghy-postgresql-18.7-debug"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/58i7pgfwy4ai65ba3h2b028qjlvrdmd6-postgresql-18.7-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/3yhdq1f1ydngggmsvaakwclkl88vqfgd-postgresql-18.7-doc"
+            },
+            {
+              "name": "jit",
+              "path": "/nix/store/brhh0x0ycci8zs4d5z0pgqzyxvdw1zv7-postgresql-18.7-jit"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/9x854l47pjq7jyr4yr6b3gnpph256g6f-postgresql-18.7-lib"
+            },
+            {
+              "name": "plperl",
+              "path": "/nix/store/ldy1205dw1gk8aa231dpxhcc6sj19vsj-postgresql-18.7-plperl"
+            },
+            {
+              "name": "plpython3",
+              "path": "/nix/store/xzwwm7w7id51s8syrx9j41syh33fj4sg-postgresql-18.7-plpython3"
+            },
+            {
+              "name": "pltcl",
+              "path": "/nix/store/43zk1bliyfgxb92w7jypg6p83r237zyw-postgresql-18.7-pltcl"
+            }
+          ],
+          "store_path": "/nix/store/0kmncvhd3fwlqvi8qgkg3zmk7y914yhs-postgresql-18.7"
         }
       }
     },

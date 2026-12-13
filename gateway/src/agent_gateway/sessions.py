@@ -829,13 +829,19 @@ class SessionService:
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
                       caller=adm.caller, canary_provider=adm.canary[1] if adm.canary else None)
         who = adm.caller or "(unauthenticated)"
+        # GW-STORE §One cap across processes: the walk's active_count read is a pre-check; the slot is taken
+        # here, counted and inserted in one locked transaction, so a second gateway on the same store
+        # (or a concurrent admission in this one) cannot take the rail's last slot twice.
+        cap = self.policy.rails[rail].max_sessions
         if adm.bind is not None:
             # GW-SESSIONS-PULL: nothing credential-shaped leaves in this answer — the token is minted
             # at the pull, so the row holds the unminted placeholder no token hashes to.
-            row = self.store.create_session(
-                **common, token_hash=UNMINTED_PREFIX + sid, bind_namespace=adm.bind.namespace,
+            row = self.store.create_session_capped(
+                cap, now, **common, token_hash=UNMINTED_PREFIX + sid, bind_namespace=adm.bind.namespace,
                 bind_serviceaccount=adm.bind.serviceaccount, bind_pod=adm.bind.pod,
             )
+            if row is None:
+                return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
             log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
@@ -852,7 +858,9 @@ class SessionService:
                 "rail_choice": choice,
             })
         token = new_token()
-        row = self.store.create_session(**common, token_hash=token_hash(token))
+        row = self.store.create_session_capped(cap, now, **common, token_hash=token_hash(token))
+        if row is None:
+            return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")

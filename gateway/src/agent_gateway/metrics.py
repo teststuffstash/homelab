@@ -10,7 +10,7 @@ request without a valid caller token, admitted under `observe` or refused under 
 `gateway_subscription_utilization{rail,window}` + `gateway_subscription_reset_seconds{rail,window}`
 (gauges, last seen on the subscription rail's `anthropic-ratelimit-unified-*` response headers; on the
 codex rail the last ACCEPTED headroom report's windows — GW-CODEX-HEADROOM §Gauges).
-`gateway_db_mode{mode}` (gauge — 1 for the store mode the gateway opened at start, 0 for the other; GW-METRICS).
+`gateway_db_mode{mode}` (gauge — 1 for the store mode the gateway opened at start, 0 for the others; GW-METRICS).
 `gateway_cells_cooled{rail}` + `gateway_credentials_rejected{rail}` (gauges — the admission's transport
 facts, sessions.md §Capacity) and `gateway_requests_incomplete_total{rail,dialect,reason,traffic}` (a 2xx whose
 body stopped before its end, GW-RAIL-*).
@@ -38,7 +38,7 @@ CP_REASONS = ("absent", "invalid", "review-transient")
 INCOMPLETE_REASONS = ("no-terminal", "timeout", "transport-error", "client-closed")
 STRIKE_SOURCES = ("outcome", "gateway")
 PROBE_OUTCOMES = ("cleared", "rejected", "inconclusive")
-DB_MODES = ("pvc", "memory")  # GW-METRICS §gateway_db_mode — the store modes (store.py Store.mode, glossary §store mode)
+DB_MODES = ("pvc", "memory", "postgres")  # GW-METRICS §gateway_db_mode — the store modes (store.py Store.mode, glossary §store mode)
 # GW-CODEX-HEADROOM §Poll — codex_usage.OUTCOMES (not imported: codex_usage imports nothing from here, but the
 # label set is the schema's, spelled once per side like the others)
 POLL_OUTCOMES = ("accepted", "quota-invalid", "quota-time-invalid", "quota-out-of-order", "credential-unresolved",
@@ -145,7 +145,7 @@ class Metrics:
         self._release = release
 
     def bind_db_mode(self, mode: Callable[[], str]) -> None:
-        """GW-METRICS §gateway_db_mode: the store mode (`pvc` or `memory`) the gateway opened at start."""
+        """GW-METRICS §gateway_db_mode: the store mode (`pvc`, `memory` or `postgres`) the gateway opened at start."""
         self._db_mode = mode
 
     def bind_active_sessions(self, source: Callable[[], dict[str, int]]) -> None:
@@ -396,7 +396,7 @@ class Metrics:
             # Both modes render on every gateway, the inactive one at 0 — a series born at 1 on a fail-open pod
             # would be indistinguishable from one never scraped (GW-METRICS §gateway_db_mode).
             db_mode = self._db_mode()
-            lines += ["# HELP gateway_db_mode The store mode the gateway opened at start: 1 for the active mode, 0 for the other (GW-METRICS).",
+            lines += ["# HELP gateway_db_mode The store mode the gateway opened at start: 1 for the active mode, 0 for the others (GW-METRICS).",
                       "# TYPE gateway_db_mode gauge"]
             lines += [f"gateway_db_mode{_fmt_labels({'mode': mode})} {1 if db_mode == mode else 0}" for mode in DB_MODES]
             lines += ["# HELP gateway_build_info The release the process started as (the value /healthz answers): 1, set once (GW-METRICS).",

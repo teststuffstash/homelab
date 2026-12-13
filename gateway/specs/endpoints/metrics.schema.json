@@ -810,10 +810,10 @@
       "type": "gauge",
       "labels": {
         "mode": {
-          "enum": ["pvc", "memory"]
+          "enum": ["pvc", "memory", "postgres"]
         }
       },
-      "description": "1 for the store mode the gateway opened at start, 0 for the other — set once per process; GatewayStoreMemoryMode reads it (GW-METRICS)",
+      "description": "1 for the store mode the gateway opened at start, 0 for the others — set once per process; GatewayStoreMemoryMode reads it (GW-METRICS)",
       "x-requirements": [
         "GW-METRICS"
       ]

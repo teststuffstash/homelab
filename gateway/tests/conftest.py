@@ -52,7 +52,7 @@ from agent_gateway.config import Policy, Settings
 from agent_gateway.credentials import StaticSecrets
 from agent_gateway.liveness import StaticPods
 from agent_gateway.pull import StaticTokenReviews
-from agent_gateway.store import Store
+from agent_gateway.store import Store, is_postgres
 
 # Store template (test-speed only; production Store is untouched). A Store opened on a NEW file
 # applies _SCHEMA in one transaction (Store._apply_schema) — still ~40 ms per test for its commit's
@@ -83,7 +83,7 @@ def _store_template() -> str:
 
 
 def _store_init_from_template(self: Store, path: str) -> None:
-    if path != ":memory:" and not os.path.exists(path):
+    if path != ":memory:" and not is_postgres(path) and not os.path.exists(path):  # a postgresql:// URI takes the real path
         with contextlib.suppress(OSError):
             shutil.copyfile(_store_template(), path)
     _store_init(self, path)

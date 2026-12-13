@@ -148,6 +148,7 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 | [GW-CODEX-OAUTH](endpoints/openai-responses.md#gw-codex-oauth) | openai-responses | the OAuth lifecycle behind the persistence interface (gateway-local SQLite in production, a FAKE store in tests) |
 | [GW-METRICS](endpoints/metrics.md#gw-metrics) | metrics | the `gateway_*` families and their bounded labels |
 | [GW-HEALTH](endpoints/health.md#gw-health) | health | liveness and the store mode |
+| [GW-STORE](endpoints/health.md#gw-store) | health | one store interface, two backends (SQLite, Postgres), selected by `GATEWAY_DB`; the rail cap counted once across processes |
 | [GW-CATALOG-GO](endpoints/catalog.md#gw-catalog-go) | catalog | the Go catalog's refresh: the two vendor sources read on a schedule, the strict parse, the last good snapshot kept across a restart, what a fetch sends, the families |
 | [GW-CATALOG-GO-PARSE](endpoints/catalog.md#gw-catalog-go-parse) | catalog | what the Go catalog's two reads say — the model's dialect, the page's limits, fees, peak hours and shares, the cost rows, the view's shape — and the policy's plan (no vendor fact in the policy) |
 | [GW-CATALOG-OR](endpoints/catalog.md#gw-catalog-or) | catalog | the OpenRouter rail's registry — the weekly ranking ∩ AA-benched, each candidate's endpoints, the persisted snapshot, the view's `pinnable` / `floor` verdict per harness |

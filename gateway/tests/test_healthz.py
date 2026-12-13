@@ -1,22 +1,26 @@
-"""GW-HEALTH — liveness and the store mode (specs/endpoints/health.md). Four tables, one question
+"""GW-HEALTH — liveness and the store mode (specs/endpoints/health.md). Six tables, one question
 each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (one world — declared here, not per row)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import sqlite3
+import time
+import uuid
 
 import httpx
 import pytest
 
-from agent_gateway.app import create_app
+from agent_gateway.app import create_app, create_served_app
 from agent_gateway.config import Settings
 from agent_gateway.store import Store
 
+from . import _pg
 from .conftest import (
     POLICY_FIXTURE,
     UPSTREAM_BASES,
@@ -62,6 +66,7 @@ STATE_ROWS = [
     pytest.param("missing-dir", "memory", FAIL_OPEN, id="the PVC is missing — fail open ⚖"),
     pytest.param("read-only", "memory", FAIL_OPEN, id="the PVC is read-only — fail open ⚖"),
     pytest.param("corrupt", "memory", FAIL_OPEN, id="the DB file is corrupt — fail open ⚖"),
+    pytest.param("postgres", "postgres", "db: postgres", id="a postgresql:// URI that answers is the postgres store"),
 ]
 
 
@@ -69,8 +74,10 @@ STATE_ROWS = [
 async def test_which_store_the_gateway_runs_on(tmp_path, policy, secrets, caplog, store_state, expected_db, expected_log_prefix):
     world()
     caplog.set_level(logging.INFO, logger="gateway.store")
-    path = str(tmp_path / "data" / "gateway.db")
-    with given(f"store_state {store_state}: the DB path (GATEWAY_DB=<tmp>/data/gateway.db)"):
+    path = _pg.fresh_db() if store_state == "postgres" else str(tmp_path / "data" / "gateway.db")
+    # the line names the database (Postgres: user, host, port, name — the URI's query never appears), else the path
+    named = path.split("?")[0].rsplit("/", 1)[1] if store_state == "postgres" else path
+    with given(f"store_state {store_state}: GATEWAY_DB={'a postgresql:// URI to a fresh database' if store_state == 'postgres' else '<tmp>/data/gateway.db'}"):
         if store_state == "file":
             (tmp_path / "data").mkdir()
         elif store_state == "read-only":
@@ -91,12 +98,79 @@ async def test_which_store_the_gateway_runs_on(tmp_path, policy, secrets, caplog
             if store_state == "read-only":
                 os.chmod(tmp_path / "data", 0o755)
     lines = [rec.getMessage() for rec in caplog.records]
-    line = next((ln for ln in lines if ln.startswith("db: ")), "")
+    # the gateway's own line: a first-in-process run also logs the suite's store template being built (conftest)
+    line = next((ln for ln in lines if ln.startswith("db: ") and named in ln), next((ln for ln in lines if ln.startswith("db: ")), ""))
     with then(f"200 {{ok: true, db: {expected_db}}}; the store log line starts {expected_log_prefix!r} and names the path",
               expected_db={"expected": expected_db, "actual": r.json().get("db")},
               expected_log_prefix={"expected": expected_log_prefix, "actual": line[: len(expected_log_prefix)], "line": line}):
         assert r.status_code == 200 and r.json().get("db") == expected_db and set(r.json()) == {"ok", "db", "release"}, r.text
-        assert line.startswith(expected_log_prefix) and path in line, lines
+        assert line.startswith(expected_log_prefix) and named in line, lines
+
+
+# -- A Postgres store is waited for, never failed open --------------------------------------------
+UNAVAILABLE = "db: postgres — UNAVAILABLE, the gateway stays unready until the store answers"
+PASSWORD = "pw-never-logged"
+WAIT_ROWS = [
+    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", UNAVAILABLE,
+                 id="a database that does not answer keeps the pod unready — no fail-open ⚖"),
+    pytest.param("created after start", "200 postgres", "200", "db: postgres", id="the pod turns ready once the database answers"),
+]
+
+
+def _answer(r: httpx.Response, field: str | None = None) -> str:
+    if r.status_code != 200:
+        return f"{r.status_code} {err(r)}"
+    return f"200 {r.json()[field]}" if field else "200"
+
+
+@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_log_prefix"), WAIT_ROWS)
+async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets, pods, caplog, database, expected_healthz, expected_metrics,
+                                                                expected_log_prefix):
+    world()
+    caplog.set_level(logging.INFO, logger="gateway.store")
+    name = "t_" + uuid.uuid4().hex[:16]
+    uri = _pg.uri(name, password=PASSWORD)
+    with given(f"database {database}: GATEWAY_DB = a postgresql:// URI (with a password) to database {name}, which does not exist at start"):
+        pass
+    settings = Settings.from_env({"GATEWAY_POLICY": str(POLICY_FIXTURE), "GATEWAY_DB": uri, "OPENCODE_GO_API_KEY": "go-key-for-tests-only",
+                                  "ANTHROPIC_UPSTREAM": UPSTREAM_BASES["anthropic"], "OPENROUTER_UPSTREAM": UPSTREAM_BASES["openrouter"],
+                                  "OPENCODE_GO_UPSTREAM": UPSTREAM_BASES["opencode"], "GATEWAY_GO_CATALOG_REFRESH_S": "0",
+                                  "GATEWAY_OR_CATALOG_REFRESH_S": "0"})
+    fakes = RailTransport({rail: FakeUpstream(rail) for rail in UPSTREAM_BASES}, UPSTREAM_BASES)
+    with when("the gateway starts on that URI (the store retried every 50 ms), then GET /healthz and GET /metrics"
+              + (" — the database created after the first /healthz" if database == "created after start" else "")):
+        app = create_served_app(settings, retry_s=0.05, policy=policy, source=secrets, client=httpx.AsyncClient(transport=fakes),
+                                reprobe_every_s=0, pods=pods)
+        await app.start()
+        try:
+            async with _client(app) as c:
+                r = await c.get("/healthz")
+                if database == "created after start":
+                    _pg.create_db(name)
+                    deadline = time.monotonic() + 10
+                    while r.status_code != 200 and time.monotonic() < deadline:
+                        await asyncio.sleep(0.05)
+                        r = await c.get("/healthz")
+                else:
+                    await asyncio.sleep(0.3)  # several retries pass: the answer does not change
+                    r = await c.get("/healthz")
+                with quiet():
+                    m = await c.get("/metrics")
+        finally:
+            await app.stop()
+    lines = [rec.getMessage() for rec in caplog.records]
+    line = next((ln for ln in reversed(lines) if ln.startswith("db: ")), "")
+    leaked = [ln for ln in lines if PASSWORD in ln]
+    healthz, metrics = _answer(r, "db"), _answer(m)
+    with then(f"healthz = {expected_healthz}, metrics = {expected_metrics}; the last store line starts {expected_log_prefix!r}, "
+              "names the database, and no line carries the URI's password",
+              expected_healthz={"expected": expected_healthz, "actual": healthz},
+              expected_metrics={"expected": expected_metrics, "actual": metrics},
+              expected_log_prefix={"expected": expected_log_prefix, "actual": line[: len(expected_log_prefix)], "line": line},
+              password_lines={"expected": [], "actual": leaked}):
+        assert (healthz, metrics) == (expected_healthz, expected_metrics), (r.text, m.status_code)
+        assert line.startswith(expected_log_prefix) and name in line, lines
+        assert leaked == []
 
 
 # -- The answer names the running release ---------------------------------------------------------
@@ -130,7 +204,17 @@ async def _restart(policy, secrets, path: str, store: str, migrate: bool = False
         async with _client(app1) as c:
             doc = await open_session(c)
         app1.state.store.close()
-    if migrate:
+    if migrate and store == "postgres":
+        import psycopg
+
+        with psycopg.connect(path, autocommit=True) as db:
+            for table in ("sessions", "requests"):
+                for col in ("tokens_cache_read", "tokens_cache_write"):
+                    db.execute(f"ALTER TABLE {table} DROP COLUMN {col}")
+            cols = [r[0] for r in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'sessions' ORDER BY ordinal_position")]
+        with given(f"schema_at_restart 2026-10-16: tokens_cache_read / tokens_cache_write dropped from sessions and requests — sessions columns now {cols}"):
+            pass
+    elif migrate:
         db = sqlite3.connect(path)
         for table in ("sessions", "requests"):
             for col in ("tokens_cache_read", "tokens_cache_write"):
@@ -154,13 +238,14 @@ async def _restart(policy, secrets, path: str, store: str, migrate: bool = False
 RESTART_ROWS = [
     pytest.param("memory", 0, "401 session-unknown", id="a memory store forgets on restart"),
     pytest.param("pvc", 1, "200", id="a PVC store remembers"),
+    pytest.param("postgres", 1, "200", id="a Postgres store remembers"),
 ]
 
 
 @pytest.mark.parametrize(("store", "expected_active_after", "expected_ride_after"), RESTART_ROWS)
 async def test_what_survives_a_restart(tmp_path, policy, secrets, store, expected_active_after, expected_ride_after):
     world()
-    path = ":memory:" if store == "memory" else str(tmp_path / "gateway.db")
+    path = {"memory": ":memory:", "postgres": None}.get(store, str(tmp_path / "gateway.db")) or _pg.fresh_db()
     active, r, _ = await _restart(policy, secrets, path, store)
     ride = str(r.status_code) + (f" {err(r)}" if r.status_code != 200 else "")
     with then(f"active_after = {expected_active_after}, ride_after = {expected_ride_after}",
@@ -172,6 +257,7 @@ async def test_what_survives_a_restart(tmp_path, policy, secrets, store, expecte
 # -- An older schema is migrated on open -----------------------------------------------------------
 MIGRATION_ROWS = [
     pytest.param("pvc", "2026-10-16", 1, 1, 0, 0, id="a PVC store from before the cache columns is migrated"),
+    pytest.param("postgres", "2026-10-16", 1, 1, 0, 0, id="a Postgres store from before the cache columns is migrated"),
 ]
 
 
@@ -181,7 +267,8 @@ async def test_an_older_schema_is_migrated_on_open(tmp_path, policy, secrets, st
                                                    expected_tokens_cache_read, expected_tokens_cache_write):
     world()
     assert schema_at_restart == "2026-10-16"  # the one older schema this row knows how to build
-    active, r, row = await _restart(policy, secrets, str(tmp_path / "gateway.db"), store, migrate=True)
+    path = _pg.fresh_db() if store == "postgres" else str(tmp_path / "gateway.db")
+    active, r, row = await _restart(policy, secrets, path, store, migrate=True)
     got = {"expected_active_after": active, "expected_requests": row.get("requests"),
            "expected_tokens_cache_read": row.get("tokens_cache_read"), "expected_tokens_cache_write": row.get("tokens_cache_write")}
     want = {"expected_active_after": expected_active_after, "expected_requests": expected_requests,
