@@ -332,6 +332,10 @@ closes.
 
 #### The relay seam: the stream ends
 
+A transport fault mid-stream is **sanitised**: the stream ends at the bytes already relayed, the
+outcome is the fixed `transport-error`, and the fault's own text reaches neither the observation, the
+client's bytes nor any log line.
+
 Legend: `chunks` as above; `bytes_out?` = what reached the consumer (`none` = not a byte of it);
 `pulled?` = the chunks pulled from upstream (`all`; `the first chunk only`); `closes?` = upstream
 closes.
@@ -687,8 +691,10 @@ own account (the operator ruling of 2026-10-19: the account is enrolled in the g
 reader holds its token). Every `poll_interval_s` (policy, required, a finite number strictly above 0
 — else a `PolicyError` at load — and strictly below `max_age_s` so a healthy schedule never goes
 stale ⚖) one `GET CODEX_USAGE_URL` (no default; unset = no poll, the
-rail stays `quota-unknown`) goes out with `authorization: Bearer <access_token>` and
-`chatgpt-account-id`, through `Lifecycle.acquire()` — so a poll inside the refresh margin rotates
+rail stays `quota-unknown`) goes out with `authorization: Bearer <access_token>`,
+`chatgpt-account-id` and `accept: application/json`; the first poll goes out as soon as the
+schedule starts, before the first interval ⚖ (a restart needs a fresh observation — the alternative,
+waiting one interval, leaves the rail `quota-unknown` that long). Each poll goes through `Lifecycle.acquire()` — so a poll inside the refresh margin rotates
 the credential exactly like a request would, under the same lock. The answer is translated into a
 [headroom report](../glossary.md#headroom-report) (`source: poll`, `observed_at` = now):
 `rate_limit.limit_reached || !allowed` → `limited`; each of `primary_window` / `secondary_window` →
