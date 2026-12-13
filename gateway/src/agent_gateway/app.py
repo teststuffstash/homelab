@@ -28,9 +28,10 @@ from .credentials import CredentialResolver, CredentialSource, KubeSecrets
 from .drain import Drain, TrackOpen
 from .go_usage import GoUsagePoll
 from .headroom import Headroom
+from .leader import Leadership, Loops
 from .liveness import KubePods, PodSource
 from .logging import register_literal
-from .metrics import Metrics
+from .metrics import Metrics, subscription_source
 from .orcatalog import OpenRouterCatalog
 from .providers import UNATTRIBUTED, EndpointSnapshot
 from .proxy import Proxy, anthropic_messages, openai_chat, openai_models
@@ -44,7 +45,7 @@ from .sessions import (
     post_session_outcome,
     post_sessions,
 )
-from .store import Store
+from .store import Store, is_postgres
 from .tierview import TierDerivation
 from .wire import WireProbe, WireRecorder, load_declarations, wire_index, wire_member
 
@@ -110,19 +111,21 @@ async def metrics(request: Request) -> PlainTextResponse:
 
 
 def outage_safe(fn, ride, store: Store, empty):
-    """GW-STORE-OUTAGE §/metrics through an outage: a /metrics source that reads the store answers its last good value
+    """GW-STORE-OUTAGE (/metrics through an outage): a /metrics source that reads the store answers its last good value
     while the outage flag is set (no store call), or when the store stops answering during the read (the flag is set);
-    `empty` before any good read ⚖ — the alternative, dropping the series, reads as a gateway that never had them."""
-    last = [empty]
+    `empty` before any good read ⚖ — the alternative, dropping the series, reads as a gateway that never had them.
+    The last good value is kept per call arguments: a family renderer called as leader and as follower (GW-LEADER)
+    answers an outage with the last value of the SAME role, so a follower never replays a leader's gauges."""
+    last: dict = {}
 
     def call(*args):
         if not ride.down:
             try:
-                last[0] = fn(*args)
-                return last[0]
+                last[args] = fn(*args)
+                return last[args]
             except store.unavailable as e:
                 ride.lost(e, "a /metrics read")
-        return last[0]
+        return last.get(args, empty)
 
     return call
 
@@ -157,6 +160,7 @@ def create_app(
     reprobe_every_s: float = 30.0,
     pods: PodSource | None = None,
     drain: Drain | None = None,
+    leader_retry_s: float | None = None,
 ) -> Starlette:
     policy = policy or Policy.load(settings.policy_path)
     register_literal(settings.opencode_go_api_key)  # the Go key has no recognisable shape — GW-REDACT masks it by value
@@ -239,10 +243,6 @@ def create_app(
     codex = (CodexRail(policy.rails["codex"], clock, codex_backend, settings.upstreams.get("codex", ""), store)
              if "codex" in policy.rails else None)
     sessions.codex = codex
-    if codex is not None:
-        # GW-CODEX-HEADROOM §Gauges: an ACCEPTED report renders gateway_subscription_*{rail="codex"};
-        # a restart renders nothing until the next one (the headroom is forgotten with the process).
-        codex.headroom.on_accept = lambda snapshot: m.subscription_report("codex", snapshot.windows)
     recorder = Recorder(store, settings.codex_capture_task_prefix, settings.codex_capture_max_bytes, clock)
     if recorder.enabled:
         purged = store.purge_captures(clock() - settings.codex_capture_retention_days * 86400)
@@ -266,47 +266,63 @@ def create_app(
     go_poll = (GoUsagePoll(go_headroom, client, settings.opencode_usage_url, settings.opencode_go_api_key, clock, m)
                if go_headroom is not None else None)
     m.bind_go_rail(go_headroom is not None)  # the Go poll counter family exists only under the headroom block
-    if go_headroom is not None:
-        # GW-SESSIONS-CAPACITY §Go account headroom: an ACCEPTED reading renders gateway_subscription_*{rail="opencode"}.
-        go_headroom.on_accept = lambda snapshot: m.subscription_report("opencode", snapshot.windows)
     if go_poll is not None and not go_poll.enabled:
         log.warning("opencode usage poll dark: OPENCODE_USAGE_URL unset — the Go rail answers quota-unknown")
+    # GW-METRICS §Store-derived gauges come from the leader (resolves #4493's on_accept note): the subscription gauges render what the STORE holds —
+    # the anthropic readings and the codex / Go headroom snapshots, whichever replica saw or accepted them.
+    m.bind_subscription(outage_safe(subscription_source(store, tuple(policy.rails),
+                                                        {"codex": codex.headroom if codex is not None else None,
+                                                         "opencode": go_headroom}),
+                                    sessions.ride, store, []))
+
+    # GW-LEADER: the background loops, run by the leader only (the advisory-lock holder on Postgres; on SQLite the
+    # process). Each is declared only when it would run at all — the same conditions as before the election.
+    loops = Loops()
+    if reprobe_every_s:  # a rejected credential recovers WITHOUT traffic (sessions.md §Capacity)
+        loops.add("reprobe", lambda: _reprobe_loop(proxy, reprobe_every_s))
+    if policy.liveness_check_s:  # a session whose pod is gone is reaped (GW-SESSIONS-LIVENESS)
+        loops.add("reaper", lambda: _reap_loop(sessions, policy.liveness_check_s))
+    # The Go catalog's schedule (GW-CATALOG-GO): a refresh at start unless the stored snapshots are younger than
+    # go_catalog_refresh_s (then at fetched_at + the interval — a pod roll re-reads nothing), then every interval.
+    if "opencode" in policy.rails and settings.go_catalog_refresh_s > 0:
+        loops.add("go-catalog", catalog.run)
+    # The OpenRouter catalog's schedule (GW-CATALOG-OR): the same rule — a roll inside the interval keeps the
+    # persisted refreshed_at, i.e. the canary window (#2775 gap 2).
+    if orcatalog.enabled and settings.or_catalog_refresh_s > 0:
+        loops.add("openrouter-catalog", orcatalog.run)
+    # The codex usage poll (GW-CODEX-HEADROOM §Poll): a poll at start, then every poll_interval_s.
+    if codex_poll is not None and codex_poll.enabled:
+        loops.add("codex-usage-poll", codex_poll.run)
+    # The Go usage poll (GW-SESSIONS-CAPACITY §Go account headroom): the same rule.
+    if go_poll is not None and go_poll.enabled:
+        loops.add("go-usage-poll", go_poll.run)
+    # The declared probes' schedule (GW-WIRE-PROBE): at start only what is older than its interval.
+    if wire_probe.enabled:
+        loops.add("wire-probe", wire_probe.run)
+    retry_s = settings.leader_retry_s if leader_retry_s is None else leader_retry_s
+    leadership = Leadership(store.path if is_postgres(store.path) else None, loops, retry_s)
+    m.bind_leader(lambda: leadership.is_leader)
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
         log.info("agent-gateway %s up: db=%s rails=%s stacks=%s", __version__, store.mode,
                  ",".join(policy.rails), ",".join(policy.stacks))
-        # A rejected credential recovers WITHOUT traffic (sessions.md §Capacity): the re-probe loop.
-        task = asyncio.create_task(_reprobe_loop(proxy)) if reprobe_every_s else None
-        # A session whose pod is gone is reaped (GW-SESSIONS-LIVENESS).
-        reaper = asyncio.create_task(_reap_loop(sessions, policy.liveness_check_s)) if policy.liveness_check_s else None
-        # The Go catalog's schedule (GW-CATALOG-GO): a refresh at start unless the stored snapshots are younger than
-        # go_catalog_refresh_s (then at fetched_at + the interval — a pod roll re-reads nothing), then every interval.
-        refresher = (asyncio.create_task(catalog.run(), name="go-catalog")
-                     if "opencode" in policy.rails and settings.go_catalog_refresh_s > 0 else None)
-        # The OpenRouter catalog's schedule (GW-CATALOG-OR): the same rule — a roll inside the interval keeps the
-        # persisted refreshed_at, i.e. the canary window (#2775 gap 2).
-        or_refresher = (asyncio.create_task(orcatalog.run(), name="openrouter-catalog")
-                        if orcatalog.enabled and settings.or_catalog_refresh_s > 0 else None)
-        # The codex usage poll's schedule (GW-CODEX-HEADROOM §Poll): a poll at start (a restart needs a fresh
-        # report — the headroom is forgotten with the process), then every poll_interval_s.
-        poller = (asyncio.create_task(codex_poll.run(), name="codex-usage-poll")
-                  if codex_poll is not None and codex_poll.enabled else None)
-        # The Go usage poll's schedule (GW-SESSIONS-CAPACITY §Go account headroom): the same rule — a poll at start, then every poll_interval_s.
-        go_poller = (asyncio.create_task(go_poll.run(), name="go-usage-poll")
-                     if go_poll is not None and go_poll.enabled else None)
-        # The declared probes' schedule (GW-WIRE-PROBE): at start only what is older than its interval.
-        prober = asyncio.create_task(wire_probe.run(), name="wire-probe") if wire_probe.enabled else None
-        # GW-STORE-OUTAGE: the request buffer's flush — per pod (each pod's buffer is its own), every FLUSH_S while the outage flag is set.
+        # GW-LEADER: one attempt at start (SQLite: the loops start at once), then one every retry_s — 0 = none
+        # (tests drive `app.state.leadership.step()` themselves).
+        await leadership.step()
+        elector = asyncio.create_task(leadership.run(), name="leader") if leadership.retry_s > 0 else None
+        # GW-STORE-OUTAGE: the request buffer's flush — per pod, on EVERY pod (each pod's buffer is its own; it is no
+        # background loop of the leader's), every FLUSH_S while the outage flag is set.
         flusher = asyncio.create_task(sessions.ride.run(), name="store-outage-flush")
         try:
             yield
         finally:
-            for t in (task, reaper, refresher, or_refresher, poller, go_poller, prober, flusher):
+            for t in (elector, flusher):
                 if t is not None:
                     t.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await t
+            await leadership.close()
             await client.aclose()
             store.close()
 
@@ -368,6 +384,7 @@ def create_app(
     app.state.providers = providers
     app.state.orcatalog = orcatalog
     app.state.tier_derivation = tier_derivation
+    app.state.leadership = leadership
     return app
 
 

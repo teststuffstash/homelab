@@ -310,6 +310,21 @@ one cap in, **never** failed open: a database that does not answer at start keep
 the `gateway_db_mode` gauge on `/metrics` ([GW-METRICS](endpoints/metrics.md#the-store-mode-is-a-gauge)),
 which `GatewayStoreMemoryMode` reads.
 
+## leader
+
+The one gateway process that runs the background loops — the credential re-probe, the session reaper,
+the Go and OpenRouter catalog schedules, the codex and Go usage polls, the wire probe — and renders the
+store-derived gauges ([GW-LEADER](endpoints/health.md#gw-leader)). Under the `postgres`
+[store mode](#store-mode) it is the holder of a session-level Postgres advisory lock on a connection of
+its own (the connection lost = the leadership lost); every other process is a **follower**, which reads
+the loops' results from the store. Under SQLite the one process is always the leader.
+
+## follower
+
+A gateway process that is not the [leader](#leader): it serves sessions and requests, runs no
+background loop, renders no store-derived gauge, and reads what the loops produced from the store
+([GW-LEADER](endpoints/health.md#gw-leader)).
+
 ## store outage
 
 The store does not answer mid-life: on Postgres no connection can be opened, or the one in use broke

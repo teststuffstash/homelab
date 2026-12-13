@@ -802,7 +802,9 @@ blocks lifts.
   any Go model is walked — [§Go account headroom](#go-account-headroom).
 - **Not in the catalog** (`opencode`, per cell): a Go model the catalog's config snapshot does not
   list, or that has no monthly-limit row under the policy's plan (or no snapshot exists yet), is
-  refused — `not-in-catalog`, `retry_after_s` = the next scheduled catalog refresh — never priced at
+  refused — `not-in-catalog`, `retry_after_s` = the next scheduled catalog refresh (the latest recorded
+  refresh attempt + the interval; `defer_retry_s` when none is scheduled or the scheduled one is already due ⚖ —
+  the alternative, `now + 1`, asks a restarted gateway's callers back every second) — never priced at
   a fallback (operator ruling 4). This is the 2026-10-14 retirement (the spike's §F3) turned from
   silent into a typed defer.
 
@@ -970,7 +972,7 @@ The worker's body. Legend: `refresh` = the world's Go catalog refreshed against 
 (`catalog-retired` = the catalog, models.dev, without `deepseek-v4.1-flash` — §F3 replayed;
 `docs-retired` = the limits answer without `claude-haiku-5-5`'s row; `none (a fresh store)` = no
 snapshot exists and no refresh has run); `retry_after_s?` = the next scheduled refresh, 21600 s
-after the one just run, or `defer_retry_s` (60) when none is scheduled yet.
+after the one just run, or `defer_retry_s` (60) when none is scheduled yet (or the scheduled one is already due).
 
 | description | world | refresh | rail | tier | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|

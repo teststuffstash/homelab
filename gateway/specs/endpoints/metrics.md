@@ -37,6 +37,7 @@ the process is down.
 | [GW-CODEX-HEADROOM §Poll](openai-responses.md#poll) (owned there) | `families.gateway_codex_usage_poll_total` | — | linked — the gateway's own usage poll by outcome, every outcome from 0; its values are rows there |
 | [GW-CODEX-HEADROOM §Upstream headers](openai-responses.md#upstream-headers) (owned there) | `families.gateway_codex_upstream_headroom_total` | — | linked — the relayed answers' headroom-header reads by outcome, every outcome from 0; its values are rows there |
 | [GW-WIRE-PROBE](wire.md#gw-wire-probe) (owned there) | `families.gateway_wire_probe_total` | — | linked — the declared probes by source and outcome; `source` only takes names the declarations file declares; its values are rows there |
+| [GW-LEADER](health.md#gw-leader) (owned there) | `families.gateway_leader`; every family's `x-scope` | — | linked — whether this pod leads, and which families only the leader renders ([below](#store-derived-gauges-come-from-the-leader)) |
 
 ## Flow overview
 
@@ -60,6 +61,8 @@ flowchart LR
   click L href "#labels-are-bounded-sessions-and-requests" "Labels are bounded" _self
   click E href "#every-family-is-declared" "Every family is declared" _self
   click O href "#no-unbounded-label-ever" "No unbounded label, ever" _self
+  E --> G["store-derived gauges:\nthe leader's only"]
+  click G href "#store-derived-gauges-come-from-the-leader" "Store-derived gauges come from the leader" _self
 ```
 
 An admission answer increments the [session families](#sessions-and-outcomes-are-counted); a
@@ -71,6 +74,8 @@ openrouter rail, the [provider families](#the-provider-families). Every label va
 bounded sets ([labels](#labels-are-bounded-sessions-and-requests), [no unbounded
 label](#no-unbounded-label-ever)); the alert-read families render
 [every rail from 0](#every-rail-renders-from-0) and [every family is declared](#every-family-is-declared).
+Of several pods, only the [leader](health.md#gw-leader) renders the gauges it reads from the store
+([store-derived gauges](#store-derived-gauges-come-from-the-leader)).
 
 ## Requirement index
 
@@ -84,7 +89,8 @@ The gateway renders one Prometheus text exposition from in-process counters and 
 registry library in between. A counter increments at the moment its event happens — an admission
 answer, a data-plane answer, a strike written, a session reaped, a credential verdict, a probe —
 and a gauge reads its source at render time (active sessions, cooled cells, rejected credentials,
-the last-seen window headers). Every label value is checked against its family's declared set
+the subscription windows the store holds). A gauge whose source is the store renders on the
+[leader](../glossary.md#leader) only ([§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader)). Every label value is checked against its family's declared set
 before it becomes a series: a value outside the set renders as `other`, so a task key, a session
 id, a token or a model the policy does not name can never create a series. `release` is the exception ⚖:
 it is fixed once at start by [GW-HEALTH's clause](health.md#gw-health), where anything not tag-shaped is
@@ -157,13 +163,13 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_store_outage` | gauge | — | 1 while this pod's store does not answer (its store-outage flag is set), else 0 ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage)): readiness stays green through an outage, so this is the series an alert reads — `GatewayStoreUnreachable` (2 m, per pod) |
 | `gateway_sessions_active` | gauge | `rail` | sessions neither released nor expired, per rail — the admission counter |
 | `gateway_upstream_seconds` | histogram | `rail`, `traffic` | upstream round-trip, first byte to last |
-| `gateway_subscription_utilization` | gauge | `rail`, `window` | last-seen `anthropic-ratelimit-unified-<window>-utilization` (0–1) on the subscription rail — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
-| `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | last-seen `anthropic-ratelimit-unified-<window>-reset` (unix seconds); on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
+| `gateway_subscription_utilization` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-utilization` (0–1) seen on the subscription rail, by whichever pod — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
+| `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-reset` (unix seconds) seen on the subscription rail, by whichever pod; on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
 | `gateway_cells_cooled` | gauge | `rail` | (rail, model, provider) cells an upstream 429 cooled, until their reset — admission skips them ([§Capacity](sessions.md#gw-sessions-capacity)); counted per rail (`model` is no label on this gauge); every rail renders from 0 |
 | `gateway_credentials_rejected` | gauge | `rail` | rail credentials an upstream 401/403 rejected, until a 2xx on them or a new value — the alert hook for a dead key; every rail renders from 0 ⚖ |
 | `gateway_go_catalog_age_seconds` | gauge | `source` | seconds since the source's last good snapshot was fetched — absent until one exists ([GW-CATALOG-GO](catalog.md#gw-catalog-go)) |
 | `gateway_go_catalog_models` | gauge | `source` | models in the source's last good snapshot; 0 = none yet |
-| `gateway_go_catalog_last_outcome` | gauge | `source`, `outcome` | 1 for the outcome of the source's latest attempt, 0 for the others — survives no restart, and needs none: the first refresh runs at start |
+| `gateway_go_catalog_last_outcome` | gauge | `source`, `outcome` | 1 for the outcome of the source's latest attempt (the leader's, as the store records it — so it survives a restart), 0 for the others |
 | `gateway_go_catalog_policy_models_missing` | gauge | `source` | policy Go models the source's snapshot does not cover — a count, so no `model` label |
 | `gateway_openrouter_catalog_age_seconds` | gauge | — | seconds since the last good OpenRouter catalog refresh ([GW-CATALOG-OR](catalog.md#gw-catalog-or)) — absent until one exists; `OpenRouterCatalogStale` reads it |
 | `gateway_openrouter_catalog_models` | gauge | — | models in the last good snapshot; 0 = none yet |
@@ -173,6 +179,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_canary_budget_exhausted` | gauge | — | 1 while the canary cap (per refresh or per day) is spent and candidate cells wait — `GatewayCanaryBudgetExhausted` reads it |
 | `gateway_tier_evidence_age_seconds` | gauge | — | seconds since the benched set's `as_of` behind the walked tier derivation ([GW-MODEL-TIERS §The evidence age](catalog.md#the-evidence-age)) — absent while there is no derivation; `TierEvidenceStale` reads it |
 | `gateway_build_info` | gauge | `release` | 1 for the release the process started as (the value [`/healthz`](health.md#gw-health) answers) — set once, for the process's life |
+| `gateway_leader` | gauge | — | 1 while this process is the [leader](../glossary.md#leader) — it runs the background loops and renders the store-derived gauges — 0 otherwise ([GW-LEADER](health.md#gw-leader)); every pod renders it |
 | `gateway_db_mode` | gauge | `mode` | 1 for the [store mode](../glossary.md#store-mode) the gateway opened at start (`pvc`, `memory`, `postgres`), 0 for the others — set once, for the process's life; `GatewayStoreMemoryMode` reads it |
 
 #### Sessions and outcomes are counted
@@ -439,6 +446,92 @@ and the database opens writable; `missing-dir` = the directory is absent, so the
 
 > Tombstone (removed by PR #3264; one cycle): ~~both modes render on every gateway, the inactive one
 > at 0~~ ⚖ → the three rows above: each reads all three series, the inactive ones at `0`.
+
+#### Store-derived gauges come from the leader
+
+A gauge computed from store reads — the session count, the capacity marks, the subscription windows,
+the catalogs' ages, sizes, outcomes and cells, the canary meter, the evidence age; `x-scope: leader` in
+[`metrics.schema.json`](metrics.schema.json) — renders on the [leader](health.md#gw-leader) only ⚖: two
+pods reading one store would otherwise render one value twice, so `sum()` over pods would double it
+(and the alternative, `max()` in every query, is a rule each new panel must remember). A follower
+renders those families not at all — no HELP, no TYPE, no series — never a zero, which `max()` would
+read as a value. Everything a pod counts itself renders on every pod: every counter (the requests and
+admissions it answered, the loops' attempts — a follower's stay at 0), the store mode, the build, and
+`gateway_leader` itself. The subscription windows are the store's ⚖: an anthropic answer's window headers
+are written as a reading by whichever pod served it, a codex or Go headroom report is stored by whichever
+pod accepted it ([GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas)), and
+the leader renders the stored rows at every scrape — so a report accepted on a follower is on the
+leader's exposition (the alternative, a gauge set by the accepting pod, shows it only there, and two
+pods' last-seen values disagree). The alerts and dashboard panels over these gauges read `max()`, which
+one series answers; `TierEvidenceStale`'s "absent while the gateway serves" leg witnesses with
+`gateway_sessions_active`, itself the leader's, so a follower alone never fires it; the poll alerts read
+`sum(increase(...))` over per-pod counters that only the leader moves. `GatewayNoLeader` fires when the
+pods of the job all render `gateway_leader 0` for 10 minutes — no loop runs (unverified here — proven by the
+promtool fixtures `requests.promtool-test`, `tier-evidence.promtool-test`, `go-catalog.promtool-test` and
+`codex-headroom.promtool-test`, each with a two-pod scenario, beside
+`argocd/resources/agent-gateway/prometheusrule.yaml`).
+
+Two gateways on one Postgres database: A leads, B follows (one attempt each; A's loops are cancelled before
+they run, so nothing but the arrange writes), at T0 = 1800000000. Legend: `arrange` = what happens before
+both expositions are read — `through B: a worker session on opencode, then one reviewer call on anthropic
+(upstream-ok: 5h 0.13)` = B admits a worker on the Go rail, then a reviewer session and one
+`POST /anthropic/v1/messages` answered with the live header set above (5h utilization `0.13`); `series` =
+the sample line; `on_leader?` / `on_follower?` = its value on A's / B's `GET /metrics` (`absent` = no such
+line). The Go catalog snapshot was stored at T0, so its age is `0`.
+
+| description | world | arrange | series | on_leader? | on_follower? |
+|---|---|---|---|---|---|
+| each pod says whether it leads | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_leader` | 1 | 0 |
+| the session count comes from the leader, which counts the follower's admission | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_active{rail="opencode"}` | 1 | absent |
+| a window reading seen on the follower renders on the leader ⚖ | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_subscription_utilization{rail="anthropic",window="5h"}` | 0.13 | absent |
+| a capacity-mark gauge comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_cells_cooled{rail="openrouter"}` | 0 | absent |
+| a catalog age comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_age_seconds{source="config"}` | 0 | absent |
+| an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | absent | 1 |
+| a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real"}` | absent | 1 |
+| a loop's counter renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_refresh_total{source="config",outcome="ok"}` | 0 | 0 |
+| the store mode renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_db_mode{mode="postgres"}` | 1 | 1 |
+
+Legend: `families` = the families read, from [`metrics.schema.json`](metrics.schema.json) — `the schema's
+x-scope leader families` = every family marked `x-scope: leader`; `every other family, less the codex
+rail's and the Go usage poll's` = the rest, except `gateway_codex_*` (rendered only for a declared codex
+rail) and `gateway_opencode_usage_poll_total` (only under `rails.opencode.headroom`); `on_leader?` /
+`on_follower?` = which of them carry a `# TYPE` line on A's / B's `GET /metrics`, nothing arranged
+(`all`, `none`, or the names that do).
+
+| description | world | families | on_leader? | on_follower? |
+|---|---|---|---|---|
+| a leader-scoped family renders on the leader only ⚖ | policy-default | the schema's x-scope leader families | all | none |
+| every other family renders on every pod | policy-default | every other family, less the codex rail's and the Go usage poll's | all | all |
+
+The Go account reading in the [policy-go](../worlds/README.md#policy-worlds) world, both gateways pointed at the
+fake Go usage endpoint. Legend: `poll_on_b` = B's own usage poll before the reads, its report spelled as in
+[GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom) (`fresh` = rolling 20 % resetting
+at T0 + 18000, weekly 46 %, monthly 36 %); `series`, `on_leader?`, `on_follower?` as above.
+
+| description | world | poll_on_b | series | on_leader? | on_follower? |
+|---|---|---|---|---|---|
+| a Go reading accepted on the follower renders on the leader ⚖ | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_utilization{rail="opencode",window="rolling"}` | 0.2 | absent |
+| its reset renders on the leader too | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_reset_seconds{rail="opencode",window="rolling"}` | 1800018000 | absent |
+
+Through a [store outage](../glossary.md#store-outage) the two kinds keep apart. `gateway_store_outage` and
+`gateway_store_buffer_dropped_total` are each pod's own (its outage flag, its request buffer) and render on every
+pod. A follower's exposition reads no store-derived source, so it answers through the outage as it does
+otherwise; a leader's store-derived sources answer their last good value ([GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage)), kept per role, so a pod never replays as follower the gauges it rendered as leader. The outage ends the
+leader's lock connection with every other one, so at its next attempt it leads no more and renders no
+store-derived gauge until it takes the lock again ([GW-LEADER](health.md#gw-leader)).
+
+Legend: `event` = what happens after A leads and B follows (A's loops cancelled) — `the database refuses
+connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt` = the
+database stops taking connections and ends the open ones (the store connections and A's lock connection), each
+pod's readiness probe meets the outage (its outage flag set), and each makes one attempt; `series` = the sample
+line read (`the /metrics status` = the HTTP status of `GET /metrics`); `on_a?` / `on_b?` = its value on A / B.
+
+| description | world | event | series | on_a? | on_b? |
+|---|---|---|---|---|---|
+| through a store outage /metrics answers on the leader and the follower | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | the /metrics status | 200 | 200 |
+| the outage gauge is each pod's own | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | `gateway_store_outage` | 1 | 1 |
+| the leader whose lock connection the outage ended leads no more | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | `gateway_leader` | 0 | 0 |
+| with no leader no pod renders a store-derived gauge | policy-default | the database refuses connections (its open ones ended); each pod probes GET /healthz, then makes one leadership attempt | `gateway_sessions_active{rail="opencode"}` | absent | absent |
 
 #### Gaps
 
