@@ -125,3 +125,37 @@ spec:
               Check: `kubectl -n arc-runners get ephemeralrunners -o wide` (JOBID/JOBREPOSITORY),
               the job's state on GitHub, the runner container's log tail. If the job is finished:
               `kubectl -n arc-runners delete ephemeralrunner {{ $labels.pod }}` — ARC replaces it.
+        # The same stuck pod, seen from its job instead of its age (FU-283). A runner can ack a job
+        # and block on GetJobMessageAsync without starting a Worker; GitHub fails that job ~10 min
+        # later, but the pod never exits (lh5df 12-09 → 12-12, vq6sm 12-12 20:53Z → 12-13 16:16Z).
+        # A healthy runner pod is deleted seconds after its job, so a pod still alive 15 min after
+        # GitHub marked the job its runner ran COMPLETED is stuck. Join: the GitHub exporter's
+        # github_ci_job_completed_timestamp{runner_name} (= the pod name, every attempt's jobs) on
+        # kube_pod_info's EphemeralRunner pods. Backtest 11-26 → 12-13: no false fire; vq6sm fires
+        # from 12-12 21:19Z (job failed 21:03:46Z) vs ArcRunnerPodOverstayed's ~16.5 h. The job
+        # series lives as long as its run is in the exporter's 24 h window; past that, the age
+        # alert above is the net.
+        - alert: ArcRunnerAliveAfterJobDone
+          expr: |
+            (time() - max by (runner_name) (github_ci_job_completed_timestamp{runner_pool="arc"})) > 900
+            and on (runner_name)
+              label_replace(max by (pod) (kube_pod_info{namespace="arc-runners",created_by_kind="EphemeralRunner"}),
+                "runner_name", "$1", "pod", "(.+)")
+          for: 5m
+          # triage dig: same remedy as ArcRunnerPodOverstayed, readable in-cluster; the pool is down
+          # one slot, not stopped
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "ARC runner pod {{ $labels.runner_name }} still alive {{ $value | humanizeDuration }} after its job completed — single-use runner stuck"
+            description: >-
+              GitHub marked the last job runner {{ $labels.runner_name }} ran completed
+              {{ $value | humanizeDuration }} ago, and the pod still exists. A healthy ARC runner pod
+              is deleted seconds after its one job; this one holds a maxRunners slot and keeps ARC from
+              holding a warm idle runner. Check: `kubectl -n arc-runners get ephemeralrunners -o wide`
+              (JOBID/JOBREPOSITORY, phase, finalizers), the job's conclusion on GitHub
+              (`github_ci_job_completed_timestamp{runner_name="{{ $labels.runner_name }}"}` carries it),
+              the runner container's log tail (one shape seen: a job ack with no `Runner.Worker` start
+              after it — FU-283), and whether the ARC controller is reconciling (other finished runners
+              gone?). Freeing the slot: `kubectl -n arc-runners delete ephemeralrunner
+              {{ $labels.runner_name }}` (ARC replaces it). Re-run the job only if its conclusion was
+              not success and no later attempt exists.
