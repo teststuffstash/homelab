@@ -17,6 +17,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-13 wind-down — primary seat).** READ FIRST: the old-scan stopgap PR (branch
+  `fix/old-scan-cr-stopgaps`, opened UNARMED at wind-down: merge-conflict takes a CR PR whose newest push postdates the
+  review; armed major + CR/red → report line, #4362 stays open for the scan island) — read its replay counts, then arm.
+  CHECKS DUE: 12-14 nx-02 nvme1 daily writes after the FU-328 tmpfs legs (#4461/#4462/#4463; was 180–250 GB/day); the first
+  `coordinate-perstack-*` run on tmpfs Succeeded; Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match` 1 and
+  score ~4 (#4497; firmware-repo switch unproven on a real VM); pve's `mgmt_router_firmware_info` series back;
+  `GarageBackupVersionSkew` + `CredentialExpiringSoon` cleared; github-exporter job series refilled to ~1300 (437 at
+  20:46Z after #4492's roll — cache, no backfill); maxRunners 12 under the next weekday burst (busy >8? p90 <60 s).
+  OPERATOR, open: none from this session's list (Cloudflare, GitHub applies, governance edits, both loop rulings done).
 - **⚑ PICKUP (2026-12-13 — second-jail handoffs 12-11 → 12-12 filed; detail in TICK-LOG 12-11/12-12).** SEAT: Goal #4409
   (Islands dashboard) — publisher scheduled (#4482, 12-13); left: its verdict, "Pipeline read — age" < 30 min over the scheduled runs. Retro: check the 05:00Z sittings cut
   #4326/#3730's next legs; a transcripts-bucket row in `docs/intake/retro.md` (small PR). #4366: read a sitting for a
