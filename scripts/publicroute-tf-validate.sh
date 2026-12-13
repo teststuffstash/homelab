@@ -36,7 +36,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 
 COMPOSITION=argocd/resources/publicroute/composition.yaml
 XRD=argocd/resources/publicroute/xrd.yaml
-FUNCTIONS=argocd/resources/crossplane/functions.yaml
 PROVIDERCONFIG=argocd/resources/crossplane/providerconfig.yaml
 FIXTURES=scripts/fixtures/publicroute
 # shellcheck source=scripts/xr-render-lib.sh

@@ -165,7 +165,7 @@ grep -qE "hard-failed pods|pods UNREADABLE" <<<"$out" && ok "check still reports
                 || bad "check died before the later probes on zero nodes: $out"
 
 # 3f. Same condition through `open`: a zero-node baseline is never banked.
-rm -rf "$MAINT_STATE_DIR"/*
+rm -rf "${MAINT_STATE_DIR:?}"/*
 out="$(PROM_URL="$DEAD_PROM" FAKE_NODES_FAIL=1 bash "$SUT" open --reason "self-test" 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && ok "open refuses a zero-node baseline (rc=$rc)" \
                 || bad "open banked a baseline with 0 nodes — rc=$rc"
@@ -207,7 +207,7 @@ grep -q "ok  cilium apiserver backend: have=1 missing=0 unknown=1" <<<"$out" \
                 || bad "a hung agent was not counted as unknown: $out"
 
 # 3i. And open never banks a baseline the cilium read could not fill.
-rm -rf "$MAINT_STATE_DIR"/*
+rm -rf "${MAINT_STATE_DIR:?}"/*
 out="$(PROM_URL="$DEAD_PROM" FAKE_CILIUM_EXEC_FAIL=all bash "$SUT" open --reason "self-test" 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && ok "open refuses a wholly-unread cilium baseline (rc=$rc)" \
                 || bad "open banked a baseline with have=0 unknown>0 — rc=$rc"
@@ -623,7 +623,7 @@ u2="$(rec "$W" | jq -r .until)"
   && ok "renew extends the lease and the claims' endsAt together" || bad "renew rc=$rc until=$u2: $out / $(claims "$W")"
 out="$(sw renew --id "$W" --minutes 5)"
 [ "$(rec "$W" | jq -r .until)" = "$u2" ] && ok "renew never shortens a longer lease" || bad "renew --minutes 5 shortened: $out"
-SEAT_WINDOW_BY=nm sw open --reason "node w" --alerts X --node n1 --minutes 30 >/dev/null
+SEAT_WINDOW_BY="nm" sw open --reason "node w" --alerts X --node n1 --minutes 30 >/dev/null
 sw has --node n1 --by nm >/dev/null && ok "has sees a live window" || bad "has missed the live window"
 
 # 8d. close: mutex released NOW (every `until > now` reader), tail for the responder, claims tail.

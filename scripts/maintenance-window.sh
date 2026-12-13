@@ -737,7 +737,6 @@ cmd_claim() {
 #   watch: window <id> closed — exiting the slot is gone (close ran)
 # Claimed names and the meta-alerts join the seen-set silently. --ticks N bounds the run (the
 # self-test's seam; 0 = until the window closes); --tick 0 is legal for the same reason.
-WATCH_PID=""
 cmd_watch() {
   local pf="$STATE_DIR/$SLOT/watch.pid" old
   if [ -s "$pf" ] && old="$(cat "$pf")" && [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then

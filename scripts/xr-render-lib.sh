@@ -65,7 +65,7 @@ xr__get() {
 # xr_fetch_bin <image-ref-with-@sha256> → prints the path of the image's entrypoint binary
 # (linux/amd64), extracted from its layers. Cached by the pinned digest.
 xr_fetch_bin() {
-  local ref=$1 cache root dg host repo base w m pm cfg ep p t i
+  local ref=$1 cache root dg host repo base w m cfg ep p t i
   case "$ref" in *@sha256:*) ;; *) xr__die "unpinned image ref '$ref' (needs @sha256:<digest>)";; esac
   dg="${ref##*@}"; repo="${ref%@*}"; repo="${repo%:*}"   # strip @digest, then :tag
   host="${repo%%/*}"; repo="${repo#*/}"
@@ -113,6 +113,7 @@ xr_pins() {
   ver=$(yq -r '.spec.source.targetRevision' "$r/argocd/platform/crossplane.yaml")
   dgst=$(yq -r ".metadata.annotations[\"crossplane.io/engine-image-digest.v${ver}\"]" "$r/argocd/platform/crossplane.yaml")
   [ -n "$dgst" ] && [ "$dgst" != null ] || xr__die "no crossplane.io/engine-image-digest.v${ver} annotation in argocd/platform/crossplane.yaml"
+  # shellcheck disable=SC2034  # an output of this sourced lib, read by its callers
   XR_ENGINE_VERSION="v$ver"
   XR_ENGINE_REF="docker.io/crossplane/crossplane:v${ver}@${dgst}"
   XR_FN_NAMES=(); XR_FN_REFS=()

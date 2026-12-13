@@ -99,7 +99,6 @@ node_ssh() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHo
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$HOST" "$@"; }   # the seed's root key = the pve key
 KDB="$HOME/.claude/homelab-keepass/homelab.kdbx"
 kp() { keepassxc-cli show -q --no-password -k "$HOME/.claude/homelab-keepass/homelab.keyx" -a Password "$KDB" "$1" 2>/dev/null; }
-TAP="tap${VMID}i0"
 KS_UNIT="router-killswitch@$VMID.service"; KS_LOG="/var/log/router-killswitch/$VMID.log"
 # The node's CARP VIP list: its host var (window 1 puts `.1` on nx-02 alone) wins over the group's.
 carp_vips() {
@@ -152,7 +151,7 @@ deadman_disarm() { node_ssh "p=\$(cat $DEADMAN_PID 2>/dev/null); if [ -n \"\$p\"
 deadman_status() { node_ssh "p=\$(cat $DEADMAN_PID 2>/dev/null); if [ -n \"\$p\" ] && kill -0 \$p 2>/dev/null; then echo \"dead-man ARMED (pid \$p)\"; else echo 'no dead-man'; fi; tail -n 2 /tmp/carp-deadman.log 2>/dev/null"; }
 carp_vip1() { api diagnostics/interface/get_vip_status 2>/dev/null | jq -r '[.rows[]? | select(.subnet=="192.168.2.1") | .status] | join(",")'; }
 carp_maintenance() {   # $1 = enter|leave|status
-  local dem r i
+  local dem r _
   if [ -z "$API_CURL" ]; then case "$1" in enter|leave) api_setup opnsense-api ;; *) api_setup ;; esac; fi
   dem="$(carp_demotion)"; [ -n "$dem" ] || die "cannot read net.inet.carp.demotion on $HOST"
   case "$1" in
@@ -168,7 +167,7 @@ carp_maintenance() {   # $1 = enter|leave|status
       grep -q leave_maintenance <<<"$r" || die "unexpected answer: $r" ;;
     *) die "carp-maintenance enter|leave|status" ;;
   esac
-  for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; dem="$(carp_demotion)"; [ "$1" = enter ] && [ "$dem" -ge 240 ] && break; [ "$1" = leave ] && [ "$dem" = 0 ] && break; done
+  for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; dem="$(carp_demotion)"; [ "$1" = enter ] && [ "$dem" -ge 240 ] && break; [ "$1" = leave ] && [ "$dem" = 0 ] && break; done
   log "$1: demotion=$dem .1 on $INV_HOST = $(carp_vip1)"
   case "$1:$dem" in enter:240|enter:24[1-9]|enter:2[5-9][0-9]) ;; leave:0) log "$(deadman_disarm)" ;; *) die "demotion did not settle ($dem)";; esac
 }
@@ -232,7 +231,10 @@ converge() {
   # opnsense-users.yml is NOT run: a node's users + keys are carried from prod (seed-shape
   # --carry api-users). A listed user prod lacks is not carried; scripts/opnsense-api-users.sh then
   # installs the pair the other node holds, or mints one pair for every node (roles/opnsense-users).
-  rest="$(cd ansible && ls opnsense-*.yml | grep -vxF -e opnsense-users.yml $(printf -- '-e %s ' $plays))"
+  rest="$(cd ansible && for p in opnsense-*.yml; do
+    [ -e "$p" ] || continue
+    case " opnsense-users.yml $plays " in *" $p "*) ;; *) printf '%s\n' "$p" ;; esac
+  done)"
   for p in $plays $rest; do
     log "play $p → $INV_HOST ($HOST), $( [ "$STANDBY" = true ] && echo standby || echo LIVE)"
     if [ "$p" = opnsense-ddclient.yml ]; then ACME_CF_TOKEN="$(kp cloudflare-acme-token)"; export ACME_CF_TOKEN; fi

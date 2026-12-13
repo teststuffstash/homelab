@@ -101,6 +101,7 @@ echo "manifest-lint: XRD claim-spec defaults OK (none un-allowlisted)"
 # but absent from `resources:` produces the WORST drift shape — ArgoCD reads Synced+Healthy while
 # the resource silently does not exist (bitten twice: FU-152's origin; #692's Sensor absent until
 # #693). Every *.yaml in a kustomized dir must be listed (kustomization.yaml itself excepted).
+# shellcheck disable=SC2043  # a one-entry list today; a new kustomized dir joins it
 for kdir in agents/coordinator; do
   kfile="$kdir/kustomization.yaml"
   [ -f "$kfile" ] || continue

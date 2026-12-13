@@ -27,14 +27,16 @@ done
 if [ -f "$CRED/homelab-keepass/homelab.kdbx" ]; then
   _kp_get() { DEVBOX_QUIET=1 devbox run --quiet -- keepassxc-cli show -q --no-password \
                 -k "$CRED/homelab-keepass/homelab.keyx" -a Password "$CRED/homelab-keepass/homelab.kdbx" "$1" 2>/dev/null; }
-  export AWS_ACCESS_KEY_ID="$(_kp_get garage-browse-key-id)"
-  export AWS_SECRET_ACCESS_KEY="$(_kp_get garage-browse-secret)"
+  # `|| …=""`: a failed read falls through to the empty-creds refusal below, not a silent set -e exit
+  AWS_ACCESS_KEY_ID="$(_kp_get garage-browse-key-id)" || AWS_ACCESS_KEY_ID=""
+  AWS_SECRET_ACCESS_KEY="$(_kp_get garage-browse-secret)" || AWS_SECRET_ACCESS_KEY=""
   GARAGE_DIR="$CRED/homelab-garage"
 else
   GARAGE_DIR="$CRED/homelab-garage"; [ -f "$GARAGE_DIR/browse-key-id" ] || GARAGE_DIR="$CRED"
-  export AWS_ACCESS_KEY_ID="$(cat "$GARAGE_DIR/browse-key-id")"
-  export AWS_SECRET_ACCESS_KEY="$(cat "$GARAGE_DIR/browse-secret")"
+  AWS_ACCESS_KEY_ID="$(cat "$GARAGE_DIR/browse-key-id")" || AWS_ACCESS_KEY_ID=""
+  AWS_SECRET_ACCESS_KEY="$(cat "$GARAGE_DIR/browse-secret")" || AWS_SECRET_ACCESS_KEY=""
 fi
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "ERROR: empty garage browse creds (wallet entry missing? run scripts/keepass-init.sh)" >&2; exit 1; }
 export AWS_REGION=garage AWS_DEFAULT_REGION=garage
 # Garage requires path-style addressing — keep it out of the user's ~/.aws via a dedicated config.
