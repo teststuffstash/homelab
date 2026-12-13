@@ -33,7 +33,7 @@
 #                all five sets.
 #   edge       = this CronWorkflow, daily 05:00Z (after the 03:30Z dig): the FULL walk, one sitting
 #                per island over the day's batch (≈150k tokens a sitting; an island with no inputs
-#                starts no session). Plus HOURLY ticks (00–03Z, 08–23Z) that walk only the islands of
+#                starts no session). Plus HOURLY ticks (00–04Z, 08–23Z) that walk only the islands of
 #                INTAKE_HOURLY_ISLANDS (the list step): a build island's tracker is cut one slice at a
 #                time — the next slice stands on what the sitting finds on master after the last one
 #                merged — so its lane idled ~23 h a slice on the daily edge (homelab#3448: 11 slices of
@@ -170,7 +170,8 @@ spec:
     # THE WALK's deadline (homelab#3579): 23 h, so a full walk has ended before the next one starts;
     # no tick is ever skipped (`concurrencyPolicy: Allow`, above). One SITTING's deadline is the `intake` leaf's own
     # (14400 s, below). The walk is sequential, so 82800 s holds every island's bootstrap (≤ 600 s
-    # each) plus five sittings at the leaf's full 14400 s; an island the walk does not reach is read
+    # each) plus five sittings at the leaf's full 14400 s, less what its leaves wait on the sitting mutex
+    # behind an hourly run's sitting; an island the walk does not reach is read
     # by the next run (no receipt line → its inputs re-present), and one that is not reached for two
     # days fires IslandIntakeStale with its own `island` label.
     activeDeadlineSeconds: 82800
@@ -255,6 +256,12 @@ spec:
         metadata:
           labels: { app: island-intake-workflow }
         activeDeadlineSeconds: 3600
+        # one experiment read at a time across runs (ticks overlap: Allow): the read looks for its
+        # verdict marker once at start and writes later, so two at once could both comment. Its own
+        # mutex — it never waits behind a sitting.
+        synchronization:
+          mutexes:
+            - name: island-intake-experiments
         retryStrategy:
           limit: "2"
           retryPolicy: OnFailure

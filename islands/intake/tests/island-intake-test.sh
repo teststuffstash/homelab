@@ -600,7 +600,7 @@ section "island-intake-argo.yaml — shape"
 CW='select(.kind == "CronWorkflow")'
 yqw() { yq -r "$CW | $1" "$YAML" | grep -v -e '^---$' -e '^$'; }
 [ "$(yqw '.spec.workflowSpec.synchronization // "none"')" = none ] && ok "no workflow-level semaphore" || bad "FU-198" "workflowSpec.synchronization set"
-[ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization != null) | .name')" = intake ] \
+[ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization.semaphores != null) | .name')" = intake ] \
   && ok "the semaphore sits on the intake LEAF" || bad "FU-198" "semaphore not on the leaf"
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .retryStrategy // "none"')" = none ] \
   && ok "the leaf carries no retryStrategy" || bad "FU-198" "leaf retries"
@@ -930,8 +930,9 @@ SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .container.env[] | select(.name == "SCHEDULED") | .value')" = '{{workflow.scheduledTime}}' ] \
     && [ "$(yqw '.spec.concurrencyPolicy')" = Allow ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
-    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name')" = intake ]; } \
-  && ok "schedules: the 05Z full walk + the hourly ticks; Allow, so no live run skips the full walk, and the leaf's mutex keeps sittings one at a time across runs; the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "experiments") | .synchronization.mutexes[].name')" = island-intake-experiments ] \
+    && [ "$(yqw '[.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name] | join(" ")')" = "experiments intake" ]; } \
+  && ok "schedules: the 05Z full walk + the hourly ticks; Allow, so no live run skips the full walk, and two mutexes keep sittings, and experiment reads, one at a time across runs; the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
 run_list scan; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ]; } \
   && ok "island=scan: that one name, no clone (\`-p island=scan\` keeps working)" || bad "list step, named" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
