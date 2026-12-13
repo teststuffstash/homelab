@@ -30,7 +30,7 @@ Messages body itself is the vendor's — the gateway validates only what it read
 | [GW-RAIL-OPENCODE](#gw-rail-opencode) | `upstream.opencode` (URL, auth, session headers), `input.headers.x-opencode-session`, `input.headers.x-claude-code-session-id` | `upstream-auth`, `upstream-unreachable`, `upstream-timeout` | v0; the `upstream-timeout` row `🚧 WIP` (the `upstream-slow` world is clock-faked only) |
 | [GW-MODEL-RESOLVE](#gw-model-resolve) | `input.body.model` | `model-not-session` | v0 — the ADR-096 ladder `⚑ gap` ([the ladder gaps](#gaps-the-adr-096-ladder)); the provider pin is [GW-RAIL-OPENROUTER §Selection](openai-chat.md#selection--the-gateways-own-evidence-never-exacto)'s (homelab#2741 — no `:exacto`, not ported) |
 | [GW-CRED-BOUNDARY](#gw-cred-boundary) | `input.headers.authorization`, `input.headers.x-api-key`, `upstream.*.auth` | `session-unknown`, `session-expired`, `session-released`, `credential-unresolved`, `credential-transient`, `upstream-auth`, `upstream-refused`, `upstream-edge-refused`, `header-refused` | v0; the codex rail's `upstream-auth` is still 502 (`⚑ gap`, [the codex rail's verdict](#gaps-the-codex-rails-verdict)) |
-| [GW-STORE-OUTAGE](#gw-store-outage) | `errors.store-unavailable`; `health.schema.json` `output.store`; `metrics.schema.json` `families.gateway_store_outage`, `families.gateway_store_buffer_dropped_total` | `store-unavailable` | v0 — on this dialect and the openai dialect ([openai-chat.md](openai-chat.md)); the codex rail and the other control-plane store readers are `⚑ gap` ([the outage gaps](#gaps-what-a-store-outage-still-ends)) |
+| [GW-STORE-OUTAGE](#gw-store-outage) | `errors.store-unavailable`; `health.schema.json` `output.store`; `metrics.schema.json` `families.gateway_store_outage`, `families.gateway_store_buffer_dropped_total` | `store-unavailable` | v0 — on this dialect and the openai dialect ([openai-chat.md](openai-chat.md)); `⚑ gap (2026-12-13, PR #4494 → work #4500): the codex rail` · `⚑ gap (2026-12-13, PR #4494 → work #4500): the other control-plane store readers answer 500 during an outage` ([the outage gaps](#gaps-what-a-store-outage-still-ends)) |
 | [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter) (owned on openai-chat.md) | `upstream.openrouter` | `upstream-auth`, `upstream-unreachable` | linked — the anthropic-dialect cell is a verified row there |
 | [GW-SESSIONS-RELEASE](sessions.md#gw-sessions-release) (owned on sessions.md) | `input.headers.authorization` | `session-expired`, `session-released` | linked |
 | [GW-CRED-RESOLVE](sessions.md#gw-cred-resolve) (owned on sessions.md) | `upstream.*.auth` | `credential-unresolved`, `credential-transient` | linked |
@@ -97,7 +97,7 @@ Every requirement of this page, in reading order; the flow overview above links 
 | [GW-RAIL-OPENCODE](#gw-rail-opencode) | the Go rail | the `upstream-timeout` row `🚧 WIP` (the `upstream-slow` world is clock-faked only) |
 | [GW-MODEL-RESOLVE](#gw-model-resolve) | the model check | the ADR-096 ladder `⚑ gap` ([the ladder gaps](#gaps-the-adr-096-ladder)) |
 | [GW-CRED-BOUNDARY](#gw-cred-boundary) | the credential boundary | the codex rail's `upstream-auth` is still 502 (`⚑ gap`, [the codex rail's verdict](#gaps-the-codex-rails-verdict)) |
-| [GW-STORE-OUTAGE](#gw-store-outage) | a store outage, both dialects; readiness and `/metrics` through it | the codex rail and the other control-plane store readers `⚑ gap` ([the outage gaps](#gaps-what-a-store-outage-still-ends)) |
+| [GW-STORE-OUTAGE](#gw-store-outage) | a store outage, both dialects; readiness and `/metrics` through it | `⚑ gap (2026-12-13, PR #4494 → work #4500): the codex rail` · `⚑ gap (2026-12-13, PR #4494 → work #4500): the other control-plane store readers answer 500 during an outage` ([the outage gaps](#gaps-what-a-store-outage-still-ends)) |
 
 ## GW-RAIL-ANTHROPIC
 
@@ -646,8 +646,7 @@ admitted (Goal homelab#4465 pin 6). This holds on both data-plane dialects, this
   answering (one `WARNING` line per outage), cleared once the buffer is empty and the store answered.
   While it is set no data-plane request and no admission calls the store at all ⚖ (the alternative,
   trying the store on every request, stalls every open stream behind each failed connect); a loop of
-  the pod's own tries the store every 5 s (unverified — the rows below call the same flush the loop
-  runs, the loop itself is not driven), writing the buffer, and one `INFO` line ends the outage.
+  the pod's own tries the store every 5 s (unverified — expected to run the flush every 5 s), writing the buffer, and one `INFO` line ends the outage.
 
 A session this pod never served — its cache has no row for the token — answers **503
 `store-unavailable`** with `retry-after: 5` (the loop's interval) ⚖: without the store the token may
@@ -675,7 +674,8 @@ pins). The probe sets the outage flag when its ping finds the store gone, and pi
 set. A SQLite store that stops answering keeps GW-HEALTH's 503. Because readiness stays green, the outage is
 a gauge: `gateway_store_outage` is `1` while the pod's flag is set, else `0`
 ([GW-METRICS](metrics.md#gw-metrics)); `GatewayStoreUnreachable` fires on a pod whose gauge has read `1`
-for 2 m (`argocd/resources/agent-gateway/prometheusrule.yaml`, a switchover's write gap stays silent). `GET /metrics` answers through the outage: a series derived from the
+for 2 m (`argocd/resources/agent-gateway/prometheusrule.yaml`, a switchover's write gap stays silent;
+unverified here — proven by its promtool scenarios S5–S7, `db-mode.promtool-test`). `GET /metrics` answers through the outage: a series derived from the
 store (the active-session gauge, the OpenRouter catalog's and the wire probe's) holds the value of its last
 good read ⚖ (the alternative, dropping the series, reads as a gateway that never had them; zeros read as
 an empty gateway).
@@ -786,8 +786,8 @@ were written; `flag_after?` = the outage flag after the passes; `dropped?` = the
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: the codex rail | a codex session's `POST /openai/v1/responses` during an outage | the store read fails: 500, the ride's request is not served | the codex rail's data plane does not ride the session cache or the buffer — its record path is the codex OAuth child's (homelab#4470) |
-| ⚑ gap: the other store readers | `GET`/`DELETE /sessions/{id}`, `GET /sessions?task=`, `POST /sessions/{id}/env`, `/outcome` during an outage | the store read fails: 500 | only the data plane, the admission, readiness and `/metrics` are outage-tolerant |
+| ⚑ gap: the codex rail | a codex session's `POST /openai/v1/responses` during an outage | the store read fails: 500, the ride's request is not served | the codex rail's data plane does not ride the session cache or the buffer — work homelab#4500 |
+| ⚑ gap: the other store readers | `GET`/`DELETE /sessions/{id}`, `GET /sessions?task=`, `POST /sessions/{id}/env`, `/outcome` during an outage | the store read fails: 500 | only the data plane, the admission, readiness and `/metrics` are outage-tolerant — work homelab#4500 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

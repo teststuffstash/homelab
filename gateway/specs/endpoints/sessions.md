@@ -1016,7 +1016,8 @@ The worker's body. Legend: the `world` is [policy-go](../worlds/README.md#policy
 gateway's own polls before the ask and what each made of the answer (`@ T0 − n` = polled n seconds
 before T0; `resets T0 + n` = that window resets n seconds after T0; `fresh` = rolling 20 %, weekly
 46 %, monthly 36 %, every window `ok`, resetting at T0 + 18000, T0 + 80000 and T0 + 2000000; `others
-fresh` keeps those values for the windows a cell does not name; `none` = no poll answered); `ask` =
+fresh` keeps those values for the windows a cell does not name; `<window> limited at n %` = that window
+answers `status: limited` (not `ok`) at `percent` n, resetting when `fresh` has it reset; `none` = no poll answered); `ask` =
 the seconds after T0 the admission is asked; `rail` = the body's, `(policy)` = the policy walk (the
 worker's rails: opencode, then openrouter).
 

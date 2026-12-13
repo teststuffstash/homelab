@@ -84,7 +84,7 @@
         "GW-STORE-OUTAGE"
       ]
     },
-    "session-unknown": { "status": 401, "description": "no session token, or a token no row's hash matches", "x-requirements": ["GW-CRED-BOUNDARY"] },
+    "session-unknown": { "status": 401, "description": "no session token, or a token no row's hash matches while the store answers (during a store outage an unmatched gws_ token is 503 store-unavailable, GW-STORE-OUTAGE)", "x-requirements": ["GW-CRED-BOUNDARY"] },
     "session-expired": { "status": 401, "description": "the session's expires_at has passed", "x-requirements": ["GW-SESSIONS-RELEASE", "GW-CRED-BOUNDARY"] },
     "session-released": { "status": 401, "description": "the session was released by DELETE /sessions/{id}", "x-requirements": ["GW-SESSIONS-RELEASE", "GW-CRED-BOUNDARY"] },
     "credential-unresolved": { "status": 401, "description": "the session's rail credential is a definitive miss (404/403/unlabeled/key absent)", "x-requirements": ["GW-CRED-RESOLVE", "GW-CRED-BOUNDARY"] },
