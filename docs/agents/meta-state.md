@@ -94,8 +94,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (Renovate customManager, ADR-166 7-day delay). (4) FU-328 next 2 (`imageMinimumGCAge` + bigger worker `/var`) is
   the operator's ruling — not yet asked as a concrete pick. `DiskWearRateHigh` on nx-02 is a stale 7-d slope until ~12-15/16: read
   `increase(node_disk_written_bytes_total{instance="192.168.2.59:9100",device="nvme1n1"}[1d])` (~180 GB) before acting.
+- **⚑ PICKUP (2026-12-13 wind-down — spend attribution; the operator runs a FULL design session on it).** Direction:
+  cost is attributable per island / role / stack so each optimizes itself and weighs cost in its decisions (not for
+  billing; oracle-fleet's MCP-description token tax is the model). What exists: the gateway logs every request with its
+  session and four token classes, and each dispatch with stack/role/task/model (Loki, tenant `agent-egress`);
+  `gateway_tokens_total` has no role or stack label; the cost ledger is a `⚑ gap` in `gateway/specs/endpoints/metrics.md`.
+  First numbers: TICK-LOG 12-13 wind-down. WATCH meanwhile: `gateway_subscription_utilization{rail="anthropic",window="7d"}`
+  (0.24 at 21:13Z, latch at 0.95, reset 12-19 22:00Z) — if it runs ahead of ~0.13/day, lower `INTAKE_DAILY_MAX` (6) first.
+  No design was done in the wind-down session; do not build attribution before that session.
 - **⚑ PICKUP (2026-12-13 late — scan island on hourly intake ticks; TICK-LOG 12-13 late).** (a) READ whether the
-  ticks cut #3448 unattended: after #4484 (PR #4489, a fix round at 20:10Z) closes, the next hourly tick should re-read
+  ticks cut #3448 unattended: #4484 closed 12-13 21:06Z, so the 22:00Z tick should have re-read
   #3448 and queue the next slice; a tick that re-reads it with a part still moving = the `Origin:` hold (#4487) missed.
   Cap: `INTAKE_DAILY_MAX=6` per UTC day — a `hold: daily cap` line in Loki (tenant `agent-coordinator`) means raise it or
   accept. (b) OPERATOR, open: add `launch` / `retro` to `INTAKE_HOURLY_ISLANDS` (each has trackers whose wait ended: #3861,
