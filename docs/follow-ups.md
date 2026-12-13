@@ -852,9 +852,9 @@ the block needs pruning, not more headings.
 - [ ] **FU-328** — **nx-02's VM disk wears out (~100–140 d to 80 % at 180–250 GB/day, 55 % on 12-10).** Used Micron
       2200 256 GB (`nvme-thin`); belt `DiskWearRateHigh` (#4171). Writers measured 12-10: agent-loop pod scratch +
       image-GC churn — [storage-ledger.md §2026-12-10](storage-ledger.md#2026-12-10--what-writes-the-worker-vm-disks-fu-328).
-      wk-04's 12-08 drop was placement (the load moved to pve's SN580). **Next:** (1) `work`/`TMPDIR` → tmpfs for
-      iac-sentinel (guarded file; the script must drop each tree after use for the 1 Gi limit) and coordinate-/review-argo
-      (ADR-103 replay diff); (2) kubelet `imageMinimumGCAge` + bigger worker `/var` (operator ruling on the 60/50 floor,
+      wk-04's 12-08 drop was placement (the load moved to pve's SN580). (1) LIVE 2026-12-13: #4461 (sentinel drops each tree;
+      switchboard/review on tmpfs) + #4463 (sentinel tmpfs, seat-reviewed + admin-merged) — first run: disk writes 401 → 1 MiB, WS
+      313 MiB of 1Gi (OOM → 1.25Gi); #4462 (Sensor per-stack) in a window. **Next:** read node write rate on 12-14; (2) kubelet `imageMinimumGCAge` + bigger worker `/var` (operator ruling on the 60/50 floor,
       now on every non-kata metal node too, #4274) — window; (3) one pin file every consumer reads (`argocd/components/
       agent-images/`, after belt #4294); (4) replacement ≥ ~1 TB / ≥ ~1.3 PB rated — hardware repo R2 (operator's buy).
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
