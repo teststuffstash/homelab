@@ -73,11 +73,14 @@ Same command as above, 168 trims seen:
 - Matched load (15–40 MB/s offered): write latency p50 **28 ms** (n=169), against 52 ms in the
   twice-daily baseline. The ≥150 GB rows hold 11 samples against 324 before. This is the first
   "what settles it" branch: trim cadence fixes this drive, and spare area is the purchase property.
-- `NodeDiskIOSaturation` on nx-01 fired 101 minutes in the week to 12-13 against 63 the week before,
-  but the drive wrote 3,844 GB that week against 704 GB (`increase(node_disk_written_bytes_total
-  {instance="192.168.2.58:9100",device="nvme1n1"}[7d])`), about 5.5× the writes for 1.6× the firing
-  time. ARC `maxRunners` also went 8 → 12 on 2026-12-12 (#4435). The alert measures busy time, not
-  latency, so it does not argue against the verdict.
+- `NodeDiskIOSaturation` on nx-01 fired 101 minutes in the week to 12-13 against 63 the week before, at
+  about the same write volume: 3,838 GB against 3,349 GB, summed from daily
+  `increase(node_disk_written_bytes_total{instance="192.168.2.58:9100",device="nvme1n1"}[1d])` (a single
+  `[7d]` read gave 704 GB for the earlier week — scrape gaps make it read low). The rise is the trims'
+  own busy time: 38 of the 101 firing minutes fall in minutes :44–:59 of the hour, around the `:47`
+  trim, against 3 of 63 the week before. Outside that window it is 63 minutes against 60. The alert
+  measures device busy time, so an hourly trim adds a short busy spike each hour; latency, the thing
+  the trim was for, halved. The trim-time firing is a known consequence of the cadence, not a regression.
 
 ## What it means for purchases
 
