@@ -46,8 +46,8 @@ locals {
     var.deploy_app_id != "" && nonsensitive(var.deploy_app_private_key != "") ? {
       (github_repository.sleep_tracking.name)      = "deploy" # deploy.yaml → sleep-iac bump PR
       (github_repository.openrouter_operator.name) = "deploy" # deploy.yaml → homelab chart pin
-      (github_repository.agent_runtime.name)       = "deploy" # build-image.yaml deploy-pin → homelab images.env
-      (github_repository.agent_coordinator.name)   = "deploy" # build-image.yaml deploy-pin → homelab images.env
+      (github_repository.agent_runtime.name)       = "deploy" # build-image.yaml deploy-pin → homelab agent-images Component
+      (github_repository.agent_coordinator.name)   = "deploy" # build-image.yaml deploy-pin → homelab agent-images Component
       (github_repository.oracle_fleet.name)        = "deploy" # release-corpus.yaml → oracle-iac corpus pin
       (github_repository.snore_recorder.name)      = "deploy" # build-image.yaml → sleep-iac image pin
       (github_repository.circles.name)             = "deploy" # deploy.yaml + specs-pr-site.yaml → circles-iac

@@ -97,11 +97,17 @@
 # upstream read on a subscription credential or lets an account-bound value into a recorded
 # answer, so every change is the operator's read (docs/spikes/island-intake.md, question 2).
 /argocd/resources/agent-gateway/wire.json  @RasmusSoot
+/argocd/components/  @RasmusSoot
 
 # ── Carve-outs, last so they win.
-# The deploy-pin lane is mechanical: the homelab-deploy App bumps this file (ADR-084) and
-# auto-merges on CI-green. No owner = no code-owner review = the lane keeps working after the flip.
-/agents/images.env
+# The deploy-pin lane is mechanical (ADR-084): both image repos' deploy-pins write the
+# agent-images Component (FU-328, #4299) — `images.env` + `kustomization.yaml`, carved out below so
+# the lane auto-merges on the bot approval. The rest of `/argocd/components/` is owned (above), so
+# `image-paths.yaml` (the image fields every consumer rewrites) keeps the human read it had under
+# `/agents/`. The two pin files' guards are the bot review and manifest-lint's equality check
+# (images.env == the kustomization); pin-only-lint (k) holds only the coordinator revert memory.
+/argocd/components/agent-images/images.env
+/argocd/components/agent-images/kustomization.yaml
 
 # The arc-runner auto-bump commits BOTH of these on every runner-image build, and they are tier-2
 # and tier-3 paths — so the flip would have made a mechanical tag bump wait for a human. Operator
@@ -117,16 +123,9 @@
 # Same guard as the two above: pin-only-lint allows only arc-runner image-pin lines here via a PR.
 /agents/coordinator/sentinel-argo.yaml
 
-# The agent-coordinator deploy-pin (FU-152). The tag used to be swept across EIGHT manifests under
-# agents/coordinator/ — seven of them owned by the /agents/ rule above, so a one-line first-party
-# bump could never auto-merge (homelab#113), and the eighth was reflexes-argo.yaml where
-# pin-only-lint only permits ARC-RUNNER pins, making the same PR structurally red. The tag now lives
-# in this one kustomize file and nothing else, so one carve-out replaces a regex per guarded file.
-/agents/coordinator/kustomization.yaml
-
 # The CHART-deploy lane (ADR-084), same ruling as the runner-image lane above and for the same
-# reason: `agents/images.env` was carved out so the agent-base half of the deploy lane keeps
-# flowing, but the chart half writes `argocd/platform/openrouter-operator.yaml` — a tier-2 path —
+# reason: the image half of the deploy lane flows unowned (the agent-images Component above),
+# but the chart half writes `argocd/platform/openrouter-operator.yaml` — a tier-2 path —
 # so #104 and #105 both sat BLOCKED on a human for a one-line targetRevision bump with CI green.
 # Ownership is REPLACED, not dropped: `devbox run pin-only-lint` (required `ci`) allows only a
 # CalVer `targetRevision:` line into this file via a PR. A real edit — prune, source, values —
