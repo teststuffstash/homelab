@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 
 from .app import create_served_app
@@ -36,4 +37,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["migrate"]:  # the one-shot SQLite → Postgres copy (migrate.py), not the server
+        from .migrate import main as migrate_main
+
+        raise SystemExit(migrate_main(sys.argv[2:]))
     main()
