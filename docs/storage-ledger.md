@@ -224,7 +224,8 @@ first run: wk-02 returned 236 GiB, wk-01 76 GiB, cp-01 and wk-03 36 GiB each. Me
 is still open — nothing outside pve can see it.
 
 **Metal (FU-093).** Metal nodes were left out of the CronJob by design. nx-01 joined on 2026-11-23
-(`fstrim-nx-01`, twice daily, #3708): its EPHEMERAL BC711 had **zero discards in 44 days of uptime**
+(`fstrim-nx-01`, twice daily, #3708; **hourly since 2026-12-06**, kept by the 2026-12-13 verdict of
+[`spikes/ephemeral-trim-cadence.md`](spikes/ephemeral-trim-cadence.md)): its EPHEMERAL BC711 had **zero discards in 44 days of uptime**
 and stalled in flash GC under ARC-runner load — `NodeDiskIOSaturation` daily for 14 days. One trim
 took busy write latency from 614 ms to 103 ms and busy throughput from 79 to 376 MB/s. The other
 metal SSDs also showed zero discards since boot on 2026-11-22 (wk-metal-02 sda, wk-metal-03 sda,
