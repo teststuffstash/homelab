@@ -844,7 +844,7 @@
       ]
     }
   },
-  "$comment_scope": "x-scope leader = a STORE-DERIVED gauge: it renders on the leader only, so sum() and max() over pods both read one value (GW-LEADER §Gauges, metrics.md §Store-derived gauges come from the leader); every family without it renders on every pod",
+  "$comment_scope": "x-scope leader = a STORE-DERIVED gauge: it renders on the leader only, so sum() and max() over pods both read one value (GW-LEADER; metrics.md §Store-derived gauges come from the leader); every family without it renders on every pod",
   "forbidden_labels": [
     "task",
     "session",

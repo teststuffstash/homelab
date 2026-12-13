@@ -576,7 +576,7 @@ leader's exposition, [GW-METRICS §Store-derived gauges come from the leader](me
 `resets_at`. The `window` label is the profile's minutes spelled in the metrics vocabulary (300 →
 `5h`, 10080 → `7d`) — the policy profile decides which series exist, and a profile minute the
 vocabulary lacks renders `other` like any out-of-set label value ⚖. A refused report reaches no
-gauge; a gateway on a store that holds no accepted report renders no codex series. The Grafana panels on
+gauge; a fresh gateway — one whose store holds no accepted report — renders no codex series. The Grafana panels on
 UID `agent-gateway` (the "Subscription headroom" row of the gateway's own dashboard) read these
 series.
 

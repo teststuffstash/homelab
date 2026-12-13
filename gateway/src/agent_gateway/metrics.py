@@ -16,7 +16,7 @@ facts, sessions.md §Capacity) and `gateway_requests_incomplete_total{rail,diale
 body stopped before its end, GW-RAIL-*).
 `gateway_build_info{release}` (gauge — 1 for the release the process started as, GATEWAY_RELEASE or `unknown`).
 `gateway_leader` (gauge — 1 while this process holds the leadership, 0 otherwise; GW-LEADER).
-Two kinds of family (GW-LEADER §Gauges): a STORE-DERIVED gauge (computed from store reads — the session
+Two kinds of family (GW-METRICS §Store-derived gauges come from the leader): a STORE-DERIVED gauge (computed from store reads — the session
 count, the capacity marks, the subscription readings, the catalogs' and the evidence's ages) renders on the
 LEADER only, so `sum()` and `max()` over pods both read one value; a per-process family (every counter, the
 store mode, the build, the leader gauge itself) renders on every pod.
@@ -117,7 +117,7 @@ class Metrics:
         self.go_declared = False  # the Go poll family renders only under `rails.opencode.headroom` (bind_go_rail)
         self.codex_declared = False  # the family renders only for a declared codex rail (bind_codex_rail)
         self.cp_unauth_total: dict[tuple[str, str], int] = {}
-        # GW-LEADER §Gauges: the subscription windows as the store holds them — (rail, window key, used 0–1,
+        # GW-METRICS §Store-derived gauges come from the leader: the subscription windows as the store holds them — (rail, window key, used 0–1,
         # resets_at) per window — read at render time (subscription_source), never a copy set by a report.
         self._subscription: Callable[[], Iterable[tuple[str, str | int, float, float]]] = lambda: ()
         self._leader: Callable[[], bool] = lambda: True  # GW-LEADER: a process with no election bound is the leader
@@ -151,7 +151,7 @@ class Metrics:
         self._leader = leader
 
     def bind_subscription(self, source: Callable[[], Iterable[tuple[str, str | int, float, float]]]) -> None:
-        """GW-LEADER §Gauges: the subscription windows the two gauges render — subscription_source() in production."""
+        """GW-METRICS §Store-derived gauges come from the leader: the subscription windows the two gauges render — subscription_source() in production."""
         self._subscription = source
 
     def bind_release(self, release: str) -> None:
@@ -219,7 +219,7 @@ class Metrics:
 
     def bind_extra(self, render: Callable[[bool], list[str]]) -> None:
         """A module that owns its own families renders them here (the Go catalog — GW-CATALOG-GO); it is called
-        with whether this process leads, and renders its store-derived gauges only then (GW-LEADER §Gauges)."""
+        with whether this process leads, and renders its store-derived gauges only then (GW-METRICS §Store-derived gauges come from the leader)."""
         self._extra.append(render)
 
     def session_decision(self, rail: str, role: str, stack: str, decision: str) -> None:
@@ -254,7 +254,7 @@ class Metrics:
 
     def subscription_windows(self, rail: str, headers) -> None:
         """Nothing: the anthropic window headers reach the gauges through the store (capacity.observe writes the
-        reading, the leader renders it — GW-LEADER §Gauges). The proxy's call stays until homelab#4494, which
+        reading, the leader renders it — GW-METRICS §Store-derived gauges come from the leader). The proxy's call stays until homelab#4494, which
         owns proxy.py on the Goal branch, lands; the assembly drops it."""
 
     def _subscription_series(self) -> dict[tuple[str, str], tuple[float, float]]:
@@ -317,7 +317,7 @@ class Metrics:
         lines += ["# HELP gateway_leader 1 while this process holds the leadership and runs the background loops, 0 otherwise (GW-LEADER).",
                   "# TYPE gateway_leader gauge", f"gateway_leader {1 if leader else 0}"]
         sub: dict[tuple[str, str], tuple[float, float]] = {}
-        if leader:  # GW-LEADER §Gauges: the store-derived gauges render on the leader only
+        if leader:  # GW-METRICS §Store-derived gauges come from the leader: the store-derived gauges render on the leader only
             active = self._gauge_source() if self._gauge_source else {}
             cooled = self._cooled_source() if self._cooled_source else {}
             rejected = self._rejected_source() if self._rejected_source else {}
@@ -440,7 +440,7 @@ class Metrics:
 
 
 def subscription_source(store, rails: Iterable[str], rooms: Mapping[str, object | None]) -> Callable[[], list[tuple[str, str | int, float, float]]]:
-    """GW-LEADER §Gauges: what the two subscription gauges render, read from the store at scrape time — each
+    """GW-METRICS §Store-derived gauges come from the leader: what the two subscription gauges render, read from the store at scrape time — each
     rail's `utilization_readings` (the anthropic answers' window headers, whichever replica saw them) and each
     headroom engine's stored snapshot (`rooms`: rail → Headroom, the codex and Go readings, whichever replica
     accepted them). A refused report changed no row, so it changes no series."""

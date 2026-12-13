@@ -377,7 +377,7 @@ scheduled or the scheduled one is already due).
 | a PVC store keeps the snapshot | both snapshots at T0 | T0 + 600 s | 600 · 600 | 5 | 21000 | 21000 |
 | a corrupt stored snapshot is ignored ⚖ | a config row that is not JSON, no docs row | T0 | none · none | 0 | 0 | 60 |
 | a restart inside the interval refreshes nothing at start ⚖ | both snapshots at T0 | T0 + 3600 s | 3600 · 3600 | 5 | 18000 | 18000 |
-| a restart after the interval refreshes at start | both snapshots at T0 | T0 + 21600 s | 21600 · 21600 | 5 | 0 | 60 |
+| a restart after the interval refreshes at start ⚖ | both snapshots at T0 | T0 + 21600 s | 21600 · 21600 | 5 | 0 | 60 |
 
 #### What /metrics says about the Go catalog
 
@@ -790,7 +790,7 @@ refresh — #1's recorded attempt at T0 + 21600, the store keeping the [leader](
 |---|---|---|---|---|---|---|
 | a PVC store keeps the snapshot and the cells across a restart | T0 + 600 s | 600 | 2 | 15 | 21000 | 21000 |
 | a restart inside the interval refreshes nothing at start ⚖ | T0 + 3600 s | 3600 | 2 | 15 | 18000 | 18000 |
-| a restart after the interval refreshes at start | T0 + 21600 s | 21600 | 2 | 15 | 0 | 60 |
+| a restart after the interval refreshes at start ⚖ | T0 + 21600 s | 21600 | 2 | 15 | 0 | 60 |
 
 #### What /metrics says about the OpenRouter catalog
 

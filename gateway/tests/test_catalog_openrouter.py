@@ -246,7 +246,7 @@ async def test_fetch_sends(gw, app, mcp, mcp_answer, expected_calls, expected_au
 RESTART_ROWS = [
     pytest.param("T0 + 600 s", 600, 2, 15, 21000, 21000, id="a PVC store keeps the snapshot and the cells across a restart"),
     pytest.param("T0 + 3600 s", 3600, 2, 15, 18000, 18000, id="a restart inside the interval refreshes nothing at start ⚖"),
-    pytest.param("T0 + 21600 s", 21600, 2, 15, 0, 60, id="a restart after the interval refreshes at start"),
+    pytest.param("T0 + 21600 s", 21600, 2, 15, 0, 60, id="a restart after the interval refreshes at start ⚖"),
 ]
 
 

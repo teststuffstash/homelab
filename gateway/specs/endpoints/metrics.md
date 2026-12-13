@@ -162,7 +162,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_sessions_active` | gauge | `rail` | sessions neither released nor expired, per rail — the admission counter |
 | `gateway_upstream_seconds` | histogram | `rail`, `traffic` | upstream round-trip, first byte to last |
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-utilization` (0–1) seen on the subscription rail, by whichever pod — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
-| `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | last-seen `anthropic-ratelimit-unified-<window>-reset` (unix seconds); on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
+| `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-reset` (unix seconds) seen on the subscription rail, by whichever pod; on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
 | `gateway_cells_cooled` | gauge | `rail` | (rail, model, provider) cells an upstream 429 cooled, until their reset — admission skips them ([§Capacity](sessions.md#gw-sessions-capacity)); counted per rail (`model` is no label on this gauge); every rail renders from 0 |
 | `gateway_credentials_rejected` | gauge | `rail` | rail credentials an upstream 401/403 rejected, until a 2xx on them or a new value — the alert hook for a dead key; every rail renders from 0 ⚖ |
 | `gateway_go_catalog_age_seconds` | gauge | `source` | seconds since the source's last good snapshot was fetched — absent until one exists ([GW-CATALOG-GO](catalog.md#gw-catalog-go)) |
@@ -481,7 +481,7 @@ line). The Go catalog snapshot was stored at T0, so its age is `0`.
 |---|---|---|---|---|---|
 | each pod says whether it leads | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_leader` | 1 | 0 |
 | the session count comes from the leader, which counts the follower's admission | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_active{rail="opencode"}` | 1 | absent |
-| a window reading seen on the follower renders on the leader | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_subscription_utilization{rail="anthropic",window="5h"}` | 0.13 | absent |
+| a window reading seen on the follower renders on the leader ⚖ | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_subscription_utilization{rail="anthropic",window="5h"}` | 0.13 | absent |
 | a capacity-mark gauge comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_cells_cooled{rail="openrouter"}` | 0 | absent |
 | a catalog age comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_age_seconds{source="config"}` | 0 | absent |
 | an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | absent | 1 |
@@ -498,7 +498,7 @@ rail) and `gateway_opencode_usage_poll_total` (only under `rails.opencode.headro
 
 | description | world | families | on_leader? | on_follower? |
 |---|---|---|---|---|
-| a leader-scoped family renders on the leader only | policy-default | the schema's x-scope leader families | all | none |
+| a leader-scoped family renders on the leader only ⚖ | policy-default | the schema's x-scope leader families | all | none |
 | every other family renders on every pod | policy-default | every other family, less the codex rail's and the Go usage poll's | all | all |
 
 The Go account reading in the [policy-go](../worlds/README.md#policy-worlds) world, both gateways pointed at the
@@ -508,7 +508,7 @@ at T0 + 18000, weekly 46 %, monthly 36 %); `series`, `on_leader?`, `on_follower?
 
 | description | world | poll_on_b | series | on_leader? | on_follower? |
 |---|---|---|---|---|---|
-| a Go reading accepted on the follower renders on the leader | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_utilization{rail="opencode",window="rolling"}` | 0.2 | absent |
+| a Go reading accepted on the follower renders on the leader ⚖ | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_utilization{rail="opencode",window="rolling"}` | 0.2 | absent |
 | its reset renders on the leader too | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | `gateway_subscription_reset_seconds{rail="opencode",window="rolling"}` | 1800018000 | absent |
 
 #### Gaps

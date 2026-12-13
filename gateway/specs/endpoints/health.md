@@ -501,7 +501,9 @@ catalog's schedules ([GW-CATALOG-GO](catalog.md#gw-catalog-go), [GW-CATALOG-OR](
 the codex usage poll ([GW-CODEX-USAGE-POLL](openai-responses.md#gw-codex-usage-poll)), the Go usage poll
 ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) and the wire probe
 ([GW-WIRE-PROBE](wire.md#gw-wire-probe)) — each only when it would run at all (its rail declared, its
-schedule non-zero, its endpoint set, as those requirements say). ⚖ One runner, not one per replica: every
+schedule non-zero, its endpoint set, as those requirements say; unverified for three of the seven — the
+rows' world declares four loops, and no row runs the codex usage poll, the Go usage poll or the wire probe
+under an election, though they start and stop through the same declaration). ⚖ One runner, not one per replica: every
 replica polling would double the vendor reads, the credential probes and the canary admissions.
 
 Under the `postgres` [store mode](../glossary.md#store-mode) the leader is the process holding a
@@ -520,7 +522,8 @@ connection fails stops them and is a follower from then on, asking again at its 
 makes its first attempt at start, before it serves; one that stops ends the lock's connection, so the
 lock is free at once. A follower whose own connection is lost opens a new one at its next attempt.
 ⚖ Between the server releasing a lost leader's lock and that process's next attempt, two processes run
-the loops — at most one retry interval; the loops' store writes are upserts, strictly-newer compares or
+the loops — at most one retry interval (proven only to two intervals: the
+[timing row](#within-two-retry-intervals) bounds the attempt's own round trip with the second); the loops' store writes are upserts, strictly-newer compares or
 idempotent deletes, so the overlap costs a duplicate vendor read, not a wrong row (unverified — no row
 races two leaders' writes). The alternative, checking the lock before every loop write, puts a round
 trip on every write to close a window the schedules rarely land in.
@@ -534,11 +537,17 @@ snapshot, its cells and its canary window's start), the endpoint snapshot, the t
 and Go [headroom](../glossary.md#headroom) snapshots, the [capacity marks](../glossary.md#capacity-mark) the
 re-probe clears, the sessions the reaper releases, the [wire records](../glossary.md#wire-record) — and
 each catalog's latest refresh attempt (outcome and time), so a follower's `not-in-catalog`
-`retry_after_s` and the views' `last_outcome` / `last_attempt_at` are the leader's. A process keeps
+`retry_after_s` and the views' `last_outcome` / `last_attempt_at` are the leader's (rows: the Go catalog
+snapshot and its attempt below, the subscription readings and the Go headroom on the
+[metrics page](metrics.md#store-derived-gauges-come-from-the-leader), the marks in
+[GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas); unverified for the OpenRouter
+snapshot, its cells and canary window, the endpoint snapshot, the tier derivation and the codex headroom —
+they are read through the same store calls, no row reads them across two processes). A process keeps
 parsed copies of the catalog snapshots, the endpoint snapshot and the derivation only as caches: each
 read checks the row's version (bumped on every save) and re-reads the body when it moved ⚖ (the
 alternative, re-parsing the body at every read, parses the OpenRouter snapshot on every admission). Once
-read, a copy outlives a store that stops answering ⚖ — the store outage's own rules
+read, a copy outlives a store that stops answering (unverified — no row stops the store under a cached
+read) ⚖ — the store outage's own rules
 ([GW-STORE](#gw-store), Goal homelab#4465 pin 6) decide what refuses, not a cached catalog read; the
 first read at start does fail the start. What stays in each process is its own counting: the refresh,
 poll, probe and canary counters (every pod renders its own) and the wire probe's schedule (the leader's).
@@ -570,7 +579,7 @@ a vanished node or a failover; A's store connection is untouched); `A stops` = A
 | a leader that stops releases the lock: B leads at its next attempt | `postgres` | `A starts; B starts; A stops; B attempts` | `B` | `none` | all four |
 | a follower whose connection is lost still follows, and A keeps leading | `postgres` | `A starts; B starts; the server ends B's lock connection; B attempts` | `A` | all four | `none` |
 
-#### Within the retry interval
+#### Within two retry intervals
 
 A and B on Postgres as above, each making its attempts on its own schedule; here no catalog schedule
 and no re-probe are declared, so the leader's one loop is the `reaper`. Legend: `retry_s` =
@@ -581,7 +590,7 @@ one interval after the event, and the second interval bounds the attempt's own r
 
 | description | retry_s | event | b_leads_within? | a_stops_within? |
 |---|---|---|---|---|
-| leadership moves to B within the retry interval, and A's loops stop within it | `0.5` | `the server ends A's lock connection` | `2 × retry_s` | `2 × retry_s` |
+| leadership moves to B within two retry intervals, and A's loops stop within them | `0.5` | `the server ends A's lock connection` | `2 × retry_s` | `2 × retry_s` |
 
 #### A follower reads the leader's results
 

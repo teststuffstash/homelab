@@ -508,7 +508,7 @@ class OpenRouterCatalog:
 
     def render(self, leader: bool = True) -> list[str]:
         """The OpenRouter catalog families: the gauges are store-derived and render on the leader only, the
-        counters are this process's and render on every pod (GW-LEADER §Gauges)."""
+        counters are this process's and render on every pod (GW-METRICS §Store-derived gauges come from the leader)."""
         now = self.clock()
         out: list[str] = []
         if leader:

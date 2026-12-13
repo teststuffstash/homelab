@@ -318,6 +318,12 @@ store-derived gauges ([GW-LEADER](endpoints/health.md#gw-leader)). Under the `po
 its own (the connection lost = the leadership lost); every other process is a **follower**, which reads
 the loops' results from the store. Under SQLite the one process is always the leader.
 
+## follower
+
+A gateway process that is not the [leader](#leader): it serves sessions and requests, runs no
+background loop, renders no store-derived gauge, and reads what the loops produced from the store
+([GW-LEADER](endpoints/health.md#gw-leader)).
+
 ## bounded label
 
 A Prometheus label whose value set `metrics.schema.json` declares in full

@@ -15,7 +15,7 @@ are policy (`rails.codex.headroom`, `rails.opencode.headroom`), never code liter
 `window` (a name) where codex carries `window_minutes`, and the policy's `window_key` says which.
 The snapshot lives in the store (`headroom_snapshots`, one row per rail) and is read at every verdict —
 no copy in this object answers an admission, so every replica admits by the newest accepted report.
-The two subscription gauges (§Gauges) render the stored snapshot on the leader (GW-LEADER §Gauges —
+The two subscription gauges (§Gauges) render the stored snapshot on the leader (GW-METRICS §Store-derived gauges come from the leader —
 metrics.subscription_source reads it at scrape time), so a report accepted on any replica is what the
 leader renders; a refused report changes no row and so no gauge. No rendering lives here.
 """

@@ -1,4 +1,4 @@
-"""GW-METRICS §Store-derived gauges come from the leader (specs/endpoints/metrics.md; GW-LEADER §Gauges).
+"""GW-METRICS §Store-derived gauges come from the leader (specs/endpoints/metrics.md).
 
 Two gateways on one Postgres database (tests/_replicas.py): A leads, B follows (one leadership attempt
 each — the elector is off, `leader_retry_s=0` — and A's loops are cancelled before their first run). The arrange runs through B; both expositions are read after it. T0 = 1_800_000_000 (the conftest
@@ -62,7 +62,7 @@ SERIES_ROWS = [
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_sessions_active{rail="opencode"}', "1", ABSENT,
                  id="the session count comes from the leader, which counts the follower's admission"),
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_subscription_utilization{rail="anthropic",window="5h"}', "0.13", ABSENT,
-                 id="a window reading seen on the follower renders on the leader"),
+                 id="a window reading seen on the follower renders on the leader ⚖"),
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_cells_cooled{rail="openrouter"}', "0", ABSENT,
                  id="a capacity-mark gauge comes from the leader alone"),
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_go_catalog_age_seconds{source="config"}', "0", ABSENT,
@@ -99,7 +99,7 @@ async def test_store_derived_gauges_come_from_the_leader(settings, policy, secre
 LEADER_SCOPED = "the schema's x-scope leader families"
 REST = "every other family, less the codex rail's and the Go usage poll's"
 FAMILY_ROWS = [
-    pytest.param("policy-default", LEADER_SCOPED, "all", "none", id="a leader-scoped family renders on the leader only"),
+    pytest.param("policy-default", LEADER_SCOPED, "all", "none", id="a leader-scoped family renders on the leader only ⚖"),
     pytest.param("policy-default", REST, "all", "all", id="every other family renders on every pod"),
 ]
 
@@ -138,7 +138,7 @@ async def test_which_pod_renders_a_family(settings, policy, secrets, mcp_transpo
 GO_ROWS = [
     # FRESH: rolling 20 % → 0.2; resets T0 + 18000 = 1800018000
     pytest.param("policy-go · upstream-ok", "fresh @ T0 − 10 → accepted", 'gateway_subscription_utilization{rail="opencode",window="rolling"}',
-                 "0.2", ABSENT, id="a Go reading accepted on the follower renders on the leader"),
+                 "0.2", ABSENT, id="a Go reading accepted on the follower renders on the leader ⚖"),
     pytest.param("policy-go · upstream-ok", "fresh @ T0 − 10 → accepted", 'gateway_subscription_reset_seconds{rail="opencode",window="rolling"}',
                  "1800018000", ABSENT, id="its reset renders on the leader too"),
 ]

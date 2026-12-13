@@ -235,7 +235,7 @@ def create_app(
     m.bind_go_rail(go_headroom is not None)  # the Go poll counter family exists only under the headroom block
     if go_poll is not None and not go_poll.enabled:
         log.warning("opencode usage poll dark: OPENCODE_USAGE_URL unset — the Go rail answers quota-unknown")
-    # GW-LEADER §Gauges (resolves #4493's on_accept note): the subscription gauges render what the STORE holds —
+    # GW-METRICS §Store-derived gauges come from the leader (resolves #4493's on_accept note): the subscription gauges render what the STORE holds —
     # the anthropic readings and the codex / Go headroom snapshots, whichever replica saw or accepted them.
     m.bind_subscription(subscription_source(store, tuple(policy.rails),
                                             {"codex": codex.headroom if codex is not None else None, "opencode": go_headroom}))

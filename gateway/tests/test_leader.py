@@ -147,7 +147,7 @@ async def test_who_leads(settings, policy, secrets, mcp_transport, clock, review
 # -- within the retry interval: the elector's own schedule --------------------------------------------
 TIMING_ROWS = [
     pytest.param(0.5, "the server ends A's lock connection", "2 × retry_s", "2 × retry_s",
-                 id="leadership moves to B within the retry interval, and A's loops stop within it"),
+                 id="leadership moves to B within two retry intervals, and A's loops stop within them"),
 ]
 
 
