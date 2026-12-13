@@ -1,4 +1,4 @@
-{{- /* Vendored from Deuxfleurs/garage script/helm/garage @ v2.5.0 (AGPL-3.0, see ../VENDORED.md §License); MODIFIED — see VENDORED.md §Local patches */ -}}
+{{- /* Vendored from Deuxfleurs/garage script/helm/garage @ v2.6.0 (AGPL-3.0, see ../VENDORED.md §License); MODIFIED — see VENDORED.md §Local patches */ -}}
 apiVersion: apps/v1
 kind: {{ .Values.deployment.kind }}
 metadata:
@@ -151,6 +151,10 @@ spec:
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
         {{- toYaml . | nindent 8 }}
       {{- end }}
   {{- if and .Values.persistence.enabled (eq .Values.deployment.kind "StatefulSet") }}
