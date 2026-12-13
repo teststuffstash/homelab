@@ -318,7 +318,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (rail) (gateway_sessions_active{job=\"agent-gateway\"})",
+          "expr": "max by (rail) (gateway_sessions_active{job=\"agent-gateway\"})",
           "legendFormat": "{{rail}}"
         }
       ],

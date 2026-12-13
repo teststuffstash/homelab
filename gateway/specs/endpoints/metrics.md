@@ -171,6 +171,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_canary_budget_exhausted` | gauge | — | 1 while the canary cap (per refresh or per day) is spent and candidate cells wait — `GatewayCanaryBudgetExhausted` reads it |
 | `gateway_tier_evidence_age_seconds` | gauge | — | seconds since the benched set's `as_of` behind the walked tier derivation ([GW-MODEL-TIERS §The evidence age](catalog.md#the-evidence-age)) — absent while there is no derivation; `TierEvidenceStale` reads it |
 | `gateway_build_info` | gauge | `release` | 1 for the release the process started as (the value [`/healthz`](health.md#gw-health) answers) — set once, for the process's life |
+| `gateway_leader` | gauge | — | 1 on the one pod that holds the [leadership](health.md#the-leader), 0 on a follower. Only the leader renders the store-derived gauges (`gateway_sessions_active`, `gateway_cells_cooled`, `gateway_credentials_rejected`, `gateway_tier_evidence_age_seconds`) and the catalog / wire-probe families its loops feed — a follower's copy would be a second, staler reading, so a query over them is `sum()` or `max()` over pods alike; counters stay per pod and are `sum()`med |
 | `gateway_db_mode` | gauge | `mode` | 1 for the [store mode](../glossary.md#store-mode) the gateway opened at start (`pvc`, `memory`, `postgres`), 0 for the others — set once, for the process's life; `GatewayStoreMemoryMode` reads it |
 
 #### Sessions and outcomes are counted

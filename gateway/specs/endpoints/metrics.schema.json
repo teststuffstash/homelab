@@ -806,6 +806,14 @@
         "GW-METRICS"
       ]
     },
+    "gateway_leader": {
+      "type": "gauge",
+      "labels": {},
+      "description": "1 while this pod holds the leadership (the background loops run on it and the store-derived gauges render on it), 0 on a follower (GW-METRICS, GW-HEALTH §The leader)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
     "gateway_db_mode": {
       "type": "gauge",
       "labels": {

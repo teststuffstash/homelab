@@ -13,7 +13,7 @@ open** to an in-memory store, logs it loudly, and says so here (`db: "memory"`) 
 admission's capacity marks ([GW-SESSIONS-CAPACITY §Kept across a restart](sessions.md#kept-across-a-restart)),
 then live only until the next restart. The same store also runs on Postgres ([GW-STORE](#gw-store),
 `db: "postgres"`, Goal homelab#4465): there the gateway never fails open — it stays unready until the
-database answers. HA (FU-271) is a gap until the Goal's later children land. On SIGTERM the gateway
+database answers. On two replicas one of them is the [leader](#the-leader). HA (FU-271) is a gap until the Goal's later children land. On SIGTERM the gateway
 [drains](#the-drain-on-sigterm): it admits nothing, both probes answer as before, and what is
 already open runs to its end.
 
@@ -272,11 +272,32 @@ Legend: `drain` as above; `status?` = the HTTP status of `GET /livez`; `body?` =
 | the event loop answers | `serving` | `200` | `{"ok": true}` |
 | a drain changes nothing | `draining` | `200` | `{"ok": true}` |
 
+#### The leader
+
+The seven background loops — the credential re-probe, the session reaper, the Go catalog, the OpenRouter
+catalog, the codex usage poll, the Go usage poll and the wire probe — run on **one** pod: the leader. On
+SQLite the process is the leader. On Postgres the leader holds a session-level advisory lock on a
+dedicated connection, asked for every few seconds; leadership is lost with that connection (the server
+frees the lock with the session) and retried by every other replica's next ask, and a pod that shuts down
+gives it up with its connection. The loops start on gaining it and stop on losing it; the leader alone
+renders the store-derived gauges ([`gateway_leader`](metrics.md)). Legend: `store` = the backend; `event` =
+what happens to replicas A and B (each its own gateway and store client on one database, lifespans entered
+A first; a SQLite store has A alone); `leader?` = the replicas that hold the leadership; `loops?` = the
+replicas on which the credential re-probe loop is running (the one loop the rows watch — all seven start
+and stop together); `gauges?` = the replicas whose `GET /metrics` renders `gateway_sessions_active`.
+
+| description | store | event | leader? | loops? | gauges? |
+|---|---|---|---|---|---|
+| a SQLite process is its own leader | `sqlite` | `A starts` | `A` | `A` | `A` |
+| two replicas on one database: the first to ask leads, the other follows | `postgres` | `A, then B, start` | `A` | `A` | `A` |
+| a leader whose session ends loses the lock and the other replica takes over ⚖ | `postgres` | `the leader's database session ends` | `B` | `B` | `B` |
+| a leader that shuts down hands the lock over at once | `postgres` | `the leader shuts down` | `B` | `B` | `B` |
+
 #### Gaps
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), but capacity marks, headroom and the background loops are still per pod | HA, FU-271 — Goal homelab#4465's shared-state and leader children (#4471, #4472) |
+| ⚑ gap: a promoted leader's catalog | a follower becomes the leader | its catalogs and tier derivation were read from the store when IT started, so its first refresh may come earlier than the stored snapshot's interval allows, and its catalog views are as old as its start until that refresh lands | none yet — the Goal's acid test (homelab#4465) measures it |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

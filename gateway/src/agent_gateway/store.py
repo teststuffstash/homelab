@@ -481,6 +481,8 @@ class _Postgres:
         self.errors: tuple[type[BaseException], ...] = (psycopg.Error,)
         self._lost = (psycopg.OperationalError, psycopg.InterfaceError)
         self._last_error: str | None = None
+        self._lead = None  # the leader's dedicated connection (leader_hold)
+        self._lead_lock = threading.Lock()
 
     def connect(self) -> None:
         import psycopg
@@ -557,7 +559,46 @@ class _Postgres:
             self._drop(e)
             raise
 
+    def leader_hold(self) -> bool:
+        """Take or keep the leader's SESSION-level advisory lock on a DEDICATED connection (never the call
+        connection: its loss or reconnect must not move leadership, and a leader tick must not wait on the
+        Store's lock). Holding = the connection lives; a lost connection loses the lock (the server frees it
+        with the session) and the next call tries again."""
+        import psycopg
+
+        with self._lead_lock:
+            conn = self._lead
+            if conn is not None and not conn.closed:
+                try:
+                    conn.execute("SELECT 1").fetchone()
+                    return True
+                except psycopg.Error as e:
+                    log.warning("leader: the lock connection is lost — leadership is released (%s)", type(e).__name__)
+                    with contextlib.suppress(Exception):
+                        conn.close()
+                    self._lead = None
+                    return False
+            self._lead = None
+            try:
+                conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5)
+                got = conn.execute("SELECT pg_try_advisory_lock(%s)", (lock_key("leader"),)).fetchone()[0]
+            except psycopg.Error:
+                return False
+            if not got:
+                conn.close()
+                return False
+            self._lead = conn
+            return True
+
+    def leader_release(self) -> None:
+        with self._lead_lock:
+            if self._lead is not None:
+                with contextlib.suppress(Exception):
+                    self._lead.close()  # closing the session frees its advisory locks
+                self._lead = None
+
     def close(self) -> None:
+        self.leader_release()
         if self.conn is not None:
             with contextlib.suppress(Exception):
                 self.conn.close()
@@ -573,6 +614,7 @@ class Store:
     def __init__(self, path: str):
         self.path = path
         self._lock = threading.RLock()
+        self._leader = False  # Postgres: set by leader_hold() — no call yet = not the leader
         self._be: _Sqlite | _Postgres
         if is_postgres(path):
             self.mode = "postgres"
@@ -1220,6 +1262,26 @@ class Store:
     def turn_state_count(self) -> int:
         with self._lock:
             return int(self._x("SELECT count(*) FROM codex_turn_states").fetchone()[0])
+
+    def leader_hold(self) -> bool:
+        """GW-HEALTH §The leader (Goal homelab#4465 pin 4): True while THIS process holds the one leadership.
+        SQLite: the process is the leader (one process owns the file). Postgres: a session-level advisory
+        lock on a dedicated connection — tried (or re-verified) at each call; leadership is lost with that
+        connection and retried by the next call. The result is kept in `leader`."""
+        if self.mode == "postgres":
+            self._leader = self._be.leader_hold()
+        return self.leader
+
+    @property
+    def leader(self) -> bool:
+        """SQLite (`pvc`, `memory`): the process is the leader, always. Postgres: the last `leader_hold()`'s answer."""
+        return self.mode != "postgres" or self._leader
+
+    def leader_release(self) -> None:
+        """Give leadership up at once (shutdown): the lock goes with the connection."""
+        self._leader = False
+        if self.mode == "postgres":
+            self._be.leader_release()
 
     def ping(self) -> bool:
         """The store answers `SELECT 1` — on Postgres, a store without a connection tries to open one first."""

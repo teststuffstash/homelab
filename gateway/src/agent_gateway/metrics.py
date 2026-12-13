@@ -137,12 +137,18 @@ class Metrics:
         self._rail_choices: dict[tuple[str, str, str], int] = {}
         self._tier_evidence_age: Callable[[], float | None] = lambda: None
         self._release = "unknown"  # GW-METRICS §gateway_build_info
+        self._leader: Callable[[], bool] = lambda: True  # GW-METRICS §gateway_leader: this pod holds the leadership (store.leader_hold)
         self._db_mode: Callable[[], str] = lambda: ""  # GW-METRICS §gateway_db_mode: the store mode the process opened at start
 
     def bind_release(self, release: str) -> None:
         """GW-METRICS §gateway_build_info: the release the process started as (config.release_of — already
         tag-shaped or `unknown`, so no out-of-pattern value reaches the label)."""
         self._release = release
+
+    def bind_leader(self, leader: Callable[[], bool]) -> None:
+        """GW-METRICS §gateway_leader: whether this pod is the leader. The store-derived gauges and the loops'
+        families render on the leader only — a follower's copy would be a stale second reading."""
+        self._leader = leader
 
     def bind_db_mode(self, mode: Callable[[], str]) -> None:
         """GW-METRICS §gateway_db_mode: the store mode (`pvc`, `memory` or `postgres`) the gateway opened at start."""
@@ -304,19 +310,23 @@ class Metrics:
 
     def render(self) -> str:
         lines: list[str] = []
-        active = self._gauge_source() if self._gauge_source else {}
-        cooled = self._cooled_source() if self._cooled_source else {}
-        rejected = self._rejected_source() if self._rejected_source else {}
-        # Every rail renders, zeros included (an absent series reads as "never scraped", not "none").
-        lines += ["# HELP gateway_cells_cooled (rail, model) cells an upstream 429 cooled, until their reset — admission skips them.",
-                  "# TYPE gateway_cells_cooled gauge"]
-        lines += [f"gateway_cells_cooled{_fmt_labels({'rail': rail})} {cooled.get(rail, 0)}" for rail in RAILS]
-        lines += ["# HELP gateway_credentials_rejected Rail credentials an upstream 401/403 rejected, until a 2xx on them or a new credential.",
-                  "# TYPE gateway_credentials_rejected gauge"]
-        lines += [f"gateway_credentials_rejected{_fmt_labels({'rail': rail})} {rejected.get(rail, 0)}" for rail in RAILS]
-        lines += ["# HELP gateway_sessions_active Sessions admitted and neither released nor expired.", "# TYPE gateway_sessions_active gauge"]
-        for rail in RAILS:
-            lines.append(f"gateway_sessions_active{_fmt_labels({'rail': rail})} {active.get(rail, 0)}")
+        leader = bool(self._leader())
+        lines += ["# HELP gateway_leader 1 while this pod holds the leadership (the loops run here, the store-derived gauges render here), 0 on a follower (GW-METRICS).",
+                  "# TYPE gateway_leader gauge", f"gateway_leader {1 if leader else 0}"]
+        if leader:
+            active = self._gauge_source() if self._gauge_source else {}
+            cooled = self._cooled_source() if self._cooled_source else {}
+            rejected = self._rejected_source() if self._rejected_source else {}
+            # Every rail renders, zeros included (an absent series reads as "never scraped", not "none").
+            lines += ["# HELP gateway_cells_cooled (rail, model) cells an upstream 429 cooled, until their reset — admission skips them.",
+                      "# TYPE gateway_cells_cooled gauge"]
+            lines += [f"gateway_cells_cooled{_fmt_labels({'rail': rail})} {cooled.get(rail, 0)}" for rail in RAILS]
+            lines += ["# HELP gateway_credentials_rejected Rail credentials an upstream 401/403 rejected, until a 2xx on them or a new credential.",
+                      "# TYPE gateway_credentials_rejected gauge"]
+            lines += [f"gateway_credentials_rejected{_fmt_labels({'rail': rail})} {rejected.get(rail, 0)}" for rail in RAILS]
+            lines += ["# HELP gateway_sessions_active Sessions admitted and neither released nor expired.", "# TYPE gateway_sessions_active gauge"]
+            for rail in RAILS:
+                lines.append(f"gateway_sessions_active{_fmt_labels({'rail': rail})} {active.get(rail, 0)}")
         with self._lock:
             lines += ["# HELP gateway_sessions_total POST /sessions decisions.", "# TYPE gateway_sessions_total counter"]
             for (rail, role, stack, decision), n in sorted(self.sessions_total.items()):
@@ -388,11 +398,12 @@ class Metrics:
                       "# TYPE gateway_rail_choice_total counter"]
             for (model, rail, reason), n in sorted(self._rail_choices.items()):
                 lines.append(f"gateway_rail_choice_total{_fmt_labels({'model': model, 'rail': rail, 'reason': reason})} {n}")
-            lines += ["# HELP gateway_tier_evidence_age_seconds Seconds since the benched set's as_of behind the walked tier derivation (absent: no derivation) (GW-MODEL-TIERS).",
-                      "# TYPE gateway_tier_evidence_age_seconds gauge"]
-            age = self._tier_evidence_age()
-            if age is not None:
-                lines.append(f"gateway_tier_evidence_age_seconds {age:.0f}")
+            if leader:  # the derivation is re-run by the leader's catalog loops — a follower's age would be a stale second reading
+                lines += ["# HELP gateway_tier_evidence_age_seconds Seconds since the benched set's as_of behind the walked tier derivation (absent: no derivation) (GW-MODEL-TIERS).",
+                          "# TYPE gateway_tier_evidence_age_seconds gauge"]
+                age = self._tier_evidence_age()
+                if age is not None:
+                    lines.append(f"gateway_tier_evidence_age_seconds {age:.0f}")
             # Both modes render on every gateway, the inactive one at 0 — a series born at 1 on a fail-open pod
             # would be indistinguishable from one never scraped (GW-METRICS §gateway_db_mode).
             db_mode = self._db_mode()
@@ -417,6 +428,7 @@ class Metrics:
                 for reason in CP_REASONS:
                     n = self.cp_unauth_total.get((route, reason), 0)
                     lines.append(f"gateway_control_plane_unauthenticated_total{_fmt_labels({'route': route, 'reason': reason})} {n}")
-        for render in self._extra:
-            lines += render()
+        if leader:  # the catalogs' and the wire probe's families are their loops' state: the leader's
+            for render in self._extra:
+                lines += render()
         return "\n".join(lines) + "\n"

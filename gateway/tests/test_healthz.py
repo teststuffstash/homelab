@@ -252,6 +252,7 @@ async def _restart(policy, secrets, path: str, store: str, migrate: bool = False
             pass
     with when(f"a second gateway starts on the same {store} store: GET /metrics, then the old token rides POST {CHAT}"):
         app2 = _app(policy, secrets, path)
+        app2.state.store.leader_hold()  # the lifespan's first tick (an ASGI transport runs none): the store-derived gauges render on the leader
         async with _client(app2) as c:
             with quiet():  # the exposition is bulk; the verdict carries the one sample it judged
                 text = (await c.get("/metrics")).text

@@ -117,6 +117,40 @@ async def _reap_loop(sessions: SessionService, every_s: float) -> None:
             log.exception("session reaper: one pass failed")
 
 
+async def _lead(store: Store, loops: list[tuple[str, Callable[[], object]]], every_s: float, first: asyncio.Event) -> None:
+    """GW-HEALTH §The leader: the background loops run only on the pod holding the store's leadership. Each tick
+    asks the store (`leader_hold` — a Postgres advisory lock on a dedicated connection; SQLite: always), starts
+    the loops on gaining it and cancels them on losing it. `first` is set after the first tick."""
+    tasks: list[asyncio.Task] = []
+
+    async def stop() -> None:
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
+        tasks.clear()
+
+    try:
+        while True:
+            try:
+                held = await asyncio.to_thread(store.leader_hold)
+            except Exception:  # noqa: BLE001 — an unanswering store is no leadership; the next tick retries
+                held = False
+            if held and not tasks:
+                log.info("leader: this pod holds the leadership — the background loops start")
+                tasks.extend(asyncio.create_task(make(), name=name) for name, make in loops)
+            elif not held and tasks:
+                log.warning("leader: leadership lost — the background loops stop")
+                await stop()
+            first.set()
+            await asyncio.sleep(every_s)
+    finally:
+        await stop()
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(store.leader_release)
+
+
 def create_app(
     settings: Settings,
     policy: Policy | None = None,
@@ -129,6 +163,7 @@ def create_app(
     reprobe_every_s: float = 30.0,
     pods: PodSource | None = None,
     drain: Drain | None = None,
+    leader_every_s: float = 5.0,
 ) -> Starlette:
     policy = policy or Policy.load(settings.policy_path)
     register_literal(settings.opencode_go_api_key)  # the Go key has no recognisable shape — GW-REDACT masks it by value
@@ -139,6 +174,7 @@ def create_app(
     m = Metrics(policy.stacks)
     m.bind_active_sessions(lambda: store.active_counts(clock()))
     m.bind_db_mode(lambda: store.mode)
+    m.bind_leader(lambda: store.leader)
     m.bind_release(settings.release)
     client = client or httpx.AsyncClient(
         timeout=httpx.Timeout(connect=settings.connect_timeout_s, read=settings.read_timeout_s, write=60, pool=10),
@@ -245,35 +281,37 @@ def create_app(
     async def lifespan(app):
         log.info("agent-gateway %s up: db=%s rails=%s stacks=%s", __version__, store.mode,
                  ",".join(policy.rails), ",".join(policy.stacks))
-        # A rejected credential recovers WITHOUT traffic (sessions.md §Capacity): the re-probe loop.
-        task = asyncio.create_task(_reprobe_loop(proxy)) if reprobe_every_s else None
-        # A session whose pod is gone is reaped (GW-SESSIONS-LIVENESS).
-        reaper = asyncio.create_task(_reap_loop(sessions, policy.liveness_check_s)) if policy.liveness_check_s else None
-        # The Go catalog's schedule (GW-CATALOG-GO): a refresh at start unless the stored snapshots are younger than
-        # go_catalog_refresh_s (then at fetched_at + the interval — a pod roll re-reads nothing), then every interval.
-        refresher = (asyncio.create_task(catalog.run(), name="go-catalog")
-                     if "opencode" in policy.rails and settings.go_catalog_refresh_s > 0 else None)
-        # The OpenRouter catalog's schedule (GW-CATALOG-OR): the same rule — a roll inside the interval keeps the
-        # persisted refreshed_at, i.e. the canary window (#2775 gap 2).
-        or_refresher = (asyncio.create_task(orcatalog.run(), name="openrouter-catalog")
-                        if orcatalog.enabled and settings.or_catalog_refresh_s > 0 else None)
-        # The codex usage poll's schedule (GW-CODEX-HEADROOM §Poll): a poll at start (a restart needs a fresh
-        # report — the headroom is forgotten with the process), then every poll_interval_s.
-        poller = (asyncio.create_task(codex_poll.run(), name="codex-usage-poll")
-                  if codex_poll is not None and codex_poll.enabled else None)
-        # The Go usage poll's schedule (GW-SESSIONS-CAPACITY §Go account headroom): the same rule — a poll at start, then every poll_interval_s.
-        go_poller = (asyncio.create_task(go_poll.run(), name="go-usage-poll")
-                     if go_poll is not None and go_poll.enabled else None)
-        # The declared probes' schedule (GW-WIRE-PROBE): at start only what is older than its interval.
-        prober = asyncio.create_task(wire_probe.run(), name="wire-probe") if wire_probe.enabled else None
+        # The seven background loops run on the LEADER only (GW-HEALTH §The leader; _lead): a rejected credential
+        # recovers WITHOUT traffic (sessions.md §Capacity); a session whose pod is gone is reaped (GW-SESSIONS-LIVENESS);
+        # the Go catalog's schedule (GW-CATALOG-GO: a refresh at start unless the stored snapshots are younger than
+        # go_catalog_refresh_s, then every interval); the OpenRouter catalog's (GW-CATALOG-OR: the same rule — a roll
+        # inside the interval keeps the persisted refreshed_at, i.e. the canary window, #2775 gap 2); the codex usage
+        # poll and the Go usage poll (GW-CODEX-HEADROOM §Poll, GW-SESSIONS-CAPACITY §Go account headroom: a poll at
+        # start, then every poll_interval_s); the declared probes (GW-WIRE-PROBE: at start only what is older than its interval).
+        loops: list[tuple[str, Callable[[], object]]] = []
+        if reprobe_every_s:
+            loops.append(("reprobe", lambda: _reprobe_loop(proxy)))
+        if policy.liveness_check_s:
+            loops.append(("reaper", lambda: _reap_loop(sessions, policy.liveness_check_s)))
+        if "opencode" in policy.rails and settings.go_catalog_refresh_s > 0:
+            loops.append(("go-catalog", catalog.run))
+        if orcatalog.enabled and settings.or_catalog_refresh_s > 0:
+            loops.append(("openrouter-catalog", orcatalog.run))
+        if codex_poll is not None and codex_poll.enabled:
+            loops.append(("codex-usage-poll", codex_poll.run))
+        if go_poll is not None and go_poll.enabled:
+            loops.append(("go-usage-poll", go_poll.run))
+        if wire_probe.enabled:
+            loops.append(("wire-probe", wire_probe.run))
+        first = asyncio.Event()
+        leading = asyncio.create_task(_lead(store, loops, leader_every_s, first), name="leader")
+        await first.wait()  # the first tick: a SQLite process leads (loops started) before it serves
         try:
             yield
         finally:
-            for t in (task, reaper, refresher, or_refresher, poller, go_poller, prober):
-                if t is not None:
-                    t.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await t
+            leading.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await leading
             await client.aclose()
             store.close()
 
