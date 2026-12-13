@@ -299,7 +299,8 @@ an advisory lock, so two replicas starting together never race their `CREATE …
 second open writes nothing (both unverified — no row starts two stores at once or reads a second
 open's writes; expected to hold). A call whose connection breaks fails, and the next call opens a new
 connection ⚖ — the failed call is not retried (the alternative, retrying it once, would land a write
-twice whenever the server committed it before the connection broke).
+twice whenever the server committed it before the connection broke). What the gateway's data plane and
+admission do while the store does not answer is [GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage)'s.
 
 A session is admitted into a rail only while the rail holds fewer than its `max_sessions` active
 sessions, and that count and the insert run in one transaction holding the rail's write lock — on

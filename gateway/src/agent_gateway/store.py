@@ -419,6 +419,7 @@ def _where(uri: str) -> str:
 class _Sqlite:
     """The SQLite backend: one connection, autocommit (isolation_level=None) — today's store."""
     errors: tuple[type[BaseException], ...] = (sqlite3.Error,)
+    unavailable: tuple[type[BaseException], ...] = (sqlite3.OperationalError,)  # the file could not be read or written
 
     def __init__(self, db: sqlite3.Connection):
         self.db = db
@@ -427,7 +428,7 @@ class _Sqlite:
         return self.db.execute(sql, params)
 
     @contextlib.contextmanager
-    def transaction(self, name: str):
+    def transaction(self, name: str | None):
         """BEGIN IMMEDIATE takes the database's write lock up front: a second connection (another
         process on the same file) waits at its own BEGIN until this one commits."""
         self.db.execute("BEGIN IMMEDIATE")
@@ -458,6 +459,7 @@ class _Postgres:
         self.conn: psycopg.Connection | None = None
         self.errors: tuple[type[BaseException], ...] = (psycopg.Error,)
         self._lost = (psycopg.OperationalError, psycopg.InterfaceError)
+        self.unavailable = self._lost  # GW-STORE-OUTAGE: the store does not answer (no connection, or it broke)
         self._last_error: str | None = None
 
     def connect(self) -> None:
@@ -523,13 +525,15 @@ class _Postgres:
             raise
 
     @contextlib.contextmanager
-    def transaction(self, name: str):
+    def transaction(self, name: str | None):
         """One transaction holding `pg_advisory_xact_lock(<name>)`: a second process asking for the same
-        name waits until this one commits or rolls back (the lock ends with the transaction)."""
+        name waits until this one commits or rolls back (the lock ends with the transaction). `name` None =
+        a plain transaction, no lock (the request row and its counter update, all or nothing)."""
         conn = self._conn()
         try:
             with conn.transaction():
-                conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key(name),))
+                if name is not None:
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key(name),))
                 yield
         except self._lost as e:
             self._drop(e)
@@ -578,6 +582,13 @@ class Store:
             log.info("db: %s %s", self.mode, path)
         self._db.row_factory = sqlite3.Row
         self._be = _Sqlite(self._db)
+
+    @property
+    def unavailable(self) -> tuple[type[BaseException], ...]:
+        """GW-STORE-OUTAGE: the exceptions that mean "the store does not answer" — Postgres: no connection
+        could be opened, or the one in use broke; SQLite: the file could not be read or written. A store
+        error outside this set (a constraint, a bad statement) is a defect, never an outage."""
+        return self._be.unavailable
 
     def _x(self, sql: str, params=()):
         """Every store statement goes through here — written once, in the SQL both backends read."""
@@ -736,23 +747,34 @@ class Store:
     # -- requests -------------------------------------------------------------------------------
     def record_request(
         self, session_id: str, status: int, upstream_ms: int, usage: Usage | None = None, ts: float | None = None,
-        incomplete: str | None = None, provider: str = "",
-    ) -> None:
+        incomplete: str | None = None, provider: str = "", once: bool = False,
+    ) -> bool:
+        """The request row and its session's counter update, in ONE transaction — both land or neither does.
+        `once` (GW-STORE-OUTAGE's flush of a buffered row): the row is written only when no row of the session
+        carries the same (ts, status, upstream_ms) — a write whose commit landed before its connection broke is
+        not written twice. False = that row was already there, nothing written."""
         ts = time.time() if ts is None else ts
         u = usage or Usage()
-        with self._lock:
-            self._x(
-                "INSERT INTO requests (session_id, ts, status, upstream_ms, tokens_in, tokens_out, tokens_cache_read,"
-                " tokens_cache_write, incomplete, provider) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (session_id, ts, status, upstream_ms, u.tokens_in, u.tokens_out, u.tokens_cache_read, u.tokens_cache_write,
-                 incomplete, provider),
-            )
+        values = (session_id, ts, status, upstream_ms, u.tokens_in, u.tokens_out, u.tokens_cache_read, u.tokens_cache_write,
+                  incomplete, provider)
+        cols = ("INSERT INTO requests (session_id, ts, status, upstream_ms, tokens_in, tokens_out, tokens_cache_read,"
+                " tokens_cache_write, incomplete, provider)")
+        with self._lock, self._be.transaction(None):
+            if once:
+                cur = self._x(cols + " SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM requests"
+                              " WHERE session_id = ? AND ts = ? AND status = ? AND upstream_ms = ?)",
+                              (*values, session_id, ts, status, upstream_ms))
+                if cur.rowcount != 1:
+                    return False
+            else:
+                self._x(cols + " VALUES (?,?,?,?,?,?,?,?,?,?)", values)
             self._x(
                 "UPDATE sessions SET requests = requests + 1, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?,"
                 " tokens_cache_read = tokens_cache_read + ?, tokens_cache_write = tokens_cache_write + ?,"
                 " requests_incomplete = requests_incomplete + ? WHERE id = ?",
                 (u.tokens_in, u.tokens_out, u.tokens_cache_read, u.tokens_cache_write, 1 if incomplete else 0, session_id),
             )
+        return True
 
     # -- captures (GW-CODEX-CAPTURE: the four-boundary records of a scoped codex ride) ------------
     def record_capture(self, session_id: str, seq: int, boundary: str, ts: float, record: str) -> None:

@@ -266,10 +266,12 @@ def create_app(
                      if go_poll is not None and go_poll.enabled else None)
         # The declared probes' schedule (GW-WIRE-PROBE): at start only what is older than its interval.
         prober = asyncio.create_task(wire_probe.run(), name="wire-probe") if wire_probe.enabled else None
+        # GW-STORE-OUTAGE: the request buffer's flush — per pod (each pod's buffer is its own), every FLUSH_S while the outage flag is set.
+        flusher = asyncio.create_task(sessions.ride.run(), name="store-outage-flush")
         try:
             yield
         finally:
-            for t in (task, reaper, refresher, or_refresher, poller, go_poller, prober):
+            for t in (task, reaper, refresher, or_refresher, poller, go_poller, prober, flusher):
                 if t is not None:
                     t.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -321,6 +323,7 @@ def create_app(
     app.state.resolver = resolver
     app.state.metrics = m
     app.state.sessions = sessions
+    app.state.ride = sessions.ride
     app.state.capacity = sessions.capacity
     app.state.proxy = proxy
     app.state.codex = codex

@@ -5,7 +5,7 @@ schema: metrics.schema.json
 ---
 # GET /metrics — the `gateway_*` families, with bounded labels only
 
-The evidence surface the alert belts read. Forty-one families in the schema (the codex rail's
+The evidence surface the alert belts read. Forty-two families in the schema (the codex rail's
 two render only while the policy declares that rail, the Go usage poll's one only while the policy carries `rails.opencode.headroom`), Prometheus text format, no auth (in-cluster,
 scraped by the ServiceMonitor). **Every label value is drawn from a bounded set** declared in the
 schema — a [bounded label](../glossary.md#bounded-label): never a task key, a session id, or a model
@@ -137,6 +137,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_opencode_usage_poll_total` | `outcome` | the Go rail's usage polls by outcome ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)): `accepted` = the headroom took the reading; the rest name why it did not. The family exists only while the policy carries `rails.opencode.headroom`, then every outcome renders from 0 ⚖ |
 | `gateway_codex_upstream_headroom_total` | `outcome` | the codex rail's relayed answers read for their `x-codex-*` headroom headers ([GW-CODEX-HEADROOM §Upstream headers](openai-responses.md#upstream-headers)): `accepted` = the headroom took the report, `absent` = no window header on the answer, the rest name the refusal. Declared-gated and rendered from 0 exactly like the poll family ⚖ |
 | `gateway_wire_probe_total` | `source`, `outcome` | the declared wire probes ([GW-WIRE-PROBE](wire.md#gw-wire-probe)): `ok` = an answer recorded, `no-credential` = the rail's lifecycle gave none so nothing was fetched, `fetch-failed` = a non-200 or an unreachable upstream; `source` is a name the declarations file declares. With no declarations the family has HELP and TYPE and no series ⚖ |
+| `gateway_store_buffer_dropped_total` | — | request rows dropped from the full request buffer during a store outage — the oldest, past the bound ([GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage)); renders from 0 |
 | `gateway_credential_probes_total` | `rail`, `outcome` | re-verifications of a rejected credential ([§Capacity](sessions.md#gw-sessions-capacity)): `cleared` (a 2xx), `rejected` (a credential verdict again), `inconclusive` (no verdict) |
 | `gateway_requests_incomplete_total` | `rail`, `dialect`, `reason`, `traffic` | 2xx answers whose body stopped before its end — `no-terminal`, `timeout`, `transport-error`, `client-closed` ([GW-RAIL-ANTHROPIC](anthropic-messages.md#gw-rail-anthropic)) |
 | `gateway_go_catalog_refresh_total` | `source`, `outcome` | refresh attempts by outcome; every pair renders from 0 ([GW-CATALOG-GO](catalog.md#gw-catalog-go)) |

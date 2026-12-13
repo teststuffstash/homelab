@@ -1,0 +1,188 @@
+"""GW-STORE-OUTAGE — a store outage does not end an admitted ride (specs/endpoints/anthropic-messages.md#gw-store-outage).
+
+Three tables, one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the
+row id. World: policy-default, on a Postgres store — a fresh database on the throwaway server tests/_pg.py starts
+(GW-STORE) — whose outage is real: `refused` = the database refuses every new connection and its open ones are
+ended (`ALTER DATABASE … ALLOW_CONNECTIONS false` + `pg_terminate_backend`); `stopped` = the whole server stops
+(`pg_ctl stop -m fast`) and is started again. The flush is the one the lifespan's loop runs every 5 s
+(`RideCache.flush`), called by the row once the store answers again — ASGI transports run no lifespan.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from agent_gateway.store import Store
+
+from ._outage import pgw  # noqa: F401 — the fixture
+from .conftest import attach_json, bearer, check, given, open_session, quiet, rule, then, when, world
+
+pytestmark = rule("GW-STORE-OUTAGE")
+
+DASH = "—"
+ANTHROPIC = "/anthropic/v1/messages"
+OPENAI = "/openai/v1/chat/completions"
+# The session each route rides (the page's legend): a reviewer on the anthropic rail, a goose worker on openrouter.
+SESSION = {ANTHROPIC: {"role": "reviewer", "rail": "anthropic"},
+           OPENAI: {"role": "worker", "harness": "goose", "rail": "openrouter"}}
+RAIL = {ANTHROPIC: "anthropic", OPENAI: "openrouter"}
+
+
+def body(route: str, stream: bool) -> dict:
+    if route == ANTHROPIC:
+        return {"max_tokens": 16, "messages": [{"role": "user", "content": "hi"}], "stream": stream}
+    return {"messages": [{"role": "user", "content": "hi"}], "stream": stream}
+
+
+def _reader(uri: str) -> Store:
+    return Store(uri)
+
+
+# -- A ride across an outage: description | route | event | statuses? | ledger_before_flush? | ledger_after_flush? | requests? | incomplete?
+RIDE_ROWS = [
+    # Request 1 lands directly (store up); request 2 streams, the outage begins after its first byte, its row is
+    # buffered at its end; request 3 rides during the outage (cache, buffer). After the store returns: the store
+    # holds request 1 only; the flush writes 2 and 3 in order; counter 1 + 2 = 3; the stream ended clean → 0 incomplete.
+    pytest.param(ANTHROPIC, "refused", "200, 200, 200", "1", "1, 2, 3", 3, 0,
+                 id="a stream open when the database refuses connections completes, and its rows land after it returns"),
+    pytest.param(OPENAI, "refused", "200, 200, 200", "1", "1, 2, 3", 3, 0,
+                 id="the openai dialect rides the same outage the same way"),
+    pytest.param(ANTHROPIC, "stopped", "200, 200, 200", "1", "1, 2, 3", 3, 0,
+                 id="a stream open when the server stops completes, and its rows land after it starts again"),
+]
+
+
+@pytest.mark.parametrize(("route", "event", "expected_statuses", "expected_ledger_before_flush", "expected_ledger_after_flush",
+                          "expected_requests", "expected_incomplete"), RIDE_ROWS)
+async def test_a_ride_across_an_outage(pgw, upstreams, clock, route, event, expected_statuses, expected_ledger_before_flush,  # noqa: F811
+                                       expected_ledger_after_flush, expected_requests, expected_incomplete):
+    world(upstream="upstream-stream", note="on a Postgres store")
+    t0 = clock()
+    with given(f"a {SESSION[route]['role']} session on rail {RAIL[route]}, admitted while the store answers"):
+        with quiet():
+            doc = await open_session(pgw.gw, task="outage-ride", **SESSION[route])
+        sid = doc["session"]["id"]
+        attach_json("the session", {"id": sid, "rail": doc["rail"]})
+    statuses = []
+    with when(f"the ride on {route}: request 1 (store up), request 2 streaming — the store {event} after its first byte —, "
+              "request 3 during the outage; then the store returns and the flush runs"):
+        with quiet():  # the exchanges fold into the one summary below (ATTACH_BULK)
+            clock.advance(1)
+            statuses.append((await pgw.gw.post(route, json=body(route, False), headers=bearer(doc))).status_code)
+            upstreams[RAIL[route]].behaviour = "upstream-stream"
+            pgw.transport.on_first_byte = lambda: pgw.begin(event)
+            clock.advance(1)
+            r2 = await pgw.gw.post(route, json=body(route, True), headers=bearer(doc))
+            statuses.append(r2.status_code)
+            upstreams[RAIL[route]].behaviour = "upstream-ok"
+            clock.advance(1)
+            statuses.append((await pgw.gw.post(route, json=body(route, False), headers=bearer(doc))).status_code)
+            pgw.end(event)
+            reader = _reader(pgw.uri)
+            before = [round(r["ts"] - t0) for r in reader.requests_for(sid)]
+            pgw.app.state.ride.flush()
+            after = [round(r["ts"] - t0) for r in reader.requests_for(sid)]
+            row = reader.get_session(sid)
+            reader.close()
+        attach_json("the ride", {"statuses": statuses, "ledger_before_flush": before, "ledger_after_flush": after,
+                                 "requests": row.requests, "requests_incomplete": row.requests_incomplete, "stream_body_tail": r2.text[-120:]})
+    got = {"statuses": ", ".join(map(str, statuses)), "ledger_before_flush": ", ".join(map(str, before)) or "none",
+           "ledger_after_flush": ", ".join(map(str, after)) or "none", "requests": row.requests, "incomplete": row.requests_incomplete}
+    want = {"statuses": expected_statuses, "ledger_before_flush": expected_ledger_before_flush,
+            "ledger_after_flush": expected_ledger_after_flush, "requests": expected_requests, "incomplete": expected_incomplete}
+    with then(f"statuses {expected_statuses}; ledger {expected_ledger_before_flush} before the flush, {expected_ledger_after_flush} after; "
+              f"requests {expected_requests}, incomplete {expected_incomplete}",
+              **{f"expected_{k}": {"expected": want[k], "actual": got[k]} for k in want}):
+        assert got == want, r2.text
+
+
+# -- Who rides during an outage: description | session | status? | code? | retry_after? ----------------
+WHO_ROWS = [
+    pytest.param("served here", 200, DASH, DASH, id="a session this pod served rides on from its cache"),
+    # ⚖ 503, retryable: the token may well be live (the other replica served it); 401 session-unknown would end the ride.
+    pytest.param("admitted, never served here", 503, "store-unavailable", "5",
+                 id="a session this pod never served answers 503 store-unavailable ⚖"),
+    pytest.param("served, then released here", 401, "session-released", DASH, id="a release this pod saw is kept through the outage"),
+    pytest.param("served, expires during the outage", 401, "session-expired", DASH, id="a cached session still expires"),
+    # without the store an unknown token cannot be told from a session this pod never served — the same 503
+    pytest.param("a token nobody minted", 503, "store-unavailable", "5", id="a token nobody minted is not told apart during an outage"),
+    pytest.param("no token", 401, "session-unknown", DASH, id="no token is refused without the store"),
+]
+
+
+@pytest.mark.parametrize(("session", "expected_status", "expected_code", "expected_retry_after"), WHO_ROWS)
+async def test_who_rides_during_an_outage(pgw, clock, policy, session, expected_status, expected_code, expected_retry_after):  # noqa: F811
+    world(upstream="upstream-ok", note="on a Postgres store")
+    with given(f"a goose worker session on rail openrouter: {session}; then the database refuses connections"):
+        with quiet():
+            doc = await open_session(pgw.gw, task="outage-who", **SESSION[OPENAI])
+            if session.startswith("served"):
+                assert (await pgw.gw.post(OPENAI, json=body(OPENAI, False), headers=bearer(doc))).status_code == 200
+            if session == "served, then released here":
+                assert (await pgw.gw.delete(f"/sessions/{doc['session']['id']}")).status_code == 200
+        attach_json("the session", {"id": doc["session"]["id"], "before the outage": session})
+        headers = bearer(doc)
+        if session == "a token nobody minted":
+            headers = {"authorization": "Bearer gws_" + "A" * 32}
+        elif session == "no token":
+            headers = {}
+        pgw.begin("refused")
+        if session == "served, expires during the outage":
+            clock.advance(policy.session_ttl_s + 1)
+    try:
+        with when(f"POST {OPENAI} during the outage"):
+            r = await pgw.gw.post(OPENAI, json=body(OPENAI, False), headers=headers)
+    finally:
+        pgw.end("refused")
+    got_code = r.json()["error"]["code"] if r.status_code != 200 else DASH
+    got_retry = r.headers.get("retry-after", DASH) if r.status_code != 200 else DASH
+    with then(f"status {expected_status}, code {expected_code}, retry-after {expected_retry_after}",
+              expected_status={"expected": expected_status, "actual": r.status_code},
+              expected_code={"expected": expected_code, "actual": got_code},
+              expected_retry_after={"expected": expected_retry_after, "actual": got_retry}):
+        assert (r.status_code, got_code, got_retry) == (expected_status, expected_code, expected_retry_after), r.text
+
+
+# -- The buffer's bound: description | bound | outage_requests | stored_after_flush? | dropped? | drop_lines? ----
+BOUND_ROWS = [
+    pytest.param(2, 2, "1, 2", 0, 0, id="rows within the bound all reach the store"),
+    # 3 rows into a bound of 2: the oldest (1) is dropped once — one counter increment, one WARNING line.
+    pytest.param(2, 3, "2, 3", 1, 1, id="past the bound the oldest row is dropped, counted and logged ⚖"),
+]
+
+
+@pytest.mark.parametrize(("bound", "outage_requests", "expected_stored_after_flush", "expected_dropped", "expected_drop_lines"),
+                         BOUND_ROWS)
+async def test_the_buffers_bound(pgw, clock, caplog, bound, outage_requests, expected_stored_after_flush, expected_dropped,  # noqa: F811
+                                 expected_drop_lines):
+    world(upstream="upstream-ok", note="on a Postgres store")
+    caplog.set_level(logging.WARNING, logger="gateway.ridecache")
+    with given(f"a goose worker session on rail openrouter, served once while the store answers; the buffer bound {bound}; "
+               "then the database refuses connections"):
+        with quiet():
+            doc = await open_session(pgw.gw, task="outage-bound", **SESSION[OPENAI])
+            assert (await pgw.gw.post(OPENAI, json=body(OPENAI, False), headers=bearer(doc))).status_code == 200
+        sid = doc["session"]["id"]
+        attach_json("the session", {"id": sid, "bound": bound})
+        pgw.app.state.ride.max_rows = bound
+        pgw.begin("refused")
+        t_out = clock()
+    with when(f"outage_requests = {outage_requests} requests during the outage; the store returns; the flush runs"), quiet():  # ATTACH_BULK
+        for _ in range(outage_requests):
+            clock.advance(1)
+            assert (await pgw.gw.post(OPENAI, json=body(OPENAI, False), headers=bearer(doc))).status_code == 200
+        pgw.end("refused")
+        pgw.app.state.ride.flush()
+    with then(f"stored {expected_stored_after_flush}, dropped {expected_dropped}, {expected_drop_lines} drop line(s)"):
+        reader = _reader(pgw.uri)
+        stored = [round(r["ts"] - t_out) for r in reader.requests_for(sid) if r["ts"] > t_out]
+        reader.close()
+        check("expected_stored_after_flush", ", ".join(map(str, stored)) or "none", expected_stored_after_flush)
+        metrics = (await pgw.gw.get("/metrics")).text
+        dropped = next(int(line.split()[-1]) for line in metrics.splitlines()
+                       if line.startswith("gateway_store_buffer_dropped_total "))
+        check("expected_dropped", dropped, expected_dropped)
+        lines = sum(1 for rec in caplog.records if "request buffer is full" in rec.getMessage())
+        check("expected_drop_lines", lines, expected_drop_lines)

@@ -817,6 +817,15 @@
       "x-requirements": [
         "GW-METRICS"
       ]
+    },
+    "gateway_store_buffer_dropped_total": {
+      "type": "counter",
+      "labels": {},
+      "description": "request rows dropped from the full request buffer during a store outage \u2014 the oldest, past the bound (10 000); no labels (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-STORE-OUTAGE"
+      ]
     }
   },
   "forbidden_labels": [
