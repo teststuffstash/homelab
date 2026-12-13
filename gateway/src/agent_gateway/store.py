@@ -103,7 +103,8 @@ CREATE INDEX IF NOT EXISTS requests_ts ON requests (ts);
 CREATE TABLE IF NOT EXISTS catalog_snapshots (
   source TEXT PRIMARY KEY,
   fetched_at REAL NOT NULL,
-  body TEXT NOT NULL
+  body TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS provider_cells (
   model TEXT NOT NULL,
@@ -230,6 +231,9 @@ _ADDED_COLUMNS = {
     # GW-SESSIONS-OUTCOME §The store (operator 2026-10-24): the session's harness, on every strike; only a
     # harness-scoped strike is matched on it. '' = a strike written before the column existed (matches no harness).
     "strikes": {"harness": "TEXT NOT NULL DEFAULT ''"},
+    # GW-LEADER §A follower reads the leader's results: every save of a row bumps its version, so a process
+    # holding a parsed copy re-reads the body only when the row moved (fetched_at alone can repeat).
+    "catalog_snapshots": {"version": _COUNTER},
 }
 # A bound session's token is minted at the PULL, not the dispatch: until then its token_hash
 # column (NOT NULL UNIQUE) holds this prefix + the id, which no sha256 hex digest can equal.
@@ -933,14 +937,22 @@ class Store:
         return [dict(r) for r in rows]
 
     # -- the Go catalog's last good snapshots (GW-CATALOG-GO) ---------------------------------
-    def snapshot_save(self, source: str, fetched_at: float, body: dict) -> None:
-        """Replace the source's last good snapshot (one row per source)."""
+    def snapshot_save(self, source: str, fetched_at: float, body: dict) -> int:
+        """Replace the source's last good snapshot (one row per source); returns the row's new version."""
         with self._lock:
-            self._x(
-                "INSERT INTO catalog_snapshots (source, fetched_at, body) VALUES (?,?,?)"
-                " ON CONFLICT(source) DO UPDATE SET fetched_at = excluded.fetched_at, body = excluded.body",
+            (version,) = self._x(
+                "INSERT INTO catalog_snapshots (source, fetched_at, body, version) VALUES (?,?,?,1)"
+                " ON CONFLICT(source) DO UPDATE SET fetched_at = excluded.fetched_at, body = excluded.body,"
+                " version = catalog_snapshots.version + 1 RETURNING version",
                 (source, fetched_at, json.dumps(body, sort_keys=True, separators=(",", ":"))),
-            )
+            ).fetchone()
+        return int(version)
+
+    def snapshot_version(self, source: str) -> int | None:
+        """The row's version (None = no row): one indexed read, so a cached copy checks it before every use."""
+        with self._lock:
+            row = self._x("SELECT version FROM catalog_snapshots WHERE source = ?", (source,)).fetchone()
+        return None if row is None else int(row[0])
 
     def snapshot_load(self, source: str) -> tuple[float, dict] | None:
         with self._lock:
@@ -1254,6 +1266,56 @@ class Store:
         except self._be.errors:
             return False
 
+    @property
+    def errors(self) -> tuple[type[BaseException], ...]:
+        """The backend's error classes — what a store call raises when the store does not answer."""
+        return self._be.errors
+
     def close(self) -> None:
         with self._lock:
             self._be.close()
+
+
+class SnapshotCache:
+    """A process-local parsed copy of one `catalog_snapshots` row (GW-LEADER §A follower reads the leader's
+    results): `get()` checks the row's version and re-reads + re-parses the body only when it moved, so the
+    copy every reader uses is the store's — a refresh written by the leader is what a follower's next read
+    sees. `parse(fetched_at, body)` returns the parsed value or raises (a body of another shape = no snapshot,
+    logged once per version). Once a first read has succeeded, a store that does not answer keeps the copy
+    last read ⚖ (the alternative, failing the read, would turn a store outage into a refusal on paths that
+    only consult the copy); the FIRST read raises, so a process that cannot read its store at start fails
+    its start (the StoreGate retries it)."""
+
+    _UNREAD = object()
+
+    def __init__(self, store: Store, source: str, parse, label: str):
+        self.store, self.source, self.parse, self.label = store, source, parse, label
+        self.version: object = self._UNREAD
+        self.value = None
+
+    def get(self):
+        try:
+            version = self.store.snapshot_version(self.source)
+            if version != self.version:
+                row = self.store.snapshot_load(self.source) if version is not None else None
+                self._load(version, row)
+        except self.store.errors:
+            if self.version is self._UNREAD:
+                raise
+        return self.value
+
+    def _load(self, version: object, row: tuple[float, dict] | None) -> None:
+        self.version = version
+        if row is None:
+            self.value = None
+            return
+        try:
+            self.value = self.parse(row[0], row[1])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            log.error("%s: the stored %s snapshot is not this build's shape — ignored", self.label, self.source)
+            self.value = None
+
+    def put(self, fetched_at: float, body: dict, value) -> None:
+        """Save through the store and keep `value` as the copy for the version just written."""
+        self.version = self.store.snapshot_save(self.source, fetched_at, body)
+        self.value = value

@@ -380,8 +380,6 @@ class Proxy:
             self._side("a strike", None, self.sessions.outcomes.transport, row, "auth-storm", provider)
             log.error("upstream-auth %s %d session=%s [%s]", row.rail, status, row.id, note)
             return error(424, "upstream-auth", f"rail {row.rail} rejected the gateway's credential (upstream {status}) — not retryable")
-        if row.rail == "anthropic":
-            self.metrics.subscription_windows(row.rail, resp.headers)
         note += self._side("a capacity observation", "", self.sessions.capacity.observe, row.rail, status, resp.headers,
                            self.sessions.clock(), model=row.model, credential=credential, provider=provider)
         out_headers = rails.response_headers(resp.headers.multi_items())

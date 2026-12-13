@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .config import TIERS, Policy
-from .store import Store
+from .store import SnapshotCache, Store
 from .tiers import (
     AA_SOURCE,
     ManualError,
@@ -57,6 +57,12 @@ def _ts(v) -> float | None:
     return (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp()
 
 
+def _parse_derivation(derived_at: float, body: dict) -> tuple[float, dict]:
+    if not isinstance(body.get("rails"), dict):
+        raise ValueError("no rails")
+    return derived_at, body
+
+
 class TierDerivation:
     """Runs `derive` over the store's evidence, keeps the last good result, serves the view."""
 
@@ -68,12 +74,38 @@ class TierDerivation:
         self.or_view = or_view
         self.clock = clock
         self.manual_path = manual_path
-        row = store.snapshot_load(SOURCE)
-        self.derived_at: float | None = row[0] if row else None
-        self.body: dict = row[1] if row else {}
-        if row is not None and not isinstance(self.body.get("rails"), dict):
-            log.error("tierview: the stored derivation is not this build's shape — ignored")
-            self.derived_at, self.body = None, {}
+        # GW-LEADER §A follower reads the leader's results: the derivation is the store's row, re-read whenever
+        # its version moved — the leader derives at its refreshes, every replica's walk reads the result.
+        self._cache = SnapshotCache(store, SOURCE, _parse_derivation, "tierview")
+        self._local: tuple[float | None, dict] | None = None  # a hand-set derivation (tests), kept until the row moves
+        self._local_version: int | None = None
+
+    def _current(self) -> tuple[float | None, dict]:
+        stored = self._cache.get()
+        if self._local is not None and self._cache.version == self._local_version:
+            return self._local
+        self._local = None
+        return stored if stored is not None else (None, {})
+
+    def _set(self, derived_at: float | None, body: dict) -> None:
+        self._current()
+        self._local, self._local_version = (derived_at, body), self._cache.version
+
+    @property
+    def derived_at(self) -> float | None:
+        return self._current()[0]
+
+    @derived_at.setter
+    def derived_at(self, value: float | None) -> None:
+        self._set(value, self.body)
+
+    @property
+    def body(self) -> dict:
+        return self._current()[1]
+
+    @body.setter
+    def body(self, value: dict) -> None:
+        self._set(self.derived_at, value)
 
     # -- inputs -----------------------------------------------------------------------------------
     def _manual(self) -> tuple[dict | None, str | None]:
@@ -155,7 +187,7 @@ class TierDerivation:
                     out_tiers[tier] = (prev.get(rail, {}).get("tiers", {}).get(tier)) or {"list": [], "evidence": {}}
             rails[rail] = {"tiers": out_tiers, "undecided": undec.get(rail, []), "unscored": unsc.get(rail, [])}
         cap = snap["sources"]["capability"]
-        self.body = {
+        body = {
             "stamps": {"benchmarks_as_of": (orv.get("sources") or {}).get("benchmarks", {}).get("as_of"),
                        "openrouter_fetched_at": orv.get("fetched_at"),
                        "opencode_fetched_at": None if go_held else snap["sources"]["go_catalog"]["fetched_at"]},
@@ -163,8 +195,8 @@ class TierDerivation:
                        "refused": refused},
             "rails": rails,
         }
-        self.derived_at = now
-        self.store.snapshot_save(SOURCE, now, self.body)
+        self._cache.put(now, body, (now, body))
+        self._local = None
         log.info("tierview: derived — %s", "; ".join(f"{r}: " + "/".join(str(len(t['list'])) for t in v['tiers'].values())
                                                       for r, v in rails.items()))
         return True

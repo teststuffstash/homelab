@@ -17,7 +17,7 @@ import pytest
 
 from agent_gateway.config import Policy
 from agent_gateway.headroom import Headroom, ReportError
-from agent_gateway.metrics import Metrics
+from agent_gateway.metrics import Metrics, subscription_source
 from agent_gateway.store import Store
 
 from ._codex_rows import expect, row, verdicts
@@ -254,7 +254,7 @@ def test_window_label(profile, expected_labels):
     m = Metrics(("platform",))
     with given(f"policy profile: rails.codex.headroom.windows_minutes = {minutes}"):
         room = Headroom(_Clock(), dataclasses.replace(_policy(), windows=tuple(minutes)), Store(":memory:"), "codex")
-        room.on_accept = lambda snapshot: m.subscription_report("codex", snapshot.windows)  # app.py's binding
+        m.bind_subscription(subscription_source(room.store, (), {"codex": room}))  # app.py's binding
     report = {"observed_at": T - 10, "source": "poll", "limited": False,
               "windows": [{"used_percent": 20 + i, "resets_at": T + 1000 * (i + 1), "window_minutes": n}
                           for i, n in enumerate(minutes)]}
