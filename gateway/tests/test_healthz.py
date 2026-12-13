@@ -1,4 +1,4 @@
-"""GW-HEALTH — liveness and the store mode (specs/endpoints/health.md). Four tables, one question
+"""GW-HEALTH — liveness, the drain and the store mode (specs/endpoints/health.md). Six tables here (the seventh, §What a drain lets finish, is tests/test_health_drain.py), one question
 each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (one world — declared here, not per row)."""
 
@@ -213,3 +213,27 @@ async def test_the_probe_needs_no_credential(gw, authorization, expected_status,
               expected_status={"expected": expected_status, "actual": r.status_code},
               expected_body={"expected": json.loads(expected_body), "actual": r.json()}):
         assert r.status_code == expected_status and r.json() == json.loads(expected_body), r.text
+
+
+# -- The drain on SIGTERM --------------------------------------------------------------------------
+DASH = "—"
+DRAIN_ROWS = [
+    pytest.param("serving", 200, DASH, id="a serving gateway is ready"),
+    pytest.param("draining", 503, "draining", id="a draining gateway is not ready ⚖"),
+]
+
+
+@pytest.mark.parametrize(("drain", "expected_status", "expected_code"), DRAIN_ROWS)
+async def test_the_drain_on_sigterm(app, gw, drain, expected_status, expected_code):
+    world()
+    with given(f"drain {drain}" + (": the gateway received SIGTERM (its Drain is entered — the state "
+                                   "DrainingServer.handle_exit(SIGTERM) flips)" if drain == "draining" else ": no SIGTERM")):
+        if drain == "draining":
+            app.state.drain.begin()
+    with when(f"GET /healthz, drain {drain}"):
+        r = await gw.get("/healthz")
+    code = err(r) if r.status_code != 200 else DASH
+    with then(f"status = {expected_status}, code = {expected_code}",
+              expected_status={"expected": expected_status, "actual": r.status_code},
+              expected_code={"expected": expected_code, "actual": code}):
+        assert (r.status_code, code) == (expected_status, expected_code), r.text

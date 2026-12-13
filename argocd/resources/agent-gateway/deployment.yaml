@@ -28,6 +28,11 @@ spec:
         app: agent-gateway
     spec:
       serviceAccountName: agent-gateway
+      # GW-HEALTH §The drain on SIGTERM (gateway/specs/endpoints/health.md): on SIGTERM the gateway defers
+      # admissions `draining`, answers /healthz 503, lets open streams finish and exits when nothing is open
+      # or at GATEWAY_READ_TIMEOUT_S (600, the default). Grace = that budget + 60 s, so the kubelet's SIGKILL
+      # never lands inside the drain (Goal #4465 pin 7).
+      terminationGracePeriodSeconds: 660
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -83,6 +88,12 @@ spec:
             # policy block = every opencode admission defers quota-unknown.
             - name: OPENCODE_USAGE_URL
               value: https://opencode.ai/zen/go/v1/usage
+          # The SIGTERM waits 5 s while the pod's endpoint removal propagates (python:3.15-slim is Debian:
+          # coreutils' `sleep` is in the image), so little new traffic reaches a draining pod.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 8080
