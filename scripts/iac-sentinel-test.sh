@@ -49,7 +49,16 @@ printf '%s %s\n' "$url" "$data" >>"$WORLD/curl.log"
 [ -n "$out" ] && printf '%s' "${POST_BODY:-{\}}" >"$out"
 printf '%s' "${POST_CODE:-201}"
 STUB
-printf '#!/usr/bin/env bash\nexit "${GITLEAKS_RC:-0}"\n' >"$T/bin/gitleaks"
+# gitleaks: with GL_LOG set, it also records how many trees sit beside the one it scans (the
+# FU-328 drop-each-tree pin: the scratch is a size-limited tmpfs, so one tree at a time).
+cat >"$T/bin/gitleaks" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${GL_LOG:-}" ] && [ "${1:-}" = detect ]; then  # not the verdict key's `gitleaks version`
+  src=""; while [ $# -gt 0 ]; do case "$1" in --source) src="$2"; shift 2 ;; *) shift ;; esac; done
+  find "$(dirname "$src")" -mindepth 1 -maxdepth 1 -type d | wc -l >>"$GL_LOG"
+fi
+exit "${GITLEAKS_RC:-0}"
+STUB
 # kyverno: the plain worlds' tree has no k8s docs, so it must not run unless the world opts in
 # (KYV=1) — then it prints the scripted output for the pass its policy-dir argument names.
 cat >"$T/bin/kyverno" <<'STUB'
@@ -73,7 +82,8 @@ bad=0
 run() {
   export WORLD="$T/w-$1"; mkdir -p "$WORLD"; : >"$WORLD/curl.log"; : >"$WORLD/gh.log"
   cp "${TREE:-$T/tree.tgz}" "$WORLD/tree.tgz"
-  printf '[{"number":7,"headRefOid":"%s","author":{"login":"%s"}}]\n' "$SHA" "${AUTHOR:-someone}" >"$WORLD/pr-list.json"
+  if [ -n "${PR_LIST:-}" ]; then printf '%s\n' "$PR_LIST" >"$WORLD/pr-list.json"
+  else printf '[{"number":7,"headRefOid":"%s","author":{"login":"%s"}}]\n' "$SHA" "${AUTHOR:-someone}" >"$WORLD/pr-list.json"; fi
   echo '{"commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' >"$WORLD/commit.json"
   [ -n "${STATUS_JSON:-}" ] && printf '%s\n' "$STATUS_JSON" >"$WORLD/status.json"
   PATH="$T/bin:$PATH" ORG=testorg SENTINEL_REPOS=testrepo SENTINEL_STATUS_TOKEN=dummy \
@@ -183,6 +193,16 @@ check "prior error → one POST (success)" [ "$(posts)" = 1 ]
 STATUS_JSON="$(status_from_post "$LEAK_POST")" GITLEAKS_RC=0 run reuse-failure
 check "same-key failure → no POST" [ "$(posts)" = 0 ]
 check "same-key failure → the tree is not fetched" not_fetched
+
+# 16. FU-328: each tree is DROPPED once judged — two open heads, and at the second head's scan the
+#     work dir holds one tree (its own), not two. Expected per scan: 1 (only the head under
+#     evaluation exists); a sentinel that keeps trees to EXIT logs 1 then 2.
+SHA2=89abcdef0123456789abcdef0123456789abcdef
+PR_LIST="$(printf '[{"number":7,"headRefOid":"%s","author":{"login":"a"}},{"number":8,"headRefOid":"%s","author":{"login":"b"}}]' "$SHA" "$SHA2")" \
+  GL_LOG="$T/gl-trees.log" STATUS_JSON="" run two-heads
+check "two heads → both scanned" [ "$(grep -c . "$T/gl-trees.log")" = 2 ]
+check "two heads → one tree on disk at each scan (each dropped after its verdict)" \
+  [ "$(sort -u "$T/gl-trees.log" | tr -d ' ')" = 1 ]
 
 [ "$bad" -eq 0 ] || { echo "iac-sentinel-test: $bad check(s) failed"; exit 1; }
 echo "iac-sentinel-test: OK"
