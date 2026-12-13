@@ -12,12 +12,26 @@ from __future__ import annotations
 
 import logging
 
+import httpx
 import pytest
 
+from agent_gateway.app import create_served_app
 from agent_gateway.store import Store
 
 from ._outage import pgw  # noqa: F401 — the fixture
-from .conftest import attach_json, bearer, check, given, open_session, quiet, rule, then, when, world
+from .conftest import (
+    ObservedAsyncClient,
+    attach_json,
+    bearer,
+    check,
+    given,
+    open_session,
+    quiet,
+    rule,
+    then,
+    when,
+    world,
+)
 
 pytestmark = rule("GW-STORE-OUTAGE")
 
@@ -186,3 +200,59 @@ async def test_the_buffers_bound(pgw, clock, caplog, bound, outage_requests, exp
         check("expected_dropped", dropped, expected_dropped)
         lines = sum(1 for rec in caplog.records if "request buffer is full" in rec.getMessage())
         check("expected_drop_lines", lines, expected_drop_lines)
+
+
+# -- Readiness through an outage: description | started | store | probes | statuses? | store_field? | outage_gauge? ----
+READY_ROWS = [
+    pytest.param("started", "answering", 1, "200", DASH, "0", id="a started gateway whose store answers is ready"),
+    # 4 probes 15 s apart = 60 s, past the readiness probe's 3 × 15 s failure window: every one 200, the body says so,
+    # the gauge reads 1 (and /metrics answers through the outage to show it).
+    pytest.param("started", "refusing", 4, "200, 200, 200, 200", "unavailable", "1",
+                 id="an outage past the readiness window leaves the pod ready, the outage visible ⚖"),
+    pytest.param("started", "answering again", 1, "200", DASH, "0", id="once the store answers again and the flush ran, the outage is over"),
+    # the start gate (GW-HEALTH §A Postgres store is waited for): nothing served yet, every path but /livez 503 db-unavailable
+    pytest.param("not started", "refusing", 1, "503", DASH, DASH, id="a gateway whose store never answered since start stays unready"),
+]
+
+
+@pytest.mark.parametrize(("started", "store", "probes", "expected_statuses", "expected_store_field", "expected_outage_gauge"), READY_ROWS)
+async def test_readiness_through_an_outage(pgw, settings, clock, started, store, probes, expected_statuses, expected_store_field,  # noqa: F811
+                                           expected_outage_gauge):
+    world(note="on a Postgres store")
+    gw, gate = pgw.gw, None
+    with given(f"started = {started}; the store {store}"):
+        if started == "not started":
+            pgw.begin("refused")
+            gate = create_served_app(settings, store=Store(pgw.uri), retry_s=3600)
+            gw = ObservedAsyncClient(transport=httpx.ASGITransport(app=gate), base_url="http://gw")
+        elif store != "answering":
+            pgw.begin("refused")
+            if store == "answering again":
+                with quiet():
+                    await gw.get("/healthz")  # the probe finds the store gone: the outage flag is set
+                pgw.end("refused")
+                pgw.app.state.ride.flush()
+    statuses, field = [], DASH
+    try:
+        with when(f"probes = {probes} GET /healthz, 15 s apart"), quiet():
+            for i in range(probes):
+                if i:
+                    clock.advance(15)
+                r = await gw.get("/healthz")
+                statuses.append(r.status_code)
+                if r.status_code == 200:
+                    field = r.json().get("store", DASH)
+            attach_json("the probes", {"statuses": statuses, "last body": r.json()})
+        with then(f"statuses {expected_statuses}, store {expected_store_field}, gateway_store_outage {expected_outage_gauge}"):
+            check("expected_statuses", ", ".join(map(str, statuses)), expected_statuses)
+            check("expected_store_field", field, expected_store_field)
+            m = await gw.get("/metrics")
+            gauge = (next(line.split()[-1] for line in m.text.splitlines() if line.startswith("gateway_store_outage "))
+                     if m.status_code == 200 else DASH)
+            check("expected_outage_gauge", gauge, expected_outage_gauge)
+    finally:
+        if store == "refusing":
+            pgw.end("refused")
+        if gw is not pgw.gw:
+            await gw.aclose()
+            gate.store.close()

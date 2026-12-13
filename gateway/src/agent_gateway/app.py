@@ -55,9 +55,19 @@ async def healthz(request: Request) -> JSONResponse:
     # GW-HEALTH §The drain on SIGTERM: unchanged while draining — Kubernetes marks a terminating pod not-ready
     # itself, and a still-passing probe keeps its endpoint `serving` for the terminating-endpoint fallback.
     store: Store = request.app.state.store
+    ride = request.app.state.ride
+    body = {"ok": True, "db": store.mode, "release": request.app.state.release}
+    if store.mode == "postgres":
+        # GW-STORE-OUTAGE §Readiness through an outage: a started Postgres-mode pod stays ready while the store does
+        # not answer — readiness is "this pod can serve its admitted rides" — and says so; no ping while the flag is set.
+        if ride.down or not store.ping():
+            if not ride.down:
+                ride.lost(ConnectionError("the readiness ping found the store not answering"), "the readiness ping")
+            return JSONResponse({**body, "store": "unavailable"})
+        return JSONResponse(body)
     if not store.ping():
         return JSONResponse({"error": {"code": "db-unavailable", "message": "the store does not answer"}}, status_code=503)
-    return JSONResponse({"ok": True, "db": store.mode, "release": request.app.state.release})
+    return JSONResponse(body)
 
 
 async def livez(request: Request) -> JSONResponse:
@@ -99,6 +109,24 @@ async def metrics(request: Request) -> PlainTextResponse:
     return PlainTextResponse(request.app.state.metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
+def outage_safe(fn, ride, store: Store, empty):
+    """GW-STORE-OUTAGE §/metrics through an outage: a /metrics source that reads the store answers its last good value
+    while the outage flag is set (no store call), or when the store stops answering during the read (the flag is set);
+    `empty` before any good read ⚖ — the alternative, dropping the series, reads as a gateway that never had them."""
+    last = [empty]
+
+    def call(*args):
+        if not ride.down:
+            try:
+                last[0] = fn(*args)
+                return last[0]
+            except store.unavailable as e:
+                ride.lost(e, "a /metrics read")
+        return last[0]
+
+    return call
+
+
 async def _reprobe_loop(proxy: Proxy, every_s: float = 30.0) -> None:
     while True:
         try:
@@ -137,7 +165,6 @@ def create_app(
     resolver = CredentialResolver(policy, source, settings.opencode_go_api_key, settings.cred_cache_s,
                                   settings.cred_negative_cache_s, clock)
     m = Metrics(policy.stacks)
-    m.bind_active_sessions(lambda: store.active_counts(clock()))
     m.bind_db_mode(lambda: store.mode)
     m.bind_release(settings.release)
     client = client or httpx.AsyncClient(
@@ -158,6 +185,9 @@ def create_app(
     sessions = SessionService(policy, store, resolver, m, settings.self_url, clock,
                               capacity=Capacity(policy, store, catalog, clock), reviewer=reviewer or KubeTokenReviews())
     sessions.pods = pods or KubePods()
+    # GW-STORE-OUTAGE: the store-derived series hold their last read value through an outage (/metrics keeps answering)
+    m.bind_active_sessions(outage_safe(lambda: store.active_counts(clock()), sessions.ride, store, {}))
+    m.bind_store_outage(lambda: sessions.ride.down)
     m.bind_transport_facts(lambda: sessions.capacity.cooled_counts(clock()), sessions.capacity.rejected_counts)
     # The openrouter rail's provider axis (GW-RAIL-OPENROUTER): the endpoint snapshot the catalog leg
     # writes (homelab#2742) and selection reads; no snapshot = every openrouter request rides unpinned.
@@ -186,7 +216,7 @@ def create_app(
 
     sessions.outcomes.judge = _judge
     if orcatalog.enabled:
-        m.bind_extra(orcatalog.render)
+        m.bind_extra(outage_safe(orcatalog.render, sessions.ride, store, []))
     # GW-MODEL-TIERS §The derivation at a refresh (the cut-over: the admission walks the derived lists):
     # every good refresh of either catalog leg re-derives the lists from the store's own evidence.
     def _go_view() -> dict:
@@ -226,7 +256,7 @@ def create_app(
         log.warning("codex usage poll dark: %s — the rail answers quota-unknown",
                     "CODEX_USAGE_URL unset" if not settings.codex_usage_url else "no credential backend")
     wire_probe = WireProbe(declarations, {"codex": codex} if codex is not None else {}, settings.upstreams, client, wire, clock)
-    m.bind_extra(wire_probe.render)
+    m.bind_extra(outage_safe(wire_probe.render, sessions.ride, store, []))
     # GW-SESSIONS-CAPACITY §Go account headroom: gated by `rails.opencode.headroom` — a policy without the
     # block admits the Go rail exactly as before, with no poll. The poll uses the gateway's own Go key.
     go_headroom = (Headroom(clock, policy.rails["opencode"].headroom)

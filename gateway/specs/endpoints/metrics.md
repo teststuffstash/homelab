@@ -5,7 +5,7 @@ schema: metrics.schema.json
 ---
 # GET /metrics — the `gateway_*` families, with bounded labels only
 
-The evidence surface the alert belts read. Forty-two families in the schema (the codex rail's
+The evidence surface the alert belts read. Forty-three families in the schema (the codex rail's
 two render only while the policy declares that rail, the Go usage poll's one only while the policy carries `rails.opencode.headroom`), Prometheus text format, no auth (in-cluster,
 scraped by the ServiceMonitor). **Every label value is drawn from a bounded set** declared in the
 schema — a [bounded label](../glossary.md#bounded-label): never a task key, a session id, or a model
@@ -154,6 +154,7 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 
 | family | type | labels | what it reads |
 |---|---|---|---|
+| `gateway_store_outage` | gauge | — | 1 while this pod's store does not answer (its store-outage flag is set), else 0 ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage)): readiness stays green through an outage, so this is the series an alert reads; no alert rule reads it yet |
 | `gateway_sessions_active` | gauge | `rail` | sessions neither released nor expired, per rail — the admission counter |
 | `gateway_upstream_seconds` | histogram | `rail`, `traffic` | upstream round-trip, first byte to last |
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | last-seen `anthropic-ratelimit-unified-<window>-utilization` (0–1) on the subscription rail — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |

@@ -14,6 +14,7 @@ codex rail the last ACCEPTED headroom report's windows — GW-CODEX-HEADROOM §G
 `gateway_cells_cooled{rail}` + `gateway_credentials_rejected{rail}` (gauges — the admission's transport
 facts, sessions.md §Capacity) and `gateway_requests_incomplete_total{rail,dialect,reason,traffic}` (a 2xx whose
 body stopped before its end, GW-RAIL-*).
+`gateway_store_outage` (gauge — 1 while the pod's store-outage flag is set, else 0; GW-STORE-OUTAGE).
 `gateway_store_buffer_dropped_total` (buffered request rows dropped past the buffer's bound during a store outage, GW-STORE-OUTAGE).
 `gateway_build_info{release}` (gauge — 1 for the release the process started as, GATEWAY_RELEASE or `unknown`).
 A label value outside its declared set renders as `other` (except `release`, fixed once at start) — a task key, a session id or a model
@@ -124,6 +125,7 @@ class Metrics:
         self.probe_total: dict[tuple[str, str], int] = {}
         self.reaped_total: dict[str, int] = {}
         self.buffer_dropped_total = 0  # GW-STORE-OUTAGE: request rows dropped past the buffer's bound
+        self._store_outage: Callable[[], bool] = lambda: False  # GW-STORE-OUTAGE: the pod's outage flag
         self.provider_total: dict[tuple[str, str, str, str], int] = {}
         self.failover_total: dict[tuple[str, str, str], int] = {}
         # The two provider families' bounded sets are the POLICY's openrouter models and the endpoint
@@ -193,6 +195,9 @@ class Metrics:
         r = _bounded(rail, RAILS)
         with self._lock:
             self.reaped_total[r] = self.reaped_total.get(r, 0) + 1
+
+    def bind_store_outage(self, flag: Callable[[], bool]) -> None:
+        self._store_outage = flag
 
     def store_buffer_dropped(self) -> None:
         with self._lock:
@@ -414,6 +419,9 @@ class Metrics:
             lines += ["# HELP gateway_store_buffer_dropped_total Request rows dropped from the full request buffer during a store outage (GW-STORE-OUTAGE).",
                       "# TYPE gateway_store_buffer_dropped_total counter",
                       f"gateway_store_buffer_dropped_total {self.buffer_dropped_total}"]
+            lines += ["# HELP gateway_store_outage 1 while this pod's store does not answer (its outage flag is set), else 0 (GW-STORE-OUTAGE).",
+                      "# TYPE gateway_store_outage gauge",
+                      f"gateway_store_outage {1 if self._store_outage() else 0}"]
             lines += ["# HELP gateway_credential_probes_total Re-verifications of a rejected rail credential, by outcome.",
                       "# TYPE gateway_credential_probes_total counter"]
             for (rail, outcome), n in sorted(self.probe_total.items()):

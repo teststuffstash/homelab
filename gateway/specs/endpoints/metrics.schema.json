@@ -818,6 +818,15 @@
         "GW-METRICS"
       ]
     },
+    "gateway_store_outage": {
+      "type": "gauge",
+      "labels": {},
+      "description": "1 while this pod's store does not answer (its store-outage flag is set), else 0 \u2014 readiness stays green through an outage, so this is what an alert reads (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-STORE-OUTAGE"
+      ]
+    },
     "gateway_store_buffer_dropped_total": {
       "type": "counter",
       "labels": {},

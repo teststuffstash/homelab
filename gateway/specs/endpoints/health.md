@@ -24,7 +24,8 @@ the service **imports it**. A process that is not serving answers nothing; a Pos
 not answered since start answers 503 `db-unavailable` on every path but `/livez`
 ([waited for](#a-postgres-store-is-waited-for-never-failed-open)); a SQLite store that stops answering
 mid-life answers 503 `db-unavailable` too (unverified — no row drives the open SQLite store into
-refusing `SELECT 1`; expected to hold). `/livez` reads no store and has no error code — it answers
+refusing `SELECT 1`; expected to hold). A started Postgres store that stops answering mid-life keeps `/healthz` at
+200 with `store: "unavailable"` ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage)). `/livez` reads no store and has no error code — it answers
 `200` while a Postgres store is still awaited, too.
 
 | Requirement | Governs (schema) | Error codes | Status |
