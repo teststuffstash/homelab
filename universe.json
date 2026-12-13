@@ -100,7 +100,7 @@
    "1.12.8"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.12"
+   "0.13.13"
   ],
   "ghcr.io/lablabs/cloudflare_exporter": [
    "0.2.3"
@@ -143,7 +143,7 @@
  },
  "teststuffstash/sleep-iac": {
   "alpine/ansible": [
-   "2.21.0"
+   "2.22.0"
   ]
  },
  "teststuffstash/sleep-tracking": {
@@ -154,7 +154,7 @@
    "v2.6.0"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.12"
+   "0.13.13"
   ],
   "grafana/grafana": [
    "13.3.2"
