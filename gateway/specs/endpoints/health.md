@@ -11,20 +11,26 @@ schema: health.schema.json
 at `/data/gateway.db` (a 1Gi Longhorn PVC); when the PVC is unusable at start the gateway **fails
 open** to an in-memory store, logs it loudly, and says so here (`db: "memory"`) — sessions, and the
 admission's capacity marks ([GW-SESSIONS-CAPACITY §Kept across a restart](sessions.md#kept-across-a-restart)),
-then live only until the next restart. HA (FU-271) is a gap. On SIGTERM the gateway
+then live only until the next restart. The same store also runs on Postgres ([GW-STORE](#gw-store),
+`db: "postgres"`, Goal homelab#4465): there the gateway never fails open — it stays unready until the
+database answers. HA (FU-271) is a gap until the Goal's later children land. On SIGTERM the gateway
 [drains](#the-drain-on-sigterm): it admits nothing, both probes answer as before, and what is
 already open runs to its end.
 
 ## Interface — the machine half
 
 **[`health.schema.json`](health.schema.json)** holds the two output shapes (`output` for `/healthz`, `livez`) and the one error code;
-the service **imports it**. A process that is not serving answers nothing; a process whose opened
-store stops answering mid-life answers 503 `db-unavailable` (unverified — no row drives the open
-store into refusing `SELECT 1`; expected to hold). `/livez` reads no store and has no error code.
+the service **imports it**. A process that is not serving answers nothing; a Postgres store that has
+not answered since start answers 503 `db-unavailable` on every path but `/livez`
+([waited for](#a-postgres-store-is-waited-for-never-failed-open)); a SQLite store that stops answering
+mid-life answers 503 `db-unavailable` too (unverified — no row drives the open SQLite store into
+refusing `SELECT 1`; expected to hold). `/livez` reads no store and has no error code — it answers
+`200` while a Postgres store is still awaited, too.
 
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
-| [GW-HEALTH](#gw-health) | `output`, `livez` | `db-unavailable` (503, unverified) | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-HEALTH](#gw-health) | `output`, `livez` | `db-unavailable` (503) | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-STORE](#gw-store) | `output.db` | — | v0 — the shared capacity state and the leader are later children of homelab#4465 |
 
 ## Flow overview
 
@@ -33,8 +39,13 @@ flowchart LR
   P["GET /healthz\n(no credential read)"] --> S{"the store opened at start"}
   S -->|/data/gateway.db opens| V["db: pvc"]
   S -->|PVC missing · read-only · corrupt| M["db: memory — FAIL-OPEN, logged"]
+  S -->|a postgresql:// URI| G{"the database answers?"}
+  G -->|yes| PG["db: postgres"]
+  G -->|not yet| U["503 db-unavailable on every path but /livez — unready, retried"]
+  U -->|it answers| PG
   V --> A["200 ok: true, db, release"]
   M --> A
+  PG --> A
   V --> R["sessions survive a restart;\nan older schema is migrated on open"]
   M --> F["sessions are forgotten on restart"]
   A --> D["SIGTERM: still 200 —\nopen requests finish, then exit"]
@@ -43,6 +54,9 @@ flowchart LR
   click S href "#which-store-the-gateway-runs-on" "Which store the gateway runs on" _self
   click V href "#which-store-the-gateway-runs-on" "The PVC store" _self
   click M href "#which-store-the-gateway-runs-on" "The fail-open memory store" _self
+  click G href "#a-postgres-store-is-waited-for-never-failed-open" "A Postgres store is waited for" _self
+  click PG href "#gw-store" "GW-STORE" _self
+  click U href "#a-postgres-store-is-waited-for-never-failed-open" "A Postgres store is waited for" _self
   click A href "#gw-health" "GW-HEALTH" _self
   click R href "#what-survives-a-restart" "What survives a restart" _self
   click F href "#what-survives-a-restart" "What survives a restart" _self
@@ -61,6 +75,7 @@ drain ([the drain](#the-drain-on-sigterm)).
 | Requirement | Section | Status |
 |---|---|---|
 | [GW-HEALTH](#gw-health) | readiness and the store mode, liveness, the drain | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-STORE](#gw-store) | one store interface, two backends; one cap across processes | v0 |
 
 ## GW-HEALTH
 
@@ -68,7 +83,18 @@ The gateway opens its store once, at start, from `GATEWAY_DB`: a path that opens
 [store mode](../glossary.md#store-mode); a path whose directory is missing, that cannot be opened
 for writing, or whose file fails SQLite's integrity check falls open to an in-memory store, the
 `memory` mode ⚖ — one `ERROR` log line names the path and the cause, and `GET /healthz` reports
-the mode in `db` for the process's whole life. The gateway reads its release once, at start, from
+the mode in `db` for the process's whole life. A `postgresql://` URI is the `postgres` mode
+([GW-STORE](#gw-store)) and is never failed open ⚖ (the alternative, falling open to memory as
+SQLite does, would let two replicas each count sessions alone — every cap doubled; Goal
+homelab#4465 pin 6): while the database does not answer, every path but `/livez` (which answers as
+[always](#liveness) — liveness never waits for the store) answers 503 `db-unavailable`
+— the readiness probe keeps the pod out of the Service — one `ERROR` line per distinct cause (unverified
+— no row changes the cause mid-wait) names
+the database (user, host, port, name; never the URI's password) and the cause, and the store is
+retried every 5 s (the production interval; unverified — the rows below retry every 50 ms); on its first answer the gateway starts on it, logs `db: postgres` and serves. A
+start that fails after the store answered (the connection dropping between the answer and the
+start's own reads) is logged — one `ERROR` line from the gate — and retried the same way, never left
+behind a gate that answers 503 for good. The gateway reads its release once, at start, from
 `GATEWAY_RELEASE`: a value matching `^[A-Za-z0-9._-]{1,64}$` is answered as `release` for the
 process's whole life, anything else — unset, empty, another shape — is answered as `unknown`. The
 answer is always `200 {ok: true, db, release}`, nothing more and nothing less, and the probe reads
@@ -77,7 +103,8 @@ restart and adds the columns a newer schema needs on open (additive only — the
 without the cache columns opens and its sessions ride). The schema and its migration apply in one
 transaction: a crash or error midway leaves the file at the schema it had, never a partial one
 (the error falls open like any other; unverified — no row drives a mid-migration error). A `memory` store forgets everything at
-restart, so a pod's session token is `session-unknown` to its successor.
+restart, so a pod's session token is `session-unknown` to its successor. A `postgres` store keeps
+its sessions across a restart and migrates an older schema on open exactly as a `pvc` store does.
 
 **Liveness.** `GET /livez` answers `200 {ok: true}`, nothing more, for the process's whole life: it is
 served on the event loop and reads nothing (no store, no credential), so a wedged loop answers nothing
@@ -117,8 +144,10 @@ ride goes to the fake Go upstream, `upstream-ok`.
 
 Legend: `store_state` = how the DB path looks when the gateway starts — `file` = `/data` exists
 and `gateway.db` opens; `missing-dir` = no `/data` directory; `read-only` = `/data` and the file
-exist, open for write fails; `corrupt` = the file fails integrity on open; `db?` = the `db` field
-of the 200 answer; `log_prefix?` = the start of the store's one log line (the line goes on to name
+exist, open for write fails; `corrupt` = the file fails integrity on open; `postgres` =
+`GATEWAY_DB` is a `postgresql://` URI whose database answers; `db?` = the `db` field
+of the 200 answer; `log_prefix?` = the start of the store's one log line (for `postgres` it goes on to
+name the database — user, host, port, name — never the URI's password; otherwise it goes on to name
 the path, and the cause on a fail-open).
 
 | description | store_state | db? | log_prefix? |
@@ -127,6 +156,25 @@ the path, and the cause on a fail-open).
 | the PVC is missing — fail open ⚖ | `missing-dir` | `memory` | `db: memory — FAIL-OPEN, sessions do not survive a restart` |
 | the PVC is read-only — fail open ⚖ | `read-only` | `memory` | `db: memory — FAIL-OPEN, sessions do not survive a restart` |
 | the DB file is corrupt — fail open ⚖ | `corrupt` | `memory` | `db: memory — FAIL-OPEN, sessions do not survive a restart` |
+| a postgresql:// URI that answers is the postgres store | `postgres` | `postgres` | `db: postgres` |
+
+#### A Postgres store is waited for, never failed open
+
+Legend: `database` = the state of the database a `postgresql://` `GATEWAY_DB` names — `absent` =
+the server answers, the database does not exist, for the whole row; `created after start` = absent
+at start, created once the first `GET /healthz` has answered; `answers, then drops before the first
+start` = the database exists, and the server ends the store's connection between its first answer and
+the first start's reads (the start fails once); the URI carries a password in every row; `healthz?` = the last `GET /healthz` answer — the status, then the error code or the `db`
+field; `metrics?` = `GET /metrics` at the same moment (the status, and the error code when there is
+one); `livez?` = `GET /livez` at the same moment (the status); `log_prefix?` = the start of the store's last log line (it goes on to name the database, and the cause); `start_failures?` = the gate's `store gate: the store
+answered, then the gateway failed to start on it` lines; `password_in_log?` = whether any log line of
+the run carries the URI's password.
+
+| description | database | healthz? | metrics? | livez? | log_prefix? | start_failures? | password_in_log? |
+|---|---|---|---|---|---|---|---|
+| a database that does not answer keeps the pod unready — no fail-open ⚖ | `absent` | `503 db-unavailable` | `503 db-unavailable` | `200` | `db: postgres — UNAVAILABLE, the gateway stays unready until the store answers` | `0` | `no` |
+| the pod turns ready once the database answers | `created after start` | `200 postgres` | `200` | `200` | `db: postgres` | `0` | `no` |
+| a start that fails after the store answered is retried | `answers, then drops before the first start` | `200 postgres` | `200` | `200` | `db: postgres` | `1` | `no` |
 
 #### The answer names the running release
 
@@ -152,10 +200,11 @@ error code when there is one.
 |---|---|---|---|
 | a memory store forgets on restart | `memory` | `0` | `401 session-unknown` |
 | a PVC store remembers | `pvc` | `1` | `200` |
+| a Postgres store remembers | `postgres` | `1` | `200` |
 
 #### An older schema is migrated on open
 
-Legend: `schema_at_restart` = the schema of the file the second gateway opens (`2026-10-16` =
+Legend: `schema_at_restart` = the schema of the store (file or database) the second gateway opens (`2026-10-16` =
 `tokens_cache_read` and `tokens_cache_write` dropped from `sessions` and `requests` after the first
 gateway closed); `active_after?` as above; `requests?`, `tokens_cache_read?`,
 `tokens_cache_write?` = the `GET /sessions/{id}` fields after the old token rode once.
@@ -163,6 +212,7 @@ gateway closed); `active_after?` as above; `requests?`, `tokens_cache_read?`,
 | description | store | schema_at_restart | active_after? | requests? | tokens_cache_read? | tokens_cache_write? |
 |---|---|---|---|---|---|---|
 | a PVC store from before the cache columns is migrated | `pvc` | `2026-10-16` | `1` | `1` | `0` | `0` |
+| a Postgres store from before the cache columns is migrated | `postgres` | `2026-10-16` | `1` | `1` | `0` | `0` |
 
 #### The probe needs no credential
 
@@ -226,10 +276,184 @@ Legend: `drain` as above; `status?` = the HTTP status of `GET /livez`; `body?` =
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: a second replica | 2 replicas | both count sessions alone — every cap doubles | HA, FU-271 (a session store + a durable store after a per-request measurement) |
+| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), but capacity marks, headroom and the background loops are still per pod | HA, FU-271 — Goal homelab#4465's shared-state and leader children (#4471, #4472) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "GW-HEALTH.md"
+
+</details>
+
+## GW-STORE
+
+The store is one interface with two backends, selected by `GATEWAY_DB` (Goal homelab#4465 pin 2): a
+path or `:memory:` is **SQLite** — the `pvc` and `memory` [store modes](../glossary.md#store-mode),
+exactly as [GW-HEALTH](#gw-health) pins them; a `postgresql://` URI (or `postgres://`, unverified —
+no row uses that spelling) is **Postgres**, the `postgres` mode. Every store call answers the same on both: the same tables (the
+SQLite schema translated once — epoch columns stay floats, counters are 64-bit, row ids are
+identities), the same upserts, the same NULL-safe matches, the same ordering.
+
+On Postgres the gateway holds ONE connection, used under the store's lock, as it holds one SQLite
+connection. Opening it applies the schema and the additive column migration in one transaction under
+an advisory lock, so two replicas starting together never race their `CREATE … IF NOT EXISTS`, and a
+second open writes nothing (both unverified — no row starts two stores at once or reads a second
+open's writes; expected to hold). A call whose connection breaks fails, and the next call opens a new
+connection ⚖ — the failed call is not retried (the alternative, retrying it once, would land a write
+twice whenever the server committed it before the connection broke).
+
+A session is admitted into a rail only while the rail holds fewer than its `max_sessions` active
+sessions, and that count and the insert run in one transaction holding the rail's write lock — on
+SQLite `BEGIN IMMEDIATE`, on Postgres `pg_advisory_xact_lock` on a key derived from the rail ⚖ (the
+alternatives: `SERIALIZABLE` isolation, which aborts one of two racing admissions and needs a retry
+loop; `LOCK TABLE sessions`, which would also stall every request's counter update). So two gateway
+processes on one store never both take a rail's last slot; the loser answers `defer rail-capacity`
+like any full rail ([GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit); unverified at the gateway — no
+row races two gateways' admissions). The admission's earlier read of
+the count stays as a pre-check.
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** — no gateway: the rows read `Store`
+instances directly. `store` = the backend a row's store runs on — `sqlite` = a fresh SQLite file,
+`postgres` = a fresh, empty Postgres database (Postgres 18).
+
+Every table of the contract below starts from an empty store, with the clock fixed by the row, and
+reads one store instance. A **session** in these tables is an opencode session of stack `st`, task
+`t`, round 0, attempt 1, model `m`, created at 1000 and expiring at 2000; it is **active** at a time
+when it is not released and has not expired. Each table has one row per backend: the contract is
+that both rows read the same.
+
+#### A session's life
+
+Two sessions are created: `s1`, unbound, with no caller; `s2`, bound to pod `pod-1`, harness `codex`.
+At 1500 `s2`'s env is pulled, then pulled again at 1501, its live pod is set and its token rotated.
+`s1` is released at 1600 and again at 1650.
+
+Legend: `active_at_1500?` = the active sessions on rail `opencode` at 1500 — the per-rail count and the
+all-rails count agree; `duplicates?` = the active sessions at 1500 matching (stack `st`, task `t`,
+round 0, attempt 1, no caller, no bound pod) — "no caller" and "no pod" match only a session that has
+none (a NULL matches a NULL, never a value); `pulls?` = the answers of the two env pulls (`true` =
+the pull delivered, `false` = already delivered); `rotated?` = the token rotation took and the new
+token finds `s2`; `released_at?` = `s1`'s release time after both releases (the first release stands);
+`live_at_1700?` = the sessions active at 1700 that have a live pod; `by_task?` = the sessions of task
+`t`, released ones included, oldest first (ties by id).
+
+| description | store | active_at_1500? | duplicates? | pulls? | rotated? | released_at? | live_at_1700? | by_task? |
+|---|---|---|---|---|---|---|---|---|
+| a session's life on a file store | `sqlite` | `2` | `s1` | `true, false` | `true` | `1600` | `s2` | `s1, s2` |
+| the same life on a shared database reads the same | `postgres` | `2` | `s1` | `true, false` | `true` | `1600` | `s2` | `s1, s2` |
+
+#### The request ledger
+
+On session `s1`, three requests: at 1100 a 200 attributed to provider `p1` with 5 tokens in, 1 cache
+read, 2 cache write, 3 out; at 1200 a 200 whose body stopped early (incomplete: `timeout`) with 1 in, 1
+out, no provider; at 1300 a 429.
+
+Legend: `requests?` = `s1`'s request counter, which equals its ledger rows in time order; `tokens?` =
+`s1`'s token counters as in / out / cache read / cache write; `incomplete?` = its incomplete-answer
+counter; `window_from_1150?` = the rail's metered requests (2xx only) from ts 1150 on, each as `ts
+model in/cache_read/cache_write/out`; `providers?` = the providers `s1`'s 2xx answers are attributed
+to; `last_429?` = `s1`'s last answer was a 429 (and it saw one).
+
+| description | store | requests? | tokens? | incomplete? | window_from_1150? | providers? | last_429? |
+|---|---|---|---|---|---|---|---|
+| the ledger on a file store | `sqlite` | `3` | `6/4/1/2` | `1` | `1200 m 1/0/0/1` | `p1` | `true` |
+| the same ledger on a shared database reads the same | `postgres` | `3` | `6/4/1/2` | `1` | `1200 m 1/0/0/1` | `p1` | `true` |
+
+#### Outcomes and strikes
+
+On the ledger above: a `clean` outcome on `s1` at 1400 with no reporter; one cell-scoped strike of
+class `failed` (rail `opencode`, model `m`, provider none) written twice at 1350; then a clean ride on
+(`opencode`, `m`) that touched provider `p1` refutes the task's strikes at 1400.
+
+Legend: `outcome?` = the stored outcome's id and class as the write returns it; `reporter_less?` =
+reading `s1`'s outcome by "no reporter" finds it (`found`); `strike_writes?` = the answers of the two
+strike writes (`true` = counted, `false` = already counted); `refuted?` = the strikes the clean ride
+refuted; `counted_after?` = the task's strikes still counted; `clean_rides?` = per provider of
+(`opencode`, `m`): the sessions whose latest outcome is `clean` over those with a reported outcome,
+among the sessions that provider served a 2xx — the 1200 answer named no provider, so it counts under
+the model's own cell, written `(model)`.
+
+| description | store | outcome? | reporter_less? | strike_writes? | refuted? | counted_after? | clean_rides? |
+|---|---|---|---|---|---|---|---|
+| outcomes and strikes on a file store | `sqlite` | `1 clean` | `found` | `true, false` | `1` | `0` | `(model) 1/1, p1 1/1` |
+| the same outcomes on a shared database read the same | `postgres` | `1 clean` | `found` | `true, false` | `1` | `0` | `(model) 1/1, p1 1/1` |
+
+#### Cells and the canary meter
+
+At 1000 the OpenRouter cells are synced from (`m`, `p1`), (`m`, `p1`), (`m`, `p2`), then at 1001 from
+(`m`, `p1`) again; `p1` is excluded at 1000 with a cooldown until 1500; `p2`'s canary is throttled (a
+429: no verdict, re-try at 1700). The codex id `c1` is set `eligible` at 1000, then its canary is
+throttled. A canary session `k1` on rail `openrouter`, pinned to `p1`, gets one 200 at 1100.
+
+Legend: `entered?` = the cells the first sync added — a pair new to the table enters as `candidate`,
+a repeated pair once; `entered_again?` = the cells the second sync added; `count_at_1600?` = the
+OpenRouter cells only — the (model, provider) pairs; the codex id `c1` is not one of them and is not
+counted — by state at 1600, where an exclusion past its cooldown counts as `candidate`: `p1` (excluded
+until 1500) counts `candidate`, and `p2` is `candidate` already — a throttled canary leaves its cell
+`candidate` with only a re-try time (1700) — so the count is `p1` + `p2`; `p1_state?` =
+`p1`'s stored state (the cooldown changes the count, not the row); `codex_state?` = `c1`'s state — a
+throttled canary is no verdict, so the id reads `candidate` again whatever it was
+([GW-CATALOG-CODEX-CANARY](catalog-codex.md#gw-catalog-codex-canary)); `canary?` = the canary sessions
+since 900 and their metered (2xx) requests.
+
+| description | store | entered? | entered_again? | count_at_1600? | p1_state? | codex_state? | canary? |
+|---|---|---|---|---|---|---|---|
+| cells and the canary meter on a file store | `sqlite` | `2` | `0` | `candidate 2` | `excluded` | `candidate` | `1 session, 1 request` |
+| the same cells on a shared database read the same | `postgres` | `2` | `0` | `candidate 2` | `excluded` | `candidate` | `1 session, 1 request` |
+
+#### Upserts replace in place
+
+Each keyed write lands twice: the catalog snapshot `config` as `{"a": 1}` at 1, then `{"a": 2}` at 2;
+the meta key `k` as 1, then 2; the capacity mark `cooled` / `opencode/m` until 1500, then until 1600
+for stack `st` (and a `latched` / `opencode` mark written, then deleted); the wire record `src` as a
+good answer with body `{}`, then a failed read `boom`.
+
+Legend: `snapshot?` = the stored snapshot (fetched_at, body); `meta?` = `k`'s value; `marks?` = every
+stored mark as `kind key until stack`; `wire?` = `src`'s body and last error — a failed read keeps
+the last good body beside it.
+
+| description | store | snapshot? | meta? | marks? | wire? |
+|---|---|---|---|---|---|
+| upserts on a file store | `sqlite` | `2 {"a": 2}` | `2` | `cooled opencode/m 1600 st` | `{} · boom` |
+| the same upserts on a shared database read the same | `postgres` | `2 {"a": 2}` | `2` | `cooled opencode/m 1600 st` | `{} · boom` |
+
+#### Captures
+
+Three capture records on session `s1`, seq 0, 1, 2 at ts 100, 200, 300, bodies `r0`, `r1`, `r2`; then
+the records before ts 250 are purged.
+
+Legend: `kept?` = the records before the purge; `order?` = their bodies in seq order; `purged?` = the
+records the purge removed; `left?` = the records after it.
+
+| description | store | kept? | order? | purged? | left? |
+|---|---|---|---|---|---|
+| captures on a file store | `sqlite` | `3` | `r0, r1, r2` | `2` | `1` |
+| the same captures on a shared database read the same | `postgres` | `3` | `r0, r1, r2` | `2` | `1` |
+
+#### One cap across processes
+
+Legend: `store` = the backend; `cap` = the rail's `max_sessions`; `contenders` = separate `Store`
+instances on the same file or database — one connection each, as two gateway processes hold — each
+asking for one opencode session at the same instant (a barrier releases them), repeated for 20
+rounds on an emptied table; `admitted?` = the sessions created per round.
+
+| description | store | cap | contenders | admitted? |
+|---|---|---|---|---|
+| two processes never both take the last slot on SQLite | `sqlite` | `2` | `6` | `2 in every round` |
+| two processes never both take the last slot on Postgres ⚖ | `postgres` | `2` | `6` | `2 in every round` |
+
+#### A lost connection
+
+Legend: `event` = what happens between two store calls — `the server ends the connection` = the
+server terminates the backend serving the store (`pg_terminate_backend`, the shape of a CNPG
+failover); `first_call?` = the next store call (`ping()`): `false` = it failed; `next_call?` = the call
+after it.
+
+| description | store | event | first_call? | next_call? |
+|---|---|---|---|---|
+| the call in flight fails, the next one reconnects ⚖ | `postgres` | `the server ends the connection` | `false` | `true` |
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "GW-STORE.md"
 
 </details>

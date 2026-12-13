@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://teststuff.net/agent-gateway/specs/endpoints/health.schema.json",
-  "$comment": "MACHINE half of the /healthz and /livez contract; the HUMAN half is health.md. The service imports this file for the response shape. One error code: a process that is not serving answers nothing; one whose opened store stops answering mid-life answers 503 db-unavailable (unverified by any row — health.md §Interface). A draining process answers both probes unchanged (health.md §The drain on SIGTERM).",
+  "$comment": "MACHINE half of the /healthz and /livez contract; the HUMAN half is health.md. The service imports this file for the response shape. One error code: a process that is not serving answers nothing; a Postgres store that has not answered since start, or an opened store that stops answering mid-life, answers 503 db-unavailable on /healthz (health.md §Interface) — /livez reads no store and answers 200 throughout. A draining process answers both probes unchanged (health.md §The drain on SIGTERM).",
   "x-endpoint": "health",
   "x-use-cases": ["UC-1"],
   "output": {
@@ -10,7 +10,7 @@
     "required": ["ok", "db", "release"],
     "properties": {
       "ok": { "const": true, "description": "the process is serving; a down process answers nothing", "x-requirements": ["GW-HEALTH"] },
-      "db": { "enum": ["pvc", "memory"], "description": "pvc = SQLite on /data/gateway.db; memory = the fail-open in-memory store (sessions do not survive a restart)", "x-requirements": ["GW-HEALTH"] },
+      "db": { "enum": ["pvc", "memory", "postgres"], "description": "pvc = SQLite on /data/gateway.db; memory = the fail-open in-memory store (sessions do not survive a restart); postgres = GATEWAY_DB is a postgresql:// URI (never failed open — until the store answers, every path but /livez is 503 db-unavailable)", "x-requirements": ["GW-HEALTH", "GW-STORE"] },
       "release": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "the release the process is running — GATEWAY_RELEASE read once at start (the image's CalVer-g<sha> tag the deploy pin carries); `unknown` when none valid is declared", "x-requirements": ["GW-HEALTH"] }
     },
     "x-requirements": ["GW-HEALTH"]
@@ -25,6 +25,6 @@
     "x-requirements": ["GW-HEALTH"]
   },
   "errors": {
-    "db-unavailable": { "status": 503, "description": "the opened store does not answer SELECT 1 (unverified — no row; GW-HEALTH)", "x-requirements": ["GW-HEALTH"] }
+    "db-unavailable": { "status": 503, "description": "the store does not answer SELECT 1: a Postgres store that has not answered since start (every path but /livez, /healthz included — GW-HEALTH §A Postgres store is waited for), or an opened store that stops answering mid-life (unverified for SQLite — no row)", "x-requirements": ["GW-HEALTH"] }
   }
 }

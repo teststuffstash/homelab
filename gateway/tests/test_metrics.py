@@ -22,6 +22,7 @@ from agent_gateway.config import Settings
 from agent_gateway.outcomes import OUTCOME_CLASSES
 from agent_gateway.store import Store
 
+from . import _pg
 from .conftest import (
     POLICY_FIXTURE,
     SPECS,
@@ -500,7 +501,7 @@ CONTROL_LABEL_ROWS = [
     pytest.param(OK, DRIVEN, "gateway_requests_incomplete_total", "reason", "no-terminal, timeout, transport-error, client-closed",
                  id="reason is why a 2xx body stopped before its end"),
     pytest.param(OK, DRIVEN, "gateway_build_info", "release", RELEASE_PATTERN, id="release is one tag-shaped value ⚖"),
-    pytest.param(OK, DRIVEN, "gateway_db_mode", "mode", "pvc, memory", id="mode is the store mode the gateway opened at start"),
+    pytest.param(OK, DRIVEN, "gateway_db_mode", "mode", "pvc, memory, postgres", id="mode is the store mode the gateway opened at start"),
     pytest.param(OK, DRIVEN, "gateway_go_catalog_refresh_total", "source", "config, docs", id="source is the catalog source"),
     pytest.param(OK, DRIVEN, "gateway_go_catalog_refresh_total", "outcome", "ok, fetch-failed, parse-failed, implausible",
                  id="the catalog outcome is the refresh outcome"),
@@ -580,7 +581,7 @@ async def test_every_family_is_declared(fx, world, families, expected_undeclared
         check("expected_undeclared", ", ".join(undeclared) if undeclared else "none", expected_undeclared)
 
 
-# -- The store mode is a gauge: description | store_state | pvc? | memory? ----------------------------
+# -- The store mode is a gauge: description | store_state | pvc? | memory? | postgres? ----------------
 # A gateway started on a missing DB directory falls open to memory (store.py Store); the mode is read
 # off the exposition, never off the store, so the row proves the family is what the probe reports.
 def _db_mode_app(policy, secrets, path: str, extra_env: dict[str, str] | None = None):
@@ -593,16 +594,17 @@ def _db_mode_app(policy, secrets, path: str, extra_env: dict[str, str] | None = 
 
 
 DB_MODE_ROWS = [
-    pytest.param("file", "1", "0", id="a mounted, writable PVC reads pvc"),
-    pytest.param("missing-dir", "0", "1", id="a fail-open store reads memory"),
+    pytest.param("file", "1", "0", "0", id="a mounted, writable PVC reads pvc"),
+    pytest.param("missing-dir", "0", "1", "0", id="a fail-open store reads memory"),
+    pytest.param("postgres", "0", "0", "1", id="a postgresql:// store reads postgres"),
 ]
 
 
-@pytest.mark.parametrize(("store_state", "expected_pvc", "expected_memory"), DB_MODE_ROWS)
-async def test_the_store_mode_is_a_gauge(tmp_path, policy, secrets, store_state, expected_pvc, expected_memory):
+@pytest.mark.parametrize(("store_state", "expected_pvc", "expected_memory", "expected_postgres"), DB_MODE_ROWS)
+async def test_the_store_mode_is_a_gauge(tmp_path, policy, secrets, store_state, expected_pvc, expected_memory, expected_postgres):
     name_world("policy-default", note=f"store_state: {store_state}")
-    path = str(tmp_path / "data" / "gateway.db")
-    with given(f"store_state {store_state}: the DB path (GATEWAY_DB=<tmp>/data/gateway.db)"):
+    path = _pg.fresh_db() if store_state == "postgres" else str(tmp_path / "data" / "gateway.db")
+    with given(f"store_state {store_state}: GATEWAY_DB={'a postgresql:// URI to a fresh database' if store_state == 'postgres' else '<tmp>/data/gateway.db'}"):
         if store_state == "file":
             (tmp_path / "data").mkdir()
     with when(f"the gateway starts on the {store_state} store, then GET /metrics"):
@@ -611,12 +613,15 @@ async def test_the_store_mode_is_a_gauge(tmp_path, policy, secrets, store_state,
             with quiet():  # the exposition is bulk; the verdict carries the two samples it judged
                 text = (await c.get("/metrics")).text
     pvc, memory = _value(text, 'gateway_db_mode{mode="pvc"}'), _value(text, 'gateway_db_mode{mode="memory"}')
+    postgres = _value(text, 'gateway_db_mode{mode="postgres"}')
     attach_json("sample: gateway_db_mode lines", _lines(text, "gateway_db_mode{"))
-    with then(f"pvc = {expected_pvc} and memory = {expected_memory}, both rendered",
+    with then(f"pvc = {expected_pvc}, memory = {expected_memory} and postgres = {expected_postgres}, all three rendered",
               expected_pvc={"expected": float(expected_pvc), "actual": pvc},
-              expected_memory={"expected": float(expected_memory), "actual": memory}):
+              expected_memory={"expected": float(expected_memory), "actual": memory},
+              expected_postgres={"expected": float(expected_postgres), "actual": postgres}):
         check("expected_pvc", pvc, float(expected_pvc))
         check("expected_memory", memory, float(expected_memory))
+        check("expected_postgres", postgres, float(expected_postgres))
 
 
 # -- The running release is an info series: description | world | GATEWAY_RELEASE | series | value? ---
