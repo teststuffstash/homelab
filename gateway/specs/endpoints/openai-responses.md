@@ -1067,8 +1067,9 @@ the 10 s were up; `—` = no holder in the row).
 
 #### A rotation
 
-Legend: `store` = the record when the row starts (`ready, 1 s from expiry` = inside the margin);
-`exchange` = what the exchange returns (`—` = never called); `result?` = what `acquire()`
+Legend: `store` = the record when the row starts (`ready, 1 s from expiry` = inside the margin),
+then any acquire made before the one the row judges (`acquired once (the rotation)` = one acquire
+that exchanges the rotation, its call counted in `exchanges?`); `exchange` = what the exchange returns, per call in order (`—` = never called); `result?` = what `acquire()`
 returned; `exchanges?` = exchange calls; `state?` = the durable state after, and which credential
 a `ready` record holds (`rotated` = the exchange's; `unchanged` = the one it started with).
 
@@ -1077,7 +1078,7 @@ a `ready` record holds (`rotated` = the exchange's; `unchanged` = the one it sta
 | concurrent owners share one rotation | `ready, 1 s from expiry; 16 owners at once` | `the rotation` | `every owner gets the rotation` | 1 | `ready, rotated` |
 | a fresh credential is returned without refresh | `ready, 100 s from expiry` | — | `the stored credential` | 0 | `ready, unchanged` |
 | the marker is durable before the exchange | `ready, 1 s from expiry` | `the rotation` | `the rotation` | `1 — it saw refreshing` | `ready, rotated` |
-| the next refresh uses the persisted rotation | `rotated once, 10 s from the rotation's expiry` | `a third credential` | `the third credential, exchanged from the rotated one` | 2 | `ready` |
+| the next refresh uses the persisted rotation | `ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry` | `the rotation, then a third credential` | `the third credential, exchanged from the rotated one` | 2 | `ready` |
 | no record or failure shows a credential | `the stored credential, its record, a Failure` | — | `no DUMMY-SECRET in reprs, messages or tracebacks` | — | — |
 
 #### A store fault

@@ -120,7 +120,7 @@ def _rotation(case: str, lab: Lab) -> tuple[str, object]:
                  id="concurrent owners share one rotation"),
     pytest.param("ready, 100 s from expiry", "—", "the stored credential", 0, "ready, unchanged", id="a fresh credential is returned without refresh"),
     pytest.param("ready, 1 s from expiry", "the rotation", "the rotation", "1 — it saw refreshing", "ready, rotated", id="the marker is durable before the exchange"),
-    pytest.param("rotated once, 10 s from the rotation's expiry", "a third credential", "the third credential, exchanged from the rotated one", 2, "ready",
+    pytest.param("ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry", "the rotation, then a third credential", "the third credential, exchanged from the rotated one", 2, "ready",
                  id="the next refresh uses the persisted rotation"),
     pytest.param("the stored credential, its record, a Failure", "—", "no DUMMY-SECRET in reprs, messages or tracebacks", "—", "—", id="no record or failure shows a credential"),
 ])
