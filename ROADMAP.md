@@ -306,7 +306,7 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    belt runs each node's own `firmware/check` daily, reads `firmware/status` per node and on the test VM
    (`check_firmware`, the `check_substrate` pattern) → `MgmtRouterFirmwareBehind` / `MgmtRouterFirmwareUnread`
    (docs/management-box.md §MB2). Live since 2026-11-17 (#3525, `docs/dependency-upgrades.md` §Monitoring);
-   step 4 is under way (the test-VM leg `on` 2026-12-04, the BACKUP leg in `shadow`, #4097).
+   step 4 is under way (the test-VM leg `on` 2026-12-04, the BACKUP leg `on` 2026-12-13, #4097 → #4458).
 2. **Matchbox, box-applied** — near-zero cone, the first ansible applier: shadow (`--check` diff)
    first, then on. Rides FU-297 until it outgrows it. ✅ **2026-10-26** — built (#2941, `apply_ansible`
    in the policy, `mgmt/scripts/mgmt-ansible.sh`, `MgmtAnsibleApplyStopped`), shadow tick on #2948, `on`
@@ -327,8 +327,8 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    report-only **major trial** on the drill VM first (docs/opnsense-test-vm.md §The major trial). **Test-VM leg built 2026-12-02**
    (`mgmt-router-firmware`, daily; offer → candidate → master's harness → promote | discard; landed
    `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). Next:
-   the first box-run promote; the BACKUP leg is built (`router_firmware.backup`, landed `shadow` —
-   docs/management-box.md §MB3 "Router firmware — the BACKUP leg"): a clean shadow pass, then `on`. Every router fetches from the LAN mirror on the box,
+   the first box-run promote; the BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
+   docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); next: its first box-run update, attended. Every router fetches from the LAN mirror on the box,
    set by the leg (FU-297 (1), docs/management-box.md §The router package mirror).
 
 Not in the program: Proxmox hosts (attended until FU-306 + compute HA), substrate through Renovate
