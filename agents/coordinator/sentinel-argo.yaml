@@ -57,7 +57,11 @@ spec:
       # evaluations edge-served" must be a number, so the run marks itself).
       - { name: wake, value: "cron" }
   volumes:
-    - { name: work, emptyDir: {} }
+    # tmpfs (FU-328): the master clone (~82 MB) and every PR tree (homelab: 10.5 MB tarball + 69 MB
+    # extracted) stayed on the node disk — 380 MB median, 1 GB worst per run, ~140 runs/day. Counts
+    # toward the 1Gi limit: RSS peak 244 MiB + at most 512Mi here. Needs the script's drop-each-tree
+    # (scripts/iac-sentinel.sh evaluate()) so one tree exists at a time: peak scratch ~170 MB.
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 512Mi } }
     - { name: coordinator-git, secret: { secretName: coordinator-git, optional: true } }
   templates:
     - name: main
@@ -102,6 +106,7 @@ spec:
           - { name: ORG, value: "teststuffstash" }
           - { name: PUSHGATEWAY, value: "http://prometheus-pushgateway.monitoring.svc:9091" }
           - { name: SENTINEL_WAKE, value: "{{inputs.parameters.wake}}" }
+          - { name: TMPDIR, value: "/work" } # FU-328: the script's mktemp -d trees land on the tmpfs above
           - name: GH_TOKEN
             valueFrom: { secretKeyRef: { name: coordinator-git, key: GH_TOKEN, optional: true } }
           # The enforcement write identity — the SENTINEL App's token (ADR-130, 2026-09-13; was
