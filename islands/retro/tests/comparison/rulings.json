@@ -22,5 +22,13 @@
     "new": "gateway opencode retro-r10; rc 2",
     "ruling": "old",
     "why": "The page says a harness with no transition model and no model is refused with exit 2 (specs/cell.md RETRO-CELL-PATH; cell.schema.json `exit`: 2 usage, no transition model). The old launcher exits 2 for that refusal off-platform and 1 for the same refusal after a platform hand-off's exit 75 (agents/retro-session.sh, the retro-gateway-cell clause), the code of a failed hand-off."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ a finding with no decision cannot queue",
+    "old": "no entry; labels none; error —",
+    "new": "skip; labels none; error —",
+    "ruling": "old",
+    "why": "The page says the plan lists a finding whose decision is not accepted as `skip` (specs/findings.md RETRO-ACCEPT-QUEUE: `skip` (not accepted, …), and the row's `action?`). The old member's `plan` leaves such a finding out of the plan (agents/retro_queue.py), so the printed plan does not say why nothing was queued for it."
   }
 ]
