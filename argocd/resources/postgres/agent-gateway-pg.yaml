@@ -1,0 +1,46 @@
+# CNPG Postgres for the agent-gateway (ADR-175, Goal #4465 pin 8). The gateway's store moves here from
+# SQLite on a ReadWriteOnce volume, so it can run two replicas with a rolling update. Additive until the
+# switch-over child (#4475): nothing reads this cluster before then. Copied from grafana-pg.yaml — the
+# platform pattern; the comments there explain each block.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: agent-gateway-pg
+  namespace: agent-egress
+spec:
+  instances: 2
+  affinity:
+    podAntiAffinityType: required
+    topologyKey: topology.kubernetes.io/zone
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: topology.kubernetes.io/zone
+                operator: In
+                values: [hp-01, m70s]
+  primaryUpdateMethod: switchover
+  # Backups declared here, not left to the pg-backup admission policy (ADR-147): this Cluster ships in
+  # the `postgres` app and the policy's agent-egress entry in `pg-backup`, two apps that sync on their
+  # own, and a Cluster admitted before the policy is live would be created unwired. The entry is
+  # exactly what the policy writes (the policy skips a Cluster that already carries it).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pg-backup
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits: { memory: "512Mi" }
+  monitoring:
+    enablePodMonitor: true
+  storage:
+    # The SQLite store is 16 MB (2026-12-13); the size is WAL headroom while the backup target is down
+    # (archive_timeout 1h ≈ 16 MB/h, docs/postgres.md §Backups) — days, as grafana-pg's 6Gi.
+    size: 6Gi
+    storageClass: longhorn-local-std
+  bootstrap:
+    initdb:
+      database: gateway
+      owner: gateway
+      # No `secret:` — CNPG mints `agent-gateway-pg-app`; the gateway reads its `uri` key (#4475).
