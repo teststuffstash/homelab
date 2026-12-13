@@ -261,6 +261,29 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
         - "http://192.168.2.30:8080/"
         - "http://192.168.2.30:8080/assets/boot-or-disk.ipxe"
       units: [matchbox, dnsmasq]
+  # The backup Garage LXC (CT 220 @ .73, docs/longhorn-backup.md) — the second admitted group (operator
+  # 2026-12-13: `on` from the start, the merge attended). Its version rides the in-cluster pin
+  # (scripts/vendor-garage-chart.sh rewrites garage_version + garage_sha256; `ci` reds a split), so a
+  # Garage bump lands here as one span; the role snapshots the metadata before a binary change. Same
+  # ssh identity as matchbox (PVE_SSH_KEY on the apply + belt units).
+  garage_backup:
+    mode: on
+    hosts: garage_backup
+    plays:
+      - ansible/garage-backup.yml
+    paths:
+      - "ansible/garage-backup.yml"
+      - "ansible/roles/garage-backup*"
+      - "ansible/group_vars/garage_backup.yml"
+      - "ansible/inventory.yml"
+      - "ansible/ansible.cfg"
+      - "ansible/requirements.yml"
+    cap_min: 20             # one play: the snapshot (~150 MB LMDB) + the binary fetch + restart, then the confirm
+    window_alerts: [LonghornBackupTargetDown, GarageBackupMetricsAbsent]   # the restart's gap, both `for:` ≥ 15m
+    health:
+      http:
+        - "http://192.168.2.73:3903/health"
+      units: [garage]
   # The ROUTER (ADR-152 program step 3, operator 2026-10-26): the CARP BACKUP only — `target:
   # carp-backup` = the node the pair's live CARP state names BACKUP for `vip` (never a static name),
   # refused unless the pair reads exactly one MASTER + one BACKUP with hasync's config sync OFF.

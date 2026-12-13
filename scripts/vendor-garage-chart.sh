@@ -4,12 +4,21 @@
 # is vendored so an ArgoCD sync never depends on git.deuxfleurs.fr (argocd/charts/garage/VENDORED.md);
 # this script is what makes the vendored copy a function of the pin instead of a hand copy.
 #
-#   devbox run -- bash scripts/vendor-garage-chart.sh            # rewrite argocd/charts/garage from the pin
+#   devbox run -- bash scripts/vendor-garage-chart.sh            # rewrite argocd/charts/garage from the pin, and the
+#                                                                # backup LXC's garage_version + garage_sha256
 #   devbox run -- bash scripts/vendor-garage-chart.sh --check    # exit 1 if a rebuild would change anything (network)
 #   devbox run -- bash scripts/vendor-garage-chart.sh --verify   # render the committed chart with the platform's
 #                                                                # values and assert every local patch is in the
-#                                                                # output (offline; helm + yq — a `ci` leg of
+#                                                                # output, and the backup LXC's version == the pin
+#                                                                # (offline; helm + yq — a `ci` leg of
 #                                                                # argocd-validate-pins)
+#
+# THE BACKUP LXC (CT 220, ansible/group_vars/garage_backup.yml — docs/longhorn-backup.md) runs the
+# SAME release as the in-cluster Garage: one CLI, one set of notes (docs/garage.md). This script owns
+# that lockstep: the default mode rewrites its `garage_version` to the pin and `garage_sha256` to the
+# hash of the binary at its `garage_url` (downloaded here, so a failed fetch fails the run), and
+# `--verify` reds `ci` on any version split. The management box applies the play on merge
+# (policy/mgmt/plan-input.yaml apply_ansible.garage_backup).
 #
 # TWO CALLERS, one script (the G12 shape — docs/renovate.md §Gotchas; scripts/vendor-kyverno-policies.sh
 # is the sibling):
@@ -35,7 +44,10 @@ DEST=argocd/charts/garage
 APP=argocd/platform/garage.yaml
 ARCHIVE="https://git.deuxfleurs.fr/Deuxfleurs/garage/archive/$GARAGE_CHART_TAG.tar.gz"
 SERVE_LABEL='garage.teststuff.net/serve-s3: "true"'
+BACKUP_VARS=ansible/group_vars/garage_backup.yml
 die() { echo "vendor-garage-chart: $*" >&2; exit 2; }
+# One scalar from the backup group_vars, quotes stripped (sed, not yq: the Renovate image has no yq).
+backup_var() { sed -n "s/^$1: *//p" "$BACKUP_VARS" | head -n1 | tr -d "\"'"; }
 
 MODE="write"
 case "${1:-}" in
@@ -61,10 +73,16 @@ if [ "$MODE" = verify ]; then
   rc=0
   ok()  { echo "   ✓ $1"; }
   bad() { echo "   ✗ $1"; rc=1; }
-  q() { yq ea -r "$1" "$tmp/out.yaml" | grep -v '^---$' | grep -v '^null$' || true; }
   want="$(yq -r '.minReadySeconds // ""' "$tmp/values.yaml")"
   ver="$(yq -r '.appVersion' "$DEST/Chart.yaml")"
   echo "==> $DEST (Garage $ver) rendered with $APP"
+  # 0. the backup LXC runs the in-cluster release (the lockstep — header §THE BACKUP LXC)
+  bver="$(backup_var garage_version)"; bsha="$(backup_var garage_sha256)"
+  [ "$bver" = "$GARAGE_CHART_TAG" ] && ok "$BACKUP_VARS garage_version == the pin ($GARAGE_CHART_TAG)" \
+    || bad "$BACKUP_VARS garage_version '${bver:-unset}' != GARAGE_CHART_TAG '$GARAGE_CHART_TAG' — run scripts/vendor-garage-chart.sh (it rewrites version + sha256; never a hand edit)"
+  [[ "$bsha" =~ ^[0-9a-f]{64}$ ]] && ok "$BACKUP_VARS garage_sha256 is a sha256" \
+    || bad "$BACKUP_VARS garage_sha256 '${bsha:-unset}' is not 64 hex"
+  q() { yq ea -r "$1" "$tmp/out.yaml" | grep -v '^---$' | grep -v '^null$' || true; }
   [ "$ver" = "$GARAGE_CHART_TAG" ] && ok "Chart.yaml appVersion == the pin ($GARAGE_CHART_TAG)" \
     || bad "Chart.yaml appVersion '$ver' != GARAGE_CHART_TAG '$GARAGE_CHART_TAG' — run scripts/vendor-garage-chart.sh"
   grep -qF "@ $GARAGE_CHART_TAG " "$DEST/values.yaml" && ok "values.yaml header names the pin" \
@@ -195,15 +213,33 @@ sed -e "s|^- Tag:    .*|- Tag:    $GARAGE_CHART_TAG|" \
 grep -q "^- Commit: $GARAGE_CHART_SHA\$" "$tmp/out/VENDORED.md" || die "VENDORED.md lost its '- Tag: / - Commit: / - Chart:' block"
 
 # ---------------------------------------------------------------------------------------------------
+# the backup LXC's binary: the pinned release, hashed here. garage_url is the ONE home of the
+# download path (the role's get_url reads it too); only its `{{ garage_version }}` is substituted.
+url_tmpl="$(backup_var garage_url)"
+case "$url_tmpl" in https://*"{{ garage_version }}"*) ;; *) die "$BACKUP_VARS garage_url '$url_tmpl' is not an https URL carrying {{ garage_version }}";; esac
+burl="${url_tmpl//\{\{ garage_version \}\}/$GARAGE_CHART_TAG}"
+case "$burl" in *"{{"*) die "$BACKUP_VARS garage_url has a template other than {{ garage_version }}: $url_tmpl";; esac
+curl -fsSL --retry 3 -o "$tmp/garage-backup-bin" "$burl" || die "fetch failed: $burl"
+[ -s "$tmp/garage-backup-bin" ] || die "empty download: $burl"
+bsha="$(sha256sum "$tmp/garage-backup-bin" | awk '{print $1}')"
+[[ "$bsha" =~ ^[0-9a-f]{64}$ ]] || die "sha256sum of $burl gave '$bsha'"
+sed -e "s|^garage_version: .*|garage_version: $GARAGE_CHART_TAG|" \
+    -e "s|^garage_sha256: .*|garage_sha256: $bsha|" "$BACKUP_VARS" > "$tmp/garage_backup.yml"
+grep -qx "garage_version: $GARAGE_CHART_TAG" "$tmp/garage_backup.yml" && grep -qx "garage_sha256: $bsha" "$tmp/garage_backup.yml" \
+  || die "$BACKUP_VARS lost its 'garage_version:' / 'garage_sha256:' lines — the rewrite matched nothing"
+
+# ---------------------------------------------------------------------------------------------------
 if [ "$MODE" = check ]; then
-  if out="$(diff -r "$DEST" "$tmp/out" 2>&1)"; then
-    echo "vendor-garage-chart --check: $DEST in sync with Deuxfleurs/garage $GARAGE_CHART_TAG @ ${GARAGE_CHART_SHA:0:12} (chart $chart_ver)"
+  if out="$(diff -r "$DEST" "$tmp/out" 2>&1; diff "$BACKUP_VARS" "$tmp/garage_backup.yml" 2>&1)"; then
+    echo "vendor-garage-chart --check: $DEST + $BACKUP_VARS in sync with Deuxfleurs/garage $GARAGE_CHART_TAG @ ${GARAGE_CHART_SHA:0:12} (chart $chart_ver, backup binary ${bsha:0:12})"
     exit 0
   fi
-  echo "vendor-garage-chart --check: DRIFT — $DEST is not what the pin + this script's patches produce:"
+  echo "vendor-garage-chart --check: DRIFT — $DEST / $BACKUP_VARS is not what the pin + this script produce:"
   printf '%s\n' "$out" | sed -n '1,30p'
   exit 1
 fi
 find "$DEST" -mindepth 1 -delete
 cp -r "$tmp/out/." "$DEST/"
+cp "$tmp/garage_backup.yml" "$BACKUP_VARS"
 echo "vendor-garage-chart: rebuilt $DEST from Deuxfleurs/garage $GARAGE_CHART_TAG @ ${GARAGE_CHART_SHA:0:12} (chart $chart_ver, 5 local patches)"
+echo "vendor-garage-chart: $BACKUP_VARS → $GARAGE_CHART_TAG, sha256 $bsha (the management box applies the play on merge — apply_ansible.garage_backup)"

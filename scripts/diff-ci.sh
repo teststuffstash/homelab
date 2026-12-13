@@ -64,7 +64,8 @@ MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root
 # precision is only worth chasing on the expensive rows (the two heavies + the self-tests
 # scoped to their deployment dir).
 MAP=(
-  "argocd-validate-pins:^(argocd/|scripts/(argocd-validate-pins|vendor-garage-chart)\\.sh$)"
+  # + the backup Garage LXC's version: vendor-garage-chart.sh --verify holds it to the in-cluster pin
+  "argocd-validate-pins:^(argocd/|scripts/(argocd-validate-pins|vendor-garage-chart)\\.sh$|ansible/group_vars/garage_backup\\.yml$)"
   # report-only workload standards over every Application's RENDERED manifests (charts included —
   # iac-lane.md L0b's render pass, standing alone): the vendored+local policies, the checker, and
   # everything the ArgoCD layer applies. Exit 0 in --report mode; no ci.yaml step yet (operator-direct).
