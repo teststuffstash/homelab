@@ -8,8 +8,11 @@ connection, whose loss the store answers by reconnecting (a reconnect must not h
 server already released). The lock lives exactly as long as that connection: the connection lost = the
 leadership lost, server side at once, and this process notices at its next attempt (`step()`), stops
 its loops and tries again every `retry_s`. TCP keepalives and `tcp_user_timeout` end a vanished peer's
-session — and its lock — in well under a minute rather than the kernel's two-hour default (the numbers
-homelab#4491's review set for the codex fence; libpq ignores them on a unix socket).
+session — and its lock — in well under a minute rather than the kernel's two-hour default, in BOTH
+directions: the client's (libpq parameters) end this process's view of a dead server, the server's
+(`tcp_keepalives_*` / `tcp_user_timeout` set on the lock connection's backend at connect) end the backend — and
+so release the lock — of a holder that vanished without a FIN (the numbers homelab#4491's review set for the
+codex fence; both sides ignore them on a unix socket).
 
 Under SQLite (the `pvc` and `memory` store modes) there is one process per store and it is always the
 leader: no lock, no connection.
@@ -31,6 +34,12 @@ log = logging.getLogger("gateway.leader")
 # unacknowledged data gives up after 30 s (the codex fence's values — homelab#4491).
 TCP_KEEPALIVE = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3,
                  "tcp_user_timeout": 30000}
+# The SERVER side of the same numbers, set on the lock connection's backend: the advisory lock is held by the server
+# backend, which outlives a vanished client (a node gone without a FIN) until ITS keepalives give up — the server's
+# defaults are the kernel's (~2 h). The client-side ones above end this process's view; these end the lock.
+SERVER_KEEPALIVE = {"tcp_keepalives_idle": 10, "tcp_keepalives_interval": 5, "tcp_keepalives_count": 3,
+                    "tcp_user_timeout": 30000}
+SERVER_OPTIONS = " ".join(f"-c {k}={v}" for k, v in SERVER_KEEPALIVE.items())
 LOCK_NAME = "leader"
 
 
@@ -128,7 +137,8 @@ class Leadership:
         with self._io:
             try:
                 if self.conn is None or self.conn.closed:
-                    self.conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, **TCP_KEEPALIVE)
+                    self.conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, options=SERVER_OPTIONS,
+                                                **TCP_KEEPALIVE)
                 (got,) = self.conn.execute("SELECT pg_try_advisory_lock(%s)", (lock_key(LOCK_NAME),)).fetchone()
                 return bool(got)
             except psycopg.Error as e:

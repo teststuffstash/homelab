@@ -221,3 +221,33 @@ async def test_a_follower_reads_the_leaders_results(settings, policy, secrets, m
         finally:
             await a.state.leadership.close()
     expect(got, decision=expected_decision, rail=expected_rail, reason=expected_reason, retry_after_s=expected_retry_after_s)
+
+
+# -- the lock connection's server-side keepalives ------------------------------------------------------
+GUC_ROWS = [
+    pytest.param("tcp_keepalives_idle", "client", "10", "0", id="the lock's backend is asked for a 10 s keepalive idle"),
+    pytest.param("tcp_keepalives_interval", "client", "5", "0", id="the lock's backend is asked for a 5 s keepalive interval"),
+    pytest.param("tcp_keepalives_count", "client", "3", "0", id="the lock's backend is asked for 3 keepalive probes"),
+    pytest.param("tcp_user_timeout", "client", "30000", "0", id="the lock's backend is asked for a 30 s user timeout"),
+]
+
+
+@pytest.mark.parametrize(("setting", "expected_source", "expected_requested", "expected_shown"), GUC_ROWS)
+async def test_the_lock_connections_server_side_keepalives(settings, policy, secrets, mcp_transport, clock, reviews, pods, setting,
+                                                            expected_source, expected_requested, expected_shown):
+    enter_world("policy-default")
+    inputs(setting=setting)
+    async with two_replicas(settings, mcp_transport, policy=policy, secrets=secrets, clock=clock, reviews=reviews, pods=pods,
+                            leader_retry_s=0, reprobe_every_s=0) as ((a, _), (_b, _)):
+        lead = a.state.leadership
+        try:
+            with given("A leads (one attempt; its loops cancelled before they run)"):
+                assert await lead.step()
+                await lead.loops.stop()
+            with when(f"on A's lock connection: pg_settings for {setting}, then SHOW {setting}"):
+                source, requested = lead.conn.execute("SELECT source, reset_val FROM pg_settings WHERE name = %s", (setting,)).fetchone()
+                (shown,) = lead.conn.execute(f"SHOW {setting}").fetchone()
+        finally:
+            await lead.close()
+    expect({"source": source, "requested": requested, "shown": shown}, source=expected_source, requested=expected_requested,
+           shown=expected_shown)

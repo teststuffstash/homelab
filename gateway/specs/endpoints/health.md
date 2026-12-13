@@ -512,10 +512,17 @@ Under the `postgres` [store mode](../glossary.md#store-mode) the leader is the p
 session-level advisory lock (`pg_try_advisory_lock`, one key every gateway derives the same) on a
 connection of its own — never the store's connection, which reconnects on loss
 ([§A lost connection](#a-lost-connection)) and so could not tell a lock it still holds from one the
-server already released. The lock lives exactly as long as that connection. TCP keepalives (10 s idle,
-5 s apart, 3 misses) and a 30 s `tcp_user_timeout` end a vanished holder's connection — and its lock —
-in well under a minute rather than the kernel's two-hour default (the values homelab#4491's review set
-for the codex fence; unverified here — the rows run on a unix socket, where the client ignores them).
+server already released. The lock lives exactly as long as that connection — on the server, as long as
+its backend. A clean end (a drain, a shutdown, a closed connection) releases it at once. A holder that
+vanishes without closing (its node gone, no FIN) is ended by TCP keepalives (10 s idle, 5 s apart, 3 misses)
+and a 30 s `tcp_user_timeout`, set in BOTH directions on the lock connection: client-side (libpq's
+parameters — this process notices a dead server) and server-side (the backend's `tcp_keepalives_idle` /
+`tcp_keepalives_interval` / `tcp_keepalives_count` / `tcp_user_timeout`, set at connect — the server ends the
+backend, and the lock, of a client that is gone). So the lock is free in well under a minute rather than
+after the kernel's two-hour default, which would hold leadership on a dead node through a drain or crash
+(the values homelab#4491's review set for the codex fence; the rows of
+[§The lock connection's server-side keepalives](#the-lock-connections-server-side-keepalives) show the backend
+is asked for them; their timing is unverified — the rows run on a unix socket, where both sides ignore them).
 Every `GATEWAY_LEADER_RETRY_S` (10 s) each process makes one **attempt**: a follower asks for the lock
 (never waiting for it), the leader runs `SELECT 1` on the lock's connection ⚖ (the alternatives: 1 s,
 ten times the queries for a hand-over nine seconds sooner, when every loop's own period is 30 s or more;
@@ -610,6 +617,22 @@ the leader's last attempt (T0) + the refresh interval (21600) − now (T0).
 | before the leader's refresh the follower admits the Go model | policy-default · catalog-retired | — | B | opencode | dispatch | opencode | — | — |
 | a follower's admission sees the leader's Go catalog refresh | policy-default · catalog-retired | the Go catalog's config source refreshes against catalog-retired | B | opencode | defer | — | not-in-catalog | 21600 |
 | the leader's own admission answers the same | policy-default · catalog-retired | the Go catalog's config source refreshes against catalog-retired | A | opencode | defer | — | not-in-catalog | 21600 |
+
+#### The lock connection's server-side keepalives
+
+A leads (one attempt); its lock connection is read with `pg_settings` and `SHOW`. Legend: `setting` = the server
+setting read; `source?` = where the backend's value of it came from (`client` = the connection asked for it at
+connect); `requested?` = the value the connection asked for (`pg_settings.reset_val`, the session's own default);
+`shown?` = what `SHOW` answers — `0` here because the rows' server listens on a unix socket, where Postgres
+ignores the TCP settings and reads them as 0 (so the rows prove the request reaches the backend, not the timing
+on a TCP connection).
+
+| description | setting | source? | requested? | shown? |
+|---|---|---|---|---|
+| the lock's backend is asked for a 10 s keepalive idle | `tcp_keepalives_idle` | client | 10 | 0 |
+| the lock's backend is asked for a 5 s keepalive interval | `tcp_keepalives_interval` | client | 5 | 0 |
+| the lock's backend is asked for 3 keepalive probes | `tcp_keepalives_count` | client | 3 | 0 |
+| the lock's backend is asked for a 30 s user timeout | `tcp_user_timeout` | client | 30000 | 0 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
