@@ -358,7 +358,7 @@ def collect_workflow_runs(lines):
         "# TYPE github_ci_job_queue_seconds gauge",
         "# HELP github_ci_job_queue_seconds Job-level queue time (created_at to started_at) per (repo, workflow, ci_job, run_id, run_attempt, runner_pool) — every attempt's jobs (filter=all), each execution once. Delta-only: one /jobs call per new completed run attempt.",
         "# TYPE github_ci_job_duration_seconds gauge",
-        "# HELP github_ci_job_duration_seconds Job-level execution time (started_at to completed_at) per (repo, workflow, ci_job, runner_pool).",
+        "# HELP github_ci_job_duration_seconds Job-level execution time (started_at to completed_at) per (repo, workflow, ci_job, run_id, run_attempt, runner_pool) — every attempt (filter=all), each execution once.",
         "# TYPE github_ci_job_completed_timestamp gauge",
         "# HELP github_ci_job_completed_timestamp Completion epoch of each finished job, with the runner that ran it (runner_name = the ARC runner POD name) and the job's conclusion — the rollout's ARC exercise evidence joins it to kube_pod_info's node (mgmt/scripts/mgmt-rollout-evidence.sh, FU-273). Same series budget as the timings: one per job in the window.",
         "# TYPE github_ci_runner_busy_jobs gauge",

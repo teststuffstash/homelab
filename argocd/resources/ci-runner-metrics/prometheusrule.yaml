@@ -150,10 +150,12 @@ spec:
             description: >-
               GitHub marked the last job runner {{ $labels.runner_name }} ran completed
               {{ $value | humanizeDuration }} ago, and the pod still exists. A healthy ARC runner pod
-              is deleted seconds after its one job, so this one is hung (the known shape: the listener
-              acked a job and blocked in GetJobMessageAsync without starting a Runner.Worker). It holds
-              a maxRunners slot and keeps ARC from holding a warm idle runner.
-              Check: `kubectl -n arc-runners get ephemeralrunners -o wide` (JOBID/JOBREPOSITORY), the
-              runner container's log tail (no `Runner.Worker` line after the job ack). Then
-              `kubectl -n arc-runners delete ephemeralrunner {{ $labels.runner_name }}` — ARC replaces it.
-              The job itself was already failed by GitHub; re-run it if no one has.
+              is deleted seconds after its one job; this one holds a maxRunners slot and keeps ARC from
+              holding a warm idle runner. Check: `kubectl -n arc-runners get ephemeralrunners -o wide`
+              (JOBID/JOBREPOSITORY, phase, finalizers), the job's conclusion on GitHub
+              (`github_ci_job_completed_timestamp{runner_name="{{ $labels.runner_name }}"}` carries it),
+              the runner container's log tail (one shape seen: a job ack with no `Runner.Worker` start
+              after it — FU-283), and whether the ARC controller is reconciling (other finished runners
+              gone?). Freeing the slot: `kubectl -n arc-runners delete ephemeralrunner
+              {{ $labels.runner_name }}` (ARC replaces it). Re-run the job only if its conclusion was
+              not success and no later attempt exists.
