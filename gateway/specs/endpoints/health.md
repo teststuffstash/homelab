@@ -386,7 +386,10 @@ throttled. A canary session `k1` on rail `openrouter`, pinned to `p1`, gets one 
 
 Legend: `entered?` = the cells the first sync added — a pair new to the table enters as `candidate`,
 a repeated pair once; `entered_again?` = the cells the second sync added; `count_at_1600?` = the
-cells by state at 1600, where an exclusion past its cooldown counts as `candidate`; `p1_state?` =
+OpenRouter cells only — the (model, provider) pairs; the codex id `c1` is not one of them and is not
+counted — by state at 1600, where an exclusion past its cooldown counts as `candidate`: `p1` (excluded
+until 1500) counts `candidate`, and `p2` is `candidate` already — a throttled canary leaves its cell
+`candidate` with only a re-try time (1700) — so the count is `p1` + `p2`; `p1_state?` =
 `p1`'s stored state (the cooldown changes the count, not the row); `codex_state?` = `c1`'s state — a
 throttled canary is no verdict, so the id reads `candidate` again whatever it was
 ([GW-CATALOG-CODEX-CANARY](catalog-codex.md#gw-catalog-codex-canary)); `canary?` = the canary sessions
