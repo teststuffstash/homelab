@@ -94,7 +94,7 @@ variable "protected_repos" {
     # needs SOME approving review (the reviewer bot's counts), and PRs touching an OWNED path
     # additionally need a human code owner. Deliberate consequences, both verified against the
     # actual automation before flipping:
-    #   • agents/images.env is UNOWNED — the deploy-pin lane keeps auto-merging on the bot approval.
+    #   • argocd/components/agent-images/ is UNOWNED — the deploy-pin lane keeps auto-merging on the bot approval.
     #   • devbox-update touches devbox.lock/json — unowned, unaffected.
     #   • the arc-runner auto-bump commits argocd/platform/ + agents/coordinator/ — OWNED, so it now
     #     waits for a human. That is the intended reading of those tiers, not an accident.
