@@ -261,7 +261,8 @@ hand in the same week (FU-240).
   re-renders the upstream alert list on its branch), `scripts/vendor-kyverno-policies.sh`
   (re-fetches `policy/component/` on a `KYVERNO_POLICIES_SHA` bump) and
   `scripts/vendor-garage-chart.sh` (rebuilds `argocd/charts/garage` with its local patches on a
-  `GARAGE_CHART_TAG` bump). All are bash/curl/sed/awk (the last also git + tar) only, for exactly
+  `GARAGE_CHART_TAG` bump, and rewrites the backup LXC's `garage_version` + `garage_sha256` in
+  `ansible/group_vars/garage_backup.yml` — both paths in the rule's `fileFilters`). All are bash/curl/sed/awk (the last also git + tar) only, for exactly
   this container.
 - **`pinGitHubActionDigests` pins our OWN reusable workflows too**, which would freeze every
   `teststuffstash/homelab/.github/workflows/*.reusable.yml@master` caller at one homelab commit and
