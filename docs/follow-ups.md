@@ -483,13 +483,14 @@ the block needs pruning, not more headings.
 
 - [ ] **FU-283** — **A hung CI run or runner has no watchdog** (oracle handoff, 2026-09-23). Run side: oracle-fleet
       PR #716's `ci` hung 53 + 41 min (normal 16–31) and the coordinator's ci-red directive gates on a run-level
-      `failure`, so #709 sat parked ~3 h until a human cancelled. Runner side (2026-12-12): ARC runner `lh5df`
-      acked a job for homelab PR #4247 on 12-09 16:42Z, never started a Worker, and held one of the 8 slots for
-      3 days while the run finished elsewhere — found when the pool saturated (queue p90 3.6 min); deleted by hand.
-      Both are invisible to `GithubRunnerQueued` (it reads queued RUNS, not dead slots). **Next:** pick the cheap
-      belts — alert/cancel a run at 2× its workflow's p95 wall; alert an EphemeralRunner pod with a job and no
-      `Runner.Worker` (or older than 2× the max job wall). Also seen 12-12: the push-triggered `sync`
-      (argocd-refresh) job queues behind a full pool, so a capacity fix waits on itself. Relates FU-200.
+      `failure`, so #709 sat parked ~3 h until a human cancelled. Runner side, 2 sightings: `lh5df` (nx-01, 12-09 →
+      12-12, ~3 d) and `vq6sm` (wk-metal-03, 12-12 20:53Z → 12-13 16:16Z, deleted in a window). Cause: the listener acks a
+      job and blocks forever on `GetJobMessageAsync` (runner 2.338.2, no deadline) — no Worker starts, GitHub fails the
+      job at +10 min, the pod never exits. `ArcRunnerPodOverstayed` caught both only at ~16.5 h, and stood 60 h on
+      sighting 1 with no one acting (a `triage: dig` routing gap). **Next:** the sharper belt — pod alive 15 min after
+      GitHub completed its job (`github_ci_job_completed_timestamp` × `kube_pod_info`; backtest 0 false fires, catches
+      vq6sm ~16 h earlier; a re-run attempt needs `filter=all` + `run_attempt` — a cardinality call); run side: alert at
+      2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
 
 - [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
       reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at
