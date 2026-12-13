@@ -29,7 +29,7 @@ variable "token_name" {
 variable "expires_on" {
   type        = string
   description = "RFC3339 expiry. Rotate before this date."
-  default     = "2027-01-01T00:00:00Z"
+  default     = "2028-01-01T00:00:00Z"
 }
 
 variable "allowed_ips" {
