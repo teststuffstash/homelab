@@ -37,6 +37,7 @@ from .metrics import Metrics
 from .oauth import Code, Credential, Failure, Lifecycle, Store
 from .proxy import inbound_token  # one token rule for every dialect (GW-CRED-BOUNDARY)
 from .sessions import SessionService, _owned_row, error
+from .store import Store as GatewayStore
 from .store import Usage
 from .turn_state import HEADER, TurnStates
 
@@ -71,10 +72,10 @@ class CodexBackend:
 
 
 class CodexRail:
-    def __init__(self, policy: RailPolicy, clock: Callable[[], float], backend: CodexBackend | None, upstream: str):
+    def __init__(self, policy: RailPolicy, clock: Callable[[], float], backend: CodexBackend | None, upstream: str, store: GatewayStore):
         assert policy.headroom is not None and policy.refresh_margin_s is not None  # config._codex_policy
         self.policy = policy
-        self.headroom = Headroom(clock, policy.headroom)
+        self.headroom = Headroom(clock, policy.headroom, store, "codex")  # the gateway's store, not the OAuth record's
         self.upstream = upstream
         self.lifecycle = (Lifecycle(backend.store, backend.exchange, clock, policy.refresh_margin_s)
                           if backend is not None and upstream else None)
@@ -126,9 +127,9 @@ async def _preview(resp: httpx.Response) -> str:
 
 class CodexProxy:
     def __init__(self, sessions: SessionService, metrics: Metrics, rail: CodexRail | None, client: httpx.AsyncClient,
-                 recorder: Recorder | None = None):
+                 store: GatewayStore, recorder: Recorder | None = None):
         self.sessions, self.metrics, self.rail, self.client = sessions, metrics, rail, client
-        self.turn_states = TurnStates()
+        self.turn_states = TurnStates(store)
         self.recorder = recorder
 
     def _refuse(self, rail: str, role: str | None, status: int, code: str, message: str, headers: dict | None = None) -> Response:

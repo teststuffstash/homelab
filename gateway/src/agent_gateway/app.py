@@ -205,7 +205,7 @@ def create_app(
     proxy = Proxy(sessions, m, settings.upstreams, client)
     # The codex rail exists only when the policy declares it; it has a credential backend only when
     # one is handed in (tests: the FAKE store; production: __main__'s SqliteStore or PostgresStore + NativeRefresh).
-    codex = (CodexRail(policy.rails["codex"], clock, codex_backend, settings.upstreams.get("codex", ""))
+    codex = (CodexRail(policy.rails["codex"], clock, codex_backend, settings.upstreams.get("codex", ""), store)
              if "codex" in policy.rails else None)
     sessions.codex = codex
     if codex is not None:
@@ -217,7 +217,7 @@ def create_app(
         purged = store.purge_captures(clock() - settings.codex_capture_retention_days * 86400)
         log.info("codex capture: ON for tasks %r* (max %d bytes/request, retention %gd, %d old records purged)",
                  recorder.task_prefix, recorder.max_bytes, settings.codex_capture_retention_days, purged)
-    codex_proxy = CodexProxy(sessions, m, codex, client, recorder)
+    codex_proxy = CodexProxy(sessions, m, codex, client, store, recorder)
     # GW-CODEX-HEADROOM §Poll: the gateway's own usage observation — the only report producer today.
     # Runs on the lifespan when the rail has a credential backend AND CODEX_USAGE_URL names the endpoint.
     m.bind_codex_rail(codex is not None)  # the poll counter family exists only for a declared rail
@@ -229,7 +229,7 @@ def create_app(
     m.bind_extra(wire_probe.render)
     # GW-SESSIONS-CAPACITY §Go account headroom: gated by `rails.opencode.headroom` — a policy without the
     # block admits the Go rail exactly as before, with no poll. The poll uses the gateway's own Go key.
-    go_headroom = (Headroom(clock, policy.rails["opencode"].headroom)
+    go_headroom = (Headroom(clock, policy.rails["opencode"].headroom, store, "opencode")
                    if "opencode" in policy.rails and policy.rails["opencode"].headroom is not None else None)
     sessions.go_headroom = go_headroom
     go_poll = (GoUsagePoll(go_headroom, client, settings.opencode_usage_url, settings.opencode_go_api_key, clock, m)
