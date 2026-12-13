@@ -339,7 +339,7 @@
       "matchPackageNames": ["deuxfleurs/garage"],
       "postUpgradeTasks": {
         "commands": ["bash scripts/vendor-garage-chart.sh"],
-        "fileFilters": ["argocd/charts/garage/**"],
+        "fileFilters": ["argocd/charts/garage/**", "ansible/group_vars/garage_backup.yml"],
         "executionMode": "branch"
       }
     },
