@@ -2,7 +2,7 @@
   "version": "5",
   "specifiers": {
     "npm:linkedom@0.18.15": "0.18.15",
-    "npm:mermaid@12.4.0": "12.4.0"
+    "npm:mermaid@12.4.1": "12.4.1"
   },
   "npm": {
     "@antfu/install-pkg@2.1.0": {
@@ -665,8 +665,8 @@
       "integrity": "sha512-TI3V8YYWvkVf3KJe1dRkpnjs68JUPyEa5vjKrp1XEEJUAOaQc+Qj+L1qWbPd0SJuAdQkFU0h73sXXqwDYxsiDA==",
       "bin": true
     },
-    "mermaid@12.4.0": {
-      "integrity": "sha512-j2gvsGUFeS/53WdYLl9H5G2YtMZX9G/PlCvV3E5Pf4j5XSnK19DwazU6wki7OTcKeYKed7+qujRDLhy8NV2zBg==",
+    "mermaid@12.4.1": {
+      "integrity": "sha512-8uCLCSeow+N6CrNzAB54lbNFipC1DOPXZeOTeSlfvJaNUohg0A9eebmJNxs4Ik/OyEDqmF2thvyCzkwkmNnTtg==",
       "dependencies": [
         "@braintree/sanitize-url",
         "@iconify/utils",
@@ -735,8 +735,8 @@
     "stylis@4.4.0": {
       "integrity": "sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA=="
     },
-    "tinyexec@1.4.0": {
-      "integrity": "sha512-PV6lIcJQh57aFeJDwx16JNHmgFRh5xguzallrDW1qe8nAghYgr5MKz2K5k7wEyV/ygZhdnIAP8+HZSarHPBCsg=="
+    "tinyexec@1.5.0": {
+      "integrity": "sha512-3ceVRkbEofk74zXCqiwhSlbxt62E8qveDnmC7Fn1d9FZ1cIgk1/fcZWzq+vBpWg+GRpQ8jbzDCFS/ZasEbkp6w=="
     },
     "ts-dedent@2.3.0": {
       "integrity": "sha512-JfJeIHke7y2egdGGgRAvpCwYFUsHlM2gPcrVOxFkznt/4uzQ7HFmvE63iFHVLBJNDuyDOQgijDK/tXH/f6Msjg=="
@@ -748,7 +748,7 @@
   "workspace": {
     "dependencies": [
       "npm:linkedom@0.18.15",
-      "npm:mermaid@12.4.0"
+      "npm:mermaid@12.4.1"
     ]
   }
 }
