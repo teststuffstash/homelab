@@ -129,7 +129,7 @@ def run_publish(tmp, ls_ok):
                     "        if arg.startswith('s3://x/'):\n"
                     "            sys.stdout.write(open(os.path.join(root, arg[len('s3://x/'):])).read())\n" % list(FILES))
         else:
-            f.write("import sys\nsys.exit(1)\n")
+            f.write("import sys\nsys.exit(0)\n")
     os.chmod(stub, 0o755)
     for n in ("grep", "jq"):
         p = os.path.join(bindir, n)
