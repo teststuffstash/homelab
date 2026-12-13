@@ -16483,3 +16483,20 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - agent-runtime#198 (devbox lock major, CR twice "hold ripgrep at 15.2.0") → agent-runtime#206 pins ripgrep@15.2.0, merged
   21:56Z. Class cause → homelab#4362 (armed major with CHANGES_REQUESTED has no actor in the `unarmed-major` pick).
 - Intake island: #4333 built as PR #4364; its step 5 (gap source reads only the root index) → #4365.
+
+## 2026-12-12 ~18:00Z → 22:00Z — second jail: island progress, intake fed, ripgrep known issue (filed from seat handoff 20261212-2200)
+
+- 18:09Z island read (`pipeline.sh` × 10): every island idle since 08:01Z, six legs merged after the 05:00Z sitting
+  (#4385 #4386 #4389 #4390 #4393/#4397 #4394/#4399), every parked parent waits on a closed issue → idle-by-cadence.
+- #4364 (intake selector row) was red since 00:15Z, not codeowner-parked: two nine-island lists in
+  `islands/intake/tests/island-intake-test.sh` lacked `intake` → fixed (2e84d258), 439/439, merged 18:31Z.
+- #4382 (#4377) wedged 16h: fix round on a stale base went CONFLICTING → no CI → no re-review, while the old scan's
+  merge-conflict clause skips CHANGES_REQUESTED PRs — second live case of the #3841 deadlock (#3846 fixed it in the island
+  spec only). Master merged by hand (bbcb31f6) → re-review → fix round → merged.
+- #4406: agent-running coordinator panels matched `coordinator-[0-9]{6}` (0 pods in 2 d; item sessions are
+  `coordinator-<repo>-<issue|pr>-<n>`) → regex fixed, merged 20:58Z; the box applies it.
+- Operator ruling: an Islands dashboard owned by the intake island → #4407 → hand sitting island-intake-w962c (intake's
+  first) → Goal #4409 + #4412–#4415; #4395 ruled `seat`.
+- ripgrep: 1,209 sessions / 4,424 greps / 0 rg searches → operator: known issue, not a hand pin → agent-runtime#207
+  (unpin + `agent-base/known-issues.json`, merged) + homelab#4429 (devbox-update KNOWN ISSUES step, open).
+- Operator ruling: the reviewer gets a precomputed tool-usage index, not a transcript read key → #4428 (agent-loop island).

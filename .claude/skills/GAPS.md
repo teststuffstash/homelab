@@ -112,6 +112,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] island-drive-G10 — 2026-11-30: `pipeline.sh` prints an item with an `intake: standing` ruling as
       `unruled` (#3775 all day), and a queued item's age counts the time it was natively blocked (STALL at 71–101 m
       for #3988/#3989 the minute their blocker closed). Both read as work for the drive and are not.
+      Resight 2026-12-12 (second jail): `standing` items (#3712 #3775 #3891 #3715 …) overstate the unruled pile;
+      read each item's last `intake:` comment. Goal #4409's pipeline read fixes the dashboard, not `pipeline.sh`.
 - [ ] island-drive-G11 — 2026-11-30: the stall table has no row for "approved, up to date, green — still
       BLOCKED". Two causes met: the required `iac-sentinel` status not yet posted (serial, ~15 min per run; read
       the commit statuses against the ruleset's required contexts), and the latest required `ci` being a CANCELLED
@@ -318,7 +320,9 @@ bounded build); handoff-G4 waits on claude-jail#11.
       round each: a Composition change needs a `Render-change:` line in the PR body (xr-render), and a new
       cluster-scoped object needs its sentinel baseline on master FIRST (iac-sentinel reads
       `policy/iac/exceptions/homelab.yaml` from its own master clone; #4249). Fix shape: a "PR-lane preflight"
-      pointer beside the PR-lane recipe, not in this skill.
+      pointer beside the PR-lane recipe, not in this skill. Resight 2026-12-12 (#4406): a body said "needs a hand
+      mgmt-tf apply" where the management sentinel already says "inside the apply allowlist" — the preflight
+      should name the sentinel's line as the source for "is this live on merge".
 - [ ] second-jail-G7 — sighted 2026-12-11: nothing says whether a hand `argo submit --from
       cronworkflow/island-intake` or `devbox run ring platform` is a rule-4 live act; treated as not
       (documented doorbells, no window). Resight 2026-12-11 (night feed, same reading). Same night: a Goal
