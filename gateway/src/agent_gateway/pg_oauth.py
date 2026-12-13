@@ -14,7 +14,9 @@ The connection is dedicated, not the gateway Store's: the lock is held through t
 round trip), and the Store's one connection must keep answering session writes meanwhile. It is opened
 on first use and dropped on any error; a connection the server ended while idle is retried once before
 the lock is taken. The wait for the lock is bounded (`lock_timeout`, LOCK_WAIT_S → the store class), and
-TCP keepalives reap a vanished peer's session in seconds. The admission read (`peek`) runs on a second
+TCP keepalives on both ends of each connection (libpq's client-side options and the server backend's
+`tcp_keepalives_*` / `tcp_user_timeout`, set per session) end a vanished peer's session — and the lock its
+backend holds — in well under a minute. The admission read (`peek`) runs on a second
 connection without waiting on the fence. The seed import is sqlite_oauth.read_seed — one rule on both
 backends.
 """
@@ -33,9 +35,13 @@ LOCK_NAME = "codex_oauth"
 # behind a live refresh gets the rotation; a holder that never releases (its node gone without a FIN) costs a
 # waiter at most this, answered as the store class (retriable), never an unbounded block.
 LOCK_WAIT_S = 30.0
-# A dead peer's TCP session is reaped in seconds, not the kernel's 2 h keepalive default (libpq ignores these on
-# a unix socket): keepalive probes after 10 s idle, every 5 s, 3 misses; unacknowledged data gives up after 30 s.
+# A vanished peer is noticed in seconds, not the kernel's 2 h keepalive default, in BOTH directions: keepalive probes
+# after 10 s idle, every 5 s, 3 misses; unacknowledged data gives up after 30 s. _TCP is this client's side (libpq).
+# _SERVER is the server backend's side of the same connection — the side that matters for the fence: the advisory
+# lock lives in that backend, which outlives a holder whose node vanished without a FIN until ITS keepalive fires.
+# Both are ignored on a unix socket (Postgres reads the server ones as 0 there).
 _TCP = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 30000}
+_SERVER = {"tcp_keepalives_idle": 10, "tcp_keepalives_interval": 5, "tcp_keepalives_count": 3, "tcp_user_timeout": 30000}
 _DDL = """CREATE TABLE IF NOT EXISTS codex_oauth (
     id INTEGER PRIMARY KEY CHECK(id=1), access TEXT NOT NULL, refresh TEXT NOT NULL, account TEXT NOT NULL,
     expires DOUBLE PRECISION NOT NULL, state TEXT NOT NULL, seed_hash TEXT NOT NULL)"""
@@ -48,6 +54,8 @@ def _open(uri: str, lock_wait_s: float):
     try:
         conn.execute("SET synchronous_commit = on")  # explicit: no database/role default may weaken a save
         conn.execute(f"SET lock_timeout = {int(lock_wait_s * 1000)}")  # bounds pg_advisory_lock's wait (ms)
+        for name, value in _SERVER.items():  # user-context GUCs: the backend holding our lock reaps us if we vanish
+            conn.execute(f"SET {name} = {int(value)}")
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key("schema"),))  # the Store's DDL lock
             conn.execute(_DDL)

@@ -992,7 +992,12 @@ store's, which keeps answering session writes while the lock is held through the
 releases it after the save; each `save` is its own transaction, committed with `synchronous_commit =
 on` before it returns. A connection that is lost releases the lock server-side; the next owner reads
 what the dead one committed (`refreshing` fails closed, the crash row above). unverified — no row
-exercises TCP: TCP keepalives (10 s idle, 5 s interval, 3 probes) and a 30 s `tcp_user_timeout` make a vanished peer's session — and its
+exercises TCP (the test server listens on a unix socket, where Postgres ignores these and reads the
+server-side ones as 0): TCP keepalives (10 s idle, 5 s interval, 3 probes) and a 30 s
+`tcp_user_timeout`, set on BOTH ends of each store connection — the client's libpq options and the
+server backend's `tcp_keepalives_idle` / `_interval` / `_count` / `tcp_user_timeout`, set per session,
+since the advisory lock lives in the server backend and outlives a vanished holder until that end's
+keepalive fires — make a vanished peer's session — and its
 lock — end in well under a minute rather than the kernel's two-hour default. ⚖ A session-level lock
 with per-save commits, not one transaction holding `pg_advisory_xact_lock` across load → exchange →
 save: that transaction would roll the write-ahead `refreshing` marker back with a crash mid-exchange,
