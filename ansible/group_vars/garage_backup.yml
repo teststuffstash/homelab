@@ -36,3 +36,4 @@ garage_buckets:
   - cnpg-forgejo
   - cnpg-monitoring
   - cnpg-oracle-fleet
+  - cnpg-agent-egress
