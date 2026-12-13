@@ -86,7 +86,7 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
     #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
     #   cap_min   the lease (the outer timer): snapshot + update + reboot + confirm, and a rollback, inside it
     #   pool_max  no snapshot when the hypervisor's VM storage is at or above this used %
-    mode: shadow
+    mode: on                # operator 2026-12-13, after clean shadow passes 12-12 + 12-13 (26.7.5 → 26.7.11p1)
     cap_min: 120
     pool_max: 80
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
