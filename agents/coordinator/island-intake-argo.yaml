@@ -31,9 +31,18 @@
 #                that loop, islands/intake/rules/intake-wait.md), plus its STALE waits (a named target closed or merged)
 #                as `reread:` rows merged into the pile's by id. Any one firing starts the ONE sitting over
 #                all five sets.
-#   edge       = this CronWorkflow, daily 05:00Z (after the 03:30Z dig). No Sensor: nothing here is
-#                urgent, and one sitting per island over the day's batch is the cost shape (≈150k
-#                tokens a sitting; an island with no inputs starts no session).
+#   edge       = this CronWorkflow, daily 05:00Z (after the 03:30Z dig): the FULL walk, one sitting
+#                per island over the day's batch (≈150k tokens a sitting; an island with no inputs
+#                starts no session). Plus HOURLY ticks (00–03Z, 08–23Z) that walk only the islands of
+#                INTAKE_HOURLY_ISLANDS (the list step): a build island's tracker is cut one slice at a
+#                time — the next slice stands on what the sitting finds on master after the last one
+#                merged — so its lane idled ~23 h a slice on the daily edge (homelab#3448: 11 slices of
+#                35–80 min in 105 h, 2026-12-08 → 12-13). A closed `blocked-on:` target is a stale wait
+#                the selector offers at once; the hourly tick is what reads it. A tick with no input
+#                costs one bootstrap pod and no session; INTAKE_DAILY_MAX bounds the sittings. The
+#                hourly ticks are a stopgap for the scan island's build: the edge they stand in for is
+#                a ring from the scan when a blocker closes, built on the scan island after its
+#                switch-over — then the hourly schedule line goes.
 #   key        = the receipts — homelab/intake-<island>-<date>/<run>/receipt.json, read back with the
 #                READER key (the dig's own re-dig key pattern); `ruled` lines carry dig ids and issue
 #                ids (`<owner/repo>#<n>`). An input with no ruling line in the session's output is NOT
@@ -143,7 +152,12 @@ metadata:
   namespace: agent-coordinator
 spec:
   schedules:
+    # the full walk (every island) …
     - "0 5 * * *"
+    # … and the hourly ticks (INTAKE_HOURLY_ISLANDS only — the list step). None at 04Z, and 06–07Z fall
+    # inside the full walk: `concurrencyPolicy: Forbid` skips a tick while a run is live, so an hourly
+    # sitting still running at 05:00Z would skip the day's full walk — 03Z leaves it two hours.
+    - "0 0-3,8-23 * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   workflowSpec:
@@ -314,6 +328,12 @@ spec:
           env:
             - { name: HOME, value: "/home/devbox" }
             - { name: ISLAND, value: "{{workflow.parameters.island}}" }
+            # The tick this run was started for: a scheduled run carries the schedule's own instant
+            # (`…T<HH>:00:00Z`), a hand-submitted one the submit time (not on the hour, or with an offset).
+            - { name: SCHEDULED, value: "{{workflow.scheduledTime}}" }
+            # A scheduled tick at any other hour walks only these islands (space-separated).
+            - { name: INTAKE_FULL_WALK_HOUR, value: "05" }
+            - { name: INTAKE_HOURLY_ISLANDS, value: "scan" }
             - name: GH_TOKEN
               valueFrom: { secretKeyRef: { name: intake-git, key: GH_TOKEN, optional: true } }
             - { name: PUSHGATEWAY, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
@@ -324,6 +344,12 @@ spec:
             - |
               set -uo pipefail
               OUT=/tmp/island-intake-islands.json
+              # an hourly tick: the scheduled instant is on the hour and not the full walk's. Like a
+              # named island it clones nothing and leaves the last full list in force (listed-push).
+              if [ "$ISLAND" = all ] && [[ "${SCHEDULED:-}" =~ T([0-9]{2}):00:00Z$ ]] && [ "${BASH_REMATCH[1]}" != "${INTAKE_FULL_WALK_HOUR:-05}" ]; then
+                jq -nc --arg l "${INTAKE_HOURLY_ISLANDS:-}" '$l | split(" ") | map(select(length > 0))' > "$OUT" || { echo "island-intake: could not write the island list"; exit 1; }
+                echo "island-intake: hourly tick $SCHEDULED — islands $(cat "$OUT")"; exit 0
+              fi
               if [ "$ISLAND" != all ]; then
                 jq -nc --arg i "$ISLAND" '[$i]' > "$OUT" || { echo "island-intake: could not write the island list"; exit 1; }
                 echo "island-intake: islands $(cat "$OUT")"; exit 0
@@ -458,7 +484,9 @@ spec:
             - { name: MODE, value: "{{workflow.parameters.mode}}" }
             - { name: ISLAND, value: "{{inputs.parameters.island}}" }
             - { name: REVIEW, value: "{{workflow.parameters.review}}" }
-            - { name: INTAKE_DAILY_MAX, value: "2" }
+            # 6 since the hourly ticks (the edge note in the header): a slice is a sitting (~50 min) plus
+            # its ride (35–80 min), so an island on the hourly list can use about that many a day.
+            - { name: INTAKE_DAILY_MAX, value: "6" }
             # The pile's waits: re-read once the wait is this old, and the same wait at most this often.
             - { name: INTAKE_REREAD_AGE_D, value: "3" }
             - { name: INTAKE_REREAD_EVERY_D, value: "7" }

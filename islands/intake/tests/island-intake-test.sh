@@ -902,13 +902,31 @@ yq -r "$CW | .spec.workflowSpec.templates[] | select(.name == \"list-islands\") 
 LIST_OUT="$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .outputs.parameters[] | select(.name == "islands") | .valueFrom.path' | sed -e "s#/tmp/#$TMP/run/#")"
 run_list() { # <island> [PATH prefix]
   rm -rf "$TMP/work" "$TMP/run"/*; : > "$TMP/devbox.calls"; mkdir -p "$TMP/work"
-  ( cd "$TMP" && H="$TMP" PATH="${2:-$BIN}:$PATH" HOME="$TMP/home" ISLAND="$1" GH_TOKEN=x bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
+  ( cd "$TMP" && H="$TMP" PATH="${2:-$BIN}:$PATH" HOME="$TMP/home" ISLAND="$1" GH_TOKEN=x SCHEDULED="${SCHED:-}" \
+      INTAKE_FULL_WALK_HOUR=05 INTAKE_HOURLY_ISLANDS="${HOURLY-scan}" bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
 run_list all; rc=$?
 { [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
   && ok "island=all: the list step clones and writes the selector's list as a JSON array to its output parameter's path" || bad "list step, all" "rc=$rc out=$LIST_OUT $(tail -2 "$TMP/list.log")"
 [ ! -s "$TMP/devbox.calls" ] && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .synchronization // "none"')" = none ] \
   && ok "…with no devbox and no semaphore slot (it starts no session)" || bad "list step cost" "$(cat "$TMP/devbox.calls")"
+# the hourly ticks: a scheduled instant on the hour, other than the full walk's, walks INTAKE_HOURLY_ISLANDS only
+SCHED=2026-12-13T05:00:00Z run_list all; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 10 ] && [ -e "$TMP/work/homelab" ]; } \
+  && ok "scheduled at the full walk's hour (05:00:00Z): every island" || bad "list step, 05Z" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
+SCHED=2026-12-13T14:00:00Z run_list all; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ] && grep -q 'hourly tick 2026-12-13T14:00:00Z' "$TMP/list.log"; } \
+  && ok "scheduled on any other hour: the hourly list only, no clone and no listed push" || bad "list step, hourly" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
+SCHED=2026-12-12T20:49:24+02:00 run_list all; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 10 ]; } \
+  && ok "a hand-submitted island=all (its scheduled time is the submit time, off the hour): every island, as before" || bad "list step, hand all" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null)"
+SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["retro"]' ]; } \
+  && ok "a named island on an hourly instant: that island" || bad "list step, named on the hour" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null)"
+{ [ "$(yqw '.spec.schedules | join("|")')" = '0 5 * * *|0 0-3,8-23 * * *' ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .container.env[] | select(.name == "SCHEDULED") | .value')" = '{{workflow.scheduledTime}}' ] \
+    && [ "$(yqw '.spec.concurrencyPolicy')" = Forbid ]; } \
+  && ok "schedules: the 05Z full walk + the hourly ticks (none at 04Z, so a running hourly sitting never skips the full walk); the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
 run_list scan; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ]; } \
   && ok "island=scan: that one name, no clone (\`-p island=scan\` keeps working)" || bad "list step, named" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
