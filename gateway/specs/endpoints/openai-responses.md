@@ -898,7 +898,9 @@ Two gateway processes on one store never both refresh. On Postgres, `lock()` tak
 store's, which keeps answering session writes while the lock is held through the exchange — and
 releases it after the save; each `save` is its own transaction, committed with `synchronous_commit =
 on` before it returns. A connection that is lost releases the lock server-side; the next owner reads
-what the dead one committed (`refreshing` fails closed, the crash row above). ⚖ A session-level lock
+what the dead one committed (`refreshing` fails closed, the crash row above). TCP keepalives (10 s
+idle, 5 s interval, 3 probes) and a 30 s `tcp_user_timeout` make a vanished peer's session — and its
+lock — end in well under a minute rather than the kernel's two-hour default. ⚖ A session-level lock
 with per-save commits, not one transaction holding `pg_advisory_xact_lock` across load → exchange →
 save: that transaction would roll the write-ahead `refreshing` marker back with a crash mid-exchange,
 and the next owner would replay a rotated refresh token — the one unrecoverable move.
@@ -916,6 +918,52 @@ all owners; `state?` = the durable state after, and which credential a `ready` r
 |---|---|---|---|---|---|---|
 | two processes on one SQLite file never both refresh | `sqlite` | 2 | `the rotation, after 0.3 s` | `both owners get the rotation` | 1 | `ready, rotated` |
 | two processes on one Postgres never both refresh ⚖ | `postgres` | 2 | `the rotation, after 0.3 s` | `both owners get the rotation` | 1 | `ready, rotated` |
+
+#### Postgres faults around the fence
+
+The wait for the fence is bounded: `lock_timeout` on the owner's connection is `lock_wait_s`
+(production 30 s, longer than one whole exchange — the native refresh's 10 s per phase — so a waiter
+behind a live refresh still gets the rotation); a wait that runs out answers
+`credential-store-unavailable`, the retriable class. ⚖ Bounded at 30 s; the alternatives are an
+unbounded wait (a holder whose node vanished blocks every acquire until its session is reaped) or a
+bound shorter than an exchange (a waiter behind a healthy refresh answers 503).
+
+The admission read (`status()`) does not take the fence: it reads the state on a second connection of
+the owner's own. A `refreshing` marker is told apart by the fence itself — a non-blocking
+`pg_try_advisory_lock` that fails means a live owner is mid-refresh, read as `ready` (the ride's
+`acquire()` then waits for the rotation within the bound, as the fenced read always waited); one that
+succeeds means no owner is finishing the marker, and the state is re-read under it and answered as
+stored. With no record yet, or a mounted seed whose bytes differ from the imported ones, the read takes
+the fenced path, where the import runs. ⚖ A read without the fence; the alternative, the fenced read
+moved off the event loop (`asyncio.to_thread`), still holds every codex admission for as long as
+another process refreshes.
+
+An unlock that fails after the body already failed ends the session (which releases the lock) and
+keeps the body's failure: a definitive code is never replaced by the store class. A connection the
+server ended while idle — a restart, a switchover — still looks open until used; the first statement
+of a call, before any lock is held, is retried once on a fresh connection. ⚖ Retried before the lock
+only; the alternative, no retry, fails one real request per switchover, and a retry after the lock is
+taken could repeat a write the server committed.
+
+Legend: `fault` = what is true of the Postgres store when the call is made (`another connection holds
+the lock` = a second connection, standing in for another gateway process, takes the record's advisory
+lock and keeps it for 10 s; the record is the seed's, `ready`, 1001 s expiry); `call` = the store
+call (`status()` = the admission read; `acquire()` = the ride's credential read at clock 1000, inside
+the 30 s margin, except the stale-connection row's clock 0, outside it; `lock_wait_s 0.5` = the
+owner's bound for that row, every other row 30 s); `answer?` = what the call returned (`ready` =
+admissible, a code = that failure, `the stored credential` = the seed's credential, no exchange);
+`a marker says refreshing` = the record saved `refreshing` first, as an owner does before its exchange;
+`returned?` = when the call returned relative to the holder (`while the lock is still held` = before
+the 10 s were up; `—` = no holder in the row).
+
+| description | fault | call | answer? | returned? |
+|---|---|---|---|---|
+| the admission read does not wait for the fence ⚖ | `another connection holds the lock and keeps it` | `status()` | `ready` | `while the lock is still held` |
+| a holder that never releases bounds the waiter ⚖ | `another connection holds the lock and keeps it` | `acquire(), lock_wait_s 0.5` | `credential-store-unavailable` | `while the lock is still held` |
+| a refresh in flight elsewhere stays admissible | `another connection holds the lock while a marker says refreshing` | `status()` | `ready` | `while the lock is still held` |
+| a marker no owner is finishing is not admissible | `a marker says refreshing; nobody holds the lock` | `status()` | `credential-recovery-required` | — |
+| a failed unlock keeps the body's failure | `the record is revoked; the server ends the session inside the body, so the unlock fails` | `acquire()` | `credential-revoked` | — |
+| a stale connection is reconnected once before the lock ⚖ | `the server ended the store's idle connection (a restart, a switchover)` | `acquire()` | `the stored credential` | — |
 
 #### A rotation
 

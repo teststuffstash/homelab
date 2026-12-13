@@ -22,6 +22,16 @@ from .oauth import Code, Credential, Failure, Record, finite, valid
 MAX_SEED_BYTES = 65536
 
 
+def seed_digest(seed_file: str) -> str | None:
+    """The mounted seed's SHA-256 (of at most MAX_SEED_BYTES + 1 bytes — an oversized seed never matches), None
+    when no seed is mounted."""
+    try:
+        with open(seed_file, "rb") as source:
+            return hashlib.sha256(source.read(MAX_SEED_BYTES + 1)).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
 def read_seed(seed_file: str, stored_hash: str | None) -> tuple[Credential, str] | None:
     """The seed import, one rule for every backend: None = nothing to import (the mounted bytes hash to
     `stored_hash`, or the seed is gone after an import); else the seed's record and its SHA-256. A missing

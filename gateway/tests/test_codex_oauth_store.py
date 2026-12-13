@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
+import threading
 import time
 from dataclasses import asdict
 
@@ -21,6 +22,7 @@ import pytest
 from agent_gateway.oauth import Code, Credential, Failure, Lifecycle, Record
 from agent_gateway.pg_oauth import PostgresStore
 from agent_gateway.sqlite_oauth import SqliteStore
+from agent_gateway.store import is_postgres, lock_key
 
 from . import _pg
 from ._codex_rows import row, verdicts
@@ -35,12 +37,8 @@ EXCHANGE_DELAY_S = 0.3  # the fencing rows' exchange: long enough that an unfenc
 
 
 def open_store(db: str, seed: str):
-    """The store `GATEWAY_DB` selects — the same branch as __main__."""
-    return PostgresStore(db, seed) if _pg_uri(db) else SqliteStore(db, seed)
-
-
-def _pg_uri(db: str) -> bool:
-    return db.startswith("postgresql://")
+    """The store `GATEWAY_DB` selects — the same branch (store.is_postgres) as __main__."""
+    return PostgresStore(db, seed) if is_postgres(db) else SqliteStore(db, seed)
 
 
 def _db(store: str, tmp_path) -> str:
@@ -189,7 +187,7 @@ def fencing_worker(db, seed, barrier, calls, results):
         return NEW
 
     life = Lifecycle(open_store(db, seed), exchange, lambda: 1000, 30)
-    barrier.wait()
+    barrier.wait(timeout=30)  # a peer that died before the barrier breaks it here, never a hang
     try:
         results.put(NAMES.get(life.acquire().refresh_token, "other"))
     except Failure as error:
@@ -218,11 +216,17 @@ def test_fencing_across_processes(tmp_path, store, owners, exchange, expected_re
     barrier, calls, results = ctx.Barrier(owners), ctx.Value("i", 0), ctx.Queue()
     with when(f"owners {owners}: {owners} processes, each its own store client, acquire at the same instant; exchange {exchange}"):
         procs = [ctx.Process(target=fencing_worker, args=(db, str(seed), barrier, calls, results)) for _ in range(owners)]
-        for p in procs:
-            p.start()
-        got = [results.get(timeout=30) for _ in procs]
-        for p in procs:
-            p.join(10)
+        try:
+            for p in procs:
+                p.start()
+            got = [results.get(timeout=60) for _ in procs]
+            for p in procs:
+                p.join(10)
+        finally:
+            for p in procs:  # a stuck worker fails the case instead of hanging the run at exit
+                if p.is_alive():
+                    p.terminate()
+                    p.join(5)
         after = observed(open_store(db, str(seed)))
         attach_json("observed", {"per_owner": got, "exchange_calls": calls.value, "durable": after,
                                  "exit_codes": [p.exitcode for p in procs]})
@@ -235,3 +239,100 @@ def test_fencing_across_processes(tmp_path, store, owners, exchange, expected_re
         exchanges=(calls.value, expected_exchanges),
         state=(state_cell, expected_state),
     )
+
+
+# -- Postgres faults around the fence -------------------------------------------------------------------
+HOLD_S = 10.0  # how long the holder keeps the lock when nothing makes it let go
+BOUND_S = 0.5  # the waiting store's lock_wait_s in the bounded-wait row (production: LOCK_WAIT_S 30 s)
+
+
+class Holder:
+    """Another process's fence: its own connection takes the record's advisory lock and keeps it for HOLD_S."""
+
+    def __init__(self, db: str):
+        import psycopg
+
+        self.conn = psycopg.connect(db, autocommit=True)
+        self.conn.execute("SELECT pg_advisory_lock(%s)", (lock_key("codex_oauth"),))
+        self.release_at = time.monotonic() + HOLD_S
+        self.timer = threading.Timer(HOLD_S, self.conn.close)
+        self.timer.start()
+
+    def holding(self) -> bool:
+        return not self.conn.closed and time.monotonic() < self.release_at
+
+    def close(self) -> None:
+        self.timer.cancel()
+        self.conn.close()
+
+
+FAULTS = [
+    pytest.param("another connection holds the lock and keeps it", "status()", "ready", "while the lock is still held",
+                 id="the admission read does not wait for the fence ⚖"),
+    pytest.param("another connection holds the lock and keeps it", "acquire(), lock_wait_s 0.5", "credential-store-unavailable",
+                 "while the lock is still held", id="a holder that never releases bounds the waiter ⚖"),
+    pytest.param("another connection holds the lock while a marker says refreshing", "status()", "ready", "while the lock is still held",
+                 id="a refresh in flight elsewhere stays admissible"),
+    pytest.param("a marker says refreshing; nobody holds the lock", "status()", "credential-recovery-required", "—",
+                 id="a marker no owner is finishing is not admissible"),
+    pytest.param("the record is revoked; the server ends the session inside the body, so the unlock fails", "acquire()",
+                 "credential-revoked", "—", id="a failed unlock keeps the body's failure"),
+    pytest.param("the server ended the store's idle connection (a restart, a switchover)", "acquire()", "the stored credential", "—",
+                 id="a stale connection is reconnected once before the lock ⚖"),
+]
+
+
+@pytest.mark.parametrize(("fault", "call", "expected_answer", "expected_returned"), FAULTS)
+def test_postgres_faults_around_the_fence(tmp_path, request, fault, call, expected_answer, expected_returned):
+    world("policy-codex")
+    row(fault=fault, call=call, expected_answer=expected_answer, expected_returned=expected_returned)
+    case = request.node.callspec.id
+    db, seed = _pg.fresh_db(), tmp_path / "seed"
+    with given("store postgres: the seed imported — the record ready (expires 1001)"):
+        seed.write_text(json.dumps(asdict(OLD)))
+        owner = PostgresStore(db, str(seed), lock_wait_s=BOUND_S if "lock_wait_s" in call else 30.0)
+        assert observed(owner)["state"] == "ready"
+    holder, returned = None, "—"
+    try:
+        if "marker says refreshing" in fault:
+            with given("a marker: the record saved refreshing (as an owner does before its exchange)"):
+                with owner.lock():
+                    owner.save(Record(OLD, "refreshing"))
+        if fault.startswith("another connection"):
+            holder = Holder(db)
+        with when(f"fault {fault}; call {call}"):
+            if call == "status()":
+                code = Lifecycle(owner, lambda _: NEW, lambda: 1000, 30).status()
+                answer = "ready" if code is None else str(code)
+            elif case.startswith("a failed unlock"):
+                with owner.lock():
+                    owner.save(Record(OLD, "revoked"))
+                real_load = owner.load
+
+                def load_then_end_session():
+                    record = real_load()
+                    _pg.terminate_backends(db)  # the unlock after the body now meets a dead session
+                    return record
+
+                owner.load = load_then_end_session
+                answer = _acquire(Lifecycle(owner, lambda _: NEW, lambda: 1000, 30))
+            elif case.startswith("a stale connection"):
+                _pg.terminate_backends(db)  # the owner's connections were opened above and are idle
+                answer = _acquire(Lifecycle(owner, lambda _: NEW, lambda: 0, 30))  # 1001 s from expiry: no refresh
+            else:
+                answer = _acquire(Lifecycle(owner, lambda _: NEW, lambda: 1000, 30))
+            if holder is not None:
+                returned = "while the lock is still held" if holder.holding() else "after the holder let go"
+            attach_json("observed", {"answer": answer, "returned": returned})
+    finally:
+        if holder is not None:
+            holder.close()
+    verdicts(answer=(answer, expected_answer), returned=(returned, expected_returned))
+
+
+def _acquire(life: Lifecycle) -> str:
+    try:
+        credential = life.acquire()
+    except Failure as error:
+        return str(error.code)
+    return {"seed": "the stored credential", "rotation": "the rotation"}.get(NAMES.get(credential.refresh_token, "other"), "other")

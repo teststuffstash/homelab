@@ -103,8 +103,13 @@ class Lifecycle:
         `ready`, else the code `acquire` would fail with — without refreshing anything."""
         code = None
         try:
-            with self.store.lock():
-                state = self.store.load().state
+            # A store that can read the state without its fence (`peek`, PostgresStore) answers from that read, so an
+            # admission never waits on another process's refresh; None from it, or no peek, = the fenced read.
+            peek = getattr(self.store, "peek", None)
+            state = peek() if peek is not None else None
+            if state is None:
+                with self.store.lock():
+                    state = self.store.load().state
         except Exception:  # noqa: BLE001
             code = Code.STORE
         if code is not None:
