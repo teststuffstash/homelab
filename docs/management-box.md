@@ -986,8 +986,9 @@ tofu roots, off the loops' shared lock (no tofu state is touched).
    target check reads changed=0.
 4. **Begin** — a stale lease of this group is a STOP (its actor died); a declared window
    (`agents/seat-window.sh`: the reconciler and the apply loop wait it out — a netboot reinstall never
-   races a Matchbox converge) and `agent-coordinator/upgrade-lease-ansible-<group>` (subject
-   `ansible/<group>`, from = the confirmed sha, to = master, `expected-end` = begin + `cap_min`).
+   races a Matchbox converge) and `agent-coordinator/upgrade-lease-ansible-<group>` — the group key with `_` → `-`, an RFC 1123
+   name (`ans_lease_name`: `garage_backup` → `upgrade-lease-ansible-garage-backup`) — (subject
+   `ansible/<group>` as written, from = the confirmed sha, to = master, `expected-end` = begin + `cap_min`).
 5. **Apply** — the plays the target `--check` MEASURED as changed, in order, each under
    `MGMT_ANSIBLE_TIMEOUT` (900 s); the rest are converged by that read (a 0-diff DHCP script would still
    wipe and re-add — the first BACKUP converge restarted Kea on the standby for nothing).
@@ -1007,7 +1008,7 @@ lease, no window, no status; the span still stamps. Metrics (textfile, job `mgmt
 refused | stopped) and `mgmt_apply_ansible_would_change{group}`. **Clearing a stop**: read the record
 (`ansible-stopped` names the dir under `/var/lib/mgmt/apply/ansible/`: `summary.txt`, one log per play
 and phase), then `rm /var/lib/mgmt/apply/ansible-stopped`, `kubectl -n agent-coordinator delete cm
-upgrade-lease-ansible-<group>`, `devbox run maint -- close --id <window>`.
+upgrade-lease-ansible-<group>` (the group key with `_` → `-`: `upgrade-lease-ansible-garage-backup`), `devbox run maint -- close --id <window>`.
 
 **The standing-refusal re-read.** Every group refusal whose truthful end is the group reading clean —
 `ansible-live-drift`, `ansible-check-failed`, `ansible-unreachable`, `ansible-pair-unhealthy`, a runner or

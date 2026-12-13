@@ -226,7 +226,7 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
   # `management-apply` status): `--check --diff` of the plays at master → nothing to do when it is
   # changed=0; DRIFT = the plays at the sha the box last confirmed for this group (else the previous
   # master) are NOT changed=0 on live → refused to a human; else window + ⚓ lease
-  # (upgrade-lease-ansible-<group>) → apply → CONFIRM (a second --check changed=0 + `health`) → lease
+  # (upgrade-lease-ansible-<group> with `_` → `-`) → apply → CONFIRM (a second --check changed=0 + `health`) → lease
   # deleted. A bad confirm or a failed apply STOPS: lease + window kept, $ADIR/ansible-stopped
   # (→ MgmtAnsibleApplyStopped) refuses every later ansible apply until a human removes it. Never a
   # revert, never a retry.
