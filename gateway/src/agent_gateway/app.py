@@ -6,10 +6,12 @@ import asyncio
 import contextlib
 import logging
 import time
+import types
 from collections.abc import Callable
 
 import httpx
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
@@ -23,6 +25,7 @@ from .codex_catalog import CodexCatalog, catalog_codex
 from .codex_usage import UsagePoll
 from .config import Policy, Settings, load_codex_canary, wire_model
 from .credentials import CredentialResolver, CredentialSource, KubeSecrets
+from .drain import Drain, TrackOpen
 from .go_usage import GoUsagePoll
 from .headroom import Headroom
 from .liveness import KubePods, PodSource
@@ -49,10 +52,17 @@ log = logging.getLogger("gateway.app")
 
 
 async def healthz(request: Request) -> JSONResponse:
+    # GW-HEALTH §The drain on SIGTERM: unchanged while draining — Kubernetes marks a terminating pod not-ready
+    # itself, and a still-passing probe keeps its endpoint `serving` for the terminating-endpoint fallback.
     store: Store = request.app.state.store
     if not store.ping():
         return JSONResponse({"error": {"code": "db-unavailable", "message": "the store does not answer"}}, status_code=503)
     return JSONResponse({"ok": True, "db": store.mode, "release": request.app.state.release})
+
+
+async def livez(request: Request) -> JSONResponse:
+    """GW-HEALTH §Liveness: answered on the event loop, reads nothing — a wedged loop answers nothing; a drain changes nothing."""
+    return JSONResponse({"ok": True})
 
 
 async def catalog_opencode(request: Request) -> JSONResponse:
@@ -118,6 +128,7 @@ def create_app(
     reviewer: TokenReviewer | None = None,
     reprobe_every_s: float = 30.0,
     pods: PodSource | None = None,
+    drain: Drain | None = None,
 ) -> Starlette:
     policy = policy or Policy.load(settings.policy_path)
     register_literal(settings.opencode_go_api_key)  # the Go key has no recognisable shape — GW-REDACT masks it by value
@@ -266,6 +277,7 @@ def create_app(
             await client.aclose()
             store.close()
 
+    drain = drain or Drain()  # GW-HEALTH §The drain on SIGTERM — __main__'s DrainingServer flips it (a StoreGate hands its own in)
     openai_routes = [
         Route("/chat/completions", openai_chat, methods=["POST"]),
         Route("/models", openai_models, methods=["GET"]),
@@ -273,6 +285,7 @@ def create_app(
     app = Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
+            Route("/livez", livez, methods=["GET"]),
             Route("/metrics", metrics, methods=["GET"]),
             Route("/catalog/opencode", catalog_opencode, methods=["GET"]),
             Route("/catalog/openrouter", catalog_openrouter, methods=["GET"]),
@@ -298,11 +311,13 @@ def create_app(
             *[Route("/api/v1" + r.path, r.endpoint, methods=list(r.methods or [])) for r in openai_routes],
         ],
         lifespan=lifespan,
+        middleware=[Middleware(TrackOpen, drain=drain)],
     )
     app.state.settings = settings
     app.state.policy = policy
     app.state.store = store
     app.state.release = settings.release
+    app.state.drain = drain
     app.state.resolver = resolver
     app.state.metrics = m
     app.state.sessions = sessions
@@ -323,17 +338,21 @@ def create_app(
 
 
 UNREADY = {"error": {"code": "db-unavailable", "message": "the store has not answered since start — the pod stays unready"}}
+LIVE = {"ok": True}  # GW-HEALTH §Liveness — the gate answers /livez itself: liveness never waits for the store
 
 
 class StoreGate:
     """GW-HEALTH §A Postgres store is waited for (Goal homelab#4465 pin 6): under a postgresql:// GATEWAY_DB
     the gateway does NOT fail open. Until the store answers, every path — `/healthz` included — answers
     503 `db-unavailable` (the readiness probe keeps the pod out of the Service, so the other replica
-    serves), and a retry loop pings the store every `retry_s`. On the first answer the real app is built
+    serves) — except `/livez`, which answers `200 {ok: true}` as the real app does (liveness reads no store,
+    so a database outage never restarts the pod) — and a retry loop pings the store every `retry_s`. On the first answer the real app is built
     (its constructors read the store) and its lifespan entered; from then on every request is its."""
 
-    def __init__(self, store: Store, build: Callable[[], Starlette], retry_s: float = 5.0):
+    def __init__(self, store: Store, build: Callable[[], Starlette], retry_s: float = 5.0, drain: Drain | None = None):
         self.store = store
+        # build_server reads `app.state.drain`; the real app is built with this same Drain (create_served_app)
+        self.state = types.SimpleNamespace(drain=drain or Drain())
         self._build = build
         self.retry_s = retry_s
         self.app: Starlette | None = None
@@ -386,7 +405,10 @@ class StoreGate:
                     return
         if self.app is None:
             if scope["type"] == "http":
-                await JSONResponse(UNREADY, status_code=503)(scope, receive, send)
+                if scope.get("path") == "/livez":
+                    await JSONResponse(LIVE)(scope, receive, send)
+                else:
+                    await JSONResponse(UNREADY, status_code=503)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
@@ -395,6 +417,7 @@ def create_served_app(settings: Settings, store: Store | None = None, retry_s: f
     """The process's app (`__main__`): a SQLite store serves `create_app` at once (its fail-open already
     decided at open); a Postgres store is served behind the StoreGate until it answers."""
     store = store or Store(settings.db_path)
+    drain = kwargs.pop("drain", None) or Drain()
     if store.mode != "postgres":
-        return create_app(settings, store=store, **kwargs)
-    return StoreGate(store, lambda: create_app(settings, store=store, **kwargs), retry_s)
+        return create_app(settings, store=store, drain=drain, **kwargs)
+    return StoreGate(store, lambda: create_app(settings, store=store, drain=drain, **kwargs), retry_s, drain=drain)

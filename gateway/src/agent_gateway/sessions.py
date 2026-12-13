@@ -992,7 +992,8 @@ class SessionService:
 
 async def post_sessions(request: Request) -> JSONResponse:
     """GW-SESSIONS-AUTH first (401 / 403 / 503 before the body is read), then the body (400), then
-    the caller's entry against the body's stack, role and bind (403), then the admission walk."""
+    the caller's entry against the body's stack, role and bind (403), then the drain (defer
+    `draining`), then the admission walk."""
     svc: SessionService = request.app.state.sessions
     caller = await svc.auth.check("admit", _bearer(request))
     if isinstance(caller, JSONResponse):
@@ -1008,6 +1009,10 @@ async def post_sessions(request: Request) -> JSONResponse:
     denied = ControlPlaneAuth.authorize_admission(caller, adm.stack.name, adm.role.name, adm.bind.namespace if adm.bind else None)
     if denied is not None:
         return denied
+    if request.app.state.drain.draining:
+        # GW-SESSIONS-ADMIT §A draining gateway admits nothing: after the caller and body checks (a
+        # refusal stays a refusal), before the walk — the pod is going away, the caller asks again.
+        return svc._defer(adm, "draining", "the gateway is draining (SIGTERM)")
     return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
 
 

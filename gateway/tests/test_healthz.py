@@ -1,4 +1,4 @@
-"""GW-HEALTH — liveness and the store mode (specs/endpoints/health.md). Six tables, one question
+"""GW-HEALTH — liveness, the drain and the store mode (specs/endpoints/health.md). Eight tables here (the ninth, §What a drain lets finish, is tests/test_health_drain.py), one question
 each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (one world — declared here, not per row)."""
 
@@ -112,10 +112,10 @@ UNAVAILABLE = "db: postgres — UNAVAILABLE, the gateway stays unready until the
 PASSWORD = "pw-never-logged"
 DROPPED = "answers, then drops before the first start"
 WAIT_ROWS = [
-    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", UNAVAILABLE, "0",
+    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", "200", UNAVAILABLE, "0",
                  id="a database that does not answer keeps the pod unready — no fail-open ⚖"),
-    pytest.param("created after start", "200 postgres", "200", "db: postgres", "0", id="the pod turns ready once the database answers"),
-    pytest.param(DROPPED, "200 postgres", "200", "db: postgres", "1", id="a start that fails after the store answered is retried"),
+    pytest.param("created after start", "200 postgres", "200", "200", "db: postgres", "0", id="the pod turns ready once the database answers"),
+    pytest.param(DROPPED, "200 postgres", "200", "200", "db: postgres", "1", id="a start that fails after the store answered is retried"),
 ]
 GATE_FAILED = "store gate: the store answered, then the gateway failed to start on it"
 
@@ -126,9 +126,10 @@ def _answer(r: httpx.Response, field: str | None = None) -> str:
     return f"200 {r.json()[field]}" if field else "200"
 
 
-@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_log_prefix", "expected_start_failures"), WAIT_ROWS)
+@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_livez", "expected_log_prefix", "expected_start_failures"),
+                         WAIT_ROWS)
 async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets, pods, caplog, database, expected_healthz, expected_metrics,
-                                                                expected_log_prefix, expected_start_failures):
+                                                                expected_livez, expected_log_prefix, expected_start_failures):
     world()
     caplog.set_level(logging.INFO, logger="gateway.store")
     caplog.set_level(logging.INFO, logger="gateway.app")
@@ -143,7 +144,7 @@ async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets,
                                   "OPENCODE_GO_UPSTREAM": UPSTREAM_BASES["opencode"], "GATEWAY_GO_CATALOG_REFRESH_S": "0",
                                   "GATEWAY_OR_CATALOG_REFRESH_S": "0"})
     fakes = RailTransport({rail: FakeUpstream(rail) for rail in UPSTREAM_BASES}, UPSTREAM_BASES)
-    with when("the gateway starts on that URI (the store retried every 50 ms), then GET /healthz and GET /metrics"
+    with when("the gateway starts on that URI (the store retried every 50 ms), then GET /healthz, GET /metrics and GET /livez"
               + {"created after start": " — the database created after the first /healthz",
                  DROPPED: " — the server ends the store's connection between its first answer and the first start"}.get(database, "")):
         app = create_served_app(settings, retry_s=0.05, policy=policy, source=secrets, client=httpx.AsyncClient(transport=fakes),
@@ -174,22 +175,24 @@ async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets,
                     r = await c.get("/healthz")
                 with quiet():
                     m = await c.get("/metrics")
+                lz = await c.get("/livez")
         finally:
             await app.stop()
     lines = [rec.getMessage() for rec in caplog.records]
     line = next((ln for ln in reversed(lines) if ln.startswith("db: ")), "")
     leaked = [ln for ln in lines if PASSWORD in ln]
     start_failures = str(sum(ln.startswith(GATE_FAILED) for ln in lines))
-    healthz, metrics = _answer(r, "db"), _answer(m)
-    with then(f"healthz = {expected_healthz}, metrics = {expected_metrics}, start_failures = {expected_start_failures}; "
+    healthz, metrics, livez = _answer(r, "db"), _answer(m), str(lz.status_code)
+    with then(f"healthz = {expected_healthz}, metrics = {expected_metrics}, livez = {expected_livez}, start_failures = {expected_start_failures}; "
               f"the last store line starts {expected_log_prefix!r}, "
               "names the database, and no line carries the URI's password",
               expected_healthz={"expected": expected_healthz, "actual": healthz},
               expected_metrics={"expected": expected_metrics, "actual": metrics},
+              expected_livez={"expected": expected_livez, "actual": livez},
               expected_log_prefix={"expected": expected_log_prefix, "actual": line[: len(expected_log_prefix)], "line": line},
               expected_start_failures={"expected": expected_start_failures, "actual": start_failures},
               password_lines={"expected": [], "actual": leaked}):
-        assert (healthz, metrics, start_failures) == (expected_healthz, expected_metrics, expected_start_failures), (r.text, m.status_code, lines)
+        assert (healthz, metrics, livez, start_failures) == (expected_healthz, expected_metrics, expected_livez, expected_start_failures), (r.text, m.status_code, lines)
         assert line.startswith(expected_log_prefix) and name in line, lines
         assert leaked == []
 
@@ -317,6 +320,51 @@ async def test_the_probe_needs_no_credential(gw, authorization, expected_status,
         pass
     with when(f"GET /healthz, authorization {authorization}"):
         r = await gw.get("/healthz", headers=headers)
+    with then(f"status = {expected_status}, body = {expected_body}",
+              expected_status={"expected": expected_status, "actual": r.status_code},
+              expected_body={"expected": json.loads(expected_body), "actual": r.json()}):
+        assert r.status_code == expected_status and r.json() == json.loads(expected_body), r.text
+
+
+# -- The drain on SIGTERM --------------------------------------------------------------------------
+DRAIN_ROWS = [
+    pytest.param("serving", 200, BODY, id="a serving gateway answers its normal body"),
+    # unchanged while draining (health.md §The drain on SIGTERM): the whole body equals the serving row's.
+    pytest.param("draining", 200, BODY, id="a draining gateway answers the same — Kubernetes marks it not-ready, the probe keeps it serving ⚖"),
+]
+
+
+async def _probe(app, gw, drain: str, path: str):
+    with given(f"drain {drain}" + (": the gateway received SIGTERM (its Drain is entered — the state "
+                                   "DrainingServer.handle_exit(SIGTERM) flips)" if drain == "draining" else ": no SIGTERM")):
+        if drain == "draining":
+            app.state.drain.begin()
+    with when(f"GET {path}, drain {drain}"):
+        return await gw.get(path)
+
+
+@pytest.mark.parametrize(("drain", "expected_status", "expected_body"), DRAIN_ROWS)
+async def test_the_drain_on_sigterm(app, gw, drain, expected_status, expected_body):
+    world()
+    r = await _probe(app, gw, drain, "/healthz")
+    with then(f"status = {expected_status}, body = {expected_body}",
+              expected_status={"expected": expected_status, "actual": r.status_code},
+              expected_body={"expected": json.loads(expected_body), "actual": r.json()}):
+        assert r.status_code == expected_status and r.json() == json.loads(expected_body), r.text
+
+
+# -- Liveness --------------------------------------------------------------------------------------
+LIVEZ = '{"ok": true}'
+LIVEZ_ROWS = [
+    pytest.param("serving", 200, LIVEZ, id="the event loop answers"),
+    pytest.param("draining", 200, LIVEZ, id="a drain changes nothing"),
+]
+
+
+@pytest.mark.parametrize(("drain", "expected_status", "expected_body"), LIVEZ_ROWS)
+async def test_liveness(app, gw, drain, expected_status, expected_body):
+    world()
+    r = await _probe(app, gw, drain, "/livez")
     with then(f"status = {expected_status}, body = {expected_body}",
               expected_status={"expected": expected_status, "actual": r.status_code},
               expected_body={"expected": json.loads(expected_body), "actual": r.json()}):

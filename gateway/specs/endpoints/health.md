@@ -3,29 +3,33 @@ id: EP-HEALTH
 use-cases: [UC-1]
 schema: health.schema.json
 ---
-# GET /healthz — liveness, which store the gateway is running on, and which release
+# GET /healthz · GET /livez — readiness, which store the gateway is running on and which release; liveness
 
-The probe target and the one place the [store mode](../glossary.md#store-mode) is visible.
+`/healthz` is the readiness probe's target and the one place the [store mode](../glossary.md#store-mode) is visible;
+`/livez` is the liveness probe's ([§Liveness](#liveness)).
 `{ok: true, db: "pvc", release: "<the image tag>"}` is the normal answer; `release` names the build the pod is running, so a metric sample can be tied to the release that produced it. ADR-139 keeps the gateway single-replica on SQLite
 at `/data/gateway.db` (a 1Gi Longhorn PVC); when the PVC is unusable at start the gateway **fails
 open** to an in-memory store, logs it loudly, and says so here (`db: "memory"`) — sessions, and the
 admission's capacity marks ([GW-SESSIONS-CAPACITY §Kept across a restart](sessions.md#kept-across-a-restart)),
 then live only until the next restart. The same store also runs on Postgres ([GW-STORE](#gw-store),
 `db: "postgres"`, Goal homelab#4465): there the gateway never fails open — it stays unready until the
-database answers. HA (FU-271) is a gap until the Goal's later children land.
+database answers. HA (FU-271) is a gap until the Goal's later children land. On SIGTERM the gateway
+[drains](#the-drain-on-sigterm): it admits nothing, both probes answer as before, and what is
+already open runs to its end.
 
 ## Interface — the machine half
 
-**[`health.schema.json`](health.schema.json)** holds the one output shape and the one error code;
+**[`health.schema.json`](health.schema.json)** holds the two output shapes (`output` for `/healthz`, `livez`) and the one error code;
 the service **imports it**. A process that is not serving answers nothing; a Postgres store that has
-not answered since start answers 503 `db-unavailable` on every path
+not answered since start answers 503 `db-unavailable` on every path but `/livez`
 ([waited for](#a-postgres-store-is-waited-for-never-failed-open)); a SQLite store that stops answering
 mid-life answers 503 `db-unavailable` too (unverified — no row drives the open SQLite store into
-refusing `SELECT 1`; expected to hold).
+refusing `SELECT 1`; expected to hold). `/livez` reads no store and has no error code — it answers
+`200` while a Postgres store is still awaited, too.
 
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
-| [GW-HEALTH](#gw-health) | `output` | `db-unavailable` (503) | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-HEALTH](#gw-health) | `output`, `livez` | `db-unavailable` (503) | v0 — HA (FU-271) is `⚑ gap` (row below) |
 | [GW-STORE](#gw-store) | `output.db` | — | v0 — the shared capacity state and the leader are later children of homelab#4465 |
 
 ## Flow overview
@@ -37,13 +41,15 @@ flowchart LR
   S -->|PVC missing · read-only · corrupt| M["db: memory — FAIL-OPEN, logged"]
   S -->|a postgresql:// URI| G{"the database answers?"}
   G -->|yes| PG["db: postgres"]
-  G -->|not yet| U["503 db-unavailable on every path — unready, retried"]
+  G -->|not yet| U["503 db-unavailable on every path but /livez — unready, retried"]
   U -->|it answers| PG
   V --> A["200 ok: true, db, release"]
   M --> A
   PG --> A
   V --> R["sessions survive a restart;\nan older schema is migrated on open"]
   M --> F["sessions are forgotten on restart"]
+  A --> D["SIGTERM: still 200 —\nopen requests finish, then exit"]
+  L["GET /livez\n(the event loop answers)"] --> LA["200 ok: true"]
   click P href "#the-probe-needs-no-credential" "The probe needs no credential" _self
   click S href "#which-store-the-gateway-runs-on" "Which store the gateway runs on" _self
   click V href "#which-store-the-gateway-runs-on" "The PVC store" _self
@@ -54,17 +60,21 @@ flowchart LR
   click A href "#gw-health" "GW-HEALTH" _self
   click R href "#what-survives-a-restart" "What survives a restart" _self
   click F href "#what-survives-a-restart" "What survives a restart" _self
+  click D href "#the-drain-on-sigterm" "The drain on SIGTERM" _self
+  click L href "#liveness" "Liveness" _self
+  click LA href "#liveness" "Liveness" _self
 ```
 
 The store is chosen once, at start ([which store](#which-store-the-gateway-runs-on)); the probe
 reports it on every call ([no credential](#the-probe-needs-no-credential)); what the choice costs
-is visible at the next restart ([what survives](#what-survives-a-restart)).
+is visible at the next restart ([what survives](#what-survives-a-restart)); the end of a process is a
+drain ([the drain](#the-drain-on-sigterm)).
 
 ## Requirement index
 
 | Requirement | Section | Status |
 |---|---|---|
-| [GW-HEALTH](#gw-health) | liveness and the store mode | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-HEALTH](#gw-health) | readiness and the store mode, liveness, the drain | v0 — HA (FU-271) is `⚑ gap` (row below) |
 | [GW-STORE](#gw-store) | one store interface, two backends; one cap across processes | v0 |
 
 ## GW-HEALTH
@@ -76,7 +86,8 @@ for writing, or whose file fails SQLite's integrity check falls open to an in-me
 the mode in `db` for the process's whole life. A `postgresql://` URI is the `postgres` mode
 ([GW-STORE](#gw-store)) and is never failed open ⚖ (the alternative, falling open to memory as
 SQLite does, would let two replicas each count sessions alone — every cap doubled; Goal
-homelab#4465 pin 6): while the database does not answer, every path answers 503 `db-unavailable`
+homelab#4465 pin 6): while the database does not answer, every path but `/livez` (which answers as
+[always](#liveness) — liveness never waits for the store) answers 503 `db-unavailable`
 — the readiness probe keeps the pod out of the Service — one `ERROR` line per distinct cause names
 the database (user, host, port, name; never the URI's password) and the cause, and the store is
 retried every 5 s; on its first answer the gateway starts on it, logs `db: postgres` and serves. A
@@ -93,6 +104,36 @@ transaction: a crash or error midway leaves the file at the schema it had, never
 (the error falls open like any other; unverified — no row drives a mid-migration error). A `memory` store forgets everything at
 restart, so a pod's session token is `session-unknown` to its successor. A `postgres` store keeps
 its sessions across a restart and migrates an older schema on open exactly as a `pvc` store does.
+
+**Liveness.** `GET /livez` answers `200 {ok: true}`, nothing more, for the process's whole life: it is
+served on the event loop and reads nothing (no store, no credential), so a wedged loop answers nothing
+and the liveness probe restarts the pod, while a store fault or a drain changes nothing.
+
+**The drain.** On SIGTERM the process keeps listening and stops admitting. `GET /healthz` answers as
+before ⚖ — Kubernetes already marks a terminating pod not-ready on its own; a probe that keeps passing
+leaves its endpoint `serving` (and `terminating`), which is what a dataplane's terminating-endpoint
+fallback needs to keep reaching the only replica (whether Cilium 1.20 takes that fallback for new
+connections is unverified — no row, no in-cluster probe). The alternative, a 503, makes the endpoint
+neither ready nor serving, so a single replica has no backend at all for the whole drain. The drain
+is not shown in the body either ⚖ (the alternative, a `draining` field, changes the exact body every
+other row pins for a fact the log already carries — one `WARNING` line at the signal). `GET /livez`
+is unchanged too. `POST /sessions` answers the typed defer `draining`
+([GW-SESSIONS-ADMIT §A draining gateway admits nothing](sessions.md#a-draining-gateway-admits-nothing));
+every other request — the data plane of an already-admitted session above all — is served as before,
+and a stream already open runs to its end. The process exits as soon as no HTTP request is open (a
+stream is open until its last byte), or when the drain budget runs out ⚖ — the budget is a fixed
+wall-clock cap on the whole drain: `GATEWAY_READ_TIMEOUT_S` (600) seconds from the signal. (That
+variable is also httpx's per-read upstream timeout, which bounds no stream's total length: a stream
+that keeps sending can outlive the cap and is cut by it.) Whatever is still open at the cap is cut,
+and a request that began during the drain gets only what is left of it. The alternative, a drain
+that waits for every request however long, has no bound the Deployment's grace could match.
+uvicorn's graceful-shutdown timeout starts at the same cap and is only ever given what remains of
+it — at the drain's end, and on a second SIGTERM or a SIGINT mid-drain — so the whole exit stays
+within the cap. The Deployment's `terminationGracePeriodSeconds` is the
+budget + 60 s (660) and its `preStop` sleeps 5 s before the signal, while the endpoint removal
+propagates (deploy facts, `argocd/resources/agent-gateway/deployment.yaml` — no row reads them).
+A second SIGTERM, or a SIGINT, mid-drain ends the drain at once and takes uvicorn's own shutdown
+with the cap's remainder (the SIGINT arm is unverified — the row sends a second SIGTERM).
 
 **World: [policy-default](../worlds/README.md#policy-worlds)** — `GATEWAY_DB=<tmp>/data/gateway.db`
 unless a row says `memory`; `GATEWAY_RELEASE` unset unless a row's `GATEWAY_RELEASE` cell says otherwise; a worker session is admitted on the Go rail (`opencode`) and its
@@ -123,15 +164,15 @@ at start, created once the first `GET /healthz` has answered; `answers, then dro
 start` = the database exists, and the server ends the store's connection between its first answer and
 the first start's reads (the start fails once); the URI carries a password in every row; `healthz?` = the last `GET /healthz` answer — the status, then the error code or the `db`
 field; `metrics?` = `GET /metrics` at the same moment (the status, and the error code when there is
-one); `log_prefix?` = the start of the store's last log line (it goes on to name the database
+one); `livez?` = `GET /livez` at the same moment (the status); `log_prefix?` = the start of the store's last log line (it goes on to name the database
 without the URI's password, and the cause); `start_failures?` = the gate's `store gate: the store
 answered, then the gateway failed to start on it` lines.
 
-| description | database | healthz? | metrics? | log_prefix? | start_failures? |
-|---|---|---|---|---|---|
-| a database that does not answer keeps the pod unready — no fail-open ⚖ | `absent` | `503 db-unavailable` | `503 db-unavailable` | `db: postgres — UNAVAILABLE, the gateway stays unready until the store answers` | `0` |
-| the pod turns ready once the database answers | `created after start` | `200 postgres` | `200` | `db: postgres` | `0` |
-| a start that fails after the store answered is retried | `answers, then drops before the first start` | `200 postgres` | `200` | `db: postgres` | `1` |
+| description | database | healthz? | metrics? | livez? | log_prefix? | start_failures? |
+|---|---|---|---|---|---|---|
+| a database that does not answer keeps the pod unready — no fail-open ⚖ | `absent` | `503 db-unavailable` | `503 db-unavailable` | `200` | `db: postgres — UNAVAILABLE, the gateway stays unready until the store answers` | `0` |
+| the pod turns ready once the database answers | `created after start` | `200 postgres` | `200` | `200` | `db: postgres` | `0` |
+| a start that fails after the store answered is retried | `answers, then drops before the first start` | `200 postgres` | `200` | `200` | `db: postgres` | `1` |
 
 #### The answer names the running release
 
@@ -184,6 +225,50 @@ session token` = `Bearer gws_` + 32 characters no session owns); `status?` = the
 
 > Tombstone (removed by PR #3184; one cycle): ~~no other field is served~~ — carried now by the
 > `body?` cell of both rows above (the whole body, exactly).
+
+#### The drain on SIGTERM
+
+Legend: `drain` = the process's state when the probe arrives (`serving` = no SIGTERM yet;
+`draining` = SIGTERM received, the process not yet exited); `status?` = the HTTP status of
+`GET /healthz`; `body?` = its whole JSON body, exactly.
+
+| description | drain | status? | body? |
+|---|---|---|---|
+| a serving gateway answers its normal body | `serving` | `200` | `{"ok": true, "db": "pvc", "release": "unknown"}` |
+| a draining gateway answers the same — Kubernetes marks it not-ready, the probe keeps it serving ⚖ | `draining` | `200` | `{"ok": true, "db": "pvc", "release": "unknown"}` |
+
+#### What a drain lets finish
+
+These rows run the production server (uvicorn as `__main__` builds it, on a loopback port) and hand
+it SIGTERM through the server's own signal handler; one worker session is admitted on the Go rail
+before the signal. **World: policy-default · [upstream-stream-held](../worlds/README.md#upstream-behaviours-fake-upstreams)**.
+Legend: `open_at_sigterm` = what is open when SIGTERM arrives (`nothing`; `a stream` = the session's
+streaming chat completion, its fake upstream holding the final chunks); `budget_s` =
+`GATEWAY_READ_TIMEOUT_S`, the drain's cap; `second_signal` = a second signal sent during the drain
+(`none`; `SIGTERM at 1.5 s` = a second SIGTERM 1.5 s after the first); `released` = whether the fake upstream sends the held chunks during the
+drain; `stream?` = how the open stream ends at the client (`complete` = every chunk and `data: [DONE]`;
+`cut` = the connection closes before `[DONE]`; `—` = nothing was open); `ride_during_drain?` = the
+status of a second chat completion of the same session sent during the drain (`—` = none sent);
+`exit?` = when the server's `serve()` returns (`at once` = within 1 s of the signal; `after the
+stream` = after the stream's last byte, before the budget; `at the budget` = between the budget and
+the budget + 1 s — a second signal handed a fresh graceful-shutdown timeout would land at 1.5 s +
+the budget, past it).
+
+| description | open_at_sigterm | budget_s | second_signal | released | stream? | ride_during_drain? | exit? |
+|---|---|---|---|---|---|---|---|
+| nothing open: the process exits at once | `nothing` | `600` | `none` | `no` | — | — | `at once` |
+| an open stream runs to its end and an admitted session still rides, then the process exits | `a stream` | `600` | `none` | `yes` | `complete` | `200` | `after the stream` |
+| a stream still open at the budget is cut ⚖ | `a stream` | `2` | `none` | `no` | `cut` | — | `at the budget` |
+| a second SIGTERM keeps the cap's remainder, never a fresh budget | `a stream` | `2` | `SIGTERM at 1.5 s` | `no` | `cut` | — | `at the budget` |
+
+#### Liveness
+
+Legend: `drain` as above; `status?` = the HTTP status of `GET /livez`; `body?` = its whole JSON body, exactly.
+
+| description | drain | status? | body? |
+|---|---|---|---|
+| the event loop answers | `serving` | `200` | `{"ok": true}` |
+| a drain changes nothing | `draining` | `200` | `{"ok": true}` |
 
 #### Gaps
 
