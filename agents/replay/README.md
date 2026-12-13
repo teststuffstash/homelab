@@ -906,7 +906,9 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   endpoints entered the same class earlier, for the same reason. The SAME PR's
   `corpus-dispatch-argo.yaml` is NOT this class: its allowlist gate branches on the ring body and
   emits an action stream, so it ships with the `corpus-dispatch-allowlist` family — see the
-  fixture index above).
+  fixture index above), **FU-328 Sensor leg** (the `work` volume as `emptyDir: { medium: Memory,
+  sizeLimit: 256Mi }` inside the `coordinator` and `review` Sensors' inline per-stack Workflow
+  specs — a volume declaration to the kubelet; the clone and the script it runs are unchanged).
 - **Class B — text OUTSIDE every `>>>REPLAY:` sentinel.** LLM-prompt prose, comments and
   redirections inside the `claude -p` invocations: the extracted clauses are byte-identical
   before and after, and prompt text emits no `gh`/`kubectl` calls. Instances: **homelab#536**
