@@ -1,0 +1,12 @@
+# Replay comparison rulings for the `merge-conflict` family (agents/replay/fixtures/merge-conflict/, read-only) — tests/compare_scan_pr_merge_conflict.py.
+# One line per case whose old-member decision differs from the new component's:
+#   <case> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+clause/502 | new | decision differs: old: seat-authored; new: no line — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) a report line for a pull request in conflict that is not the worker App's; the entry scopes it out and prints nothing
+clause/601 | new | decision differs: old: no line; new: unit — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) leaving out a pull request labelled agent/arbitrate; the entry reads no such label and prints its unit
+clause/602 | new | decision differs: old: no line; new: unit — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) leaving out a pull request labelled agent/error; the entry reads no such label and prints its unit
+debounced/600 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) the currency gate of SCAN-CLAUSE-DEBOUNCE; the entry reads no state-fp: marker and prints the unit on every run
+null-author/603 | new | decision differs: old: null author; new: no line — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) a report line for a pull request in conflict whose author is null; the entry scopes it out and prints nothing
+source-issue-blocked/700 | new | decision differs: old: source issue blocked; new: unit — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) the hold while the source issue is blocked; the entry reads no pull request body and no issue and prints its unit
