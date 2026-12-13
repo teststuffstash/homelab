@@ -20,6 +20,15 @@ spec:
                 operator: In
                 values: [hp-01, m70s]
   primaryUpdateMethod: switchover
+  # Backups declared here, not left to the pg-backup admission policy (ADR-147): this Cluster ships in
+  # the `postgres` app and the policy's agent-egress entry in `pg-backup`, two apps that sync on their
+  # own, and a Cluster admitted before the policy is live would be created unwired. The entry is
+  # exactly what the policy writes (the policy skips a Cluster that already carries it).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pg-backup
   resources:
     requests: { cpu: "100m", memory: "256Mi" }
     limits: { memory: "512Mi" }
