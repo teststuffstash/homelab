@@ -56,13 +56,16 @@ from .pull import (
     TokenReviewer,
     identity_mismatch,
 )
-from .store import UNMINTED_PREFIX, Session, Store, iso
+from .store import UNMINTED_PREFIX, Session, Store, StoreUnavailable, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
 
 log = logging.getLogger("gateway.sessions")
 
 TOKEN_PREFIX = "gws_"
 TOKEN_CHARS = 32  # url-safe chars after the prefix
+
+
+STORE_RETRY_S = 15  # ⚖ the retry hint of `store-unavailable`: a CNPG switchover's write gap is 16–17 s (docs/postgres.md)
 
 
 def new_token() -> str:
@@ -1013,7 +1016,12 @@ async def post_sessions(request: Request) -> JSONResponse:
         # GW-SESSIONS-ADMIT §A draining gateway admits nothing: after the caller and body checks (a
         # refusal stays a refusal), before the walk — the pod is going away, the caller asks again.
         return svc._defer(adm, "draining", "the gateway is draining (SIGTERM)")
-    return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    try:
+        return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    except (*svc.store.outage_errors, StoreUnavailable) as e:
+        # GW-SESSIONS-ADMIT §A store outage: the walk reads and writes the store — no admission without it.
+        log.warning("session: store unavailable during admission (%s) — defer store-unavailable", type(e).__name__)
+        return svc._defer(adm, "store-unavailable", "the store does not answer", retry_after_s=STORE_RETRY_S)
 
 
 def _bearer(request: Request) -> str | None:

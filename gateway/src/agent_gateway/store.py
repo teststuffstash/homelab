@@ -20,6 +20,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 
 log = logging.getLogger("gateway.store")
@@ -419,6 +420,7 @@ def _where(uri: str) -> str:
 class _Sqlite:
     """The SQLite backend: one connection, autocommit (isolation_level=None) — today's store."""
     errors: tuple[type[BaseException], ...] = (sqlite3.Error,)
+    outage: tuple[type[BaseException], ...] = ()  # a local file is never "away": the outage path is Postgres-only
 
     def __init__(self, db: sqlite3.Connection):
         self.db = db
@@ -458,6 +460,7 @@ class _Postgres:
         self.conn: psycopg.Connection | None = None
         self.errors: tuple[type[BaseException], ...] = (psycopg.Error,)
         self._lost = (psycopg.OperationalError, psycopg.InterfaceError)
+        self.outage = self._lost  # the errors that mean "the store is away" (a refused connect is an OperationalError)
         self._last_error: str | None = None
 
     def connect(self) -> None:
@@ -542,6 +545,15 @@ class _Postgres:
             self.conn = None
 
 
+class StoreUnavailable(Exception):
+    """The store is away and the answer was not in this pod's memory (GW-STORE §A store outage)."""
+
+
+# GW-STORE §A store outage: the request rows a pod holds while the store is away, at most this many.
+PENDING_MAX = 10_000
+SESSION_CACHE_MAX = 10_000
+
+
 class Store:
     """One store interface, two backends (GW-STORE): `path` a SQLite path or `:memory:` (the `pvc` /
     `memory` store modes, the fail-open kept), or a postgresql:// URI (the `postgres` mode — never
@@ -552,6 +564,13 @@ class Store:
         self.path = path
         self._lock = threading.RLock()
         self._be: _Sqlite | _Postgres
+        # GW-STORE §A store outage: the sessions this pod has served (by token hash) and the request rows
+        # written while the store was away, flushed in order once it answers. Only the Postgres backend has an outage.
+        self._sessions: dict[str, Session] = {}
+        self._pending: deque[tuple] = deque()
+        self.pending_max = PENDING_MAX
+        self.pending_dropped = 0
+        self._away = False
         if is_postgres(path):
             self.mode = "postgres"
             self._be = _Postgres(path)
@@ -625,7 +644,7 @@ class Store:
     def create_session(self, **fields) -> Session:
         with self._lock:
             self._insert_session(fields)
-        return self.get_session(fields["id"])  # type: ignore[return-value]
+        return self._remember(self.get_session(fields["id"]))  # type: ignore[arg-type]
 
     def create_session_capped(self, max_sessions: int, now: float, **fields) -> Session | None:
         """GW-STORE §One cap across processes: insert the session only while its rail holds fewer than
@@ -638,7 +657,17 @@ class Store:
             if int(n) >= max_sessions:
                 return None
             self._insert_session(fields)
-        return self.get_session(fields["id"])
+        return self._remember(self.get_session(fields["id"]))
+
+    def _remember(self, sess: Session | None) -> Session | None:
+        """Keep a session this pod admitted or served in the outage cache (Postgres only), most recent last."""
+        if sess is not None and self._be.outage:
+            with self._lock:
+                self._sessions.pop(sess.token_hash, None)
+                self._sessions[sess.token_hash] = sess
+                while len(self._sessions) > SESSION_CACHE_MAX:
+                    self._sessions.pop(next(iter(self._sessions)))
+        return sess
 
     def get_session(self, session_id: str) -> Session | None:
         with self._lock:
@@ -654,10 +683,41 @@ class Store:
             rows = self._x("SELECT * FROM sessions WHERE task = ? ORDER BY created_at, id", (task,)).fetchall()
         return [Session(**dict(r)) for r in rows]
 
+    @property
+    def outage_errors(self) -> tuple[type[BaseException], ...]:
+        """The errors that mean the store is away (Postgres: a refused or lost connection; SQLite: none)."""
+        return self._be.outage
+
+    def _note_away(self, e: BaseException) -> None:
+        if not self._away:
+            self._away = True
+            log.warning("db: store away — admitted sessions are served from this pod's cache, request rows are buffered (%s)",
+                        type(e).__name__)
+
+    def _note_back(self) -> None:
+        if self._away:
+            self._away = False
+            log.info("db: store answers again — %d buffered request row(s) to flush", len(self._pending))
+
     def get_by_token_hash(self, token_hash: str) -> Session | None:
-        with self._lock:
-            row = self._x("SELECT * FROM sessions WHERE token_hash = ?", (token_hash,)).fetchone()
-        return Session(**dict(row)) if row else None
+        """The session by token hash. While the store is away, a session this pod has served answers from
+        its cache (the caller checks its expiry and release as ever); one it has not raises StoreUnavailable."""
+        try:
+            with self._lock:
+                row = self._x("SELECT * FROM sessions WHERE token_hash = ?", (token_hash,)).fetchone()
+        except self._be.outage as e:
+            self._note_away(e)
+            with self._lock:
+                cached = self._sessions.get(token_hash)
+            if cached is None:
+                raise StoreUnavailable("the store is away and this pod has not served the session") from e
+            return cached
+        self._note_back()
+        sess = Session(**dict(row)) if row else None
+        if sess is None:
+            with self._lock:
+                self._sessions.pop(token_hash, None)
+        return self._remember(sess)
 
     def release(self, session_id: str, now: float | None = None, reason: str = "released") -> Session | None:
         now = time.time() if now is None else now
@@ -666,7 +726,13 @@ class Store:
                 "UPDATE sessions SET released_at = ?, release_reason = ? WHERE id = ? AND released_at IS NULL",
                 (now, reason, session_id),
             )
-        return self.get_session(session_id)
+        row = self.get_session(session_id)
+        if row is not None:  # a release this pod saw ends the cached session at once
+            with self._lock:
+                for h, cached in list(self._sessions.items()):
+                    if cached.id == session_id:
+                        self._sessions[h] = row
+        return row
 
     def set_live_pod(self, session_id: str, namespace: str | None, pod: str | None, uid: str | None) -> None:
         with self._lock:
@@ -738,9 +804,28 @@ class Store:
         self, session_id: str, status: int, upstream_ms: int, usage: Usage | None = None, ts: float | None = None,
         incomplete: str | None = None, provider: str = "",
     ) -> None:
-        ts = time.time() if ts is None else ts
-        u = usage or Usage()
+        """The request row and its counter update. On Postgres, while the store is away the pair is held in
+        memory (bounded: past PENDING_MAX the oldest is dropped, logged and counted in `pending_dropped`) and
+        written, in order, by the first call or ping the store answers."""
+        entry = (session_id, status, upstream_ms, usage or Usage(), time.time() if ts is None else ts, incomplete, provider)
+        if not self._be.outage:
+            with self._lock:
+                self._write_request(entry)
+            return
         with self._lock:
+            self._flush_pending()
+            if self._pending:
+                self._buffer(entry)
+                return
+            try:
+                self._write_request(entry)
+            except self._be.outage as e:
+                self._note_away(e)
+                self._buffer(entry)
+
+    def _write_request(self, entry: tuple) -> None:
+        session_id, status, upstream_ms, u, ts, incomplete, provider = entry
+        with self._be.transaction("requests") if self._be.outage else contextlib.nullcontext():  # one unit, or none
             self._x(
                 "INSERT INTO requests (session_id, ts, status, upstream_ms, tokens_in, tokens_out, tokens_cache_read,"
                 " tokens_cache_write, incomplete, provider) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -753,6 +838,32 @@ class Store:
                 " requests_incomplete = requests_incomplete + ? WHERE id = ?",
                 (u.tokens_in, u.tokens_out, u.tokens_cache_read, u.tokens_cache_write, 1 if incomplete else 0, session_id),
             )
+
+    def _buffer(self, entry: tuple) -> None:
+        if len(self._pending) >= self.pending_max:
+            dropped = self._pending.popleft()
+            self.pending_dropped += 1
+            log.warning("db: request-row buffer full (%d) — dropped the oldest (session %s, ts %.0f); %d dropped in all",
+                        self.pending_max, dropped[0], dropped[4], self.pending_dropped)
+        self._pending.append(entry)
+
+    def _flush_pending(self) -> None:
+        """Write the buffered rows oldest first; stop at the first the store refuses (it stays buffered). Caller holds the lock."""
+        flushed = 0
+        while self._pending:
+            try:
+                self._write_request(self._pending[0])
+            except self._be.outage as e:
+                self._note_away(e)
+                break
+            except self._be.errors as e:  # a row the store answers but refuses (its session is gone): never retried
+                dropped = self._pending[0]
+                log.warning("db: buffered request row for session %s refused by the store, dropped (%s)", dropped[0], type(e).__name__)
+            self._pending.popleft()
+            flushed += 1
+        if flushed:
+            log.info("db: flushed %d buffered request row(s), %d still held", flushed, len(self._pending))
+            self._note_back()
 
     # -- captures (GW-CODEX-CAPTURE: the four-boundary records of a scoped codex ride) ------------
     def record_capture(self, session_id: str, seq: int, boundary: str, ts: float, record: str) -> None:
@@ -1096,6 +1207,8 @@ class Store:
         try:
             with self._lock:
                 self._x("SELECT 1").fetchone()
+                if self._pending:
+                    self._flush_pending()
             return True
         except self._be.errors:
             return False

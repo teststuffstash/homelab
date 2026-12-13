@@ -26,7 +26,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
-| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
+| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived`, `draining` and `store-unavailable` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing), [§A store outage](#a-store-outage)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
 | [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
 | [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
@@ -229,6 +229,19 @@ caller's next ask reaches a ready pod where one exists (Kubernetes marks the ter
 the alternative, the drain's remaining budget (up to 600 s), would idle a caller for a drain it does not need to
 outwait. The data plane, `POST /sessions/{id}/env`, `/outcome`, `GET` and `DELETE` of sessions already admitted
 are served as before.
+
+**A store outage ends no admitted ride** ([GW-STORE](health.md#gw-store), Postgres store only — a SQLite file is never away):
+when the store refuses or loses its connection, a data-plane request whose session this pod admitted or served is
+authorised from this pod's cache of the session row — until the row's expiry, or a release this pod saw — and its
+request row and counter update are held in memory, written in order by the first call or probe the store answers.
+The hold is bounded (10 000 rows): past it the oldest row is dropped, logged, and counted in the store's
+`pending_dropped` (⚑ gap: no metric exposes the count yet). A session this pod never saw (another replica admitted it)
+cannot be checked: `503 store-unavailable` with `retry-after`, never a 401 — the token is not condemned. `POST /sessions`
+answers the typed defer `store-unavailable`, `retry_after_s` 15 — ⚖ shorter than `defer_retry_s`: a CNPG switchover's
+write gap is 16–17 s (`docs/postgres.md`), a caller waiting 60 s would idle for four times the gap. ⚖ The
+cache is not a second source of truth: while the store answers, every lookup reads it and refreshes the cache, so a
+release or expiry another replica wrote is seen at once; only an outage serves the cache. ⚖ A release made while the store
+is away is not accepted (the call fails): the cache never holds a release the store has not.
 
 #### The policy walk
 
@@ -487,6 +500,40 @@ an undecodable body); `status?` = the HTTP status; `decision?` = the answer's `d
 | a serving gateway dispatches | serving | worker | 200 | dispatch | — | — |
 | a draining gateway defers every admission ⚖ | draining | worker | 200 | defer | draining | 60 |
 | a malformed body is refused while draining, never deferred ⚖ | draining | not JSON | 400 | — | malformed-body | — |
+
+#### A store outage
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** on a Postgres store. The outage: the server ends this pod's
+connection and every new one is refused; a `back` row lifts it.
+Legend: `session` = whose session rides (`served here` = this pod looked it up; `admitted here, never used` = this pod
+minted it; `released here` = this pod saw its `DELETE`; `past its expiry` = the clock moved beyond `expires_at`;
+`admitted by another pod` = another store instance inserted it); `status?` / `code?` = the data-plane answer's HTTP status
+and error code.
+
+| description | session | status? | code? |
+|---|---|---|---|
+| a session this pod served rides on while the store is away ⚖ | served here | 200 | — |
+| a session this pod admitted rides on while the store is away | admitted here, never used | 200 | — |
+| a release this pod saw ends the session while the store is away | released here | 401 | session-released |
+| a session past its expiry is refused while the store is away | past its expiry | 401 | session-expired |
+| a session this pod never saw is not guessed at ⚖ | admitted by another pod | 503 | store-unavailable |
+
+Legend: `state` = the store's state when `POST /sessions` (a worker's) arrives; `status?` = the HTTP status;
+`decision?` / `reason?` / `retry_after_s?` = the answer's fields.
+
+| description | state | status? | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|---|
+| an admission while the store is away defers | away | 200 | defer | store-unavailable | 15 |
+| an admission once the store answers again dispatches | back | 200 | dispatch | — | — |
+
+Legend: `rides` = data-plane requests made while the store is away (each answers 200); `bound` = the hold's bound in rows (a
+test lowers it); `rows?` = request rows the session has after the store answers, beyond the one made before the outage;
+`dropped?` = rows dropped for the bound.
+
+| description | rides | bound | rows? | dropped? |
+|---|---|---|---|---|
+| request rows written while the store was away land once it answers, none lost | 3 | 100 | 3 | 0 |
+| past the bound the oldest buffered row is dropped, counted ⚖ | 3 | 2 | 2 | 1 |
 
 #### Counting
 

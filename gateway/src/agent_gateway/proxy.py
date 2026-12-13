@@ -31,8 +31,8 @@ from .config import model_matches, wire_model
 from .credentials import CredentialTransient, CredentialUnresolved
 from .metrics import Metrics
 from .providers import UNATTRIBUTED, Endpoint, attribute, limit_source, pin, provider_error
-from .sessions import SessionService, error
-from .store import Session, Usage
+from .sessions import STORE_RETRY_S, SessionService, error
+from .store import Session, StoreUnavailable, Usage
 
 log = logging.getLogger("gateway.proxy")
 
@@ -198,7 +198,14 @@ class Proxy:
         self.client = client
 
     async def forward(self, request: Request, dialect: str, op: str) -> Response:
-        row, code = self.sessions.authenticate(inbound_token(request))
+        try:
+            row, code = self.sessions.authenticate(inbound_token(request))
+        except StoreUnavailable:
+            # GW-STORE §A store outage: a session this pod has not served cannot be checked — not a verdict on the token
+            self.metrics.request("none", dialect, 503)
+            log.info("%s %s → 503 store-unavailable", request.method, request.url.path)
+            return error(503, "store-unavailable", "the store does not answer and this pod has not served the session",
+                         headers={"retry-after": str(STORE_RETRY_S)})
         if code:
             self.metrics.request("none", dialect, 401)
             log.info("%s %s → 401 %s", request.method, request.url.path, code)
