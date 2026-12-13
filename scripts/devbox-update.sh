@@ -60,6 +60,29 @@
 # revs move, each reachable from its declared branch upstream).
 # `flake_moves` is the self-test's seam.
 #
+# THE KNOWN ISSUES (operator ruling 2026-12-12: a recorded known issue instead of a hand pin — a pin
+# never moves on its own). `<DEVBOX_DIR>/known-issues.json` beside the lock lists upstream bugs that
+# touch a package (`{"issues": [{package, upstream: "owner/repo#n", since, symptom, workaround}]}`,
+# `since` = the recorded affected version). Each run reads every entry's upstream issue (`gh api
+# …/issues/<n>`: `state`, `state_reason`, `closed_at`) and decides it (`known_issue_decide`) against
+# master's COMMITTED lock (HEAD as cloned), never the proposed one: removed only when ALL hold —
+# closed as completed; the committed version is not `since`; the committed entry's `last_modified` is
+# later than `closed_at`. Otherwise kept, the failing condition named: closed any other way
+# (not_planned, duplicate — repoint that one by hand) means not fixed; open stays (a version this run
+# moves "may still be affected"); a failed read, or a completed close without closed_at, is unread.
+# This run's proposed move is informational ("judged again once that lands"). Because removal reads
+# committed state it depends on no pending lock PR, runs before the "already current" exit, and is
+# level-triggered (recomputed every run). The weekly LOCK PR stays lock-only (the lock revert chain
+# and governance-lint's revert-lock arm admit lock-only merges); a removal rides a SEPARATE PR:
+# branch `known-issues-prune`, force-reset to one commit on the default branch each run, touching
+# only that file, on the mechanical lane (`automerge` + `dependencies`, armed — the automerge stamp's
+# bump arm covers this App's PRs). The lock PR's body section lists every decision and links the
+# prune PR (the migration lens reads it, agents/lenses/migration.md §Lock bumps: a listed open issue
+# is KNOWN, not a reason to pin). Absent file → nothing; any error (including no readable committed
+# lock) warns, leaves the file untouched and opens no prune PR; a prune PR that cannot be opened warns.
+# `known_issue_state` + `known_issues_prune_pr` (stub `gh`), `known_issues_pass`, `known_issues_judge`
+# and the two renderers are the self-test's seams.
+#
 # Env: GH_TOKEN (contents + pull_requests write on $REPO — a homelab-renovate App token),
 #      REPO (owner/name), DEVBOX_DIR (subdir holding devbox.json; default ".", agent-runtime = "agent-base").
 # Needs: devbox (on PATH — the workflow sets up single-user Nix), git, gh (the workflow adds it via
@@ -206,6 +229,175 @@ sync_island_lock() {
   local tmp; tmp="$(mktemp)"
   jq --slurpfile r "$1" '.packages |= with_entries(if $r[0].packages[.key] != null then .value = $r[0].packages[.key] else . end)' "$2" > "$tmp" && mv "$tmp" "$2"
 }
+# THE KNOWN ISSUES (header): the per-entry decision, the upstream read, the judging pass, the two
+# renderings (the lock PR's section, the prune PR's body) and the prune PR itself.
+# known_issue_decide <entry-json> <committed-lock-json> <proposed-lock-json> <upstream-state> → one line
+# "<decision><TAB><plain words>". Pure (jq only). Removal reads COMMITTED state only (master's lock as
+# cloned); the proposed lock (this run's `devbox update`, `{}` when none) is informational.
+# <upstream-state> (known_issue_state's output): `open`, `closed@<closed_at>` (closed as completed),
+# `closed:<reason>` (closed any other way, reason may be empty), anything else = the read failed.
+# The package's versions are those of every lock key `<package>@<anything>`; its build time is the
+# OLDEST `last_modified` among them (a key without one → unknown).
+#   kept         the package is not in the committed lock — nothing to judge (checked first)
+#   unread       the upstream read failed — the entry stays (an error is never read as "closed")
+#   kept-unfixed closed as not_planned / duplicate / without a reason — the bug is not fixed upstream
+#   removed      closed as completed AND the committed version is not the entry's `since` AND the
+#                committed entry's `last_modified` is LATER than the issue's `closed_at`
+#   kept-closed  closed as completed, but one of the two lock conditions fails (named in the words)
+#   kept-open    still open (when this run moves the version: the new version may still be affected)
+known_issue_decide() {
+  jq -rn --argjson e "$1" --argjson old "$2" --argjson new "$3" --arg st "$4" '
+    def keys_of($l): [ ($l.packages // {}) | to_entries[] | select((.key | sub("@[^@]*$"; "")) == $e.package) | .value ];
+    def vers($l): [ keys_of($l)[] | .version // "?" ] | unique | join(", ");
+    def ts: if type == "string" then (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) else null end;
+    def day: if . == null then "?" else todate[0:10] end;
+    vers($old) as $cv | vers($new) as $pv
+    | (keys_of($old) | map(.last_modified | ts)) as $lms
+    | (if ($lms | length > 0 and all(. != null)) then ($lms | min) else null end) as $lm
+    | ($e.since // "") as $since
+    | (if $pv != "" and $pv != $cv then "; this PR moves it \($cv) → \($pv) — the entry is judged again once that lands" else "" end) as $note
+    | if $cv == "" then "kept\tpackage not in master'"'"'s lock — kept"
+      elif ($st | test("^(open|closed@.+|closed:.*)$") | not) then "unread\tupstream state could not be read — kept (a failed read never removes an entry)"
+      elif $st == "closed:duplicate" then "kept-unfixed\tupstream closed as duplicate — kept; repoint the entry to the canonical issue by hand"
+      elif ($st | startswith("closed:")) then "kept-unfixed\tupstream closed as \(($st | ltrimstr("closed:")) as $r | if $r == "" then "(no reason recorded)" else $r end) — kept: only a close as completed removes an entry"
+      elif ($st | startswith("closed@")) then
+        ($st | ltrimstr("closed@") | ts) as $ca
+        | if $ca == null then "unread\tupstream closed_at could not be read — kept (a failed read never removes an entry)"
+          elif $cv == $since then "kept-closed\tupstream closed (completed) \($ca | day), but master still locks \($cv) — the recorded affected version — kept\($note)"
+          elif $lm == null then "kept-closed\tupstream closed (completed) \($ca | day), but master'"'"'s \($e.package) entry carries no last_modified — cannot show its build postdates the close — kept\($note)"
+          elif $lm <= $ca then "kept-closed\tupstream closed (completed) \($ca | day), but master'"'"'s \($e.package) build (\($cv), \($lm | day)) predates the close — kept\($note)"
+          else "removed\tupstream closed (completed) \($ca | day); master locks \($cv) (not the affected \($since)), built \($lm | day), after the close — entry removed" end
+      elif $pv != "" and $pv != $cv then "kept-open\tupstream still open (master locks \($cv)); this PR moves it \($cv) → \($pv) — kept: the new version may still be affected"
+      else "kept-open\tupstream still open (master locks \($cv)) — kept" end'
+}
+# known_issue_state <owner/repo#n> → `open`, `closed@<closed_at>` (closed as completed), `closed:<reason>`
+# (any other close, reason possibly empty), or nothing when the read failed, the reference is malformed,
+# or a completed close carries no closed_at. `gh` with the job's GH_TOKEN — the self-test's seam.
+known_issue_state() {
+  local ref="$1" raw st reason at
+  [[ "$ref" =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$ ]] || return 0
+  raw="$(GH_TOKEN="${GH_TOKEN:-}" gh api "repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/${BASH_REMATCH[3]}" \
+        --jq '[.state, (.state_reason // ""), (.closed_at // "")] | @tsv' 2>/dev/null)" || return 0
+  # split by hand: `read` with a TAB IFS collapses empty fields (tab is IFS whitespace)
+  st="${raw%%$'\t'*}"; reason=""; at=""
+  if [ "$st" != "$raw" ]; then raw="${raw#*$'\t'}"; reason="${raw%%$'\t'*}"; [ "$reason" = "$raw" ] || at="${raw#*$'\t'}"; fi
+  case "$st" in
+    open)   echo open ;;
+    closed) if [ "$reason" = completed ]; then [ -n "$at" ] && echo "closed@$at"; else echo "closed:$reason"; fi ;;
+  esac
+  return 0
+}
+# known_issues_judge <known-issues-file> <committed-lock-file> <proposed-lock-file> <out-dir> [<display-path>]
+# → writes <out-dir>/decisions.tsv (package, upstream, decision, words — one row per entry) and, when an
+# entry is `removed`, <out-dir>/pruned.json (the file without those entries, `jq --indent 2`; all removed
+# → `"issues": []`). Never touches the file itself. Absent file or empty list → writes nothing. An
+# unreadable committed lock is an error (it would read every package as absent or moved); an unreadable
+# or absent proposed lock is `{}` (informational only). Fail-safe: any error prints a ::warning:: on
+# stderr, writes nothing, returns 0 — never fails the run.
+_ki_fail() { echo "::warning::[${REPO:-?}] known issues (${KI_SHOWN:-?}): $1 — file left untouched, no prune PR" >&2; }
+known_issues_judge() {
+  local f="$1" out="$4" old new n i entry pkg up st line dec keep="[]" rows=""
+  local KI_SHOWN="${5:-$1}"
+  [ -f "$f" ] || return 0
+  n="$(jq -e '.issues | if type == "array" then length else error("issues is not a list") end' "$f" 2>/dev/null)" \
+    || { _ki_fail "not a {\"issues\": [...]} document"; return 0; }
+  [ "$n" -gt 0 ] || return 0
+  old="$(jq -ce 'if type == "object" and (.packages | type) == "object" then . else error("no packages") end' "$2" 2>/dev/null)" \
+    || { _ki_fail "cannot read the committed lock $2"; return 0; }
+  new="$(jq -c . "$3" 2>/dev/null)" && [ -n "$new" ] || new='{}'
+  for ((i = 0; i < n; i++)); do
+    entry="$(jq -c ".issues[$i]" "$f")" || { _ki_fail "cannot read entry $i"; return 0; }
+    pkg="$(jq -r '.package // empty' <<<"$entry")"; up="$(jq -r '.upstream // empty' <<<"$entry")"
+    [ -n "$pkg" ] || { _ki_fail "entry $i has no package"; return 0; }
+    st="$(known_issue_state "$up")"
+    line="$(known_issue_decide "$entry" "$old" "$new" "$st")" || { _ki_fail "cannot decide $pkg"; return 0; }
+    dec="${line%%$'\t'*}"
+    [ "$dec" = removed ] || keep="$(jq -c --argjson e "$entry" '. + [$e]' <<<"$keep")" || { _ki_fail "cannot keep $pkg"; return 0; }
+    rows+="$pkg"$'\t'"${up:-}"$'\t'"$line"$'\n'
+  done
+  if [ "$(jq length <<<"$keep")" != "$n" ]; then
+    jq --indent 2 --argjson k "$keep" '.issues = $k' "$f" > "$out/pruned.json" 2>/dev/null && jq -e . "$out/pruned.json" >/dev/null 2>&1 \
+      || { rm -f "$out/pruned.json"; _ki_fail "cannot render the pruned file"; return 0; }
+  fi
+  printf '%s' "$rows" > "$out/decisions.tsv"
+  return 0
+}
+# known_issues_pass <devbox-dir> <out-dir> [<proposed-lock-file>] → the caller's half (run from the repo
+# root): when <devbox-dir>/known-issues.json exists, reads the COMMITTED lock (`git show HEAD:<lock>`)
+# into <out-dir>/committed.lock and judges against it. No committed lock, or one that cannot be read →
+# the warning, nothing judged (never the `{}` fallback the cache hold uses). Returns 0.
+known_issues_pass() {
+  local dir="$1" out="$2" f lock KI_SHOWN
+  f="known-issues.json"; lock="devbox.lock"
+  [ "$dir" = "." ] || { f="$dir/known-issues.json"; lock="$dir/devbox.lock"; }
+  KI_SHOWN="$f"
+  [ -f "$f" ] || return 0
+  git show "HEAD:$lock" > "$out/committed.lock" 2>/dev/null || { rm -f "$out/committed.lock"; _ki_fail "no committed $lock to judge against"; return 0; }
+  known_issues_judge "$f" "$out/committed.lock" "${3:-/dev/null}" "$out" "$f"
+}
+# _ki_link <owner/repo#n> → a markdown link (anything else → the text in backticks)
+_ki_link() {
+  if [[ "$1" =~ ^([^/#]+/[^/#]+)#([0-9]+)$ ]]; then printf '[%s](https://github.com/%s/issues/%s)' "$1" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else printf '`%s`' "${1:-no upstream}"; fi
+}
+# known_issues_section <decisions.tsv> <display-path> <prune-ref> → the lock PR's body section, one line
+# per entry; a `removed` line ends with <prune-ref> (the prune PR, or why there is none). Empty → nothing.
+known_issues_section() {
+  local pkg up dec words
+  [ -s "$1" ] || return 0
+  printf '### Known issues (`%s`)\n\n' "$2"
+  printf 'Recorded upstream bugs (`scripts/devbox-update.sh` §KNOWN ISSUES), judged against master'"'"'s COMMITTED lock: an entry is dropped by a separate prune PR once its upstream issue is closed as completed, master locks a version other than the recorded affected one, and that build postdates the close. A version move in this PR is informational until it lands. An open issue listed here is known, not a reason to pin.\n\n'
+  while IFS=$'\t' read -r pkg up dec words; do
+    printf -- '- `%s` — %s — %s%s\n' "$pkg" "$(_ki_link "$up")" "$words" "$([ "$dec" = removed ] && printf ' in %s' "$3")"
+  done < "$1"
+}
+# known_issues_prune_body <decisions.tsv> <display-path> → the prune PR's body (the removed entries only).
+known_issues_prune_body() {
+  local pkg up dec words
+  printf 'The weekly `devbox-update` job dropped these entries from `%s` (`scripts/devbox-update.sh` §KNOWN ISSUES). Each was judged against master'"'"'s COMMITTED `devbox.lock`, not a proposed one: the upstream issue is closed as completed, master already locks a version other than the recorded affected one, and that lock entry was built after the close. So this PR depends on no pending lock PR, and arming it on the mechanical lane is safe. It touches only that file.\n\n' "$2"
+  while IFS=$'\t' read -r pkg up dec words; do
+    [ "$dec" = removed ] && printf -- '- `%s` — %s — %s\n' "$pkg" "$(_ki_link "$up")" "$words"
+  done < "$1"
+  printf '\nCI-gated; auto-merges via the automerge label.\n'
+}
+# known_issues_prune_pr <file-path> <pruned.json> <base-sha> <decisions.tsv> → the prune PR's number on
+# stdout. Branch `known-issues-prune` force-reset to ONE commit on <base-sha> each run (removal is
+# level-triggered on committed state, so a pending removal is recomputed every run) that changes only
+# the file; built with git plumbing (a private index), so the working tree and HEAD are never touched.
+# The mechanical lane's labels + arm (mirrors the non-major lock PR). Any failure warns and prints
+# nothing; returns 0 — never fails the run.
+KI_PRUNE_BRANCH="known-issues-prune"
+known_issues_prune_pr() {
+  local f="$1" pruned="$2" base="$3" dec="$4" body pr blob tree commit idx title="chore: known-issues — drop entries fixed upstream"
+  _kp_fail() { echo "::warning::[${REPO:-?}] could not open the known-issues prune PR ($1) — remove the entries by hand" >&2; }
+  body="$(known_issues_prune_body "$dec" "$f")"
+  idx="$(mktemp)"; rm -f "$idx"
+  if blob="$(git hash-object -w "$pruned" 2>/dev/null)" \
+     && GIT_INDEX_FILE="$idx" git read-tree "$base" 2>/dev/null \
+     && GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$blob,$f" 2>/dev/null \
+     && tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" \
+     && commit="$(git commit-tree "$tree" -p "$base" -m "$title" \
+          -m "Dropped by the weekly devbox-update job (scripts/devbox-update.sh §KNOWN ISSUES): judged against master's committed lock." 2>/dev/null)" \
+     && git push -q --force origin "$commit:refs/heads/$KI_PRUNE_BRANCH" 2>/dev/null; then
+    rm -f "$idx"
+    GH_TOKEN="${GH_TOKEN:-}" gh label create automerge    --repo "$REPO" --color ededed --force >/dev/null 2>&1 || true
+    GH_TOKEN="${GH_TOKEN:-}" gh label create dependencies --repo "$REPO" --color ededed --force >/dev/null 2>&1 || true
+    pr="$(GH_TOKEN="${GH_TOKEN:-}" gh pr list --repo "$REPO" --head "$KI_PRUNE_BRANCH" --state open --json number --jq '.[0].number // empty' 2>/dev/null)" || pr=""
+    if [ -z "$pr" ]; then
+      pr="$(GH_TOKEN="${GH_TOKEN:-}" gh pr create --repo "$REPO" --base master --head "$KI_PRUNE_BRANCH" --label automerge,dependencies \
+              --title "$title" --body "$body" 2>/dev/null | grep -oE '[0-9]+$')" || pr=""
+    else
+      GH_TOKEN="${GH_TOKEN:-}" gh pr edit "$pr" --repo "$REPO" --title "$title" --body "$body" --add-label automerge,dependencies >/dev/null 2>&1 || true
+    fi
+    if [ -n "$pr" ]; then
+      GH_TOKEN="${GH_TOKEN:-}" gh pr merge "$pr" --repo "$REPO" --auto --squash >/dev/null 2>&1 || echo "::warning::[${REPO:-?}] could not arm auto-merge on the prune PR #$pr" >&2
+      echo "$pr"
+    else _kp_fail "gh pr create"; fi
+  else
+    rm -f "$idx"; _kp_fail "commit/push"
+  fi
+  return 0
+}
 [ "${DEVBOX_UPDATE_LIB:-0}" = 1 ] && return 0
 
 REPO="${REPO:?set REPO=owner/name}"
@@ -216,6 +408,9 @@ BRANCH="devbox-update"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 git clone -c "http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" --quiet --depth 1 "https://github.com/${REPO}.git" "$WORK/r"
 cd "$WORK/r"
+BASE_SHA="$(git rev-parse HEAD)"   # the default branch as cloned — the known-issues prune PR's base
+git config user.name "homelab-renovate[bot]"
+git config user.email "homelab-renovate[bot]@users.noreply.github.com"
 
 echo "[$REPO] devbox update ($DIR)…"
 ( cd "$DIR" && devbox update )
@@ -263,6 +458,25 @@ fi
 GEN_FILES=""
 [ "$DIR" != "." ] || GEN_FILES="$(regen_generated)"
 
+# The known issues (header): judged against the COMMITTED lock (HEAD, as cloned) — never the proposed
+# one, which only adds the informational "this PR moves it" note — and BEFORE the "already current"
+# exit: a removal needs no lock move this run. The file is never part of the lock-only PR; a removal
+# rides its own prune PR, based on master and armed on the mechanical lane.
+KI_FILE=""; KI_OUT="$WORK/ki"; KI_SECTION=""; mkdir -p "$KI_OUT"
+if [ -f "$DIR/known-issues.json" ]; then
+  KI_FILE="known-issues.json"; [ "$DIR" = "." ] || KI_FILE="$DIR/known-issues.json"
+  ( known_issues_pass "$DIR" "$KI_OUT" "$DIR/devbox.lock" ) || echo "::warning::[$REPO] known issues step failed — $KI_FILE left as it was"
+  if [ -s "$KI_OUT/decisions.tsv" ]; then
+    KI_REF=""
+    if [ -f "$KI_OUT/pruned.json" ]; then
+      KI_PR="$(known_issues_prune_pr "$KI_FILE" "$KI_OUT/pruned.json" "$BASE_SHA" "$KI_OUT/decisions.tsv")"
+      if [ -n "$KI_PR" ]; then KI_REF="#$KI_PR"; echo "[$REPO] known-issues prune PR #$KI_PR"
+      else KI_REF="no prune PR (it could not be opened — see the job log; remove by hand)"; fi
+    fi
+    KI_SECTION="$(known_issues_section "$KI_OUT/decisions.tsv" "$KI_FILE" "$KI_REF")"
+  fi
+fi
+
 # porcelain, not `git diff`: the stamp's lock may be NEW (untracked) on its first run
 if [ -z "$(git status --porcelain -- "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} ${ISLAND_LOCK:+"$ISLAND_LOCK"} $GEN_FILES)" ]; then
   echo "[$REPO] devbox.lock already current — nothing to do"; exit 0
@@ -292,8 +506,6 @@ if [ -n "$FLAKE_DIR" ]; then
 fi
 LINES="$(jq -r '.lines[]' <<<"$MOVES")"
 
-git config user.name "homelab-renovate[bot]"
-git config user.email "homelab-renovate[bot]@users.noreply.github.com"
 git checkout -q -B "$BRANCH"
 git add "$DIR/devbox.lock" ${VS_DIR:+"$VS_DIR/devbox.lock" "$VS_DIR/devbox.json"} ${FLAKE_DIR:+"$FLAKE_DIR/flake.lock"} ${ISLAND_LOCK:+"$ISLAND_LOCK"} $GEN_FILES
 git commit -q -m "chore: devbox update — align the toolchain lock (FU-022)" \
@@ -301,6 +513,7 @@ git commit -q -m "chore: devbox update — align the toolchain lock (FU-022)" \
 git push -q --force origin "$BRANCH"
 
 export GH_TOKEN # gh authenticates from this
+
 
 # Ensure the labels exist (idempotent) so --label can't fail on a repo Renovate hasn't touched yet.
 gh label create automerge    --repo "$REPO" --color ededed --force >/dev/null 2>&1 || true
@@ -313,6 +526,7 @@ G17_SECTION="$(lock_moves_section "$DOWNGRADES" "$LINES")"
 [ -z "$FLAKE_SECTION" ] || G17_SECTION="$(printf '%s\n\n%s' "$G17_SECTION" "$FLAKE_SECTION")"
 HELD_SECTION="$(cache_hold_section "$HELD")"
 [ -z "$HELD_SECTION" ] || G17_SECTION="$(printf '%s\n\n%s' "$G17_SECTION" "$HELD_SECTION")"
+[ -z "$KI_SECTION" ] || G17_SECTION="$(printf '%s\n\n%s' "$G17_SECTION" "$KI_SECTION")"
 LANE="$(lock_lane "$MOVES")"   # arm | human <pkg: old → new …>
 if [ -n "$MAJORS" ] && [ "$LANE" != arm ]; then
   TITLE="chore: devbox update — MAJOR bump, human review (align toolchain lock)"

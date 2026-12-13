@@ -294,7 +294,7 @@ run() {
 }
 assert_no_backup() { local n; n="$(backups_in_progress)" || { log "backups unreadable"; return 2; }; [ "$n" = 0 ] || { log "$n backup(s) InProgress"; return 2; }; }
 assert_partner_master() {
-  local i; for i in $(seq 12); do [ "$(router_role "$PARTNER" || true)" = MASTER ] && { ok "opnsense-$PARTNER holds .1"; return 0; }; sleep 5; done
+  local _; for _ in $(seq 12); do [ "$(router_role "$PARTNER" || true)" = MASTER ] && { ok "opnsense-$PARTNER holds .1"; return 0; }; sleep 5; done
   log "opnsense-$PARTNER did not take .1 — leaving maintenance on opnsense-$RNODE"; router carp-maintenance "$RNODE" leave || true; return 1
 }
 assert_all_stopped() {

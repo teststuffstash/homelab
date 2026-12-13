@@ -254,8 +254,9 @@ revert_arm_exempts() {   # <repo> <pr> <ref> <default-branch> <all changed files
   return 0
 }
 
-# evaluate <repo> <ref/sha> <pr-number-or-'-'> <author-or-'-'> → violations counted in $VIOLATIONS
-evaluate() {
+# evaluate_tree <repo> <ref/sha> <pr-number-or-'-'> <author-or-'-'> → violations counted in $VIOLATIONS
+# (callers use evaluate() below, which drops the tree afterwards)
+evaluate_tree() {
   repo="$1"; ref="$2"; pr="$3"; author="$4"
   VIOLATIONS=0
   GITLEAKS_TOOL_ERROR=0
@@ -463,6 +464,19 @@ evaluate() {
   return 0
 }
 
+# evaluate — evaluate_tree, then DROP that tree (FU-328). Trees used to pile up in $WORK until
+# EXIT: one ~80 MB homelab tree (10.5 MB tarball + 69 MB extracted) per open head, 230 MB–1 GB a
+# run on the node disk. The workflow's scratch is now a memory-backed emptyDir counted against the
+# pod's 1Gi limit, so only one tree may exist at a time; nothing reads a tree after its verdict
+# (VIOLATIONS / *_TOOL_ERROR / n_docs are plain variables). Every return path drops it, failed
+# fetches included.
+evaluate() {
+  local rc=0
+  evaluate_tree "$@" || rc=$?
+  rm -rf "$WORK/${1}-${2}" "$WORK/${1}-${2}.tgz"
+  return "$rc"
+}
+
 if [ "${1:-}" = "--tree" ]; then
   evaluate "$2" "$3" "-" "-"
   push_metrics
@@ -510,6 +524,42 @@ if [ "${1:-}" = "--smoke" ]; then
   log "SMOKE OK: engines ran, 0 violations (docs=$n_docs)"; exit 0
 fi
 
+# Verdict reuse: every ring re-lists every open head, and each
+# homelab head costs ~50-70 s (gitleaks full tree + collect over ~800 docs), so 13 open PRs made a
+# run 5-11 min behind the mutex, the required check lagging each new head 10-20 min. A verdict is a
+# pure function of (tree = sha, rules, engines), so a success/failure the sentinel posted for this
+# sha under the SAME key is reused instead of recomputed. The key hashes everything the verdict
+# reads that the sha does not pin: this script, both policy dirs (exceptions + gitleaks.toml
+# included) and the engine versions. Any change there re-judges every head once. Never reused:
+# `error` (a probe that failed must retry), an unreadable status (judged, as before), and
+# worker-authored heads (the path rule + revert arm read the PR and the default branch, which can
+# move under a fixed sha). The key rides the status description as "[key:<12 hex>]".
+verdict_key() {
+  {
+    cat "$HERE/iac-sentinel.sh"
+    local d f
+    for d in "$POLICY_DIR" "$AUDIT_POLICY_DIR"; do
+      [ -d "$d" ] || continue
+      find "$d" -type f -print 2>/dev/null | LC_ALL=C sort | while read -r f; do
+        printf '\n== %s\n' "${f#"$d"/}"; cat "$f"
+      done
+    done
+    kyverno version 2>/dev/null; gitleaks version 2>/dev/null; yq --version 2>/dev/null
+  } | sha256sum | cut -c1-12
+}
+VERDICT_KEY="$(verdict_key)"
+KEY_TAG="[key:${VERDICT_KEY}]"
+# verdict_reusable <author> — after read_current_status: 0 when this head already carries a final
+# verdict made under the current key.
+verdict_reusable() {
+  [ -n "$STATUS_TOKEN" ] && [ "${CUR_KNOWN:-0}" = 1 ] || return 1
+  [ "$1" != "$WORKER_AUTHOR" ] || return 1
+  case "$CUR_STATE" in success|failure) ;; *) return 1 ;; esac
+  case "$CUR_DESC" in *"$KEY_TAG") return 0 ;; esac
+  return 1
+}
+log "verdict key ${VERDICT_KEY} (heads already judged under it are reused, not re-evaluated)"
+
 for repo in $SENTINEL_REPOS; do
   prs="$(gh pr list --repo "${ORG}/${repo}" --state open --json number,headRefOid,author \
            --jq '.[] | "\(.number) \(.headRefOid) \(.author.login)"' 2>/dev/null)" || {
@@ -539,15 +589,20 @@ for repo in $SENTINEL_REPOS; do
       fi
     fi
     mgmt_box_surfaces_post "$repo" "$num" "$sha"
+    if verdict_reusable "$author"; then
+      log "[$repo#$num@$sha] already judged ($CUR_STATE) under key ${VERDICT_KEY} — reused, not re-evaluated"
+      metric "iac_sentinel_verdict_reused{repo=\"$repo\",pr=\"$num\"} 1"
+      continue
+    fi
     if evaluate "$repo" "$sha" "$num" "$author"; then
       if [ "${GITLEAKS_TOOL_ERROR:-0}" -ne 0 ] || [ "${KYVERNO_TOOL_ERROR:-0}" -ne 0 ]; then
         # an engine that could not run means the verdict is INCOMPLETE — fail closed as a probe
         # error (never success, and never a "violation" with a bogus reason); next tick retries.
         post_status "$repo" "$sha" error "sentinel probe failed (engine tool error) — retries next tick"
       elif [ "$VIOLATIONS" -eq 0 ]; then
-        post_status "$repo" "$sha" success "0 violations (kyverno + gitleaks + path-rule)"
+        post_status "$repo" "$sha" success "0 violations (kyverno + gitleaks + path-rule) ${KEY_TAG}"
       else
-        post_status "$repo" "$sha" failure "$VIOLATIONS violation(s) — details in the iac-sentinel workflow logs"
+        post_status "$repo" "$sha" failure "$VIOLATIONS violation(s) — details in the iac-sentinel workflow logs ${KEY_TAG}"
       fi
     else
       # fetch/probe failure: fail CLOSED (error state), not silently green — transient

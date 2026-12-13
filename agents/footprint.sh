@@ -128,7 +128,7 @@ _co_classify() {
     _pat="${_pat#/}"  # strip leading /
     # Match: for directory patterns (trailing /), check if path starts with the pattern
     # (agents/ matches agents/coordinator-scan.sh). For file patterns (no trailing /),
-    # check exact equality (agents/images.env matches only that file).
+    # check exact equality (agents/coordinator/sentinel-argo.yaml matches only that file).
     if [ "$_path" = "$_pat" ]; then
       _owned="$_has_owner"
     elif [ "${_pat%/}" != "$_pat" ] && [ "${_path#"$_pat"}" != "$_path" ]; then

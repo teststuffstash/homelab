@@ -16409,3 +16409,45 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - #4299 (subagent build, unarmed): the move + every reader; render diff = tags only; all gates 0 (pre-push 1159/1159
   clauses, pin-only-lint-test 96, island-intake 433, chart-revert 45). New chart-revert rule for the shared file is a
   design point for the next session. DIRTY vs #4296 — rebase after #4298.
+
+## 2026-12-12 ~18:40Z — jail-host scrape LIVE (the laptop detector)
+- Operator ran claude-jail#20's `tools/jail-metrics.sh init` / `trust` / `up` on pop-os. From the jail: no client cert → refused
+  (curl 56); cluster client cert → metrics served. #4405 (server-cert ConfigMap + ScrapeConfig `jail-host-node`) merged,
+  ArgoCD Synced; Prometheus target `up`, `/boot` avail 102.8 MB (sda1 473 MB, two 141–203 MB initrds — the
+  operator's kernel upgrade was disk-full; cleared with MODULES=dep + old kernel purge; host rebuild/replacement = R13).
+  Meta-state pickup removed.
+
+## 2026-12-12 ~21:00Z → 21:45Z — CI throughput: zombie runner, ARC 8 → 12, sentinel verdict reuse
+- Operator: "cluster/CI can't keep up". ARC 8/8 with runs queued (pickup median 21–45 s, max 5.7 min, vs 3 s earlier);
+  homelab `ci` = 489 of 558 runner-min in 2 h (13 merges × 13 open PRs, update-branch churn). nx-01 22 % CPU — not node capacity.
+- Zombie: `homelab-ephemeral-runner-lh5df` acked PR #4247's job 12-09 16:42Z, never started a Worker, held a slot 3 days
+  (run finished elsewhere). Deleted; ARC replaced it. FU-283 extended (runner side + refresh-behind-full-pool).
+- ARC maxRunners 8 → 12: #4435, seat review round 1 REQUEST_CHANGES (headroom ignored the large set: 66–88 % on nx-01),
+  fixed, round 2 APPROVE, comment on the PR, admin-merged on the operator's order. The `sync` refresh job was itself
+  queued behind the pool → manual `argocd.argoproj.io/refresh` on `platform`; live maxRunners=12, scaling seen.
+- iac-sentinel: runs 5.3 → 10.6 min, mutex queue 5 deep; per homelab head ~50–70 s (gitleaks full tree, collect ~800
+  docs), nearly all "status unchanged". Operator ruled fix 1 (reuse a verdict judged under the same key). #4433 open,
+  armed; bot round 1 CHANGES_REQUESTED (post-on-change guard untested) → fixed badaf845. Meta-state pickup holds the
+  post-merge check.
+- Hardware side (hardware repo): pop-os iowait = cosmic-files io_uring artefact (R13 EXPLAINED); laptop/desktop/tower/
+  DDR4 ECC reads filed; R13 allows a gaming-class desktop.
+- 22:10Z: Global view CPU read 0.07 %% — $job defaulted to ci-runner-node; #4439 pins it to node-exporter (regex + default), live (operator confirmed). A branch-ref mgmt-tf apply errors (box applies master's checkout) — merge first, then plan.
+
+## 2026-12-12 ~16:50Z → 22:25Z — Forgejo access close-out, registry push per path (FU-330)
+
+- #4361 (bots cannot fork): review findings fixed (docs/secrets.md, jails.tf header), merged 17:13Z in window
+  `seat-1797095254-6844`, Forgejo restarted clean. A `jail-games` fork answers 409 "reached maximum limit", not 403.
+- Owner token `gitsyncmarks` revoked ~17:06Z on the operator's word; bot-token pushes seen 17:08Z. One sync run
+  (17:15Z, 6 min after the restart) broke off after 432 files with a 503 Forgejo never logged; later runs read all
+  1629 paths with 200. Operator: ignore the UI error.
+- claude-jail #22 launch check passed (`life-codex --shell`: HTTPS as the bot, token 168 revoked on exit).
+- Tracker header: mint log + sweep history cut (66 lines).
+- Gateway question: the gateway session row already holds the served model; #4373 only bridges it into the old
+  router's drift belt. 7 d of `/sessions`: platform coordinator/reviewer/worker/responder + probers; other stacks old.
+- FU-330: operator ruled the threat is a LEAK, not jail misuse, no sidecars. Map (Opus subagent): every pusher on its
+  own path. Build subagent → #4404 (auth-matrix test, 234 checks; ping made read-only after `PUT /v2/games/..`
+  reached upstream). Reviewer blocked the early sync-row flip; fixed. CI (20 min, all gates) starved by master
+  moving every ~10 min → admin-merged on the operator's order 20:43Z. Rollout (Opus subagent): mint ×5, window
+  `seat-1797108424-2220` 20:47→20:48Z, proof 40/40, four sites switched via #4432 (`--repo` filter + row flips).
+  oracle-fleet#1189 merged (user detection); #4434 + oracle-iac#1247 open at wind-down.
+- ~18:40Z a host `apt update` killed every container; /tmp clones lost, nothing pushed was lost, subagent resumed.

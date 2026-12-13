@@ -149,7 +149,7 @@ fi
 
 WARN=0; CARRIED=0; declare -a PLAN=()
 for row in "${ROWS[@]}"; do
-  IFS=$'\t' read -r m_uuid name refid m_status m_last m_statuslast <<< "$row"
+  IFS=$'\t' read -r m_uuid name refid _ m_last m_statuslast <<< "$row"
   m_to="$(jqf -r --arg r "$refid" '[.rows[] | select(.refid==$r)][0].valid_to // empty' "$WORK/m.trust")"
   [ -n "$m_to" ] || { echo "$name  master has no trust cert for refid $refid  skip"; WARN=1; continue; }
   b_uuid="$(jqf -r --arg r "$refid" '[.rows[] | select(.refid==$r)][0].uuid // empty' "$WORK/b.trust")"

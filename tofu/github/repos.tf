@@ -142,8 +142,8 @@ resource "github_repository" "sleep_iac" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -188,8 +188,8 @@ resource "github_repository" "openrouter_operator" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -234,8 +234,8 @@ resource "github_repository" "agent_runtime" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -280,8 +280,8 @@ resource "github_repository" "agent_coordinator" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -345,8 +345,8 @@ resource "github_repository" "homelab" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -391,8 +391,8 @@ resource "github_repository" "allure_behavior_snippets" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -514,8 +514,8 @@ resource "github_repository" "circles" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -555,8 +555,8 @@ resource "github_repository" "circles_iac" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -603,8 +603,8 @@ resource "github_repository" "rasmus_soot_cv" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {

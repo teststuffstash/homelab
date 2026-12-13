@@ -339,7 +339,7 @@ spec:
                     - { name: loop_ns, value: PLACEHOLDER }
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 256Mi } } # tmpfs (FU-328): the per-run homelab clone (~82 MB) stays off the node disk (SSD wear); counts toward the 512Mi memory limit (RSS peak ≤57 MB)
                   # FU-270 (GW-SESSIONS-AUTH): the gateway caller token reviewer-session.sh's admission
                   # reads (it runs in this pod). One Workflow shape for every stack, so mounted for all
                   # and USED only where the knob below is set (platform); the token is this pod's own
@@ -526,7 +526,7 @@ spec:
           requests: { cpu: "100m", memory: "256Mi" }
           limits: { memory: "512Mi" }
       volumes:
-        - { name: work, emptyDir: {} }
+        - { name: work, emptyDir: { medium: Memory, sizeLimit: 256Mi } } # tmpfs (FU-328): the per-run homelab clone (~82 MB) stays off the node disk (SSD wear); counts toward the 512Mi memory limit (RSS peak ≤57 MB)
         - { name: coordinator-git, secret: { secretName: coordinator-git, optional: true } }
 ---
 # Sensor identity — submit Workflows from the trigger.

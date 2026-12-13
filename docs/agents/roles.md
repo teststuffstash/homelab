@@ -181,7 +181,7 @@ reviewer knows its findings MAY determine the verdict. Absent = every lens stays
 `migration` and `gate-change`, whose blocking posture `reviewer-session.sh` pins regardless of the claim.
 
 Per-stack claim knob graduates a lens advisory → blocking. Audit-lane model rules (reasoning
-tier allowed, dual-model worth it) are FU-095's.
+tier allowed, dual-model worth it) were FU-095's (archived 2026-11-23 unbuilt; tiers are the gateway's GW-MODEL-TIERS).
 
 **Posture ruling (operator, 2026-09-02 — the #818 verdict sitting): advisory is the designed
 steady state for practice lenses.** Critical findings block regardless of lens posture — through

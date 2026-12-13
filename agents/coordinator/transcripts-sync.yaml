@@ -7,7 +7,8 @@
 # known to the live exit trap).
 #
 # Sibling of review-reflex.yaml: same namespace, GitOps'd by the agent-coordinator platform app.
-# Image = the coordinator image (bash + jq + s5cmd) — keep the tag in lockstep with images.env.
+# Image = the coordinator image (bash + jq + s5cmd), untagged here: the agent-images Component
+# (argocd/components/agent-images/, FU-328) supplies the pinned tag.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

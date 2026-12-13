@@ -6,6 +6,11 @@
 #     devbox run github-secrets-sync                     # sync every mapping row (HOST-side)
 #     devbox run github-secrets-sync -- --check          # inventory + source probe (jail-safe)
 #     devbox run github-secrets-sync -- --forge forgejo  # only the Forgejo rows (jail-safe)
+#     devbox run github-secrets-sync -- --repo forgejo:rasmus/games   # only that repo's rows
+#
+# --repo takes the repo exactly as the table writes it (repeatable; combines with --check and
+# --forge). It exists for a credential that moves one consumer at a time: a row whose new value
+# works only after that repo's own change lands must be synced for that repo alone.
 #
 # THE MAPPING TABLE BELOW IS THE ONE HOME of "which repo secret is a copy of which cluster
 # credential" (operator direction 2026-08-26, after the 08-24 Garage rebuild left three stale
@@ -57,15 +62,17 @@ teststuffstash/homelab      | agent-egress | gateway-specs-s3  | writer | GATEWA
 # Source of truth for these is Infisical (ESO materializes the cluster Secret this reads) —
 # same write-only-copy rationale, same host-side requirement, same rule #6 on empty sources.
 SINGLES="
-teststuffstash/oracle-fleet      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+teststuffstash/oracle-fleet      | registry | registry-push-token-oracle-fleet | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-runtime     | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-coordinator | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:teststuff/teststuff-site | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:rasmus/games             | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:rasmus/kindergarten      | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
-forgejo:rasmus/school            | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+forgejo:teststuff/teststuff-site | registry | registry-push-token-teststuff-site | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/games             | registry | registry-push-token-games          | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/kindergarten      | registry | registry-push-token-kindergarten   | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/school            | registry | registry-push-token-school         | token | REGISTRY_PUSH_TOKEN
 "
-# ^ REGISTRY_PUSH_TOKEN: the ADR-121 first-party registry push credential (user `releaser`) —
+# ^ REGISTRY_PUSH_TOKEN: an ADR-121 first-party registry push credential. The agent-runtime and
+#   agent-coordinator rows carry user `releaser` (writes everywhere); every other row its own
+#   scoped user (below) —
 #   consumed by oracle-fleet release-corpus.yaml's dual-publish (PR#352), and by the build-image.yaml
 #   of agent-runtime and agent-coordinator, which publish ONLY there: both images carry the Claude
 #   Code binary, which is not ours to hand out from a public ghcr package (FU-274).
@@ -74,18 +81,39 @@ forgejo:rasmus/school            | registry | registry-push-token | token | REGI
 #   minted by hand — argocd/resources/teststuff-site/teststuff-site-rollout.yaml.
 #   forgejo:rasmus/{games,kindergarten,school}: the same ship.yml shape (argocd/resources/<name>/);
 #   their copies were set by hand until 2026-12-11.
+#   Each pusher has its own scoped user too (it writes only under /v2/<its name>/,
+#   argocd/resources/registry/registry.yaml; its token in Secret registry/registry-push-token-<name>).
+#   A row moves to that Secret ONLY once the repo's publish step logs in with the user its token
+#   belongs to — a scoped token synced into a repo that still logs in as `releaser` fails its next
+#   publish, and any full sync (a Garage rotation) would do that to every such row at once. The
+#   four forgejo: rows have moved: each site's scripts/publish.sh derives the user from the token
+#   (an authenticated ping as the repo's own user; else `releaser`), so a sync of these rows is
+#   safe at any time. teststuffstash/oracle-fleet has moved the same way: release-corpus.sh and
+#   registry-prune.sh derive the user (oracle-fleet scripts/lib/registry-push-user.sh). The user
+#   NAME is not a secret and this table has no literal column.
 
-CHECK=0; FORGE=""
+CHECK=0; FORGE=""; ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK=1 ;;
     --forge) FORGE="${2:?--forge github|forgejo}"; shift ;;
-    *) echo "usage: $0 [--check] [--forge github|forgejo]" >&2; exit 2 ;;
+    --repo) ONLY="$ONLY${2:?--repo <repo as written in the table>}"$'\n'; shift ;;
+    *) echo "usage: $0 [--check] [--forge github|forgejo] [--repo <repo>]..." >&2; exit 2 ;;
   esac
   shift
 done
 # A typo'd forge would skip every row and still print "done" — the stale-copy failure this exists to prevent.
 case "$FORGE" in ""|github|forgejo) ;; *) echo "✗ --forge must be github or forgejo, got '$FORGE'" >&2; exit 2 ;; esac
+# The same for a typo'd --repo: every name must be a row of one of the tables.
+ROWS=$(printf '%s\n%s\n' "$MAPPING" "$SINGLES" | cut -d'|' -f1 | tr -d ' ' | grep -v '^$' | sort -u)
+for r in $ONLY; do
+  grep -qxF -- "$r" <<< "$ROWS" || { echo "✗ --repo $r is not a row of the mapping tables" >&2; exit 2; }
+done
+# selected <repo> — the --forge and --repo filters, one predicate for both loops.
+selected() {
+  [ -z "$FORGE" ] || [ "$(forge_of "$1")" = "$FORGE" ] || return 1
+  [ -z "$ONLY" ] || grep -qxF -- "$1" <<< "$ONLY"
+}
 
 # shellcheck source=scripts/forgejo-run-token.sh
 . "$ROOT/scripts/forgejo-run-token.sh"
@@ -139,9 +167,10 @@ check_names() {
   for n in "$@"; do grep -qx -- "$n" <<< "$have" || miss="$miss $n"; done
   if [ -n "$miss" ]; then echo "  ⚠ copy MISSING on the forge:$miss"; else echo "  ✓ copies present on the forge"; fi
 }
-if [ "$FORGE" != github ] && grep -q '^ *forgejo:' <<< "$MAPPING$SINGLES"; then
-  fj_header
-fi
+# Mint only when a selected row is a Forgejo one.
+for r in $ROWS; do
+  case "$r" in forgejo:*) selected "$r" && { fj_header; break; } ;; esac
+done
 # fail_hint <repo> — what a failed write most likely means, per forge.
 fail_hint() {
   case "$1" in
@@ -155,7 +184,7 @@ printf '%s\n' "$MAPPING" | while IFS='|' read -r repo ns conn pair prefix; do
   repo=$(echo "$repo" | tr -d ' '); ns=$(echo "$ns" | tr -d ' ')
   conn=$(echo "$conn" | tr -d ' '); pair=$(echo "$pair" | tr -d ' '); prefix=$(echo "$prefix" | tr -d ' ')
   [ -n "$repo" ] || continue; case "$repo" in \#*) continue;; esac
-  [ -z "$FORGE" ] || [ "$(forge_of "$repo")" = "$FORGE" ] || continue
+  selected "$repo" || continue
 
   id=$("${KUBE[@]}" get secret "$conn" -n "$ns" -o "jsonpath={.data.${pair}_access_key_id}" 2>/dev/null | base64 -d) || id=""
   sec=$("${KUBE[@]}" get secret "$conn" -n "$ns" -o "jsonpath={.data.${pair}_secret_access_key}" 2>/dev/null | base64 -d) || sec=""
@@ -185,7 +214,7 @@ printf '%s\n' "$SINGLES" | while IFS='|' read -r repo ns sec key ghname; do
   repo=$(echo "$repo" | tr -d ' '); ns=$(echo "$ns" | tr -d ' ')
   sec=$(echo "$sec" | tr -d ' '); key=$(echo "$key" | tr -d ' '); ghname=$(echo "$ghname" | tr -d ' ')
   [ -n "$repo" ] || continue; case "$repo" in \#*) continue;; esac
-  [ -z "$FORGE" ] || [ "$(forge_of "$repo")" = "$FORGE" ] || continue
+  selected "$repo" || continue
 
   val=$("${KUBE[@]}" get secret "$sec" -n "$ns" -o "jsonpath={.data.${key}}" 2>/dev/null | base64 -d) || val=""
   if [ -z "$val" ]; then

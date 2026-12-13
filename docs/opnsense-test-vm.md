@@ -292,7 +292,8 @@ prod's config.xml (the MASTER, `.70`) and the test VM's code-built one:
   own bootstrap, so that thing is gone, not moved. Against the test VM's config, the new map
   moved only the 8 pair rows (clickops → env) and exposed nothing.
 
-Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied.
+Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied. (The score rose again
+afterwards — prod's 26.7.5 trailing the test VM's 26.7.10p1; the live count is FU-297's (2).)
 
 ### The router rehearsal — the drill in the future router's shape
 

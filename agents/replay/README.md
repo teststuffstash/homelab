@@ -156,7 +156,7 @@ is stale, so it cannot drift the way the prose register did.
 | `_selftest/unrecorded-read` | actions | - | `-` | - |
 | `_selftest/wrong-expectation` | actions | - | `-` | - |
 | `adopted-not-queued-surfaces/adopted-not-queued-surfaces` | actions | - | `agents/coordinator-scan.sh` | - |
-| `agent-images-not-public` | suite | - | `agents/images.env` | - |
+| `agent-images-not-public` | suite | - | `argocd/components/agent-images/images.env` | - |
 | `agent-session-paginated-reviews` | actions | - | `agents/agent-session.sh` | - |
 | `arbitrate/belt-probe-fail` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `arbitrate/blocked-on-human-bot-comment-after` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -388,7 +388,7 @@ is stale, so it cannot drift the way the prose register did.
 | `hermeticity-audit` | table | - | `~` | - |
 | `image-volumes/absent` | actions | - | `agents/agent-session.sh` | - |
 | `image-volumes/resolve` | actions | - | `agents/agent-session.sh` | - |
-| `images-env-concurrent-pins` | suite | - | `agents/images.env` | - |
+| `images-env-concurrent-pins` | suite | - | `argocd/components/agent-images/images.env` | - |
 | `issue-body/issue-body` | suite | - | `-` | - |
 | `issue-derivation` | suite | - | `-` | - |
 | `item-class-batch/item-class-batch` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -906,7 +906,11 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   endpoints entered the same class earlier, for the same reason. The SAME PR's
   `corpus-dispatch-argo.yaml` is NOT this class: its allowlist gate branches on the ring body and
   emits an action stream, so it ships with the `corpus-dispatch-allowlist` family — see the
-  fixture index above).
+  fixture index above), **FU-328** (the `work` volume as `emptyDir: { medium: Memory,
+  sizeLimit: 256Mi }` on the `switchboard` (`coordinate-argo.yaml`) and `review`
+  (`review-argo.yaml`) WorkflowTemplates, and in the Sensor leg inside the `coordinator` and
+  `review` Sensors' inline per-stack Workflow specs — a volume declaration to the kubelet; the
+  clone and the script it runs are unchanged).
 - **Class B — text OUTSIDE every `>>>REPLAY:` sentinel.** LLM-prompt prose, comments and
   redirections inside the `claude -p` invocations: the extracted clauses are byte-identical
   before and after, and prompt text emits no `gh`/`kubectl` calls. Instances: **homelab#536**

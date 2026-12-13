@@ -142,13 +142,20 @@ jail credential reaches beyond the `teststuffstash` org.
 
 **What "its declared repos" includes.** A bot with `write` can push a workflow file, and a
 workflow run reads that repo's Actions secrets and runs on the Forgejo runner. So a scoped jail's
-reach is its repos *and what their CI holds* — today the shared registry push credential
-(`REGISTRY_PUSH_TOKEN`, one user for the whole registry) and the repo's `ROLLOUT_TOKEN` on the
-site repos. That is narrower than what the same sessions held as mono jails (the wallet), and
-wider than the repo alone; a per-repo registry credential would close it (Tracked by: FU-330). A bot cannot fork a
+reach is its repos *and what their CI holds* — on the site repos, the registry push credential
+in `REGISTRY_PUSH_TOKEN` and the repo's `ROLLOUT_TOKEN`. That is narrower than what the same
+sessions held as mono jails (the wallet), and wider than the repo alone. The registry half closes
+per repo: the registry has one scoped push user per site and stack, which can write only under
+`/v2/<its name>/` (the users and their files:
+[`htpasswd-externalsecret.yaml`](../argocd/resources/registry/htpasswd-externalsecret.yaml); the
+rule and its test: [`registry.yaml`](../argocd/resources/registry/registry.yaml)). A site repo's
+secret holds that repo's own user: its `publish.sh` logs in as the user its token belongs to,
+and its row in [`github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) copies
+`registry/registry-push-token-<repo>`. The registry-wide `releaser` stays with the platform image
+builds, and with oracle-fleet until its copies move (Tracked by: FU-330). A bot cannot fork a
 repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
 ([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
-bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 403. The private list's own repo is never grantable (a precondition in `jails.tf`).
+bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 409, "reached maximum limit of repositories" (seen 2026-12-12). The private list's own repo is never grantable (a precondition in `jails.tf`).
 
 The bots and their grants are [`tofu/forgejo/jails.tf`](../tofu/forgejo/jails.tf) and `users.tf`;
 which bot reaches which repo is private data in `teststuff/homelab-private`.

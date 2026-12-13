@@ -1,0 +1,3 @@
+{"sha":"57a92bd900000000000000000000000000000000","parents":[{"sha":"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"}],"files":[
+ {"filename":"argocd/components/agent-images/images.env","patch":"@@ -1 +1 @@\n-AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.11.29-gaaaaaaaaaaa\n+AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.11.30-gbbbbbbbbbbb"},
+ {"filename":"argocd/components/agent-images/kustomization.yaml","patch":"@@ -33,2 +33,2 @@ images:\n   # agent-base — the island intake sitting's pods (agent-runtime's deploy-pin).\n-  - { name: registry.teststuff.net/agent-base, newTag: 2026.11.29-gaaaaaaaaaaa }\n+  - { name: registry.teststuff.net/agent-base, newTag: 2026.11.30-gbbbbbbbbbbb }"}]}

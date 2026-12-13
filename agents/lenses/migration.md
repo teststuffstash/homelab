@@ -50,6 +50,24 @@ handoff gate matches them literally):
      ahead of prod, any distance, a stable release → `--approve`. Pin behind prod, or a
      pre-release (beta, rc) → `--request-changes` naming which. Never hold the platform's own
      bump (kps, CNPG) for a stack still migrating.
+   - **A command-line tool the agents themselves run** (a lock or devbox bump of a shell tool —
+     ripgrep, jq, gh, git): before you write "unverified" about whether the agents invoke it, read
+     the tool-usage index (a weekly count over the worker and reviewer sessions of every repo,
+     `agents/tool_usage_index.py`):
+     `curl -sG http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/query --data-urlencode 'query=agent_tool_usage_binary_calls{binary="<name>"}'`
+     — the calls in the window. A value of 0 means the index knows the name and saw no session run
+     it as the first word of a command; no series means the index does not know the name: say
+     which. A 0 does not rule out a run the index cannot see: through a wrapper
+     (`devbox run -- <name>`, `xargs <name>`, `bash -c '<name> …'`), on a line after a `#` in the
+     same command, or the word `time` (never counted) — write "no direct call seen", not "never
+     run". Per repo and role:
+     `agent_tool_usage_shell_calls{binary="<name>"}` and `agent_tool_usage_shell_sessions{binary="<name>"}`
+     against `agent_tool_usage_sessions`; the harness's built-in tools:
+     `agent_tool_usage_builtin_calls`; the window: `agent_tool_usage_window_start_timestamp_seconds`
+     and `agent_tool_usage_window_end_timestamp_seconds`. Cite the numbers and the window under
+     `## Evidence`. A read that fails, or a window end older than 14 days, is a TOOL_GAP you name,
+     never a guess. The index holds names and counts of Claude Code sessions only — no flags and no
+     command text: HOW a tool is invoked is still a grep of the repo's scripts.
 4. **`## Evidence`** — what you ran and what it showed: the CI run at head, the grep results, the
    upstream URLs, the issue numbers. A claim without a line here is an inference, and you say so.
 
@@ -159,6 +177,17 @@ MAJOR is armed too (`lock-lane: arm` on the body, docs/dependency-upgrades.md §
 crossing (opentofu — `lock-lane: human — …`), where your four headings feed `major-handoff.sh`.
 **Graduation:** the first time a listed move turns out to have mattered, say so under `## Evidence` —
 that class then joins the `major` gate the ADR-141 way (one `matchPackageNames`/gate line, operator-direct).
+
+**Recorded known issues.** When the repo carries `known-issues.json` beside the lock, an upstream issue
+listed there is RECORDED: name it under `## Known issues` as recorded, with the decision the body's
+**Known issues** section states for it — by itself it is not a reason for `--request-changes`. The
+weekly job judges each entry against master's committed lock, never the proposed one, and drops it
+through a separate prune PR only when the issue is closed as completed, master locks a version
+other than the entry's `since`, and that lock entry was built after the close; a move in the PR
+under review is informational until it lands, and the lock PR itself stays lock-only
+(`scripts/devbox-update.sh` §KNOWN ISSUES). An UNRECORDED open upstream issue
+that touches our usage is still an adaptation to request — and the adaptation is an entry in that
+file, never a version pin: a pin never moves on its own.
 
 ## Verdict
 

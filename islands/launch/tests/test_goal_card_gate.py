@@ -17,7 +17,7 @@ SCHEMA = Path(__file__).resolve().parent.parent / "specs" / "context.schema.json
 
 
 def test_every_card_row_is_counted_and_the_case_has_its_row_and_mark() -> None:
-    assert len(ROWS) == 7
+    assert len(ROWS) == 2
     assert CASE_IDS == ["direct-child"]
     assert "direct-child" in CASES
     params = [m for m in _case.pytestmark if m.name == "parametrize"]

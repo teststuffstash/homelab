@@ -651,6 +651,10 @@ bash "$REPO/islands/intake/tests/island-intake-test.sh"; INTAKE_RC=$?
 # row also selects the rule files that set is derived from (islands/intake/, gateway/*.md, docs/intake/, the digest brief).
 printf '\n\033[1m── island rules digest ──\033[0m\n'
 bash "$REPO/agents/island-rules-digest-test.sh"; DIGEST_RC=$?
+# The tool-usage index (homelab#4428) has no gate of its own, so its self-test rides this one.
+printf '\n\033[1m── tool-usage index ──\033[0m\n'
+python3 "$REPO/agents/tool-usage-index-test.py"; TOOLIDX_RC=$?
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi
 [ "$INTAKE_RC" -eq 0 ] || { echo "island-intake-test FAILED (rc=$INTAKE_RC)"; exit 1; }
 [ "$DIGEST_RC" -eq 0 ] || { echo "island-rules-digest-test FAILED (rc=$DIGEST_RC)"; exit 1; }
+[ "$TOOLIDX_RC" -eq 0 ] || { echo "tool-usage-index-test FAILED (rc=$TOOLIDX_RC)"; exit 1; }

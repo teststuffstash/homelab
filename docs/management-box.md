@@ -284,7 +284,12 @@ never executes PR content; `tofu plan` does.** It downloads and runs the provide
 `required_providers`/lockfile name, evaluates `data` sources (`external` runs a program, `http`
 exfiltrates), reads the PR's locals and var files — all with the root's credentials in the
 environment. A worker-authored head is hostile by assumption (the sentinel runs BEFORE review), so
-plan-on-PR without a pre-execution gate is remote code execution on the recovery root.
+plan-on-PR without a pre-execution gate is remote code execution on the recovery root. And the repo
+is public, so a fork PR is anyone's head: the unattended judges (this timer and the router verdict)
+take only heads whose branch lives in the repo itself (`mgmt_same_repo_heads` in `mgmt-lib.sh`), which
+needs push access. A fork head's `management-sentinel` waits for a human order (`mgmt-human-plan`);
+`opnsense-test-vm` has no human path, so a fork head that touches a router path merges only after a
+re-push as a same-repo branch.
 
 **One verdict per (head, engine revision).** The timer judges a head once — the `management-sentinel`
 status IS the memo — but the memo is keyed to the engine that wrote it: the status description
@@ -488,7 +493,8 @@ check that can be absent deadlocks the merge).
   runs as the system user `mgmt-opnsense-test` with a clean environment (`OPN_TEST_RUN_AS`); the
   harness, guard, inventory and overrides are master's and alone hold the hypervisor key; the plays'
   own root ssh to the VM gets a per-run key. The sentinel's stage-1 allowlist is the tofu answer to the
-  same threat; for ansible the answer is the sandbox, not a deny list.
+  same threat; for ansible the answer is the sandbox, not a deny list. The sandbox is a uid, not a
+  network boundary, so a fork head never reaches it: only same-repo heads are judged.
 - **One VM, newest head.** Its own flock (never the sentinel/apply lock — a 15-min run must not stall
   an apply), its own clone under `/var/lib/mgmt-router` (0711; `/var/lib/mgmt` stays 0700). A run whose
   PR head moves is killed by the watchdog; the new head is judged next tick. Memo per head sha.
@@ -589,7 +595,7 @@ the version, so the revert stays a revert; the comment names address + attribute
 value change, a removed attribute, a create/delete/replace or an address master's plan does not
 explain all remain the human read. That failure is the whole human lane for this class; a human who agrees
 with the change orders `mgmt-human-plan` as before. On the Renovate side provider pins ride the
-`automerge` lane, and the infisical / cloudflare-token roots (`foreign_roots`, no box plan) are
+`automerge` lane, and the infisical / cloudflare-token / forgejo roots (`foreign_roots`, no box plan) are
 excluded from the terraform manager (`.github/renovate-global.json`) rather than merged unplanned;
 the lane's proof is [`dependency-upgrades.md`](dependency-upgrades.md) §Last proven end to end.
 
@@ -1205,7 +1211,7 @@ unit + timer `mgmt-router-firmware` (daily 04:40 UTC), mode from master's policy
 ADR-152 program step 4, its second leg: the live CARP BACKUP takes exactly the firmware the test-VM
 leg judged. [`mgmt/scripts/mgmt-router-firmware-backup.sh`](../mgmt/scripts/mgmt-router-firmware-backup.sh),
 run by the `mgmt-router-firmware` unit right after the test-VM leg (whatever that leg's outcome); mode from
-master's policy (`router_firmware.backup.mode`: `off` | `shadow` | `on`, landed `shadow` — the operator
+master's policy (`router_firmware.backup.mode`: `off` | `shadow` | `on`, landed `shadow`, `on` since 2026-12-13 — the operator
 flips it). The header is the step list; the shape:
 
 - **Which version**: the test-VM leg records the version its baseline holds (`firmware/baseline` under
@@ -1329,8 +1335,8 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Router config converge, CARP MASTER (`scripts/opnsense-router-node.sh converge <node>`) | manual: seat-run per node in a window | 2026-11-17 (seat, both nodes — not a box capability) | the test VM + the weekly rebuild drill are its test surfaces (FU-297) | ADR-152 program step 3's rolling part (through `carp-maintenance` with the dead-man) — ROADMAP §Deploy paths; not ruled, not built |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
 | Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
-| CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | — (the set + read-back proven by hand on 9110 only, 2026-12-04; the CARP nodes READ only) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
-| Router firmware, CARP BACKUP (`mgmt-router-firmware-backup`, after the test-VM leg — §Router firmware — the BACKUP leg) | unattended by policy once `router_firmware.backup.mode: on` (lands `shadow`) | — | fixtures `mgmt_fwb_action` / `mgmt_fwb_confirm`; belt `MgmtRouterFirmwareBackupStopped` | a clean shadow pass, then `on` and the first box-run update |
+| CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | 2026-12-04 (attended: the seat set both CARP nodes, FU-297 (1); the set + read-back by hand on 9110 first) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
+| Router firmware, CARP BACKUP (`mgmt-router-firmware-backup`, after the test-VM leg — §Router firmware — the BACKUP leg) | unattended by policy (`router_firmware.backup.mode: on` since 2026-12-13) | — | fixtures `mgmt_fwb_action` / `mgmt_fwb_confirm`; belt `MgmtRouterFirmwareBackupStopped` | `on` 2026-12-13 after clean shadow passes 12-12 + 12-13; next: the first box-run update, attended |
 | Router firmware, CARP MASTER (`core/firmware/check` → `update` → `upgrade`) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's MASTER leg (through `carp-maintenance`) — ROADMAP §Deploy paths; not built |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |
@@ -1886,7 +1892,7 @@ deadline, never a smarter box.
 
 **The record** (the cluster half, `argocd/resources/kube-prometheus-stack-lease/`): one ConfigMap per
 in-flight upgrade in ns `agent-coordinator` — a sibling of the `responder-window` registry, read on the same
-path (§The declared-window gate, FU-300) — label `homelab.teststuff.net/upgrade-lease=true`,
+path (§Declared windows hold the apply loop, FU-300) — label `homelab.teststuff.net/upgrade-lease=true`,
 `creationTimestamp` = started, data `subject` (the Application file) / `chart` / `sha` / `from` / `to` /
 `expected-end` / `max-end` / `by` / `reason`. ONE decisive field: `expected-end`; a renewal moves it, never
 past `max-end`. The Application's **PreSync** hook creates it when the sync starts (the cluster's clock, so
@@ -2083,7 +2089,7 @@ still a human" is §The capability ledger.
 | The `install_disk` axis of the node diff | not built | FU-235 |
 | PXE flags set and cleared inside one reconciler sync (the reinstall class) | the interim shape is live (`flags.local.tf`); the reconciler half is not built | FU-244 |
 | BMC credentials rotated into the wallet; a BMC path in `node-maintenance` | half landed | FU-288 |
-| Router MASTER converge and router firmware on the CARP nodes as box runs | not built — ADR-152 program step 3 (the rolling part) and step 4 past the test-VM leg (§Router firmware — the test-VM leg) | ROADMAP §Deploy paths |
+| Router MASTER converge and router firmware on the CARP nodes as box runs | not built — ADR-152 program step 3 (the rolling part) and step 4's MASTER leg; its BACKUP leg is built and `on` since 2026-12-13 (first live pass attended; §Router firmware — the BACKUP leg) | ROADMAP §Deploy paths |
 | ci-runner VM replace as a box-run verb | `on` since 2026-11-14; no unattended run has closed clean yet (§The capability ledger) | no tracking item 2026-11-23 |
 | Proxmox host maintenance as a box-run verb | attended today (§Hypervisor), box wiring not designed | no tracking item 2026-11-12 |
 | The pilot's replacement (a Tiny; UEFI + vPro) — and with it a PXE install path and an automatic boot-failure rollback | waits on hardware | the private hardware register's R12 row |

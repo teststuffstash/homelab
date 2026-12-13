@@ -39,6 +39,8 @@ RES="$(printf '%s' "$NAME" | tr '-' '_')"   # tofu resource name: hyphens → un
 EXISTS=0
 if command -v gh >/dev/null 2>&1 && gh repo view "$ORG/$NAME" >/dev/null 2>&1; then EXISTS=1; fi
 
+# Secret scanning + push protection: on for public repos (free there; the leak threat model).
+SCAN=disabled; [ "$VIS" = public ] && SCAN=enabled
 echo "→ scaffolding repo '$NAME' (resource github_repository.$RES, visibility=$VIS, labels=$LABELS, exists=$EXISTS)"
 
 # ── 1. repos.tf — the repository resource (+ import block iff the repo already exists) ──────────────
@@ -85,8 +87,8 @@ resource "github_repository" "$RES" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "$SCAN" }
+    secret_scanning_push_protection { status = "$SCAN" }
   }
 
   lifecycle {
@@ -101,7 +103,7 @@ EOF
 fi
 
 # ── 2. variables.tf — protected_repos (branch protection + the approval gate, via repo_rulesets.tf) ─
-if grep -qE "^[[:space:]]*$NAME[[:space:]]*=[[:space:]]*\{[[:space:]]*required_checks" "$TF/variables.tf"; then
+if grep -qE "^[[:space:]]*${NAME}[[:space:]]*=[[:space:]]*\{[[:space:]]*required_checks" "$TF/variables.tf"; then
   echo "  variables.tf: protected_repos already has $NAME — skip"
 else
   awk -v name="$NAME" '

@@ -118,7 +118,7 @@ prints the live open count and the oversize items — read those, never a rememb
    ```
 
 4. **Execute the DO-NOW bucket.** This is where the sweep earns its cost. ⚠ Each fix still needs
-   its own end-state check against the live thing (`CLAUDE.md` §Safety) — a sweep is not licence to
+   its own end-state check against the live thing (`agents/jail-seat-card.md` §Safety) — a sweep is not licence to
    batch-commit unverified changes, and a broken fix is worse than an open item.
 
 5. **Answer the SOAK-DUE bucket.** For each: what would prove it? Then go get that. Typical shapes

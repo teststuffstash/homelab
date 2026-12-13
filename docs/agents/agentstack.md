@@ -63,7 +63,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   `--docker` to `agent-session.sh`, which renders the ride as a **kata microVM pod** (RuntimeClass
   `kata` → the kata-labeled nodes; a `standard` ride is a ~5Gi VM, one per 8G laptop — see the
   size class below) with a
-  **dind sidecar** (image pinned in `agents/images.env`); the agent container gets `DOCKER_HOST`
+  **dind sidecar** (image pinned in `argocd/components/agent-images/images.env`); the agent container gets `DOCKER_HOST`
   and stays non-root — the repo brings its own docker/kind CLI via devbox.json. Every sidecar
   accommodation is a spike finding (`docs/spikes/kata-ci-gate.md`): mknod `/dev/kmsg`, cgroup
   nesting via the dind entrypoint, MTU clamp, tmpfs docker-lib.
@@ -78,7 +78,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   so a gate-heavy stack opts into fewer, faster rides. `large` carries a required affinity on
   `kubernetes.io/hostname` in `AGENT_LARGE_RIDE_NODES` (default `nx-01`), docker or not and for
   every harness: no label names the ride tier, and the shared `homelab.io/ephemeral` one also
-  covers wk-metal-04 (24G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is FU-218
+  covers wk-metal-04 (24G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is ADR-159's static class pair (FU-218)
   ([spike](../spikes/arc-runner-memory-budget.md)). Mapping: `agent-session.sh` REPLAY:ride-size,
   fixture `agents/replay/fixtures/ride-size/`.
 - **Egress:** the composed CNP adds the docker-only legs — the kata LAN-VIP belt (nix-cache,

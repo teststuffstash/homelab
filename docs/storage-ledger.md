@@ -117,7 +117,8 @@ The margin in the joint worst case is the over-commit posture above, not slack. 
 the ceilings question below.
 
 **Ceilings — the data volume, not the disk** (Longhorn node + volume CRs, 2026-10-29; volumes are
-thin, so `actual` includes freed but untrimmed blocks):
+thin, so `actual` includes freed but untrimmed blocks) — **superseded 2026-12-09**: each Garage data
+volume now sits on a `garage`-tagged dedicated disk (§2026-12-08/09); the rows below are the 10-29 reading:
 
 | zone | disk under `data-garage-N` | disk max / available | volume actual / size | can the disk hold the full volume? |
 |---|---|---|---|---|
@@ -129,8 +130,8 @@ Every zone can hold its full 150Gi data volume today, so **usable is bounded by 
 the 130.4 GiB layout**, not by a disk. That reverses the 2026-09-14 reading, when `wk-metal-04`'s
 `intel1` was over-committed and had zero room. Raising usable above ≈130 GiB per zone means a data
 volume grow plus a layout bump. On `intel1` and `mx500` that is a scheduling question, because
-both disks are heavily scheduled with thin volumes. It remains FU-137's residual: dedicated,
-larger zone disks.
+both disks are heavily scheduled with thin volumes. Dedicated zone disks landed 2026-12-08/09 (§2026-12-08/09); a larger usable still means a volume
+grow plus a layout bump.
 **Splitting a bucket
 buys no placement** — rf=3 over three zones puts every block on every zone regardless of bucket;
 split only for quota isolation (e.g. the ert-delta step artifacts out of `ert-snapshots`) or
@@ -223,7 +224,8 @@ first run: wk-02 returned 236 GiB, wk-01 76 GiB, cp-01 and wk-03 36 GiB each. Me
 is still open — nothing outside pve can see it.
 
 **Metal (FU-093).** Metal nodes were left out of the CronJob by design. nx-01 joined on 2026-11-23
-(`fstrim-nx-01`, twice daily, #3708): its EPHEMERAL BC711 had **zero discards in 44 days of uptime**
+(`fstrim-nx-01`, twice daily, #3708; **hourly since 2026-12-06**, kept by the 2026-12-13 verdict of
+[`spikes/ephemeral-trim-cadence.md`](spikes/ephemeral-trim-cadence.md)): its EPHEMERAL BC711 had **zero discards in 44 days of uptime**
 and stalled in flash GC under ARC-runner load — `NodeDiskIOSaturation` daily for 14 days. One trim
 took busy write latency from 614 ms to 103 ms and busy throughput from 79 to 376 MB/s. The other
 metal SSDs also showed zero discards since boot on 2026-11-22 (wk-metal-02 sda, wk-metal-03 sda,
@@ -657,12 +659,13 @@ consumer migration, not a tag.
 **`bulk` still gains hp-01's SN530** (always-on, untainted), which is the capacity half and is
 unaffected by any of this. FU-280's store sits on `longhorn-bulk` across `mx500`/`intel0`/`intel1`/
 `sn530` — **4 disks on 3 nodes**, better anti-affinity than today's 3 on 2, and it never needed
-nx-01.
+nx-01. (2026-12-08: `intel1` is `garage`-only and `intel0` went to pve, so `bulk` is `mx500` + `sn530`.)
 
 **Also true and not a tier decision:** `bulk`-tagged disks today carry garage-0 and garage-2's
 data+meta volumes, which are `longhorn-local-xfs` — **selector-less**, so they landed there only
 because they are node-pinned to those nodes. Nobody chose that. It is the same selector-less hole the
-plan lists as its blocker, which makes that audit a live cleanup rather than hygiene.
+plan lists as its blocker, which makes that audit a live cleanup rather than hygiene. Fenced 2026-12-08 (#4228): the six Garage
+volumes carry `diskSelector: [garage]`; the class-level selector is still open (§2026-12-08/09).
 
 ### The fleet rule this is really about
 
@@ -762,9 +765,25 @@ rather than for buying more drives.
   (b) **`DiskMediaErrorsGrowing` is silently BLIND on one drive.** nx-01's SK hynix BC711 reports a
   misparsed 128-bit `media_errors` of 1.388e26. `critical_warning` 0, `available_spare` 100 % and
   `percentage_used` 0 % prove it is a parse artifact, not a defect. It does not false-fire, because the
-  value is constant (max − min = 0). But float64's ULP at that magnitude is ~1.5e10, so a genuine +1 on
-  that drive rounds away and can never trip the alert. Fix shape: clamp or exclude implausible values
-  in the expr, with a promtool fixture that pins the blind case.
+  value is constant (max − min = 0). But float64's ULP at that magnitude is 2^34 ≈ 1.7e10, so a genuine +1 on
+  that drive rounds away and can never trip the alert.
+  **2026-12-12 — the blindness is now a belt (leg (a) closed).** A host-side raw read was rejected:
+  nx-01 is a Talos node with no host shell, so it would mean a second collector in the DaemonSet for
+  one drive, and the float is lost at ingestion either way. A fleet survey (every `smartctl_device_*`
+  series, both jobs, max over 30 d) found exactly ONE value at or above 2^53 — this one. The packed
+  vendor raws (`Temperature_Celsius` raw ~1e11 on eight SATA drives, nx-01's SU630
+  `Unknown_Attribute`/`Media_Wearout_Indicator`) are implausible as readings but below 2^53 and read by
+  no belt; every belt-read field was in range (spare ≤ 100, wear ≤ 56 %, critical_warning 0, defect
+  raws ≤ 100). The boundary is the float format's, not a guess about what a drive can count: at 2^53
+  the next integer is unrepresentable. So each growth belt (`DiskMediaErrorsGrowing`,
+  `DiskDefectsGrowing`, `DiskCrcErrorsGrowing`) now drops a counter at or above 2^53 (an `unless`),
+  and the record `disk:health_counter_unrepresentable` lists exactly those — every counter is either
+  watched or listed. The list is the disks live page's `DISK-HEALTH-SIGHTED` row (requirement: empty;
+  next step written on the page); `DiskHealthCounterUnrepresentable` (warning, `triage: dig`) fires
+  only for the first 3 days of a NEW listing, so the standing BC711 lives on the page instead of
+  repeating every 3 h. Replay on 2026-12-12: the record lists nx-01 nvme1 `media_errors` and nothing
+  else; the alert fires on nothing (the BC711 predates the 3–10-days-ago window). Fixture:
+  `disk-health.promtool-test`, last test group.
 - **Longhorn metering — BUILT 2026-08-04** (`02cf8bb`,
   `argocd/resources/longhorn-alerts/prometheusrule.yaml`). Both sums, as specified:
   `LonghornDiskFillingUp`/`LonghornDiskAlmostFull` on physical bytes (85%/93%) and
@@ -826,7 +845,7 @@ for this document: keep stating the need and its evidence here, and let the supp
 |---|---|---|---|---|
 | **pve thin pool honest** — promised ≤ pool, or the pool grows | today **488 GB promised on a 353.84 GB pool** (`lvs`: <353.84g after the 09-03 +1 GB extend) (wk-02 240, ci-runner-01 80, wk-01 80, cp-01 40, wk-03 40, LXC 8 — 408 only while ci-runner-01 was destroyed, 09-03/04); a second NVMe extends the pool (cheapest — see §hypervisor), a 1 TB NVMe replaces the 500 GB, or wk-02's 240 GB disk leaves the pool | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
 | **bulk scratch for 5 concurrent docker rides per stack** | 100Gi × 4 namespaces (the three stacks + `homelab`, homelab#3563) = 400Gi worst case, replica-1 on the four bulk disks: 714 GiB available, 420 GiB of it above Longhorn's 25 % floor (read 2026-11-20) | 60Gi wedged the fourth dispatch inside an hour (homelab#1321) | need | #1321 (done 2026-09-04) |
-| **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s, nothing of Garage on the pool) | residual **want**: a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
+| **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s at the time; since 2026-12-09 wk-metal-04 / m70s / wk-02 on pve — §2026-12-08/09) | residual **want** (met 2026-12-08 — garage-1 on the dedicated `pm961`): a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
 | **Longhorn in-volume reclaim** | ~41 GiB one-off on wk-02 (Prometheus 12, loki 10, garage-meta 8), then the volumes' own churn | node fstrim cannot reach blocks inside replica sparse files; measured 2026-09-04 | want → built 2026-10-30 | §Second layer above |
 | **registry mirrors never wipe** | grow the PVC (ghcr 100Gi at ~19 G actual) whenever `RegistryMirrorWipedRepeatedly` fires — never lower the threshold | a wipe costs a day of slow builds (homelab#116) | want | §mirrors above |
 | **image store off the Longhorn bulk partition on the kata laptops** | a second partition or disk per laptop, or kubelet imageGC below the Longhorn reserve | <25 % free on the shared partition = no scratch PVC = every docker ride wedged (2026-09-01) | want | PR#1193's floor alert is the belt |
