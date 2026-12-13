@@ -12,10 +12,8 @@ resources:
   - presync-job.yaml
   - postsync-job.yaml
 
-# The chain's image, pinned to the tag agents/coordinator/kustomization.yaml pins TODAY (the
-# chart-revert pattern): bash + kubectl + curl + jq, verified 2026-10-07 under the restricted
-# security context below. The deploy-pin job does not know this file; a stable tool image makes
-# the drift harmless.
-images:
-  - name: registry.teststuff.net/agent-coordinator
-    newTag: 2026.10.5-gca94f4a2dd99
+# The chain's image (bash + kubectl + curl + jq, verified 2026-10-07 under the restricted security
+# context below) rides the agent-coordinator pin through the agent-images Component (FU-328): the
+# Jobs name the image untagged, the Component supplies the tag the deploy-pin last wrote.
+components:
+  - ../../../components/agent-images

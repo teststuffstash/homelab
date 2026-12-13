@@ -34,7 +34,7 @@
     {
       "complete": false,
       "gap_cells": [],
-      "gap_rows": 3,
+      "gap_rows": 2,
       "human_cells": [
         "canary"
       ],
@@ -1217,7 +1217,7 @@
       "name": "ghcr.io/k3d-io/k3d",
       "version": "5-dind@sha256:ee3872700ed0",
       "where": [
-        "agents/images.env"
+        "argocd/components/agent-images/images.env"
       ]
     },
     {
@@ -1299,17 +1299,15 @@
     },
     {
       "class": 3,
-      "gap_columns": [
-        "deploy_edge"
-      ],
+      "gap_columns": [],
       "key": "3:agent-base",
       "last_proven": "2026-11-28T16:20:12Z",
       "name": "agent-base",
       "version": "`AGENT_BASE_IMAGE`=2026.12.12-g34d5efff6860; 6 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
-        "agents/coordinator/kustomization.yaml",
-        "agents/images.env",
+        "argocd/components/agent-images/images.env",
+        "argocd/components/agent-images/kustomization.yaml",
         "argocd/resources/agentstack/composition.yaml"
       ]
     },
@@ -1330,7 +1328,6 @@
         "agents/coordinator/deploy-revert-argo.yaml",
         "agents/coordinator/fix-debounce-argo.yaml",
         "agents/coordinator/island-rules-digest-argo.yaml",
-        "agents/coordinator/kustomization.yaml",
         "agents/coordinator/reflexes-argo.yaml",
         "agents/coordinator/responder-argo.yaml",
         "agents/coordinator/retro-activity-argo.yaml",
@@ -1341,17 +1338,16 @@
         "agents/coordinator/transcripts-sync.yaml",
         "agents/coordinator/transcripts-viewer.yaml",
         "agents/coordinator/update-pr-argo.yaml",
-        "agents/images.env",
+        "argocd/components/agent-images/images.env",
+        "argocd/components/agent-images/kustomization.yaml",
         "argocd/resources/agentstack/composition.yaml",
         "argocd/resources/chart-revert/deployment.yaml",
         "argocd/resources/chart-revert/kustomization.yaml",
         "argocd/resources/github-mirror/cronjob.yaml",
-        "argocd/resources/kube-prometheus-stack-lease/hooks/kustomization.yaml",
         "argocd/resources/kube-prometheus-stack-lease/hooks/postsync-job.yaml",
         "argocd/resources/kube-prometheus-stack-lease/hooks/presync-job.yaml",
         "argocd/resources/registry-cache/gc-mirrors.yaml",
-        "argocd/resources/upgrade-lease-reader/cronjob.yaml",
-        "argocd/resources/upgrade-lease-reader/kustomization.yaml"
+        "argocd/resources/upgrade-lease-reader/cronjob.yaml"
       ]
     },
     {

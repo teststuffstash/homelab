@@ -662,17 +662,20 @@ got="$(for f in "$CDIR"/*.yaml; do yq -r 'select(.kind == "ClusterRole" and (.me
         | .metadata.name as $n | .rules[] | .verbs[] | select(. != "get" and . != "list" and . != "watch") | $n + ":" + .' "$f"; done | nb | sort -u | tr '\n' ' ')"
 n="$(for f in "$CDIR"/*.yaml; do yq -r 'select(.kind == "ClusterRole" and (.metadata.name == "island-intake-read" or .metadata.name == "agent-read-infra" or .metadata.name == "agent-read-app")) | .metadata.name' "$f"; done | nb | grep -c .)"
 { [ -z "$got" ] && [ "$n" = 3 ]; } && ok "the three ClusterRoles it holds carry get/list/watch only" || bad "a write verb" "roles read: $n; $got"
-# the image: agent-base, untagged in the manifest; ONE kustomization entry carries the tag, as a one-line flow
-# mapping — a line that STARTS with `newTag:` is rewritten by the agent-coordinator deploy-pin with a coordinator tag
+# the image: agent-base, untagged in the manifest; the tag comes from the agent-images Component the
+# kustomization lists (FU-328) — ONE flow-style line there, rewritten by name by agent-runtime's
+# deploy-pin, equal to images.env's AGENT_BASE_IMAGE; the coordinator kustomization pins nothing itself
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.image')" = registry.teststuff.net/agent-base ] \
   && ok "the sitting's image is agent-base, with no tag in the manifest" || bad "image" "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.image')"
-BASE_TAG="$(yq -r '.images[] | select(.name == "registry.teststuff.net/agent-base") | .newTag' "$KZ")"
+AIK="$REPO/argocd/components/agent-images/kustomization.yaml"
+BASE_TAG="$(yq -r '.images[] | select(.name == "registry.teststuff.net/agent-base") | .newTag' "$AIK")"
 { grep -qE '^[0-9]{4}\.[0-9]+\.[0-9]+-g[0-9a-f]{12}(\.[0-9]+)?$' <<< "$BASE_TAG" \
-    && grep -qxF "  - { name: registry.teststuff.net/agent-base, newTag: $BASE_TAG }" "$KZ" \
-    && [ "$(grep -cE '^[[:space:]]+newTag:' "$KZ")" = 1 ] \
-    && [ "$(yq -r '.images[] | select(.name == "registry.teststuff.net/agent-coordinator") | .newTag' "$KZ")" != "$BASE_TAG" ]; } \
-  && ok "kustomization pins agent-base on ONE flow-style line ($BASE_TAG); the only \`newTag:\`-led line stays the coordinator's" \
-  || bad "agent-base pin" "newTag='$BASE_TAG'; newTag-led lines: $(grep -cE '^[[:space:]]+newTag:' "$KZ")"
+    && grep -qxF "  - { name: registry.teststuff.net/agent-base, newTag: $BASE_TAG }" "$AIK" \
+    && grep -qxF "AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:$BASE_TAG" "$REPO/argocd/components/agent-images/images.env" \
+    && [ "$(yq -r '.components[]?' "$KZ")" = ../../argocd/components/agent-images ] \
+    && [ "$(yq -r '[.images[]?] | length' "$KZ")" = 0 ]; } \
+  && ok "agent-base rides the agent-images Component ($BASE_TAG, one flow-style line = images.env); the coordinator kustomization pins nothing itself" \
+  || bad "agent-base pin" "Component newTag='$BASE_TAG'; components: $(yq -r '.components' "$KZ" | tr '\n' ' '); own images: $(yq -r '[.images[]?] | length' "$KZ")"
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.env[] | select(.name == "HOME") | .value')" = /home/devbox ] \
   && ok "HOME is the base image's user's (/home/devbox)" || bad "HOME" "not /home/devbox"
 # the island's devbox: the two tools the pod image does not pre-bake, each locked for the pod's platform
