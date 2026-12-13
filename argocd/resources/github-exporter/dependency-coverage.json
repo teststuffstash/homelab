@@ -290,15 +290,11 @@
     },
     {
       "complete": false,
-      "gap_cells": [
-        "deploy_edge",
-        "detector"
-      ],
-      "gap_rows": 1,
+      "gap_cells": [],
+      "gap_rows": 0,
       "human_cells": [
         "canary",
         "merge_gate",
-        "proposer",
         "revert"
       ],
       "human_rows": 0,
@@ -1323,7 +1319,7 @@
       "key": "3:agent-coordinator",
       "last_proven": "2026-11-25T18:01:02Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.10-gbefda72bb36c; 36 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.10-gbefda72bb36c; 37 manifest ref(s)",
       "where": [
         "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
@@ -1338,6 +1334,7 @@
         "agents/coordinator/retro-argo.yaml",
         "agents/coordinator/review-argo.yaml",
         "agents/coordinator/specs-review-argo.yaml",
+        "agents/coordinator/tool-usage-index-argo.yaml",
         "agents/coordinator/transcripts-sync.yaml",
         "agents/coordinator/transcripts-viewer.yaml",
         "agents/coordinator/update-pr-argo.yaml",
@@ -2410,14 +2407,11 @@
     },
     {
       "class": 19,
-      "gap_columns": [
-        "deploy_edge",
-        "detector"
-      ],
+      "gap_columns": [],
       "key": "19:deuxfleurs/garage (backup LXC)",
       "last_proven": null,
       "name": "deuxfleurs/garage (backup LXC)",
-      "version": "v2.3.0",
+      "version": "v2.6.0",
       "where": [
         "ansible/group_vars/garage_backup.yml"
       ]
@@ -2428,7 +2422,7 @@
       "key": "20:deuxfleurs/garage (in-cluster chart)",
       "last_proven": "2026-11-13T17:17:47Z",
       "name": "deuxfleurs/garage (in-cluster chart)",
-      "version": "v2.5.0",
+      "version": "v2.6.0",
       "where": [
         "scripts/vendor-garage-chart.sh"
       ]

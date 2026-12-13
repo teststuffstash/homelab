@@ -38,6 +38,35 @@
     - { path: "{{ garage_dir }}/data", mode: "0750" }
     - { path: /etc/garage, mode: "0750" }
 
+# ---- a restore point before a version change ----
+# A Garage minor can be one-way (v2.5.0's notes: no downgrade), so the metadata is snapshotted by the
+# RUNNING (old) daemon before the new binary lands, and the snapshot is copied out of meta/snapshots/
+# (Garage's auto-snapshot keeps only the newest two there, so a 6h-old copy would be pruned by the time
+# a downgrade is needed). Only when the installed binary is not the pinned one: a re-run at the same
+# version reads the checksum and skips (changed=0, the box's confirm needs that). In --check the
+# shell task is skipped, so the box's drift and confirm reads stay read-only.
+- name: Read the installed binary's checksum
+  ansible.builtin.stat:
+    path: /usr/local/bin/garage
+    checksum_algorithm: sha256
+  register: garage_bin
+
+- name: Snapshot the metadata before the binary changes (fails the play if it does not land)
+  when: garage_bin.stat.exists and garage_bin.stat.checksum != garage_sha256
+  ansible.builtin.shell: |
+    set -eu
+    snaps={{ garage_dir }}/meta/snapshots
+    from=$(/usr/local/bin/garage --version | awk '{print $2}')
+    before=$(ls -1 "$snaps" 2>/dev/null | sort | tail -n1 || true)
+    garage -c /etc/garage/garage.toml meta snapshot
+    snap=$(ls -1 "$snaps" | sort | tail -n1)
+    if [ -z "$snap" ] || [ "$snap" = "$before" ]; then
+      echo "garage meta snapshot left no new snapshot in $snaps" >&2; exit 1
+    fi
+    mkdir -p {{ garage_dir }}/pre-upgrade
+    cp -a "$snaps/$snap" "{{ garage_dir }}/pre-upgrade/$from-$snap"
+    echo "{{ garage_dir }}/pre-upgrade/$from-$snap"
+
 - name: Install garage binary (checksum-pinned)
   ansible.builtin.get_url:
     url: "{{ garage_url }}"

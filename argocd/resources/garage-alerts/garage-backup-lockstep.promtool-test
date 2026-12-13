@@ -1,0 +1,115 @@
+# Behaviour of the garage-backup-lockstep group (garage-backup-lockstep.promtool-rules). Every case
+# derives its expectation from the rule text: the skew = a backup version the in-cluster pods do not
+# run, held 6h (for: 6h, 1m evaluation → pending from t=0, firing once 6h has elapsed); the absence
+# belt = no garage_build_info{job="garage-backup"} for 30m. Series shapes copy the live labels
+# (2026-12-13: job garage-metrics with pod/version; job garage-backup from the ScrapeConfig).
+rule_files:
+  - garage-backup-lockstep.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  # ── today's condition: in-cluster v2.6.0 on all three pods, the LXC still v2.3.0 ─────────────
+  - interval: 1m
+    name: "a backup behind the in-cluster release fires after 6h, labelled with the backup's version"
+    input_series:
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-0",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-1",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-2",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-backup",instance="192.168.2.73:3903",host="backup-garage",version="v2.3.0"}'
+        values: "1x420"
+    alert_rule_test:
+      # 5h59m of skew: still pending
+      - eval_time: 5h59m
+        alertname: GarageBackupVersionSkew
+        exp_alerts: []
+      - eval_time: 6h1m
+        alertname: GarageBackupVersionSkew
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              version: v2.3.0
+            exp_annotations:
+              summary: "The backup Garage LXC runs v2.3.0, which the in-cluster Garage does not run"
+              description: "The Longhorn/CNPG backup target (CT 220 @ 192.168.2.73) and the in-cluster Garage have run different releases for 6h. Git declares one (`ci` holds ansible/group_vars/garage_backup.yml's garage_version to GARAGE_CHART_TAG), so one side is not running master: compare both with garage_version (`count by (job, version) (garage_build_info)`). LXC on the old one → the box has not applied ansible/garage-backup.yml (apply_ansible.garage_backup): read the `management-apply` status on master and /var/lib/mgmt/apply/ansible/ on the box (a refusal names its reason; a STOP is MgmtAnsibleApplyStopped). In-cluster on the old one → the garage Application's sync and StatefulSet roll (paused sync, PDB held closed, a pod not Ready). docs/longhorn-backup.md, docs/garage.md §Upgrading."
+      # the backup IS scraped: its belt stays quiet
+      - eval_time: 6h1m
+        alertname: GarageBackupMetricsAbsent
+        exp_alerts: []
+
+  # ── an in-cluster rollout in flight: one pod on the new release, two on the backup's ─────────
+  - interval: 1m
+    name: "mid-rollout, a backup on the old in-cluster release is not a skew"
+    input_series:
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-0",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-1",version="v2.3.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-2",version="v2.3.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-backup",instance="192.168.2.73:3903",host="backup-garage",version="v2.3.0"}'
+        values: "1x420"
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: GarageBackupVersionSkew
+        exp_alerts: []
+
+  # ── lockstep held: same release on both sides ───────────────────────────────────────────────
+  - interval: 1m
+    name: "the same release on both sides never fires"
+    input_series:
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-0",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-1",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-2",version="v2.6.0"}'
+        values: "1x420"
+      - series: 'garage_build_info{job="garage-backup",instance="192.168.2.73:3903",host="backup-garage",version="v2.6.0"}'
+        values: "1x420"
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: GarageBackupVersionSkew
+        exp_alerts: []
+
+  # ── the in-cluster scrape is dead: no comparison, not a skew (GarageAdminMetricsAbsent's) ─────
+  - interval: 1m
+    name: "no in-cluster garage_build_info is not read as a skew"
+    input_series:
+      - series: 'garage_build_info{job="garage-backup",instance="192.168.2.73:3903",host="backup-garage",version="v2.3.0"}'
+        values: "1x420"
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: GarageBackupVersionSkew
+        exp_alerts: []
+
+  # ── the backup stops being scraped at t=60m (its series ends; staleness after 5m) ────────────
+  - interval: 1m
+    name: "the backup's version absent for 30m fires its belt"
+    input_series:
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-0",version="v2.6.0"}'
+        values: "1x180"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-1",version="v2.6.0"}'
+        values: "1x180"
+      - series: 'garage_build_info{job="garage-metrics",namespace="garage",pod="garage-2",version="v2.6.0"}'
+        values: "1x180"
+      - series: 'garage_build_info{job="garage-backup",instance="192.168.2.73:3903",host="backup-garage",version="v2.6.0"}'
+        values: "1x60"
+    alert_rule_test:
+      # last sample at 60m, absent from ~65m (lookback 5m); +30m for → not yet at 90m, firing by 100m
+      - eval_time: 90m
+        alertname: GarageBackupMetricsAbsent
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: GarageBackupMetricsAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              job: garage-backup
+            exp_annotations:
+              summary: "The backup Garage's version is not scraped — GarageBackupVersionSkew is blind"
+              description: "garage_build_info{job=\"garage-backup\"} has been absent for 30m, so the lockstep detector (GarageBackupVersionSkew) cannot fire. `up{job=\"garage-backup\"}` 0 with LonghornBackupTargetDown firing = the LXC or its Garage is down (`pct status 220` on nx-02, then `systemctl status garage`); `up` 1 = the family is gone (a metric rename in a new release, or the keep rule in argocd/resources/longhorn-backup/scrapeconfig.yaml); no `up` series = the ScrapeConfig is not loaded (its `release` label)."

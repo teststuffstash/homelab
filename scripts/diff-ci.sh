@@ -66,11 +66,13 @@ MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root
 # precision is only worth chasing on the expensive rows (the two heavies + the self-tests
 # scoped to their deployment dir).
 MAP=(
-  "argocd-validate-pins:^(argocd/|scripts/(argocd-validate-pins|vendor-garage-chart)\\.sh$)"
+  # + the backup Garage LXC's version: vendor-garage-chart.sh --verify holds it to the in-cluster pin
+  "argocd-validate-pins:^(argocd/|scripts/(argocd-validate-pins|vendor-garage-chart)\\.sh$|ansible/group_vars/garage_backup\\.yml$)"
   # report-only workload standards over every Application's RENDERED manifests (charts included —
   # iac-lane.md L0b's render pass, standing alone): the vendored+local policies, the checker, and
   # everything the ArgoCD layer applies. Exit 0 in --report mode; no ci.yaml step yet (operator-direct).
-  "component-check:^(argocd/|policy/component/|scripts/(component-check|vendor-kyverno-policies|vendor-garage-chart)\.sh$)"
+  # (+ the backup LXC's group_vars: vendor-garage-chart.sh --check is what proves garage_sha256)
+  "component-check:^(argocd/|policy/component/|scripts/(component-check|vendor-kyverno-policies|vendor-garage-chart)\.sh$|ansible/group_vars/garage_backup\.yml$)"
   "manifest-lint:^argocd/"
   "agentstack-rbac-lint:^argocd/resources/(agentstack|crossplane)/"
   "sentinel-smoke:^(policy/iac(-audit)?/|scripts/iac-sentinel(-test)?\.sh|scripts/iac-policy-test\.sh|scripts/fixtures/iac-policy/|devbox\.(json|lock)$)"
