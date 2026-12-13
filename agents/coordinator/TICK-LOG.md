@@ -16451,3 +16451,116 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   `seat-1797108424-2220` 20:47→20:48Z, proof 40/40, four sites switched via #4432 (`--repo` filter + row flips).
   oracle-fleet#1189 merged (user detection); #4434 + oracle-iac#1247 open at wind-down.
 - ~18:40Z a host `apt update` killed every container; /tmp clones lost, nothing pushed was lost, subagent resumed.
+
+## 2026-12-11 08:00Z → 10:00Z — second jail: feed retro, launch and intake islands (filed from seat handoff 20261211-1000)
+
+- Operator: "retro, launch and one more island besides scan/gateway — make sure they build something today and tomorrow".
+- launch (one leg per owner per day; #4310/#4311 waits ended 07:05Z) → hand `argo submit --from cronworkflow/island-intake
+  -p island=launch` (island-intake-xgxtt, Succeeded): #4328 + #4329 queued; `devbox run ring platform`.
+- retro idle since Goal #3482 (11-24) → seat-dispatched sitting, two lenses, repair: owners #4326 (cell.md), #3730
+  (findings.md); queued #3481 (ride-logs world), #4330 (RETRO-FINDINGS-IDENTITY), #4327 (REPORT-FLOOR, blockedBy #3481).
+  The sitting ruled #3481's operator ask itself (r12 claude cell run log may be recorded; credential grep 0); told to the
+  operator, no objection by wind-down.
+- intake island (no work item, facts file or selector row) → sitting: chain #4334 → #4335 → #4336 behind #4331 (claim
+  extraSpecs line → PR #4338, merged; #4331 closed); seat items #4332 (ci.yaml step, operator-direct) and #4333 (facts file +
+  selector row).
+- A Workflow (5 agents) ran the retro lenses without the operator's opt-in; said so to the operator.
+
+## 2026-12-11 21:40Z → 2026-12-12 01:00Z — second jail: night feed for every island, stalled PRs (filed from seat handoff 20261212-0100)
+
+- Every island IDLE at 21:43Z (last ride 10:45Z) → hand `argo submit --from cronworkflow/island-intake` island=all
+  (island-intake-65q7j). gateway: #4318 closed. retro: #4367/#4368 queued + merged (#4370, #4372), #4369 → #4371. launch:
+  refused by INTAKE_DAILY_MAX=2. scan: "0 of 2 input(s) ruled" — the sitting ended its turn with two background
+  subagents and print mode stopped them → #4366 (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` on sitting.sh author/repair),
+  merged 22:50Z; not yet proven live (no sitting read for a `stopping them` line).
+- After the cap reset, 00:05Z hand sittings scan (island-intake-s7dsr) + launch (island-intake-fvhkn): scan queued #4321
+  #4377 #4378; launch #4375 queued, #4374 in review.
+- #4322 (Goal #4305 assembly) DIRTY since 07:56Z → master merged into the goal branch (7e7ce319); operator-ordered
+  codeowner read, merged 22:22Z inside window seat-1797026730-7908 (closed clean 23:39Z). Live:
+  `scan_island_member_last_run_timestamp_seconds{member="dispatch",impl="new",repo="platform"}` 23:38Z, erred 0.
+- #4325 (old scan: struck goal child decided from its goal base): operator-ordered read, merged 22:08Z; the island has no
+  code for that family — comment on #3448.
+- agent-runtime#198 (devbox lock major, CR twice "hold ripgrep at 15.2.0") → agent-runtime#206 pins ripgrep@15.2.0, merged
+  21:56Z. Class cause → homelab#4362 (armed major with CHANGES_REQUESTED has no actor in the `unarmed-major` pick).
+- Intake island: #4333 built as PR #4364; its step 5 (gap source reads only the root index) → #4365.
+
+## 2026-12-12 ~18:00Z → 22:00Z — second jail: island progress, intake fed, ripgrep known issue (filed from seat handoff 20261212-2200)
+
+- 18:09Z island read (`pipeline.sh` × 10): every island idle since 08:01Z, six legs merged after the 05:00Z sitting
+  (#4385 #4386 #4389 #4390 #4393/#4397 #4394/#4399), every parked parent waits on a closed issue → idle-by-cadence.
+- #4364 (intake selector row) was red since 00:15Z, not codeowner-parked: two nine-island lists in
+  `islands/intake/tests/island-intake-test.sh` lacked `intake` → fixed (2e84d258), 439/439, merged 18:31Z.
+- #4382 (#4377) wedged 16h: fix round on a stale base went CONFLICTING → no CI → no re-review, while the old scan's
+  merge-conflict clause skips CHANGES_REQUESTED PRs — second live case of the #3841 deadlock (#3846 fixed it in the island
+  spec only). Master merged by hand (bbcb31f6) → re-review → fix round → merged.
+- #4406: agent-running coordinator panels matched `coordinator-[0-9]{6}` (0 pods in 2 d; item sessions are
+  `coordinator-<repo>-<issue|pr>-<n>`) → regex fixed, merged 20:58Z; the box applies it.
+- Operator ruling: an Islands dashboard owned by the intake island → #4407 → hand sitting island-intake-w962c (intake's
+  first) → Goal #4409 + #4412–#4415; #4395 ruled `seat`.
+- ripgrep: 1,209 sessions / 4,424 greps / 0 rg searches → operator: known issue, not a hand pin → agent-runtime#207
+  (unpin + `agent-base/known-issues.json`, merged) + homelab#4429 (devbox-update KNOWN ISSUES step, open).
+- Operator ruling: the reviewer gets a precomputed tool-usage index, not a transcript read key → #4428 (agent-loop island).
+
+## 2026-12-12 evening — second jail: token-heavy, low-CI batch (filed from seat handoff 20261212-2323)
+
+- Operator at 60 % weekly usage: "what needs lots of tokens without much CI or input from me?" → seven seat subagents in
+  scratchpad clones, then five more at 64 %. Merged: #4408 (FU-205 spike `docs/spikes/wan-upstream-accounting.md`),
+  #4411 (skill-retro-scan `-newermt` under bfs), #4410 (FU-327, 23:22Z), #4416 (FU-291 measurement), #4417 (FU-164 doc-heat
+  v1 + context-repos sweep; the 4.1 GB transcript download deleted), #4418 (FU-303 etcd slow-fsync belt; additive, no
+  window), #4424 (FU-255), #4423 (FU-268 leg 2), #4426 (FU-284 leg a), #4427 (docs comb, 46 files), #4425 (FU-185 scripts/
+  burn-down, merged 2026-12-13 00:18Z). FU-287 option (a) pushed as branch `fix/fu287-oops-restart-refire` only (operator's
+  call: hostPath + root init + PolicyException, rolls alloy on 14 nodes).
+- Updater churn: 9 merges re-merged master into open PRs and cancelled their `ci`; #4425/#4427 lost ~1 h each. One
+  subagent branch was cut from the clone's master (carrying the shared checkout's unpushed bookkeeping) — caught before
+  push, cherry-picked onto origin/master.
+- FU-255 inventory (2026-12-12): exposed = cold pull under a bounded timeout. Left: `playwright/python:v1.62.0` via
+  mirror-mcr in `gateway-specs-site-e2e` (digest identical on mirror and mcr; needs a `PLAYWRIGHT_VERSION` Renovate
+  customManager first — operator-direct; oracle-fleet `static-site-check.sh` same shape). Hand-run only, left:
+  `scripts/jail-cluster-smoke.sh` (k3s/busybox), `tests/kind-kargo/e2e.sh` (httpd). Kubelet CronJobs: node-fstrim alpine
+  PINNED (#4424); registry-gc skipped (node-pinned, must match registry-fs); chart Jobs left. Long-running floating tags
+  (pinning rolls each, proposals only): ARC `docker:29.6.2-dind` (pin-only-lint guarded, needs a manager), unifi
+  `alpine:3.24` with `imagePullPolicy: Always`, forgejo-runner `docker:29-dind`, HA `:stable`, garage busybox init,
+  kube-prometheus busybox/aws-cli, `python:3.15-slim` (github-exporter, openrouter-proxy), nginx/registry/alloy/loki/otel.
+  `dependency-coverage --check` is stale on master (CI does not run it).
+- FU-185 agents/** proposals (46 findings, human tier, clause files need replay fixtures — ADR-103): possibly real —
+  masked `token()` failure in specs-reviewer-session.sh (SC2155), dead `wmodel`/`needs_cause_repost`/`dispatch_succeeded`
+  in coordinator-scan.sh (first two may be lost wiring), re-review.sh `half_avail`, retro-session.sh swallowing an
+  unreadable retros dir; plus mechanical shell directives / disables / dead locals.
+- Filing (primary): 10 STALE-ARCHIVE entries deleted (FU-218 161 316 152 202 281 131 210 204 051; one TODO-shaped ref
+  scrubbed — ride-latency-breakdown.md `Tracked by` FU-218 → ADR-159 doc). FU-326 NO-BACKLINK cleared by #4427 itself.
+- Dropped: fu-new "maintenance-window-self-test timing flake" — one sighting, its next action is conditional on a second
+  (THE BAR test 2; memory merge-path-floor) — a deflake is a subagent build if it resights. Gap "pr-wait misses a PR-body
+  edit after CHANGES_REQUESTED and reads an older per-reviewer verdict" (#4427) is script work, not a skill gap — relayed
+  to the seat as a build.
+
+## 2026-12-12 late → 2026-12-13 — second jail: platform security re-review + outsider-input fixes (filed from seat handoff 20261212-2350)
+
+- Operator /second-jail: "run security reviews subagents on all of the platform in a systematic way, store results in
+  teststuff repo not in public github" → 9 read-only reviewer subagents (no live probing) re-verified the 2026-10-24
+  review's surfaces and the new ones at homelab 119a12b85; a 10th consolidated → the PRIVATE teststuff repo
+  `docs/homelab-security-review-2026-12/` (cfed239). Totals: prior 4 fixed / 28 partial / 76 open; new 1 critical /
+  14 high / 22 medium / 25 low; 110 merged rows, 84 untracked. Details stay private until fixed.
+- Internet-reachable subset: the only outsider paths were fork PRs reaching the management box's unattended judges and
+  outsider issues reaching intake; zero PRs/issues ever from non-org accounts (positive control 3121 PRs).
+  → #4437 (both box timers judge only same-repo heads; mgmt-router-test 66/66), merged, live on the box's next pull.
+  → operator set homelab's issue + PR creation to collaborators-only by hand (read back COLLABORATORS_ONLY);
+  #4438 makes `scripts/github-tf.sh` set both policies on every public repo after apply, merged — takes effect on
+  the next host `github-tofu apply`.
+- Filing (primary): FU-331 minted (verdict sandbox egress, non-exploitable text). The "secret scanning + push
+  protection off on public repos" fu-new was held by fu-mint-gate as a bounded build: enable both for public repos in
+  `tofu/github` (PR) so the same host `github-tofu apply` that spreads #4438 carries it — relayed to the seat.
+
+## 2026-12-13 — primary seat: handoffs filed, facts pass, attended maintenance
+
+- Handoffs: five second-jail `seat/` files filed by a subagent (51c22dd37…930a8b5ca; FU-331 minted, FU-327 archived). Stack inboxes empty.
+- FU-330 oracle-fleet leg: #4434 merged → oracle-iac#1247 armed + merged; ExternalSecret reads REGISTRY_PUSH_TOKEN_ORACLE_FLEET; operator ran host github-secrets-sync.
+- Trim cadence verdict: keep hourly (#4455; matched-load p50 52 → 28 ms; the saturation-minute rise is the trims' own busy time, :44–:59).
+- Cloudflare: #4456 expires_on → 2028-01-01; operator renewed the mint-root (→ 2027-12-13) and applied on the host (4 changed; first run hit a stale shared checkout, behind origin by 3). jail_read_all catalog change still unreviewed.
+- GitHub: #4457 secret scanning on managed public repos, #4460 the after-apply loop for unmanaged ones (claude-jail, xrdsst, idp-login); operator applied #4438's creation policies (13 repos). #4459: TF_ENCRYPTION declares the unencrypted method only with its fallback (warning gone; throwaway-root test).
+- Garage v2.6.0 (#4233) in window seat-1797174829-3089: preflight (3 snapshots + repair) → merge (two updater-churn ci restarts) → roll → verify confirmed; check clean, closed 16:35Z.
+- Stuck ARC runner vq6sm deleted in window seat-1797178508-9846 (cause: listener blocks on GetJobMessageAsync after ack, 2nd sighting; FU-283 extended with the sharper belt proposal). maxRunners 12: busy never exceeded 8 since; untested under load.
+- Router BACKUP leg: #4458 `on` (two doc-currency review rounds); hand-started mgmt-router-firmware 16:30Z → opnsense-pve 26.7.5 → 26.7.11p1 CONFIRMED 16:37Z; `check pve` ok, .70 MASTER / .71 BACKUP.
+- Subagents in flight at entry time: #4299 rebase (Component carries master's tags, render-diff), FU-328 scratch → tmpfs PR.
+- 2026-12-13 evening — FU-328 tmpfs: #4461 + #4462 (Sensors rolled in window seat-1797180466-2469) + #4463 (guarded; seat-reviewed, operator admin-merged) — first sentinel run on tmpfs: disk writes 401 → 1 MiB, WS 313 MiB/1Gi. #4299 agent-images Component merged in the same window (island-intake agent-base → 2026.12.12, lease reader → 2026.12.10; chart-revert healthy); operator owes CODEOWNERS:104/125/128, .agents/review.md:39, .agents/fix.yaml:119, tofu/github/variables.tf:97.
+- Backup Garage lockstep (operator ask): #4464 (gate in vendor-garage-chart.sh --verify, rewrite of the backup pin, apply_ansible.garage_backup `on`, pre-swap meta snapshot, GarageBackupVersionSkew/MetricsAbsent, bucket cnpg-agent-egress for the second session's #4477) + #4486 renovate fileFilters (operator-ordered direct, seat-reviewed, admin-merged). First box bracket 19:18Z refused: lease name `upgrade-lease-ansible-garage_backup` not RFC 1123 → #4485 (ans_lease_name, 3 review rounds for the doc copies). 19:43Z bracket: snapshot v2.3.0-2026-12-13T19:43:25Z, APPLY changed=5, confirm clean, CONFIRMED 310c30ae. Backup on v2.6.0, healthy. cnpg-agent-egress key → wallet cnpg-backup-agent-egress-{key-id,secret} + Infisical CNPG_BACKUP_AGENT_EGRESS_{KEY_ID,SECRET} (read back identical).
+- 2026-12-13 late — scan island cadence (operator: faster this week, then slow down, then a ring from the scan island instead of a cron). Finding: #3448 is cut one slice at a time because each sitting builds and compares on master before writing the next body; 11 slices of 35–80 min in 105 h (12-08 → 12-13), the lane ~10% busy; the eight PRs since 12-10 were approved first time, so "the page text the review leaves" was not a real wait. #4479: hourly ticks 00–04Z + 08–23Z walking `INTAKE_HOURLY_ISLANDS` (scan) only, `concurrencyPolicy: Allow` + mutexes `island-intake-sitting` / `island-intake-experiments` (two review rounds: Forbid would skip the 05Z walk; experiment reads could double-comment), `INTAKE_DAILY_MAX` 2 → 6 (counts sittings whose session ran). #4441 (Goal #4409 assembly): seat merge push `6333e4db`, merged on the two bot approvals; #4482 its production leg, CronWorkflow `island-intake-pipeline` */15 (first run 88k25: 10 islands probe_ok, publish 65 s old). #4487: the wait source holds a stale re-read while a part with `Origin: #<parent>` is queued / in-progress / review (`stale_held`). Observed: hand sitting kvvdz 18:20–19:12Z cut #4483 + #4484; 19:00Z tick queued on the mutex, no inputs; 20:00Z tick (Loki, tenant agent-coordinator): `#3448 stale held parts still moving: #4484`, no session.
