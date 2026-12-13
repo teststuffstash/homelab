@@ -431,6 +431,34 @@ records the purge removed; `left?` = the records after it.
 | captures on a file store | `sqlite` | `3` | `r0, r1, r2` | `2` | `1` |
 | the same captures on a shared database read the same | `postgres` | `3` | `r0, r1, r2` | `2` | `1` |
 
+#### The shared-state operations
+
+What the admission's shared state is read and written through (Goal homelab#4465 pin 3 —
+[GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas),
+[GW-CODEX-HEADROOM](openai-responses.md#gw-codex-headroom),
+[GW-RAIL-CODEX §Opaque turn state](openai-responses.md#opaque-turn-state)). Three `cooled` marks are
+set: `r:m:p1` until 1500, `r:m:p2` until 1600, `r:mx:p1` until 1700; then `cooled r:m:p1` and
+`latched r` (never set) are cleared together. The anthropic `5h` utilization is written as 0.5
+(resets 2000) seen at 100, then as 0.9 (resets 2100) seen at 90. A `codex` headroom snapshot is
+offered four times, observed at 10, 10, 5, 20. With a bound of 2 sessions, session `s1` begins turn
+`t1` of account `a`, installs `v1`, then `v2`, and begins `t1` again; sessions `s2` and `s3` then begin
+`t1`, and `s1` begins `t1` once more.
+
+Legend: `prefixed?` = the `cooled` marks whose key starts with `r:m:` (`r:mx:p1` does not);
+`cleared?` = the marks the clear removed, as `kind key until` (the never-set latch removes nothing);
+`reading?` = the stored `5h` reading as `window utilization resets_at seen_at` — a reading seen
+earlier than the stored one never replaces it; `headroom_writes?` = each offer's answer (`true` =
+stored, `false` = not strictly newer than the stored snapshot) and the stored `observed_at` after;
+`turn_state?` = the state each of `s1`'s four calls answers (`none` = no state bound) — the first value
+installed in a turn wins; `evicted?` = the session rows left after `s3` begins, and the state `s1`
+finds on its last begin — the least recently used row (`s1`) is evicted past the bound, so it begins
+again with none.
+
+| description | store | prefixed? | cleared? | reading? | headroom_writes? | turn_state? | evicted? |
+|---|---|---|---|---|---|---|---|
+| the shared-state operations on a file store | `sqlite` | `r:m:p1, r:m:p2` | `cooled r:m:p1 1500` | `5h 0.5 2000 100` | `true, false, false, true · stored 20` | `none, v1, v1, v1` | `2, none` |
+| the same shared-state operations on a shared database read the same | `postgres` | `r:m:p1, r:m:p2` | `cooled r:m:p1 1500` | `5h 0.5 2000 100` | `true, false, false, true · stored 20` | `none, v1, v1, v1` | `2, none` |
+
 #### One cap across processes
 
 Legend: `store` = the backend; `cap` = the rail's `max_sessions`; `contenders` = separate `Store`

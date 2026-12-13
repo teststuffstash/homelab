@@ -25,6 +25,7 @@ from agent_gateway.codex_usage import OUTCOMES, UsagePoll, translate
 from agent_gateway.config import Policy, PolicyError
 from agent_gateway.metrics import POLL_OUTCOMES, Metrics
 from agent_gateway.oauth import Record
+from agent_gateway.store import Store as GatewayStore
 
 from ._codex_rows import expect, joined, row, verdicts
 from ._codex_world import ACCOUNT, CODEX_BASE, CODEX_POLICY, MemoryStore, creds
@@ -69,7 +70,8 @@ class FakeUsage:
 
 def _rail(clock, store=None, exchange=None):
     policy = Policy.load(CODEX_POLICY).rails["codex"]
-    return CodexRail(policy, clock, CodexBackend(store, exchange) if store is not None else None, CODEX_BASE)
+    return CodexRail(policy, clock, CodexBackend(store, exchange) if store is not None else None, CODEX_BASE,
+                     GatewayStore(":memory:"))
 
 
 @pytest.fixture

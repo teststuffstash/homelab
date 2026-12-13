@@ -232,6 +232,17 @@ async def codex_app(settings, codex_policy, secrets, store, codex_transport, clo
 
 
 @pytest.fixture
+def codex_replicas(settings, codex_policy, secrets, codex_transport, clock, reviews, pods, codex_store, exchange):
+    """`async with codex_replicas() as ((app A, client A), (app B, client B))` — the `policy-codex` world on two
+    replicas (tests/_replicas.py): one fake backend, one credential record, one Postgres database."""
+    from ._replicas import two_replicas
+
+    s = dataclasses.replace(settings, upstreams={**settings.upstreams, "codex": CODEX_BASE})
+    return lambda: two_replicas(s, codex_transport, policy=codex_policy, secrets=secrets, clock=clock, reviews=reviews, pods=pods,
+                                codex_backend=CodexBackend(codex_store, exchange))
+
+
+@pytest.fixture
 async def codex_gw(codex_app):
     from .conftest import ObservedAsyncClient
 

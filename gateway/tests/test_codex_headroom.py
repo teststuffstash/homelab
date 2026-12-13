@@ -18,6 +18,7 @@ import pytest
 from agent_gateway.config import Policy
 from agent_gateway.headroom import Headroom, ReportError
 from agent_gateway.metrics import Metrics
+from agent_gateway.store import Store
 
 from ._codex_rows import expect, row, verdicts
 from ._codex_world import CODEX_POLICY, fresh_report, observe
@@ -47,7 +48,7 @@ def _report(at=T - 10, used=(20, 64), limited=False, source="poll", resets=(T + 
 
 
 def _room(clock=None) -> Headroom:
-    return Headroom(clock or _Clock(), _policy())
+    return Headroom(clock or _Clock(), _policy(), Store(":memory:"), "codex")
 
 
 def _snapshot(room: Headroom) -> str:
@@ -74,7 +75,9 @@ LAST = "poll, T−10, 20 % / 64 %"
 @pytest.mark.parametrize(("last_accepted", "report", "expected_accepted", "expected_snapshot", "expected_verdict"), [
     pytest.param("none", LAST, "accepted", "0.2 / 0.64", "admit", id="a fresh two-window report admits and normalises"),
     pytest.param("none", "none", "—", "none", "quota-unknown", id="no report yet is unknown"),
-    pytest.param(f"{LAST} (on the old instance)", "none", "—", "none", "quota-unknown", id="a gateway restart forgets"),
+    pytest.param(f"{LAST} (on the old instance, the same store)", "none", "—", "0.2 / 0.64", "admit", id="a gateway restart on the same store keeps the snapshot"),
+    pytest.param(f"{LAST} (on the old instance, its own :memory: store)", "none", "—", "none", "quota-unknown",
+                 id="a restart onto a fresh memory store forgets ⚖"),
     pytest.param(LAST, "poll, T−10 / T−11 / T−110, 20 % / 64 %, limited", "quota-out-of-order", "0.2 / 0.64", "admit", id="an equal or older timestamp cannot overwrite"),
     pytest.param(LAST, "jail, T−1, 20 % / 64 %, limited", "accepted", "0.2 / 0.64, limited", "quota-limited", id="a newer report from another source replaces"),
 ])
@@ -85,8 +88,10 @@ def test_report_replaces(last_accepted, report, expected_accepted, expected_snap
     clock = _Clock()
     room = _room(clock)
     with given(f"last_accepted {last_accepted}"):
-        if last_accepted.endswith("(on the old instance)"):
-            _room(clock).observe(_report())  # the old instance; `room` is the restarted one
+        if last_accepted.endswith("(on the old instance, the same store)"):
+            Headroom(clock, room.policy, room.store, room.rail).observe(_report())  # the old instance; `room` is the restarted one
+        elif last_accepted.endswith("(on the old instance, its own :memory: store)"):
+            _room(clock).observe(_report())  # the old instance, on a store `room` does not share
         elif last_accepted != "none":
             room.observe(_report())
     with when(f"observe report {report}"):
@@ -248,7 +253,7 @@ def test_window_label(profile, expected_labels):
     minutes = [int(m) for m in profile.split(", ")]
     m = Metrics(("platform",))
     with given(f"policy profile: rails.codex.headroom.windows_minutes = {minutes}"):
-        room = Headroom(_Clock(), dataclasses.replace(_policy(), windows=tuple(minutes)))
+        room = Headroom(_Clock(), dataclasses.replace(_policy(), windows=tuple(minutes)), Store(":memory:"), "codex")
         room.on_accept = lambda snapshot: m.subscription_report("codex", snapshot.windows)  # app.py's binding
     report = {"observed_at": T - 10, "source": "poll", "limited": False,
               "windows": [{"used_percent": 20 + i, "resets_at": T + 1000 * (i + 1), "window_minutes": n}

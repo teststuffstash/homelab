@@ -127,3 +127,47 @@ async def test_delayed_old_turn(codex_app, codex_gw, codex_upstream, clock, sequ
     with then("the backend saw the turns in the order old, new; the refusal is 400 turn-state-invalid"):
         assert order == ["old", "new"]
         assert got["error"] == "turn-state-invalid"
+
+
+# -- across replicas (Goal homelab#4465 pin 3: the turn state is the store's) ------------------------------
+REPLICA_SEQUENCES = {  # the `sequence` cell → (the replica the replay goes to, another session?, a next turn on B first?)
+    "issue on A, replay on B": ("B", False, False),
+    "issue on A, cross-session replay on B": ("B", True, False),
+    "issue on A, next turn on B, replay on A": ("A", False, True),
+}
+
+
+@pytest.mark.parametrize(("sequence", "expected_client_state", "expected_replay", "expected_backend_calls"), [
+    pytest.param("issue on A, replay on B", "the issued state", "accepted", 2, id="turn 2 served by a second replica carries turn 1's state"),
+    pytest.param("issue on A, cross-session replay on B", "the issued state", "refused", 1, id="another session on the second replica"),
+    # turn 1 on A (call 1), turn 'next' on B (call 2) clears the state; the replay on A is refused (no call)
+    pytest.param("issue on A, next turn on B, replay on A", "the issued state", "refused", 2,
+                 id="a new turn on the second replica clears the state for the first"),
+])
+async def test_bound_state_across_replicas(codex_replicas, codex_upstream, clock, sequence, expected_client_state, expected_replay,
+                                           expected_backend_calls):
+    world("policy-codex", "upstream-ok")
+    row(sequence=sequence, expected_client_state=expected_client_state, expected_replay=expected_replay,
+        expected_backend_calls=expected_backend_calls)
+    replay_on, other_session, next_turn_on_b = REPLICA_SEQUENCES[sequence]
+    async with codex_replicas() as ((a, gw_a), (_b, gw_b)):
+        doc = await admitted(a, gw_a, clock)
+        received = await _first_turn(gw_a, doc, codex_upstream, STATE)
+        codex_upstream.response_headers = {}
+        replay_doc = doc
+        if other_session:
+            with given("a SECOND codex session, admitted through B on the same headroom"):
+                with quiet():
+                    replay_doc = await codex_session(gw_b)
+        if next_turn_on_b:
+            with given("the session's next turn 'next', served by B (the backend issues no state)"), quiet():
+                await ride(gw_b, doc, turn("next"), label="the session's next turn, served by B")
+        calls_before = len(codex_upstream.calls)
+        r = await ride(gw_a if replay_on == "A" else gw_b, replay_doc, turn("dummy-turn"), {HEADER: STATE},
+                       label=f"sequence {sequence}: replay the issued state in turn 'dummy-turn' on {replay_on}")
+    got = _replay(codex_upstream, r, calls_before)
+    verdicts(
+        client_state=(_client_state(received), expected_client_state),
+        replay=(got["outcome"], expected_replay),
+        backend_calls=(got["backend_calls"], expected_backend_calls),
+    )
