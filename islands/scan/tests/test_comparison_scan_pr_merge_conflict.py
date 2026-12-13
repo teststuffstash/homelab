@@ -92,12 +92,12 @@ def test_a_ruling_names_a_case_of_the_family():
 
 def test_the_decisions_are_the_predicted_ones():
     assert {c.name: (result(c).old, result(c).new) for c in CASES} == {
-        "clause/502": ("seat-authored", "no line"),
+        "clause/502": ("seat-authored", "seat-authored"),
         "clause/600": ("unit", "unit"),
-        "clause/601": ("no line", "unit"),
-        "clause/602": ("no line", "unit"),
+        "clause/601": ("no line", "no line"),
+        "clause/602": ("no line", "no line"),
         "debounced/600": ("debounced", "unit"),
-        "null-author/603": ("null author", "no line"),
+        "null-author/603": ("null author", "null author"),
         "source-issue-blocked/700": ("source issue blocked", "unit"),
     }
 

@@ -145,6 +145,10 @@ def new_decision(case: Case, run) -> str | None:
         return "unit"
     if out == f"report merge-conflict-blocked {REPO}#{n}\n":
         return "blocked"
+    if out == f"report merge-conflict-seat-authored {REPO}#{n}\n":
+        return "seat-authored"
+    if out == f"report merge-conflict-null-author {REPO}#{n}\n":
+        return "null author"
     return None
 
 

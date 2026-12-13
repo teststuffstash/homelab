@@ -85,7 +85,7 @@ A recorded pushgateway world holds the answer of the pushgateway's `GET /metrics
 | `c4c5-pod-liveness/<case>` (`both-issues`, `probe-fail`) | `c4c5-pod-liveness` | two `agent/in-progress` issues with no open PR, #100 with a live worker pod and #101 without / the same board with the worker pod read failing |
 | `arbitrate/<case>` (`no-op-after-directive-cr-first`, `no-op-after-directive-cr-rerun-spent`) | `arbitrate` | a CHANGES_REQUESTED pull request with an `ARBITRATE:` directive and one no-op round after it, without / with the `kind=noop-rerun` event already written, as the row's state cell states it |
 | `coordinator-pick-rail/<case>` (`anthropic`, `go`, `go-goal-lane`, `both`) | `coordinator-pick-rail` | per case, a stub of `subscription-latch.sh` that answers as the row's `latch` cell states; no stack is placed by the case |
-| `verdict` / `inert` | `c4c5-infeasible` | an `AGENT_INFEASIBLE:` line as the first characters of a comment / quoted mid-body |
+| `verdict` / `inert` | `c4c5-infeasible` | an `AGENT_INFEASIBLE:` line as the first characters of a comment / quoted mid-body, in each on #66, an `agent/in-progress` issue with no worker pod and no open pull request |
 | `line1` | `blocked-on-anchor` | a `blocked-on:` marker on the ruling comment's first line |
 | `open-pre`, `terminal` | `goal` | an open Goal before its checkpoint with bare / dispositioned members / a closed Goal |
 | `homelab-278-tree`, `circles-constructed-parents` | `goal-ancestor` | a recorded deep tree (Goal #278) / constructed parent chains with and without `Budget:` |
