@@ -33,6 +33,7 @@ inspects, the per-rail upstream contract and the error envelope; the service **i
 | [GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve) (owned there) | `input.body.model` | `model-not-session` | linked |
 | [GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary) (owned there) | `input.headers.authorization`, `input.headers.x-api-key` | `session-unknown`, `session-expired`, `session-released`, `credential-unresolved`, `credential-transient`, `upstream-auth`, `upstream-refused`, `upstream-edge-refused`, `header-refused` | linked |
 | [GW-SESSIONS-RELEASE](sessions.md#gw-sessions-release) (owned there) | `input.headers.authorization` | `session-expired`, `session-released` | linked |
+| [GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage) (owned there) | `errors.store-unavailable` | `store-unavailable` | linked — a store outage does not end an admitted ride on this dialect either; its rows ride this path |
 | [GW-CRED-RESOLVE](sessions.md#gw-cred-resolve) (owned there) | `upstream.*.auth` | `credential-unresolved`, `credential-transient` | linked |
 
 ## Flow overview

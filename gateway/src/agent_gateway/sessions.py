@@ -56,6 +56,7 @@ from .pull import (
     TokenReviewer,
     identity_mismatch,
 )
+from .ridecache import RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
 
@@ -279,6 +280,8 @@ class SessionService:
         self.codex = None  # a codex.CodexRail when the policy declares the rail (GW-CODEX-HEADROOM)
         self.go_headroom: Headroom | None = None  # the Go rail's account headroom when its policy declares one (app.py hands it in)
         self.outcomes = Outcomes(store, metrics, policy.outcome_window_s, clock)  # GW-SESSIONS-OUTCOME
+        # GW-STORE-OUTAGE: the session cache, the request buffer and the outage flag (per pod)
+        self.ride = RideCache(store, clock, on_drop=metrics.store_buffer_dropped)
         self.providers: EndpointSnapshot | None = None  # GW-RAIL-OPENROUTER: the endpoint snapshot (app.py hands it in)
         self.codex_catalog = None  # a codex_catalog.CodexCatalog: the codex ids' entry states + the canary gate (app.py hands it in)
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
@@ -400,7 +403,7 @@ class SessionService:
         # refused — and this one admitted. Never two live sessions for one attempt.
         for dup in self.store.active_duplicates(adm.stack.name, adm.task, adm.round, adm.attempt, adm.caller,
                                                 adm.bind.pod if adm.bind else None, self.clock()):
-            self.store.release(dup, self.clock(), reason="superseded")
+            self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
         struck_models, struck_cells, struck_harnesses = self._struck(adm)
@@ -966,18 +969,30 @@ class SessionService:
             gone = st.state in ("gone", "terminal") or (
                 st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
             if gone:
-                self.store.release(row.id, now, reason="pod-gone")
+                self._released(self.store.release(row.id, now, reason="pod-gone"))
                 self.metrics.session_reaped(row.rail)
                 reaped += 1
                 log.warning("session: reaped id=%s rail=%s — pod %s/%s is %s", row.id, row.rail, row.live_namespace,
                             row.live_pod, st.state if st.state != "running" else "a different pod (uid)")
         return reaped
 
-    def authenticate(self, token: str | None) -> tuple[Session | None, str | None]:
-        """Data-plane auth: (session, None) or (None, typed 401 code)."""
+    def _released(self, row: Session | None) -> None:
+        """A release this pod saw (DELETE, superseded, pod-gone): the session cache holds the released row (GW-STORE-OUTAGE)."""
+        if row is not None:
+            self.ride.seen(row)
+
+    def authenticate(self, token: str | None, cached: bool = False) -> tuple[Session | None, str | None]:
+        """Data-plane auth: (session, None) or (None, typed 401 code). `cached` (the anthropic and openai
+        dialects' data plane, GW-STORE-OUTAGE): read through the session cache — a store that does not answer
+        serves the row this pod last saw, and a token the cache lacks answers `store-unavailable` (503)."""
         if not token or not token.startswith(TOKEN_PREFIX):
             return None, "session-unknown"
-        row = self.store.get_by_token_hash(token_hash(token))
+        if cached:
+            row, answered = self.ride.lookup(token_hash(token))
+            if not answered:
+                return None, "store-unavailable"
+        else:
+            row = self.store.get_by_token_hash(token_hash(token))
         if row is None:
             return None, "session-unknown"
         state = row.state(self.clock())
@@ -1013,7 +1028,16 @@ async def post_sessions(request: Request) -> JSONResponse:
         # GW-SESSIONS-ADMIT §A draining gateway admits nothing: after the caller and body checks (a
         # refusal stays a refusal), before the walk — the pod is going away, the caller asks again.
         return svc._defer(adm, "draining", "the gateway is draining (SIGTERM)")
-    return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    # GW-SESSIONS-ADMIT §An admission while the store does not answer: after the drain, before the walk — while
+    # the outage flag is set no walk runs (it would read a store that does not answer); a walk that finds the
+    # store gone sets the flag and defers the same.
+    if svc.ride.down:
+        return svc._defer(adm, "store-unavailable", "the store does not answer")
+    try:
+        return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, "an admission")
+        return svc._defer(adm, "store-unavailable", "the store does not answer")
 
 
 def _bearer(request: Request) -> str | None:
@@ -1103,5 +1127,6 @@ async def delete_session(request: Request) -> JSONResponse:
     if refused is not None:
         return refused
     row = svc.store.release(row.id, svc.clock(), reason="released")
+    svc._released(row)
     log.info("session: released id=%s rail=%s requests=%d caller=%s", row.id, row.rail, row.requests, row.caller or "(unauthenticated)")
     return JSONResponse({"id": row.id, "released_at": iso(row.released_at)})

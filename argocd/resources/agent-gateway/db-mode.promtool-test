@@ -81,3 +81,47 @@ tests:
       - eval_time: 20m
         alertname: GatewayStoreMemoryMode
         exp_alerts: []
+
+  # ══ S5 — STORE OUTAGE: one pod's store-outage flag (GW-STORE-OUTAGE) is 1 from minute 0 and stays —
+  # with for: 2m GatewayStoreUnreachable is pending at minute 1 and firing from minute 2, naming the pod.
+  - interval: 1m
+    name: S5 store outage — a pod whose flag stays 1 for 2 m fires, by pod
+    input_series:
+      - series: 'gateway_store_outage{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GatewayStoreUnreachable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GatewayStoreUnreachable
+        exp_alerts:
+          - exp_labels:
+              pod: agent-gateway-6d484cdd96-bb87m
+              severity: warning
+              triage: now
+            exp_annotations:
+              summary: 'A gateway pod cannot reach its store — it serves the rides it admitted, and defers every new admission'
+              description: 'gateway_store_outage is 1 on pod agent-gateway-6d484cdd96-bb87m: its store (Postgres) has not answered for 2 m. The pod stays ready and serves the rides it already admitted from its session cache, buffering their request rows; every POST /sessions it receives answers defer store-unavailable. Check: (1) the CNPG cluster agent-gateway-pg in agent-egress — kubectl -n agent-egress get cluster agent-gateway-pg and its pods (a primary, ready instances); (2) the pod''s connectivity to it — kubectl -n agent-egress logs agent-gateway-6d484cdd96-bb87m | grep "store outage" names the first failed call and its error; (3) GET /healthz on the pod answers store: unavailable while it lasts. The contract is gateway/specs/endpoints/anthropic-messages.md (GW-STORE-OUTAGE).'
+
+  # ══ S6 — SWITCHOVER: the flag is 1 for one sample (a CNPG switchover's ~17 s write gap), 0 after — silent ═
+  - interval: 1m
+    name: S6 switchover — a one-sample outage never fires
+    input_series:
+      - series: 'gateway_store_outage{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "0 1 0x28"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayStoreUnreachable
+        exp_alerts: []
+
+  # ══ S7 — STORE ANSWERS: the flag reads 0 throughout — silent ═════════════════════════════════════════
+  - interval: 1m
+    name: S7 store answers — a 0 gauge is silent
+    input_series:
+      - series: 'gateway_store_outage{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GatewayStoreUnreachable
+        exp_alerts: []
