@@ -281,6 +281,12 @@ jobs:
         if: steps.diff.outputs.exporter-self-test != 'false'
         run: devbox run exporter-self-test
 
+      # The GitHub → Forgejo mirror script (ADR-173) against local bare repos + a stub API: no
+      # prune, no repo creation, the default-branch rule, the metrics contract. No network.
+      - name: github-mirror script test (devbox run github-mirror-test)
+        if: steps.diff.outputs.github-mirror-test != 'false'
+        run: devbox run github-mirror-test
+
       # homelab#217 (PR#220's operator finding 1): the spend-probe's rule replay as a gate — it
       # reads the alert exprs OUT of the committed prometheusrule.yaml, so an expr/metric renamed
       # on one side only goes red here instead of rotting silently.

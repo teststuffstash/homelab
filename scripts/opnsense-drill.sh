@@ -221,14 +221,14 @@ PY
 fi
 
 # ---- stage bookkeeping -------------------------------------------------------------------------
-declare -A STAGE_S STAGE_OK
+declare -A STAGE_S
 STAGE=''; STAGE_T=0; FAILED=''
 stage() { # stage <name> — closes the previous one
   local now; now=$(date +%s)
   [ -z "$STAGE" ] || STAGE_S[$STAGE]=$((now - STAGE_T))
   STAGE="$1"; STAGE_T=$now; log "stage: $1"
 }
-fail() { case " $FAILED " in *" $STAGE "*) ;; *) FAILED="${FAILED:+$FAILED }$STAGE" ;; esac; STAGE_OK[$STAGE]=0; rep "- **FAIL** ($STAGE): $*"; log "FAIL ($STAGE): $*"; }
+fail() { case " $FAILED " in *" $STAGE "*) ;; *) FAILED="${FAILED:+$FAILED }$STAGE" ;; esac; rep "- **FAIL** ($STAGE): $*"; log "FAIL ($STAGE): $*"; }
 pool_pct() { pve "lvs --noheadings -o data_percent nvme-thin/data" | tr -d ' '; }
 bootstrap() { bash "$ROOT/scripts/opnsense-test-vm-bootstrap.sh" "$@"; }
 CTID=$((VMID - 1)); CTNAME=opnsense-drill-probe
@@ -503,7 +503,8 @@ probe haproxy_tls "$([ -n "$got" ] && echo 1 || echo 0)" "TLS handshake on VIP \
 # installs is what the LAN would forward by). Poll: the router's FRR reloads late in the converge.
 st=''; rt=''
 # Standby: the neighbour is configured but disabled — poll the same window, want it NEVER up.
-for i in $(seq 1 $([ "$STANDBY" -eq 1 ] && echo 12 || echo 36)); do
+polls=36; if [ "$STANDBY" -eq 1 ]; then polls=12; fi
+for _ in $(seq 1 "$polls"); do
   st="$(probe_ct "vtysh -c 'show bgp neighbors 192.168.1.1 json'" 2>/dev/null | jq -r '.["192.168.1.1"].bgpState // empty' 2>/dev/null || true)"
   rt="$(vm_ssh "route -n get ${PEER_ROUTE%/32} 2>/dev/null | awk '/gateway:/ {print \$2}'" 2>/dev/null || true)"
   [ "$st" = Established ] && [ "$rt" = 192.168.1.2 ] && break

@@ -15,10 +15,14 @@ scan_island_impl() { if [ "${SCAN_ISLAND_FALLBACK:-$SCAN_ISLAND_FALLBACK_DEFAULT
 # The signals' entry point, as the scan calls it (agents/coordinator-scan.sh; specs/switch-over.md).
 scan_island_signals() { bash "$SCAN_ISLAND_BIN/signals.sh" "$@"; }
 
+# The dispatch entry point, as the launcher calls it (agents/coordinator-session.sh; specs/switch-over.md).
+scan_island_dispatch() { bash "$SCAN_ISLAND_BIN/dispatch.sh" "$@"; }
+
 scan_island_run() {
   local member="$1"; shift
   local repo_arg="${1:-}" repo_label impl module script rc erred gateway ns_file now
   case "$member" in
+    dispatch)      module=scan_island.dispatch;      script= ;;
     signals)       module=scan_island.signals;       script= ;;
     updater)       module=scan_island.updater;       script=update-pr-branch.sh ;;
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
@@ -35,14 +39,14 @@ scan_island_run() {
   elif [ -n "$script" ]; then
     bash "$SCAN_ISLAND_ROOT/agents/$script" "$@"
   else
-    true   # no old script (the signals): the caller runs its own old code
+    true   # no old script (the signals, the dispatch): the caller runs its own old code
   fi
   rc=$?
 
-  # Erred: the major handoff anything but 0, 3, 4 or 5; every other member anything but 0.
+  # Erred: the major handoff anything but 0, 3, 4 or 5; the dispatch anything but 0 or 3; every other member anything but 0.
   erred=1
   case "$member:$rc" in
-    *:0 | major-handoff:3 | major-handoff:4 | major-handoff:5) erred=0 ;;
+    *:0 | major-handoff:3 | major-handoff:4 | major-handoff:5 | dispatch:3) erred=0 ;;
   esac
 
   # Report: AGENT_PUSHGATEWAY_URL set (empty = off); unset = the default gateway, in a pod only.

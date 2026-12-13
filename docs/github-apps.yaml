@@ -185,6 +185,26 @@ apps:
     key_locations: [Infisical INTAKE_GH_APP_PRIVATE_KEY, "~/.claude/homelab-github-intake/"]
     bootstrap: { redirect_port: 8773, cred_dir: "~/.claude/homelab-github-intake", mint_site: agents/coordinator/intake-git.yaml, wallet: true }
 
+  - slug: homelab-mirror
+    app_id: 6170186
+    install_id: 191730185
+    purpose: >-
+      The GitHub → Forgejo mirror's read identity (argocd/resources/github-mirror/, docs/runbook.md
+      §GitHub → Forgejo mirror): every 6 h the CronJob lists the installation's repos once and
+      git-fetches each repo and wiki to push it to the same-named Forgejo repo — insurance against
+      losing the GitHub account. Its own App, not a PAT: the fetches are the bulk of the traffic and
+      every PAT spends the operator's single 5000/h pool. Read-only by declaration; it writes nothing
+      on GitHub.
+    permissions:
+      metadata: { level: read, why: "baseline — and the one REST call per run, GET /installation/repositories (name, archived, has_wiki)" }
+      contents: { level: read, why: "git fetch of every repo and its wiki (heads + tags) — the mirror's source (github-mirror-git.yaml generator)" }
+    absent:
+      pull_requests: "PR refs are not mirrored (Forgejo refuses refs/pull/*) and PR metadata backup is out of scope"
+      issues: "issue backup is out of scope; a read grant without a consumer is blast radius"
+    installs: all   # every repo of the org, so a new repo is covered without a click — the drift alert then asks for its Forgejo target
+    key_locations: [Infisical MIRROR_GH_APP_PRIVATE_KEY, "~/.claude/homelab-github-mirror/"]
+    bootstrap: { redirect_port: 8774, cred_dir: "~/.claude/homelab-github-mirror", mint_site: argocd/resources/github-mirror/github-mirror-git.yaml, wallet: true }
+
   - slug: homelab-labels
     app_id: 4314419
     install_id: 146964959

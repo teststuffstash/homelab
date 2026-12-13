@@ -7,9 +7,20 @@ import os
 import pytest
 
 import test_arm_cases
+import test_arm_lines_cases
 import test_arm_open_pr_cases
+import test_arm_override_cases
 from gh_worlds import load_gh_world
-from launch.arm import derive_no_arm, fix_round_no_arm
+from launch.argv import parse_argv
+from launch.arm import (
+    MAJOR_LINE,
+    UNREADABLE_LINE,
+    arm_lines,
+    base_and_no_arm,
+    derive_no_arm,
+    fix_round_arming,
+    fix_round_no_arm,
+)
 from launch.duplicate import open_prs_call
 from page import table_under
 from test_arm_cases import CASES, DISPATCH, ROWS
@@ -26,10 +37,10 @@ def test_every_arming_row_has_a_case_and_every_case_a_row() -> None:
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
 
 
-def test_the_open_pr_table_has_6_rows_and_their_cases() -> None:
+def test_the_open_pr_table_has_7_rows_and_their_cases() -> None:
     rows = table_under("A fix round's open PR", page=DISPATCH)
     ids = [r.id for r in rows]
-    assert len(rows) == 6 and len(set(ids)) == 6 and not set(ids) & set(CASES)
+    assert len(rows) == 7 and len(set(ids)) == 7 and not set(ids) & set(CASES)
     marks = test_arm_open_pr_cases.test_arm_open_pr.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]
@@ -37,6 +48,34 @@ def test_the_open_pr_table_has_6_rows_and_their_cases() -> None:
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert {r["world"] for r in rows} == {"homelab-open-prs"}
     assert set(test_arm_open_pr_cases.MAJOR) | {test_arm_open_pr_cases.UNREADABLE} <= set(ids)
+    assert test_arm_open_pr_cases.NOT_READ in ids
+    assert sum(1 for r in rows if r["line?"] != "—") == 2
+
+
+def test_the_fix_round_lines_and_answers() -> None:
+    major = MAJOR_LINE.format(branch="b", pr=1)
+    unreadable = UNREADABLE_LINE.format(branch="b")
+    assert major == "→ --no-arm derived: b is the branch of an UN-ARMED major PR #1 — a fix round never arms the human-merge lane (homelab#2033)"
+    assert unreadable == "→ --no-arm derived: could not read the open PR for b (rule #6 — a fix round must not arm what it cannot classify; the coordinator arms a worker PR itself if it should be armed)"
+
+    def arming(prs):
+        return fix_round_arming("o/r", "b", "", answer_with({open_prs_call("o/r"): prs}))
+
+    assert arming([pr(1, "b", MAJOR_LABELS)]) == ("1", (major,))
+    assert arming([pr(1, "b", MAJOR_LABELS, {"merge_method": "squash"})]) == ("", ())
+    assert arming([pr(1, "b", [])]) == ("", ())
+    assert arming([]) == ("", ())
+    assert arming([pr(1, "b", None)]) == ("1", (unreadable,))
+    assert arming({"message": "x"}) == ("1", (unreadable,))
+    assert fix_round_arming("o/r", "b", "", answer_with({})) == ("1", (unreadable,))
+    assert fix_round_arming("o/r", "", "", answer_with({})) == ("", ())
+    assert fix_round_arming("o/r", "b", "1", answer_with({})) == ("1", ())
+
+
+def test_the_no_arm_is_the_first_part_of_the_arming() -> None:
+    for prs in ([pr(1, "b", MAJOR_LABELS)], [pr(1, "b", [])], [pr(1, "b", None)], {"message": "x"}, []):
+        read = answer_with({open_prs_call("o/r"): prs})
+        assert fix_round_arming("o/r", "b", "", read)[0] == fix_round_no_arm("o/r", "b", "", read)
 
 
 def test_over_the_recorded_world_unvaried() -> None:
@@ -118,3 +157,91 @@ def test_no_environment_read_and_no_output(monkeypatch: pytest.MonkeyPatch, caps
     assert fix_round_no_arm("o/r", "b", "", answer_with({open_prs_call("o/r"): [pr(1, "b", MAJOR_LABELS)]})) == "1"
     out = capsys.readouterr()
     assert out.out == "" and out.err == ""
+
+
+def test_the_override_table_has_8_rows_and_their_cases() -> None:
+    rows = table_under("The base and the overrides", page=DISPATCH)
+    ids = [r.id for r in rows]
+    other = {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
+    assert len(rows) == 8 and len(set(ids)) == 8 and not set(ids) & (set(CASES) | other)
+    marks = test_arm_override_cases.test_arm_override.pytestmark[0]
+    assert marks.args[0] == "case_id"
+    params = marks.args[1]
+    assert [p.id for p in params] == ids == test_arm_override_cases.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert {r["world"] for r in rows} == {"launcher-vars"}
+
+
+def test_the_flags_parse_as_the_cases_need() -> None:
+    assert parse_argv([]).ref is None
+    assert parse_argv([]).no_arm is False
+    assert parse_argv(["--ref", "master"]).ref == "master"
+    assert parse_argv(["--no-arm"]).no_arm is True
+
+
+def test_the_stated_base_and_arming() -> None:
+    assert base_and_no_arm(None, "", "fix", False) == ("master", "")
+    assert base_and_no_arm(None, "feature-x", "fix", False) == ("feature-x", "1")
+    assert base_and_no_arm("feature-y", "", "fix", False) == ("feature-y", "1")
+    assert base_and_no_arm("master", "master", "research", False) == ("master", "1")
+    assert base_and_no_arm("goal/1-a", "feature-x", "research", True) == ("goal/1-a", "1")
+    assert base_and_no_arm("", "goal/1-a", "fix", False) == ("", "1")
+
+
+def test_without_the_flag_the_arming_is_the_bases() -> None:
+    for ref, declared, recipe in ((None, "", "fix"), ("goal/1-a", "", "research"), (None, "feature-x", "fix")):
+        base, no_arm = base_and_no_arm(ref, declared, recipe, False)
+        assert no_arm == derive_no_arm(base, recipe)
+
+
+def test_no_arm_flag_reads_no_list() -> None:
+    calls: list[str] = []
+
+    def read(call: str):
+        calls.append(call)
+        raise RuntimeError("boom")
+
+    _, no_arm = base_and_no_arm(None, "", "fix", True)
+    assert fix_round_no_arm("o/r", "b", no_arm, read) == "1"
+    assert calls == []
+
+
+def test_the_lines_table_has_11_rows_and_their_cases() -> None:
+    rows = table_under("What the arming says", page=DISPATCH)
+    ids = [r.id for r in rows]
+    other = {r.id for r in table_under("The base and the overrides", page=DISPATCH)}
+    other |= set(CASES) | {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
+    assert len(rows) == 11 and len(set(ids)) == 11 and not set(ids) & other
+    marks = test_arm_lines_cases.test_arm_lines.pytestmark[0]
+    assert marks.args[0] == "case_id"
+    params = marks.args[1]
+    assert [p.id for p in params] == ids == test_arm_lines_cases.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert {r["world"] for r in rows} == {"launcher-vars"}
+    assert all(r["lines?"] == "—" or len(r["lines?"].split(" + ")) in (1, 2) for r in rows)
+
+
+def test_the_stated_lines() -> None:
+    weave = "→ --no-arm derived from research recipe into {} (human-gated PR — the weave, FU-105)"
+    assert arm_lines(None, "", "fix", False, 7) == ()
+    assert arm_lines("goal/1-a", "", "fix", False, 7) == ()
+    assert arm_lines("master", "", "research", False, 7) == (weave.format("master"),)
+    assert arm_lines("feature-y", "", "research", False, 7) == (weave.format("feature-y"),)
+    assert arm_lines("feature-y", "", "fix", True, 7) == ()
+    assert arm_lines("feature-y", "goal/1-a", "fix", True, 7) == (
+        "→ Base: goal/1-a declared on #7 but --ref feature-y was passed — the explicit flag wins",
+    )
+    assert arm_lines(None, "feature-x", "research", True, 7) == (
+        "→ Base: feature-x (declared on #7) — forking from it, PR opens against it, "
+        "auto-merge NOT armed (base is not a protected goal/** or master branch)",
+    )
+
+
+def test_the_base_line_names_the_arming_the_ride_has() -> None:
+    for declared in ("master", "goal/1-a", "feature-x"):
+        for recipe in ("fix", "research"):
+            for flag in (False, True):
+                _, no_arm = base_and_no_arm(None, declared, recipe, flag)
+                first = arm_lines(None, declared, recipe, flag, 7)[0]
+                assert ("auto-merge ARMED (" in first) == (no_arm == "")
+                assert ("auto-merge NOT armed (" in first) == (no_arm == "1")

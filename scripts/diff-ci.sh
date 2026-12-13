@@ -132,7 +132,7 @@ MAP=(
   "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
   "agents-registration-lint:^(agents/|tofu/github/)"
-  "github-apps-lint:^(agents/|scripts/|docs/github-apps)"
+  "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"
   "prompt-transport-lint:^(agents/|argocd/|scripts/)"
   "py-compile-lint:\.py$"
   # every tracked shell file + the lint itself (the replay suite also runs it, fixtures/sigpipe-lint/)
@@ -151,6 +151,12 @@ MAP=(
   "governance-lint-test:^scripts/governance-lint"
   # the keep-set's selection rule; its only input is the script itself (FU-274)
   "registry-keep-set-test:^scripts/registry-keep-set"
+  # who may push where on the first-party registry: the deployed nginx config in a real nginx (from
+  # the devbox closure) against a stub upstream, the htpasswd files rendered from the deployed
+  # ExternalSecret template, and the mint verb against a stub writer. ~20s, no network. No ci.yaml
+  # step yet (ci.yaml is pin-only-guarded; operator-direct) — until then `devbox run diff-ci` and
+  # the pre-push hook run this row; GitHub's `ci` does not.
+  "registry-auth-test:^(argocd/resources/registry/(registry|htpasswd-externalsecret)\\.yaml$|scripts/registry-(auth-test|push-mint)\\.sh$|scripts/fixtures/registry-auth/|devbox\\.(json|lock)$)"
   # the belt's own CI invocation, covered by the belt: ci.yaml's `devbox run diff-ci -- --coverage-only`
   # is extracted below as task `diff-ci` and matches this row's first word. Locally this is one
   # level of recursion (a belt-only run, no git base) that exits in well under a second.
@@ -159,7 +165,7 @@ MAP=(
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
   # as the "Scan island suite" step (#3391).
-  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage)/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
+  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested)/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
   # the scan island's browsable specs site (islands/scripts/specs-site.sh: the suite for its evidence,
   # the mkdocs build, the mirror to the scan-specs bucket; soft-skips the upload without
   # GATEWAY_SPECS_S3_* creds, so locally it is the dogfood build). Inputs: the island, the script, and
@@ -192,6 +198,9 @@ MAP=(
   # pre-push hook's --push-gates run these rows; GitHub's `ci` does not.
   "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
   "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
+  # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
+  # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
+  "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
   # the self-test's only inputs are scripts/pr-wait.sh + scripts/pr-wait-test.sh (2026-10-04)
   "pr-wait-test:^scripts/pr-wait"
   # The launch island's gate (islands/launch/scripts/ci.sh: uv sync, ruff, the 12 gateway-admit replay rows
@@ -203,7 +212,8 @@ MAP=(
   # spec root + tests root and the declared records the access rows read: the rulesets, the sitting's
   # workflow and the token's mint site, the App declaration, the gateway policy. Not in GitHub CI yet
   # (a ci.yaml step is an operator-direct change, the #3627 pattern).
-  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/ci\.sh$)|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
+  # The facts page's cases also read the facts check, the selector's island list and the facts files.
+  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
   # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
   # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "specs-review-self-test:^agents/specs-reviewer-session\.sh$"

@@ -250,6 +250,10 @@ class DisksPage(unittest.TestCase):
             "disk:percentage_used:gain_7d": [(hp, 0.0), (nx, 6.0)],
             "disk:wear_days_to_full:written_basis": [(hp, 36500.0)],
             "disk:wear_days_to_full:slope_basis": [(nx, 53.67)],
+            # nx-01's SK hynix BC711, the one unrepresentable counter in the fleet (read 2026-12-12)
+            "disk:health_counter_unrepresentable": [
+                ({"job": "smartctl-exporter", "node": "nx-01", "device": "nvme1", "field": "media_errors"},
+                 1.3880547726167931e+26)],
         }
 
     def test_disks_template_renders_and_flags_nx02(self):
@@ -263,6 +267,8 @@ class DisksPage(unittest.TestCase):
         self.assertIn("| nx-02 | nvme1 | MTFDHBA256TCK-1AS1AABHA | 53.67 d | 54 | 669.6 GiB | 6 | — | 53.67 d | > 180 | ❌ |", md)
         self.assertIn("| nx-02 | sda | KINGSTON SA400S37960G | — | — | 51.1 GiB | — | — | — | — |  |", md)
         self.assertIn("](../argocd/resources/smartctl-exporter/disk-inventory.yaml)", md)
+        self.assertIn("| nx-01 | nvme1 | media_errors | 1.38805e+26 | no series | ❌ |", md,
+                      "an unwatched counter is a listed row, failing the empty-list requirement")
 
 
 if __name__ == "__main__":

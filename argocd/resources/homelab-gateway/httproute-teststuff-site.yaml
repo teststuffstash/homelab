@@ -1,0 +1,19 @@
+# site.homelab.teststuff.net → Teststuff OÜ consulting site, internal preview (argocd/resources/teststuff-site/, Service teststuff-site in ns teststuff-site,
+# permitted by the ReferenceGrant shipped beside it). LAN/VPN-only, like every *.homelab name.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: teststuff-site
+  namespace: homelab-gateway
+spec:
+  parentRefs:
+    - name: homelab-gateway
+  hostnames:
+    - site.homelab.teststuff.net
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: teststuff-site
+          namespace: teststuff-site
+          port: 80

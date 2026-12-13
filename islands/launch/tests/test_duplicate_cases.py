@@ -1,8 +1,8 @@
-"""The 7 labelled LAUNCH-PREFLIGHT-DUPLICATE cases: 7 of the 8 rows of "Duplicates and the cap".
+"""The 7 labelled LAUNCH-PREFLIGHT-DUPLICATE cases: 7 of the 9 rows of "Duplicates and the cap".
 
 id = the row's description cell; the world is the recorded `homelab-open-prs`. The `open_prs` cell says
 which one recorded body a row replaces (or that the list read fails), so `read_for` varies the answer
-by the case id. The row `fu042-wip-cap` has no case (the cap is not built).
+by the case id. The two `launcher-vars` rows are the cases of `test_wip_cap_cases.py`.
 """
 
 from __future__ import annotations

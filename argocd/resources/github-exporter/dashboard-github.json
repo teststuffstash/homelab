@@ -883,7 +883,7 @@
         },
         "overrides": []
       },
-      "description": "In-progress jobs per pool, sampled each 120s poll (rides _runner_class's existing in-flight /jobs fetch \u2014 no extra API). Capacity: proxmox-vm = 2 slots (tofu/ci-runner.tf, operator 2026-08-08), arc = maxRunners 4 (argocd/platform/arc-runners.yaml). Flat at capacity while the queue panel climbs = saturation, not breakage."
+      "description": "In-progress jobs per pool, sampled each 120s poll (rides _runner_class's existing in-flight /jobs fetch \u2014 no extra API). Capacity: proxmox-vm = 2 slots (tofu/ci-runner.tf, operator 2026-08-08), arc = maxRunners of argocd/platform/arc-runners.yaml (+ the large set, arc-runners-large.yaml). Flat at capacity while the queue panel climbs = saturation, not breakage."
     }
   ],
   "refresh": "5m",

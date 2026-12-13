@@ -3,7 +3,8 @@
 _Opened 2026-08-11 (operator + jail design session). Status: **PROMOTED 2026-08-30 (operator
 ruling — the settle bar was met by run 1, S5 #983)**: doc-heat is a STANDING docs-cleanup
 input (the skill's comb step names it), not an open experiment. v0 = jail-transcript parser +
-static report: `devbox run doc-heat` → `~/.claude/doc-heat/report.html`. ⚠ Heat data from
+static report: `devbox run doc-heat` → `~/.claude/doc-heat/report.html`; **v1 (BUILT 2026-12-12)**
+adds the cluster source: `devbox run doc-heat -- --fetch <dir> --since YYYYMMDD` (§v1). ⚠ Heat data from
 before the S5 rewrite describes text that no longer exists — the first post-S5 read ran 2026-09-05
 (§Settle test — run 2). Tracker pointer: FU-164._
 
@@ -48,14 +49,71 @@ refs in tool results) → per-file/per-line counts with the historical class + g
 light/dark, blind-spot banner, cold-living table framed as "candidates to judge, not a delete
 list"). The data schema carries a `source` dimension from day one (`jail` today).
 
-## v1 (next) — cluster leg, separate + combined views
+## v1 (BUILT 2026-12-12) — cluster leg, separate + combined views
 
-Same parser over `s3://agent-transcripts` slices (transcripts-sync; the one-PVC coverage gap
-closed with FU-140, archived 2026-08-12 — cluster slices are complete) with `/work/repo` + `/work/context-repos/<name>` path normalization (context-repo clones; `/work/context/` is the pre-fetch bundle). **Operator
-requirement (2026-08-11): jail and cluster stay viewable separately AND combined — not a full
-merge.** This leg simultaneously delivers the [context-repos](context-repos.md) spike's overdue
-measurement sweep (its load-bearing / redundant / untouched classification) — one parser, two
-consumers.
+Same parser over `s3://agent-transcripts` slices (transcripts-sync; cluster slices complete since
+FU-140). `scripts/doc-heat.py --cluster <dir>` reads a local mirror (Claude Code `*.jsonl`, subagent
+files included, and goose `sessions.db` for the August-era workers); `--fetch <dir> --since
+YYYYMMDD` downloads the slice first with the read-only browse key (`scripts/garage-s3.sh`);
+`--since` / `DOC_HEAT_SINCE` windows both sources. Path normalization per session:
+`/work/homelab/` (every stack's coordinator clone) and `/work/context-repos/homelab/` always map to
+this repo; `/work/repo/` and relative paths only when the session's project is homelab;
+`/work/context/homelab/` only before 2026-09-05 (from then on `/work/context/` is the pre-fetch
+bundle, never a repo). `-crashnet-` salvage dirs count only when their transcript was never
+uploaded from its own run dir (1,556 of 1,558 in the window were duplicates). **Operator
+requirement (2026-08-11) held:** the report has a jail view, a cluster view (with a per-role
+column) and a combined view that sums them while keeping each source's score in its own column;
+line tooltips split by source. The same pass emits this spike's sibling sweep
+([context-repos](context-repos.md) §Measurement) — one parser, two consumers.
+
+Three instrument changes ride v1, and they also change the jail numbers: a **shell-read channel**
+(a `.md` path handed to cat/sed/head/tail/awk/less in a Bash/shell call — 2,819 jail calls in the
+window against 122 Read calls, so it is the second-biggest channel after grep); the jail session's
+**own subagent transcripts** (`<sid>/subagents/`, 435 files v0 skipped) now count toward it, with
+paths in jail scratchpad clones normalized; and absolute `path.md:NNN` refs in tool results now
+match (v0 dropped them).
+
+### v1 result (2026-12-12, window 2026-11-12 → 12-12)
+
+**Coverage.** Jail: 103 sessions (the archive starts 11-13), 93 touched repo markdown, 304/464
+files. Cluster: 3,522 sessions, **867 touched homelab markdown** — reviewer 373/1,257,
+coordinator 181/1,577, worker 149/484, intake 144/148, dig 17/25, responder 2/27 — 251/464
+files. Of the 381 living docs: 196 read by both, 51 jail-only, 16 cluster-only, **118 cold in
+both**.
+
+**Hottest (combined score, jail · cluster):** `islands/intake/rules/intake.md` (400 · 1,174, the
+one doc where cluster heat dominates), `agents/coordinator/TICK-LOG.md` (1,245 · 313),
+`docs/follow-ups.md` (1,001 · 181), `docs/adr.md` (865 · 117), `islands/scan/specs/scan-decision.md`
+(496 · 425), `gateway/specs/endpoints/sessions.md` (294 · 521), `agents/coordinator/README.md`
+(386 · 330), `docs/agents/meta-state.md` (618 · 62).
+
+**Jail and cluster read different repos-within-the-repo.** The jail's heat is bookkeeping
+(TICK-LOG, the tracker, ADRs, meta-state, the subagent card, management-box); the cluster's is
+island specs and intake facts — `intake.md` in 126 of the 144 intake sessions that read any
+markdown, each `docs/intake/<island>.md` in 43–51 (one island per run), coordinators read `islands/scan/specs/*` (scan-decision, dispatch, signals,
+updater, review-reflex), reviewers spread widest (TICK-LOG in 51 sessions, dependency-upgrades
+30, management-box 22). Over the design-agents corpus the cluster is light except
+`issue-authoring.md` (181 · 38 sessions), `meta-state.md` and `specs-reviewer.md`; `merge-path.md`
+(jail 96 · cluster 4), `roles.md` (139 · 18) and `agentstack.md` (135 · 8) are jail-read docs,
+and `fixer-context.md` / `spec-gate-tiering.md` had zero cluster sessions. Jail-hot,
+cluster-cold: `tofu/README.md`, the handoff and docs-cleanup skills, `docs/loki-tenancy.md`.
+
+**Cold in both (118), by class:** 56 `islands/intake/tests/` fixtures and 22
+`docs/spikes/island-intake-fixtures/` case files (test data, not docs — expected); 13
+`agents/replay/` fixture briefs; 11 `.claude/skills/` bodies, 3 `agents/lenses/` and 2 `.agents/`
+recipes (`probe.md`, `ci-optimizer.md`) — **all prompt-injected, so blind, not cold**; the
+remainder is small: `docs/spikes/no-human-in-the-loop.md` (already kept on class excuse in run
+1), `goal-lane-v1.1-fu165-pilot.md`, `goal-end-conditions.md`, the two
+`docs/patterns/request-flow/example-*-rendered.md` outputs, `islands/intake/specs/facts.md` and
+`wait-ledger.md` (one day old — cold by age).
+
+**What v1 did NOT deliver, honestly:** run 1 expected the cluster leg to make recipes, lenses and
+the coordinator brief measurable. It does not — they reach cluster sessions rendered into the
+prompt (`reviewer-session.sh` lenses, the Composition's recipes), never as a Read, so the cluster
+view is exactly as blind to them as the jail view is to skills. Measuring them needs a fourth,
+**injected** channel: Claude Code transcripts carry the rendered system prompt (the
+`prompt_snapshot` attachment; goose keeps it in `sessions.recipe_json`), so matching doc text
+against it is feasible. The heat in this run therefore says nothing about those files.
 
 ## Serving (when the report earns it)
 

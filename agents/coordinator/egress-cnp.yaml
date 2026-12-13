@@ -67,6 +67,14 @@ spec:
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: devbox-search
+    # pypi-cache — the PyPI pull-through cache (argocd/resources/pypi-cache/): the island intake
+    # sitting's package installed for one experiment (`uv run --no-project --with <pkg>`,
+    # islands/intake/rules/intake.md §A fact nothing holds; its pod's UV_DEFAULT_INDEX names this
+    # Service). Index pages and artifacts both come from the cache, so no pypi.org FQDN leg.
+    # Named for the day this policy enforces; in monitor mode the install already passes.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: pypi-cache
     # garage — transcript uploads (agent-finalize)
     - toEndpoints:
         - matchLabels:

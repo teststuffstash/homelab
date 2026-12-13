@@ -10,6 +10,7 @@ Scanned mint sites (regex, not yaml-parse — the Composition is Go-templated):
     argocd/resources/agentstack/composition.yaml
     agents/coordinator/*.yaml
     argocd/resources/github-exporter/rl-tokens.yaml
+    argocd/resources/github-mirror/*.yaml   (the mirror's mint site, once register un-parks it)
 
 Run: devbox run github-apps-lint   (pure-local: no network, no credentials — CI-safe)
 """
@@ -28,6 +29,7 @@ MINT_GLOBS = [
     "argocd/resources/agentstack/composition.yaml",
     "agents/coordinator/*.yaml",
     "argocd/resources/github-exporter/rl-tokens.yaml",
+    "argocd/resources/github-mirror/*.yaml",
 ]
 LEVELS = {"read": 1, "write": 2}
 # permission names a generator may request (GithubAccessToken spec.permissions keys)

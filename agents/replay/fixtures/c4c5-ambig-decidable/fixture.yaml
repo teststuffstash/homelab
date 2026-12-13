@@ -3,7 +3,7 @@
 # THE CONTRACT (homelab#1203, FU-199, homelab#1797). A goal child whose newest terminal comment
 # (AGENT_STRIKE: or AGENT_REPORT:) carries a Resumable branch pushed: <branch> line IS DECIDABLE —
 # emit an ordinary C4/C5 unit carrying the branch so the session resumes with --work-branch <branch>
-# (never a restart). No strike / no resumable branch ⇒ hold exactly as today (the FU-143/IL-G06
+# (never a restart). An AGENT_REPORT: with no resumable branch ⇒ hold exactly as today; no terminal comment, or an AGENT_STRIKE: with none ⇒ decided from the goal base's merged PRs (the FU-143/IL-G06
 # asymmetry stands unchanged). The finalizer writes the same line into both comment channels (one
 # producer, one parser); the reader accepts either (homelab#1797).
 #
@@ -19,7 +19,7 @@
 #   strike-resumable  #329 has an AGENT_STRIKE: comment with Resumable branch pushed: fix/issue-329-loop
 #                     → decidable: emits C4/C5 unit with work-branch; #330 beside it (non-goal) keeps
 #                     its ordinary v2 report + unit.
-#   no-strike         #329 has NO AGENT_STRIKE: comment → held as today; #330 beside it keeps its
+#   no-strike         #329 has NO terminal comment → decided from the git evidence (rows.psv, row `no-strike`); #330 beside it keeps its
 #                     ordinary v2 report + unit.
 #   report-resumable  #329 has an AGENT_REPORT: comment (deliberate stop) with Resumable branch
 #                     pushed: fix/issue-329-loop → decidable: emits C4/C5 unit with work-branch;

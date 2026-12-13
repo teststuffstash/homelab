@@ -92,8 +92,8 @@ templates (it floats) and reverts only by rebuilding it. The detector is `RetroR
 - The specs get a rows review but no evidence: homelab's claim lists `islands/retro/specs` under
   `extraSpecs` (#3379), with no tests root declared, so an unproven row needs its `🚧 WIP` / `⚑ gap` mark.
 - Evidence is local and partial: `tests/` (run by `scripts/ci.sh` at `pr-open` via `diff-ci` and in
-  required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-EXPR` and
-  `RETRO-REPORT-FLOOR` and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
+  required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-EXPR`,
+  `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows and `RETRO-ACCEPT-QUEUE` and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
   (specs §Rule 5).
 - The old-proxy transition path — the self-routing sites, the key mint, `retroKeySecret` and the
   `subscription-capacity` semaphore — is old contract; the new build admits only through the

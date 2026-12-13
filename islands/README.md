@@ -8,7 +8,8 @@ shape. **The `islands/` location is provisional** — the final home is the oper
 call. It sits outside `agents/` on purpose: the rules that bind that tree stay on the old code while
 old and new run side by side. **Nothing in the running loop reads or calls anything under
 `islands/`** — except [`intake/`](intake/README.md), which is running code moved here, not a fresh
-build; the old members each README names are live and authoritative until a separate
+build, and the scan members [scan/specs/switch-over.md](scan/specs/switch-over.md) names (each with its
+old member behind `SCAN_ISLAND_FALLBACK`); the other old members each README names are live and authoritative until a separate
 switch-over change (a `seat` decision per island).
 
 The pages were carved from the spike PR #3147 (`agents/islands/`, 2026-11-07/08), which rendered
@@ -25,7 +26,7 @@ section — not on master) measured as separable pieces of the agent loop. They 
 | [scan](scan/README.md) | `SCAN-` | [specs/](scan/specs/README.md) | [scan.md](../docs/intake/scan.md) | the coordinator scan's decision + dispatch, the GitHub grammar, the updater, the review reflex, the major handoff, liveness signals |
 | [launch](launch/README.md) | `LAUNCH-` | [specs/](launch/specs/README.md) | [launch.md](../docs/intake/launch.md) | the ride: dispatch params × recipe × claim → gateway admission → context bundle → pod env → outcome |
 | [retro](retro/README.md) | `RETRO-` | [specs/](retro/specs/README.md) | [retro.md](../docs/intake/retro.md) | the weekly retro series: guard, pipeline, activity, cells, harvest, findings |
-| [intake](intake/README.md) | `INTAKE-` | [specs/](intake/specs/README.md) — one page, `access` (not under `extraSpecs` yet) | — (its items ride the gateway's sitting) | island intake as it runs today, moved into one directory (#3575): the rules, the selector, the launcher script, the tests; its spec root holds what the sitting's identity must and must not be able to do |
+| [intake](intake/README.md) | `INTAKE-` | [specs/](intake/specs/README.md) — four pages: `access`, `facts`, `islands`, `wait-ledger` | [intake.md](../docs/intake/intake.md) | island intake as it runs today, moved into one directory (#3575): the rules, the selector, the launcher script, the tests; its spec root holds the sitting's access, its facts check, its island list and its wait ledger |
 
 Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a fresh build of
 `intake` (island intake, the deep dig, the responder) — the spike drafted both; they wait. The
@@ -36,8 +37,8 @@ Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a
 - **Evidence is the island's own tests root.** Replay (`agents/replay/`) emits no `rule()` labels
   and no Allure stories, so a requirement is `🚧 WIP` until the island's own tests root proves it.
   scan, launch and retro each have one (`islands/<island>/tests/`, run by its `scripts/ci.sh` at
-  `pr-open` and in required `ci`, #3391), built under the four rules below; few rows are labelled
-  yet (each specs index says which).
+  `pr-open` and in required `ci`, #3391), built under the four rules below; labelled rows cover
+  only part of each page (each requirement index says which).
 - **A rows review, no evidence.** homelab's claim lists each island's `specs/` under `extraSpecs`
   (#3379): a PR touching `islands/<island>/specs` gets the specs reviewer's rows review over that
   root, and a worker whose `Touches:` reaches it gets the pinned spec process mounted, versioned by

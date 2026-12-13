@@ -23,7 +23,7 @@
         "recipe": { "type": "string", "description": "path in the dispatcher's clone; mutually exclusive with run", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },
         "run": { "type": "string", "description": "a raw pod command (drills); mutually exclusive with recipe" },
         "work_branch": { "type": "string", "description": "resume this PR branch (a fix round)", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-PREFLIGHT-ARM"] },
-        "ref": { "type": "string", "default": "master", "description": "explicit base; wins over a declared Base:" },
+        "ref": { "type": "string", "description": "explicit base; when passed it wins over a declared Base:, also when it names master. Not passed: the declared Base:, else master (derived.base)" },
         "max_turns": { "type": "integer", "minimum": 1, "description": "exports GOOSE_MAX_TURNS and CLAUDE_MAX_TURNS both" },
         "context_repo": { "type": "array", "items": { "type": "string", "pattern": "^https://" } },
         "harness": { "enum": ["goose", "opencode", "claude", "codex"], "description": "operator override; on a gateway ride it narrows the walk to the harness's dialect" },

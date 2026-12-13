@@ -1,0 +1,128 @@
+# Behaviour fixture for etcd-disk.promtool-rules — `devbox run prometheus-rules-lint` runs it.
+# Case 1 is REAL: every member's raw WAL-fsync and backend-commit counters (the le="0.128" bucket and
+# _count) read from Prometheus at 5-minute steps, 2026-12-10 04:30Z (t=0) → 07:30Z — the window
+# holding the record's worst 30 minutes of WAL fsync (cp-02, 0.19 % over 128 ms, 55 slow fsyncs, at
+# 05:44Z with its nx-02 neighbour wk-04's disk busy). Both alerts must stay silent through it.
+# Cases 2–3 are synthetic, built from the observed rate (~15 fsyncs/s = 4,500 per 5 m).
+rule_files:
+  - etcd-disk.promtool-rules
+evaluation_interval: 1m
+
+tests:
+  - interval: 5m
+    name: "the record's worst window (cp-02 12-10 05:44Z, noisy neighbour) fires nothing"
+    input_series:
+      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{le="0.128",instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: "616272 620995 626440 630845 636326 640823 645193 651761 657605 661988 666472 670772 675720 681926 686085 690247 695057 699824 704224 709203 715465 721522 726545 731820 737268 741780 746425 750885 756045 760331 764835 769640 774368 780679 785359 789634 794203"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_count{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: "616321 621044 626489 630894 636375 640872 645242 651810 657660 662043 666527 670827 675775 681981 686140 690302 695112 699879 704279 709258 715520 721577 726600 731877 737325 741837 746482 750942 756102 760388 764892 769700 774428 780739 785419 789694 794263"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{le="0.128",instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: "600244 604857 610110 614403 619656 624048 628320 634623 640380 644701 649035 653261 658186 664234 668364 672585 677316 682042 686341 691292 697371 703633 708547 713709 719206 723902 728642 733169 738156 742466 746942 751750 756814 762726 767452 771720 776355"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_count{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: "600253 604866 610119 614412 619665 624057 628329 634632 640389 644710 649044 653270 658195 664243 668373 672594 677325 682051 686350 691301 697380 703642 708556 713718 719215 723911 728651 733178 738165 742475 746951 751759 756823 762735 767461 771729 776364"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{le="0.128",instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: "603819 608446 613802 618105 623468 627922 632262 638533 644527 648808 653232 657432 662168 668012 672511 676809 681825 686686 691199 696235 702655 708727 713935 719494 724611 729850 734675 739257 744531 748889 753487 758413 763348 768750 774409 779132 784024"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_count{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: "603884 608511 613867 618170 623534 627988 632328 638599 644593 648874 653298 657498 662240 668125 672631 676929 681945 686807 691320 696356 702776 708848 714056 719615 724732 729971 734796 739378 744652 749010 753608 758534 763470 768872 774531 779254 784146"
+      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{le="0.128",instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: "250385 252471 254614 256465 258502 260527 262545 264761 267016 269127 271134 273128 275182 277258 279051 280725 282560 284470 286440 288563 290744 292739 294653 296581 298417 300202 301814 303566 305512 307473 309497 311472 313390 315342 317095 319002 320677"
+      - series: 'etcd_disk_backend_commit_duration_seconds_count{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: "250410 252496 254639 256490 258527 260552 262570 264786 267047 269158 271165 273159 275213 277289 279082 280756 282591 284501 286471 288594 290775 292770 294684 296614 298450 300235 301847 303599 305545 307506 309530 311507 313425 315377 317130 319037 320712"
+      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{le="0.128",instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: "251357 253471 255625 257534 259579 261627 263702 265902 268164 270285 272278 274328 276364 278386 280147 281789 283574 285453 287378 289486 291593 293535 295399 297249 299054 300814 302432 304172 306087 308070 310056 311982 313880 315736 317516 319362 320994"
+      - series: 'etcd_disk_backend_commit_duration_seconds_count{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: "251366 253480 255634 257543 259588 261637 263712 265913 268175 270296 272289 274339 276375 278397 280158 281800 283585 285464 287389 289497 291604 293547 295411 297261 299066 300826 302444 304184 306099 308082 310068 311994 313892 315748 317528 319375 321007"
+      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{le="0.128",instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: "253096 255220 257416 259342 261406 263491 265563 267777 270116 272261 274318 276363 278493 280391 282193 283841 285667 287514 289485 291561 293765 295708 297626 299550 301351 303183 304797 306507 308447 310365 312396 314393 316257 318159 319934 321837 323529"
+      - series: 'etcd_disk_backend_commit_duration_seconds_count{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: "253143 255267 257463 259389 261453 263538 265610 267824 270163 272308 274366 276411 278546 280472 282280 283928 285754 287602 289573 291649 293853 295796 297714 299638 301439 303271 304885 306595 308535 310453 312484 314481 316345 318247 320022 321925 323617"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+
+  # A disk going bad on cp-01: healthy (0 slow) to t=60m, then 3 % of fsyncs over 128 ms — a p99 over
+  # 128 ms that the stock 0.5 s line would not see. Expected, from the samples: the 30-minute window
+  # at t=70m holds samples 45..70m, 2 of its 5 intervals degraded = 270 slow of 22,500 = 1.2 % > 1 %
+  # (t=65m: 135/22,500 = 0.6 %); slow count ~270 (×6/5 extrapolated) > 100 → pending at 70m, firing at
+  # 100m. cp-03 runs at ~1 fsync/s with 2 % slow: 6 × 6 = 36 slow per 30 m (≈43 extrapolated) is
+  # under the 100 floor — the ratio arm alone would page on a near-idle member, the floor keeps it out.
+  - interval: 5m
+    name: "a degrading disk fires 30 m after crossing 1 %; a near-idle member's 2 % stays under the floor"
+    input_series:
+      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{le="0.128",instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: "0 4500 9000 13500 18000 22500 27000 31500 36000 40500 45000 49500 54000 58365 62730 67095 71460 75825 80190 84555 88920 93285 97650 102015 106380"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_count{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: "0 4500 9000 13500 18000 22500 27000 31500 36000 40500 45000 49500 54000 58500 63000 67500 72000 76500 81000 85500 90000 94500 99000 103500 108000"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_bucket{le="0.128",instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: "0 294 588 882 1176 1470 1764 2058 2352 2646 2940 3234 3528 3822 4116 4410 4704 4998 5292 5586 5880 6174 6468 6762 7056"
+      - series: 'etcd_disk_wal_fsync_duration_seconds_count{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: "0 300 600 900 1200 1500 1800 2100 2400 2700 3000 3300 3600 3900 4200 4500 4800 5100 5400 5700 6000 6300 6600 6900 7200"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      # pending since 70m, not yet held 30 m
+      - eval_time: 99m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, instance: "192.168.2.51:2381", node: cp-01 }
+      - eval_time: 120m
+        alertname: EtcdWalFsyncSlow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, instance: "192.168.2.51:2381", node: cp-01 }
+
+  # The commit arm shares the shape: a member whose commits go 5 % over 128 ms from t=30m fires;
+  # window at t=40m holds samples 15..40m, 2 of 5 intervals at 5 % → 2×75/7,500 = 2 % > 1 %, slow 150
+  # (extrapolated ~180) > 100 → pending at 40m (t=35m: 75/7,500 = 1.0 %, not > 1 %), firing at 70m.
+  - interval: 5m
+    name: "backend commits slowing on one member fire EtcdBackendCommitSlow"
+    input_series:
+      - series: 'etcd_disk_backend_commit_duration_seconds_bucket{le="0.128",instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: "0 1500 3000 4500 6000 7500 9000 10425 11850 13275 14700 16125 17550 18975 20400 21825 23250 24675 26100"
+      - series: 'etcd_disk_backend_commit_duration_seconds_count{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: "0 1500 3000 4500 6000 7500 9000 10500 12000 13500 15000 16500 18000 19500 21000 22500 24000 25500 27000"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: EtcdBackendCommitSlow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, instance: "192.168.2.65:2381", node: cp-02 }

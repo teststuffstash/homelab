@@ -15,7 +15,7 @@ DUP = "PREFLIGHT REFUSED: issue #7 has multiple open PRs — resolve duplicates 
 
 
 def test_every_case_is_a_row_and_carries_the_rule() -> None:
-    assert len(cases.ROWS) == 8
+    assert len(cases.ROWS) == 9
     marks = cases.test_duplicates.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]

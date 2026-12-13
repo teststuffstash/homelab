@@ -25,6 +25,7 @@
       "type": "object",
       "properties": {
         "signals.sh": {"type": "object", "properties": {"arguments": {"const": "<phase|dispatch|board> [args…]"}, "member": {"const": "python3 -m scan_island.signals"}, "old": {"const": ""}}},
+        "dispatch.sh": {"type": "object", "properties": {"arguments": {"const": "<create> [args…]"}, "member": {"const": "python3 -m scan_island.dispatch"}, "old": {"const": ""}}},
         "update-pr-branch.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo>"}, "member": {"const": "python3 -m scan_island.updater"}, "old": {"const": "bash agents/update-pr-branch.sh"}}},
         "review-reflex.sh": {"type": "object", "properties": {"arguments": {"const": ""}, "member": {"const": "python3 -m scan_island.review_tick"}, "old": {"const": "bash agents/review-reflex.sh"}}},
         "major-handoff.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo> <pr>"}, "member": {"const": "python3 -m scan_island.major_handoff"}, "old": {"const": "bash agents/major-handoff.sh"}}}

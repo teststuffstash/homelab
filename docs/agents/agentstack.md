@@ -41,7 +41,7 @@ exist — it belongs to the repo's own deployment, never to the XR):
 | `OpenRouterKey <repo>` (standing budget key) | `<stack>-iac//<repo>/infra/openrouter-key.yaml` |
 | `agent-worker-egress` CiliumNetworkPolicy with the **monitor→enforce dial** | `<stack>-iac//<repo>/agent/netpol.yaml` (FU-020) |
 | `agentstack-proxy-session-keys` Role+RoleBinding (ADR-087 leg A) | the hand-list that lived in `agents/coordinator/openrouter-proxy-rbac.yaml` (deleted 2026-07-12 — all stacks on claims) |
-| `claude-session-<repo>` ExternalSecret, rendered into **agent-egress** — only with `fixer.claudeTier: true` (FU-066a): the subscription oauth token, session-key-labeled, its `identity-namespace` label naming the repo namespace; claude rides hold only `ref:agent-egress/claude-session-<repo>`. An in-namespace `claude-session` copy still renders until it is retired; no ref names it | the operator-imperative `kubectl create secret` (oracle-fleet was the only one) |
+| `claude-session-<repo>` ExternalSecret, rendered into **agent-egress** — only with `fixer.claudeTier: true` (FU-066a): the subscription oauth token, session-key-labeled, its `identity-namespace` label naming the repo namespace; claude rides hold only `ref:agent-egress/claude-session-<repo>`; no copy renders in the repo's namespace (ADR-087) | the operator-imperative `kubectl create secret` (oracle-fleet was the only one) |
 | `agentstack-storage` ResourceQuota (per-StorageClass caps from `spec.repos[].storage` — ADR-089 quota-as-contract; rendered for ANY repo with a `storage` block, fixer or not) | nothing — namespaces were quota-less; over-cap PVCs used to wedge unschedulable in Longhorn |
 | `argo-workflow` ServiceAccount + `workflowtaskresults` Role/RoleBinding — only with `spec.repos[].argo.enabled: true` (bool, default false; opts the namespace in to run **Argo Workflows**, the ADR-093 platform orchestration engine). The DAG + step images are STACK POLICY (WorkflowTemplates/CronWorkflows in the stack's own `-iac`/app repos) — mechanism = platform, policy = stack (ADR-085). The S3 artifact repository renders per-namespace behind `argo.artifacts: {enabled: true, capGi: N}` (default 2Gi, ADR-089 cap-as-contract): a PER-REPO Garage bucket `argo-artifacts-<repo>` + own rw key (no cross-stack key reach) + connection Secret `argo-artifacts-s3` + the default `artifact-repositories` ConfigMap — small step outputs only, large objects pass by reference (ING-RT-STEP-CONTRACTS). First consumer: oracle-fleet's ingestion DAG (oracle-iac#40) | the hand-written Argo RBAC/artifact wiring a stack would otherwise carry |
 
@@ -78,7 +78,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   so a gate-heavy stack opts into fewer, faster rides. `large` carries a required affinity on
   `kubernetes.io/hostname` in `AGENT_LARGE_RIDE_NODES` (default `nx-01`), docker or not and for
   every harness: no label names the ride tier, and the shared `homelab.io/ephemeral` one also
-  covers wk-metal-04 (24G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is FU-218
+  covers wk-metal-04 (24G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is ADR-159's static class pair (FU-218)
   ([spike](../spikes/arc-runner-memory-budget.md)). Mapping: `agent-session.sh` REPLAY:ride-size,
   fixture `agents/replay/fixtures/ride-size/`.
 - **Egress:** the composed CNP adds the docker-only legs — the kata LAN-VIP belt (nix-cache,

@@ -18,3 +18,5 @@ namespace: monitoring
 
 resources:
   - pki.yaml
+  - server-cert.yaml
+  - scrapeconfig.yaml

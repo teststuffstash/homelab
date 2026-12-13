@@ -123,6 +123,68 @@ Scope shape follows the framing rule at the top: **one consumer, one token, at i
 tier** — an in-cluster poller gets its own tiny Infisical-delivered token, never a broad
 jail/wallet credential, even when one token *could* technically serve both.
 
+## Forgejo access
+
+Forgejo (`forgejo.teststuff.net`) is a system we run, so §Minting doctrine applies in full: no
+credential on it is made in its web UI.
+
+**The boundary rule (ADR-174): a scoped jail's Forgejo credential reaches only its declared repos;
+only the mono jail holds the operator identity.** It is the Forgejo twin of the GitHub rule that no
+jail credential reaches beyond the `teststuffstash` org.
+
+| Identity | Who uses it | Reach | Credential, and where it comes from |
+|---|---|---|---|
+| `rasmus` (the operator) | the operator, the mono jail, scripts run in the mono jail | everything the operator owns | SSH + GPG keys: declared in `tofu/forgejo/keys.tf`, private halves in the wallet (`forgejo-keys`). API: a token per script run, minted from the wallet's `forgejo-rasmus-password` |
+| `jail-<scope>` | one scoped jail (a stack jail or a scoped seat) | the repos its `jail_access` entry lists, read or write; it can create nothing | a token minted by the jail's launcher at launch and revoked at exit — stored nowhere |
+| `gitsyncmarks` | the bookmark browser extension | the bookmarks repo | a token in the wallet (`forgejo-gitsyncmarks-token`), by `devbox run forgejo-tofu rotate-gitsyncmarks-token` |
+| `github-mirror` | the GitHub copy job | org `teststuffstash-mirror` | a token in Infisical, by `devbox run forgejo-tofu rotate-mirror-token` |
+| `forgejo_admin` (chart admin) | `scripts/forgejo-tf.sh` and `scripts/forgejo-jail-token.sh` only | the instance | password in the k8s Secret `forgejo/forgejo-admin-creds`; a token per run |
+
+**What "its declared repos" includes.** A bot with `write` can push a workflow file, and a
+workflow run reads that repo's Actions secrets and runs on the Forgejo runner. So a scoped jail's
+reach is its repos *and what their CI holds* — on the site repos, the registry push credential
+in `REGISTRY_PUSH_TOKEN` and the repo's `ROLLOUT_TOKEN`. That is narrower than what the same
+sessions held as mono jails (the wallet), and wider than the repo alone. The registry half closes
+per repo: the registry has one scoped push user per site and stack, which can write only under
+`/v2/<its name>/` (the users and their files:
+[`htpasswd-externalsecret.yaml`](../argocd/resources/registry/htpasswd-externalsecret.yaml); the
+rule and its test: [`registry.yaml`](../argocd/resources/registry/registry.yaml)). A site repo's
+secret holds that repo's own user: its `publish.sh` logs in as the user its token belongs to,
+and its row in [`github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) copies
+`registry/registry-push-token-<repo>`. The registry-wide `releaser` stays with the platform image
+builds, and with oracle-fleet until its copies move (Tracked by: FU-330). A bot cannot fork a
+repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
+([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
+bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 409, "reached maximum limit of repositories" (seen 2026-12-12). The private list's own repo is never grantable (a precondition in `jails.tf`).
+
+The bots and their grants are [`tofu/forgejo/jails.tf`](../tofu/forgejo/jails.tf) and `users.tf`;
+which bot reaches which repo is private data in `teststuff/homelab-private`.
+
+- **No stored API token for scripts.** A script that calls the Forgejo API mints a token for its
+  own run and revokes it when the run ends:
+  [`scripts/forgejo-run-token.sh`](../scripts/forgejo-run-token.sh), sourced by
+  `scripts/forgejo-tf.sh` (the [`tofu/forgejo`](../tofu/forgejo/README.md) root) and by the
+  `forgejo:` rows of `scripts/github-secrets-sync.sh`. Each run asks for exactly the scopes it
+  needs. The two roots it mints from are the wallet's `forgejo-rasmus-password` (the owner
+  identity) and the k8s Secret `forgejo/forgejo-admin-creds` (the chart admin, main root).
+- **The operator identity's keys are declared.** User `rasmus`'s SSH key and GPG key are
+  resources in [`tofu/forgejo/keys.tf`](../tofu/forgejo/keys.tf), public halves in git; the
+  private halves are the wallet's `forgejo-keys` attachments (`scripts/wallet-files.sh` →
+  `~/.claude/homelab-forgejo/`). Rotation is two applies, and the SSH key has two more consumers:
+  [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The operator's keys.
+- **A scoped jail's token is minted at launch.** The host-side launcher calls
+  [`scripts/forgejo-jail-token.sh`](../scripts/forgejo-jail-token.sh) `mint <scope>` (stdout: one
+  line, `<token-id> <token>`) and `revoke <scope> <token-id>` when the jail exits. The token is the
+  bot's (`write:repository read:user`), so it reaches the bot's repos and nothing else. Minting
+  needs the chart admin's Secret, which the host and the mono jail can read and a stack jail's
+  ServiceAccount cannot: a jail cannot mint for itself or for another scope. A jail that died
+  without its launcher's trap leaves its token until it is 72 hours old; then the next mint for
+  that scope, or the next `devbox run forgejo-tofu plan` (which sweeps every jail bot), revokes it.
+- A run that is killed leaves its token behind. A later run of the same tool revokes it once it
+  is older than that tool's sweep age (`FJ_SWEEP_AGE`: four hours for `forgejo-tofu`, one hour
+  for the secrets sync) — a younger leftover may be a live run elsewhere and is left alone. The
+  token name carries the tool's prefix and a UTC stamp.
+
 ## Boundaries
 
 - **Repos are public** — never commit a value. Tofu state in `tofu/infisical/` holds the ESO client

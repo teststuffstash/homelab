@@ -79,3 +79,25 @@ groups:
         annotations:
           summary: version-set-probe has never pushed its pins group
           description: No `pins` group from agent-coordinator/version-set-probe for a day — the belt is blind. Check that the version-sets ArgoCD Application synced and the CronWorkflow ran.
+      - alert: ImagePinDrift
+        expr: |
+          count by (repo, image_spec) (
+            label_replace(
+              max by (namespace, pod, image_spec) (
+                last_over_time(kube_pod_container_info[1d])
+                  unless on (namespace, pod) (time() - kube_pod_completion_time > 86400)
+              )
+                unless on (namespace, pod)
+              max by (namespace, pod) (last_over_time(kube_pod_labels{label_homelab_io_pin_lag="deliberate"}[1d])),
+              "repo", "$1", "image_spec", "^(.*?/[^:/@]+|[^:/@]+)(:[^/@]*)?(@.*)?$"
+            )
+          )
+            unless on (repo, image_spec) version_set_image_pin_info{job="version_set_probe"}
+            and on (repo) version_set_image_pin_info{job="version_set_probe"}
+        for: 3d
+        labels:
+          severity: warning
+          triage: none
+        annotations:
+          summary: '{{ $value }} pod(s) in the last day ran {{ $labels.image_spec }}, not the pinned {{ $labels.repo }} tag'
+          description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod. Check what keeps that tag running: the owner''s manifest (a hand-written or forgotten tag, another repo''s manifest included), a rollout that has not completed (the old ReplicaSet still serving), or an ArgoCD app that has not synced. Move the pinner onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'

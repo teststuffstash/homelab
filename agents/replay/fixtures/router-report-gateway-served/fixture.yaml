@@ -1,0 +1,23 @@
+# router-report-gateway-served — homelab#4319: a gateway-served ride's router report carries its
+# served side.
+#
+# THE CONTRACT. On a /sessions ride the launcher reads its session row (GET /sessions/<id>, the
+# admitting caller's read) after the outcome report and BEFORE the release, and:
+#   • tokens_out >= 1 → the POST /report body carries `served_model` = the row's `model` (the
+#     model is pinned per session, GW-MODEL-RESOLVE; tokens_out grows only when an upstream answer
+#     reported output tokens, so tokens_out >= 1 = the upstream answered with it);
+#   • tokens_out 0 — no request at all, or only requests nothing answered (the row's `requests`
+#     counts a 504/502/403/424 attempt too) — or a read that fails → the body carries NO
+#     `served_model` key — absence never reads as agreement: the old router's belt keeps
+#     counting such a row.
+# The order pinned: outcome POST, session GET, release, report POST.
+#
+# `curl` is the seam for all three calls (the gateway's outcome POST, the session GET, the old
+# router's /report POST); row state lives in rows/<id>/vars.sh.
+name: router-report-gateway-served
+mode: table
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:strike-scope
+rows: rows.psv

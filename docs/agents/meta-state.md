@@ -14,8 +14,37 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 
 
+
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-11 — Forgejo repos as code, ADR-173).** LIVE: `tofu/forgejo` root (#4347/#4344; `devbox run
+  forgejo-tofu plan|apply`, 11 repos adopted, org `teststuffstash-mirror` (renamed in place, #4351) + 20 empty copy targets, `teststuff/teststuff-site`
+  publishing). Sync job LIVE (#4346, ns `github-mirror`, every 6 h): the `homelab-mirror` App is registered (#4355), first run 12-11 16:31Z
+  synced 20/20. Default-branch fix #4356 (homelab copy repaired; alert `GithubMirrorDefaultBranchMismatch`). Private repo
+  names live in Forgejo `teststuff/homelab-private` `forgejo/repos.yaml` (#4357; checkout `/workspace/homelab-private`;
+  the wrapper fetches it per run); `presentations`/`therapy`/`car-fleet` deleted on GitHub 12-11, copies kept archived. OWED:
+  (b) DONE #4350 — bot `github-mirror` + write team in tofu, token via `devbox run forgejo-tofu rotate-mirror-token`
+  (in the cluster Secret); (c) DONE direct `cffebf4ef` — Renovate foreign-roots += `tofu/forgejo/**`, `ci.yaml` step `github-mirror-test`;
+  (d) DONE — `sleep-lab` mirrors + org deleted, FU-007 archived. Forgejo access as code (ADR-174) LIVE on the
+  homelab side 12-11: run-token library + sync on per-run tokens (#4358), operator SSH/GPG keys in `keys.tf` (#4359), bot
+  `jail-<scope>` per scoped jail (life-codex, games, kindergarten, school) + `scripts/forgejo-jail-token.sh` (#4360);
+  tokens `teststuff-bootstrap`, `registry-write`, `jail-api` revoked, wallet `forgejo-api-token` removed; claude-jail #21
+  merged (`FORGEJO_TOKEN` + `tea` gone). DONE 12-12: the `FORGEJO_TOKEN=` line is out of the host `.env`; the owner's
+  `gitsyncmarks` token is revoked (the extension holds the bot's — no bot-authored commit seen yet, newest is 12-10);
+  #4361 merged in a window, Forgejo restarted, a `jail-games` token's fork answers 409 "reached maximum limit";
+  claude-jail #22 MERGED, pulled and launched end to end (`life-codex --shell`: refs over HTTPS with the bot's
+  token, revoked on exit, list empty after). FU-330 is ruled (pickup below). OPERATOR: #22's open HIGH:
+  the `platform` stack jail mounts the homelab checkout read-write, so it can rewrite what the host launcher runs
+  (mint helper, `tofu/kubeconfig`) — closing it means that jail stops mounting the host checkout read-write
+  (operator ruling). `games`/`kindergarten`/`school` are still mono aliases: their bots apply only once launched scoped.
+- **⚑ PICKUP (2026-12-12 — registry push per path, FU-330).** LIVE: nginx per-path users (#4404, restart 20:47Z in
+  a window, live proof 40/40), the four Forgejo sites publish as their own user (#4432; access log shows each
+  user's 201s, pods rolled). OPEN: homelab#4434 (eso-guard + oracle-fleet sync row) approved, `ci` green, waits on
+  the `iac-sentinel` status (queue, #4433); when it merges ARM oracle-iac#1247 (left unarmed on purpose — the
+  guard denies the new key before #4434), then OPERATOR on the host: `devbox run github-secrets-sync -- --repo
+  teststuffstash/oracle-fleet` (the jail PAT has no Secrets permission). Then FU-330's tail: fallback removal,
+  `releaser` rotation (breaks agent-runtime/agent-coordinator pushes until re-synced), the `ci.yaml` step
+  (operator-direct), and ADR-121 still names one push credential.
 - **⚑ PICKUP (2026-12-09 — Garage on dedicated disks, FU-137: ALL THREE LEGS RAN; ledger §2026-12-08/09).** garage-2
   lives on wk-02 `intel0` (zone `proxmox`, layout v7, `partition: 0`, mx500 back to `bulk` alone). Close-out PR #4254
   (ledger, zone set, capability-ledger row) merged. wk-02 facts a later session needs: VM 8112 carries a
@@ -33,28 +62,39 @@ dig for days by being listed). Write the marker only when the cause is known; th
   main-root Talos apply or rollout: #4273's exit-5 `needs-human` park and a rollout with no taint refusal; #4277
   (no `cmp` error, no talosconfig rewrite line); #4285 (the post-check passing `--node` and skipping
   `scope: vendor` alerts). "Management box — now" first row: panels + queries confirmed, pixels never seen.
-  ⚑ SUBSCRIPTION CREDENTIAL, step 3 of 3 OWED: #4284 (platform copies `agent-egress/claude-session-<ns>`, proxy
-  reads the identity label) + #4286 (launcher, probers, gateway policy switched) are live; no request has yet
-  resolved the subscription rail through a new ref (the probe run 20:24Z rode the opencode rail) — first sign of
-  trouble would be `credential-unresolved` (gateway) / `ref: resolve failed` (proxy). Removal branch
-  `fix/subscription-token-remove-stack-renders` (c28b14d9, PUSHED, no PR): open it only after every pod started
-  before 20:17Z has finished AND the proxy log shows no `<stack-ns>/claude-session` resolve; it needs
-  `Render-change:` + `Spec changes:` body lines and one replay fixture line for its `agent-session.sh` comment.
-  Token rotation afterwards is the operator's call. ⚑ The #4286 sync rolled agent-gateway at 20:17:11Z and the
-  reviewer session for #4291 (started 20:15Z) ended with no verdict and zero usage — likely the restart; check
-  #4291 got a second review, and whether a gateway rollout drops in-flight sessions (gateway island).
+  SUBSCRIPTION CREDENTIAL: all three steps live (#4284, #4286, #4323 merged 2026-12-11 08:21Z — the eleven
+  in-namespace `claude-session` copies are gone, the `agent-egress/claude-session-<ns>` ones serve; only the
+  homelab identity's ref has carried a live request, the other ten match by content). Token rotation is the
+  operator's call. Gateway rollouts drop in-flight sessions for ~4 min (single Recreate replica) — FU-271 sighting.
   hp-01: image-GC floor 60/50 live on every metal node (#4274), default disk 79 → 31 %, alert cleared.
   OPERATOR QUESTIONS LEFT OPEN (oracle handoffs, answers in oracle `done/`): a research-ride route from intake
-  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes), PyPI-cache leg in
-  `agents/coordinator/egress-cnp.yaml` before it enforces (recommend yes — a small PR). Goal-end design parked:
+  (seat recommends no), a refused experiment stays `deferred (fact)` (recommend yes). (PyPI-cache leg + index env
+  for the intake sitting: done, #4324.) Goal-end design parked:
   `docs/spikes/goal-end-conditions.md`. `ci.yaml` has no `node-recreate-self-test` step (operator-direct
   file). live-pages sidecar (#4245): after the 2026-12-10 05:00Z run read
   `kube_pod_container_status_terminated_reason{container="live-pages"}` = `Completed` and the sitting pods
   `Succeeded`, then delete this sentence.
-- **⚑ PICKUP (2026-12-09 — wk-04 write-floor live test, FU-328 item 3; operator 12-08 night: "lets do the live
-  tests on the disk tomorrow").** Inside a window keep the `garage/*` probe pods and `monitoring/upgrade-*`
-  lease-reader pods off wk-04 for ~1 h and read whether `sda`'s ~200 GB/day floor drops
-  (`rate(node_disk_written_bytes_total{instance=~"192.168.2.64.*",device="sda"}[5m])`).
+- **⚑ PICKUP (2026-12-10 — disk wear, FU-328; the wk-04 live test is answered: probes write ~0, ledger §2026-12-10).**
+  #4294 `ImagePinDrift` MERGED + verified live (pending on agent-base 2026.11.16, arc-runner 2026.10.7, coordinator
+  2026.10.10 + 10.5; fires ~12-13). Deploy-pins agent-runtime#205 + agent-coordinator#37 admin-merged (operator's
+  word; seat reviews on the PRs) — write whichever pin file exists + the Component line; first live run on the old
+  layout clean (#4296 merged, #4298 open). NEXT: (1) after #4298 lands, rebase #4299 (the move to
+  `argocd/components/agent-images/`, DIRTY vs #4296, UNARMED — every launcher's pin path moves, merge attended)
+  and re-render; read its new chart-revert rule as a design point (an agent-base pin line in the shared Component
+  is skipped when picking the coordinator pin to revert — fu-1990 design Part 7); open a window, arm, watch.
+  (2) After merge, operator-direct: CODEOWNERS (`/agents/images.env` carve-out stale, `/agents/coordinator/
+  kustomization.yaml` carve-out droppable), `.agents/review.md:39`, `.agents/fix.yaml:119`, `tofu/github/` comments;
+  then the deploy-pins drop the old path (guarded file → seat-review + admin merge). (3) arc-runner 2026.10.7 lives in
+  oracle-iac `oracle-fleet/infra/workflow-{retention,whatif,edge-contract}.yaml` — an outbound notice to oracle
+  (Renovate customManager, ADR-166 7-day delay). (4) FU-328 next 2 (`imageMinimumGCAge` + bigger worker `/var`) is
+  the operator's ruling — not yet asked as a concrete pick. `DiskWearRateHigh` on nx-02 is a stale 7-d slope until ~12-15/16: read
+  `increase(node_disk_written_bytes_total{instance="192.168.2.59:9100",device="nvme1n1"}[1d])` (~180 GB) before acting.
+- **⚑ PICKUP (2026-12-10 — scan island, from the second jail's handoff 20261210-2030).** (a) Read the 2026-12-11
+  05:00Z `island-intake` scan sitting: #3890 should be a `reread` carrying `answered`, ruled `goal` under the 12-08 YES
+  (the caller child may edit `agents/coordinator-session.sh`'s atomic-gate block + create pipe); still
+  `reread_recent` = the hiding receipt is newer than the 12-10 20:2xZ comment — read it from the bucket. (b) When
+  #4290 closes, the #3448 re-read should cut a `blockedBy` chain (the c4c5 remainder, then `SCAN-CLAUSE-PR` +
+  `-DEBOUNCE`), not one item; one item = the #4276 deep-cut rule did not bind — read that sitting's report.
 - **⚑ PICKUP (2026-12-06 — live pages, from the 12-05 second-jail handoff).** storage (#4159 + demand rows #4194) and
   disks (#4195) pages render in-cluster. OWED: (4) the next island-intake sitting pod has `/work/homelab/live/storage.md`
   (sidecar log `live-pages:` lines); then the TEST: substrate intake re-reads #4034 against `live/storage.md` and its
@@ -62,14 +102,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
   --instance 192.168.2.58:9100 --device nvme1n1 --start 2026-12-06T00:00:00Z --end 2026-12-12T23:59:00Z` → verdict in
   docs/spikes/ephemeral-trim-cadence.md; revert `fstrim-nx-01` to `"47 3,15 * * *"` unless it says keep hourly (a PR);
   then carry the purchase ranking to the hardware repo's R2.
-- **⚑ PICKUP (2026-12-06 — jail-host scrape, the laptop detector).** LANDED: #4177 (PKI in ns monitoring —
-  certs Ready, app `jail-host-metrics` Synced/Healthy; DHCP pin pop-os e8:2a:ea:09:8a:58 → .165) + #4189
-  (`argocd/resources/jail-host-metrics/client-ca.crt`, == live secret's ca.crt). The pin is live on both
-  router nodes (Kea 12-09 by the second jail, dnsmasq 12-10 by the seat; 0 differences). WAITING ON OPERATOR: claude-jail
-  `tools/jail-metrics.sh init` → `/workspace/.node-exporter/server.crt`; `trust argocd/resources/jail-host-metrics/client-ca.crt`; `up`.
-  THEN: ScrapeConfig PR (job `jail-host-node`, host pop-os, 192.168.2.165:9100, HTTPS, ca = server.crt ConfigMap,
-  cert/keySecret = secret jail-host-scrape-client, serverName jail-node-exporter, minVersion TLS13, no alerts; pattern
-  ci-runner-metrics) → verify up == 1 + curl without client cert refused.
+- **⚑ PICKUP (2026-12-12 — iac-sentinel verdict reuse, #4433).** Armed; round 1 CHANGES_REQUESTED (post-on-change
+  guard lost its test) fixed at badaf845, re-review pending. AFTER MERGE: the next sentinel ring's log shows
+  `verdict key …` + `already judged … reused` lines and its run time drops from 5–11 min to the new heads' cost (the
+  first ring re-posts every head once with the `[key:…]` tag). Same night: ARC maxRunners 8 → 12 (#4435, seat-reviewed,
+  admin-merged) — if rides go Pending on nx-01, come back down.
 
 - **⚑ PICKUP (2026-12-05 — automerge stamp, ADR-170 phase 2 DONE).** Callers + reusable deleted, REVIEWER_APP_* org
   secrets destroyed (operator host apply, 4 destroys). Residue: drop coordinator-scan.sh's legacy hosted-body arm in

@@ -133,6 +133,55 @@ plaintext `mode 600` files on the device — no sops, ADR-062), since ESO can't 
 from the old state instead. Per-app-repo needs an ArgoCD repo credential. Migrated 2026-06-17:
 snore-recorder (`sleep-snore`, created fresh) and sleep-tracking (`sleep-band`/`sleep-db`, adopted).
 
+### ADR-173 — Forgejo repos as code: a `tofu/forgejo` root, and GitHub copies by push into plain repos (2026-12-11)
+**Status:** Accepted (operator, 2026-12-11).
+**Decision:** the Forgejo repo list lives in git as a separate OpenTofu root,
+[`tofu/forgejo/`](../tofu/forgejo/README.md) (svalabs/forgejo provider, encrypted Garage state, run
+from the jail by `devbox run forgejo-tofu`). It holds the Forgejo-only repos and, in org
+`teststuffstash-mirror`, one empty private repo with Actions off per GitHub `teststuffstash` repo. A
+separate push job (`argocd/resources/github-mirror/`) copies GitHub content into those repos.
+**Considered:** Forgejo pull-mirrors declared through the provider (rejected: Forgejo 15 has no API
+to change a pull-mirror's stored source credential, so a mirror of a private repo carries a token
+that cannot be rotated); Crossplane
+provider-forgejo (rejected: two months old, one maintainer); gitea-mirror (rejected: state in a UI
+plus SQLite, the same unrotatable PAT); the Gitea terraform providers (rejected: they target Gitea's
+API, the svalabs provider is CI-tested against Forgejo 15 and 17).
+**Why:** a plain repo plus a push keeps the GitHub credential in one place the sync job owns and can
+rotate; the root gives the private Forgejo-only repos the same "the list is in git" property the
+GitHub ones have in `tofu/github/`.
+**Consequences:** the mirror-target list is parsed from `tofu/github`'s own declarations plus a short list of
+undeclared org repos, so a scaffolded repo needs no second edit. The names this public repo does
+not publish (the Forgejo-only repos, the undeclared and the retired GitHub repos) are a data file in
+the private Forgejo repo `teststuff/homelab-private`, fetched at plan time; editing it is described
+in [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list. The provider cannot import an
+organization, so `teststuff` and `idp` stay unmanaged. Actions secrets stay out of tofu
+(`scripts/github-secrets-sync.sh`). The frozen `sleep-lab` pull-mirrors and their org were deleted 2026-12-11, after the first sync.
+
+---
+### ADR-174 — Forgejo access by identity: the operator's keys declared, a bot user per scoped jail, no stored tokens (2026-12-11)
+**Status:** Accepted (operator, 2026-12-11).
+**Decision:** every Forgejo credential is declared or minted by code. The operator identity keeps
+its SSH and GPG keys, now resources in `tofu/forgejo`. Everything else is a bot: one restricted user
+per scoped jail (`jail-<scope>`) and per service, a collaborator on exactly its declared repos.
+Scripts and jails hold no stored API token: a script mints one per run, a jail launcher mints one
+per launch and revokes it on exit. Boundary rule: a scoped jail's Forgejo credential reaches only
+its declared repos; only the mono jail holds the operator identity. Mechanism and verbs:
+[`secrets.md`](secrets.md) §Forgejo access, [`tofu/forgejo/README.md`](../tofu/forgejo/README.md).
+**Considered:** one deploy key per repo (rejected: git only, no API for pull requests or Actions;
+one key per repo and a private half to store per jail); a token of the owner identity per jail, as
+the GitHub stack PATs are (rejected: a Forgejo token's scope is per area, not per repo, so it would
+reach every repo the owner has); a stored bot token per jail in the wallet (rejected: a value to
+rotate and to copy to the host, where launch-minting stores nothing); teams (rejected: the provider
+has no team-to-repo resource and user-owned repos have no teams).
+**Why:** Forgejo is a system we run, so the minting doctrine admits no hand-made credential on it;
+a bot user is the only way to get per-repo reach for an API token.
+**Consequences:** a `write` grant also reaches what the repo's CI holds (a pushed workflow reads
+its Actions secrets) — stated in `secrets.md`, not closed here. Bot commits are unsigned in v1. Which bot reaches which repo is private data
+(`jail_access`, `bot_access` in `teststuff/homelab-private`). The launchers call
+`scripts/forgejo-jail-token.sh`; whoever can read the chart admin's Secret can mint for any scope,
+which is the host and the mono jail only. The owner's long-lived tokens are retired as their
+consumers move.
+
 ---
 
 ## Compute, OS & provisioning

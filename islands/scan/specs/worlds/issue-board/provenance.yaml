@@ -35,4 +35,14 @@ reads:
     auth: "token"
     recorded_at: "2026-11-30T03:39:46Z"
     recorder_commit: "40cf6924582d5bf25a9b92aa2b0b74d682bd2f9a"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3448"]
+    file: "api.issues.3448.json"
+    auth: "token"
+    recorded_at: "2026-12-10T20:00:30Z"
+    recorder_commit: "409b7785c2da48da855ab61f831ee0dd2ad62eaa"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3448/dependencies/blocked_by?per_page=100"]
+    file: "api.issues.3448.dependencies.blocked_by@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-10T20:00:31Z"
+    recorder_commit: "409b7785c2da48da855ab61f831ee0dd2ad62eaa"
 writes:

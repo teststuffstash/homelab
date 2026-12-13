@@ -5513,8 +5513,9 @@ EOF_GTHEMES_OPEN
             # >>>REPLAY:c4c5-ambig-decidable>>>
             # FU-199: a goal child whose newest AGENT_STRIKE: comment carries a Resumable branch
             # pushed: <branch> line IS DECIDABLE — emit an ordinary C4/C5 unit carrying the branch
-            # so the session resumes with --work-branch <branch> (never a restart). A strike with no
-            # resumable branch ⇒ hold exactly as today. NO terminal comment at all ⇒ the merge
+            # so the session resumes with --work-branch <branch> (never a restart). Only an
+            # AGENT_REPORT: with no resumable line holds as today. NO terminal comment, or an
+            # AGENT_STRIKE: with no resumable branch ⇒ the goal base's merge
             # evidence decides (abandoned → redispatch, resuming an ahead `fix/issue-<n>-*` branch
             # when one exists; merged-from-its-own-branch or unreadable → hold) — the branch below
             # the strike parser. Loop guard: a resumed round that strikes
@@ -5592,8 +5593,10 @@ EOF_GTHEMES_OPEN
                       # neither word-split nor expand (FU-199, folded in 2026-09-20).
                       resumable_branches="${resumable_branches}${repo}#${ambig_n}=${branch}"$'\n'
                     fi
-                  else
-                    # ── NO TERMINAL RECORD AT ALL: decide from the GIT evidence (the dead-ride limbo,
+                  fi
+                  if [ -z "$strike" ] || { [ "$term_type" = "AGENT_STRIKE" ] && [ -z "$branch" ]; }; then
+                    # ── NO TERMINAL RECORD AT ALL, or an AGENT_STRIKE with no resumable line (homelab#3774,
+                    # #4095 on 2026-12-04): decide from the GIT evidence (the dead-ride limbo,
                     # 2026-11-16 — #3303/#3308's pods died mid-ride, no AGENT_STRIKE/AGENT_REPORT,
                     # held "undecidable" 3.5 days). The hold above exists because "no open PR"
                     # cannot tell ABANDONED from MERGED-BUT-UNLINKED (circles#36). The goal base
@@ -5730,9 +5733,9 @@ EOF_GTHEMES_OPEN
                   case "$ad_term_type" in
                     ABANDONED-RESUMABLE)
                       ad_br="$(sed -n "s|^${ad_qualified}=||p" <<< "$resumable_branches" | sed -n 1p)"
-                      orphans="${orphans}[$repo] ✓ issue #${ad_n} — goal child ABANDONED (no terminal record, no live pod, nothing merged into its base from or citing it); origin ${ad_br} is ahead of the base → C4/C5 redispatch with --work-branch\n" ;;
+                      orphans="${orphans}[$repo] ✓ issue #${ad_n} — goal child ABANDONED (no resumable terminal record, no live pod, nothing merged into its base from or citing it); origin ${ad_br} is ahead of the base → C4/C5 redispatch with --work-branch\n" ;;
                     ABANDONED)
-                      orphans="${orphans}[$repo] ✓ issue #${ad_n} — goal child ABANDONED (no terminal record, no live pod, nothing merged into its base from or citing it, no fix/issue-${ad_n}-* branch ahead of it) → C4/C5 redispatch\n" ;;
+                      orphans="${orphans}[$repo] ✓ issue #${ad_n} — goal child ABANDONED (no resumable terminal record, no live pod, nothing merged into its base from or citing it, no fix/issue-${ad_n}-* branch ahead of it) → C4/C5 redispatch\n" ;;
                     *)
                       orphans="${orphans}[$repo] ✓ issue #${ad_n} — ${ad_term_type} + Resumable branch pushed → C4/C5 redispatch with --work-branch (FU-199)\n" ;;
                   esac

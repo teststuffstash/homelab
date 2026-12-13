@@ -17,6 +17,7 @@ from launch.fix_round import (
     read_fix_round,
     reviews_call,
 )
+from page import table_under
 from test_fix_round_cases import CASE_IDS, CASES, ROWS
 
 R, N = "o/r", 7
@@ -192,3 +193,30 @@ def test_a_conversation_read_that_fails_counts_as_empty() -> None:
     del d[conversation_call(R, N)]
     r = run(d, [comment(1, "t", "ARBITRATE: issue")])
     assert r.arbitration_md.startswith("## Coordinator Ruling (c1, t)")
+
+
+def test_the_inline_comments_table_is_whole() -> None:
+    import test_inline_comments_cases as ic
+    rows = table_under("Inline comments", page=ic.CONTEXT)
+    ids = [r.id for r in rows]
+    assert len(rows) == 7
+    assert len(set(ids)) == 7
+    assert not set(ids) & {r.id for r in ROWS}
+    params = ic.test_inline_comments.pytestmark[0].args[1]
+    assert [p.id for p in params] == ids
+    assert ids == ic.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert all(r["world"] == WORLD and r["rc?"] == "—" for r in rows)
+    assert sum(1 for r in rows if r["inline_md?"] == "—") == 3
+
+
+def test_inline_comment_entries_in_the_answers_order() -> None:
+    plain = {**comment(1, "t1", "one\ntwo\n\nfour"), "path": "a/b.py", "line": 12, "original_line": 9}
+    moved = {**comment(2, "t2", "gone"), "path": "c.py", "line": None, "original_line": 9}
+    d = base()
+    d[inline_call(R, N)] = [moved, plain]
+    r = run(d)
+    assert r.reviews_md.endswith(
+        "\n\n## Inline comments (file:line)\n\n- **c2** at c.py:9, outdated (t2)\n  gone\n\n"
+        "- **c1** at a/b.py:12 (t1)\n  one\n  two\n  \n  four\n"
+    )

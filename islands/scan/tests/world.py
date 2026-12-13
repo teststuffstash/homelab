@@ -7,6 +7,9 @@
     run = w.run([sys.executable, "-m", "scan_island.updater", "teststuffstash/homelab"])
     run.rc, run.stdout, run.calls                                   # what the component issued
 
+    World("issue-board", also="pr-board") serves the reads of both worlds to one run; the second world's answer
+    files are addressed `pr-board/<file>` in set/get/add/fault. A read both hold, or two repositories, is a ValueError.
+
 The world on disk is never written: every run materialises a copy in a temp dir, applies the case's
 overrides there, and puts `tests/fake_gh.py` first on PATH as `gh`. An override that names a field
 the answer lacks, or that would remove a field, is refused here (`OverrideRefused`). A call the
@@ -119,18 +122,36 @@ def _keeps_fields(old: object, new: object, where: str) -> None:
 
 
 class World:
-    def __init__(self, name: str, root: Path = WORLDS) -> None:
+    def __init__(self, name: str, root: Path = WORLDS, also: str | None = None) -> None:
         self.name = name
         self.dir = root / name
+        self.also = also
         self.provenance = parse_provenance((self.dir / "provenance.yaml").read_text("utf-8"))
+        if also is not None:
+            # A second recorded world of the same repository: its reads are served beside the first's, its answer
+            # files addressed `<also>/<file>`. Its writes are not served.
+            self.also_dir = root / also
+            second = parse_provenance((self.also_dir / "provenance.yaml").read_text("utf-8"))
+            if second.get("repo") != self.provenance.get("repo"):
+                raise ValueError(f"{name} records {self.provenance.get('repo')}, {also} records {second.get('repo')}: one repository only")
+            held = {tuple(r["argv"]) for r in self.provenance.get("reads", [])}
+            both = sorted(" ".join(r["argv"]) for r in second.get("reads", []) if tuple(r["argv"]) in held)
+            if both:
+                raise ValueError(f"{name} and {also} both hold the read(s): {both}")
+            self.provenance = {**self.provenance, "reads": [*self.provenance.get("reads", []), *({**r, "file": f"{also}/{r['file']}"} for r in second.get("reads", []))]}
         self._answers: dict[str, object] = {}
         self._faults: list[dict] = []
 
+    def _path(self, file: str) -> Path:
+        if self.also is not None and file.startswith(f"{self.also}/"):
+            return self.also_dir / file.removeprefix(f"{self.also}/")
+        return self.dir / file
+
     def _answer(self, file: str) -> object:
         if file not in self._answers:
-            if not (self.dir / file).is_file():
+            if not self._path(file).is_file():
                 raise OverrideRefused(f"{self.name}: no answer file {file}")
-            self._answers[file] = json.loads((self.dir / file).read_text("utf-8"))
+            self._answers[file] = json.loads(self._path(file).read_text("utf-8"))
         return self._answers[file]
 
     def get(self, file: str, path: Path_) -> object:
@@ -194,6 +215,8 @@ class World:
             tmp = Path(t)
             served = tmp / "world"
             shutil.copytree(self.dir, served)
+            if self.also is not None:
+                shutil.copytree(self.also_dir, served / self.also)
             for file, data in self._answers.items():
                 (served / file).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
             plan = {

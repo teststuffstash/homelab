@@ -31,7 +31,7 @@ The old members — the running scan family. A build reads them to explain a dif
 | File | Role |
 |---|---|
 | [`agents/coordinator-scan.sh`](../../agents/coordinator-scan.sh) | the scan — report, `--spawn` (per stack), `--switchboard` (global resolver, [ADR-120](../../docs/adr.md#adr-120--the-global-coordinate-surface-is-the-switchboard-a-sensor-edge-resolver-its-cron-retired-2026-08-31)), the unit fast path, every clause, every hold, the lane walk, the signals — its three signal blocks (`scan-phase`, `item-class`, `dispatch-phase`) call [`bin/signals.sh`](bin/signals.sh) since Goal #4141, the old bodies kept behind `SCAN_ISLAND_FALLBACK` |
-| [`agents/coordinator-session.sh`](../../agents/coordinator-session.sh) | the scan's dispatch arm: renders the item-keyed coordinator pod (`--item … --detach`), the atomic `(repo, item)` gate, and the `--launch` no-LLM re-run pod |
+| [`agents/coordinator-session.sh`](../../agents/coordinator-session.sh) | the scan's dispatch arm: renders the item-keyed coordinator pod (`--item … --detach`), the atomic `(repo, item)` gate, and the `--launch` no-LLM re-run pod — for an item session in a pod its gate and create run [`bin/dispatch.sh`](bin/dispatch.sh) since Goal #4305, the old lines kept behind `SCAN_ISLAND_FALLBACK` |
 | [`agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) | the updater (legs 1–3 + the Renovate carve-out) — the fallback since Goal #3874; production runs [`bin/update-pr-branch.sh`](bin/update-pr-branch.sh) |
 | [`agents/review-reflex.sh`](../../agents/review-reflex.sh) | the review reflex backstop (pick, breakers, C9 re-arm) — the fallback for the platform stack since Goal #4140, which runs [`bin/review-reflex.sh`](bin/review-reflex.sh); every other stack still runs it |
 | [`agents/major-handoff.sh`](../../agents/major-handoff.sh) | the `major` handoff gate — the fallback since Goal #3874; production runs [`bin/major-handoff.sh`](bin/major-handoff.sh) |
@@ -44,7 +44,7 @@ The old members — the running scan family. A build reads them to explain a dif
 | [`agents/coordinator/update-pr-argo.yaml`](../../agents/coordinator/update-pr-argo.yaml) | `/update-pr` Sensor + WorkflowTemplate + `*/15` sweep |
 | [`agents/coordinator/README.md`](../../agents/coordinator/README.md) | **the coordinator brief — runtime-read, never moved.** The specs cite its clauses: §State machine, §The `merged-closeout` clause, §The `goal-decompose` / `goal-checkpoint` clauses, §The `arbitrate` / `merge-conflict` / `ci-red` clauses, §Dependency major bumps, §Blocked-on marker |
 | [`docs/agents/issue-lifecycle-fsm.yaml`](../../docs/agents/issue-lifecycle-fsm.yaml) → generated [`.md`](../../docs/agents/issue-lifecycle-fsm.md) | the issue machine the clauses implement (IL-T*; read by `scripts/merge-path-lint.py` — stays in place) |
-| [`docs/agents/merge-path.md`](../../docs/agents/merge-path.md) + [`merge-path-fsm.yaml`](../../docs/agents/merge-path-fsm.yaml) | the PR machine (MP-T*); the updater/reflex mechanism sections moved to [docs/merge-path-mechanism.md](../../docs/agents/merge-path.md) |
+| [`docs/agents/merge-path.md`](../../docs/agents/merge-path.md) + [`merge-path-fsm.yaml`](../../docs/agents/merge-path-fsm.yaml) | the PR machine (MP-T*) — the updater/reflex mechanism is its §Reflexes vs judgment and §Updater decision logic |
 
 Replay fixtures (`agents/replay/fixtures/<dir>/`, read-only — the comparison for the new build): the dirs whose
 `fixture.yaml` sources a member above — about 95, listed per requirement in
@@ -110,8 +110,8 @@ decision logic. Never `docs/agents/` wholesale.
   under `extraSpecs` (#3379): the specs reviewer reviews these pages' rows, with no tests root declared and
   no evidence, so an unproven row needs its `🚧 WIP` / `⚑ gap` mark.
 - **Evidence is local and partial.** `tests/` (run by `scripts/ci.sh` at `pr-open` via `diff-ci` and
-  in required `ci`, #3391) carries `rule()`-labelled cases for six requirements (`SCAN-UPDATER-*`,
-  `SCAN-HANDOFF-*`, Goal #3490) over recorded worlds; the specs site renders them for browsing, and
+  in required `ci`, #3391) carries `rule()`-labelled cases over recorded worlds (the specs index's Status column names
+  each requirement's test file); the specs site renders them for browsing, and
   nothing reaches the specs reviewer, so every requirement stays `🚧 WIP` / `⚑ gap`
   ([specs/README.md](specs/README.md) §Rule 5).
 - **Self-routing in the old scan** (`coordinator_rail`, `rail_model`, the goal-lane Go deferral,

@@ -51,7 +51,6 @@ wallet_put() { # <entry> <value> — add or update
   fi
 }
 
-stored_any=0
 printf '%s\n' "$MAP" | while read -r out entry cache inf; do
   [ -n "$out" ] || continue
   v="$(tf -chdir="$ROOT/tofu/cloudflare-token" output -raw "$out" 2>/dev/null || true)"
@@ -67,6 +66,5 @@ printf '%s\n' "$MAP" | while read -r out entry cache inf; do
       echo "  ! infisical $inf FAILED (cluster unreachable?) — rerun: bash scripts/infisical-secret.sh $inf=<value>" >&2
     fi
   fi
-  stored_any=1
 done
 echo "cloudflare-token-store: done"

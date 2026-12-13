@@ -16370,3 +16370,84 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   verdict and zero usage, likely cut by the gateway restart this window caused.
 - Subagent collision, three sightings in one evening: clones under one scratchpad wrote the same file names
   (`pr-body.md`, `diff-ci.log`/`diffci.log`) — one PR was opened with a sibling's body (#4278, corrected in review).
+
+## 2026-12-10 night — disk-wear attribution (second jail → primary), scan-island intake fixes filed
+
+- Second jail (operator: "find out what is trashing disks — nx-02 nvme1 … check other drives"), read-only dig; findings in
+  storage-ledger.md §2026-12-10, FU-328 rewritten as a pointer. nx-02 nvme1 182 GB/day now (848–1005 late Nov):
+  ~100–140 d to 80 %, the alert's 52 d is a stale slope. wk-04's 12-08 21:35Z drop = the night Garage move filled
+  wk-04, short-lived pods moved to wk-01/02 (pve SN580 now 406–530 GB/day). Writers per pod cgroup: iac-sentinel
+  230–780 MB/run (per-PR tarballs in `$TMPDIR`), coordinate-* ~240 MB/run, island-intake 4–7 GB/day; garage probes
+  ~0, lease-reader ~1 MB (FU-328 item 3 answered). containerd's ~58–76 GB/day = image-GC churn (60/50 + min age 0
+  on 81 GB `/var`; 88 GCs/7 d on wk-01 and wk-04). Stale pins found live: agent-base 2026.11.16 (island-intake),
+  arc-runner 2026.10.7 (oracle-iac), coordinator 2026.10.10/10.5 (lease reader + kps hooks; chart-revert deliberate).
+- Operator direction: bigger disks + `imageMinimumGCAge`; one pin file under `argocd/` read through a kustomize
+  Component (tested: renders with the default load restrictor); detector first → #4294 `ImagePinDrift` (probe pushes
+  `version_set_image_pin_info`; KSM allowlists `homelab.io/pin-lag`; promtool + negative control; live replay names
+  exactly the four stale tags). Window seat-1796934585-2086 opened, watch armed, then the PR armed.
+- Operator: "Primary wound down, take over as primary" — this session is the seat from here. Handoffs filed:
+  20261210-1915-disk-wear-attribution (fu-update FU-328 + addendum, pickup → meta-state; the wk-04 live-test pickup
+  dropped, answered) and 20261210-2030-intake-cut-depth-answered-waits (log below, two pickups → meta-state).
+- (from 20261210-2030) ~17:00Z operator asked whether the scan island drive stalled: no drive since 12-05; #3448 cut
+  one slice per daily sitting (each merged within an hour, then ~23 h idle) and #3890 (YES 12-08 21:38Z) was
+  untouched. #4276 (intake step 4 "How deep to cut": cut until the queue outlasts the next sitting, ordered by native
+  `blockedBy`), #4282 (`answered` = newest OWNER/MEMBER/COLLABORATOR comment newer than the wait's dating comment, skips
+  the 3-day floor; #4280's fixture #505 changed on purpose; worker-parked waits via `F_person` + fixture #607),
+  #4292 (`sitting.sh` writes `selected_at`; the ledger dates receipts by `.selected_at // .ts`; fixtures #608/#609,
+  433 passed). Manual sitting `island-intake-mhdgc` 19:11Z: #3448 → #4288 → #4289 → #4290 chain queued. #3890 still
+  hidden by a receipt written after the answer (timing inference) → un-wedged by operator-approved comment 7598932772.
+- (seat, late) #4294 review r1 BLOCKING (description asserted one cause) fixed + the cost note answered (measured
+  0.23 s / ~564k samples → own group at 5m); merged 20:45Z. Window seat-1796934585-2086: KSM flag + chart-revert
+  label + rule group verified; probe run by hand → 4 pins pushed; ImagePinDrift pending on exactly the 4 replayed
+  tags. Closed `--force` over ONE item, said out loud: `AgentWorkerEgressDropped` from ride
+  agent-homelab-issue-4289-r1 (direct api.anthropic.com, netpol-denied; not this window; responder's dig).
+- Deploy-pin rework: the Component must carry `images: newTag` (the images transformer cannot read an env file;
+  replacements cannot value-match Argo's object-valued `container`). Operator picked "both files, bot-written".
+  agent-runtime#205 / agent-coordinator#37 red by design (pin-only-lint, guarded build-image.yaml) → /seat-review
+  (sonnet, APPROVE both, comments posted) → admin-merged on the operator's word. Rebuilds: #4296 merged, #4298 open
+  — the new step's old-layout path ran clean.
+- #4299 (subagent build, unarmed): the move + every reader; render diff = tags only; all gates 0 (pre-push 1159/1159
+  clauses, pin-only-lint-test 96, island-intake 433, chart-revert 45). New chart-revert rule for the shared file is a
+  design point for the next session. DIRTY vs #4296 — rebase after #4298.
+
+## 2026-12-12 ~18:40Z — jail-host scrape LIVE (the laptop detector)
+- Operator ran claude-jail#20's `tools/jail-metrics.sh init` / `trust` / `up` on pop-os. From the jail: no client cert → refused
+  (curl 56); cluster client cert → metrics served. #4405 (server-cert ConfigMap + ScrapeConfig `jail-host-node`) merged,
+  ArgoCD Synced; Prometheus target `up`, `/boot` avail 102.8 MB (sda1 473 MB, two 141–203 MB initrds — the
+  operator's kernel upgrade was disk-full; cleared with MODULES=dep + old kernel purge; host rebuild/replacement = R13).
+  Meta-state pickup removed.
+
+## 2026-12-12 ~21:00Z → 21:45Z — CI throughput: zombie runner, ARC 8 → 12, sentinel verdict reuse
+- Operator: "cluster/CI can't keep up". ARC 8/8 with runs queued (pickup median 21–45 s, max 5.7 min, vs 3 s earlier);
+  homelab `ci` = 489 of 558 runner-min in 2 h (13 merges × 13 open PRs, update-branch churn). nx-01 22 % CPU — not node capacity.
+- Zombie: `homelab-ephemeral-runner-lh5df` acked PR #4247's job 12-09 16:42Z, never started a Worker, held a slot 3 days
+  (run finished elsewhere). Deleted; ARC replaced it. FU-283 extended (runner side + refresh-behind-full-pool).
+- ARC maxRunners 8 → 12: #4435, seat review round 1 REQUEST_CHANGES (headroom ignored the large set: 66–88 % on nx-01),
+  fixed, round 2 APPROVE, comment on the PR, admin-merged on the operator's order. The `sync` refresh job was itself
+  queued behind the pool → manual `argocd.argoproj.io/refresh` on `platform`; live maxRunners=12, scaling seen.
+- iac-sentinel: runs 5.3 → 10.6 min, mutex queue 5 deep; per homelab head ~50–70 s (gitleaks full tree, collect ~800
+  docs), nearly all "status unchanged". Operator ruled fix 1 (reuse a verdict judged under the same key). #4433 open,
+  armed; bot round 1 CHANGES_REQUESTED (post-on-change guard untested) → fixed badaf845. Meta-state pickup holds the
+  post-merge check.
+- Hardware side (hardware repo): pop-os iowait = cosmic-files io_uring artefact (R13 EXPLAINED); laptop/desktop/tower/
+  DDR4 ECC reads filed; R13 allows a gaming-class desktop.
+- 22:10Z: Global view CPU read 0.07 %% — $job defaulted to ci-runner-node; #4439 pins it to node-exporter (regex + default), live (operator confirmed). A branch-ref mgmt-tf apply errors (box applies master's checkout) — merge first, then plan.
+
+## 2026-12-12 ~16:50Z → 22:25Z — Forgejo access close-out, registry push per path (FU-330)
+
+- #4361 (bots cannot fork): review findings fixed (docs/secrets.md, jails.tf header), merged 17:13Z in window
+  `seat-1797095254-6844`, Forgejo restarted clean. A `jail-games` fork answers 409 "reached maximum limit", not 403.
+- Owner token `gitsyncmarks` revoked ~17:06Z on the operator's word; bot-token pushes seen 17:08Z. One sync run
+  (17:15Z, 6 min after the restart) broke off after 432 files with a 503 Forgejo never logged; later runs read all
+  1629 paths with 200. Operator: ignore the UI error.
+- claude-jail #22 launch check passed (`life-codex --shell`: HTTPS as the bot, token 168 revoked on exit).
+- Tracker header: mint log + sweep history cut (66 lines).
+- Gateway question: the gateway session row already holds the served model; #4373 only bridges it into the old
+  router's drift belt. 7 d of `/sessions`: platform coordinator/reviewer/worker/responder + probers; other stacks old.
+- FU-330: operator ruled the threat is a LEAK, not jail misuse, no sidecars. Map (Opus subagent): every pusher on its
+  own path. Build subagent → #4404 (auth-matrix test, 234 checks; ping made read-only after `PUT /v2/games/..`
+  reached upstream). Reviewer blocked the early sync-row flip; fixed. CI (20 min, all gates) starved by master
+  moving every ~10 min → admin-merged on the operator's order 20:43Z. Rollout (Opus subagent): mint ×5, window
+  `seat-1797108424-2220` 20:47→20:48Z, proof 40/40, four sites switched via #4432 (`--repo` filter + row flips).
+  oracle-fleet#1189 merged (user detection); #4434 + oracle-iac#1247 open at wind-down.
+- ~18:40Z a host `apt update` killed every container; /tmp clones lost, nothing pushed was lost, subagent resumed.

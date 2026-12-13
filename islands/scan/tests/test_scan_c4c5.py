@@ -84,8 +84,9 @@ def test_what_does_the_clauses_entry_print_for_an_in_progress_issue(
     w.set(ISSUE_READ, ("body",), body_of(ticks(block)))
     [parent] = ticks(parent_issue_url)
     w.set(ISSUE_READ, ("parent_issue_url",), None if parent == "null" else parent)
-    if open_pr_linking_pr3887 == "one":
-        w.add("pr-list.json", (), copy_of=0, changes={("number",): 900002, ("body",): f"Implements #{N}\n"})
+    if open_pr_linking_pr3887 in ("one", "trailer"):
+        body = f"Implements #{N}\n" if open_pr_linking_pr3887 == "one" else f"Issue: #{N}\n"
+        w.add("pr-list.json", (), copy_of=0, changes={("number",): 900002, ("body",): body})
     else:
         assert open_pr_linking_pr3887 == "none"
     if fault == "the issue read fails":
@@ -139,3 +140,44 @@ def test_the_entry_makes_three_calls(tmp_path):
     for argv in run.argvs:
         joined = " ".join(argv)
         assert joined.startswith(("issue list", "pr list", f"api repos/{REPO}/issues/{N}")), joined
+
+
+NO_CLASS_UNIT = f"unit c4c5-redispatch|homelab|issue-{N}|fix -"
+
+
+def no_class_with_pr(body: str) -> World:
+    w = board(["agent/in-progress"])
+    w.set(ISSUE_READ, ("body",), body_of(["Touches: a.md"]))
+    w.set(ISSUE_READ, ("parent_issue_url",), None)
+    w.add("pr-list.json", (), copy_of=0, changes={("number",): 900002, ("body",): body})
+    return w
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Prose about the seam, with no verb keyword anywhere.\n\nIssue: #3887\n",
+        "x\n  ISSUE:#3887",
+        "Close #3887",
+        "resolve #3887",
+    ],
+)
+def test_a_body_that_strongly_links_the_issue_prints_nothing(body, tmp_path):
+    run = run_entry(no_class_with_pr(body), tmp_path, facts_of("empty", "empty"))
+    assert run.stdout == "" and run.rc == 0, run.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "see Issue: #3887",
+        "Issue: #38871",
+        "fixe #3887",
+        "prefix #3887",
+        "Fixes #38871",
+        "Coverage map: #3887 is the scan clause.",
+    ],
+)
+def test_a_body_that_does_not_strongly_link_the_issue_prints_the_unit(body, tmp_path):
+    run = run_entry(no_class_with_pr(body), tmp_path, facts_of("empty", "empty"))
+    assert run.stdout == NO_CLASS_UNIT + "\n" and run.rc == 0, run.stderr

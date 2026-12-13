@@ -320,7 +320,8 @@ explicit conservative deny until budget-typing lands.
 **`claudeTier` is deprecated** because both its jobs dissolve: harness-from-string dies with the
 uniform harness, and the per-ns `claude-session` secret render becomes platform-unconditional —
 or better, rail credentials resolve at the proxy by namespace identity (the git-token broker
-pattern), leaving **no per-ns LLM secret at all**. The two-part model string (`claude/haiku`,
+pattern), leaving **no per-ns LLM secret at all** (landed 2026-12-11, #4323: the in-namespace
+`claude-session` copies no longer render). The two-part model string (`claude/haiku`,
 `openrouter/vendor/model`) survives only as legacy input to `model_id.py`; the routed RESPONSE
 (`{rail, model, …}`) is the semantic carrier (FU-127's structured form — a third string segment
 like `claude/anthropic/haiku` was considered and rejected: it would be a second grammar to
@@ -333,8 +334,8 @@ migrate through).
 > prices cache-heavy work out (§M8 feed-4's rail affinity, measured: Go review rounds ≈$1 vs
 > OR-flash worker rides $0.03–0.05); deepseek+OpenRouter stays the economical worker ride. The
 > best find of the rail saga is the ZEN sibling's **big-pickle as deepseek's $0 shadow** (A5
-> shadow re-reviews homelab#923, the G-E fan-out arm; matrix row has the caveats). FU-181 holds
-> the post-reset hygiene legs; the P4 flip is DE-GATED from Sep-13 by the same ruling.
+> shadow re-reviews homelab#923, the G-E fan-out arm; matrix row has the caveats). FU-181 held
+> the post-reset hygiene legs (archived 2026-11-23 → Goal #3118); the P4 flip is DE-GATED from Sep-13 by the same ruling.
 >
 > **UN-PARKED 2026-09-14 (FU-213 closed, homelab#1640 acceptance 2 / #1667):** the proxy
 > attaches `x-opencode-session: <the ride's session ref>` on both legs, so
@@ -474,7 +475,8 @@ path a review could land on. Live-verified `OPENCODE_RAIL_DISABLED=0` on the run
 Since 2026-09-18 the knob reads `"zen"` (`e92d9410`, operator): the Zen leg is parked as
 unmetered, the Go leg stays live.
 
-**What remains (FU-251)** are the seams recorded, not fixed: a claude-code older than v2.1.86
+**What remained (FU-251, archived 2026-11-23)** were the seams recorded, not fixed on the old proxy
+(the gateway's GW-RAIL-OPENCODE covers all three; they retire with the old proxy): a claude-code older than v2.1.86
 sends the session id only in `metadata.user_id` (no body parse), a client that identifies nothing
 still falls back to the credential ref (which clears the 400 but buckets coarsely), and a caller
 whose UA is a generic library name (`curl/…`, an SDK default) has it forwarded as-is — the
@@ -582,9 +584,9 @@ deliberately the M11 rail-split shape so lessons transfer to the proxy.
 ADR-107 (decision record) · [`model-routing.md`](model-routing.md) (the routing RULES — the
 §M8–M13 mechanism home moved to
 [`../spikes/model-routing-history.md`](../spikes/model-routing-history.md), where M11 generalizes
-and M12 folds in) · [`agentstack.md`](agentstack.md) (claim) · FU-095 (routing program
-pointer) · FU-127 (structured `{rail, harness, model}`) · FU-180 (accounting + window shares; FU-131/#278 closed) · FU-168
-(dispatch throughput) · the banked tier-thesis revision (TICK-LOG 2026-08-13 — review leverage =
+and M12 folds in) · [`agentstack.md`](agentstack.md) (claim) · FU-095 (routing program,
+archived 2026-11-23 → the gateway's GW-MODEL-RESOLVE) · FU-127 (structured `{rail, harness, model}`) · FU-180 (accounting + window shares; FU-131/#278 closed) · homelab#3771
+(dispatch throughput, ex-FU-168) · the banked tier-thesis revision (TICK-LOG 2026-08-13 — review leverage =
 decorrelation + tool-grounding, not tier; feeds class policy when piloted).
 
 ## Rollout status

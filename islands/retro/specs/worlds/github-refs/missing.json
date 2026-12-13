@@ -1,0 +1,12 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/homelab/issues/0",
+    "query": {}
+  },
+  "recorded_at": "2026-12-11T22:54:58Z",
+  "recorded_by": "a loop ride of the retro island, one gh api -i read",
+  "status": 404,
+  "body": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/issues/issues#get-an-issue\",\"status\":\"404\"}"
+}

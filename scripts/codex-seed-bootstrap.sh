@@ -35,7 +35,7 @@ export NIX_CONFIG="experimental-features = nix-command flakes" DEVBOX_QUIET=1
 INFISICAL_KEY="${INFISICAL_KEY:-CODEX_SEED_RECORD}"
 RECORD="${CODEX_SEED_RECORD_FILE:-$HOME/.cache/codex-seed/record.json}"
 NS=agent-egress
-ES=codex-seed
+ES="codex-seed"
 USAGE_URL="${CODEX_USAGE_URL:-https://chatgpt.com/backend-api/wham/usage}"
 KC=(--kubeconfig "${KUBECONFIG:-$PWD/tofu/kubeconfig}")
 

@@ -13,12 +13,12 @@ POL="$REPO/policy/mgmt/plan-input.yaml"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git -C "$T" init -q -b master
-mkdir -p "$T/tofu/dashboards" "$T/tofu/provisioning" "$T/tofu/github" "$T/tofu/cloudflare" "$T/tofu/cloudflare-token"
+mkdir -p "$T/tofu/dashboards" "$T/tofu/provisioning" "$T/tofu/github" "$T/tofu/cloudflare" "$T/tofu/cloudflare-token" "$T/tofu/forgejo"
 echo '{"title":"x"}' >"$T/tofu/dashboards/x.json"
 printf 'resource "kubernetes_config_map" "x" {\n  data = { "x.json" = file("${path.module}/dashboards/x.json") }\n}\n' >"$T/tofu/monitoring.tf"
 printf 'terraform {\n  required_providers {\n    random = {\n      source  = "hashicorp/random"\n      version = "~> 3.6"\n    }\n  }\n}\n' >"$T/tofu/versions.tf"
 printf 'provider "registry.opentofu.org/hashicorp/random" {\n  version     = "3.9.0"\n  constraints = "~> 3.6"\n  hashes = [\n    "h1:8EQU5KSxezcjo/phRSe69rDOI0lk4pSaggj7FsskYp8=",\n    "zh:03f1114cc20b8913523735ab76e0f0a2b16ce13c92923a53304bf85f07fc0dbc",\n  ]\n}\n' >"$T/tofu/.terraform.lock.hcl"
-echo 'x' >"$T/tofu/provisioning/main.tf"; echo 'x' >"$T/tofu/github/main.tf"; echo 'x' >"$T/tofu/cloudflare/main.tf"; echo 'x' >"$T/tofu/cloudflare-token/main.tf"
+echo 'x' >"$T/tofu/provisioning/main.tf"; echo 'x' >"$T/tofu/github/main.tf"; echo 'x' >"$T/tofu/cloudflare/main.tf"; echo 'x' >"$T/tofu/cloudflare-token/main.tf"; echo 'x' >"$T/tofu/forgejo/main.tf"
 git -C "$T" add -A && git -C "$T" commit -q -m base
 BASE="$(git -C "$T" rev-parse HEAD)"
 
@@ -102,6 +102,9 @@ case_ last-file-outside none          'echo "y" > tofu/monitoring.tf; mkdir -p z
 case_ provisioning-only none          'echo "y" > tofu/provisioning/main.tf'
 # a deny hit in a FOREIGN root must not fire (not this box's business)
 case_ foreign-deny      noroot        'printf "data \"external\" \"x\" {}\n" >> tofu/cloudflare-token/main.tf'
+# tofu/forgejo is foreign (jail-run): its own provider/import blocks must not select `main`, whose
+# dir (tofu) is its parent — without the foreign_roots row they would, and stage 1 would deny them
+case_ forgejo-foreign   noroot        'printf "provider \"forgejo\" {}\nimport {\n  to = forgejo_repository.x\n  id = \"o/x\"\n}\n" >> tofu/forgejo/main.tf'
 # a root's out-of-dir INPUT selects it (main reads machines/machines.yaml — #1716 onboarded nx-01
 # through that file alone and was never planned); a sibling of the input does not
 case_ inventory-only    none          'mkdir -p machines; echo "machines: []" > machines/machines.yaml'

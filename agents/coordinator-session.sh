@@ -603,7 +603,28 @@ cs_phase_arm   # spin-up opens HERE: the FU-088 latch above may exit without a p
 # deterministic `coordinator-<repo>-<item-key>` pod name. Tick/janitor/interactive sessions keep
 # timestamp names and are untouched by the gate (nothing to test-and-set on).
 # >>>REPLAY:session-atomic-gate>>>
+# The scan island's switch for the item create (Goal #4305; islands/scan/specs/switch-over.md): scan_island_impl,
+# scan_island_dispatch. A checkout without the island, or a composition without HERE, keeps both undefined, and the
+# old gate and the old create run.
+if [ -n "${HERE:-}" ] && [ -f "$HERE/../islands/scan/bin/member.sh" ]; then . "$HERE/../islands/scan/bin/member.sh"; fi
+# The island's entry takes an item create in a pod: it calls kubectl from PATH, so a launcher that carries a
+# kubeconfig flag (the jail) keeps the old code.
+session_island_create() { [ -n "${ITEM:-}" ] && [ -z "${KUBE:-}" ] && [ "$(scan_island_impl 2>/dev/null)" = new ]; }
+session_island_pipe() {   # stdin = the rendered manifest; returns the entry's exit code (0 created, 3 refused, 4 read failed)
+  local m rc=0
+  m="$(mktemp)"
+  if ! "$KUBECTL" -n "$NS" create --dry-run=client -o json -f - > "$m"; then
+    rm -f "$m"
+    echo "PREFLIGHT REFUSED (atomic): the manifest of ${POD} did not render to JSON (see kubectl error above)." >&2
+    return 3
+  fi
+  scan_island_dispatch create --item "$ITEM" --loop-ns "$NS" --manifest "$m" || rc=$?
+  rm -f "$m"
+  return "$rc"
+}
 session_atomic_gate() {
+  # The scan island's member (Goal #4305): its create entry reads the same-key pod, reaps and refuses; the body below is the fallback.
+  if session_island_create; then return 0; fi
   EXISTING_PHASE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
   case "$EXISTING_PHASE" in
     Succeeded|Failed)
@@ -657,8 +678,8 @@ if [ "${STACK:-}" = "platform" ]; then
   GW_KNOB_ENV='        - name: AGENT_GATEWAY
           value: "sessions"'
 fi
-cat <<EOF | "$KUBECTL" $KUBE -n "$NS" "$CREATE_CMD" -f - \
-  || { echo "PREFLIGHT REFUSED (atomic): ${CREATE_CMD} of ${POD} failed — a racing dispatcher won the (repo, item) key, or the manifest is invalid (see kubectl error above)." >&2; exit 3; }
+cat <<EOF | if session_island_create 2>/dev/null; then session_island_pipe; else "$KUBECTL" $KUBE -n "$NS" "$CREATE_CMD" -f -; fi \
+  || { _crc=$?; if session_island_create 2>/dev/null; then exit "$_crc"; fi; echo "PREFLIGHT REFUSED (atomic): ${CREATE_CMD} of ${POD} failed — a racing dispatcher won the (repo, item) key, or the manifest is invalid (see kubectl error above)." >&2; exit 3; }
 apiVersion: v1
 kind: Pod
 metadata:

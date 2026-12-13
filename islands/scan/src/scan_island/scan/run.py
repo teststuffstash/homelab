@@ -2,9 +2,11 @@
 
     python -m scan_island.scan.run <owner/repo> --default-branch <name> --facts <file>
 
-Runs, each as its own process with the standard output of the one before as standard input: the ownership
-entry, the queued clause, the structural hold (called with the repository alone), the footprint hold, the WIP ceiling,
-the item-session hold, the per-base PR cap, then the walk. Prints the PR cap's lines that are not `unit` lines, then `spawn <unit> <lane>` per walk winner.
+Runs, each as its own process: the ownership entry, the c4c5-redispatch entry, the changes-requested entry, the queued
+clause (none of the four reads its standard input; the changes-requested entry is called with the repository alone),
+then the structural hold (called with the repository alone; fed the c4c5-redispatch lines, then the changes-requested
+entry's, then the queued clause's; a `unit` line whose item is `pr-<n>` is read as one whose item is `issue-<n>` is), the footprint hold, the WIP ceiling, the item-session hold, the per-base PR cap (each
+fed the standard output of the one before), then the walk. Prints the PR cap's lines that are not `unit` lines, then `spawn <unit> <lane>` per walk winner.
 A stage that exits other than 0 stops the pass: nothing on standard output, its standard error, its exit code.
 Writes nothing to GitHub.
 """
@@ -16,7 +18,8 @@ import re
 import subprocess
 import sys
 
-UNIT = re.compile(r"unit (([^|\s]+)\|[^|\s]*\|(issue-[0-9]+)(?:\|\S*)?) ?(.*)$")
+UNIT = re.compile(r"unit (([^|\s]+)\|[^|\s]*\|((?:issue|pr)-[0-9]+)(?:\|\S*)?) ?(.*)$")
+ENTRIES = ("scan_island.scan", "scan_island.scan.clauses.c4c5_redispatch", "scan_island.scan.prs.changes_requested", "scan_island.scan.clauses.queued_dispatch")
 SPAWN = re.compile(r"spawn \S+ \S+#([0-9]+) base=(.+)$")
 
 
@@ -33,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     repo, facts, branch = args.repo, ["--facts", args.facts], ["--default-branch", args.default_branch]
     stages = [
         ("scan_island.scan", facts),
+        ("scan_island.scan.clauses.c4c5_redispatch", facts),
+        ("scan_island.scan.prs.changes_requested", []),
         ("scan_island.scan.clauses.queued_dispatch", facts),
         ("scan_island.scan.holds.structural", []),
         ("scan_island.scan.holds.footprint", facts),
@@ -40,14 +45,17 @@ def main(argv: list[str] | None = None) -> int:
         ("scan_island.scan.holds.item_session", facts),
         ("scan_island.scan.holds.pr_cap", branch),
     ]
-    text, stderrs = "", []
+    text, held, stderrs = "", "", []
     for module, extra in stages:
-        p = stage(module, [repo, *extra], text)
+        entry = module in ENTRIES
+        p = stage(module, [repo, *extra], "" if entry else text)
         if p.returncode != 0:
             sys.stderr.write(p.stderr)
             return p.returncode
         stderrs.append(p.stderr)
-        text = p.stdout
+        if module in ENTRIES[1:]:
+            held += p.stdout
+        text = held if module == ENTRIES[-1] else p.stdout
     lines = text.splitlines()
     units: dict[str, str] = {}
     walk_in: list[str] = []
@@ -60,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         if not m:
             continue
         unit, clause, item, base = m[1], m[2], m[3], m[4].strip() or "-"
-        units[item.removeprefix("issue-")] = unit
+        units[item.split("-", 1)[1]] = unit
         walk_in.append(f"{clause} {item} {base}")
     w = stage("scan_island.scan.walk", [repo, *branch], "".join(f"{x}\n" for x in walk_in))
     if w.returncode != 0:

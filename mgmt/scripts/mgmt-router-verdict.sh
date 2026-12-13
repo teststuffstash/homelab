@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # mgmt-router-verdict — the management sentinel's ROUTER surface (ADR-152; ROADMAP §Deploy paths, the
 # program's step 1; docs/management-box.md §MB3 "The router surface"). Posts the `opnsense-test-vm`
-# commit status on EVERY open homelab PR head:
+# commit status on every open SAME-REPO homelab PR head (a fork head is never judged — its code would
+# run on this box; mgmt_same_repo_heads):
 #   base master, a router path touched   scripts/opnsense-test-vm.sh (MASTER's copy) validates the head
 #                                        on test VM 9110 — base converge, head on top, mutations reach
 #                                        the running daemons, fresh converge + idempotent rerun (+ step
@@ -218,6 +219,9 @@ trap 'rm -f "$POL"; metrics' EXIT
 mgmt_router_globs "$POL" >/dev/null || { log "PROBE-FAIL: router_test_vm.paths unreadable in master's policy — judging nothing"; exit 1; }
 
 prs="$(gh_api_paged "pulls?state=open")" || { log "PROBE-FAIL: PR list failed"; exit 1; }
+all=$(jq length <<<"$prs") || { log "PROBE-FAIL: PR list unreadable"; exit 1; }
+prs="$(mgmt_same_repo_heads <<<"$prs")" || { log "PROBE-FAIL: PR list unreadable"; exit 1; }
+[ "$(jq length <<<"$prs")" = "$all" ] || log "fork heads not judged: $((all - $(jq length <<<"$prs"))) (the box never runs a fork's code)"
 rows="$(jq -r '.[] | [.number, .head.sha, .base.ref] | @tsv' <<<"$prs")" || { log "PROBE-FAIL: PR list unreadable"; exit 1; }
 log "open PRs on ${ORG}/${MGMT_REPO}: $(jq length <<<"$prs")"
 

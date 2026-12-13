@@ -100,7 +100,18 @@ default-branch commit the head holds, and whose content at head is byte-identica
 is taken from that commit into the diff base (a base-side edit the merge discarded stays in the diff) (`pack_diff_base`: a synthetic
 commit grafted under the head in the throwaway clone; the head keeps its sha). Upstream content
 reviewed where it merged is not this PR's spec change. Path-level: a path both sides changed keeps
-the upstream's hunks. `evidence-pack` turns these into the model's inputs dir: touched rules,
+the upstream's hunks. **The specs tree is the one the evidence ran at** (`pack_tested_tree`,
+FU-327): a `pull_request` CI run tests `refs/pull/N/merge`, so on a head BEHIND its base the run
+proves rows the base gained and lacks rows it tombstoned. Read against the head's tree, those are
+false `ROW_UNSPECIFIED` / `VANISHED` findings (#3821). The gateway suite therefore records the commit
+it ran at and its raw parents (`git.tested` / `git.tested.parents` in `environment.properties`,
+`gateway/tests/conftest.py`). When that commit is a merge `<base> <head>` whose base the head lacks,
+the head is replaced in the clone by a commit carrying `git merge-tree --write-tree <base> <head>`'s
+tree, with parents head + that base. The head keeps its sha (the stamp still matches), and three-dot
+from the base finds the tested base. This runs before `pack_diff_base`, whose graft is built from the
+head as read, so the two compose. Without the record (older runs, push runs, an extra root), or
+when the step fails (merge-tree needs git ≥ 2.38, a conflict, an unreachable base), the pack
+logs a WARN and keeps the head's own tree, the pre-FU-327 behaviour. `evidence-pack` turns these into the model's inputs dir: touched rules,
 their sections + the spec diff, the specs tree, `digest.md` (`Stamp:` / `Baseline:` + mechanical
 findings), per-rule tables, `evidence/<RULE>.json`, attachments, and `process/` (RULES, CONVENTIONS,
 briefs). A failed clone, wheel or pack is no review (fail CLOSED); ABSENT evidence is not a refusal:
@@ -153,8 +164,10 @@ re-argued).
 
 **Evidence at head.** Only a run stamped `git.commit=<head>` in `environment.properties` counts
 (CONVENTIONS § The head/artifact stamp); the pack's `Stamp:` line says whether it does. The gateway
-suite runs against the PR head's source in-process, so its stamp carries no `image.digest`: it is
-PR-head evidence, never built-image evidence (open question 2).
+suite runs in-process against the source CI checked out: on a PR that is the test merge of the head
+into the base, stamped as the head, with the merge recorded as `git.tested` (the pack reads its
+tree to match, see the diff base above). Its stamp carries no `image.digest`: it is PR source
+evidence, never built-image evidence (open question 2).
 
 **Exit contract.** Every PR the tick posted on is re-read; a live own verdict at the content commit
 must exist, else exit 10 (a silent green would mask a dead review plane — the

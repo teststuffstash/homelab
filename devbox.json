@@ -118,7 +118,8 @@
     },
     "shellcheck": {
       "version": "latest"
-    }
+    },
+    "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230#nginx": ""
   },
   "env": {
     "TALOSCONFIG": "$PWD/tofu/talosconfig",
@@ -185,6 +186,12 @@
       "github-tofu": [
         "sh scripts/github-tf.sh \"$@\""
       ],
+      "forgejo-tofu": [
+        "sh scripts/forgejo-tf.sh \"$@\""
+      ],
+      "forgejo-jail-token": [
+        "sh scripts/forgejo-jail-token.sh \"$@\""
+      ],
       "cloudflare-token-tofu": [
         "tofu -chdir=tofu/cloudflare-token init -input=false",
         "sh scripts/cloudflare-token-tf.sh \"$@\""
@@ -230,6 +237,12 @@
       ],
       "registry-keep-set-test": [
         "bash scripts/registry-keep-set.sh --self-test"
+      ],
+      "registry-auth-test": [
+        "bash scripts/registry-auth-test.sh"
+      ],
+      "registry-push-mint": [
+        "bash scripts/registry-push-mint.sh \"$@\""
       ],
       "manifest-lint": [
         "bash scripts/manifest-lint.sh \"$@\""
@@ -287,6 +300,9 @@
       ],
       "gh-json-fields": [
         "bash agents/replay/gh-json-fields.sh \"$@\""
+      ],
+      "github-mirror-test": [
+        "bash argocd/resources/github-mirror/mirror-test.sh"
       ],
       "exporter-self-test": [
         "python3 argocd/resources/github-exporter/github-exporter.py --self-test"
@@ -434,7 +450,7 @@
         "sh scripts/skill-retro-scan.sh"
       ],
       "doc-heat": [
-        "python3 scripts/doc-heat.py"
+        "python3 scripts/doc-heat.py \"$@\""
       ],
       "docs-graph-lint": [
         "sh scripts/docs-graph-lint.sh"

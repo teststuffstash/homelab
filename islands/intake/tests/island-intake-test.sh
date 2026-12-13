@@ -888,8 +888,8 @@ cp "$TMP/claude.out.keep" "$TMP/claude.out"; rm -rf "$TS/homelab/intake-gateway-
 
 # the island LIST: the selector's --list-islands, and the workflow's list step that turns it into the walk's withParam
 section "island-intake-argo.yaml — the island list (homelab#3579)"
-# expected = the selector's ISLANDS row (gateway first) — every one of the nine has a membership row and docs/intake/<island>.md
-ALL_ISLANDS='gateway scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop'
+# expected = the selector's ISLANDS row (gateway first) — every one of the ten has a membership row and docs/intake/<island>.md
+ALL_ISLANDS='gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop'
 got="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>"$TMP/list.err")"; rc=$?
 { [ "$rc" = 0 ] && [ "$(printf '%s' "$got" | tr '\n' ' ')" = "$ALL_ISLANDS" ] && [ ! -s "$TMP/list.err" ]; } \
   && ok "--list-islands: one name per line, the table's order, gateway first — no gh, bucket or issue read" || bad "--list-islands" "rc=$rc got '$(printf '%s' "$got" | tr '\n' ' ')' $(cat "$TMP/list.err")"
@@ -908,7 +908,7 @@ run_list() { # <island> [PATH prefix]
   ( cd "$TMP" && H="$TMP" PATH="${2:-$BIN}:$PATH" HOME="$TMP/home" ISLAND="$1" GH_TOKEN=x bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
 run_list all; rc=$?
-{ [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
+{ [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
   && ok "island=all: the list step clones and writes the selector's list as a JSON array to its output parameter's path" || bad "list step, all" "rc=$rc out=$LIST_OUT $(tail -2 "$TMP/list.log")"
 [ ! -s "$TMP/devbox.calls" ] && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .synchronization // "none"')" = none ] \
   && ok "…with no devbox and no semaphore slot (it starts no session)" || bad "list step cost" "$(cat "$TMP/devbox.calls")"
@@ -1125,14 +1125,24 @@ iss 45 "no title cue, human"                     "islands/scan/a.md, islands/ret
 iss 46 "scan: a guard"                           -                                              # agent-loop title, as before
 iss 47 "no title cue, human"                     "agents/x.sh, islands/scan/y.md" '[]' "" "$HUMAN"   # spans two → none
 iss 48 "launch: no island suffix"                -              '[]' "" "$HUMAN"                 # `launch:` alone is no row → none
+# the intake row (homelab#4333). Expected from the header contract and the table: a title
+# `intake island:` or every Touches entry under islands/intake/ or docs/intake/intake.md is intake's;
+# the gateway row no longer holds islands/intake/, so a footprint under it alone is not the gateway's,
+# and one spanning gateway/ and islands/intake/ is nobody's; `gateway: intake …` stays the gateway's
+# by its title (the gateway row is first); docs/intake/<other>.md is not under the intake prefix.
+iss 49 "intake island: a selector row"           -                                              # intake title
+iss 50 "no title cue"                            "islands/intake/scripts/intake-select.sh, docs/intake/intake.md" # intake Touches
+iss 51 "gateway: intake reads the catalog"       "islands/intake/rules/intake.md"               # gateway title wins (first row)
+iss 52 "no title cue, human"                     "gateway/README.md, islands/intake/README.md" '[]' "" "$HUMAN" # spans two → none
+iss 53 "no title cue, human"                     "docs/intake/gateway.md" '[]' "" "$HUMAN"       # another island's facts file: no row's prefix → none
 jq -s . "$ISS.rows" > "$ISS"
-for row in "scan:41 42" "launch:43" "retro:44" "agent-loop:46" "gateway:"; do
+for row in "scan:41 42" "launch:43" "retro:44" "agent-loop:46" "gateway:51" "intake:49 50"; do
   isl="${row%%:*}"; want="${row#*:}"; got="$(members "$isl")"
   [ "$got" = "$want" ] && ok "--island $isl selects '${want:-nothing}'" || bad "members $isl (new rows)" "want '$want' got '$got'"
 done
-allsel="$(for i in gateway scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop; do
+allsel="$(for i in gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop; do
   INTAKE_ISSUES_JSON="$ISS" bash "$SEL" --island "$i" --json 2>/dev/null | jq -r '.[].number'; done | sort -n | tr '\n' ' ')"
-[ "$allsel" = "41 42 43 44 46 " ] && ok "each issue on at most one island; #45 #47 (span two) and #48 (no row) on none" || bad "new-row exclusivity" "selected: $allsel"
+[ "$allsel" = "41 42 43 44 46 49 50 51 " ] && ok "each issue on at most one island; #45 #47 #52 (span two) and #48 #53 (no row) on none" || bad "new-row exclusivity" "selected: $allsel"
 TS3="$TMP/ts3"; mkdir -p "$TS3/homelab/dig-2026-10-26/r"
 jq -n '{schema:"dig-finding/v1", verdict:"cause-found", cause:"c", evidence:["islands/scan/specs/scan-decision.md:12 (read)", "agents/coordinator-scan.sh:40 (read)"],
   recommendation:"r", pr:"", related:[], alerts:[], members:[]}' > "$TS3/homelab/dig-2026-10-26/r/finding-1.json"
@@ -1664,9 +1674,9 @@ nofile=""; for f in "$REPO"/docs/intake/*.md; do
 facts_sections() { bash "$REPO/islands/intake/scripts/facts-check.sh" --sections "$1"; }   # the ONE predicate — the launcher's too (homelab#3580)
 section "facts files — \`## Sources\` and \`## What a ride can do\` (homelab#3578)"
 FACTS_ISLANDS="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>/dev/null)"
-# expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all nine
+# expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all ten
 [ "$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')" = "$ALL_ISLANDS" ] \
-  && ok "the facts files checked are the selector's list (--list-islands), all nine" || bad "facts list" "got '$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')'"
+  && ok "the facts files checked are the selector's list (--list-islands), all ten" || bad "facts list" "got '$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')'"
 for isl in $FACTS_ISLANDS; do
   miss="$(facts_sections "$REPO/docs/intake/$isl.md" | tr '\n' ';')"
   [ -z "$miss" ] && ok "docs/intake/$isl.md: both sections, a Sources row" || bad "facts sections $isl" "$miss"
@@ -1675,7 +1685,8 @@ done
 # `experiment` in its note cell. Expected: an island whose Sources has a row reading Prometheus marks at least
 # one, and a marked row's read is a Prometheus one; an island with no Prometheus row says so in one line under
 # the table and marks none. Which islands have no Prometheus row, read from the files at the issue's base:
-# launch, retro, scan (their one live-value row points at the agent loop's).
+# launch, retro, scan (their one live-value row points at the agent loop's). intake (homelab#4333) joins
+# them by its facts file's own statement: its gauges row is no series an experiment may read.
 src_rows() { # <facts file> → the Sources table's data rows as `read<TAB>note`
   awk -F'|' '/^## /{sec=$0} sec=="## Sources" && /^\|/ && NF >= 5 && $2 !~ /^ *(question|-+) *$/ {print $3 "\t" $4}' "$1"; }
 exp_none=""
@@ -1693,7 +1704,7 @@ for isl in $FACTS_ISLANDS; do
       || bad "experiment none-line $isl" "marked=$marked none-line=$line"
   fi
 done
-[ "$(printf '%s' "$exp_none" | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" = "launch retro scan " ] && ok "the islands with no series to read are launch, retro, scan" || bad "experiment none islands" "got '$exp_none'"
+[ "$(printf '%s' "$exp_none" | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" = "intake launch retro scan " ] && ok "the islands with no series to read are intake, launch, retro, scan" || bad "experiment none islands" "got '$exp_none'"
 # the check can fail: one file per shortfall, built here (never a copy of a real facts file)
 FX="$TMP/facts-fx"; mkdir -p "$FX"
 printf '# x\n\nBody shape: edit\n\n- a fact\n\n## Sources\n\n| question | read | note |\n|---|---|---|\n| where is the cap | `a.yaml`, `storage:` | — |\n\n## What a ride can do\n\n- **Recipe**: x\n' > "$FX/good.md"
@@ -2254,16 +2265,16 @@ slist() { # [env…]
   rm -rf "$TMP/work" "$TMP/run"/*; rm -f "$TMP/skubectl.calls" "$TMP/pgw.body"; : > "$TMP/curl.calls"; mkdir -p "$TMP/work"
   ( cd "$TMP" && H="$TMP" PATH="$SB:$BIN:$PATH" HOME="$TMP/home" ISLAND=all GH_TOKEN=x PUSHGATEWAY=http://pgw env "$@" bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
-NINE='"gateway","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"'
+TEN='"gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"'
 slist; rc=$?
-{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$NINE,\"alpha/alpha-app\",\"beta/beta-svc\",\"beta/beta-web\"]" ]; } \
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$TEN,\"alpha/alpha-app\",\"beta/beta-svc\",\"beta/beta-web\"]" ]; } \
   && ok "the list step reads the live claims and emits the platform islands, then the stack islands" || bad "list step, claims" "rc=$rc $(cat "$LIST_OUT" 2>&1) $(tail -2 "$TMP/list.log")"
 { grep -qx 'island_intake_claims_read_ok 1' "$TMP/pgw.body" && [ "$(grep -c -- '--data-binary @-' "$TMP/curl.calls")" = 1 ] && grep -q '/metrics/job/island_intake_claims$' "$TMP/curl.calls" \
     && ! grep -q 'claims read FAILED' "$TMP/list.log"; } 2>/dev/null \
   && ok "…and pushes island_intake_claims_read_ok 1 from the list step (its own Pushgateway group — no island's gauges replaced)" || bad "claims gauge ok" "$(cat "$TMP/pgw.body" "$TMP/curl.calls" 2>&1)"
 for mode in fail empty; do
   slist STUB_KUBECTL=$mode; rc=$?
-  { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$NINE]" ] && grep -qx 'island-intake: claims read FAILED — stack islands not walked' "$TMP/list.log" \
+  { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$TEN]" ] && grep -qx 'island-intake: claims read FAILED — stack islands not walked' "$TMP/list.log" \
       && grep -qx 'island_intake_claims_read_ok 0' "$TMP/pgw.body" && grep -q '/metrics/job/island_intake_claims$' "$TMP/curl.calls"; } 2>/dev/null \
     && ok "a claims read that $( [ $mode = fail ] && echo fails || echo 'answers no items' ): the platform islands are still emitted, the FAILED line printed, island_intake_claims_read_ok 0 pushed" \
     || bad "list step, claims $mode" "rc=$rc $(cat "$LIST_OUT" 2>&1) $(tail -3 "$TMP/list.log")"
@@ -2605,6 +2616,21 @@ leaf() { yq -o=json -I=0 ".spec.workflowSpec.templates[] | select(.name == \"$1\
 { [ -n "$(leaf experiments)" ] && [ "$(leaf experiments)" = "$(leaf intake)" ]; } \
   && ok "the experiments leaf's image, command, mounts, token, writer key, bucket, HOME and nix env equal a sitting's" || bad "leaf identity (env)" "experiments: $(leaf experiments | cut -c1-300)
        intake:      $(leaf intake | cut -c1-300)"
+# the experiment's package install (intake.md §A fact nothing holds): the sitting leaf carries the launcher's four
+# python vars as ONE set (UV_FROZEN is coupled to UV_DEFAULT_INDEX — agents/agent-session.sh PYTHON_ENV), the index
+# is a Service of a namespace the pod's egress policy names, and no other leaf carries any of them
+CNP="$REPO/agents/coordinator/egress-cnp.yaml"
+pyenv() { yq -r "$SPEC.templates[] | select(.name == \"intake\") | .container.env[] | select(.name == \"$1\") | .value" "$YAML"; }
+_idx="$(pyenv UV_DEFAULT_INDEX)"; _idx_host="$(printf '%s' "$_idx" | sed -e 's|^[a-z][a-z]*://||' -e 's|[:/].*$||')"
+_idx_ns="$(printf '%s' "$_idx_host" | sed -n 's/^[^.]*\.\([^.]*\)\.svc\.cluster\.local$/\1/p')"
+{ [ -n "$_idx" ] && [ "${_idx%/simple/}" != "$_idx" ] && [ "$(pyenv PIP_INDEX_URL)" = "$_idx" ] && [ "$(pyenv PIP_TRUSTED_HOST)" = "$_idx_host" ] && [ "$(pyenv UV_FROZEN)" = 1 ]; } \
+  && ok "the sitting leaf's python env is the coupled set: UV_DEFAULT_INDEX (…/simple/) = PIP_INDEX_URL, PIP_TRUSTED_HOST its host, UV_FROZEN=1" \
+  || bad "python env set" "UV_DEFAULT_INDEX=$_idx PIP_INDEX_URL=$(pyenv PIP_INDEX_URL) PIP_TRUSTED_HOST=$(pyenv PIP_TRUSTED_HOST) UV_FROZEN=$(pyenv UV_FROZEN)"
+{ [ -n "$_idx_ns" ] && [ "$(yq -r '.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"' "$CNP" | grep -cx "$_idx_ns")" = 1 ]; } \
+  && ok "…and the index is a Service of a namespace the egress policy names (agent-loop-egress → $_idx_ns)" \
+  || bad "python index egress leg" "index host '$_idx_host' → namespace '$_idx_ns'; the policy names: $(yq -r '.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"' "$CNP" | tr '\n' ' ')"
+[ "$(yq -r "$SPEC.templates[] | select(.container.env[]?.name | test(\"^(UV_DEFAULT_INDEX|PIP_INDEX_URL|PIP_TRUSTED_HOST|UV_FROZEN)\$\")) | .name" "$YAML" | sort -u | tr '\n' ' ')" = "intake " ] \
+  && ok "…and only the sitting leaf carries them (the experiment read installs nothing)" || bad "python env leaves" "$(yq -r "$SPEC.templates[] | select(.container.env[]?.name | test(\"^(UV_DEFAULT_INDEX|PIP_INDEX_URL|PIP_TRUSTED_HOST|UV_FROZEN)\$\")) | .name" "$YAML" | sort -u | tr '\n' ' ')"
 # the GitHub identity: every GH_TOKEN in the workflow is the homelab-intake App's (Secret intake-git), and every
 # leaf that clones refuses an empty token before its clone
 [ "$(yq -r "$SPEC.templates[].container.env[]? | select(.name == \"GH_TOKEN\") | .valueFrom.secretKeyRef.name" "$YAML" | sort -u | tr '\n' ' ')" = "intake-git " ] \

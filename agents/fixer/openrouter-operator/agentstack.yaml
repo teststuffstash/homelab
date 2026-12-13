@@ -133,6 +133,7 @@ spec:
         - root: islands/scan/specs
         - root: islands/launch/specs
         - root: islands/retro/specs
+        - root: islands/intake/specs
       # ADR-089 quota-as-contract, ARMED 2026-08-07. Until today NO claim set spec.repos[].storage,
       # so `kubectl get resourcequota -A` returned nothing cluster-wide and the "over-cap PVC
       # fails fast at CREATE" promise was never in force. A docker ride takes a 20Gi scratch
@@ -164,7 +165,7 @@ spec:
         # true since 2026-08-07 (subscription cutover, when the chain's primary was claude/haiku;
         # the M12 credit-floor degrade below is what keeps it load-bearing after the 2026-09-19
         # chainless flip) — renders
-        # the claude-session Secrets (agent-egress/claude-session-<repo> is the one the ref rail names). The FU-134 ruling stands:
+        # agent-egress/claude-session-<repo>, the Secret the ref rail names (none renders in this ns). The FU-134 ruling stands:
         # claudeTier is for RIDING the subscription, never the backdoor for web lookup.
         claudeTier: true
         egress:

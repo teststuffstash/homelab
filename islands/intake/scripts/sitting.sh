@@ -413,7 +413,10 @@ _ts_put /tmp/sel.json inputs.json || true
 
 : > /tmp/ts-mark; : > /tmp/intake.log
 _gh_live
-( cd "$WORK" && timeout "${AUTHOR_TIMEOUT_S:-3600}" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 120 </dev/null 2>&1 ) \
+# CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0: a print-mode session that ends a turn with its own background subagents
+# still running waits for them (the default stops them after 10 minutes and the sitting ends with nothing ruled —
+# island-intake-65q7j, the scan sitting: "0 of 2 input(s) ruled"). The `timeout` beside it stays the bound.
+( cd "$WORK" && timeout "${AUTHOR_TIMEOUT_S:-3600}" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 120 </dev/null 2>&1 ) \
   | tee /tmp/intake.log \
   || { AUTHOR_FAILED=1; echo "WARN: the intake session failed — whatever it printed is still harvested" | tee -a /tmp/intake.log; }
 gw_release
@@ -723,7 +726,7 @@ REPAIR
     } > /tmp/review/repair-brief.md
     # on stdin: the first-pass report + every findings file can exceed one argv string (MAX_ARG_STRLEN, 128 KiB)
     _gh_live
-    ( cd "$WORK" && timeout "$REPAIR_TIMEOUT_S" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" claude -p --model "$TS_MODEL" \
+    ( cd "$WORK" && timeout "$REPAIR_TIMEOUT_S" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --model "$TS_MODEL" \
         --permission-mode bypassPermissions --max-turns 80 < /tmp/review/repair-brief.md > /tmp/review/repair.log 2>&1 ) \
       && P_STATUS="ran" || P_STATUS="failed: the repair session ended rc≠0 (its lines are still read)"
     gw_release

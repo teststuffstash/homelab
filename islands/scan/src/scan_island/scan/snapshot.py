@@ -95,9 +95,12 @@ def label_names(entry: dict) -> set[str]:
 
 
 def strongly_links(pr: dict, n: int) -> bool:
-    """The PR's body holds `implements|closes|closed|fixes|fixed|resolves|resolved`, spaces, `#<n>` (any letter case)."""
-    pattern = rf"(?i)(?<![a-z])(implements|closes|closed|fixes|fixed|resolves|resolved)[ \t]+#{n}(?![0-9])"
-    return re.search(pattern, pr["body"] or "") is not None
+    """The PR's body holds `implements|close[sd]?|fix(e[sd])?|resolve[sd]?`, spaces or tabs, `#<n>` with no digit after it
+    (any letter case, not directly after a letter), or a line starting `issue:` then `#<n>` (the `Issue: #<n>` trailer)."""
+    body = pr["body"] or ""
+    words = rf"(?i)(?<![a-z])(implements|close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]+#{n}(?![0-9])"
+    trailer = rf"(?im)^[ \t]*issue:[ \t]*#{n}(?![0-9])"
+    return re.search(words, body) is not None or re.search(trailer, body) is not None
 
 
 def is_frozen(pr: dict, n: int) -> bool:

@@ -14,7 +14,7 @@
         "stack": { "enum": ["platform", "oracle", "sleep"] },
         "cell": {
           "type": "string",
-          "pattern": "^(claude|goose)(:[^ ]+)?$|^[a-z]+:[^ ]+$",
+          "pattern": "^[a-z]+(:[^ ]+)?$",
           "description": "platform: a bare harness only; off-platform: a bare harness with a transition model, or harness:model",
           "x-requirements": ["RETRO-CELL-PATH"]
         },

@@ -21,8 +21,8 @@ this feeds) and [`../../agents/coordinator/README.md`](../../agents/coordinator/
 brief that executes it).
 
 > **One status line that is not a rule.** The `provider_policy: exacto` rule below is *enforced*
-> in code; its STANDING is a live trial judged by Goal #1640 acceptance 8 (PR#1639's flip re-read
-> against ≥1 week of `router_tool_call_errors`/strike rows). Enforced, not yet permanent.
+> in code; its standing trial (Goal #1640 acceptance 8, PR#1639's flip re-read) closed unjudged when the
+> Goal was ruled superseded by the agent-gateway (2026-11-01); the rule stands on the old router only.
 
 ## The design's three rules
 
@@ -472,10 +472,10 @@ PR#1934. The rows below are the residue:
 | rule | owner |
 |---|---|
 | across-rails cost ladder decides the SERVED pick (shadow today) | the gateway's ADR-096-ladder ⚑ gap (GW-MODEL-RESOLVE) — FU-095 archived 2026-11-23; not built on the old router |
-| `pin-v2` for the priced classes (quality tie-break, benchmark floor, live tool-error floor) | Goal #1640 acceptance 8 (evidence base) |
+| `pin-v2` for the priced classes (quality tie-break, benchmark floor, live tool-error floor) | no owner — Goal #1640 closed 2026-11-01; tier evidence is the gateway's (GW-MODEL-TIERS) |
 | latency tie-break on measured decode tokens/sec | proposed, no owner — homelab#22's harvest half LANDED (`generations.generation_ms`, `router_observed_decode_tps`); the ordering lever (nothing reads the series) is what is unbuilt |
 | `goose-32602-truncation` as a per-cell signal | proposed, no owner (operator direction 2026-09-14) |
-| the finalizer/watchdog producer half of the strike vocabulary, and the storm-watchdog kill | Goal #1640 acceptance 1 (agent-runtime half) |
+| the finalizer/watchdog producer half of the strike vocabulary, and the storm-watchdog kill | no owner — Goal #1640 closed 2026-11-01 |
 | strike READERS migrated off the comment to the router store | proposed, no owner (operator ruling 2026-08-19; blocked on the storage-engine question) |
 
 ## The problem, from evidence

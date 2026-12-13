@@ -3,8 +3,8 @@
 #   want: pass = admitted · fail = refused by the named clause (asserted from the message)
 #   clause: a/b/c = eso-infisical-guard (a)/(b)/(c) · s = eso-clusterstore-scoped · - = none
 es-own-allowlisted-key	pass	-	es	.
-es-common-key	pass	-	es	.spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
-es-common-key-unlisted-ns	pass	-	es	.metadata.namespace = "circles" | .spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
+es-subscription-key-own-ns	fail	a	es	.spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
+es-subscription-key-unlisted-ns	fail	a	es	.metadata.namespace = "circles" | .spec.data[0].remoteRef.key = "COORDINATOR_CLAUDE_OAUTH_TOKEN"
 es-platform-key	fail	a	es	.spec.data[0].remoteRef.key = "GARAGE_ADMIN_TOKEN"
 es-other-stacks-key	fail	a	es	.metadata.namespace = "sleep-tracking"
 es-unlisted-ns-stack-key	fail	a	es	.metadata.namespace = "circles"
@@ -19,6 +19,9 @@ es-datafrom-extract	fail	b	es	.spec.dataFrom = [{"extract": {"key": "DEMO_PING"}
 es-datafrom-find	fail	b	es	.spec.dataFrom = [{"find": {"name": {"regexp": ".*"}}}]
 es-datafrom-storeref-infisical	fail	b	es	.spec.secretStoreRef = {"name": "own-store", "kind": "SecretStore"} | .spec.dataFrom = [{"find": {"name": {"regexp": ".*"}}, "sourceRef": {"storeRef": {"name": "infisical", "kind": "ClusterSecretStore"}}}]
 es-datafrom-generator	pass	-	es	.spec.dataFrom = [{"sourceRef": {"generatorRef": {"apiVersion": "generators.external-secrets.io/v1alpha1", "kind": "Password", "name": "pw"}}}]
+es-github-mirror-own-key	pass	-	es	.metadata.namespace = "github-mirror" | .spec.data[0].remoteRef.key = "GITHUB_MIRROR_FORGEJO_TOKEN"
+es-github-mirror-app-key	pass	-	es	.metadata.namespace = "github-mirror" | .spec.data[0].remoteRef.key = "MIRROR_GH_APP_PRIVATE_KEY"
+es-github-mirror-other-key	fail	a	es	.metadata.namespace = "github-mirror" | .spec.data[0].remoteRef.key = "AGENTS_GH_APP_PRIVATE_KEY"
 es-datafrom-platform-ns	pass	-	es	.metadata.namespace = "monitoring" | .spec.dataFrom = [{"extract": {"key": "DEMO_PING"}}]
 ps-own-secretstore	pass	-	ps	.
 ps-cluster-store	fail	c	ps	.spec.secretStoreRefs[0].kind = "ClusterSecretStore"

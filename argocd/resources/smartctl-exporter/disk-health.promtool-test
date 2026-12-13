@@ -264,3 +264,87 @@ tests:
         exp_samples:
           - labels: '{device="nvme1", job="smartctl-exporter", node="hp-01", pod="smartctl-exporter-b"}'
             value: 9
+
+  # ── the growth belts' blindness: DiskHealthCounterUnrepresentable + the `unless` on each growth
+  #    belt (FU-284 leg a). float64 holds integers exactly only up to 2^53 = 9007199254740992; a
+  #    counter at or above it cannot show a +1, so the growth belts drop it and the record lists it.
+  #      listed, quiet   nx-01 nvme1   media_errors 1.3880547726167931e+26 for the whole 14 d — the
+  #                                    SK hynix BC711's live value (standing since before Prometheus'
+  #                                    retention, 2026-11-26): no onset, so no alert; the record lists it
+  #      FIRES           m70s nvme1    media_errors 0 → 2e16 at 240 h — a NEW unrepresentable counter:
+  #                                    the alert fires for 3 d, and DiskMediaErrorsGrowing stays quiet
+  #                                    on a 2e16 "growth" it could not tell from a misread
+  #      FIRES (control) wk-04 nvme0   media_errors 0 → 1 at 288 h — a sighted drive still trips
+  #                                    DiskMediaErrorsGrowing, and is never listed
+  #      listed, quiet   hp-01 sda     UDMA_CRC_Error_Count raw 2^53 → 2^53 + 2 at 288 h: the attribute
+  #                                    branch; DiskCrcErrorsGrowing ignores a step at that magnitude
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="nx-01",device="nvme1"}'
+        values: '138805477261679310000000000x4100'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="m70s",device="nvme1"}'
+        values: '0x2879 20000000000000000x1220'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="wk-04",device="nvme0"}'
+        values: '0x3455 1x644'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="hp-01",device="sda",attribute_name="UDMA_CRC_Error_Count",attribute_value_type="raw"}'
+        values: '9007199254740992x3455 9007199254740994x644'
+    alert_rule_test:
+      # t=240h10m: m70s jumped by 2e16 inside the 24 h window — excluded, so nothing fires here.
+      - eval_time: 240h10m
+        alertname: DiskMediaErrorsGrowing
+        exp_alerts: []
+      # t=288h10m: wk-04's +1 fires (value 1); nx-01 and m70s stay out.
+      - eval_time: 288h10m
+        alertname: DiskMediaErrorsGrowing
+        exp_alerts:
+          - exp_labels: { severity: "warning", job: "smartctl-exporter", node: "wk-04", device: "nvme0", triage: dig }
+            exp_annotations:
+              summary: "wk-04 nvme0: 1 new NVMe media/data-integrity error(s) in 24 h"
+              description: "The NVMe controller logged unrecovered data-integrity errors. Unlike wear, this is not a planning signal — check what sits on the drive (Longhorn replicas, a Garage zone) and read the drive before deciding whether to evict."
+      # t=288h10m: hp-01 sda stepped by 2 inside the 1 h window — excluded.
+      - eval_time: 288h10m
+        alertname: DiskCrcErrorsGrowing
+        exp_alerts: []
+      # t=239h55m: m70s still 0 — nothing. (nx-01 and hp-01 sda have been unrepresentable since t=0,
+      # so at t=0..72h they are "new" to the fixture too; the 10-day evals below are past that.)
+      - eval_time: 239h55m
+        alertname: DiskHealthCounterUnrepresentable
+        exp_alerts: []
+      # t=240h: the onset — fires at once (`for: 0m`), m70s only.
+      - eval_time: 240h
+        alertname: DiskHealthCounterUnrepresentable
+        exp_alerts:
+          - exp_labels: { severity: "warning", job: "smartctl-exporter", node: "m70s", device: "nvme1", field: "media_errors", triage: dig }
+            exp_annotations:
+              summary: "m70s nvme1: media_errors reads 2e+16, past what its growth belt can see change"
+              description: "This drive's media_errors counter reads at or above 2^53 (9.007e15). Above that value Prometheus cannot store the next integer, so the growth belt that reads the counter (DiskMediaErrorsGrowing, DiskDefectsGrowing or DiskCrcErrorsGrowing) no longer watches this drive for that field. Read the counter on the drive itself and its neighbouring health fields (critical_warning, available_spare, percentage_used) with docs/runbook.md §Reading a fleet disk's identity and health, and compare it with the exported value. This alert fires for the first 3 days only; for as long as the counter stays this high the drive is listed on live/disks.md under DISK-HEALTH-SIGHTED."
+      # t=311h55m: 3 d minus one scrape after onset — the 3–10 d-ago window holds no unrepresentable
+      # m70s sample yet, still firing.
+      - eval_time: 311h55m
+        alertname: DiskHealthCounterUnrepresentable
+        exp_alerts:
+          - exp_labels: { severity: "warning", job: "smartctl-exporter", node: "m70s", device: "nvme1", field: "media_errors", triage: dig }
+            exp_annotations:
+              summary: "m70s nvme1: media_errors reads 2e+16, past what its growth belt can see change"
+              description: "This drive's media_errors counter reads at or above 2^53 (9.007e15). Above that value Prometheus cannot store the next integer, so the growth belt that reads the counter (DiskMediaErrorsGrowing, DiskDefectsGrowing or DiskCrcErrorsGrowing) no longer watches this drive for that field. Read the counter on the drive itself and its neighbouring health fields (critical_warning, available_spare, percentage_used) with docs/runbook.md §Reading a fleet disk's identity and health, and compare it with the exported value. This alert fires for the first 3 days only; for as long as the counter stays this high the drive is listed on live/disks.md under DISK-HEALTH-SIGHTED."
+      # t=312h: the onset sample enters the 3–10 d-ago window — resolved; the record keeps listing it.
+      - eval_time: 312h
+        alertname: DiskHealthCounterUnrepresentable
+        exp_alerts: []
+    promql_expr_test:
+      # The record at 312 h: every unrepresentable counter, standing or new, with the field named.
+      - expr: disk:health_counter_unrepresentable
+        eval_time: 312h
+        exp_samples:
+          - labels: 'disk:health_counter_unrepresentable{device="nvme1", field="media_errors", job="smartctl-exporter", node="m70s"}'
+            value: 2e16
+          - labels: 'disk:health_counter_unrepresentable{device="nvme1", field="media_errors", job="smartctl-exporter", node="nx-01"}'
+            value: 1.3880547726167931e+26
+          - labels: 'disk:health_counter_unrepresentable{device="sda", field="UDMA_CRC_Error_Count", job="smartctl-exporter", node="hp-01"}'
+            value: 9007199254740994
+      # Why no PromQL clamp can restore sight: a +1 on the BC711's value is the same float.
+      - expr: '(smartctl_device_media_errors{node="nx-01"} + 1) - smartctl_device_media_errors{node="nx-01"}'
+        eval_time: 312h
+        exp_samples:
+          - labels: '{device="nvme1", job="smartctl-exporter", node="nx-01"}'
+            value: 0
