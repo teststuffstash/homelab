@@ -310,6 +310,14 @@ one cap in, **never** failed open: a database that does not answer at start keep
 the `gateway_db_mode` gauge on `/metrics` ([GW-METRICS](endpoints/metrics.md#the-store-mode-is-a-gauge)),
 which `GatewayStoreMemoryMode` reads.
 
+## store outage
+
+The store does not answer mid-life: on Postgres no connection can be opened, or the one in use broke
+(a CNPG switchover, a stopped server); on SQLite the file cannot be read or written. Distinct from the
+[store mode](#store-mode), chosen once at start. During one, a ride already admitted rides on from the
+pod's session cache, its request rows held in the pod's request buffer until the store answers, and an
+admission defers `store-unavailable` ([GW-STORE-OUTAGE](endpoints/anthropic-messages.md#gw-store-outage)).
+
 ## bounded label
 
 A Prometheus label whose value set `metrics.schema.json` declares in full
