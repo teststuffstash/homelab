@@ -63,7 +63,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   `--docker` to `agent-session.sh`, which renders the ride as a **kata microVM pod** (RuntimeClass
   `kata` → the kata-labeled nodes; a `standard` ride is a ~5Gi VM, one per 8G laptop — see the
   size class below) with a
-  **dind sidecar** (image pinned in `agents/images.env`); the agent container gets `DOCKER_HOST`
+  **dind sidecar** (image pinned in `argocd/components/agent-images/images.env`); the agent container gets `DOCKER_HOST`
   and stays non-root — the repo brings its own docker/kind CLI via devbox.json. Every sidecar
   accommodation is a spike finding (`docs/spikes/kata-ci-gate.md`): mknod `/dev/kmsg`, cgroup
   nesting via the dind entrypoint, MTU clamp, tmpfs docker-lib.

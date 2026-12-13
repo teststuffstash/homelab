@@ -69,7 +69,7 @@ FP_NEW=6666666666666666666666666666666666666666
 
 # ── the synthetic repo: one workflow with two pinned actions (checkout twice, buildx once), a
 # first-party workflow, and the two older guarded files.
-R="$T/repo"; mkdir -p "$R/.github/workflows" "$R/argocd/platform" "$R/agents/coordinator"
+R="$T/repo"; mkdir -p "$R/.github/workflows" "$R/argocd/platform" "$R/agents/coordinator" "$R/argocd/components/agent-images"
 git -C "$R" init -q -b master
 cat >"$R/.github/workflows/ci.yaml" <<EOF
 name: CI
@@ -128,9 +128,11 @@ cat >"$R/mgmt/nixos/flake.lock" <<'EOF2'
   "version": 7
 }
 EOF2
-# check (k)'s home: the coordinator pin's two files, in the deploy-pin's own shapes (#3040's base).
-printf '# agent-base\nAGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.10.28-g2a1ab2455a9c.122\n# agent-coordinator\nAGENT_COORDINATOR_IMAGE=registry.teststuff.net/agent-coordinator:2026.10.28-g950b7f0b8201\n' >"$R/agents/images.env"
-printf 'resources:\n  - a.yaml\nimages:\n  - name: registry.teststuff.net/agent-coordinator\n    newTag: 2026.10.28-g950b7f0b8201\n' >"$R/agents/coordinator/kustomization.yaml"
+# check (k)'s home: the agent-images Component's two pin files, in the deploy-pins' own shapes
+# (#3040's base, laid out as FU-328 has it: one flow-style line per image, a comment between them).
+AI="argocd/components/agent-images"
+printf '# agent-base\nAGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.10.28-g2a1ab2455a9c.122\n# agent-coordinator\nAGENT_COORDINATOR_IMAGE=registry.teststuff.net/agent-coordinator:2026.10.28-g950b7f0b8201\n' >"$R/$AI/images.env"
+printf 'kind: Component\nconfigurations:\n  - image-paths.yaml\nimages:\n  # agent-coordinator\n  - { name: registry.teststuff.net/agent-coordinator, newTag: 2026.10.28-g950b7f0b8201 }\n  # agent-base\n  - { name: registry.teststuff.net/agent-base, newTag: 2026.10.28-g2a1ab2455a9c.122 }\n' >"$R/$AI/kustomization.yaml"
 git -C "$R" add -A && git -C "$R" commit -q -m base
 BASE="$(git -C "$R" rev-parse HEAD)"
 
@@ -305,14 +307,18 @@ case_ lock-reproposal-day31-expired ok "reverts_lock_aged_ 31 qrencode@4.1.99" \
 # the reverted tag itself, and a later rebuild of that source under a new date (the weekly-rebuild
 # re-proposal the full-tag key would miss); passes when the memory names another source; a non-pin
 # edit of the kustomization never reads the memory (unreadable stub); an unreadable memory is a FAIL.
-CPIN="sed -i 's/2026.10.28-g950b7f0b8201/2026.10.30-g4944d7039514/' agents/images.env agents/coordinator/kustomization.yaml"
+CPIN="sed -i 's/2026.10.28-g950b7f0b8201/2026.10.30-g4944d7039514/' $AI/images.env $AI/kustomization.yaml"
 case_ coord-pin ok "" "$CPIN"
 case_ coord-pin-reverted-refused 'is a REVERTED coordinator source (g4944d7039514)' "reverts_coord_ 2026.10.30-g4944d7039514" "$CPIN"
 case_ coord-pin-rebuild-same-source-refused 'is a REVERTED coordinator source (g4944d7039514)' "reverts_coord_ 2026.10.23-g4944d7039514" "$CPIN"
 case_ coord-pin-other-source ok "reverts_coord_ 2026.10.30-g950b7f0b8201.7" "$CPIN"
 # … and an exonerated coord revert releases its memory (header (e)'s `exonerated-` skip covers every memory).
 case_ coord-pin-reverted-exonerated ok "reverts_coord_ 2026.10.30-g4944d7039514; exonerate_closed_ coordinator" "$CPIN"
-case_ coord-non-pin-edit ok "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "sed -i 's/  - a.yaml/  - a.yaml\\n  - b.yaml/' agents/coordinator/kustomization.yaml"
+case_ coord-non-pin-edit ok "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "sed -i 's/  - image-paths.yaml/  - image-paths.yaml\\n  - b.yaml/' $AI/kustomization.yaml"
+# … the agent-base pin beside it is NOT a coordinator pin: an agent-base deploy-pin (both files)
+# never reads the coordinator memory (unreadable stub → still ok) — a regex that matched any
+# `newTag:` in the file would make it FAIL here.
+case_ coord-base-pin-not-coord ok "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "sed -i 's/2026.10.28-g2a1ab2455a9c.122/2026.10.30-g4944d7039514.9/' $AI/images.env $AI/kustomization.yaml"
 case_ coord-memory-unreadable 'cannot read the merged revert-coord-* PRs' "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "$CPIN"
 # (j) the box flake lock — the owner replacement (pin-only-lint.sh header (j)). Expected verdicts from
 # the header's rules: the devbox-update App's re-resolve to a rev its branch CONTAINS passes; a rev the

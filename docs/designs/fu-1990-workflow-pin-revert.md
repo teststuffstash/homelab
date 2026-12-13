@@ -399,10 +399,10 @@ or route receiver: one more `TARGETS` row (`kind: image`) and one more Alertmana
 | leg | chart target (Part 4) | image target (this part) |
 |---|---|---|
 | detector | `ArgoControllerSilent` | `AgentLoopWorkflowsFailing` — ≥3 loop workflows Failed/Error in 1 h per loop namespace (`agent-coordinator`, `<stack>-agents`), `for: 10m` (`argocd/resources/argo-workflows-alerts/`); the per-loop-namespace sibling of the fleet `ArgoWorkflowsFailing` (40/6 h, too slow and stack-DAG-polluted). Its labels name a namespace, never an image — the image comes from the CORRELATION, the provider chain's stance |
-| candidate | newest merge ≤120 m touching `argo-workflows.yaml` | newest merge ≤120 m touching `agents/coordinator/kustomization.yaml` (the FU-152 pin file); `revert-*` heads never |
-| predicate | only `targetRevision:` in that file | every changed non-comment line, in every file, is an agent-coordinator pin — `newTag:` (the pin file only), `AGENT_COORDINATOR_IMAGE=…`, `image: …agent-coordinator:<tag>` — and exactly one tag moved (#3040 touched four files). An agent-base pin, another app's `newTag`, a `resources:` edit → `not_pin_only` |
+| candidate | newest merge ≤120 m touching `argo-workflows.yaml` | newest merge ≤120 m touching `argocd/components/agent-images/kustomization.yaml` (the FU-152 pin file — the agent-images Component since FU-328; it holds the agent-base pin too, so a merge that moved ONLY another image's pin line there is passed over for the next older one); `revert-*` heads never |
+| predicate | only `targetRevision:` in that file | every changed non-comment line, in every file, is an agent-coordinator pin — the `- { name: …agent-coordinator, newTag: <tag> }` line (the pin file only), `AGENT_COORDINATOR_IMAGE=…`, `image: …agent-coordinator:<tag>` — and exactly one tag moved (#3040 touched four files). An agent-base pin, another app's `newTag`, a `resources:` edit → `not_pin_only` |
 | previous tag | the removed `targetRevision` | the removed tag: `git revert` of the deploy-pin restores exactly what the bump replaced, in every file it swept |
-| stale guard / ledger | master's `targetRevision`; `revert-chart-<sha8>` | master's `newTag`; `revert-coord-<sha8>` |
+| stale guard / ledger | master's `targetRevision`; `revert-chart-<sha8>` | master's agent-coordinator `newTag` line; `revert-coord-<sha8>` |
 | memory | `reverted-charts:` → check (h) | `reverted-coordinator: <tag>` → `pin-only-lint` check (k), keyed on the tag's `-g<hex>` SOURCE: a weekly rebuild of the same agent-coordinator commit is the same version under a new date; a new commit passes. Lever out early: edit the line out of the merged revert's body |
 
 **A correlation, by design.** A loop failing within 120 m of an unrelated pin reverts a good pin and

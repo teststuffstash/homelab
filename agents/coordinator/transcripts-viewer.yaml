@@ -62,7 +62,7 @@ spec:
             requests: { cpu: "50m", memory: "128Mi" }
             limits:   { cpu: "1",   memory: "512Mi" }
         - name: bucket-sync
-          # Coordinator image: bash + s5cmd. Keep the tag in lockstep with images.env.
+          # Coordinator image: bash + s5cmd. Untagged — the agent-images Component supplies the pin.
           image: registry.teststuff.net/agent-coordinator
           command: ["bash", "-lc"]
           args:
