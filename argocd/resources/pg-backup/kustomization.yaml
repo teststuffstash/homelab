@@ -12,6 +12,7 @@ resources:
   - store-forgejo.yaml
   - store-monitoring.yaml
   - store-oracle-fleet.yaml
+  - store-agent-egress.yaml
 
 configMapGenerator:
   - name: pg-backup-job
