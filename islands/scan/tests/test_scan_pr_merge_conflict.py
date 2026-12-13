@@ -36,6 +36,8 @@ def build(author, labels, review_decision, newest_content_commit, body_last_edit
     i = entry_index(w)
     if author == "worker":
         w.set(LIST, (i, "author", "login"), WORKER)
+    elif author != "as recorded":
+        w.set(LIST, (i, "author", "login"), ticks(author)[0])
     if labels != "as recorded":
         first = w.get(LIST, (i, "labels", 0))
         w.set(LIST, (i, "labels"), [{**first, "name": name} for name in ticks(labels)])
@@ -113,3 +115,8 @@ def test_nothing_newer_makes_four_calls():
 
 def test_cr_blocked_label_makes_the_list_read_only():
     assert len(_run_row("⚖ cr-blocked-label").argvs) == 1
+
+
+@pytest.mark.parametrize("description", ["not-the-workers", "⚖ cr-seat-authored", "renovate-authored", "⚖ error-label", "⚖ arbitrate-label"])
+def test_a_pull_request_decided_by_author_and_labels_makes_the_list_read_only(description):
+    assert len(_run_row(description).argvs) == 1

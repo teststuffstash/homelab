@@ -23,6 +23,9 @@ NAME = "changes-requested"
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
 
 
+LEFT_OUT = {"major/awaiting-human", "agent/error", "agent/arbitrate"}
+
+
 def in_scope(pr: dict, worker: str) -> bool:
     author = pr["author"]
     return (
@@ -30,7 +33,7 @@ def in_scope(pr: dict, worker: str) -> bool:
         and author is not None
         and author["login"] == worker
         and not pr["headRefName"].startswith("goal/")
-        and "major/awaiting-human" not in {label["name"] for label in pr["labels"]}
+        and not {label["name"] for label in pr["labels"]} & LEFT_OUT
     )
 
 

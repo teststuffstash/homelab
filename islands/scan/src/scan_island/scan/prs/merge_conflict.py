@@ -2,8 +2,10 @@
 
     python -m scan_island.scan.prs.merge_conflict <owner/repo>
 
-The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order, one line:
-`unit merge-conflict|<repo>|pr-<n> <base>`, or `report merge-conflict-blocked <owner/repo>#<n>`, or nothing. A read
+The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request it considers (`considered`: the
+`merge-conflict` label and none of `LEFT_OUT`; the clause's scope is the worker App's among them) in number order, one line:
+`unit merge-conflict|<repo>|pr-<n> <base>`, or `report merge-conflict-blocked|merge-conflict-seat-authored|
+merge-conflict-null-author <owner/repo>#<n>`, or nothing. A read
 that fails prints `UNREADABLE: …` on standard error and the exit is 4 (an unreadable open list stops the entry before
 any line). Writes nothing to GitHub.
 """
@@ -23,21 +25,24 @@ NAME = "merge-conflict"
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
 
 
-def in_scope(pr: dict, worker: str) -> bool:
-    author = pr["author"]
+LEFT_OUT = {"major/awaiting-human", "agent/error", "agent/arbitrate"}
+
+
+def considered(pr: dict) -> bool:
+    """Whether the entry decides this pull request; the clause's scope is narrower: the worker App's (`decide`)."""
     names = {label["name"] for label in pr["labels"]}
-    return (
-        NAME in names
-        and author is not None
-        and author["login"] == worker
-        and "major/awaiting-human" not in names
-    )
+    return NAME in names and not names & LEFT_OUT
 
 
-def decide(repo: str, pr: dict) -> str | None:
-    """The one line for a pull request in scope (None: no line); raises `LookupError(<what>)` when a read is unreadable."""
+def decide(repo: str, pr: dict, worker: str) -> str | None:
+    """The one line for a pull request the entry considers (None: no line); raises `LookupError(<what>)` when a read is unreadable."""
     n = pr["number"]
     names = {label["name"] for label in pr["labels"]}
+    author = pr["author"]
+    if author is None:
+        return f"report merge-conflict-null-author {repo}#{n}"
+    if author["login"] != worker:
+        return None if renovate.is_renovate_login(author["login"]) else f"report merge-conflict-seat-authored {repo}#{n}"
     unit = f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
     blocked = "agent/blocked" in names
     if pr["reviewDecision"] != "CHANGES_REQUESTED":
@@ -80,10 +85,10 @@ def main(argv: list[str]) -> int:
         return 4
     rc = 0
     for pr in sorted(prs, key=lambda p: p["number"]):
-        if not in_scope(pr, worker):
+        if not considered(pr):
             continue
         try:
-            line = decide(repo, pr)
+            line = decide(repo, pr, worker)
         except LookupError as e:
             print(f"UNREADABLE: {repo}#{pr['number']} {e}", file=sys.stderr)
             rc = 4
