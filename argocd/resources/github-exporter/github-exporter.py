@@ -78,8 +78,10 @@ _run_runner = {}
 # the cached lines while the run is still in the window). Caches the computed exposition lines
 # (with run_id label for disambiguation) and re-emits them every scrape so series stay visible.
 _job_timings = {}
-# Completed runs whose jobs have been fetched (delta-only API call: one per new completed run).
-_jobs_fetched = set()
+# Completed runs whose jobs have been fetched → the run_attempt fetched (delta-only API call: one per
+# new completed run ATTEMPT — a re-run reuses the run id, so a set of ids froze attempt 1's lines
+# and never saw the re-run's jobs; FU-283).
+_jobs_fetched = {}
 ORG = os.environ.get("GITHUB_ORG", "teststuffstash")
 # Absent token = fatal, but raised in __main__ rather than at import, so `--self-test` (the CI
 # gate for the goal walk, #209) can import this module without inventing a fake credential. The
@@ -354,7 +356,7 @@ def collect_workflow_runs(lines):
         "# TYPE github_workflow_run_queued_since_timestamp gauge",
         "# HELP github_workflow_run_queued_since_timestamp Creation epoch of a run still waiting for a runner (status=queued ONLY) — queued-age = time() - this. Absent once the run starts, so the alert self-resolves (FU-150).",
         "# TYPE github_ci_job_queue_seconds gauge",
-        "# HELP github_ci_job_queue_seconds Job-level queue time (created_at to started_at) per (repo, workflow, ci_job, runner_pool). Delta-only: one /jobs call per new completed run.",
+        "# HELP github_ci_job_queue_seconds Job-level queue time (created_at to started_at) per (repo, workflow, ci_job, run_id, run_attempt, runner_pool) — every attempt's jobs (filter=all), each execution once. Delta-only: one /jobs call per new completed run attempt.",
         "# TYPE github_ci_job_duration_seconds gauge",
         "# HELP github_ci_job_duration_seconds Job-level execution time (started_at to completed_at) per (repo, workflow, ci_job, runner_pool).",
         "# TYPE github_ci_job_completed_timestamp gauge",
@@ -490,28 +492,45 @@ def collect_job_timings(repo, run):
 
     Returns lines to be added to the exposition. Caches computed lines and re-emits them on every
     poll while the run is in the window, so job-level series stay visible across scrapes.
-    One API call per new completed run, ~dozens/day. Job timings: queue_seconds (created_at to
+    One API call per new completed run attempt, ~dozens/day. Job timings: queue_seconds (created_at to
     started_at) and duration_seconds (started_at to completed_at). Emits per (repo, workflow,
-    job_name, run_id) to support load analysis across runs (run_id disambiguates multiple runs
-    of the same workflow in the window)."""
+    job_name, run_id, run_attempt) to support load analysis across runs (run_id disambiguates multiple runs
+    of the same workflow in the window).
+
+    Every ATTEMPT's jobs, not just the latest (FU-283): `/runs/{id}/jobs` defaults to
+    filter=latest, so a job whose attempt was re-run before this poll saw the run completed was
+    never emitted — runner lh5df's failed attempt-2 job (homelab run 48351943848, 2026-12-09) left
+    no completion series, and the stuck pod went unseen by ArcRunnerAliveAfterJobDone. filter=all
+    lists every attempt in the same one call; the `run_attempt` label keeps the attempts' series
+    apart. A partial re-run ("re-run failed jobs") COPIES the jobs it did not re-run into the new
+    attempt — new job id, same runner and identical timestamps (oracle-fleet run 44942917578) —
+    so a copy is dropped and the original execution (lowest attempt) counted once."""
     lines = []
     rid = run.get("id")
     done = (run.get("status") == "completed")
-    if not rid or not done:
+    if not rid:
         return lines
-    if rid in _job_timings:
-        return _job_timings[rid]
-    if rid in _jobs_fetched:
-        return lines
+    if not done:
+        # A re-run in progress keeps the earlier attempts' series (the stuck-runner alert joins
+        # on them) until the new attempt completes and the run is re-fetched.
+        return _job_timings.get(rid, lines)
+    attempt = run.get("run_attempt") or 0
+    if _jobs_fetched.get(rid) == attempt:
+        return _job_timings.get(rid, lines)
     try:
-        jobs = gh(f"/repos/{ORG}/{repo}/actions/runs/{rid}/jobs?per_page=100").get("jobs") or []
-        for job in jobs:
+        jobs = gh(f"/repos/{ORG}/{repo}/actions/runs/{rid}/jobs?per_page=100&filter=all").get("jobs") or []
+        seen = set()
+        for job in sorted(jobs, key=lambda j: j.get("run_attempt") or 0):
             job_name = job.get("name") or ""
             created_at = job.get("created_at")
             started_at = job.get("started_at")
             completed_at = job.get("completed_at")
             if not (job_name and created_at and started_at and completed_at):
                 continue
+            execution = (job_name, job.get("runner_name") or "", started_at, completed_at)
+            if execution in seen:
+                continue  # a partial re-run's copy of an earlier attempt's job (docstring)
+            seen.add(execution)
             labels = {
                 "owner": ORG,
                 "repo": repo,
@@ -521,6 +540,7 @@ def collect_job_timings(repo, run):
                 # (the box's rollout evidence grouped by it — second jail's harvest, 2026-11-01).
                 "ci_job": job_name,
                 "run_id": rid,
+                "run_attempt": job.get("run_attempt") or attempt,
                 "runner_pool": _pool_of(job.get("labels")),
             }
             queue_seconds = epoch(started_at) - epoch(created_at)
@@ -536,9 +556,11 @@ def collect_job_timings(repo, run):
                                      "conclusion": job.get("conclusion") or ""},
                                     epoch(completed_at)))
         _job_timings[rid] = lines
-        _jobs_fetched.add(rid)
+        _jobs_fetched[rid] = attempt
     except Exception:
-        pass  # failed to fetch jobs for this run; will retry if run re-appears in window
+        # failed to fetch jobs for this run; will retry if run re-appears in window. A failed
+        # re-fetch for a NEW attempt keeps the previous attempt's lines meanwhile.
+        return _job_timings.get(rid, [])
     return lines
 
 
@@ -3166,6 +3188,90 @@ def self_test():
         _job_timings.clear()
         _jobs_fetched.clear()
 
+    # ── FU-283: every attempt's jobs (filter=all), each execution once, re-fetched per attempt ──────
+    # Recorded shapes (gh api …/jobs?filter=all, 2026-12-13). Full re-run: homelab run 48351943848 —
+    # attempt 2's job ran on lh5df (the pod that then hung 3 days) and attempt 3 was created 73 s
+    # after it failed, before the 120 s poll saw the run completed; filter=latest returned only
+    # attempt 3 (vmjml), so lh5df never had a completion series. Partial re-run: oracle-fleet run
+    # 44942917578 — attempt 2 re-ran `ci` only and COPIED `e2e` (new id, same runner, identical
+    # started/completed) into attempt 2.
+    _RERUN_RUN = {"id": 48351943848, "status": "completed", "name": "CI", "run_attempt": 3}
+    _RERUN_JOBS = [
+        {"id": 148484772983, "name": "ci", "run_attempt": 3, "runner_name": "homelab-ephemeral-runner-vmjml",
+         "conclusion": "success", "labels": ["homelab-ephemeral"], "created_at": "2026-12-09T16:53:32Z",
+         "started_at": "2026-12-09T16:53:35Z", "completed_at": "2026-12-09T16:54:58Z"},
+        {"id": 148476209495, "name": "ci", "run_attempt": 2, "runner_name": "homelab-ephemeral-runner-lh5df",
+         "conclusion": "failure", "labels": ["homelab-ephemeral"], "created_at": "2026-12-09T16:42:16Z",
+         "started_at": "2026-12-09T16:42:19Z", "completed_at": "2026-12-09T16:52:19Z"},
+        {"id": 148474609498, "name": "ci", "run_attempt": 1, "runner_name": "homelab-ephemeral-runner-vb86j",
+         "conclusion": "failure", "labels": ["homelab-ephemeral"], "created_at": "2026-12-09T16:40:08Z",
+         "started_at": "2026-12-09T16:40:11Z", "completed_at": "2026-12-09T16:41:18Z"},
+    ]
+    _PARTIAL_RUN = {"id": 44942917578, "status": "completed", "name": "CI", "run_attempt": 2}
+    _PARTIAL_JOBS = [
+        {"id": 136963847325, "name": "e2e", "run_attempt": 1, "runner_name": "ci-runner-02-2",
+         "conclusion": "success", "labels": ["self-hosted", "proxmox-vm"], "created_at": "2026-11-21T19:48:41Z",
+         "started_at": "2026-11-21T19:48:43Z", "completed_at": "2026-11-21T19:58:41Z"},
+        {"id": 136963846998, "name": "ci", "run_attempt": 1, "runner_name": "homelab-ephemeral-large-runner-k4fgm",
+         "conclusion": "failure", "labels": ["homelab-ephemeral-large"], "created_at": "2026-11-21T19:48:41Z",
+         "started_at": "2026-11-21T19:49:08Z", "completed_at": "2026-11-21T19:54:35Z"},
+        {"id": 136967471812, "name": "ci", "run_attempt": 2, "runner_name": "homelab-ephemeral-large-runner-d5rbh",
+         "conclusion": "success", "labels": ["homelab-ephemeral-large"], "created_at": "2026-11-21T20:02:10Z",
+         "started_at": "2026-11-21T20:02:38Z", "completed_at": "2026-11-21T20:08:48Z"},
+        # the copy: created at re-run time, but the runner and both timestamps are attempt 1's
+        {"id": 136967472966, "name": "e2e", "run_attempt": 2, "runner_name": "ci-runner-02-2",
+         "conclusion": "success", "labels": ["self-hosted", "proxmox-vm"], "created_at": "2026-11-21T20:02:10Z",
+         "started_at": "2026-11-21T19:48:43Z", "completed_at": "2026-11-21T19:58:41Z"},
+    ]
+    _job_timings.clear()
+    _jobs_fetched.clear()
+    saved_gh_rerun = globals()['gh']
+    jobs_paths = []
+
+    def _mock_gh_rerun(path, token=None):
+        jobs_paths.append(path)
+        rid = int(path.split("/runs/")[1].split("/")[0])
+        return {"jobs": {48351943848: _RERUN_JOBS, 44942917578: _PARTIAL_JOBS}[rid]}
+
+    globals()['gh'] = _mock_gh_rerun
+    try:
+        rr = collect_job_timings("homelab", _RERUN_RUN)
+        assert jobs_paths and all("filter=all" in p for p in jobs_paths), \
+            f"the jobs fetch must ask for every attempt (filter=all): {jobs_paths}"
+        done = [l for l in rr if l.startswith("github_ci_job_completed_timestamp{")]
+        # three attempts, three executions, three runners — lh5df's attempt-2 job is now visible
+        assert len(done) == 3, done
+        lh = [l for l in done if 'runner_name="homelab-ephemeral-runner-lh5df"' in l]
+        assert len(lh) == 1 and 'run_attempt="2"' in lh[0] and 'conclusion="failure"' in lh[0], lh
+        assert lh[0].endswith(" " + str(epoch("2026-12-09T16:52:19Z"))), lh[0]
+        # the attempts' series do not collide: three distinct queue series for the one `ci` job
+        q = [l.rsplit(" ", 1)[0] for l in rr if l.startswith("github_ci_job_queue_seconds{")]
+        assert len(q) == 3 and len(set(q)) == 3, q
+
+        pr = collect_job_timings("oracle-fleet", _PARTIAL_RUN)
+        pq = [l for l in pr if l.startswith("github_ci_job_queue_seconds{")]
+        # 4 listed, 3 executions: ci@1, ci@2, e2e@1 — the copied e2e@2 is dropped
+        assert len(pq) == 3, pq
+        e2e = [l for l in pq if 'ci_job="e2e"' in l]
+        assert len(e2e) == 1 and 'run_attempt="1"' in e2e[0], e2e
+        # its queue is the ORIGINAL's (19:48:41 → 19:48:43 = 2 s), not the copy's 20:02:10 →
+        # 19:48:43 = -807 s that filter=latest used to put in the queue-time panel
+        assert e2e[0].endswith(" 2"), e2e[0]
+
+        # same attempt again: cached, no call
+        n = len(jobs_paths)
+        assert collect_job_timings("homelab", _RERUN_RUN) == rr and len(jobs_paths) == n
+        # a 4th attempt in progress: the earlier attempts' series stay, no call
+        running = dict(_RERUN_RUN, status="in_progress", run_attempt=4)
+        assert collect_job_timings("homelab", running) == rr and len(jobs_paths) == n
+        # the 4th attempt completes: exactly one re-fetch (a run-id-only memo never re-fetched)
+        collect_job_timings("homelab", dict(_RERUN_RUN, run_attempt=4))
+        assert len(jobs_paths) == n + 1, jobs_paths
+    finally:
+        globals()['gh'] = saved_gh_rerun
+        _job_timings.clear()
+        _jobs_fetched.clear()
+
     # ── ask-D instrument: busy-slot counting rides _runner_class's in-flight jobs fetch ──────────
     assert _pool_of(["self-hosted", "proxmox-vm"]) == "proxmox-vm"
     assert _pool_of(["homelab-ephemeral"]) == "arc"
@@ -4529,7 +4635,7 @@ def self_test():
     print("github-exporter self-test: OK (graphql rate-limit pool source (2026-09-25), closing-keyword regex coverage, goal walk, budget parse, verdict, membership, "
           "fallback query, queued-age series + alert wiring, agent-goals record pins + join "
           "shape, conflict edge-trigger, queued label-transition edge-trigger, vendor status "
-          "scale, job-level queue/duration metrics + caching + retry on API failure, "
+          "scale, job-level queue/duration metrics + caching + retry on API failure, every-attempt jobs + partial-re-run dedup (FU-283), "
           "runner-pool split + busy-slot gauge (ask-D instrument), issue "
           "lifecycle series with re-queue first-epoch rule, first-poll job-timings skip when "
           "_first_successful_poll flag is set, sentinel head-changed edge-trigger, "
