@@ -908,8 +908,9 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   emits an action stream, so it ships with the `corpus-dispatch-allowlist` family — see the
   fixture index above), **FU-328** (the `work` volume as `emptyDir: { medium: Memory,
   sizeLimit: 256Mi }` on the `switchboard` (`coordinate-argo.yaml`) and `review`
-  (`review-argo.yaml`) WorkflowTemplates — a volume declaration to the kubelet; the clone and the
-  script it runs are unchanged).
+  (`review-argo.yaml`) WorkflowTemplates, and in the Sensor leg inside the `coordinator` and
+  `review` Sensors' inline per-stack Workflow specs — a volume declaration to the kubelet; the
+  clone and the script it runs are unchanged).
 - **Class B — text OUTSIDE every `>>>REPLAY:` sentinel.** LLM-prompt prose, comments and
   redirections inside the `claude -p` invocations: the extracted clauses are byte-identical
   before and after, and prompt text emits no `gh`/`kubectl` calls. Instances: **homelab#536**
