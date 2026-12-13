@@ -22,7 +22,7 @@
 #   shadow        (row `mode: shadow`) stops here: the would-be apply in the journal + the metrics, no
 #                 lease, no window, no status — the span still stamps (MGMT_SHADOW's precedent, per row)
 #   4 begin       a stale lease of this group = a STOP (the actor died); a declared window (the reconciler
-#                 and the apply loop wait it out) + ⚓ upgrade-lease-ansible-<group> (subject ansible/<g>,
+#                 and the apply loop wait it out) + ⚓ upgrade-lease-ansible-<group, `_`→`-`> (ans_lease_name; subject ansible/<g>,
 #                 from/to = the confirmed sha / master; ADR-150 — the box arms, verifies, deletes)
 #   5 apply       every play, in order, each under MGMT_ANSIBLE_TIMEOUT
 #   6 confirm     a second `--check` is changed=0 AND the row's `health` reads pass (HTTP answers, units
