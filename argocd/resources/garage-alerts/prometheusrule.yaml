@@ -594,3 +594,55 @@ spec:
               its last Job log: an unreachable Prometheus leaves the PDB closed, so this is a PATCH
               or scheduling failure. Close it by hand meanwhile with `kubectl -n garage patch pdb
               garage --type merge -p '{"spec":{"maxUnavailable":0}}'`.
+    # ── THE BACKUP LXC'S LOCKSTEP — git-versus-live (docs/dependency-upgrades.md class 19) ────────
+    # The backup Garage (CT 220 @ .73) runs the in-cluster release: scripts/vendor-garage-chart.sh
+    # rewrites its group_vars on every bump and `ci` reds a split in git; the management box applies
+    # the play (policy/mgmt/plan-input.yaml apply_ansible.garage_backup). These two read what it RUNS,
+    # from argocd/resources/longhorn-backup/scrapeconfig.yaml (job garage-backup, garage_build_info only).
+    # Replayed 2026-12-13 against live data: in-cluster v2.6.0 on all three pods, the LXC v2.3.0 → fires.
+    - name: garage-backup-lockstep
+      rules:
+        # The backup's version is not one the in-cluster Garage runs. During an in-cluster rollout
+        # both versions are present, so a backup on either side stays quiet; once the rollout ends
+        # the old one disappears and the clock starts. 6h = the box's apply span (the merge's next
+        # tick) plus a refusal a person can read the same working day. The `and on()` clause keeps
+        # a dead in-cluster scrape from reading as a skew (GarageAdminMetricsAbsent owns that).
+        - alert: GarageBackupVersionSkew
+          expr: |
+            group by (version) (garage_build_info{job="garage-backup"})
+              unless on (version) group by (version) (garage_build_info{job="garage-metrics"})
+              and on () group(garage_build_info{job="garage-metrics"})
+          for: 6h
+          # triage dig: the box's management-apply status and refusal record say why the play did not run
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "The backup Garage LXC runs {{ $labels.version }}, which the in-cluster Garage does not run"
+            description: >-
+              The Longhorn/CNPG backup target (CT 220 @ 192.168.2.73) and the in-cluster Garage
+              have run different releases for 6h. Git declares one (`ci` holds
+              ansible/group_vars/garage_backup.yml's garage_version to GARAGE_CHART_TAG), so one
+              side is not running master: compare both with garage_version
+              (`count by (job, version) (garage_build_info)`). LXC on the old one → the box has not
+              applied ansible/garage-backup.yml (apply_ansible.garage_backup): read the
+              `management-apply` status on master and /var/lib/mgmt/apply/ansible/ on the box
+              (a refusal names its reason; a STOP is MgmtAnsibleApplyStopped). In-cluster on the
+              old one → the garage Application's sync and StatefulSet roll (paused sync, PDB held
+              closed, a pod not Ready). docs/longhorn-backup.md, docs/garage.md §Upgrading.
+        # The detector's own belt: the skew above reads nothing while the backup's version is not
+        # scraped (LXC down, the scrape broken, or the family renamed). Absent = the same false calm
+        # as GarageAdminMetricsAbsent's. LonghornBackupTargetDown fires beside it on a real outage.
+        - alert: GarageBackupMetricsAbsent
+          expr: |
+            absent(garage_build_info{job="garage-backup"})
+          for: 30m
+          # triage dig: up{job="garage-backup"} and the ScrapeConfig separate a down LXC from a broken scrape
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "The backup Garage's version is not scraped — GarageBackupVersionSkew is blind"
+            description: >-
+              garage_build_info{job="garage-backup"} has been absent for 30m, so the lockstep
+              detector (GarageBackupVersionSkew) cannot fire. `up{job="garage-backup"}` 0 with
+              LonghornBackupTargetDown firing = the LXC or its Garage is down (`pct status 220` on
+              nx-02, then `systemctl status garage`); `up` 1 = the family is gone (a metric rename
+              in a new release, or the keep rule in argocd/resources/longhorn-backup/scrapeconfig.yaml);
+              no `up` series = the ScrapeConfig is not loaded (its `release` label).
