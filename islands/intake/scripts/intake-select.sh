@@ -201,6 +201,12 @@
 #               AFTER the target landed. Landed (landed_at) = closed or merged, or — a Goal stays OPEN after
 #               its assembly merges — an OPEN issue labelled `goal/post-launch`, at the instant that label
 #               was applied. Target states: ONE batched GraphQL read (ref_states).
+#               HELD, not offered, while a part cut from the item is still moving: an OPEN issue labelled
+#               `agent/queued`, `agent/in-progress` or `agent/review` whose body's `Origin:` line names the
+#               item. A marker names ONE target; parts cut side by side close one at a time, and a re-read
+#               after the first would be ruled with the rest open — its receipt then hides the item from
+#               the close of the last. Held rows are listed under `stale_held` ({id, parts}), counted in
+#               `counts.stale_held`, and offered by the first selection after the last part leaves those labels.
 # Exit codes as above (2 = the issue read, the target read or the bucket failed). Seams: INTAKE_ISSUES_JSON
 # (the normalized item array: comments[].author.is_bot, events[]) + INTAKE_REFS_JSON ({"<n>": {state,
 # closed_at, post_launch_at?}}) + INTAKE_TS_DIR + INTAKE_NOW. The pile's re-read ledger uses the same target read: a receipt
@@ -1053,6 +1059,12 @@ JQ_WAIT='
     . as $i | releases as $rels | parkings as $ps
     | {i: $i, ps: [ $ps[] | . + {rel: released_of(.; $rels)} ],
        marker: ([ (.comments // [])[] | select((.body | kind_of) != "") | {at: .createdAt, kind: (.body | kind_of)} ] | sort_by(.at | ts) | last)};
+  # the parent an issue was cut from: the Origin line of its body when that names an issue of this repo
+  # (<owner/repo>#<n> or #<n>); nothing otherwise
+  def origin_parent($repo):
+    [ (.body // "") | split("\n")[] | select(startswith("Origin:")) | ltrimstr("Origin:") | gsub("^[ \t]+|[ \t\r]+$"; "") ] | first // ""
+    | if startswith($repo + "#") then .[($repo | length) + 1:] elif startswith("#") then .[1:] else "" end
+    | select(test("^[0-9]+$")) | tonumber;
   def targets_of:   # the stale candidates of one walked OPEN item: [{n, why, since}]
     if .i.state != "OPEN" then [] else
       ([ .marker // empty | select(.kind | test("^(issue|pr)=")) | {n: (.kind | sub("^[a-z]+="; "") | tonumber), why: ("marker " + .kind), since: null} ]
@@ -1114,6 +1126,10 @@ cmd_wait() {
           | select((.at | ts) <= $old) | row($w; .; "standing") + {unchanged_reads: 0} ]
       | sort_by(.parked_at | ts) as $standing
     | [ ($released + $standing)[] | select(.id as $i | $read | index($i) | not) ] as $free
+    # the parts still moving: an OPEN issue the loop holds (queued, riding or in review) whose Origin line
+    # names a parent — {p: parent, c: part}
+    | [ $items[0][] | select(.state == "OPEN" and ([.labels[].name] | any(IN("agent/queued", "agent/in-progress", "agent/review"))))
+        | .number as $c | origin_parent($repo) | {p: ., c: $c} ] as $moving
     | [ $walked[] | . as $w | targets_of[] | . as $t | ($refs[($t.n | tostring)] // {state: "missing"}) as $s
         | ($s | landed_at) as $at | select($at != null)
         | select($t.since == null or ($at | ts) > ($t.since | ts))
@@ -1122,16 +1138,20 @@ cmd_wait() {
         | {id: $id, kind: "reread", number: $w.i.number, title: $w.i.title, wait: "stale",
            stale: ({target: $t.n, target_state: $s.state, target_closed_at: $s.closed_at, why: $t.why}
                    + (if $s.state == "OPEN" then {target_post_launch_at: $at} else {} end))} ]
-      | unique_by(.id) as $stale
+      | unique_by(.id) as $landed
+    | [ $landed[] | . as $x | select(any($moving[]; .p == $x.number) | not) ] as $stale
+    | [ $landed[] | . as $x | [ $moving[] | select(.p == $x.number) | .c ] | select(length > 0) | {id: $x.id, parts: .} ] as $held
     | {schema: "island-intake-select/v1", island: $island, source: "wait", ts: $ts,
        counts: {released: ($released | length), standing: ($standing | length),
                 read: (($released | length) + ($standing | length) - ($free | length)),
                 over_cap: ([($free | length) - $wmax, 0] | max), waits: ([$free | length, $wmax] | min),
-                stale: ($stale | length), inputs: (([$free | length, $wmax] | min) + ($stale | length))},
+                stale: ($stale | length), stale_held: ($held | length),
+                inputs: (([$free | length, $wmax] | min) + ($stale | length))},
        wait_max: $wmax, lookback_d: $lookback, standing_d: $stand,
        sittings_today: sittings($r; $today), daily_max: $dmax,
-       inputs: ($free[0:$wmax] + $stale), prior: [ applied($r) | (.waits // [])[] ]}')" \
+       inputs: ($free[0:$wmax] + $stale), stale_held: $held, prior: [ applied($r) | (.waits // [])[] ]}')" \
     || { echo "intake-select: wait selection jq failed" >&2; exit 2; }
+  printf '%s' "$sel" | jq -r '.stale_held[] | "\(.id)\tstale held\tparts still moving: \(.parts | map("#" + tostring) | join(" "))"' >&2
   printf '%s' "$sel" | jq -r '.inputs[] | if .kind == "wait" then "\(.id)\t\(.writer)\t\(.release // "-")"
     else "\(.id)\tstale\t\(.stale.why) #\(.stale.target) \(.stale.target_state)\(if .stale.target_post_launch_at then " goal/post-launch" else "" end)" end' >&2
   emit_sel "$sel" "waits to read or stale waits"
