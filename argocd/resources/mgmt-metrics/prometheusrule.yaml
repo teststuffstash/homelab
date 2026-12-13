@@ -120,7 +120,7 @@ spec:
               192.168.2.53 (it names the record dir: summary.txt + one log per play and phase) and the
               `management-apply` status on the commit. Once the surface is whole:
               `rm /var/lib/mgmt/apply/ansible-stopped`, delete the lease
-              (`kubectl -n agent-coordinator delete cm upgrade-lease-ansible-<group>`), close the window.
+              (`kubectl -n agent-coordinator delete cm upgrade-lease-ansible-<group>`, the group key with `_` → `-`, e.g. `upgrade-lease-ansible-garage-backup`), close the window.
               docs/management-box.md §MB3 "Ansible applies — Matchbox first".
         # FU-300 — the apply loop DEFERS while a declared window holds it (docs/management-box.md §MB3
         # "Declared windows hold the apply loop"). A deferral posts no status and completes its tick,
