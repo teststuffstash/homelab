@@ -141,8 +141,12 @@ flowchart LR
 
 The `codex` rail serves one shape: **streaming** Responses with **`store: false`** and an
 **array** `input` — what the pinned Codex CLI sends (`experiments/codex-rail/evidence.json`). Any
-other mode is a 400 before the credential is touched. The body's `model` must equal the session's
-wire id exactly (absent = filled, as on every rail). Upstream: `<CODEX_UPSTREAM>/responses` — the
+other mode is a 400 before the credential is touched: `stream: false` or `store: true` is
+`responses-mode-unsupported`, a non-array `input` is `responses-input-invalid`, a body that is not a
+JSON object is `malformed-body`. The body's `model` must equal the session's wire id exactly (absent =
+filled, as on every rail); another model is 403 `model-not-session`. A request with no session token
+is 401 `session-unknown`; a codex session on another dialect's path, or another rail's session on
+this path, is 501 `dialect-unsupported-on-rail`. None of these reaches the backend. Upstream: `<CODEX_UPSTREAM>/responses` — the
 upstream base has **no default**; the deployment selects the native Codex backend
 `https://chatgpt.com/backend-api/codex` (operator ruling 2026-10-19). SIWC is unselected. The
 upstream base header set is **complete and fixed**, with the bounded [turn
@@ -160,7 +164,17 @@ the stream**. An event is **invalid** when its `data` is not JSON or not a JSON 
 terminal event's `response` is not an object, or when a `response.completed` event's
 `response.status` is anything but `completed` — a terminal whose status contradicts its type (events
 after the first terminal, and `[DONE]`, are not parsed). It ends the stream before its bytes reach the client ⚖ (the client's own completion check sees the
-missing terminal; the gateway never invents an event). Upstream is closed exactly once on every
+missing terminal; the gateway never invents an event). The request row records the stream's
+outcome as a status: `completed`, `failed` and `incomplete` as 200; `truncated`, `protocol-error`
+and `transport-error` as 502 (the client got 200 and bytes; the break is the gateway's); `cancelled`
+as 499. A request whose usage is unknown records 0 in each of the four token classes — nothing
+counted, not a claimed zero.
+Upstream answers that are not a relayed stream: 401 / 403 → 502 `upstream-auth` (the body never
+read); any other non-200 but 429 — a 5xx, a redirect, which is never followed — → 502
+`upstream-http-error`; a 200 whose `content-type` is present and not `text/event-stream` → 502
+`upstream-content-type`; a 429 passes through with its body and its `retry-after` (30 when the
+backend sends none); a connection that fails → 502 `upstream-unreachable`; a read past the read
+timeout → 504 `upstream-timeout`. Upstream is closed exactly once on every
 path — completion, failure, client cancellation — and a generation is never retried once a byte
 reached the client.
 
@@ -263,7 +277,8 @@ with no state); `client_state?`, `replay?`, `backend_calls?` as above.
 Legend: `upstream` = the fake backend's behaviour ([worlds](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy));
 `client_bytes?` = the client's bytes against the upstream's; `outcome?` = the relay outcome the
 log line carries; `tokens?` = `in / cache_read / cache_write / out` recorded on the session's one
-request; `status?` = the recorded status.
+request (`0 / 0 / 0 / 0` on an unknown usage = nothing counted, not a claimed zero); `status?` = the
+recorded status (502 for a stream that ends `truncated` or `protocol-error`).
 
 | description | upstream | client_bytes? | outcome? | status? | tokens? |
 |---|---|---|---|---|---|
@@ -281,7 +296,7 @@ Legend: `upstream` as above (`upstream-down` = the connection fails before any b
 `upstream-slow` = the read passes the read timeout, clock-faked: the fake transport raises the read
 timeout itself, before the request reaches the backend, so the backend receives none); `code?` = the error envelope's
 code (`—` = not an error envelope: the upstream body passes through); `retry_after?` = the
-`retry-after` header the client received.
+`retry-after` header the client received (the `upstream-429` fake sends `retry-after: 30`).
 
 | description | upstream | status? | code? | retry_after? | upstream_calls? |
 |---|---|---|---|---|---|
@@ -408,7 +423,8 @@ equal across all four boundaries of a session; numbers, booleans and structure s
 keep their presence and type. It is **bounded**: `CODEX_CAPTURE_MAX_BYTES` per request (default
 256 KiB); overflow writes one `truncated` marker and the bundle says `complete: false` — a missing
 record is never an observed absence; a ride the gateway itself refuses persists its `client-response`
-too, and concurrent requests of one session (a side call beside the main stream) persist back to
+too; the `client-response` record carries the answer's status and outcome (the refusal code for a
+refusal, `rate-limited` for a passed-through 429), and concurrent requests of one session (a side call beside the main stream) persist back to
 back under their own `request` ordinal. Records persist in the gateway's own store (table `captures`,
 `CODEX_CAPTURE_RETENTION_DAYS`, default 7) and are read back as one
 [capture bundle](../glossary.md#capture-bundle) by `GET /sessions/{id}/capture` under the session's
@@ -518,7 +534,11 @@ not evidence capacity returned), `quota-limited` (a window at or above the ceili
 explicit `limited` flag). A report's `observed_at` is invalid (`quota-time-invalid`) when it is
 not a finite number, lies in the future, or is aged at or beyond `max_age_s` at the moment it is
 offered; validity is checked before ordering, so an invalid report is never `quota-out-of-order`
-and the snapshot never holds a report that would already be stale.
+and the snapshot never holds a report that would already be stale. The rest of a report is `quota-invalid` unless: it is an object;
+its `source` is one of `poll`, `upstream`, `jail`; `limited` is a boolean; and `windows` holds
+exactly one entry per profile window, each with a finite `used_percent` in 0–100 (held as the
+fraction `used_percent / 100`), a finite `resets_at` still in the future, and a window key in the
+profile.
 
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** — the
 experiment's fixture profile: `max_age_s` 120, ceiling 0.95, the 300- and 10080-minute windows;
@@ -703,7 +723,12 @@ client's basis is the absolute `reset_at`, so is this one's ⚖). The translatio
 `quota-invalid`: a `rate_limit` that is not an object; an `allowed` or `limit_reached` that is not a
 boolean; a present window that is not an object, or whose `used_percent`, `limit_window_seconds` or
 `reset_at` is not a JSON integer (`20.5` and `"soon"` are not); a span that is not a positive whole
-number of minutes. A null window is **omitted**, which
+number of minutes. Before that, the answer itself is bounded at 64 KiB ⚖ (a usage payload is well
+under 1 KiB; the alternative, an unbounded read, lets a misbehaving endpoint fill memory): a 200
+whose `content-type` is not `application/json`, whose body exceeds the bound, or whose body does not
+parse as JSON is counted `upstream-content-type`. A non-200 answer is not read: 401 / 403 is `upstream-auth`, any
+other status (429 included) `upstream-http-error`; a connection that fails is `upstream-unreachable`,
+a request past its 10 s timeout `upstream-timeout`. A null window is **omitted**, which
 the profile check refuses whole — a missing window is unknown, never zero. The payload shape is the
 2026-10-22 observation (the spike §Live usage payload shape; `tests/fixtures/codex-usage-observed.json`
 mirrors it with synthetic values); the identity fields it carries (`account_id`, `email`, `user_id`)
@@ -894,8 +919,12 @@ next call reloads. The lifecycle returns the stored access token while it is mor
 `refreshing` **before** contacting upstream, exchanges once, and returns the replacement only after
 saving it `ready`. A persisted `refreshing` — a crash, an uncertain exchange, an invalid
 replacement — fails closed as `credential-recovery-required` and is never retried automatically
-(replaying a rotated refresh token is the one unrecoverable move). An authoritative revocation
-persists `revoked`. No failure carries a credential in its message, its exception chain or any
+(replaying a rotated refresh token is the one unrecoverable move). The acquire that meets the
+fault answers its own code first: an exchange that raised anything but a revocation is
+`credential-refresh-uncertain`; a replacement that is not a valid credential for the same account
+(another account, a CR/LF in a token, a non-finite or already-past expiry, none at all) is
+`credential-invalid`; a store fault is `credential-store-unavailable`. An authoritative revocation
+persists `revoked` and answers `credential-revoked`, as does every later acquire. No failure carries a credential in its message, its exception chain or any
 repr. The deployed policy declares the rail since 2026-10-22 (every role lists it since 2026-10-23).
 
 On the data plane a lifecycle failure answers before upstream is contacted:
@@ -903,6 +932,7 @@ On the data plane a lifecycle failure answers before upstream is contacted:
 `policy-codex`, the loader's default; the store may answer next time); every
 other code → 401 with that code (a durable state only an operator act changes). At admission the
 durable state is read without refreshing: `ready` admits, `revoked` / `refreshing` skip the rail
+(`credential-unresolved`), a rail with no credential backend at all is the same definitive miss
 (`credential-unresolved`), a store that does not answer is 503 `credential-transient` — except that
 on Postgres a `refreshing` marker whose fence a live owner holds reads `ready`
 ([§Postgres faults around the fence](#postgres-faults-around-the-fence)).
