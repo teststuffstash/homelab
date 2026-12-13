@@ -1388,6 +1388,22 @@ wreceipt 2026-10-26 c apply 2026-10-26T05:00:00Z "[{\"input\":\"$H#308\",\"outco
 wsel; [ "$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")" = "309 315 316 317" ] \
   && ok "a receipt that listed the item AFTER its target closed ends the stale re-read (#308)" || bad "stale ledger" "$(jq -c '[.inputs[] | select(.kind == "reread")]' "$TMP/wsel.json")"
 rm -rf "$TSW2/homelab/intake-gateway-2026-10-26"
+# a stale wait is HELD while a part cut from it is still moving (an OPEN issue labelled queued / in-progress / review
+# whose body's `Origin:` line names it): #308's target closed, but its part #390 is queued
+wpart() { # <n> <labels-json> <origin value>
+  jq -nc --argjson n "$1" --argjson l "$2" --arg o "$3" '{number: $n, title: "gateway: a part", body: ("---\nTouches: x\nOrigin: " + $o + "\n---\ntext"), state: "OPEN",
+    createdAt: "2026-10-24T00:00:00Z", updatedAt: "2026-10-24T00:00:00Z", closedAt: null, author: {login: "app/homelab-intake", is_bot: true},
+    labels: ($l | map({name: .})), comments: [], events: []}'; }
+wheld() { jq -c --argjson p "$(wpart "$@")" '. + [$p]' "$WISS" > "$TMP/wait-held.json"
+  INTAKE_ISSUES_JSON="$TMP/wait-held.json" INTAKE_REFS_JSON="$WREFS" INTAKE_TS_DIR="$TSW2" INTAKE_NOW="$NOW" bash "$SEL" --source wait --island gateway --out "$TMP/wsel.json" 2>"$TMP/wsel.err"
+  jq -r '[([.inputs[] | select(.kind == "reread") | .number] | index(308) != null), .counts.stale_held, (.stale_held | map("\(.id | sub("^[^#]*"; "")):\(.parts | join(","))") | join(" "))] | join("|")' "$TMP/wsel.json"; }
+{ [ "$(wheld 390 '["agent-fix","agent/queued"]' "$H#308")" = 'false|1|#308:390' ] && grep -q 'stale held.*#390' "$TMP/wsel.err" \
+    && [ "$(wheld 390 '["agent/in-progress"]' "#308")" = 'false|1|#308:390' ] && [ "$(wheld 390 '["agent/review"]' "$H#308")" = 'false|1|#308:390' ]; } \
+  && ok "a stale wait is held while a part cut from it (Origin: <repo>#<n> or #<n>) is queued, riding or in review — listed under stale_held, said on stderr" || bad "stale held" "$(wheld 390 '["agent/queued"]' "$H#308") $(cat "$TMP/wsel.err")"
+{ [ "$(wheld 390 '["agent-fix"]' "$H#308")" = 'true|0|' ] && [ "$(wheld 390 '["agent/blocked"]' "$H#308")" = 'true|0|' ] \
+    && [ "$(wheld 390 '["agent/queued"]' "$H#309")" = 'true|1|#309:390' ] && [ "$(wheld 390 '["agent/queued"]' "otherorg/other#308")" = 'true|0|' ] \
+    && [ "$(wheld 390 '["agent/queued"]' "dig:finding-308")" = 'true|0|' ]; } \
+  && ok "…not by a part the loop is not moving (unlabelled, agent/blocked), a part of another parent, or an Origin that names another repo or no issue" || bad "stale held negatives" "$(wheld 390 '["agent-fix"]' "$H#308")"
 wreceipt 2026-10-24 d apply 2026-10-24T05:00:00Z "[{\"input\":\"$H#317\",\"outcome\":\"unchanged\",\"refs\":[]}]"
 wsel; r1="$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")"
 wreceipt 2026-10-26 c apply 2026-10-26T05:00:00Z "[{\"input\":\"$H#317\",\"outcome\":\"unchanged\",\"refs\":[]}]"
