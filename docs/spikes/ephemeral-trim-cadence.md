@@ -1,8 +1,8 @@
 # Spike: what limits nx-01's EPHEMERAL drive, and what to buy for ride hosts
 
-**Status:** experiment running 2026-12-06 → 2026-12-12 — `fstrim-nx-01` hourly instead of twice
-daily ([`fstrim.yaml`](../../argocd/resources/node-fstrim/fstrim.yaml)). **Revert** to
-`"47 3,15 * * *"` when the verdict below is written, unless it says keep hourly.
+**Status:** VERDICT 2026-12-13 — **keep hourly.** The free-block explanation holds; `fstrim-nx-01`
+stays on `"47 * * * *"` ([`fstrim.yaml`](../../argocd/resources/node-fstrim/fstrim.yaml)). The
+purchase ranking below stands, with spare area (capacity) first.
 
 ## The question
 
@@ -58,7 +58,28 @@ python3 scripts/disk-trim-cycle.py --instance 192.168.2.58:9100 --device nvme1n1
   logged against GB written) to compare drives directly.
 - Also read: `NodeDiskIOSaturation` firing time on nx-01 for the week vs the week before.
 
-## What it means for purchases (pending the verdict)
+## Verdict (2026-12-13, read of the 2026-12-06 → 12-12 window)
+
+Same command as above, 168 trims seen:
+
+| GB since trim | n | MB/s while busy p50 | write latency p50 | offered MB/s p50 |
+|---|---:|---:|---:|---:|
+| 0–25 | 115 | 568 | 27 ms | 25.9 |
+| 25–75 | 119 | 531 | 31 ms | 31.6 |
+| 75–150 | 30 | 462 | 36 ms | 47.3 |
+| 150–300 | 11 | 293 | 65 ms | 70.8 |
+| ≥300 | 0 | — | — | — |
+
+- Matched load (15–40 MB/s offered): write latency p50 **28 ms** (n=169), against 52 ms in the
+  twice-daily baseline. The ≥150 GB rows hold 11 samples against 324 before. This is the first
+  "what settles it" branch: trim cadence fixes this drive, and spare area is the purchase property.
+- `NodeDiskIOSaturation` on nx-01 fired 101 minutes in the week to 12-13 against 63 the week before,
+  but the drive wrote 3,844 GB that week against 704 GB (`increase(node_disk_written_bytes_total
+  {instance="192.168.2.58:9100",device="nvme1n1"}[7d])`), about 5.5× the writes for 1.6× the firing
+  time. ARC `maxRunners` also went 8 → 12 on 2026-12-12 (#4435). The alert measures busy time, not
+  latency, so it does not argue against the verdict.
+
+## What it means for purchases
 
 For a ride/image host, ranked by the evidence above: (1) capacity / over-provisioning and steady-state
 write rate without trim — 512 GB–1 TB, or enterprise drives with real spare area; (2) endurance — these
