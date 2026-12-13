@@ -117,7 +117,8 @@ instructions: |
     This repo is PUBLIC. A literal credential fails review and `scan-secrets`.
   - Chart pins and image pins move ONLY via the deploy pipeline's bump PRs (ADR-084). Do not
     hand-edit `targetRevision:` or `argocd/components/agent-images/` unless the issue explicitly says so —
-    `devbox run pin-only-lint` will refuse anything else in the guarded files anyway.
+    `devbox run pin-only-lint` refuses anything else in its guarded files, and the Component's
+    `image-paths.yaml` needs the code owner.
   - Alert rules live in `argocd/resources/*/prometheusrule.yaml` and are an ordinary GitOps PR
     since FU-136. An alert DESCRIPTION states the SYMPTOM and what to check — never a guessed
     cause, and never a cause you have not verified in this diff.
