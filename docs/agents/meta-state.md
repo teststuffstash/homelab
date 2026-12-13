@@ -18,8 +18,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
 - **⚑ PICKUP (2026-12-13 — second-jail handoffs 12-11 → 12-12 filed; detail in TICK-LOG 12-11/12-12).** SEAT: Goal #4409
-  (Islands dashboard) — after its assembly merges, schedule `islands/intake/scripts/pipeline-publish.sh` every 15 min in
-  `agents/coordinator/island-intake-argo.yaml`; verdict = "Pipeline read — age" < 30 min. Retro: check the 05:00Z sittings cut
+  (Islands dashboard) — publisher scheduled (#4482, 12-13); left: its verdict, "Pipeline read — age" < 30 min over the scheduled runs. Retro: check the 05:00Z sittings cut
   #4326/#3730's next legs; a transcripts-bucket row in `docs/intake/retro.md` (small PR). #4366: read a sitting for a
   `stopping them` line. Reviewer took 3 h to re-dispatch #4410 (scan intake input). OPERATOR: #4362 (armed major +
   CHANGES_REQUESTED, no actor) and the old scan's merge-conflict × CHANGES_REQUESTED stopgap (#3841/#4382) — both loop
@@ -95,12 +94,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (Renovate customManager, ADR-166 7-day delay). (4) FU-328 next 2 (`imageMinimumGCAge` + bigger worker `/var`) is
   the operator's ruling — not yet asked as a concrete pick. `DiskWearRateHigh` on nx-02 is a stale 7-d slope until ~12-15/16: read
   `increase(node_disk_written_bytes_total{instance="192.168.2.59:9100",device="nvme1n1"}[1d])` (~180 GB) before acting.
-- **⚑ PICKUP (2026-12-10 — scan island, from the second jail's handoff 20261210-2030).** (a) Read the 2026-12-11
-  05:00Z `island-intake` scan sitting: #3890 should be a `reread` carrying `answered`, ruled `goal` under the 12-08 YES
-  (the caller child may edit `agents/coordinator-session.sh`'s atomic-gate block + create pipe); still
-  `reread_recent` = the hiding receipt is newer than the 12-10 20:2xZ comment — read it from the bucket. (b) When
-  #4290 closes, the #3448 re-read should cut a `blockedBy` chain (the c4c5 remainder, then `SCAN-CLAUSE-PR` +
-  `-DEBOUNCE`), not one item; one item = the #4276 deep-cut rule did not bind — read that sitting's report.
+- **⚑ PICKUP (2026-12-13 late — scan island on hourly intake ticks; TICK-LOG 12-13 late).** (a) READ whether the
+  ticks cut #3448 unattended: after #4484 (PR #4489, a fix round at 20:10Z) closes, the next hourly tick should re-read
+  #3448 and queue the next slice; a tick that re-reads it with a part still moving = the `Origin:` hold (#4487) missed.
+  Cap: `INTAKE_DAILY_MAX=6` per UTC day — a `hold: daily cap` line in Loki (tenant `agent-coordinator`) means raise it or
+  accept. (b) OPERATOR, open: add `launch` / `retro` to `INTAKE_HOURLY_ISLANDS` (each has trackers whose wait ended: #3861,
+  #4024, #3730). (c) "Slow down" = delete the second `schedules` line in `island-intake-argo.yaml`; its replacement is a
+  ring from the scan island when a blocker closes, after the switch-over (no item filed — it is a scan requirement to cut
+  then). (d) Still from 12-10: #3890 should be a `reread` carrying `answered`, ruled `goal` under the 12-08 YES.
 - **⚑ PICKUP (2026-12-06 — live pages, from the 12-05 second-jail handoff).** storage (#4159 + demand rows #4194) and
   disks (#4195) pages render in-cluster. OWED: (4) the next island-intake sitting pod has `/work/homelab/live/storage.md`
   (sidecar log `live-pages:` lines); then the TEST: substrate intake re-reads #4034 against `live/storage.md` and its
