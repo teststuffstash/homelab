@@ -103,8 +103,8 @@ echo "github-tf: GITHUB_TOKEN set → tofu -chdir=tofu/github $*" >&2
 [ "${1:-}" = apply ] || exec tofu -chdir="$ROOT/tofu/github" "$@"
 tofu -chdir="$ROOT/tofu/github" "$@" || exit $?
 
-# After a successful apply, for every public repo in the org: private vulnerability reporting ON, and
-# issue + PR creation limited to collaborators (below).
+# After a successful apply, for every public repo in the org: private vulnerability reporting ON,
+# issue + PR creation limited to collaborators, secret scanning + push protection ON (below).
 # (tofu/github/security.tf says why it lives here — no provider resource, provisioners refused). The
 # PUT is idempotent; PVR exists for public repos only; never turned off here (one-way, deliberately).
 ORG="${TF_VAR_org:-teststuffstash}"   # tofu/github/variables.tf var.org default
@@ -131,4 +131,14 @@ for r in $repos; do
   printf '%s' "$out" | jq -e '.data.updateRepository.repository | .issueCreationPolicy == "COLLABORATORS_ONLY" and .pullRequestCreationPolicy == "COLLABORATORS_ONLY"' >/dev/null \
     || { echo "github-tf: creation policy not applied on $r: $out" >&2; exit 1; }
   echo "github-tf: issue + PR creation collaborators-only on: $r" >&2
+  # Secret scanning + push protection on (free on public repos): a token pushed to a public repo is
+  # the leak threat model. tofu declares it for the repos it manages; this covers every public repo,
+  # managed or not (claude-jail, xrdsst, idp-login …). Read back from the PATCH answer.
+  out="$(jq -nc '{security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' \
+    | curl -fsS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' \
+        --data-binary @- "https://api.github.com/repos/$r")" \
+    || { echo "github-tf: secret scanning update failed on $r" >&2; exit 1; }
+  printf '%s' "$out" | jq -e '.security_and_analysis | .secret_scanning.status == "enabled" and .secret_scanning_push_protection.status == "enabled"' >/dev/null \
+    || { echo "github-tf: secret scanning not on for $r: $(printf '%s' "$out" | jq -c '.security_and_analysis // .message')" >&2; exit 1; }
+  echo "github-tf: secret scanning + push protection on: $r" >&2
 done
