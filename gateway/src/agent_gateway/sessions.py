@@ -20,6 +20,7 @@ import re
 import secrets
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from starlette.requests import Request
@@ -730,10 +731,12 @@ class SessionService:
         if due is not None:
             return self._defer(adm, "credential-rejected", f"the upstream rejected the {rail} credential of stack {adm.stack.name}",
                                retry_after_s=max(1, math.ceil(due - now)))
-        cat.canary_admissions["dispatch"] += 1
-        log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
-                 budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
-        return self._dispatch(adm, rail, model, now)
+        def admitted() -> None:  # counted only once the slot is really taken (a capped insert may still defer rail-capacity)
+            cat.canary_admissions["dispatch"] += 1
+            log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
+                     budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
+
+        return self._dispatch(adm, rail, model, now, on_dispatch=admitted)
 
     async def _admit_codex_canary(self, adm: Admission) -> JSONResponse:
         """GW-CATALOG-CODEX-CANARY: a session on one codex catalog id. In order: the policy declares a codex rail
@@ -786,8 +789,8 @@ class SessionService:
             self.metrics.credential(rail, "definitive" if blocked[0] == "credential-unresolved" else "resolved")
             return self._defer(adm, blocked[0], f"codex {blocked[0]}", retry_after_s=max(1, math.ceil(blocked[1])))
         self.metrics.credential(rail, "resolved")
-        log.info("session: codex canary admitted on %s — %d/%d this refresh", model, admitted + 1, decl.max_per_refresh)
-        return self._dispatch(adm, rail, model, now)
+        return self._dispatch(adm, rail, model, now, on_dispatch=lambda: log.info(
+            "session: codex canary admitted on %s — %d/%d this refresh", model, admitted + 1, decl.max_per_refresh))
 
     def _defer(self, adm: Admission, reason: str, detail: str, retry_after_s: int | None = None,
                escalate: bool = False) -> JSONResponse:
@@ -823,7 +826,10 @@ class SessionService:
                 cells.add((st["rail"], st["model"], st["provider"] or ""))
         return models, cells, harnesses
 
-    def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None) -> JSONResponse:
+    def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None,
+                  on_dispatch: Callable[[], None] | None = None) -> JSONResponse:
+        """Take the slot and answer `dispatch`, or `defer rail-capacity` when the capped insert finds the rail full;
+        `on_dispatch` runs only after the slot is taken (a caller's dispatch count and log never precede it)."""
         sid = uuid.uuid4().hex
         common = dict(id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
@@ -842,6 +848,8 @@ class SessionService:
             )
             if row is None:
                 return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
+            if on_dispatch is not None:
+                on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
             log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
@@ -861,6 +869,8 @@ class SessionService:
         row = self.store.create_session_capped(cap, now, **common, token_hash=token_hash(token))
         if row is None:
             return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
+        if on_dispatch is not None:
+            on_dispatch()
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")

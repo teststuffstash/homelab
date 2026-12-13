@@ -79,7 +79,10 @@ SQLite does, would let two replicas each count sessions alone — every cap doub
 homelab#4465 pin 6): while the database does not answer, every path answers 503 `db-unavailable`
 — the readiness probe keeps the pod out of the Service — one `ERROR` line per distinct cause names
 the database (user, host, port, name; never the URI's password) and the cause, and the store is
-retried every 5 s; on its first answer the gateway logs `db: postgres` and serves. The gateway reads its release once, at start, from
+retried every 5 s; on its first answer the gateway starts on it, logs `db: postgres` and serves. A
+start that fails after the store answered (the connection dropping between the answer and the
+start's own reads) is logged — one `ERROR` line from the gate — and retried the same way, never left
+behind a gate that answers 503 for good. The gateway reads its release once, at start, from
 `GATEWAY_RELEASE`: a value matching `^[A-Za-z0-9._-]{1,64}$` is answered as `release` for the
 process's whole life, anything else — unset, empty, another shape — is answered as `unknown`. The
 answer is always `200 {ok: true, db, release}`, nothing more and nothing less, and the probe reads
@@ -116,16 +119,19 @@ the path, and the cause on a fail-open).
 
 Legend: `database` = the state of the database a `postgresql://` `GATEWAY_DB` names — `absent` =
 the server answers, the database does not exist, for the whole row; `created after start` = absent
-at start, created once the first `GET /healthz` has answered; the URI carries a password in both
-rows; `healthz?` = the last `GET /healthz` answer — the status, then the error code or the `db`
+at start, created once the first `GET /healthz` has answered; `answers, then drops before the first
+start` = the database exists, and the server ends the store's connection between its first answer and
+the first start's reads (the start fails once); the URI carries a password in every row; `healthz?` = the last `GET /healthz` answer — the status, then the error code or the `db`
 field; `metrics?` = `GET /metrics` at the same moment (the status, and the error code when there is
 one); `log_prefix?` = the start of the store's last log line (it goes on to name the database
-without the URI's password, and the cause).
+without the URI's password, and the cause); `start_failures?` = the gate's `store gate: the store
+answered, then the gateway failed to start on it` lines.
 
-| description | database | healthz? | metrics? | log_prefix? |
-|---|---|---|---|---|
-| a database that does not answer keeps the pod unready — no fail-open ⚖ | `absent` | `503 db-unavailable` | `503 db-unavailable` | `db: postgres — UNAVAILABLE, the gateway stays unready until the store answers` |
-| the pod turns ready once the database answers | `created after start` | `200 postgres` | `200` | `db: postgres` |
+| description | database | healthz? | metrics? | log_prefix? | start_failures? |
+|---|---|---|---|---|---|
+| a database that does not answer keeps the pod unready — no fail-open ⚖ | `absent` | `503 db-unavailable` | `503 db-unavailable` | `db: postgres — UNAVAILABLE, the gateway stays unready until the store answers` | `0` |
+| the pod turns ready once the database answers | `created after start` | `200 postgres` | `200` | `db: postgres` | `0` |
+| a start that fails after the store answered is retried | `answers, then drops before the first start` | `200 postgres` | `200` | `db: postgres` | `1` |
 
 #### The answer names the running release
 

@@ -110,11 +110,14 @@ async def test_which_store_the_gateway_runs_on(tmp_path, policy, secrets, caplog
 # -- A Postgres store is waited for, never failed open --------------------------------------------
 UNAVAILABLE = "db: postgres — UNAVAILABLE, the gateway stays unready until the store answers"
 PASSWORD = "pw-never-logged"
+DROPPED = "answers, then drops before the first start"
 WAIT_ROWS = [
-    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", UNAVAILABLE,
+    pytest.param("absent", "503 db-unavailable", "503 db-unavailable", UNAVAILABLE, "0",
                  id="a database that does not answer keeps the pod unready — no fail-open ⚖"),
-    pytest.param("created after start", "200 postgres", "200", "db: postgres", id="the pod turns ready once the database answers"),
+    pytest.param("created after start", "200 postgres", "200", "db: postgres", "0", id="the pod turns ready once the database answers"),
+    pytest.param(DROPPED, "200 postgres", "200", "db: postgres", "1", id="a start that fails after the store answered is retried"),
 ]
+GATE_FAILED = "store gate: the store answered, then the gateway failed to start on it"
 
 
 def _answer(r: httpx.Response, field: str | None = None) -> str:
@@ -123,30 +126,45 @@ def _answer(r: httpx.Response, field: str | None = None) -> str:
     return f"200 {r.json()[field]}" if field else "200"
 
 
-@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_log_prefix"), WAIT_ROWS)
+@pytest.mark.parametrize(("database", "expected_healthz", "expected_metrics", "expected_log_prefix", "expected_start_failures"), WAIT_ROWS)
 async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets, pods, caplog, database, expected_healthz, expected_metrics,
-                                                                expected_log_prefix):
+                                                                expected_log_prefix, expected_start_failures):
     world()
     caplog.set_level(logging.INFO, logger="gateway.store")
+    caplog.set_level(logging.INFO, logger="gateway.app")
     name = "t_" + uuid.uuid4().hex[:16]
     uri = _pg.uri(name, password=PASSWORD)
-    with given(f"database {database}: GATEWAY_DB = a postgresql:// URI (with a password) to database {name}, which does not exist at start"):
-        pass
+    with given(f"database {database}: GATEWAY_DB = a postgresql:// URI (with a password) to database {name}, which "
+               + ("exists at start" if database == DROPPED else "does not exist at start")):
+        if database == DROPPED:
+            _pg.create_db(name)
     settings = Settings.from_env({"GATEWAY_POLICY": str(POLICY_FIXTURE), "GATEWAY_DB": uri, "OPENCODE_GO_API_KEY": "go-key-for-tests-only",
                                   "ANTHROPIC_UPSTREAM": UPSTREAM_BASES["anthropic"], "OPENROUTER_UPSTREAM": UPSTREAM_BASES["openrouter"],
                                   "OPENCODE_GO_UPSTREAM": UPSTREAM_BASES["opencode"], "GATEWAY_GO_CATALOG_REFRESH_S": "0",
                                   "GATEWAY_OR_CATALOG_REFRESH_S": "0"})
     fakes = RailTransport({rail: FakeUpstream(rail) for rail in UPSTREAM_BASES}, UPSTREAM_BASES)
     with when("the gateway starts on that URI (the store retried every 50 ms), then GET /healthz and GET /metrics"
-              + (" — the database created after the first /healthz" if database == "created after start" else "")):
+              + {"created after start": " — the database created after the first /healthz",
+                 DROPPED: " — the server ends the store's connection between its first answer and the first start"}.get(database, "")):
         app = create_served_app(settings, retry_s=0.05, policy=policy, source=secrets, client=httpx.AsyncClient(transport=fakes),
                                 reprobe_every_s=0, pods=pods)
+        if database == DROPPED:  # the fault: the server ends the store's connection between its ping and the first start's reads
+            build, builds = app._build, []
+
+            def dropping_build():
+                if not builds:
+                    _pg.terminate_backends(uri)
+                builds.append(1)
+                return build()
+
+            app._build = dropping_build
         await app.start()
         try:
             async with _client(app) as c:
                 r = await c.get("/healthz")
-                if database == "created after start":
-                    _pg.create_db(name)
+                if database != "absent":
+                    if database == "created after start":
+                        _pg.create_db(name)
                     deadline = time.monotonic() + 10
                     while r.status_code != 200 and time.monotonic() < deadline:
                         await asyncio.sleep(0.05)
@@ -161,14 +179,17 @@ async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets,
     lines = [rec.getMessage() for rec in caplog.records]
     line = next((ln for ln in reversed(lines) if ln.startswith("db: ")), "")
     leaked = [ln for ln in lines if PASSWORD in ln]
+    start_failures = str(sum(ln.startswith(GATE_FAILED) for ln in lines))
     healthz, metrics = _answer(r, "db"), _answer(m)
-    with then(f"healthz = {expected_healthz}, metrics = {expected_metrics}; the last store line starts {expected_log_prefix!r}, "
+    with then(f"healthz = {expected_healthz}, metrics = {expected_metrics}, start_failures = {expected_start_failures}; "
+              f"the last store line starts {expected_log_prefix!r}, "
               "names the database, and no line carries the URI's password",
               expected_healthz={"expected": expected_healthz, "actual": healthz},
               expected_metrics={"expected": expected_metrics, "actual": metrics},
               expected_log_prefix={"expected": expected_log_prefix, "actual": line[: len(expected_log_prefix)], "line": line},
+              expected_start_failures={"expected": expected_start_failures, "actual": start_failures},
               password_lines={"expected": [], "actual": leaked}):
-        assert (healthz, metrics) == (expected_healthz, expected_metrics), (r.text, m.status_code)
+        assert (healthz, metrics, start_failures) == (expected_healthz, expected_metrics, expected_start_failures), (r.text, m.status_code, lines)
         assert line.startswith(expected_log_prefix) and name in line, lines
         assert leaked == []
 

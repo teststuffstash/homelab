@@ -345,13 +345,23 @@ class StoreGate:
         self._task = asyncio.create_task(self._wait(), name="store-gate")
 
     async def _wait(self) -> None:
-        while not await asyncio.to_thread(self.store.ping):
-            await asyncio.sleep(self.retry_s)
-        app = self._build()
+        """Ping, build, enter the lifespan — all three retried: a store that answers the ping and then fails
+        the build or the lifespan's reads (the connection dropping just after the database came up) is logged
+        and pinged again after `retry_s`, never left as a dead task behind a gate answering 503 for good."""
         assert self._stack is not None
-        await self._stack.enter_async_context(app.router.lifespan_context(app))
-        self.app = app
-        log.info("store gate: the store answers — serving")
+        while True:
+            if await asyncio.to_thread(self.store.ping):
+                try:
+                    app = self._build()
+                    await self._stack.enter_async_context(app.router.lifespan_context(app))
+                except Exception as e:  # noqa: BLE001 — any failure of the first build is retried, not fatal
+                    log.error("store gate: the store answered, then the gateway failed to start on it — retrying in %gs (%s: %s)",
+                              self.retry_s, type(e).__name__, e)
+                else:
+                    self.app = app
+                    log.info("store gate: the store answers — serving")
+                    return
+            await asyncio.sleep(self.retry_s)
 
     async def stop(self) -> None:
         if self._task is not None:
