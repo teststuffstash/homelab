@@ -21,6 +21,7 @@ from urllib.parse import quote
 import pytest
 
 DB_USER = "gateway"
+_CTL: dict[str, str] = {}  # the running server's data dir, options and log (stop_server / start_server)
 
 
 @functools.cache
@@ -37,8 +38,8 @@ def _server() -> str:
     subprocess.run(["initdb", "-D", data, "-U", DB_USER, "--auth=trust", "-E", "UTF8", "--no-sync", "--no-instructions"],
                    check=True, capture_output=True)
     opts = f"-k {sock} -c listen_addresses='' -c fsync=off -c max_connections=100"
-    subprocess.run(["pg_ctl", "-D", data, "-o", opts, "-l", os.path.join(root, "log"), "-w", "start"],
-                   check=True, capture_output=True)
+    _CTL.update(data=data, opts=opts, log=os.path.join(root, "log"))
+    subprocess.run(["pg_ctl", "-D", data, "-o", opts, "-l", _CTL["log"], "-w", "start"], check=True, capture_output=True)
 
     def _stop() -> None:
         subprocess.run(["pg_ctl", "-D", data, "-m", "immediate", "stop"], capture_output=True)
@@ -82,3 +83,39 @@ def terminate_backends(dbname_uri: str) -> int:
         while conn.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = %s", (db,)).fetchone()[0] and time.monotonic() < deadline:
             time.sleep(0.02)
     return len(rows)
+
+
+def _dbname(dbname_uri: str) -> str:
+    from psycopg.conninfo import conninfo_to_dict
+
+    return conninfo_to_dict(dbname_uri)["dbname"]
+
+
+def refuse_connections(dbname_uri: str) -> None:
+    """GW-STORE-OUTAGE's `refused` event: the database refuses every new connection (ALLOW_CONNECTIONS false —
+    superusers included) and the ones open are ended — a store that does not answer, the server itself up."""
+    import psycopg
+
+    with psycopg.connect(uri("postgres"), autocommit=True) as conn:
+        conn.execute(f'ALTER DATABASE "{_dbname(dbname_uri)}" ALLOW_CONNECTIONS false')
+    terminate_backends(dbname_uri)
+
+
+def allow_connections(dbname_uri: str) -> None:
+    """The `refused` event's end: the database takes connections again."""
+    import psycopg
+
+    with psycopg.connect(uri("postgres"), autocommit=True) as conn:
+        conn.execute(f'ALTER DATABASE "{_dbname(dbname_uri)}" ALLOW_CONNECTIONS true')
+
+
+def stop_server() -> None:
+    """GW-STORE-OUTAGE's `stopped` event: the whole server stops (fast shutdown — every connection ended)."""
+    _server()
+    subprocess.run(["pg_ctl", "-D", _CTL["data"], "-m", "fast", "-w", "stop"], check=True, capture_output=True)
+
+
+def start_server() -> None:
+    """The `stopped` event's end: the same server, data and socket, started again."""
+    subprocess.run(["pg_ctl", "-D", _CTL["data"], "-o", _CTL["opts"], "-l", _CTL["log"], "-w", "start"],
+                   check=True, capture_output=True)
