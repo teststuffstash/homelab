@@ -39,7 +39,9 @@
 #                merged — so its lane idled ~23 h a slice on the daily edge (homelab#3448: 11 slices of
 #                35–80 min in 105 h, 2026-12-08 → 12-13). A closed `blocked-on:` target is a stale wait
 #                the selector offers at once; the hourly tick is what reads it. A tick with no input
-#                costs one bootstrap pod and no session; INTAKE_DAILY_MAX bounds the sittings. The
+#                costs the experiment read (its clone and devbox install — verdicts land within the
+#                hour; a failed read fails that hourly workflow) and one bootstrap pod, no session;
+#                INTAKE_DAILY_MAX bounds the sittings. The
 #                hourly ticks are a stopgap for the scan island's build: the edge they stand in for is
 #                a ring from the scan when a blocker closes, built on the scan island after its
 #                switch-over — then the hourly schedule line goes.
@@ -154,23 +156,27 @@ spec:
   schedules:
     # the full walk (every island) …
     - "0 5 * * *"
-    # … and the hourly ticks (INTAKE_HOURLY_ISLANDS only — the list step). None at 04Z, and 06–07Z fall
-    # inside the full walk: `concurrencyPolicy: Forbid` skips a tick while a run is live, so an hourly
-    # sitting still running at 05:00Z would skip the day's full walk — 03Z leaves it two hours.
-    - "0 0-3,8-23 * * *"
-  concurrencyPolicy: Forbid
+    # … and the hourly ticks (INTAKE_HOURLY_ISLANDS only — the list step). None at 05–07Z: the full
+    # walk reads those islands then.
+    - "0 0-4,8-23 * * *"
+  # Allow, not Forbid: `Forbid` skips a tick while a run is live, and nothing ends an hourly run (one
+  # retried sitting is hours) before 05:00Z — the day's full walk would be skipped for every island,
+  # unalerted for two days. Every tick starts; what must not overlap is two SITTINGS, and the mutex
+  # on the `intake` leaf holds that across runs (a hand-submitted run included).
+  concurrencyPolicy: Allow
   startingDeadlineSeconds: 3600
   workflowSpec:
     serviceAccountName: island-intake
-    # THE WALK's deadline (homelab#3579): 23 h, so a run always ends before the next 05:00Z and
-    # `concurrencyPolicy: Forbid` never skips a day. One SITTING's deadline is the `intake` leaf's own
+    # THE WALK's deadline (homelab#3579): 23 h, so a full walk has ended before the next one starts;
+    # no tick is ever skipped (`concurrencyPolicy: Allow`, above). One SITTING's deadline is the `intake` leaf's own
     # (14400 s, below). The walk is sequential, so 82800 s holds every island's bootstrap (≤ 600 s
     # each) plus five sittings at the leaf's full 14400 s; an island the walk does not reach is read
     # by the next run (no receipt line → its inputs re-present), and one that is not reached for two
     # days fires IslandIntakeStale with its own `island` label.
     activeDeadlineSeconds: 82800
     # One pod of this workflow at a time: the sittings run in sequence (the subscription rail latched
-    # for 3.5 h on three concurrent heavy sessions, 2026-11-14). Workflow-level on purpose — a
+    # for 3.5 h on three concurrent heavy sessions, 2026-11-14); across workflows — an hourly run
+    # beside the full walk — the `intake` leaf's mutex holds the same. Workflow-level on purpose — a
     # template-level `parallelism` does not count the pods of the steps templates it invokes.
     parallelism: 1
     ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
@@ -408,6 +414,9 @@ spec:
         synchronization:
           semaphores:
             - configMapKeyRef: { name: subscription-capacity, key: claude }
+          # one sitting at a time across every run of this CronWorkflow (ticks overlap: Allow)
+          mutexes:
+            - name: island-intake-sitting
         # Live pages (ADR-171, docs/live-pages.md): the rendered pages (argocd/resources/live-pages/)
         # synced every 60 s into /work/homelab/live/, so the sitting's grep finds each requirement's
         # live numbers beside its template. Anonymous read of the Garage web endpoint — this pod

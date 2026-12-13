@@ -926,10 +926,12 @@ SCHED=2026-12-12T20:49:24+02:00 run_list all; rc=$?
 SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["retro"]' ]; } \
   && ok "a named island on an hourly instant: that island" || bad "list step, named on the hour" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null)"
-{ [ "$(yqw '.spec.schedules | join("|")')" = '0 5 * * *|0 0-3,8-23 * * *' ] \
+{ [ "$(yqw '.spec.schedules | join("|")')" = '0 5 * * *|0 0-4,8-23 * * *' ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .container.env[] | select(.name == "SCHEDULED") | .value')" = '{{workflow.scheduledTime}}' ] \
-    && [ "$(yqw '.spec.concurrencyPolicy')" = Forbid ]; } \
-  && ok "schedules: the 05Z full walk + the hourly ticks (none at 04Z, so a running hourly sitting never skips the full walk); the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
+    && [ "$(yqw '.spec.concurrencyPolicy')" = Allow ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name')" = intake ]; } \
+  && ok "schedules: the 05Z full walk + the hourly ticks; Allow, so no live run skips the full walk, and the leaf's mutex keeps sittings one at a time across runs; the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
 run_list scan; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ]; } \
   && ok "island=scan: that one name, no clone (\`-p island=scan\` keeps working)" || bad "list step, named" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
