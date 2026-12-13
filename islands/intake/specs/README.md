@@ -25,7 +25,7 @@ What this island adds, by rule:
   of the requirement's Status cell on its page — the marks alone (`🚧 WIP`, `⚑ gap`, or both as
   `🚧 WIP · ⚑ gap`), never their text. The page's own requirement index holds the full Status; a
   PR that changes a requirement's mark there changes the cell here.
-- **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS`, `ISLANDS` and `WAIT-LEDGER`.
+- **Rule 3 (IDs):** the prefix is `INTAKE-`; the areas are `ACCESS`, `FACTS`, `ISLANDS`, `PIPELINE`, `PUBLISH` and `WAIT-LEDGER`.
 - **Rule 5 (evidence):** the tests root is [`../specs-tests/`](../specs-tests/) (its own devbox and
   uv project, apart from `../devbox.json`, which every live sitting installs), run by
   [`../scripts/ci.sh`](../scripts/ci.sh) through `diff-ci` — the pre-push hook and a worker's
@@ -61,5 +61,8 @@ What this island adds, by rule:
 | [INTAKE-ISLANDS-LIST](islands.md#intake-islands-list) | islands | the islands the scheduled run holds a sitting for | 🚧 WIP |
 | [INTAKE-ISLANDS-RESOLVE](islands.md#intake-islands-resolve) | islands | the repo and facts file a name of the island table resolves to | 🚧 WIP |
 | [INTAKE-ISLANDS-CLAIMS](islands.md#intake-islands-claims) | islands | the stack islands a claims file declares | 🚧 WIP |
+| [INTAKE-PIPELINE-STATE](pipeline.md#intake-pipeline-state) | pipeline | which state each member item of an island is in, and how many items each state holds | 🚧 WIP |
+| [INTAKE-PIPELINE-WAIT](pipeline.md#intake-pipeline-wait) | pipeline | what a blocked item waits on, whether that wait has ended, and who moves next | 🚧 WIP |
+| [INTAKE-PUBLISH-GROUP](publish.md#intake-publish-group) | publish | the one Pushgateway group that carries every listed island's pipeline read | 🚧 WIP |
 | [INTAKE-WAIT-LEDGER-KEY](wait-ledger.md#intake-wait-ledger-key) | wait-ledger | the key two records share when they name the same rule line | 🚧 WIP |
 | [INTAKE-WAIT-LEDGER-BAR](wait-ledger.md#intake-wait-ledger-bar) | wait-ledger | which records count, and when a key is at the bar | 🚧 WIP |
