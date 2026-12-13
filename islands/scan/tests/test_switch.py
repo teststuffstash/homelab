@@ -297,7 +297,8 @@ def test_failed_push(case, world, entry_point, arguments, the_member_exits, agen
 def test_no_case_reaches_the_live_gateway():
     """Runs after every case of the module: no request any stand-in recorded names the cluster's gateway,
     and every entry-point run set both test seams."""
-    assert ALL_ENVS, "the cases ran before this one"
+    if not ALL_ENVS:
+        pytest.skip("no test_switch case ran on this xdist worker; nothing to check here")
     assert all("SCAN_ISLAND_PUSHGATEWAY_DEFAULT" in e and "SCAN_ISLAND_POD_NAMESPACE_FILE" in e for e in ALL_ENVS)
     assert all(LIVE not in e["SCAN_ISLAND_PUSHGATEWAY_DEFAULT"] for e in ALL_ENVS)
     assert not [r for r in ALL_REQUESTS if LIVE in r], "a request named the live gateway"
