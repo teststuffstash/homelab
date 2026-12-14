@@ -78,6 +78,7 @@ KUBECTL="$(command -v kubectl || true)"
 [ -n "$KUBECTL" ] || KUBECTL="${HERE}/../.devbox/nix/profile/default/bin/kubectl"
 [ -x "$KUBECTL" ] || KUBECTL="kubectl"
 
+ORIG_ARGS=("$@")   # the gateway-outcome re-admission re-enters with the SAME argv (reviewer-gateway-outcome)
 PROJECT="${1:?usage: reviewer-session <project> <pr-number> [--repo owner/name] [--model m] [--rubric path]}"
 PR="${2:?usage: reviewer-session <project> <pr-number> ...}"
 shift 2 || true
@@ -390,8 +391,10 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
     _gw_rc=0
     gw_preflight_caller || _gw_rc=$?
     if [ "$_gw_rc" = 0 ]; then
+      # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
+      # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
       gw_admit --stack platform --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
-        --harness claude --harnesses claude --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
+        --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness claude --harnesses claude --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
     fi
     case "$_gw_rc" in
       0)
@@ -1382,6 +1385,9 @@ create_refusal() {
   rm -f "$CREATE_ERR"; exit 3
 }
 # <<<REPLAY:reviewer-create-refusal<<<
+# The ride's start, for the gateway-outcome block's "this ride posted nothing" read (GitHub's own
+# timestamps are UTC ISO-8601, so the comparison is a string one).
+REVIEW_RIDE_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cat <<EOF | "$KUBECTL" $KUBE -n "$NS" create -f - 2>"$CREATE_ERR" || create_refusal
 apiVersion: v1
 kind: Pod
@@ -1526,6 +1532,108 @@ case "${_pod_phase:-}" in
     [ -n "${_pod_rc:-}" ] || _pod_rc=1;;
 esac
 echo "→ pod exit code: ${_pod_rc}"
+# >>>REPLAY:reviewer-gateway-outcome>>>
+# FU-270 — the failure-ownership contract (gateway/specs/endpoints/sessions.md GW-SESSIONS-OUTCOME +
+# GW-SESSIONS-RETRY's consumer side), in specs-reviewer-session.sh's shape (outcome_class /
+# gw_outcome / the attempt loop), read off THIS launcher's evidence: the pod's terminal phase, its
+# exit code and the pod-side exit contract's line (reviewer-exit-contract). The class, in the
+# gateway's one vocabulary (sessions.schema.json outcome.class):
+#   • exit 0 = a terminal exists → `clean`, the terminal as `subclass`: a verdict (APPROVE and
+#     CHANGES_REQUESTED alike — rounds are not strikes) and every deliberate stop (a standing aside,
+#     a reused aside, a pin-dropped verdict, the agent/error breaker): the reviewer DECIDED, the
+#     cell did not fail (agent-session.sh's worker-stop-report precedent);
+#   • exit 10 = claude ended clean with no terminal → `no-verdict`;
+#   • any other exit → `harness-death`, its rc as `subclass` (the specs reviewer's rule);
+#   • NO report when the end is not the ride's to answer for: a pod not confirmed terminal, exit 97
+#     (the in-pod env pull failed — the harness never started), or an exit contract that could not
+#     read the PR (the ride may well have posted; a GitHub blip is no verdict on the model).
+# Reported BEFORE the release; a failed report is a WARN, never fatal (no strike counted, no retry).
+# On a counted strike the launcher re-enters itself with the SAME argv (same --round: an infra
+# failure consumes no round) and AGENT_GATEWAY_ATTEMPT + 1 — at most REVIEW_AUTO_ATTEMPTS automatic
+# re-admissions, and only when BOTH hold:
+#   • the failed ride POSTED NOTHING — no review and no comment by REVIEWER_LOGIN since the ride
+#     started, no agent/error label: a re-admission never posts a second verdict or re-posts
+#     findings (the next pod's STEP-0 self-guard is the second belt). An unreadable PR = posted.
+#   • a whole pass still fits the workflow's activeDeadlineSeconds (1800 s on both platform review
+#     paths, the review-<stack> cron and the review-perstack Sensor): elapsed since the workflow pod
+#     started (several reviews share one reflex tick) + REVIEW_PASS_S ≤ REVIEW_BUDGET_S. A deadline
+#     kill skips the EXIT trap, and the session would hold its rail slot until the gateway reaps it.
+REVIEW_AUTO_ATTEMPTS="${REVIEW_AUTO_ATTEMPTS:-2}"
+REVIEW_BUDGET_S="${REVIEW_BUDGET_S:-1740}"   # < the 1800 s activeDeadlineSeconds
+REVIEW_PASS_S="${REVIEW_PASS_S:-900}"        # one reviewer ride, generously (a review runs ~4–8 min; the pod has no cap)
+# review_outcome_class <pod phase> <pod exit code> <pod log> → "<class> <subclass>", or nothing (no report)
+review_outcome_class() {
+  case "$1" in Succeeded|Failed) ;; *) return 0;; esac
+  case "$2" in
+    0)
+      case "$3" in
+        *"exit-contract: terminal OK — live "*)            echo "clean verdict";;
+        *"exit-contract: terminal OK"*"silent-dedup-aside"*) echo "clean aside-reused";;
+        *"exit-contract: terminal OK — verdict dropped"*)  echo "clean verdict-dropped";;
+        *"exit-contract: terminal OK"*"standing-aside"*)    echo "clean standing-aside";;
+        *"exit-contract: terminal OK — agent/error"*)      echo "clean agent-error";;
+        *)                                                  echo "clean terminal";;
+      esac;;
+    97) return 0;;
+    *)
+      case "$3" in *"exit-contract: review-state re-read FAILED"*|*"exit-contract: REVIEWER_LOGIN unset"*) return 0;; esac
+      if [ "$2" = 10 ]; then echo "no-verdict rc=10"; else echo "harness-death rc=$2"; fi;;
+  esac
+}
+if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
+  GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""
+  read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}")" || true
+  if [ -n "$GW_OUTCOME" ]; then
+    _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
+        "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
+        -d "$(jq -nc --arg c "$GW_OUTCOME" --arg s "$GW_OUTCOME_SUB" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" 2>/dev/null)" \
+      && GW_STRUCK="$(printf '%s' "$_gw_ores" | jq -r '.strike.class // empty' 2>/dev/null || true)" \
+      && echo "→ gateway(sessions): outcome ${GW_OUTCOME} (${GW_OUTCOME_SUB}) reported for ${GW_SESSION_ID} (attempt ${AGENT_GATEWAY_ATTEMPT:-1})${GW_STRUCK:+ — strike ${GW_STRUCK} counted}" \
+      || echo "WARN gateway(sessions): outcome ${GW_OUTCOME} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
+  else
+    echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (pod ${_pod_phase:-unknown}, exit ${_pod_rc}) — this end is no verdict on the ride"
+  fi
+  gw_release
+  if [ -n "$GW_STRUCK" ]; then
+    _gw_attempt="${AGENT_GATEWAY_ATTEMPT:-1}"; _gw_why=""
+    if [ "$_gw_attempt" -gt "$REVIEW_AUTO_ATTEMPTS" ]; then
+      _gw_why="cap ${REVIEW_AUTO_ATTEMPTS} reached"
+    else
+      if [ -z "${REVIEW_T0:-}" ]; then
+        # the workflow pod's start (in a pod, HOSTNAME is its name; kubectl defaults to its ns);
+        # elsewhere (a hand run) this launcher's own start
+        _gw_st=""
+        # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument
+        [ -z "${HOSTNAME:-}" ] || _gw_st="$("$KUBECTL" $KUBE get pod "$HOSTNAME" -o jsonpath='{.status.startTime}' 2>/dev/null || true)"
+        [ -z "$_gw_st" ] || REVIEW_T0="$(date -u -d "$_gw_st" +%s 2>/dev/null || true)"
+        [ -n "${REVIEW_T0:-}" ] || REVIEW_T0="$(( $(date -u +%s) - SECONDS ))"
+      fi
+      if [ $(( $(date -u +%s) - REVIEW_T0 + REVIEW_PASS_S )) -gt "$REVIEW_BUDGET_S" ]; then
+        _gw_why="a whole ${REVIEW_PASS_S}s pass no longer fits the ${REVIEW_BUDGET_S}s budget"
+      else
+        _gw_posted="$(gh pr view "$PR" --repo "$REPO_SLUG" --json reviews,comments,labels 2>/dev/null \
+          | jq -r --arg bot "$REVIEWER_LOGIN" --arg t "${REVIEW_RIDE_AT:-}" '
+              ([.reviews[]? | select(.author.login == $bot and (.submittedAt // "") >= $t)] | length)
+              + ([.comments[]? | select(.author.login == $bot and (.createdAt // "") >= $t)] | length)
+              + ([.labels[]? | select(.name == "agent/error")] | length)' 2>/dev/null || true)"
+        case "$_gw_posted" in
+          0) ;;
+          ''|*[!0-9]*) _gw_why="the PR's posts are unreadable — a re-admission could post a second verdict";;
+          *) _gw_why="this ride posted on the PR (${_gw_posted}) — a re-admission never posts twice";;
+        esac
+      fi
+    fi
+    if [ -z "$_gw_why" ]; then
+      echo "→ gateway(sessions): strike ${GW_STRUCK} — re-admitting review round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; this ride posted nothing)"
+      export REVIEW_T0
+      _gw_rc=0
+      AGENT_GATEWAY_ATTEMPT="$(( _gw_attempt + 1 ))" bash "$0" "${ORIG_ARGS[@]}" || _gw_rc=$?
+      exit "$_gw_rc"
+    fi
+    echo "→ gateway(sessions): strike ${GW_STRUCK} at attempt ${_gw_attempt} — no automatic re-admission (${_gw_why}); the level-triggered review path re-dispatches"
+  fi
+fi
+# <<<REPLAY:reviewer-gateway-outcome<<<
 if [ "${_pod_rc}" = "0" ]; then
   # FU-085: a verdict is scan-actionable (CHANGES_REQUESTED → round N+1 is the coordinator's move) —
   # ring the doorbell instead of waiting out the */10 cron. Cheap over-approximation: ring on every

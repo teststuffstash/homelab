@@ -1,0 +1,32 @@
+# reviewer-gateway-outcome — FU-270 / GW-SESSIONS-OUTCOME + GW-SESSIONS-RETRY's consumer side, for
+# the PR reviewer (reviewer-session.sh): the launcher reports its review ride's OUTCOME to the
+# gateway before the DELETE, and re-admits on a strike — the specs reviewer's shape, the
+# reviewer's evidence (the pod's phase + exit code + the pod-side exit contract's line).
+#
+# THE CONTRACT. Off (no /sessions ride, or no session id) → nothing: no request, no release. On:
+#   • exit 0 (a terminal exists) → `clean` with the terminal as `subclass`: `verdict` (APPROVE and
+#     CHANGES_REQUESTED alike — a round is no strike), and the deliberate stops `standing-aside`,
+#     `aside-reused`, `verdict-dropped`, `agent-error` — a decision, never a strike;
+#   • exit 10 (claude clean, no terminal) → `no-verdict`; any other exit → `harness-death`, `rc=N`;
+#   • exit 97 (the env pull failed, the harness never started), a pod not confirmed terminal, or an
+#     exit contract that could not read the PR → NO report (one line), the release still happens;
+#   • the session is RELEASED after the report, never before;
+#   • a counted strike (the answer's `strike`) with attempt ≤ REVIEW_AUTO_ATTEMPTS (2), a whole
+#     REVIEW_PASS_S pass inside REVIEW_BUDGET_S since the workflow pod started, and NOTHING posted by
+#     the reviewer identity since the ride started (no review, no comment, no agent/error label) →
+#     the launcher re-enters itself with the SAME argv and AGENT_GATEWAY_ATTEMPT + 1, exiting with
+#     the re-entry's code; otherwise one line naming why, and no re-admission.
+#   A failed report is non-fatal: a WARN line, the release, no retry.
+#
+# `curl` is the gateway seam (recorded with its body; the row's GW_REPLY_STRIKE answers a non-clean
+# class, as the live gateway does; GW_OUTCOME_FAILS = curl -f's failure), `kubectl` answers the
+# workflow pod's startTime, `gh` answers the PR's reviews/comments/labels, `bash` records the
+# re-entry (argv + attempt) and answers rc 0. Row state lives in rows/<id>/vars.sh.
+name: reviewer-gateway-outcome
+mode: table
+source: agents/reviewer-session.sh
+parts:
+  - file:bridge.sh
+  - block:reviewer-gateway-outcome
+  - file:post.sh
+rows: rows.psv
