@@ -1320,8 +1320,11 @@ DIRTY head; the scan emits `merge-conflict|<repo>|pr-<n>` once per state (the #1
 a seat-authored conflict never reaches you — report line only; a **Renovate-authored** conflict
 never reaches you either: the scan ticks Renovate's rebase/retry checkbox — one foreign commit,
 such as the updater's merge, flips a Renovate PR to "Edited/Blocked" and it would otherwise
-never rebase again (#1977, 2026-09-28) — and Renovate's next run rebases it). A conflict is not
-a review finding and not a red: the diff is fine, master moved under it. Re-read live state first (still
+never rebase again (#1977, 2026-09-28) — and Renovate's next run rebases it). A CHANGES_REQUESTED
+PR reaches you here only when its fix round (or a body edit) is already newer than the verdict:
+the round is pushed and waits on a re-review the reflex cannot start while the PR is DIRTY
+(#4382), so resume is the ruling — the pushed round is what "nothing to preserve" below is not.
+A conflict is not a review finding and not a red: the diff is fine, master moved under it. Re-read live state first (still
 DIRTY? a human may have resolved it — exit clean). Then rule exactly one of:
 
 - **Resume on the branch — the default.** Dispatch a fix round with `--work-branch` on the PR's

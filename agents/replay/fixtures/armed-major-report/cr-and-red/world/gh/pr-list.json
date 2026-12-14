@@ -1,0 +1,8 @@
+[
+  {"number":198,"title":"chore(deps): devbox-update","labels":[{"name":"dependencies"},{"name":"major"}],"reviewDecision":"CHANGES_REQUESTED","autoMergeRequest":{"enabledAt":"2026-11-30T06:00:00Z","mergeMethod":"SQUASH"},"author":{"login":"app/homelab-agents-1234"}},
+  {"number":199,"title":"chore(deps): a red armed major","labels":[{"name":"major"}],"reviewDecision":"REVIEW_REQUIRED","autoMergeRequest":{"enabledAt":"2026-11-30T06:00:00Z","mergeMethod":"SQUASH"},"author":{"login":"app/homelab-renovate"}},
+  {"number":200,"title":"chore(deps): a green armed major","labels":[{"name":"major"}],"reviewDecision":"REVIEW_REQUIRED","autoMergeRequest":{"enabledAt":"2026-11-30T06:00:00Z","mergeMethod":"SQUASH"},"author":{"login":"app/homelab-renovate"}},
+  {"number":201,"title":"chore(deps): an un-armed major","labels":[{"name":"major"}],"reviewDecision":"CHANGES_REQUESTED","autoMergeRequest":null,"author":{"login":"app/homelab-renovate"}},
+  {"number":202,"title":"chore(deps): an armed major a human already holds","labels":[{"name":"major"},{"name":"agent/arbitrate"}],"reviewDecision":"CHANGES_REQUESTED","autoMergeRequest":{"enabledAt":"2026-11-30T06:00:00Z","mergeMethod":"SQUASH"},"author":{"login":"app/homelab-renovate"}},
+  {"number":203,"title":"chore(deps): an armed deps-review bump","labels":[{"name":"deps-review"}],"reviewDecision":"CHANGES_REQUESTED","autoMergeRequest":{"enabledAt":"2026-11-30T06:00:00Z","mergeMethod":"SQUASH"},"author":{"login":"app/homelab-renovate"}}
+]

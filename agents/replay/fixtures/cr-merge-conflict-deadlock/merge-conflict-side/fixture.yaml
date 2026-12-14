@@ -1,0 +1,44 @@
+# cr-merge-conflict-deadlock/merge-conflict-side — the merge-conflict × CHANGES_REQUESTED deadlock stopgap
+# (A family directory of its own, not merge-conflict/ or changes-requested/: the scan island's
+# comparison tests pin those families' directory sets — islands/scan/tests/test_comparison_scan_pr_*.)
+# (operator ruling 2026-12-13; the island's rule is homelab#3846 on SCAN-CLAUSE-PR).
+#
+# CONDITION UNDER REPLAY. homelab PR #4382 (2026-12-12): a fix round was pushed onto a stale base,
+# the PR went DIRTY and the updater labelled it `merge-conflict`. No merge ref → no CI → the reflex
+# never re-reviewed; the changes-requested clause held it "re-review pending" and the merge-conflict
+# clause skipped every CHANGES_REQUESTED PR. 16 h, until master was merged in by hand (the #3841
+# deadlock, second live case). PR #610 is that shape.
+#
+# THE CONTRACT (expected values derived from the predicate's definition, pr_reviewable_again in
+# the state-fp-jq block — newest non-merge commit, else the body's lastEditedAt, newer than the
+# newest APPROVED/CHANGES_REQUESTED review):
+#   1. #610 — CR, newest non-merge commit 03:10Z > verdict 02:00Z → reviewable again → a
+#      `merge-conflict` UNIT (first tick, no state-fp marker).
+#   2. #611 — CR, newest NON-merge commit 01:30Z < verdict; the 03:00Z commit is a merge (excluded);
+#      body edited 01:00Z < verdict → not reviewable again → the fix round is still owed, the
+#      changes-requested clause's alone → no line here (its view read is the only trace).
+#   3. #612 — CR, commit 01:30Z < verdict, body edited 02:30Z > verdict → reviewable again by the
+#      body-edit leg (#3846 decides both legs alike) → a `merge-conflict` UNIT.
+#   4. #613 — CR and the PR itself carries `agent/blocked` → excluded by the selector (the
+#      changes-requested clause's own exclusion; #3846: a blocked PR is held whichever clause would
+#      take it) → no read, no line.
+#   5. #614 — CR on a `goal/**` head (an assembly PR), a child squash-merged after the verdict →
+#      reviewable again, yet excluded by the selector: the changes-requested clause's other
+#      exclusion — an assembly PR's CR is assembly-cr's (FU-143), its fix a new child, never a
+#      round on the protected base → no read, no line (bot review of #4502, round 1).
+#   The lastEditedAt read is ONE GraphQL query for every CR PR in the list (pr_last_edited_merge),
+#   made once (cache) on the first CR PR that reaches the admission.
+name: cr-merge-conflict-deadlock-merge-conflict-side
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:blocked-on-jq
+  - block:blocked-on-check
+  - block:state-fp-jq
+  - block:state-fp-pair
+  - file:bridge.sh
+  - block:merge-conflict-gate
+  - file:post.sh
+env:
+  - IN_SLUG=teststuffstash/homelab
+  - IN_REPO=homelab

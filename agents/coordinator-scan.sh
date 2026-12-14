@@ -912,6 +912,28 @@ pr_rollup_settling() {
   printf '%s\n' "$n"
   return 0
 }
+
+# pr_reviewable_again <pr-view-json> → "held" | "held-body" | "" — THE scan's `reviewable_again`
+# predicate (homelab#975; the body-edit leg homelab#2168), the same one review-reflex.sh uses: the
+# newest NON-MERGE commit ("held"), or else the body's lastEditedAt ("held-body", merged into the
+# JSON by the caller from pr_last_edited_merge), is newer than the newest APPROVED/CHANGES_REQUESTED
+# review. "" = nothing newer than the verdict, or an unreadable probe (fail-safe: the caller treats
+# the PR as not reviewable again). Two readers, one definition: the changes-requested hold
+# ("re-review pending") and the merge-conflict clause's admission of a CHANGES_REQUESTED PR whose
+# round is already pushed (the homelab#3841/#4382 deadlock: DIRTY → no CI → no re-review).
+pr_reviewable_again() {
+  printf '%s' "${1:-}" | jq -r '
+    def newest_review_at:
+      ([ .reviews[]? | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED") | .submittedAt ] | max) // "";
+    def is_merge:
+      (.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "));
+    def newest_commit_at:
+      ([ .commits[]? | select(is_merge | not) | .committedDate ] | max) // "";
+    if (newest_commit_at != "" and newest_commit_at > newest_review_at) then "held"
+    elif ((.lastEditedAt // "") > newest_review_at) then "held-body"
+    else "" end
+  ' 2>/dev/null || true
+}
 # <<<REPLAY:state-fp-jq<<<
 
 # pr_state_fp_pair <slug> <pr> [clause] → "<current>|<recorded>", either side empty when unknown.
@@ -4405,17 +4427,15 @@ EOF_GTHEMES_OPEN
         if [ -n "$cr_le" ]; then
           cr_probe="$(printf '%s' "$cr_probe" | jq -c --arg le "$cr_le" '.lastEditedAt = $le' 2>/dev/null)" || cr_probe=""
         fi
-        cr_reviews="$(printf '%s' "$cr_probe" | jq -r '
-          def newest_review_at:
-            ([ .reviews[]? | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED") | .submittedAt ] | max) // "";
-          def is_merge:
-            (.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "));
-          def newest_commit_at:
-            ([ .commits[]? | select(is_merge | not) | .committedDate ] | max) // "";
-          if (newest_commit_at != "" and newest_commit_at > newest_review_at) then "held"
-          elif ((.lastEditedAt // "") > newest_review_at) then "held-body"
-          else "" end
-        ' 2>/dev/null)" || cr_reviews=""
+        cr_reviews="$(pr_reviewable_again "$cr_probe")"
+      fi
+      # Reviewable again AND `merge-conflict`: not held — the merge-conflict clause below takes it
+      # (homelab#3846's rule: a hold never waits on a reviewer that skips the PR's current state;
+      # the reflex does not pick a DIRTY PR, so "re-review pending" would wait forever — #4382 sat
+      # 16 h). Silent here: that clause owns the PR's line (its unit or its own hold).
+      if [ -n "$cr_reviews" ] \
+         && printf '%s' "$prsjson" | jq -e --argjson n "$u" '[.[] | select(.number == $n) | .labels[].name] | index("merge-conflict") != null' >/dev/null 2>&1; then
+        continue
       fi
       if [ "$cr_reviews" = held-body ]; then
         orphans="${orphans}[$repo] ⏳ changes-requested held (re-review pending — PR body edited ${cr_le} after the verdict):\n  PR #${u}\n"
@@ -4519,11 +4539,31 @@ EOF_GTHEMES_OPEN
     for u in $(printf '%s' "$prsjson" | jq -r '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and (.reviewDecision!="CHANGES_REQUESTED") and (.author == null))|.number'); do
       orphans="${orphans}[$repo] ⚠ merge-conflict PR #${u} has a NULL author (deleted/suspended GitHub account) — the account's lane is unknowable, so no machine fix-round is dispatched; a human owns the next mover (homelab#602)\n"
     done
-    # Fetch PR JSON ONCE for merge-conflict clause to share between pr_blocked_on_check and pr_state_fp_pair (homelab#1211).
-    mfp_prjson="$(printf '%s' "$prsjson" | jq -r --arg wa "${WORKER_AUTHOR:-app/homelab-agents-1234}" '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and (.reviewDecision!="CHANGES_REQUESTED") and (.author.login==$wa)) | @json' | sed -n 1p)" || mfp_prjson=''
-    for u in $(printf '%s' "$prsjson" | jq -r --arg wa "${WORKER_AUTHOR:-app/homelab-agents-1234}" '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and (.reviewDecision!="CHANGES_REQUESTED") and (.author.login==$wa))|.number'); do
+    # CHANGES_REQUESTED × merge-conflict (stopgap, operator ruling 2026-12-13, until the scan
+    # island's switch-over; the island's rule is homelab#3846 on SCAN-CLAUSE-PR): a CR worker PR is
+    # admitted here ONLY when it is reviewable again (pr_reviewable_again — the changes-requested
+    # hold's own predicate, one definition) and is excluded exactly as the changes-requested clause
+    # excludes: the PR itself carrying `agent/blocked`, or a `goal/**` head (an assembly PR's CR is
+    # assembly-cr's — its fix is a new child, never a round on the protected base, FU-143). Nothing newer than the verdict = the fix round is
+    # still owed = changes-requested's alone, so it is skipped silently below. Without this, a fix
+    # round pushed onto a stale base went DIRTY, CI never ran, the reflex never re-reviewed, the
+    # changes-requested clause held it "re-review pending" and this clause skipped every CR PR:
+    # nobody merged master in (#3841 2026-11-28, #4382 16 h on 2026-12-12).
+    for u in $(printf '%s' "$prsjson" | jq -r --arg wa "${WORKER_AUTHOR:-app/homelab-agents-1234}" '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and ((.reviewDecision!="CHANGES_REQUESTED") or ((($L|index("agent/blocked"))|not) and (((.headRefName // "")|startswith("goal/"))|not))) and (.author.login==$wa))|.number'); do
       # Fetch PR JSON for this specific PR with all needed fields for state-fp and blocked-on checks
+      # (homelab#1211: ONE read shared by pr_blocked_on_check, pr_state_fp_pair and the CR admission).
       pr_json_mf="$(gh pr view "$u" --repo "$slug" --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits 2>/dev/null)" || pr_json_mf=''
+      if printf '%s' "$prsjson" | jq -e --argjson n "$u" '.[] | select(.number == $n) | .reviewDecision == "CHANGES_REQUESTED"' >/dev/null 2>&1; then
+        # The body-edit leg reads lastEditedAt through the per-repo cache the changes-requested
+        # clause fills (pr_last_edited_merge: one GraphQL read per repo per tick, CR PRs only).
+        [ -n "${cr_le_prs:-}" ] || cr_le_prs="$(pr_last_edited_merge "$slug" "$prsjson")"
+        mf_le="$(printf '%s' "$cr_le_prs" | jq -r --argjson n "$u" '.[] | select(.number == $n) | .lastEditedAt // ""' 2>/dev/null)" || mf_le=""
+        mf_ra_probe="$pr_json_mf"
+        if [ -n "$mf_le" ] && [ -n "$pr_json_mf" ]; then
+          mf_ra_probe="$(printf '%s' "$pr_json_mf" | jq -c --arg le "$mf_le" '.lastEditedAt = $le' 2>/dev/null)" || mf_ra_probe=""
+        fi
+        [ -n "$(pr_reviewable_again "$mf_ra_probe")" ] || continue
+      fi
       # FU-146 PER-ITEM hold: same as ci-red — check if a worker pod is already riding this PR's source issue
       mf_issue="$(printf '%s' "$pr_json_mf" | jq -r '(.body // "")
           | (capture("(?i)(^|[^a-z])(implements|closes|closed|fixes|fixed|resolves|resolved)[ \t]+#(?<i>[0-9]+)") | .i) // ""' 2>/dev/null)" || mf_issue=""
@@ -4756,6 +4796,30 @@ EOF_GTHEMES_OPEN
       item_class_push "$repo" "pr-${u}" "orphan-unarmed" "machine"
     done
     # <<<REPLAY:unarmed-major<<<
+    # ARMED `major` with no actor (homelab#4362, operator ruling 2026-12-13): REPORT-ONLY, no new
+    # dispatch class — a stopgap until the scan island decides the lane. The unarmed-major pick above
+    # admits `major ∧ un-armed` or `(deps-review ∨ automerge) ∧ armed ∧ ¬major`; an ARMED `major`
+    # (the lock lane's `lock-lane: arm`) that the migration lens answers CHANGES_REQUESTED, or whose
+    # CI is red, matches neither, the changes-requested clause never sees a non-worker author, and
+    # the reflex owns it only up to its verdict (agent-runtime#198 sat 11 days, no line anywhere).
+    # This names it on the report surface and ends on a human. Same exclusions as the pick (a
+    # human/parked label, a breaker, `merge-conflict` — the rebase tick's). CR is read from the list;
+    # red needs the rollup, so ONE view per armed major that is not CR (few: the weekly lock bumps).
+    # An unreadable rollup is not red (silent — the next tick reads it again).
+    # >>>REPLAY:armed-major-report>>>
+    for u in $(printf '%s' "$prsjson" | jq -r '.[]|(.labels|map(.name)) as $L|select((($L|index("major"))) and (.autoMergeRequest!=null) and (([$L[]|select(.=="major/awaiting-human" or .=="agent/error" or .=="agent/arbitrate" or .=="merge-conflict")]|length)==0))|.number' 2>/dev/null || true); do
+      am_why=""
+      if printf '%s' "$prsjson" | jq -e --argjson n "$u" '.[] | select(.number == $n) | .reviewDecision == "CHANGES_REQUESTED"' >/dev/null 2>&1; then
+        am_why="CHANGES_REQUESTED"
+      else
+        am_red="$(gh pr view "$u" --repo "$slug" --json statusCheckRollup 2>/dev/null | jq -r '
+          if ([ .statusCheckRollup[]? | ((.conclusion // .state) // "") | select(. == "FAILURE" or . == "TIMED_OUT" or . == "ERROR") ] | length > 0) then "yes" else "no" end' 2>/dev/null)" || am_red="no"
+        if [ "$am_red" = "yes" ]; then am_why="CI red"; fi
+      fi
+      [ -n "$am_why" ] || continue
+      orphans="${orphans}[$repo] ⚠ ARMED major PR #${u} is ${am_why} and no lane rides it (unarmed-major takes un-armed majors only; homelab#4362, report-only until the scan island) — a human decides: adapt by hand (a pin the scheduled job keeps), re-propose, or abandon\n"
+    done
+    # <<<REPLAY:armed-major-report<<<
     # BACKSTOP (FU-079, generalizes the old dep-only clause): an un-armed open PR that no lane owns
     # is invisible to the ENTIRE merge path — the updater, review reflex, and auto-merge all key on
     # armed PRs (by design), so it stalls silently (live: oracle-fleet#16, a stacked PR born

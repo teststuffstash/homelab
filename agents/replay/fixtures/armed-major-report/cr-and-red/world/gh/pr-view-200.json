@@ -1,0 +1,1 @@
+{"statusCheckRollup":[{"__typename":"CheckRun","name":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"renovate/stability-days","state":"SUCCESS"}]}
