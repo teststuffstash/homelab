@@ -26,20 +26,10 @@ import logging
 import threading
 from collections.abc import Callable, Coroutine
 
-from .store import lock_key
+from .store import PG_SERVER_OPTIONS, PG_TCP_KEEPALIVE, lock_key
 
 log = logging.getLogger("gateway.leader")
 
-# A dead peer's TCP session is reaped in seconds: keepalive probes after 10 s idle, every 5 s, 3 misses;
-# unacknowledged data gives up after 30 s (the codex fence's values — homelab#4491).
-TCP_KEEPALIVE = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3,
-                 "tcp_user_timeout": 30000}
-# The SERVER side of the same numbers, set on the lock connection's backend: the advisory lock is held by the server
-# backend, which outlives a vanished client (a node gone without a FIN) until ITS keepalives give up — the server's
-# defaults are the kernel's (~2 h). The client-side ones above end this process's view; these end the lock.
-SERVER_KEEPALIVE = {"tcp_keepalives_idle": 10, "tcp_keepalives_interval": 5, "tcp_keepalives_count": 3,
-                    "tcp_user_timeout": 30000}
-SERVER_OPTIONS = " ".join(f"-c {k}={v}" for k, v in SERVER_KEEPALIVE.items())
 LOCK_NAME = "leader"
 
 
@@ -137,8 +127,8 @@ class Leadership:
         with self._io:
             try:
                 if self.conn is None or self.conn.closed:
-                    self.conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, options=SERVER_OPTIONS,
-                                                **TCP_KEEPALIVE)
+                    self.conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, options=PG_SERVER_OPTIONS,
+                                                **PG_TCP_KEEPALIVE)
                 (got,) = self.conn.execute("SELECT pg_try_advisory_lock(%s)", (lock_key(LOCK_NAME),)).fetchone()
                 return bool(got)
             except psycopg.Error as e:

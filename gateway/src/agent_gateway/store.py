@@ -411,6 +411,21 @@ def lock_key(name: str) -> int:
     return int.from_bytes(hashlib.sha256(f"agent-gateway:{name}".encode()).digest()[:8], "big", signed=True)
 
 
+# Every Postgres connection the gateway opens (the store's, the leader's lock, the codex fence's) notices a peer that
+# vanished without a FIN (node power loss, a failover leaving a dead pod IP behind `-rw`) in seconds, not the kernel's
+# ~2 h keepalive default — in BOTH directions, the values homelab#4491's review set for the codex fence: keepalive
+# probes after 10 s idle, every 5 s, 3 misses; unacknowledged data gives up after 30 s. PG_TCP_KEEPALIVE is the
+# client's side (libpq parameters): a call blocked in recv on a dead server fails instead of hanging. PG_SERVER_KEEPALIVE
+# is the server backend's side: a backend whose client vanished ends, and with it every lock it holds (an advisory
+# lock, or a transaction's `pg_advisory_xact_lock`) — the server's own defaults are the kernel's. PG_SERVER_OPTIONS
+# asks for them at connect (libpq `options`). Both sides ignore them on a unix socket (Postgres reads the server ones as 0).
+PG_TCP_KEEPALIVE = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3,
+                    "tcp_user_timeout": 30000}
+PG_SERVER_KEEPALIVE = {"tcp_keepalives_idle": 10, "tcp_keepalives_interval": 5, "tcp_keepalives_count": 3,
+                       "tcp_user_timeout": 30000}
+PG_SERVER_OPTIONS = " ".join(f"-c {k}={v}" for k, v in PG_SERVER_KEEPALIVE.items())
+
+
 class _PgRow(tuple):
     """A row that reads like sqlite3.Row: by index, by column name, and through dict()."""
     __slots__ = ()
@@ -473,8 +488,8 @@ class _Sqlite:
 
 class _Postgres:
     """The Postgres backend (GW-STORE): psycopg 3, synchronous, ONE connection in autocommit (as the
-    SQLite connection is), used only under the Store's lock. A call finding no connection opens one and
-    applies the schema; a call whose connection breaks drops it and raises — the failed call is not
+    SQLite connection is), used only under the Store's lock, with the vanished-peer keepalives both ways
+    (PG_TCP_KEEPALIVE / PG_SERVER_OPTIONS). A call finding no connection opens one and applies the schema; a call whose connection breaks drops it and raises — the failed call is not
     retried ⚖ (a write the server committed before the loss would land twice) — and the next call reconnects."""
 
     def __init__(self, uri: str):
@@ -492,7 +507,12 @@ class _Postgres:
         import psycopg
 
         try:
-            conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, row_factory=_pg_row_factory)
+            # the vanished-peer keepalives both ways (PG_TCP_KEEPALIVE): every store call runs on the event loop
+            # under the Store's lock, so a call blocked in recv on a dead primary would freeze the whole loop —
+            # streams included — and never raise the OperationalError that marks the store unavailable; and a
+            # vanished replica's backend would hold create_session_capped's rail lock until the server reaps it
+            conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, options=PG_SERVER_OPTIONS,
+                                   row_factory=_pg_row_factory, **PG_TCP_KEEPALIVE)
             try:
                 self._apply_schema(conn)
             except BaseException:

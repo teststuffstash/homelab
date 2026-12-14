@@ -1,5 +1,6 @@
-"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Nine tables (seven
-contract tables, one per operation; the cap; the lost connection), one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
+"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Eleven tables (seven
+contract tables, one per operation; the cap; the lost connection; the store connection's keepalives, server
+side and client side), one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (no gateway — each row drives `Store` instances directly). `sqlite` = a fresh file under
 a temp dir; `postgres` = a fresh database on the throwaway server tests/_pg.py starts from the gateway devbox's
 `postgresql` package (`initdb` + `pg_ctl` on a unix socket, dropped at the end of the run) — a run without the
@@ -15,6 +16,7 @@ import pytest
 from agent_gateway.store import UNMINTED_PREFIX, Store, Usage
 
 from . import _pg
+from ._rows import DASH, expect
 from .conftest import given, rule, then, when, world
 
 pytestmark = rule("GW-STORE")
@@ -339,3 +341,53 @@ def test_a_lost_connection(store, event, expected_first_call, expected_next_call
               expected_next_call={"expected": expected_next_call, "actual": str(nxt).lower()}):
         assert ended >= 1
         assert (str(first).lower(), str(nxt).lower()) == (expected_first_call, expected_next_call)
+
+
+# -- The store connection's keepalives -----------------------------------------------------------------
+SERVER_GUC_ROWS = [
+    pytest.param("postgres", "tcp_keepalives_idle", "client", "10", "0", id="the store's backend is asked for a 10 s keepalive idle"),
+    pytest.param("postgres", "tcp_keepalives_interval", "client", "5", "0", id="the store's backend is asked for a 5 s keepalive interval"),
+    pytest.param("postgres", "tcp_keepalives_count", "client", "3", "0", id="the store's backend is asked for 3 keepalive probes"),
+    pytest.param("postgres", "tcp_user_timeout", "client", "30000", "0", id="the store's backend is asked for a 30 s user timeout"),
+]
+
+
+@pytest.mark.parametrize(("store", "setting", "expected_source", "expected_requested", "expected_shown"), SERVER_GUC_ROWS)
+def test_the_store_connections_server_side_keepalives(store, setting, expected_source, expected_requested, expected_shown):
+    world()
+    assert store == "postgres"  # the one backend with a connection
+    with given(f"store {store}: a Postgres store that answered once"):
+        s = Store(_pg.fresh_db())
+        assert s.ping()
+    try:
+        with when(f"on the store's connection: pg_settings for {setting}, then SHOW {setting}"):
+            source, requested = s._x("SELECT source, reset_val FROM pg_settings WHERE name = ?", (setting,)).fetchone()
+            (shown,) = s._x(f"SHOW {setting}").fetchone()
+    finally:
+        s.close()
+    expect({"source": source, "requested": requested, "shown": shown}, source=expected_source, requested=expected_requested,
+           shown=expected_shown)
+
+
+CLIENT_PARAM_ROWS = [
+    pytest.param("postgres", "keepalives", "1", id="the store's client side has keepalives on"),
+    pytest.param("postgres", "keepalives_idle", "10", id="the store's client side probes after 10 s idle"),
+    pytest.param("postgres", "keepalives_interval", "5", id="the store's client side probes every 5 s"),
+    pytest.param("postgres", "keepalives_count", "3", id="the store's client side gives up after 3 probes"),
+    pytest.param("postgres", "tcp_user_timeout", "30000", id="the store's client side gives up on unacknowledged data after 30 s"),
+]
+
+
+@pytest.mark.parametrize(("store", "parameter", "expected_asked"), CLIENT_PARAM_ROWS)
+def test_the_store_connections_client_side_keepalives(store, parameter, expected_asked):
+    world()
+    assert store == "postgres"
+    with given(f"store {store}: a Postgres store that answered once"):
+        s = Store(_pg.fresh_db())
+        assert s.ping()
+    try:
+        with when(f"on the store's connection: the libpq connection option {parameter}"):
+            asked = {o.keyword.decode(): (o.val.decode() if o.val is not None else DASH) for o in s._be.conn.pgconn.info}[parameter]
+    finally:
+        s.close()
+    expect({"asked": asked}, asked=expected_asked)
