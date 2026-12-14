@@ -36,9 +36,10 @@
 #   reads      = Prometheus + Alertmanager (in-cluster services), Loki (in-cluster, tenant header
 #                = the namespace — docs/loki-tenancy.md; this is the in-cluster agent read that
 #                the §Tightening section says must land its three moves together, tracked on
-#                FU-249), kubectl READS under the agent-coordinator SA (pods, logs, namespaces,
-#                endpoints, PVCs — nothing node- or event-shaped: the brief says so and asks for
-#                TOOL_GAP lines), gh, and the fresh homelab clone.
+#                FU-249), kubectl READS under the agent-coordinator SA — the brief
+#                names no permission: agents/kube-reads.sh lists the SA's reads at render, plus the
+#                `kubectl auth can-i` check for anything else (a read it cannot make is a TOOL_GAP
+#                line), gh, and the fresh homelab clone.
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
@@ -236,7 +237,10 @@ spec:
                 (1) The alert annotations in the digest — the rule author wrote the runbook hints there.
                 (2) Prometheus, in-cluster: curl -sG http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/query --data-urlencode 'query=…' (and /api/v1/query_range with start/end/step for the shape over the group's onset ± 6h). The `ALERTS` series carries every alert's history for 7 d; `ALERTS_FOR_STATE` its pending start. Alertmanager: curl -s http://kube-prometheus-stack-alertmanager.monitoring.svc:9093/api/v2/alerts.
                 (3) Loki, in-cluster and MULTI-TENANT (tenant == namespace, docs/loki-tenancy.md): curl -sG -H 'X-Scope-OrgID: <namespace>' http://loki.loki.svc:3100/loki/api/v1/query_range --data-urlencode 'query={namespace="<ns>",pod=~"<pod>.*"}' --data-urlencode 'start=<unix-ns>' --data-urlencode 'limit=500'. Node kernel logs are {container="kmsg-reader", node="<node>"} under tenant `loki`. Queries are capped at 7 d; a request without the header is 401 — that is the contract, not an outage.
-                (4) kubectl READS only, under this pod's ServiceAccount: pods, pods/log, namespaces, endpoints, persistentvolumeclaims. Nodes, events, deployments and CRDs are RBAC-denied by design — when a denied read would have changed your conclusion, add ONE line starting exactly `TOOL_GAP: <verb/resource> — <what it was for>` to that group's evidence and move on; never a bare "could not verify".
+              BRIEF
+              printf '  (4) '; bash agents/kube-reads.sh | sed '2,$s/^/      /'
+              cat <<'BRIEF'
+                    When a read you could not make would have changed your conclusion, add ONE line starting exactly `TOOL_GAP: <verb/resource> — <what it was for>` to that group's evidence and move on; never a bare "could not verify".
                 (5) gh (issues + PRs across the agent repos, read-only here) and /work/homelab (a fresh clone: docs/follow-ups.md, docs/agents/meta-state.md, docs/incidents/, docs/runbook.md, the rule's own file under argocd/) for the story so far.
 
               HARD RULES. File NO issues and comment on NO issue — findings go to the bucket (the shell uploads what you print), not to the tracker (FU-231). No kubectl mutations, no silences, no pushes to master. A PR is allowed ONLY when all three hold: the fix is mechanical and in-diff (a threshold, a `for:`, an annotation, a scope on a selector, a doc line), it is on a file the bot reviewer can merge (never .github/, .agents/, CODEOWNERS, devbox.json/.lock, mgmt/, agents/coordinator/*-argo.yaml or any file scripts/pin-only-lint.sh guards), and the group's evidence supports it without a human decision — branch `dig/<slug>`, one PR, body carries the evidence and the group key, `gh pr merge --auto --squash`, and name it in the finding's `pr` field. Anything that needs a person to decide is a RECOMMENDATION in the finding, written so the seat can act on it in one read. Before any write, search `gh search issues --owner teststuffstash "<alertname>" --match title` and `gh pr list --search "<alertname>"` across the repos — a match means the record exists; cite it, never duplicate it. If anything smells like an automation loop (your own earlier PRs piling up), STOP and report only.

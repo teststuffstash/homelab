@@ -488,8 +488,10 @@ never harder posture on quiet ones.
   in-diff and on a file the bot reviewer can merge. reads = Prometheus + Alertmanager in-cluster,
   Loki in-cluster with the tenant header (the in-cluster agent read that
   [`../loki-tenancy.md`](../loki-tenancy.md) §Tightening says must land its three moves together —
-  open on FU-249), kubectl READS under the coordinator SA (pods/logs/namespaces/endpoints/PVCs; the
-  brief asks for `TOOL_GAP` lines where a denied read mattered), gh, the fresh clone. belt =
+  open on FU-249), kubectl READS under the coordinator SA (the brief names no
+  permission: [`agents/kube-reads.sh`](../../agents/kube-reads.sh) lists the SA's reads when the brief is
+  rendered, with the `kubectl auth can-i` check for anything else; a read it cannot make that
+  mattered is a `TOOL_GAP` line), gh, the fresh clone. belt =
   `deep_dig_*` gauges (job `deep_dig`) + `DeepDigStale` (2 d, restart-gap hardened like
   `RetroReportOverdue`); `meta-alert-crosscheck.sh` names the firing `dig` set once per sweep as
   `routing-dig`, never as untriaged machinery. What the seat reads: the findings in the bucket
