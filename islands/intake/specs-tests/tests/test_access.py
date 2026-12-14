@@ -205,6 +205,95 @@ def test_gateway_caller(row: str) -> None:
     assert "coordinator" in entry["roles"] and "platform" in entry["stacks"], entry
 
 
+# ── INTAKE-ACCESS-TRANSCRIPTS ──────────────────────────────────────────────────────────────────
+
+TS_SECRET = "agent-transcripts-s3"
+# row → (the pair's id env, its secret env, the Secret's id key, its secret key, the permission attribute, the grant cell)
+_READER = ("AGENT_TS_READER_ID", "AGENT_TS_READER_SECRET", "reader_access_key_id", "reader_secret_access_key")
+_WRITER = ("AGENT_TS_ACCESS_KEY_ID", "AGENT_TS_SECRET_ACCESS_KEY", "writer_access_key_id", "writer_secret_access_key")
+_TRANSCRIPT_ROWS = [
+    ("read-ride-record", _READER, "read", "true"),
+    ("write-receipt", _WRITER, "write", "true"),
+    ("writer-reads-nothing ⚖", _WRITER, "read", "false"),
+    ("reader-writes-nothing ⚖", _READER, "write", "false"),
+]
+
+
+@pytest.mark.parametrize(
+    "row, pair, act, grant",
+    [pytest.param(d, pair, act, grant, marks=rule("INTAKE-ACCESS-TRANSCRIPTS"), id=d)
+     for d, pair, act, grant in _TRANSCRIPT_ROWS])
+def test_transcripts(row: str, pair: tuple[str, str, str, str], act: str, grant: str) -> None:
+    # The page: the act is signed with the row's key pair; both env entries name the one Secret
+    # agent-transcripts-s3; exactly one Workspace writes it; each Secret key is the Workspace output of the
+    # same name, resolving to one garage_key K (`K.id`, `K.secret_access_key`); the one
+    # garage_bucket_permission naming K.id sits on the bucket whose global_alias is AGENT_TS_BUCKET, and its
+    # `act` attribute equals the grant cell. The key's name is never spelled here (rotation suffix).
+    allure.dynamic.title(row)
+    id_env, secret_env, id_key, secret_key = pair
+    wf = decl.sitting_workflow()
+    assert decl.env_secret_refs(wf, id_env) == {(TS_SECRET, id_key)}
+    assert decl.env_secret_refs(wf, secret_env) == {(TS_SECRET, secret_key)}
+    workspaces = decl.workspaces_writing(TS_SECRET)
+    assert len(workspaces) == 1, f"{len(workspaces)} Workspaces write {TS_SECRET}"
+    _, module = workspaces[0]
+    outputs = {b.labels[0]: b for b in module.blocks if b.kind == "output"}
+    id_expr = outputs[id_key].attrs["value"]
+    assert id_expr.endswith(".id"), id_expr
+    key = id_expr[: -len(".id")]
+    assert outputs[secret_key].attrs["value"] == f"{key}.secret_access_key"
+    perms = [b for b in module.blocks if b.kind == "resource" and b.labels[0] == "garage_bucket_permission"
+             and b.attrs.get("access_key_id") == f"{key}.id"]
+    assert len(perms) == 1, f"{len(perms)} garage_bucket_permission name {key}.id"
+    perm = perms[0]
+    (alias,) = decl.env_values(wf, "AGENT_TS_BUCKET")
+    bucket_id = perm.attrs["bucket_id"]
+    assert bucket_id.endswith(".id"), bucket_id
+    buckets = [b for b in module.blocks if b.kind == "resource" and b.labels[0] == "garage_bucket"
+               and f"{b.labels[0]}.{b.labels[1]}.id" == bucket_id]
+    assert len(buckets) == 1, bucket_id
+    assert buckets[0].attrs["global_alias"] == f'"{alias}"'
+    allure.dynamic.parameter("key", key)
+    assert perm.attrs[act] == grant
+
+
+# ── INTAKE-ACCESS-METRICS ──────────────────────────────────────────────────────────────────────
+
+_METRICS_ROWS = [
+    ("read-alerts ⚖", decl.live_read_alertmanager),
+    ("read-gauges ⚖", decl.live_read_prometheus),
+    ("read-experiment-metrics ⚖", lambda: _one(decl.env_values(decl.sitting_workflow(), "PROMETHEUS"))),
+    ("push-sitting-gauges ⚖", lambda: _one(decl.env_values(decl.sitting_workflow(), "PUSHGATEWAY"))),
+]
+
+
+def _one(values: set[str]) -> str:
+    (v,) = values
+    return v
+
+
+@pytest.mark.parametrize(
+    "row, address",
+    [pytest.param(d, a, marks=rule("INTAKE-ACCESS-METRICS"), id=d) for d, a in _METRICS_ROWS])
+def test_metrics_egress(row: str, address) -> None:
+    # The page: the address's namespace (2nd label of the host) is `monitoring`; one egress policy of the
+    # workflow's namespace selects the pods (endpointSelector: workflows.argoproj.io/workflow Exists); an
+    # `egress` entry of it has a toEndpoints entry that is exactly the namespace label and carries no
+    # toPorts (toPorts is a key of the egress entry, beside toEndpoints).
+    allure.dynamic.title(row)
+    url = address()
+    host = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
+    allure.dynamic.parameter("address", url)
+    assert host.split(".")[1] == "monitoring"
+    ns = decl.sitting_workflow()["metadata"]["namespace"]
+    selector = {"matchExpressions": [{"key": "workflows.argoproj.io/workflow", "operator": "Exists"}]}
+    policies = [p for p in decl.egress_policies()
+                if p["metadata"]["namespace"] == ns and p["spec"].get("endpointSelector") == selector]
+    assert len(policies) == 1, f"{len(policies)} egress policies select the workflow's pods in {ns}"
+    entry = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "monitoring"}}
+    assert any(entry in e.get("toEndpoints", []) and "toPorts" not in e for e in policies[0]["spec"]["egress"])
+
+
 # ── INTAKE-ACCESS-DENIED ───────────────────────────────────────────────────────────────────────
 
 
