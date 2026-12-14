@@ -27,6 +27,7 @@ COMMITS = "pr-view-3557.commits,reviews.json"
 EDITED = "api.graphql.a904c9bffcad.json"
 WORKER = "app/homelab-agents-1234"
 PULL = "api.pulls.3557.json"
+SOURCE = "api.issues.3491.json"
 NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
 NEWEST_CONTENT_OID = "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4"
 FAULTS = {
@@ -99,11 +100,11 @@ def test_changes_requested_entry(world, author, head, labels, newest_content_com
 FIX_ROUND = ("worker", "as recorded", "as recorded", "as recorded", "before the verdict", "none")
 
 
-def test_fix_round_makes_five_calls_the_pull_read_last():
+def test_fix_round_makes_six_calls_the_pull_read_then_the_source_issue_read():
     r = run(build(*FIX_ROUND))
     flat = _heads(r)
-    assert len(flat) == 5
-    assert flat[4] == f"api repos/{REPO}/pulls/3557"
+    assert len(flat) == 6
+    assert flat[4:] == [f"api repos/{REPO}/pulls/3557", f"api repos/{REPO}/issues/3491"]
     assert flat[0].startswith(f"pr list --repo {REPO} --state open --limit 100 --json ")
     assert flat[1] == f"pr view 3557 --repo {REPO} --json commits,reviews"
     assert flat[2] == f"api repos/{REPO}/pulls/3557/commits?per_page=100"
