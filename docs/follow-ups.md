@@ -639,6 +639,9 @@ the block needs pruning, not more headings.
       Sighting 2026-12-10: a policy sync (#4286) rolled the single Recreate replica — down
       20:17:11Z → 20:21:03Z; one in-flight reviewer (#4291) ended with no verdict and zero usage,
       re-dispatched by the backstop at 20:30Z. Every policy or image change costs this gap.
+      **2026-12-14: BUILT by Goal #4465 / ADR-175** — 2 replicas on CNPG `agent-gateway-pg` since 15:20Z
+      (RollingUpdate, zone spread, PDB; 2 pods + 2 pg instances Running, read 12-14). Verdict pending
+      (operator, evidence on #4465); archive when ruled.
 - [ ] **FU-272** — **Vendor status pages out of `github-exporter`.** 11 of its 13 collectors read
       GitHub; `collect_vendor_status` + `collect_anthropic_status` poll vendor status pages — scope
       creep under a source-named exporter (exporters are named by the system they read, ADR-139).
@@ -850,13 +853,14 @@ the block needs pruning, not more headings.
 ## Hardware & nodes
 
 - [ ] **FU-328** — **nx-02's VM disk wears out (~100–140 d to 80 % at 180–250 GB/day, 55 % on 12-10).** Used Micron
-      2200 256 GB (`nvme-thin`); belt `DiskWearRateHigh` (#4171). Writers measured 12-10: agent-loop pod scratch +
-      image-GC churn — [storage-ledger.md §2026-12-10](storage-ledger.md#2026-12-10--what-writes-the-worker-vm-disks-fu-328).
-      wk-04's 12-08 drop was placement (the load moved to pve's SN580). (1) LIVE 2026-12-13: #4461 (sentinel drops each tree;
-      switchboard/review on tmpfs) + #4463 (sentinel tmpfs, seat-reviewed + admin-merged) — first run: disk writes 401 → 1 MiB, WS
-      313 MiB of 1Gi (OOM → 1.25Gi); #4462 (Sensor per-stack) in a window. **Next:** read node write rate on 12-14; (2) kubelet `imageMinimumGCAge` + bigger worker `/var` (operator ruling on the 60/50 floor,
-      now on every non-kata metal node too, #4274) — window; (3) one pin file every consumer reads (`argocd/components/
-      agent-images/`, after belt #4294); (4) replacement ≥ ~1 TB / ≥ ~1.3 PB rated — hardware repo R2 (operator's buy).
+      2200 256 GB (`nvme-thin`); belt `DiskWearRateHigh` (#4171). Writers: [ledger §2026-12-10](storage-ledger.md#2026-12-10--what-writes-the-worker-vm-disks-fu-328)
+      + [§2026-12-14](storage-ledger.md#2026-12-14--nx-02-nvme1-by-device-and-writer-fu-328) (by device: wk-04 227 of 273
+      GB/day). (1) LIVE 12-13: #4461/#4462/#4463 tmpfs scratch (per pod ~241 → ~168 MB; no node-level drop). **Next:**
+      `var-run-argo` on tmpfs on all 21 Argo manifest files LIVE 12-14 19:42Z (#4546/#4547, lint + replay guard; #4204
+      closed) — re-read nvme1 on 12-16. Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
+      scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
+      is 2m live); one pin file (`argocd/components/agent-images/`, after belt #4294); replacement ≥ ~1 TB / ≥ ~1.3 PB
+      rated — hardware repo R2 (operator's buy).
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every
       per-namespace coordinator/janitor/crashnet pod mounts. Deferred: a design pick. **Next:** cheap leg = the

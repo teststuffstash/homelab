@@ -17,16 +17,25 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-13 wind-down — primary seat).** READ FIRST: the old-scan stopgap PR **#4502** (branch
-  `fix/old-scan-cr-stopgaps`, opened UNARMED at wind-down; replay 1168/0, pr-gate 20 gates green; one predicate
-  `pr_reviewable_again` agents/coordinator-scan.sh:924; arm with `gh pr merge 4502 --auto --squash`.
-  Found, NOT fixed: the merge-conflict clause's PR read lacks `body`, so its linked-issue holds never fire live): merge-conflict takes a CR PR whose newest push postdates the
-  review; armed major + CR/red → report line, #4362 stays open for the scan island) — read its replay counts, then arm.
-  CHECKS DUE: 12-14 nx-02 nvme1 daily writes after the FU-328 tmpfs legs (#4461/#4462/#4463; was 180–250 GB/day); the first
-  `coordinate-perstack-*` run on tmpfs Succeeded; Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match` 1 and
-  score ~4 (#4497; firmware-repo switch unproven on a real VM); pve's `mgmt_router_firmware_info` series back;
-  `GarageBackupVersionSkew` + `CredentialExpiringSoon` cleared; github-exporter job series refilled to ~1300 (437 at
-  20:46Z after #4492's roll — cache, no backfill); maxRunners 12 under the next weekday burst (busy >8? p90 <60 s).
+- **⚑ PICKUP (2026-12-14 late — scan island #3448 split; TICK-LOG 12-14).** #3448 body trimmed 62k → 25k (archive comment
+  7714419167); FLEET/REFLEX-GATE/-DECORRELATE proxy reads split to #4559. Lane idle 10:35Z → day end = the
+  `INTAKE_DAILY_MAX=6` cap (operator-confirmed). TEST: the first sitting on #3448 after 00:00Z 12-15 — does it cut
+  the next parts (no-op-round check, `state-fp:merge-conflict:` write, …) as a `blockedBy` chain? If it cuts one again,
+  that is #4560 (intake cut depth) unfixed; rule #4560 on the intake island's next sitting.
+- **⚑ PICKUP (2026-12-14 — gateway HA, from the second jail; detail TICK-LOG 12-14).** OPERATOR: rule Goal #4465's
+  verdict from issuecomment-7705609181 (open points: reviewer rides record no outcome, 0 of 332 in 7 d; drill 2 was a
+  --pod-selector drain, not a full node; no opencode/codex worker ride covered) → then archive FU-271. SEAT: on/after
+  2026-12-28 a PR drops `pvc.yaml` from argocd/resources/agent-gateway/kustomization.yaml (SQLite rollback window
+  over; the app prunes the PVC). SEAT: agent-gateway-pg is the 4th platform CNPG cluster pinned to m70s/hp-01
+  (Goal pin 8) — decide whether the pattern spreads.
+- **⚑ PICKUP (2026-12-14 wind-down — primary seat; detail TICK-LOG 12-14).** Landed: #4502, #4539, #4548, #4546/#4547,
+  #4556 (agent* dashboards by owner). DUE: 12-16 RE-READ nx-02 nvme1 daily writes (was ~273, wk-04 sda ~227) — FU-328's
+  next lever only after that (operator: no disk change before the writers are cut); the first reviewer strike under
+  #4548 (an outcome row for a `review-homelab-*` session). #4465 verdict: seat advised HOLD — two acid-test legs
+  unmet (outcome recorded on a streaming ride — possible since #4548; a full-node drain, wk-01 the clean pick) + a few
+  clean days; the operator has no HA panels to read → #4552 (gateway observability design: HA row, live tier → rail/model
+  table, spend from the gateway) is the gateway island's. Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match`
+  1, score ~4 (#4497). Exporter job series ~1300 (983 on 12-14); maxRunners 12 under a weekday burst (12-14: peak 9).
   OPERATOR, open: none from this session's list (Cloudflare, GitHub applies, governance edits, both loop rulings done).
 - **⚑ PICKUP (2026-12-13 — second-jail handoffs 12-11 → 12-12 filed; detail in TICK-LOG 12-11/12-12).** SEAT: Goal #4409
   (Islands dashboard) — publisher scheduled (#4482, 12-13); left: its verdict, "Pipeline read — age" < 30 min over the scheduled runs. Retro: check the 05:00Z sittings cut

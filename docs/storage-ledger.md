@@ -1276,6 +1276,31 @@ wk-04 pulled 30 images of 1–10 GB. Stale pins keep extra 4 GB images resident:
 a real ~100–140): nx-01 BC711 13 % ~360–490 GB/day (spike `ephemeral-trim-cadence.md`), pve SN580 8 % ~390–420,
 m70s Micron 512 8 % ~210–280, the rest under ~150. Only nx-02 is near a horizon.
 
+## 2026-12-14 — nx-02 nvme1 by device and writer (FU-328)
+
+Read-only; Prometheus per-dm `increase(...[1d])` 12-13 15:4xZ → 12-14 15:4xZ, nx-02 `/proc/diskstats` + `qm config`,
+Talos cgroup io.stat (since boot 23.3 d + one 60-min delta), cadvisor `device="/dev/sda"`. The tmpfs legs (#4461–#4463)
+DID cut each agent-loop pod (~241 → ~168 MB) — the node total hid it.
+
+**nvme1n1 ≈ 273 GB/day:** wk-04 (8114) 226.8 · cp-02 (8102) 36.7 (etcd ≈ 28.6 of it, page writes not WAL) ·
+opnsense-nx02 3.4 · opnsense-test 1.1 · ci-runner-02 0.2 · thin metadata 0.8 · unattributed ~4.4. wk-04's Longhorn
+iSCSI volumes (prometheus-0 41.7, …) and its SN530 (6.1) are NOT on nvme1 — per-pod cadvisor totals without a
+`device` filter over-count by ~65 GB/day.
+
+**wk-04 `sda` by cgroup:** kubepods 73–81 % · containerd (image pull/GC) 3–11 % · kubelet ~1 % · no cgroup ~15 %.
+Kubelet `imageMinimumGCAge` reads **2m** live (configz), not 0s; 10 space-triggered GCs, 9 pulls in the day.
+
+**Named pod writers (134 of 226 GB/day):** agent-loop Argo pods ~51 — every pod writes a near-constant ~168 MB, of
+which **166 MB is the `var-run-argo` emptyDir (the argoexec v4.1.7 binary copy)**, 461 Argo pods/day on wk-04 (42
+measured, ≤76 upper bound); oracle-fleet ert-delta 39.9 (weekly Monday run → ~5.7/day averaged); oracle-fleet
+retention prune 18.4/day (5 pods × ~3.7 GB, stale `arc-runner:2026.10.7`; devbox realising into the container layer
+is inferred); island-intake sitting 10.7; reviewer-homelab 8.1. A typical (non-Monday) day ≈ 190 GB on `sda`.
+
+**Levers (none applied), by GB/day:** (1) placement — keep the short-lived batch class off wk-04 (~130–190);
+(2) the executor copy on tmpfs or fewer, longer pods (~42–76 on wk-04, same on every worker; an override of Argo's
+own volume is unverified on v4.1.7); (3) oracle-fleet scratch (~24: current arc-runner pin, ert-delta scratch). The
+image-GC leg is ~7–25. Unsure: containerd's daily share (two windows disagree), the prune mechanism, the 76 bound.
+
 ## FU-093 tracker history (moved from the tracker item 2026-12-06)
 
 2026-10-22, under the 25 % floor (`LonghornDiskBelowSchedulingFloor`, `LonghornDiskFillingUp`): hp-01 75 % (hg5d = a
