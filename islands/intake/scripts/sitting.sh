@@ -351,7 +351,8 @@ LIVE READS (the brief's read set; every one is a GET, from this pod):
   (\`"status":"success"\` with a non-empty \`data\` = that tenant has streams; an empty \`data\` is a wrong tenant or a quiet namespace, not "no such log line")
   curl -sG -H 'X-Scope-OrgID: <namespace>' http://loki.loki.svc:3100/loki/api/v1/query_range --data-urlencode 'query={namespace="<ns>",pod=~"<pod>.*"}' --data-urlencode 'start=<unix-ns>' --data-urlencode 'limit=500'
   Node kernel logs are {container="kmsg-reader", node="<node>"} under tenant \`loki\`.
-- the kube API, READ-ONLY (this pod's own ServiceAccount; no Secret, no ConfigMap, no write verb):
+- the kube API (GET only, as every live read):
+  $(bash agents/kube-reads.sh 2>/dev/null | sed '2,$s/^/  /')
   control first: kubectl auth can-i get <kind> -n <ns>
   kubectl get <kind> -n <ns> -o json
   A \`Forbidden\` (or a \`no\` from the control) is a FACT to report — name the kind and the namespace — never an empty answer.
