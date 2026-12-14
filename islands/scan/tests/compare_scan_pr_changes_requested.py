@@ -3,7 +3,8 @@
 Old: each fixture directory (`mode: actions`) replayed through the adapter (`replay.run_actions_case`).
 New: `python -m scan_island.scan.prs.changes_requested teststuffstash/homelab --facts <file>` run by `World.run` (`WORKER_AUTHOR` scrubbed)
 on the recorded world `pr-board` with the case's one pull request lifted onto it (as `compare_reflex_pick.lift` builds one); the facts
-file names no live worker and no item session, and the lifted pull read carries the body of the case's list entry, null where the entry holds none.
+file names no live worker and no item session, the lifted pull read carries the body of the case's list entry, null where the entry holds none,
+and the lifted comments read carries the comments of the case's PR view (`lift_comments`), an empty list where the directory holds no view of it.
 `tests/replay.py`, `tests/compare.py`, `tests/compare_reflex_pick.py`, `tests/world.py` are imported, not edited.
 
 The decision is computed from each side's own run, never written: `unit`, `re-review pending`, `blocked` (new side only) or `no line`.
@@ -116,6 +117,21 @@ def old_decision(case: Case, stream: bytes) -> str | None:
 # ── the lift ─────────────────────────────────────────────────────────────────────────────────────────
 
 
+APPS = ("homelab-agents-1234", "homelab-reviewer")
+
+
+def lift_comments(rec_comment: dict, listed: list[dict]) -> list[dict]:
+    """The comments of a case's PR view as the comments read answers them, oldest first: each a copy of the recorded
+    comment with the case's body, time and author. The worker App and the reviewer are `Bot`s, any other login a `User`;
+    a null author stays null."""
+    out = []
+    for c in sorted(listed, key=lambda c: c["createdAt"]):
+        login = (c.get("author") or {}).get("login")
+        user = None if login is None else {**copy.deepcopy(rec_comment["user"]), "login": login, "type": "Bot" if login in APPS else "User"}
+        out.append({**copy.deepcopy(rec_comment), "body": c["body"], "created_at": c["createdAt"], "updated_at": c["createdAt"], "user": user})
+    return out
+
+
 def _oid(case: Case, i: int) -> str:
     return hashlib.sha1(f"{case.name}/{i}".encode()).hexdigest()  # noqa: S324 — a derived 40-hex value, not a security digest
 
@@ -163,6 +179,9 @@ def lift(case: Case, tmp: Path) -> World:
     serve(["api", f"repos/{REPO}/pulls/{n}"], "lifted.pull.json", {**copy.deepcopy(rec_pull), "number": n, "body": e.get("body")})  # type: ignore[dict-item]
 
     view = family_view(case)
+    _, rec_comments = recorded(["api", f"repos/{REPO}/issues/3147/comments?per_page=100"])
+    listed_comments = [] if view is None else view.get("comments", [])
+    serve(["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"], "lifted.comments.json", lift_comments(rec_comments[0], listed_comments))  # type: ignore[index]
     if view is not None:
         commits = view["commits"]
         view_commits, listed = [], []

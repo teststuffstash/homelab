@@ -100,11 +100,11 @@ def test_changes_requested_entry(world, author, head, labels, newest_content_com
 FIX_ROUND = ("worker", "as recorded", "as recorded", "as recorded", "before the verdict", "none")
 
 
-def test_fix_round_makes_six_calls_the_pull_read_then_the_source_issue_read():
+def test_fix_round_makes_seven_calls_the_pull_read_the_source_issue_read_then_the_comments_read():
     r = run(build(*FIX_ROUND))
     flat = _heads(r)
-    assert len(flat) == 6
-    assert flat[4:] == [f"api repos/{REPO}/pulls/3557", f"api repos/{REPO}/issues/3491"]
+    assert len(flat) == 7
+    assert flat[4:] == [f"api repos/{REPO}/pulls/3557", f"api repos/{REPO}/issues/3491", f"api repos/{REPO}/issues/3557/comments?per_page=100"]
     assert flat[0].startswith(f"pr list --repo {REPO} --state open --limit 100 --json ")
     assert flat[1] == f"pr view 3557 --repo {REPO} --json commits,reviews"
     assert flat[2] == f"api repos/{REPO}/pulls/3557/commits?per_page=100"
