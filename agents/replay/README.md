@@ -408,6 +408,7 @@ is stale, so it cannot drift the way the prose register did.
 | `major-arm-guard-unarmed-major` | actions | - | `agents/agent-session.sh` | - |
 | `major-arm-guard-unreadable` | actions | - | `agents/agent-session.sh` | - |
 | `major-handoff` | table | - | `agents/major-handoff.sh` | - |
+| `merge-conflict-worker-riding` | actions | - | `agents/coordinator-scan.sh` | - |
 | `merge-conflict/clause` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |
 | `merge-conflict/debounced` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |
 | `merge-conflict/null-author` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |

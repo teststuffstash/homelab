@@ -4552,7 +4552,9 @@ EOF_GTHEMES_OPEN
     for u in $(printf '%s' "$prsjson" | jq -r --arg wa "${WORKER_AUTHOR:-app/homelab-agents-1234}" '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and ((.reviewDecision!="CHANGES_REQUESTED") or ((($L|index("agent/blocked"))|not) and (((.headRefName // "")|startswith("goal/"))|not))) and (.author.login==$wa))|.number'); do
       # Fetch PR JSON for this specific PR with all needed fields for state-fp and blocked-on checks
       # (homelab#1211: ONE read shared by pr_blocked_on_check, pr_state_fp_pair and the CR admission).
-      pr_json_mf="$(gh pr view "$u" --repo "$slug" --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits 2>/dev/null)" || pr_json_mf=''
+      # `body` feeds mf_issue below (the FU-146 live-worker and BLOCKED-SOURCE holds); unrequested, gh
+      # returns no body and both holds were dead live — the replay's projecting fake gh now pins it.
+      pr_json_mf="$(gh pr view "$u" --repo "$slug" --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits,body 2>/dev/null)" || pr_json_mf=''
       if printf '%s' "$prsjson" | jq -e --argjson n "$u" '.[] | select(.number == $n) | .reviewDecision == "CHANGES_REQUESTED"' >/dev/null 2>&1; then
         # The body-edit leg reads lastEditedAt through the per-repo cache the changes-requested
         # clause fills (pr_last_edited_merge: one GraphQL read per repo per tick, CR PRs only).

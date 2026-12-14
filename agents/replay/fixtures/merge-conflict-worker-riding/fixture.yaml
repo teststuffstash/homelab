@@ -1,0 +1,27 @@
+# merge-conflict-worker-riding — the merge-conflict clause's FU-146 PER-ITEM hold, pinned.
+#
+# CONDITION UNDER REPLAY: a worker-authored merge-conflict PR (#700) says `Fixes #1410` in its body,
+# and a worker pod (`agent-homelab-issue-1410-…`, Running) is already riding issue #1410. The clause
+# must HOLD the PR with a report line, never emit a unit (a second ride on the same item).
+#
+# THE CONTRACT: the source issue is parsed from the PR's `body`, which the clause must REQUEST in its
+# `gh pr view --json` read — the projecting fake gh (stubs/gh) serves only requested fields, exactly as
+# gh does. Without `body` in the request this hold never fires (live, it never did until the
+# 2026-12-14 fix): the stream turns into a UNIT.
+#
+# Sits outside the `merge-conflict/` family dir on purpose: the scan island's comparison pins that
+# family's directory set (islands/scan/tests/compare_scan_pr_merge_conflict.py DIRECTORIES) and has no
+# live-worker decision yet; it joins the family when the island's comparison grows that case.
+pins: []
+name: merge-conflict-worker-riding
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:state-fp-jq
+  - block:state-fp-pair
+  - file:bridge.sh
+  - block:merge-conflict-gate
+  - file:post.sh
+env:
+  - IN_SLUG=teststuffstash/homelab
+  - IN_REPO=homelab
