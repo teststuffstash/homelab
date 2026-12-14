@@ -2,46 +2,46 @@
   "lockfile_version": "1",
   "packages": {
     "claude-code@latest": {
-      "last_modified": "2026-12-01T11:01:33Z",
-      "resolved": "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230#claude-code",
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#claude-code",
       "source": "devbox-search",
-      "version": "2.1.332",
+      "version": "2.1.337",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/aw67in2lm5ik067142pifrlkqqzvq3d7-claude-code-2.1.332",
+              "path": "/nix/store/lk52ii26mn5k7wq3y71lmpzk68bg28b0-claude-code-2.1.337",
               "default": true
             }
           ],
-          "store_path": "/nix/store/aw67in2lm5ik067142pifrlkqqzvq3d7-claude-code-2.1.332"
+          "store_path": "/nix/store/lk52ii26mn5k7wq3y71lmpzk68bg28b0-claude-code-2.1.337"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/jjh30806pw19g02fz9qqgynj8h57rs3g-claude-code-2.1.332",
+              "path": "/nix/store/rnmbg4712541c5kps3csxxbf5lrqfbp9-claude-code-2.1.337",
               "default": true
             }
           ],
-          "store_path": "/nix/store/jjh30806pw19g02fz9qqgynj8h57rs3g-claude-code-2.1.332"
+          "store_path": "/nix/store/rnmbg4712541c5kps3csxxbf5lrqfbp9-claude-code-2.1.337"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/pf3k881ck3v1r2sbk270yw1x4n0b7fir-claude-code-2.1.332",
+              "path": "/nix/store/xh9q1zw1xyifmcpnp9cvwl5mdv1j1jf1-claude-code-2.1.337",
               "default": true
             }
           ],
-          "store_path": "/nix/store/pf3k881ck3v1r2sbk270yw1x4n0b7fir-claude-code-2.1.332"
+          "store_path": "/nix/store/xh9q1zw1xyifmcpnp9cvwl5mdv1j1jf1-claude-code-2.1.337"
         }
       }
     },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
-      "last_modified": "2026-12-03T14:10:04Z",
-      "resolved": "github:NixOS/nixpkgs/9166c1c574e359658c018c4a8a852ded7e553a18?lastModified=1796307004&narHash=sha256-sIqF3AGEo0BfrfsKxVQ5jdtEAwMInffjfJ5QCdL83lw%3D"
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c?lastModified=1797024251&narHash=sha256-9VCZAHS3oQT7vzDKhjNkBHUmtvBx%2F83xRaDsR0%2BqYyc%3D"
     },
     "kind@latest": {
       "last_modified": "2026-12-01T11:01:33Z",
