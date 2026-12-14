@@ -139,22 +139,9 @@ resource "kubernetes_config_map" "cnpg_dashboard" {
   data = { "cnpg.json" = file("${path.module}/dashboards/cnpg.json") }
 }
 
-# Agent-platform dashboards (FU-057, docs/agents/observability-and-retro.md §B1). Two views over
-# the pushgateway agent_run_* series (worker cost/outcome), the OTLP claude_code_* series
-# (coordinator/reviewer), kube-state-metrics (pods by role×phase) and github_pull_request_* (the
-# stall detector): running-agents (what's active + the 2.5h-stall panel) and cost ($/day vs the
-# weekly ceiling). model-health MOVED 2026-08-26 to argocd/resources/pushgateway/ (v2 rewrite —
-# the Part A‴ ConfigMap-beside-collector vehicle; same uid, edits land via merge not tofu apply).
-# Datasource uid "prometheus" (provisioned); sidecar discovers the label.
-resource "kubernetes_config_map" "agent_dashboards" {
-  for_each = toset(["agent-running", "agent-cost"])
-  metadata {
-    name      = "grafana-dashboard-${each.key}"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
-    labels    = { grafana_dashboard = "1" }
-  }
-  data = { "${each.key}.json" = file("${path.module}/dashboards/${each.key}.json") }
-}
+# The agent-platform dashboards (FU-057) left this root 2026-12-14, grouped by owner: agent-cost +
+# agent-model-health ship from argocd/resources/agent-gateway/, agent-running from
+# agents/coordinator/ (the agent-loop dashboards) — ArgoCD ConfigMaps, same uids.
 
 # Component dashboards (Cilium agent metrics 21431, Cilium/Hubble network 24056, Longhorn 16888) —
 # community dashboards from grafana.com, with ${DS_PROMETHEUS} rewritten to the provisioned

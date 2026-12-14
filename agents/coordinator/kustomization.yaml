@@ -67,6 +67,36 @@ resources:
 # pods run, island-intake-argo.yaml) and its `configurations:` the image paths, Argo shapes
 # included. The manifests here reference both images WITHOUT a tag; a tag literal here or an
 # `images:` entry for either image would fork the pin. The deploy-pins never write this file.
+# The agent-loop dashboards (2026-12-14, grouped by owner rather than by the exporter that feeds
+# them): agent-running + agent-issue + agent-goals, from tofu/dashboards/, pushgateway/ and
+# github-exporter/ — same uids, same queries. Grafana folder `agent-loop` (the sidecar's
+# folderAnnotation, docs/patterns/observability.md §2). Namespace = this app's own
+# (agent-coordinator), as the gateway's dashboards sit in agent-egress: the generated names then
+# never collide with the old CMs in `monitoring` (kustomize's hash covers name + data only, so the
+# same name there would be the SAME object claimed by two apps). The folder annotation also puts
+# each file under its own folder path, so the old CMs' deletion cannot remove the new files.
+configMapGenerator:
+  - name: grafana-dashboard-agent-running
+    namespace: agent-coordinator
+    files:
+      - agent-running.json=dashboards/agent-running.json
+    options: &loop-dashboard
+      labels:
+        grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+        app: agent-coordinator
+      annotations:
+        grafana_folder: agent-loop
+  - name: grafana-dashboard-agent-issue
+    namespace: agent-coordinator
+    files:
+      - agent-issue.json=dashboards/agent-issue.json
+    options: *loop-dashboard
+  - name: grafana-dashboard-agent-goals
+    namespace: agent-coordinator
+    files:
+      - agent-goals.json=dashboards/agent-goals.json
+    options: *loop-dashboard
+
 # ⚠ arc-runner and cchv-server tags are deliberately NOT in the Component — they have their own
 # bump lanes and stay inline (the arc-runner auto-bump writes reflexes-argo.yaml +
 # argocd/platform/arc-runners.yaml and is guarded by pin-only-lint).

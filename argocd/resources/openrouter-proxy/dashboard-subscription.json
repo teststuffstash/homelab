@@ -1316,5 +1316,5 @@
       }
     }
   ],
-  "description": "Anthropic (Claude Code sessions) + OpenCode Go rail headroom: window utilization, dispatch gates, spend. Ledger = the proxy's PVC-backed go_usage (cluster + jail-shim ingest). The codex rail's gateway-held headroom is on the gateway's own dashboard (UID agent-gateway, row Subscription headroom)."
+  "description": "Anthropic (Claude Code sessions) + OpenCode Go rail headroom: window utilization, dispatch gates, spend. Ledger = the proxy's PVC-backed go_usage (cluster + jail-shim ingest). The codex rail's gateway-held headroom is on the gateway's own dashboard (UID agent-gateway, row Subscription headroom). Retires with the proxy (FU-270): every gateway_* panel here has its copy on agent-gateway's Subscription headroom row."
 }
