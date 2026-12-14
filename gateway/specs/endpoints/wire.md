@@ -74,7 +74,7 @@ unreachable vendor) leaves the last good answer in place and records the failure
 answer is bounded (`GATEWAY_WIRE_MAX_BYTES`, default 1048576): a `public` answer over the bound is
 cut and marked `complete: false`; an `account` answer over it keeps no structure (a cut document has
 none) and records `over-bound`. An answer that echoes a credential the gateway holds is withheld whole.
-The record is in the SQLite store and survives a restart. A recorder fault never takes a read down.
+The record is in the gateway's store (SQLite or Postgres, [GW-STORE](health.md#gw-store)) and survives a restart. A recorder fault never takes a read down.
 The `sha256` is the answer's digest as the vendor sent it.
 
 Unverified — expected to hold, no row yet: an `account` answer over the bound records `over-bound`;
