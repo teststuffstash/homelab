@@ -3,8 +3,8 @@
     python -m scan_island.scan.run <owner/repo> --default-branch <name> --facts <file>
 
 Runs, each as its own process: the ownership entry, the c4c5-redispatch entry, the changes-requested entry, the
-merge-conflict entry, the queued clause (none of the five reads its standard input; the changes-requested and the
-merge-conflict entry are called with the repository alone), then the structural hold (called with the repository alone;
+merge-conflict entry, the queued clause (none of the five reads its standard input; each is called with the
+repository and the facts file), then the structural hold (called with the repository alone;
 fed the c4c5-redispatch lines, then the changes-requested entry's, then the merge-conflict entry's, then the queued clause's; a `unit` line whose item is `pr-<n>` is read as one whose item is `issue-<n>` is), the footprint hold, the WIP ceiling, the item-session hold, the per-base PR cap (each
 fed the standard output of the one before), then the walk. Prints the PR cap's lines that are not `unit` lines, then `spawn <unit> <lane>` per walk winner.
 A stage that exits other than 0 stops the pass: nothing on standard output, its standard error, its exit code.
@@ -43,8 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     stages = [
         ("scan_island.scan", facts),
         ("scan_island.scan.clauses.c4c5_redispatch", facts),
-        ("scan_island.scan.prs.changes_requested", []),
-        ("scan_island.scan.prs.merge_conflict", []),
+        ("scan_island.scan.prs.changes_requested", facts),
+        ("scan_island.scan.prs.merge_conflict", facts),
         ("scan_island.scan.clauses.queued_dispatch", facts),
         ("scan_island.scan.holds.structural", []),
         ("scan_island.scan.holds.footprint", facts),
