@@ -168,9 +168,10 @@ async def test_a_postgres_store_is_waited_for_never_failed_open(policy, secrets,
                     if database == "created after start":
                         _pg.create_db(name)
                     deadline = time.monotonic() + 10
-                    while r.status_code != 200 and time.monotonic() < deadline:
-                        await asyncio.sleep(0.05)
-                        r = await c.get("/healthz")
+                    with quiet():  # the poll count is timing-bound: unmuted, a slow run trips ATTACH_BULK (verdict carries the last)
+                        while r.status_code != 200 and time.monotonic() < deadline:
+                            await asyncio.sleep(0.05)
+                            r = await c.get("/healthz")
                 else:
                     await asyncio.sleep(0.3)  # several retries pass: the answer does not change
                     r = await c.get("/healthz")
