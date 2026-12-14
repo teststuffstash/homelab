@@ -46,6 +46,8 @@ spec:
                   operator: NotIn
                   values:
                     - "true"
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   synchronization:
     mutexes:
       - name: iac-sentinel
@@ -59,7 +61,7 @@ spec:
   volumes:
     # tmpfs (FU-328): the master clone (~82 MB) and every PR tree (homelab: 10.5 MB tarball + 69 MB
     # extracted) stayed on the node disk — 380 MB median, 1 GB worst per run, ~140 runs/day. Counts
-    # toward the 1Gi limit: RSS peak 244 MiB + at most 512Mi here. Needs the script's drop-each-tree
+    # toward the memory limit: RSS peak 244 MiB + at most 512Mi here. Needs the script's drop-each-tree
     # (scripts/iac-sentinel.sh evaluate()) so one tree exists at a time: peak scratch ~170 MB.
     - { name: work, emptyDir: { medium: Memory, sizeLimit: 512Mi } }
     - { name: coordinator-git, secret: { secretName: coordinator-git, optional: true } }
@@ -120,7 +122,7 @@ spec:
           - { name: work, mountPath: /work }
         resources:
           requests: { cpu: "200m", memory: "512Mi" }
-          limits: { memory: "1Gi" }
+          limits: { memory: "1280Mi" } # was 1Gi: 7 d peak 912 MiB (694 since the work tmpfs, #4463) + the 167 MB var-run-argo tmpfs (homelab#4204) within 90 %
 ---
 # Sensor — on a /sentinel doorbell, submit one evaluation. rateLimit is the dumb outer belt
 # (a push storm collapses onto the mutex queue anyway); the exporter side dedupes per
