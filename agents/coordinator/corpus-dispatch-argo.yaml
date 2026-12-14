@@ -109,6 +109,8 @@ spec:
                   operator: NotIn
                   values:
                     - "true"
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   ttlStrategy: { secondsAfterCompletion: 86400 }
   arguments:
     parameters:
@@ -163,4 +165,4 @@ spec:
             echo "→ repository_dispatch sent: event_type=corpus-published repo=$TARGET"
         resources:
           requests: { cpu: "50m", memory: "128Mi" }
-          limits: { memory: "256Mi" }
+          limits: { memory: "384Mi" } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit

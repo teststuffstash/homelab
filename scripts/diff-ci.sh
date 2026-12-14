@@ -47,7 +47,8 @@ cd "$(dirname "$0")/.."
 PROM_PATHS='^(argocd/|tofu/|scripts/prometheus-rules-lint\.sh|devbox\.(json|lock)$)'
 # CLAUSE_PATHS carries the agent-images pin pair (FU-328): the images-env-concurrent-pins and
 # agent-images-not-public replays read it, and a deploy-pin PR touches nothing under agents/.
-CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|devbox\.(json|lock)$)'
+# The var-run-argo suite (homelab#4204) scans every Argo manifest: the two outside agents/ and the lint ride too.
+CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|argocd/resources/(agentstack/composition|version-sets/probe-argo)\.yaml$|scripts/var-run-argo-lint\.py$|devbox\.(json|lock)$)'
 # The agent-gateway island's suite + everything it feeds (gateway-ci, gateway-evidence and its
 # bucket publish): gateway/ plus the two JSON files outside it the tests read. ONE copy — the
 # PR-close purge (gateway-specs-pr-purge.yaml) deliberately has no paths filter so it cannot drift.
