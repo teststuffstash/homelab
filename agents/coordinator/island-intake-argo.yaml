@@ -209,6 +209,8 @@ spec:
                     operator: NotIn
                     values:
                       - "true"
+      volumes:
+        - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
     entrypoint: intake-islands
     volumes:
       - { name: work, emptyDir: {} }
@@ -319,7 +321,7 @@ spec:
               exit 1
           resources:
             requests: { cpu: "10m", memory: "32Mi" }
-            limits: { memory: "128Mi" }
+            limits: { memory: "256Mi" } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit
       # THE LIST — a JSON array of island names for the walk's withParam. `all` asks the selector in a
       # fresh clone (the table and the facts files are the checkout's; no gh, no bucket) and hands it
       # the live claims for the stack islands (ONE kube read, claims-read.sh — a failed read walks the
@@ -464,7 +466,7 @@ spec:
               - { name: work, mountPath: /work }
             resources:
               requests: { cpu: "5m", memory: "16Mi" }
-              limits: { memory: "64Mi" }
+              limits: { memory: "256Mi" } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit
         container:
           # NO tag: kustomization.yaml `images:` supplies it (the agent-base entry there).
           image: registry.teststuff.net/agent-base
@@ -620,8 +622,10 @@ spec:
             # first full walk, 11-23), three more peaked at 800-980 MiB (agent-loop, retro, gateway);
             # the median sitting stays under 400 MiB. The limit is ~2x the worst observed peak.
             # The clone + `devbox install` is not the load (done 14 s after start, 2026-11-20 probe).
+            # 2560Mi since 2026-12-14: the 7 d peak reached 1695 MiB, and the var-run-argo tmpfs
+            # (167 MB argoexec, homelab#4204) must fit beside it within 90 % of the limit.
             requests: { cpu: "100m", memory: "384Mi" }
-            limits: { memory: "2Gi" }
+            limits: { memory: "2560Mi" }
 ---
 # island-intake-pipeline — the PUBLISHER of the Islands dashboard (Goal #4409, its production leg):
 # every 15 minutes, `islands/intake/scripts/pipeline-publish.sh` reads every listed platform island's
@@ -653,6 +657,9 @@ spec:
     serviceAccountName: island-intake
     activeDeadlineSeconds: 600
     ttlStrategy: { secondsAfterCompletion: 3600, secondsAfterFailure: 86400 }
+    podSpecPatch: |
+      volumes:
+        - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
     entrypoint: publish
     volumes:
       - { name: work, emptyDir: {} }

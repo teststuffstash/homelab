@@ -558,6 +558,7 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-epic-container` | actions | - | `agents/reviewer-session.sh` | IL-T15 |
 | `reviewer-exit-contract` | table | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-gateway-admit` | table | - | `agents/reviewer-session.sh` | - |
+| `reviewer-gateway-outcome` | table | - | `agents/reviewer-session.sh` | - |
 | `reviewer-go-failover/available` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-go-failover/explicit-model` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-go-failover/limited` | actions | - | `agents/reviewer-session.sh` | - |
@@ -690,6 +691,7 @@ is stale, so it cannot drift the way the prose register did.
 | `unowned-pr-backstop/deps-review-unarmed-fresh` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unowned-pr-backstop/deps-review-unarmed-old` | actions | - | `agents/coordinator-scan.sh` | - |
 | `updater` | table | - | `-` | MP-T02 |
+| `var-run-argo` | suite | - | `-` | - |
 | `wip-ceiling-default` | actions | - | `agents/coordinator-scan.sh` | - |
 | `worker-bash-timeout/worker-bash-timeout` | suite | - | `-` | - |
 | `workflow-pin-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
