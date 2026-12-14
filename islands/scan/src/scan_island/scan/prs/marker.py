@@ -1,7 +1,7 @@
 """The `blocked-on:` marker hold of a pull request's unit (specs/scan-decision.md §SCAN-CLAUSE-PR).
 
 `hold` is called by the `changes-requested` and the `merge-conflict` entry for a pull request whose `unit` line the
-entry would print and that no hold on its source issue replaced: it makes the comments read, takes the marker of the
+entry would print and that no hold on its source issue replaced: the entry makes the comments read (`read`), and `hold` takes the marker of the
 newest comment that carries one (the island's one marker grammar, `grammar.newest_blocked_on`), tests whether what the
 marker names is still unresolved, and answers the `report` line that replaces the unit, or None. Writes nothing.
 """
@@ -16,11 +16,16 @@ COMMENTS = [{"body": Nullable(str), "created_at": str, "user": Nullable({"type":
 TARGET = {"state": str}
 
 
-def hold(repo: str, n: int, clause: str) -> str | None:
-    """The `report` line that replaces the unit of pull request `n` (None: no hold); raises `LookupError(<what>)` when the comments read is unreadable."""
+def read(repo: str, n: int) -> list:
+    """The comments read of pull request `n`; raises `LookupError(<what>)` when it is unreadable."""
     comments = renovate.read("api", f"repos/{repo}/issues/{n}/comments?per_page=100", shape=COMMENTS)
     if comments is None:
         raise LookupError("the comments read")
+    return comments
+
+
+def hold(repo: str, n: int, clause: str, comments: list) -> str | None:
+    """The `report` line that replaces the unit of pull request `n`, whose comments read answered `comments` (None: no hold)."""
     found = newest_blocked_on([c["body"] or "" for c in comments])
     if found is None or found[1] is None:
         return None

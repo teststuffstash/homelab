@@ -53,6 +53,11 @@ def newest_blocked_on(bodies: list[str]) -> tuple[int, str | None] | None:
     return None
 
 
+def state_fps(bodies: list[str]) -> list[dict]:
+    """Every `state-fp` marker of the bodies as `{clause, hash}`, in their order; a marker counts at the first characters of a line."""
+    return [{"clause": m[1], "hash": m[2]} for text in bodies for line in text.split("\n") if (m := STATE_FP.match(line))]
+
+
 def markers(slug: str, n: str) -> int:
     result = gh.run("api", f"repos/{slug}/issues/{n}/comments?per_page=100")
     try:
@@ -67,8 +72,7 @@ def markers(slug: str, n: str) -> int:
         return 4
     found = newest_blocked_on(bodies)
     blocked_on = found[1] if found else None
-    fps = [{"clause": m[1], "hash": m[2]} for text in bodies for line in text.split("\n") if (m := STATE_FP.match(line))]
-    print(json.dumps({"blocked_on": blocked_on, "state_fp": fps}))
+    print(json.dumps({"blocked_on": blocked_on, "state_fp": state_fps(bodies)}))
     return 0
 
 

@@ -4,7 +4,9 @@ Old: each fixture directory (`mode: actions`) replayed through the adapter (`rep
 New: `python -m scan_island.scan.prs.merge_conflict teststuffstash/homelab --facts <file>` run by `World.run` (`WORKER_AUTHOR` scrubbed)
 on the recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`; the facts file names no
 live worker and no item session, the lifted pull read carries the body of the case's list entry, null where the entry holds none, the lifted
-comments read carries the comments of the case's PR view (an empty list where the directory holds no view of it), and each
+comments read carries the comments of the case's PR view (an empty list where the directory holds no view of it), the lifted list
+entry carries that view's head and reviews and the check runs read and the status read of that head carry its `statusCheckRollup`
+(check runs only; the status read answers no status), and each
 issue of the case's open issue list (`world/gh/issues-list.json`, where the directory holds one) is served as an open issue with its labels.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
@@ -34,6 +36,7 @@ DIRECTORIES = ("clause", "debounced", "null-author", "source-issue-blocked")
 FLOOR = 7
 NEW = [sys.executable, "-m", "scan_island.scan.prs.merge_conflict", REPO]
 RULINGS_NAME = "merge-conflict.rulings"
+REC_HEAD = "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4"  # #3557's head, as pr-board records it
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,31 @@ def old_decision(case: Case, stream: bytes) -> str | None:
 # ── the lift ─────────────────────────────────────────────────────────────────────────────────────────
 
 
+def lift_checks(rec: Path, prov: dict, out: Path, view: dict) -> list[dict]:
+    """The check runs read and the status read of the view's head, as copies of #3557's recorded ones: one check run per
+    `CheckRun` of the view's `statusCheckRollup`, its status and conclusion in lower case, and no status."""
+    oid = view["headRefOid"]
+    runs_read = next((r for r in prov["reads"] if r["argv"][0] == "api" and r["argv"][1].endswith(f"{REC_HEAD}/check-runs?per_page=100")), None)
+    status_read = next((r for r in prov["reads"] if r["argv"] == ["api", f"repos/{REPO}/commits/{REC_HEAD}/status"]), None)
+    if runs_read is None or status_read is None:
+        raise NotLifted("the recorded world pr-board holds no check runs read or no status read of #3557's head")
+    rec_runs = json.loads((rec / runs_read["file"]).read_text("utf-8"))
+    rollup = view.get("statusCheckRollup", [])
+    if any(c["__typename"] != "CheckRun" for c in rollup):
+        raise NotLifted("the view's statusCheckRollup holds an entry that is no CheckRun")
+    runs = [
+        {**copy.deepcopy(rec_runs["check_runs"][0]), "name": c["name"], "status": c["status"].lower(), "conclusion": c["conclusion"].lower() if c["conclusion"] else None}
+        for c in rollup
+    ]
+    (out / "lifted.check-runs.json").write_text(json.dumps({**rec_runs, "total_count": len(runs), "check_runs": runs}, ensure_ascii=False) + "\n", "utf-8")
+    status = {**json.loads((rec / status_read["file"]).read_text("utf-8")), "sha": oid, "statuses": []}
+    (out / "lifted.status.json").write_text(json.dumps(status, ensure_ascii=False) + "\n", "utf-8")
+    return [
+        {"argv": ["api", f"repos/{REPO}/commits/{oid}/check-runs?per_page=100"], "file": "lifted.check-runs.json", "auth": "token"},
+        {"argv": ["api", f"repos/{REPO}/commits/{oid}/status"], "file": "lifted.status.json", "auth": "token"},
+    ]
+
+
 def lift(case: Case, tmp: Path) -> World:
     rec = WORLDS / "pr-board"
     prov = parse_provenance((rec / "provenance.yaml").read_text("utf-8"))
@@ -124,8 +152,15 @@ def lift(case: Case, tmp: Path) -> World:
         element[k] = copy.deepcopy(e[k])
     element["author"] = None if e["author"] is None else {**element["author"], "login": e["author"]["login"]}
     element["labels"] = [{**copy.deepcopy(rec_entry["labels"][0]), "name": lb["name"]} for lb in e["labels"]]
-    (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
+    view_file = case.dir / "world" / "gh" / f"pr-view-{case.number}.json"
+    view = json.loads(view_file.read_text("utf-8")) if view_file.is_file() else None
     reads = [{"argv": list(list_read["argv"]), "file": "lifted.list.json", "auth": "token"}]
+    if view is not None:
+        rec_review = rec_entry["reviews"][0]
+        element["headRefOid"] = view["headRefOid"]
+        element["reviews"] = [{**copy.deepcopy(rec_review), "state": r["state"], "submittedAt": r["submittedAt"]} for r in view["reviews"]]
+        reads += lift_checks(rec, prov, out, view)
+    (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
     pull_argv = ["api", f"repos/{REPO}/pulls/3557"]
     pull_read = next((r for r in prov["reads"] if r["argv"] == pull_argv), None)
     if pull_read is None:
@@ -137,8 +172,7 @@ def lift(case: Case, tmp: Path) -> World:
     if comments_read is None:
         raise NotLifted("the recorded world pr-board holds no comments read of #3147")
     rec_comment = json.loads((rec / comments_read["file"]).read_text("utf-8"))[0]
-    view_file = case.dir / "world" / "gh" / f"pr-view-{case.number}.json"
-    listed_comments = json.loads(view_file.read_text("utf-8")).get("comments", []) if view_file.is_file() else []
+    listed_comments = [] if view is None else view.get("comments", [])
     (out / "lifted.comments.json").write_text(json.dumps(lift_comments(rec_comment, listed_comments), ensure_ascii=False) + "\n", "utf-8")
     reads.append({"argv": ["api", f"repos/{REPO}/issues/{case.number}/comments?per_page=100"], "file": "lifted.comments.json", "auth": "token"})
     issues_file = case.dir / "world" / "gh" / "issues-list.json"
@@ -182,6 +216,8 @@ def new_decision(case: Case, run) -> str | None:
         return "null author"
     if re.fullmatch(rf"report merge-conflict-source-blocked {re.escape(REPO)}#{n} source=#[0-9]+\n", out):
         return "source issue blocked"
+    if re.fullmatch(rf"report merge-conflict-debounced {re.escape(REPO)}#{n} [0-9a-f]{{12}}\n", out):
+        return "debounced"
     return None
 
 
