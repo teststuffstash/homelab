@@ -22,6 +22,10 @@
 #   4. #613 — CR and the PR itself carries `agent/blocked` → excluded by the selector (the
 #      changes-requested clause's own exclusion; #3846: a blocked PR is held whichever clause would
 #      take it) → no read, no line.
+#   5. #614 — CR on a `goal/**` head (an assembly PR), a child squash-merged after the verdict →
+#      reviewable again, yet excluded by the selector: the changes-requested clause's other
+#      exclusion — an assembly PR's CR is assembly-cr's (FU-143), its fix a new child, never a
+#      round on the protected base → no read, no line (bot review of #4502, round 1).
 #   The lastEditedAt read is ONE GraphQL query for every CR PR in the list (pr_last_edited_merge),
 #   made once (cache) on the first CR PR that reaches the admission.
 name: cr-merge-conflict-deadlock-merge-conflict-side

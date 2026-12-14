@@ -1,5 +1,5 @@
 CALL gh pr view 610 --repo teststuffstash/homelab --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits
-CALL gh api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { p610: pullRequest(number: 610) { number lastEditedAt } p611: pullRequest(number: 611) { number lastEditedAt } p612: pullRequest(number: 612) { number lastEditedAt } p613: pullRequest(number: 613) { number lastEditedAt } } } -f owner=teststuffstash -f name=homelab
+CALL gh api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { p610: pullRequest(number: 610) { number lastEditedAt } p611: pullRequest(number: 611) { number lastEditedAt } p612: pullRequest(number: 612) { number lastEditedAt } p613: pullRequest(number: 613) { number lastEditedAt } p614: pullRequest(number: 614) { number lastEditedAt } } } -f owner=teststuffstash -f name=homelab
 CALL gh pr view 611 --repo teststuffstash/homelab --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits
 CALL gh pr view 612 --repo teststuffstash/homelab --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits
 OUT UNIT merge-conflict|homelab|pr-610

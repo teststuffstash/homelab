@@ -4542,13 +4542,14 @@ EOF_GTHEMES_OPEN
     # CHANGES_REQUESTED × merge-conflict (stopgap, operator ruling 2026-12-13, until the scan
     # island's switch-over; the island's rule is homelab#3846 on SCAN-CLAUSE-PR): a CR worker PR is
     # admitted here ONLY when it is reviewable again (pr_reviewable_again — the changes-requested
-    # hold's own predicate, one definition) and does not itself carry `agent/blocked` (the
-    # changes-requested clause's own exclusion). Nothing newer than the verdict = the fix round is
+    # hold's own predicate, one definition) and is excluded exactly as the changes-requested clause
+    # excludes: the PR itself carrying `agent/blocked`, or a `goal/**` head (an assembly PR's CR is
+    # assembly-cr's — its fix is a new child, never a round on the protected base, FU-143). Nothing newer than the verdict = the fix round is
     # still owed = changes-requested's alone, so it is skipped silently below. Without this, a fix
     # round pushed onto a stale base went DIRTY, CI never ran, the reflex never re-reviewed, the
     # changes-requested clause held it "re-review pending" and this clause skipped every CR PR:
     # nobody merged master in (#3841 2026-11-28, #4382 16 h on 2026-12-12).
-    for u in $(printf '%s' "$prsjson" | jq -r --arg wa "${WORKER_AUTHOR:-app/homelab-agents-1234}" '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and ((.reviewDecision!="CHANGES_REQUESTED") or (($L|index("agent/blocked"))|not)) and (.author.login==$wa))|.number'); do
+    for u in $(printf '%s' "$prsjson" | jq -r --arg wa "${WORKER_AUTHOR:-app/homelab-agents-1234}" '.[]|(.labels|map(.name)) as $L|select((($L|index("agent/error"))|not) and (($L|index("agent/arbitrate"))|not) and ($L|index("merge-conflict")) and ((.reviewDecision!="CHANGES_REQUESTED") or ((($L|index("agent/blocked"))|not) and (((.headRefName // "")|startswith("goal/"))|not))) and (.author.login==$wa))|.number'); do
       # Fetch PR JSON for this specific PR with all needed fields for state-fp and blocked-on checks
       # (homelab#1211: ONE read shared by pr_blocked_on_check, pr_state_fp_pair and the CR admission).
       pr_json_mf="$(gh pr view "$u" --repo "$slug" --json headRefOid,reviewDecision,statusCheckRollup,reviews,comments,commits 2>/dev/null)" || pr_json_mf=''
