@@ -23,16 +23,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
   2026-12-28 a PR drops `pvc.yaml` from argocd/resources/agent-gateway/kustomization.yaml (SQLite rollback window
   over; the app prunes the PVC). SEAT: agent-gateway-pg is the 4th platform CNPG cluster pinned to m70s/hp-01
   (Goal pin 8) — decide whether the pattern spreads.
-- **⚑ PICKUP (2026-12-14 — primary seat).** #4502 (old-scan stopgaps) MERGED 16:12Z (round 1: + `goal/**` exclusion).
-  IN FLIGHT: the merge-conflict clause's PR read (`pr_json_mf`) lacks `body` (its linked-issue holds never fire live)
-  — a subagent's PR adds it AND makes the replay fake gh project `--json` fields (the class: fixtures over-supply
-  fields, so a missing request never reds); read its "Found by projection" list. FU-328: NO disk change until the
-  by-device read of nvme1's writers is in (operator 12-14). Read done (ledger §2026-12-14); `var-run-argo` on tmpfs
-  everywhere LIVE 19:42Z (#4546, #4547, #4204 closed) → RE-READ nvme1 daily writes on 12-16 (a full day after; was ~273,
-  wk-04 sda ~227). #4548 (reviewer reports gateway outcomes + attempt+1 retry) merged 18:24Z — watch a review strike. 12-14 checks DONE: tmpfs per-stack runs (31 pods Succeeded, 0 OOM), pve firmware series back, Garage-skew +
-  CF-expiry cleared, FU-328 read (no node drop). STILL DUE: Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match`
-  1 and score ~4 (#4497; firmware-repo switch unproven on a real VM); exporter job series ~1300 (983 on 12-14); maxRunners
-  12 under a weekday burst (12-14 15Z: busy peak 9 in 3 d, arc queue p90 3 s over 330 jobs — light load, not the test).
+- **⚑ PICKUP (2026-12-14 wind-down — primary seat; detail TICK-LOG 12-14).** Landed: #4502, #4539, #4548, #4546/#4547,
+  #4556 (agent* dashboards by owner). DUE: 12-16 RE-READ nx-02 nvme1 daily writes (was ~273, wk-04 sda ~227) — FU-328's
+  next lever only after that (operator: no disk change before the writers are cut); the first reviewer strike under
+  #4548 (an outcome row for a `review-homelab-*` session). #4465 verdict: seat advised HOLD — two acid-test legs
+  unmet (outcome recorded on a streaming ride — possible since #4548; a full-node drain, wk-01 the clean pick) + a few
+  clean days; the operator has no HA panels to read → #4552 (gateway observability design: HA row, live tier → rail/model
+  table, spend from the gateway) is the gateway island's. Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match`
+  1, score ~4 (#4497). Exporter job series ~1300 (983 on 12-14); maxRunners 12 under a weekday burst (12-14: peak 9).
   OPERATOR, open: none from this session's list (Cloudflare, GitHub applies, governance edits, both loop rulings done).
 - **⚑ PICKUP (2026-12-13 — second-jail handoffs 12-11 → 12-12 filed; detail in TICK-LOG 12-11/12-12).** SEAT: Goal #4409
   (Islands dashboard) — publisher scheduled (#4482, 12-13); left: its verdict, "Pipeline read — age" < 30 min over the scheduled runs. Retro: check the 05:00Z sittings cut
