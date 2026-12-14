@@ -36,7 +36,7 @@ judged PER PATH (`docs/agents/iac-lane.md` §The platform lane) rather than per 
   changed line keeps full escape/governance semantics, and the marker lines themselves are
   still ordinary review content (a sentinel-shaped line inside a heredoc/string is code).
 - **A hand-edited chart or image pin** outside the deploy pipeline (ADR-084), unless the PR says
-  why. `targetRevision:` and `agents/images.env` move via bump PRs.
+  why. `targetRevision:` and the agent-images Component (`argocd/components/agent-images/`) move via bump PRs.
 - **A manifest that does not validate**, or a PR claiming green without saying WHICH lints ran —
   there is no single `devbox run ci` here, so "CI green" is not a meaningful claim on its own.
 - **A `prune: true` Application edit that deletes a service** without its data story (PVCs,

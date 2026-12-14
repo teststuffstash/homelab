@@ -43,9 +43,9 @@ classes:
     name: In-cluster images, GitOps
     extract: images_gitops
     where: "`image:` in `argocd/resources/**/*.yaml` + `agents/coordinator/*.yaml` (third-party refs; first-party = class 3)"
-    manager: "kubernetes (`managerFilePatterns` over `argocd/resources/**/*.yaml` since 2026-10-04) / none for `agents/coordinator/*.yaml` (codeowner-gated `/agents/`, kept out of the pattern) or agents/images.env (class 3)"
+    manager: "kubernetes (`managerFilePatterns` over `argocd/resources/**/*.yaml` since 2026-10-04) / none for `agents/coordinator/*.yaml` (codeowner-gated `/agents/`, kept out of the pattern) or argocd/components/agent-images/images.env (class 3)"
     proof_head_prefixes: ["renovate/"]
-    proof_paths: ["argocd/resources/", "agents/coordinator/", "agents/images.env"]
+    proof_paths: ["argocd/resources/", "agents/coordinator/", "argocd/components/agent-images/"]
     proposer: {status: ok, text: "Renovate `kubernetes` manager over `argocd/resources/**` (renovate-global.json, 2026-10-04): digest → `automerge`, patch/minor → `deps-review`, majors → the un-armed catch-all; first-party `ghcr.io/teststuffstash/**` refs disabled (class 3's deploy-pin PR owns them). `agents/coordinator/*.yaml` is outside the pattern (`/agents/` is codeowner-gated — a PR there would park on the human the lane removes; no third-party ref lives there today)"}
     merge_gate: {status: ok, text: "digest → `automerge` (reflex), version minor → `deps-review`, major → un-armed (renovate-global.json)"}
     deploy_edge: {status: ok, text: "ArgoCD auto-sync of the manifest — path-scoped per resource dir"}
@@ -56,10 +56,10 @@ classes:
   - id: 3
     name: First-party images
     extract: first_party_images
-    where: "`agents/images.env` (agent-base, agent-coordinator) + every `image: ghcr.io/teststuffstash/…` or `registry.teststuff.net/agent-…` ref the deploy-pin sweep must reach (`argocd/**`, `agents/coordinator/*.yaml`)"
+    where: "`argocd/components/agent-images/` (agent-base, agent-coordinator: images.env + the kustomize Component every in-cluster consumer lists, FU-328) + every `image: ghcr.io/teststuffstash/…` or `registry.teststuff.net/agent-…` ref the deploy-pin sweep must reach (`argocd/**`, `agents/coordinator/*.yaml`)"
     manager: "n/a — the deploy-pin PR (ADR-084); Renovate never touches our own artifacts (a `2026.<m>.<d>-g<sha>` tag does not order)"
     proof_head_prefixes: ["deploy/", "runner-image-pin"]
-    proof_paths: ["agents/images.env", "argocd/platform/arc-runners", "agents/coordinator/", "argocd/resources/agent-gateway/"]
+    proof_paths: ["argocd/components/agent-images/", "agents/images.env", "argocd/platform/arc-runners", "agents/coordinator/", "argocd/resources/agent-gateway/"]
     proposer: {status: ok, text: "the image repo's `deploy-pin` job (agent-runtime → agent-base, agent-coordinator), `runner-image.yaml` (arc-runner) and `gateway-image.yaml` (agent-gateway — the kustomize `newTag` in argocd/resources/agent-gateway/, `deploy/agent-gateway`) open `deploy/*` / `runner-image-pin` PRs; weekly `schedule` rebuilds since 2026-09-27"}
     merge_gate: {status: ok, text: "`automerge`+`dependencies` → automerge stamp (MP-T15) → CI-green auto-merge (`pin-only-lint` guards the diff shape)"}
     deploy_edge: {status: ok, text: "ArgoCD auto-sync; the deploy-pin sweep bumps every mirrored literal by git-grep (images.env header) — a ref with a DIFFERENT tag than images.env is one the sweep missed (⚠ on the row)"}
@@ -214,7 +214,7 @@ classes:
   - id: 14
     name: Router firmware (OPNsense)
     extract: opnsense_firmware
-    where: "nothing pinnable — the mirror serves only each series' head; git declares the SERIES: `scripts/opnsense-test-vm-bootstrap.sh` `SERIES` (the SERIES, `26.7` — never a point: the bootstrap converges on whatever head the mirror serves, #2501 after two head moves broke every build) and `NANO_VERSION` = `tofu/opnsense-test.tf` `var.opnsense_test_nano_version` (the birth image, one nano per major). Inside a series the policy is latest; the live build is a reading, not a pin (docs/opnsense-test-vm.md §The official update path)"
+    where: "nothing pinnable in git — the mirror's `latest` serves only each series' head (each release also keeps a frozen `MINT/<release>` repo, which the rebuild drill builds prod's LIVE-READ release from, OPN_TEST_POINT — no git pin); git declares the SERIES: `scripts/opnsense-test-vm-bootstrap.sh` `SERIES` (the SERIES, `26.7` — never a point: the test VM converges on whatever head the mirror serves, #2501 after two head moves broke every build) and `NANO_VERSION` = `tofu/opnsense-test.tf` `var.opnsense_test_nano_version` (the birth image, one nano per major). Inside a series the policy is latest; the live build is a reading, not a pin (docs/opnsense-test-vm.md §The official update path)"
     manager: "none — no Renovate, by ruling (operator 2026-09-29: the official update path; `opnsense/core` tags precede packages and hotfix `_N` builds have no tag)"
     proof_head_prefixes: []
     proof_paths: []
@@ -284,16 +284,16 @@ classes:
   - id: 19
     name: Backup Garage LXC (the Longhorn/CNPG backup target)
     extract: garage_backup
-    where: "`ansible/group_vars/garage_backup.yml` — `garage_version` + `garage_sha256` (a static musl binary for CT 220 `backup-garage` @ 192.168.2.73, docs/longhorn-backup.md; FU-299); kept in lockstep with the vendored in-cluster chart's `appVersion` (argocd/charts/garage) by the group_vars comment alone"
-    manager: "none — a hand bump; no Renovate manager reads these group_vars literals"
-    proof_head_prefixes: []
-    proof_paths: []
-    proposer: {status: human, text: "a hand edit, normally beside the in-cluster Garage bump (class 20; the lockstep comment in the group_vars file) — nothing proposes it and nothing checks the two agree"}
-    merge_gate: {status: human, text: "a human authors it (no proposer); the bot review is the only reader — `/ansible/` is unowned since the ADR-128 trial; no `ci` step exercises the playbook"}
-    deploy_edge: {status: gap, text: "a human `ansible/garage-backup.yml` re-run (idempotent, docs/longhorn-backup.md) — a merge deploys nothing, and nothing records the version the LXC runs. Unproposed, so no armed drift (S9); the box as the ansible applier (ADR-152, ROADMAP §Deploy paths) would take it with Matchbox"}
-    detector: {status: gap, text: "liveness only — `LonghornBackupTargetDown` (blackbox `/health`) and `LonghornBackupStale` (argocd/resources/longhorn-backup/) fire on a broken target, never on a git-vs-live version split"}
-    revert: {status: human, text: "`git revert` + the playbook re-run; the backups themselves are the data at stake — a Garage downgrade across a metadata-format change is not a revert"}
-    canary: {status: human, text: "the in-cluster Garage runs the same release first (lockstep comment) — the de-facto canary for the binary; the LXC itself has no second instance"}
+    where: "`ansible/group_vars/garage_backup.yml` — `garage_version` + `garage_sha256` (a static musl binary for CT 220 `backup-garage` @ 192.168.2.73, docs/longhorn-backup.md; FU-299); held to the vendored in-cluster chart's pin (class 20) by `scripts/vendor-garage-chart.sh`, which rewrites both lines and whose `--verify` reds a split"
+    manager: "none of its own — `scripts/vendor-garage-chart.sh` (class 20's `postUpgradeTasks` command) rewrites the two lines on the Garage bump's Renovate branch: the version to the new tag, the sha256 from the downloaded binary (a failed fetch fails the command). Renovate commits the rewrite only once `ansible/group_vars/garage_backup.yml` is in that rule's `fileFilters` (renovate-global.json, operator-direct)"
+    proof_head_prefixes: ["renovate/"]
+    proof_paths: ["ansible/group_vars/garage_backup.yml"]
+    proposer: {status: ok, text: "rides class 20's Renovate PR (homelab#4464, 2026-12-13): the vendor script rewrites version + sha256 on the branch. Proof pending — no `renovate/` PR has moved the lines yet; until the `fileFilters` line lands the branch is born without the rewrite and `--verify` reds it, so a split cannot merge"}
+    merge_gate: {status: human, text: "class 20's gate — the rewrite is IN the Garage bump PR (patch → `deps-review`, armed; minor → un-armed, a human merges in an attended window). `argocd-validate-pins` (required `ci`, its `vendor-garage-chart.sh --verify` leg) reds any `garage_version` ≠ `GARAGE_CHART_TAG`, so git cannot carry a split"}
+    deploy_edge: {status: ok, text: "the box applies it (`policy/mgmt/plan-input.yaml` `apply_ansible.garage_backup`, `mode: on` from 2026-12-13, operator — the merge attended; `mgmt/scripts/mgmt-ansible.sh`, docs/management-box.md §Ansible applies): `--check --diff` of master, the drift refusal, window + ⚓ lease → apply (the role snapshots the metadata before a binary change) → confirm (a second `--check` changed=0 + `/health` + the `garage` unit). The first bracket is homelab#4464's merge — unproven until it CONFIRMS"}
+    detector: {status: ok, text: "`GarageBackupVersionSkew` (the backup's `garage_build_info` version not run in-cluster for 6h — scraped by argocd/resources/longhorn-backup/scrapeconfig.yaml) + its own belt `GarageBackupMetricsAbsent` (argocd/resources/garage-alerts). Replayed 2026-12-13 on live data: the LXC v2.3.0 against in-cluster v2.5.0/v2.6.0 for 7 days → fires. The box belt's `check_ansible` adds the play's `--check` each tick (drift = `MgmtBeltCheckFailing`)"}
+    revert: {status: human, text: "`git revert` + the box's apply of the revert — but a Garage minor can be one-way (v2.5.0's notes: no downgrade), so the rollback across one is the metadata snapshot the role takes under the OLD binary before each binary change (`/var/lib/garage/pre-upgrade/<old version>-<snapshot>`) plus the old binary, by hand; writes since are lost; a human decides"}
+    canary: {status: human, text: "the in-cluster Garage runs the same release first (class 20 deploys on merge; the backup follows via the same PR's box apply) — the de-facto canary for the binary; the LXC itself has no second instance"}
 
   - id: 20
     name: In-cluster Garage (the vendored chart)

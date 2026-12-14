@@ -2,15 +2,21 @@
 # Logic in roles/garage-backup; values here. See docs/longhorn-backup.md.
 
 # --- SSH connection (root via the Proxmox seed key, outside the repo — as Matchbox) ---
+# The jail's wallet cache is the default; the management box's apply + belt units set PVE_SSH_KEY to
+# its provisioned copy (the box applies this play: policy/mgmt/plan-input.yaml apply_ansible.garage_backup,
+# docs/management-box.md §"Ansible applies — Matchbox first"; group_vars/matchbox.yml is the sibling).
 ansible_user: root
-ansible_ssh_private_key_file: /home/node/.claude/homelab-pve-ssh/id_ed25519
+ansible_ssh_private_key_file: "{{ lookup('ansible.builtin.env', 'PVE_SSH_KEY') | default('/home/node/.claude/homelab-pve-ssh/id_ed25519', true) }}"
 ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
 
 # --- garage ---
-# Kept in lockstep with the in-cluster Garage (the pin in scripts/vendor-garage-chart.sh) so one CLI and one
-# set of operational notes (docs/garage.md) covers both. The musl build is a static binary.
-garage_version: v2.3.0
-garage_sha256: f98d317942bb341151a2775162016bb50cf86b865d0108de03eb5db16e2120cd
+# LOCKSTEP with the in-cluster Garage (GARAGE_CHART_TAG in scripts/vendor-garage-chart.sh) so one CLI and
+# one set of operational notes (docs/garage.md) covers both — ENFORCED, not a convention: that script
+# rewrites garage_version + garage_sha256 (the hash of the binary at garage_url) on every Garage bump,
+# Renovate's included, and its `--verify` leg (argocd-validate-pins in `ci`) reds any split. Never
+# hand-edit these two lines; the box applies the play on merge. The musl build is a static binary.
+garage_version: v2.6.0
+garage_sha256: c270bd65431ca32f0b0d5df23bab71e3b64a08517fdf9037968f146ed17c51c7
 garage_url: "https://garagehq.deuxfleurs.fr/_releases/{{ garage_version }}/x86_64-unknown-linux-musl/garage"
 garage_dir: /var/lib/garage
 # Layout capacity: what Garage may promise, below the LXC's 400 G thin rootfs (OS + LMDB headroom).
@@ -30,3 +36,4 @@ garage_buckets:
   - cnpg-forgejo
   - cnpg-monitoring
   - cnpg-oracle-fleet
+  - cnpg-agent-egress

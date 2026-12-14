@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -24,6 +26,9 @@ LIST = "pr-list.json"
 COMMITS = "pr-view-3557.commits,reviews.json"
 EDITED = "api.graphql.a904c9bffcad.json"
 WORKER = "app/homelab-agents-1234"
+PULL = "api.pulls.3557.json"
+SOURCE = "api.issues.3491.json"
+NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
 NEWEST_CONTENT_OID = "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4"
 FAULTS = {
     "the open list read fails": LIST,
@@ -64,8 +69,16 @@ def _heads(r) -> list[str]:
     return [" ".join(a) for a in r.argvs]
 
 
+def run_entry(w: World, argv: list[str], facts: dict | str = NO_ONE):
+    """One run of an entry with a facts file: `facts` is the object the file holds, or the file's text."""
+    with tempfile.TemporaryDirectory() as t:
+        f = Path(t) / "facts.json"
+        f.write_text(facts if isinstance(facts, str) else json.dumps(facts))
+        return w.run([*argv, "--facts", str(f)], scrub=("WORKER_AUTHOR",))
+
+
 def run(w: World):
-    return w.run(ARGV, scrub=("WORKER_AUTHOR",))
+    return run_entry(w, ARGV)
 
 
 @rule("SCAN-CLAUSE-PR")
@@ -87,10 +100,11 @@ def test_changes_requested_entry(world, author, head, labels, newest_content_com
 FIX_ROUND = ("worker", "as recorded", "as recorded", "as recorded", "before the verdict", "none")
 
 
-def test_fix_round_makes_four_calls():
+def test_fix_round_makes_seven_calls_the_pull_read_the_source_issue_read_then_the_comments_read():
     r = run(build(*FIX_ROUND))
     flat = _heads(r)
-    assert len(flat) == 4
+    assert len(flat) == 7
+    assert flat[4:] == [f"api repos/{REPO}/pulls/3557", f"api repos/{REPO}/issues/3491", f"api repos/{REPO}/issues/3557/comments?per_page=100"]
     assert flat[0].startswith(f"pr list --repo {REPO} --state open --limit 100 --json ")
     assert flat[1] == f"pr view 3557 --repo {REPO} --json commits,reviews"
     assert flat[2] == f"api repos/{REPO}/pulls/3557/commits?per_page=100"

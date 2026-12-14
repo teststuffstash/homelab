@@ -32,7 +32,18 @@ export REPO="$REAL"
 eq groups-role "matchbox" "$(printf 'ansible/roles/matchbox-proxydhcp/tasks/main.yml\n' | ans_groups_touched "$POL")"
 eq groups-play "matchbox" "$(printf 'docs/x.md\nansible/matchbox-talos-assets.yml\n' | ans_groups_touched "$POL")"
 eq groups-vars "matchbox" "$(printf 'ansible/group_vars/matchbox.yml\n' | ans_groups_touched "$POL")"
-eq groups-inventory "matchbox" "$(printf 'ansible/inventory.yml\n' | ans_groups_touched "$POL")"
+# the shared inventory is in BOTH ssh groups' paths (matchbox, garage_backup — policy order), not the router's
+eq groups-inventory "matchbox garage_backup" "$(printf 'ansible/inventory.yml\n' | ans_groups_touched "$POL" | tr '\n' ' ' | sed 's/ $//')"
+# the backup Garage LXC (the second admitted group): its play, role, vars — and a Garage pin bump's
+# group_vars rewrite (scripts/vendor-garage-chart.sh) — select it alone
+eq groups-garage-role "garage_backup" "$(printf 'ansible/roles/garage-backup/tasks/main.yml\n' | ans_groups_touched "$POL")"
+eq groups-garage-vars "garage_backup" "$(printf 'scripts/vendor-garage-chart.sh\nansible/group_vars/garage_backup.yml\n' | ans_groups_touched "$POL")"
+eq groups-garage-play "garage_backup" "$(printf 'ansible/garage-backup.yml\n' | ans_groups_touched "$POL")"
+# the lease ConfigMap name is RFC 1123: a group key's `_` becomes `-` (the 2026-12-13 garage_backup
+# first apply refused "lease not created"); a plain key is unchanged
+eq lease-name-underscore "upgrade-lease-ansible-garage-backup" "$(ans_lease_name garage_backup)"
+eq lease-name-plain "upgrade-lease-ansible-matchbox" "$(ans_lease_name matchbox)"
+has lease-name-rfc1123 '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' "$(ans_lease_name garage_backup)"
 eq groups-tofu-only "" "$(printf 'tofu/main.tf\nansible/pve-upgrade.yml\n' | ans_groups_touched "$POL")"
 eq groups-once "1" "$(printf 'ansible/matchbox.yml\nansible/roles/matchbox/tasks/main.yml\n' | ans_groups_touched "$POL" | grep -c .)"
 printf 'roots: [\n' >"$T/bad.yaml"

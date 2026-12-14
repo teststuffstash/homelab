@@ -240,7 +240,7 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
 else
   LOOP_FETCH=""
 fi
-[ -f "$HERE/images.env" ] && . "$HERE/images.env" # pinned agent image versions (no :latest)
+[ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)
 IMAGE="${COORDINATOR_IMAGE:-${AGENT_COORDINATOR_IMAGE:-registry.teststuff.net/agent-coordinator:latest}}"
 POD="coordinator-$(date -u +%H%M%S)"
 # Janitor pods are date-keyed: a second run the same day collides on create — natural daily dedup.

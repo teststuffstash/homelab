@@ -986,8 +986,9 @@ tofu roots, off the loops' shared lock (no tofu state is touched).
    target check reads changed=0.
 4. **Begin** — a stale lease of this group is a STOP (its actor died); a declared window
    (`agents/seat-window.sh`: the reconciler and the apply loop wait it out — a netboot reinstall never
-   races a Matchbox converge) and `agent-coordinator/upgrade-lease-ansible-<group>` (subject
-   `ansible/<group>`, from = the confirmed sha, to = master, `expected-end` = begin + `cap_min`).
+   races a Matchbox converge) and `agent-coordinator/upgrade-lease-ansible-<group>` — the group key with `_` → `-`, an RFC 1123
+   name (`ans_lease_name`: `garage_backup` → `upgrade-lease-ansible-garage-backup`) — (subject
+   `ansible/<group>` as written, from = the confirmed sha, to = master, `expected-end` = begin + `cap_min`).
 5. **Apply** — the plays the target `--check` MEASURED as changed, in order, each under
    `MGMT_ANSIBLE_TIMEOUT` (900 s); the rest are converged by that read (a 0-diff DHCP script would still
    wipe and re-add — the first BACKUP converge restarted Kea on the standby for nothing).
@@ -1007,7 +1008,7 @@ lease, no window, no status; the span still stamps. Metrics (textfile, job `mgmt
 refused | stopped) and `mgmt_apply_ansible_would_change{group}`. **Clearing a stop**: read the record
 (`ansible-stopped` names the dir under `/var/lib/mgmt/apply/ansible/`: `summary.txt`, one log per play
 and phase), then `rm /var/lib/mgmt/apply/ansible-stopped`, `kubectl -n agent-coordinator delete cm
-upgrade-lease-ansible-<group>`, `devbox run maint -- close --id <window>`.
+upgrade-lease-ansible-<group>` (the group key with `_` → `-`: `upgrade-lease-ansible-garage-backup`), `devbox run maint -- close --id <window>`.
 
 **The standing-refusal re-read.** Every group refusal whose truthful end is the group reading clean —
 `ansible-live-drift`, `ansible-check-failed`, `ansible-unreachable`, `ansible-pair-unhealthy`, a runner or
@@ -1041,6 +1042,17 @@ that run, 2026-11-12).
 **Credentials.** Nothing new: the Matchbox plays ssh as root with the Proxmox seed key — the jail's
 `~/.claude/homelab-pve-ssh/id_ed25519`, the box's provisioned copy `/var/lib/mgmt/pve-ssh/id_ed25519`
 (`PVE_SSH_KEY` on the apply and belt units; `ansible/group_vars/matchbox.yml` defaults to the jail path).
+
+**The second group: the backup Garage LXC** (`apply_ansible.garage_backup`, `mode: on` from the start —
+operator 2026-12-13, the first merge attended). Same bracket, same ssh identity
+(`group_vars/garage_backup.yml` reads `PVE_SSH_KEY` as matchbox's does), one play
+(`ansible/garage-backup.yml`). Its version is the in-cluster Garage's (`scripts/vendor-garage-chart.sh`
+rewrites it, `ci` reds a split — [`dependency-upgrades.md`](dependency-upgrades.md) class 19), so a
+Garage bump is one span for both. Two differences from Matchbox: the role snapshots the metadata under
+the running binary before a binary change (a minor can be one-way; the copy lands in
+`/var/lib/garage/pre-upgrade/`), and the restart gaps the S3 target for Longhorn and CNPG for seconds,
+so the window graces `LonghornBackupTargetDown` and `GarageBackupMetricsAbsent`. Confirm = a second
+`--check` changed=0 + `:3903/health` + the `garage` unit. `GarageBackupVersionSkew` is the belt behind it.
 
 ### Router config converge — BACKUP-only
 
@@ -1331,6 +1343,7 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Helm release apply, longhorn (restore point + ordered engine moves + the HOLD for 1-replica volumes) | unattended (policy row); majors stay a human merge by ruling | 2026-10-11 | longhorn 1.13.0 (#2487): chart bracket CONFIRMED 07:17:46Z, `mgmt-helm-engines` 42/42 moves, 9 holds, CONFIRMED 09:00:14Z. Records `s3://helm-evidence/20261011T07*-box-longhorn-*`; the two breakage records are in §Helm release applies | — |
 | The box verdict as a gate (apply, reconcile, helm) | unattended (always on) | 2026-10-10 (the read) | §The box verdict; the gates have met no real DOWN — harness only | the first real DOWN |
 | Matchbox (`ansible/matchbox*.yml`; `apply_ansible.matchbox`, §Ansible applies) | unattended (`mode: on`) | 2026-10-26 | #2950: proxydhcp=2 + ipxe-tftp=1 applied 23:14:12Z, confirm clean, health ok, lease + window closed | — |
+| Backup Garage LXC (`ansible/garage-backup.yml`; `apply_ansible.garage_backup`, §Ansible applies) | unattended by policy (`mode: on` from 2026-12-13) | — | `mgmt-ansible-test.sh` classifier rows; the play `--check`-clean against live 2026-12-13 (v2.3.0 → changed=0; v2.6.0 → the binary + restart) | the first bracket: homelab#4464's merge, attended |
 | Router config converge, CARP BACKUP (`apply_ansible.opnsense`, §Router config converge — BACKUP-only) | unattended by policy (`mode: backup-only`); the 2026-10-31 drift refusal ended 2026-11-17 | 2026-10-27 | #2955 CONFIRMED on opnsense-pve; the 2026-10-31 and 2026-11-08 spans REFUSED `ansible-live-drift` (kea-dhcp.py on the BACKUP), cleared 2026-11-17 by the seat's converge of both nodes + `ansible-confirmed-opnsense` seeded to 7126007a (refusal subjects 0 since 23:24Z; `mgmt_apply_ansible_would_change{group="opnsense"}` 0, read 2026-11-23). The node-local restore FIRING is proven on test VM 9110 only | the next router-play change on master — the first confirmed span since 2026-10-27 |
 | Router config converge, CARP MASTER (`scripts/opnsense-router-node.sh converge <node>`) | manual: seat-run per node in a window | 2026-11-17 (seat, both nodes — not a box capability) | the test VM + the weekly rebuild drill are its test surfaces (FU-297) | ADR-152 program step 3's rolling part (through `carp-maintenance` with the dead-man) — ROADMAP §Deploy paths; not ruled, not built |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |

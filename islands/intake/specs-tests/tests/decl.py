@@ -4,7 +4,11 @@
 - `agents/coordinator/island-intake-argo.yaml` — the sitting's ServiceAccount and token Secret;
 - `agents/coordinator/*.yaml` — the ExternalSecret → GithubAccessToken chain that mints that Secret;
 - `docs/github-apps.yaml` — the declared App permissions;
-- `argocd/resources/agent-gateway/policy.json` — the gateway's `callers` map.
+- `argocd/resources/agent-gateway/policy.json` — the gateway's `callers` map;
+- `agents/coordinator/garage-workspace.yaml` (any `agents/coordinator/*.yaml` `Workspace`) — the transcripts
+  keys' `garage_bucket_permission`s, read with the HCL block reader;
+- `agents/coordinator/egress-cnp.yaml` — the egress policy that selects the workflow's pods;
+- `islands/intake/scripts/sitting.sh` — the LIVE READS addresses of Alertmanager and Prometheus.
 
 YAML goes through `yq` (the jail and the CI python carry no yaml module). Every reader is strict:
 a record that is not where the page says it is raises, it never answers empty.
@@ -24,6 +28,8 @@ MANIFEST = REPO / "agents" / "coordinator" / "island-intake-argo.yaml"
 MINT_DIR = REPO / "agents" / "coordinator"
 APPS = REPO / "docs" / "github-apps.yaml"
 POLICY = REPO / "argocd" / "resources" / "agent-gateway" / "policy.json"
+EGRESS = REPO / "agents" / "coordinator" / "egress-cnp.yaml"
+SITTING_SH = REPO / "islands" / "intake" / "scripts" / "sitting.sh"
 
 LEVELS = {"read": 1, "write": 2}
 
@@ -349,3 +355,65 @@ def secret_consumers(secret: str) -> list[str]:
 
 def gateway_callers() -> dict[str, dict]:
     return json.loads(POLICY.read_text(encoding="utf-8"))["callers"]
+
+
+def env_secret_refs(workflow: dict, env: str) -> set[tuple[str, str]]:
+    """The `(secretKeyRef.name, secretKeyRef.key)` pairs of every `<env>` entry of the workflow."""
+    out = {(n["valueFrom"]["secretKeyRef"]["name"], n["valueFrom"]["secretKeyRef"]["key"])
+           for n in _walk(workflow) if n.get("name") == env and "valueFrom" in n}
+    if not out:
+        raise RuntimeError(f"the island-intake workflow carries no secret-ref {env} env entry")
+    return out
+
+
+def env_values(workflow: dict, env: str) -> set[str]:
+    """The `value`s of every `<env>` entry of the workflow."""
+    out = {n["value"] for n in _walk(workflow) if n.get("name") == env and "value" in n}
+    if not out:
+        raise RuntimeError(f"the island-intake workflow carries no valued {env} env entry")
+    return out
+
+
+def workspaces_writing(secret: str) -> list[tuple[dict, Block]]:
+    """Every `Workspace` under agents/coordinator/*.yaml whose `writeConnectionSecretToRef` names `secret`,
+    with its inline `module` parsed into a root Block."""
+    out = []
+    for f in sorted(MINT_DIR.glob("*.yaml")):
+        for d in yaml_docs(f):
+            if d.get("kind") != "Workspace":
+                continue
+            if d.get("spec", {}).get("writeConnectionSecretToRef", {}).get("name") != secret:
+                continue
+            module = d["spec"]["forProvider"]["module"]
+            root = Block("file", [str(f)])
+            _parse_body(_strip_comments(module) + "\n}", 0, root)
+            out.append((d, root))
+    return out
+
+
+def egress_policies() -> list[dict]:
+    """The CiliumNetworkPolicy documents of agents/coordinator/egress-cnp.yaml."""
+    docs = [d for d in yaml_docs(EGRESS) if d.get("kind") == "CiliumNetworkPolicy"]
+    if not docs:
+        raise RuntimeError(f"{EGRESS}: no CiliumNetworkPolicy document")
+    return docs
+
+
+def _live_read(prefix: str) -> str:
+    lines = [ln for ln in SITTING_SH.read_text(encoding="utf-8").splitlines() if ln.startswith(prefix)]
+    if len(lines) != 1:
+        raise RuntimeError(f"{SITTING_SH}: expected one line starting {prefix!r}, found {len(lines)}")
+    m = re.search(r"http://\S+", lines[0])
+    if not m:
+        raise RuntimeError(f"{SITTING_SH}: no http:// URL on the {prefix!r} line")
+    return m.group(0)
+
+
+def live_read_alertmanager() -> str:
+    """The URL on the LIVE READS line `- Alertmanager: curl -s …`."""
+    return _live_read("- Alertmanager: curl -s ")
+
+
+def live_read_prometheus() -> str:
+    """The URL on the LIVE READS line `- Prometheus: curl -sG …`."""
+    return _live_read("- Prometheus: curl -sG ")

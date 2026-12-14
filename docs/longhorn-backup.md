@@ -10,7 +10,7 @@ downgraded, so **restore is the only rollback** a bad Longhorn upgrade has.
 
 ## The target
 
-A **single-node Garage v2.3.0** in an unprivileged LXC, **CT 220 `backup-garage` @ `192.168.2.73`
+A **single-node Garage, the in-cluster release** (lockstep — below) in an unprivileged LXC, **CT 220 `backup-garage` @ `192.168.2.73`
 on nx-02**. Its rootfs is 400 G thin on nx-02's 700 G SA400 `local-lvm` pool. S3 is on `:3900`,
 `/health` and `/metrics` are on `:3903`. One bucket + one key of the same name per consumer
 (`ansible/group_vars/garage_backup.yml`): `longhorn-backup`, the `cnpg-<ns>` stores, and
@@ -20,12 +20,13 @@ on nx-02**. Its rootfs is 400 G thin on nx-02's 700 G SA400 `local-lvm` pool. S3
 | Piece | Home |
 |---|---|
 | the LXC | `tofu/provisioning/backup-target.tf` — the root that survives a cluster wipe, like Matchbox |
-| Garage (binary, config, layout, bucket, key) | `ansible/garage-backup.yml` → `roles/garage-backup` (idempotent; re-run converges) |
+| Garage (binary, config, layout, bucket, key) | `ansible/garage-backup.yml` → `roles/garage-backup` (idempotent; re-run converges), applied by the management box on merge (`apply_ansible.garage_backup`, [`management-box.md`](management-box.md) §"Ansible applies — Matchbox first") |
+| the version | `garage_version` + `garage_sha256` in the group_vars, held to the in-cluster pin: `scripts/vendor-garage-chart.sh` rewrites both on every Garage bump and its `--verify` (`ci`) reds a split; the role snapshots the metadata into `/var/lib/garage/pre-upgrade/` before a binary change (a minor can be one-way) — [`dependency-upgrades.md`](dependency-upgrades.md) class 19 |
 | BackupTarget `default` | `tofu/longhorn.tf` chart values `defaultBackupStore` (`s3://longhorn-backup@garage/`) |
 | credential Secret `longhorn-system/longhorn-backup-target` | ExternalSecret in `argocd/resources/longhorn-backup/` ← Infisical `LONGHORN_BACKUP_{KEY_ID,SECRET}` |
 | canonical key | wallet `longhorn-backup-key-id` / `longhorn-backup-secret` |
 | the daily job | RecurringJob `daily-backup` (02:00Z, retain 14, concurrency 2) — same dir; a volume joins via labels on its PVC (below) |
-| belts | `LonghornBackupTargetDown` (blackbox `/health`), `LonghornBackupStale` (newest backup > 36 h) — same dir, promtool-pinned |
+| belts | `LonghornBackupTargetDown` (blackbox `/health`), `LonghornBackupStale` (newest backup > 36 h) — same dir, promtool-pinned; the version belt `GarageBackupVersionSkew` + `GarageBackupMetricsAbsent` (`argocd/resources/garage-alerts/`) reads `garage_build_info` from this dir's `scrapeconfig.yaml` |
 
 **Why outside Longhorn.** The in-cluster Garage rides `longhorn-local-xfs`. A Longhorn failure
 would take the copies along with the originals.

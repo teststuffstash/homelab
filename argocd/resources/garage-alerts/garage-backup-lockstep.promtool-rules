@@ -1,0 +1,28 @@
+# Hand copy of the garage-backup-lockstep group from prometheusrule.yaml — re-copy after every expr
+# edit (the yq recipe in garage-disruption.promtool-rules, group name swapped; it does not round-trip
+# this header). Drift-pinned by scripts/prometheus-rules-lint.sh (expr+for per alert name).
+groups:
+  - name: garage-backup-lockstep
+    rules:
+      - alert: GarageBackupVersionSkew
+        expr: |
+          group by (version) (garage_build_info{job="garage-backup"})
+            unless on (version) group by (version) (garage_build_info{job="garage-metrics"})
+            and on () group(garage_build_info{job="garage-metrics"})
+        for: 6h
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: The backup Garage LXC runs {{ $labels.version }}, which the in-cluster Garage does not run
+          description: 'The Longhorn/CNPG backup target (CT 220 @ 192.168.2.73) and the in-cluster Garage have run different releases for 6h. Git declares one (`ci` holds ansible/group_vars/garage_backup.yml''s garage_version to GARAGE_CHART_TAG), so one side is not running master: compare both with garage_version (`count by (job, version) (garage_build_info)`). LXC on the old one → the box has not applied ansible/garage-backup.yml (apply_ansible.garage_backup): read the `management-apply` status on master and /var/lib/mgmt/apply/ansible/ on the box (a refusal names its reason; a STOP is MgmtAnsibleApplyStopped). In-cluster on the old one → the garage Application''s sync and StatefulSet roll (paused sync, PDB held closed, a pod not Ready). docs/longhorn-backup.md, docs/garage.md §Upgrading.'
+      - alert: GarageBackupMetricsAbsent
+        expr: |
+          absent(garage_build_info{job="garage-backup"})
+        for: 30m
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: The backup Garage's version is not scraped — GarageBackupVersionSkew is blind
+          description: garage_build_info{job="garage-backup"} has been absent for 30m, so the lockstep detector (GarageBackupVersionSkew) cannot fire. `up{job="garage-backup"}` 0 with LonghornBackupTargetDown firing = the LXC or its Garage is down (`pct status 220` on nx-02, then `systemctl status garage`); `up` 1 = the family is gone (a metric rename in a new release, or the keep rule in argocd/resources/longhorn-backup/scrapeconfig.yaml); no `up` series = the ScrapeConfig is not loaded (its `release` label).

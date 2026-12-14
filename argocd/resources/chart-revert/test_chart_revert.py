@@ -282,14 +282,19 @@ class HandleAlert(unittest.TestCase):
 
 # ── the image target (homelab#1988's base-image post-merge half, Part 7) ─────────────────────
 # The fixture is the REAL squash commit of #3040, the 2026-10-30 coordinator deploy-pin
-# (gh api repos/teststuffstash/homelab/commits/df99ff4a): four files, one tag moved everywhere.
+# (gh api repos/teststuffstash/homelab/commits/df99ff4a): four files, one tag moved everywhere —
+# re-laid onto the agent-images Component (FU-328): the pin pair moved from agents/images.env +
+# agents/coordinator/kustomization.yaml `newTag:` to argocd/components/agent-images/{images.env,
+# kustomization.yaml}, the latter one flow-style `- { name: <image>, newTag: <tag> }` line per image.
 # Expected values come from that diff and the predicate's contract (chart_revert.classify_image_commit
 # docstring): old = the removed tag, new = the added tag, memory line = `reverted-coordinator: <new>`.
 IMG = cr.TARGETS["AgentLoopWorkflowsFailing"]
-KUST = "agents/coordinator/kustomization.yaml"
+KUST = "argocd/components/agent-images/kustomization.yaml"
+ENVF = "argocd/components/agent-images/images.env"
 ISHA = "df99ff4a58ae1e0e31ff9b7cada5be41554de570"
 T_OLD, T_NEW = "2026.10.28-g950b7f0b8201", "2026.10.30-g4944d7039514"
 REF = "registry.teststuff.net/agent-coordinator"
+BASE_REF = "registry.teststuff.net/agent-base"
 
 
 def _img_patch(line_fmt):
@@ -297,8 +302,8 @@ def _img_patch(line_fmt):
 
 
 COMMIT_3040 = [
-    {"filename": KUST, "status": "modified", "patch": _img_patch("    newTag: {}")},
-    {"filename": "agents/images.env", "status": "modified", "patch": "@@ -17,7 +17,7 @@\n # agent-base — worker/fixer pods (agent-runtime's deploy-pin).\n AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.10.28-g2a1ab2455a9c.122\n # agent-coordinator — coordinator/reviewer/reflex pods (agent-coordinator's deploy-pin).\n" + f"-AGENT_COORDINATOR_IMAGE={REF}:{T_OLD}\n+AGENT_COORDINATOR_IMAGE={REF}:{T_NEW}\n # dind sidecar"},
+    {"filename": KUST, "status": "modified", "patch": _img_patch("  - {{ name: " + REF + ", newTag: {} }}")},
+    {"filename": ENVF, "status": "modified", "patch": "@@ -17,7 +17,7 @@\n # agent-base — worker/fixer pods (agent-runtime's deploy-pin).\n AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.10.28-g2a1ab2455a9c.122\n # agent-coordinator — coordinator/reviewer/reflex pods (agent-coordinator's deploy-pin).\n" + f"-AGENT_COORDINATOR_IMAGE={REF}:{T_OLD}\n+AGENT_COORDINATOR_IMAGE={REF}:{T_NEW}\n # dind sidecar"},
     {"filename": "argocd/resources/agentstack/composition.yaml", "status": "modified",
      "patch": "\n".join([_img_patch("                      image: " + REF + ":{}")] * 4)},
     {"filename": "argocd/resources/registry-cache/gc-mirrors.yaml", "status": "modified", "patch": _img_patch("              image: " + REF + ":{}")},
@@ -309,7 +314,7 @@ def alert_img(**labels):
     return alert(name="AgentLoopWorkflowsFailing", exported_namespace="agent-coordinator", **labels)
 
 
-def pr_img(number=3040, merged="2026-10-30T18:37:21Z", head="deploy/agent-coordinator", files=(KUST, "agents/images.env"), oid=ISHA):
+def pr_img(number=3040, merged="2026-10-30T18:37:21Z", head="deploy/agent-coordinator", files=(KUST, ENVF), oid=ISHA):
     return pr(number, merged, head, files, oid) | {"title": f"deploy: agent-coordinator {T_NEW} (#{number})"}
 
 
@@ -338,7 +343,7 @@ class ImageClassify(unittest.TestCase):
 
     def test_other_image_or_other_newtag_is_not_pin_only(self):
         # agent-base moving in the same commit is ANOTHER consumer's pin — outside this revert
-        base = COMMIT_3040 + [{"filename": "agents/images.env", "patch": "@@ -1 +1 @@\n-AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:a\n+AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:b"}]
+        base = COMMIT_3040 + [{"filename": ENVF, "patch": "@@ -1 +1 @@\n-AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:a\n+AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:b"}]
         with self.assertRaises(cr.Outcome):
             cr.classify_image_commit(base, IMG)
         # a newTag in ANOTHER kustomization (agent-gateway's) is not this image's pin
@@ -351,7 +356,7 @@ class ImageClassify(unittest.TestCase):
         split[3]["patch"] = split[3]["patch"].replace(T_NEW, "2026.10.31-gdeadbeef0000")
         with self.assertRaises(cr.Outcome):
             cr.classify_image_commit(split, IMG)
-        same = [{"filename": KUST, "patch": f"@@ -1 +1 @@\n-    newTag: {T_NEW}\n+    newTag: {T_NEW}"}]
+        same = [{"filename": KUST, "patch": f"@@ -1 +1 @@\n-  - {{ name: {REF}, newTag: {T_NEW} }}\n+  - {{ name: {REF}, newTag: {T_NEW} }}"}]
         with self.assertRaises(cr.Outcome):
             cr.classify_image_commit(same, IMG)
 
@@ -371,15 +376,21 @@ class ImageShapes(unittest.TestCase):
         self.assertEqual(body.splitlines()[-1], f"reverted-coordinator: {T_NEW}")
         self.assertIn(f"{T_NEW} → {T_OLD}", body)
 
-    def test_newtag_in_file(self):
-        self.assertEqual(cr.newtag_in_file(f"images:\n  - name: {REF}\n    newTag: {T_NEW}\n"), T_NEW)
+    def test_image_tag_in_file(self):
+        both = f"images:\n  # c\n  - {{ name: {REF}, newTag: {T_NEW} }}\n  # b\n  - {{ name: {BASE_REF}, newTag: 2026.12.7-gb }}\n"
+        self.assertEqual(cr.image_tag_in_file(both, REF), T_NEW)
+        self.assertEqual(cr.image_tag_in_file(both, BASE_REF), "2026.12.7-gb")
         with self.assertRaises(cr.RunError):
-            cr.newtag_in_file("images: []\n")
+            cr.image_tag_in_file("images: []\n", REF)
+        # the pre-FU-328 block shape is not the Component's pin line — fail closed, never misread
+        with self.assertRaises(cr.RunError):
+            cr.image_tag_in_file(f"images:\n  - name: {REF}\n    newTag: {T_NEW}\n", REF)
 
 
 class ImageRunner(FakeRunner):
     def read_file(self, path):
-        return f"images:\n  - name: {REF}\n    newTag: {self.master_pin}\n"
+        return (f"images:\n  # agent-coordinator\n  - {{ name: {REF}, newTag: {self.master_pin} }}\n"
+                f"  # agent-base\n  - {{ name: {BASE_REF}, newTag: 2026.12.7-g8adf6c117731.145 }}\n")
 
 
 IMG_HAPPY = {
@@ -425,6 +436,37 @@ class ImageHandleAlert(unittest.TestCase):
         s = dict(IMG_HAPPY)
         s["gh api repos/teststuffstash/homelab/commits/" + ISHA] = ok_json({"files": [{"filename": KUST, "patch": "@@ -1 +1,2 @@\n   - island-intake-argo.yaml\n+  - x.yaml"}]})
         self.assertEqual(cr.handle_alert(alert_img(), ImageRunner(s, master_pin=T_NEW), now=NOW_IMG, workdir="/tmp/x")[0], "not_pin_only")
+
+    def test_agent_base_pin_in_the_shared_file_is_passed_over(self):
+        # FU-328: the Component's file carries BOTH pins, so a newer agent-base deploy-pin touches
+        # it too. It names no coordinator tag → not this target's candidate; the older coordinator
+        # pin in the window is still found and reverted (pre-fix: the base pin was picked and the
+        # alert ended not_pin_only, leaving a broken coordinator pin in place).
+        bsha = "b" * 40
+        base_commit = [
+            {"filename": KUST, "patch": "@@ -1,3 +1,3 @@\n # agent-base\n-  - { name: " + BASE_REF + ", newTag: 2026.12.7-ga }\n+  - { name: " + BASE_REF + ", newTag: 2026.12.8-gb }"},
+            {"filename": ENVF, "patch": f"@@ -1 +1 @@\n-AGENT_BASE_IMAGE={BASE_REF}:2026.12.7-ga\n+AGENT_BASE_IMAGE={BASE_REF}:2026.12.8-gb"},
+        ]
+        s = dict(IMG_HAPPY)
+        s["gh pr list"] = ok_json([pr_img(), pr_img(3050, "2026-10-30T19:10:00Z", head="deploy/agent-base", oid=bsha)])
+        s["gh api repos/teststuffstash/homelab/commits/" + bsha] = ok_json({"files": base_commit})
+        r = ImageRunner(s, master_pin=T_NEW)
+        outcome, reason = cr.handle_alert(alert_img(), r, now=NOW_IMG, workdir="/tmp/x")
+        self.assertEqual(outcome, "reverted", reason)
+        self.assertIn(f"git revert --no-edit {ISHA}", [" ".join(c) for c in r.calls])
+        # … and with ONLY the base pin in the window there is no coordinator candidate at all
+        s["gh pr list"] = ok_json([pr_img(3050, "2026-10-30T19:10:00Z", head="deploy/agent-base", oid=bsha)])
+        r = ImageRunner(s, master_pin=T_NEW)
+        self.assertEqual(cr.handle_alert(alert_img(), r, now=NOW_IMG, workdir="/tmp/x")[0], "no_candidate")
+        self.assertFalse(any(c[:2] == ["git", "clone"] for c in r.calls))
+
+    def test_old_layout_newtag_line_is_not_a_pin(self):
+        # the pre-FU-328 `newTag:` block line no longer counts as the coordinator pin
+        old = [{"filename": KUST, "patch": _img_patch("    newTag: {}")}, *COMMIT_3040[1:]]
+        with self.assertRaises(cr.Outcome) as cm:
+            cr.classify_image_commit(old, IMG)
+        self.assertEqual(cm.exception.outcome, "not_pin_only")
+
 
 if __name__ == "__main__":
     unittest.main()

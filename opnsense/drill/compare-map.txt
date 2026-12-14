@@ -51,6 +51,9 @@ env    value       system/user[firmware]/password
 env    value       system/user[firmware]/apikeys
 env    value       system/user[firmware]/pwd_changed_at
 env    drill-only  filter/rule[FU-297: *]
+# the bootstrap's OPN_TEST_POINT: the drill builds from MINT/<prod's release> (docs/opnsense-test-vm.md
+# §The rebuild drill) — counts again the day prod itself carries a flavour
+env    *           system/firmware/flavour | prod:.=
 # ── (b) env: BGP peers — prod's are the cluster nodes, the drill's is its fake peer (drill-overrides.yml)
 env    prod-only   OPNsense/quagga/bgp/neighbors/neighbor[192.168.2.*]
 env    drill-only  OPNsense/quagga/bgp/neighbors/neighbor[192.168.1.2]

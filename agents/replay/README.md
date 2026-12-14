@@ -156,7 +156,7 @@ is stale, so it cannot drift the way the prose register did.
 | `_selftest/unrecorded-read` | actions | - | `-` | - |
 | `_selftest/wrong-expectation` | actions | - | `-` | - |
 | `adopted-not-queued-surfaces/adopted-not-queued-surfaces` | actions | - | `agents/coordinator-scan.sh` | - |
-| `agent-images-not-public` | suite | - | `agents/images.env` | - |
+| `agent-images-not-public` | suite | - | `argocd/components/agent-images/images.env` | - |
 | `agent-session-paginated-reviews` | actions | - | `agents/agent-session.sh` | - |
 | `arbitrate/belt-probe-fail` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `arbitrate/blocked-on-human-bot-comment-after` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -388,7 +388,7 @@ is stale, so it cannot drift the way the prose register did.
 | `hermeticity-audit` | table | - | `~` | - |
 | `image-volumes/absent` | actions | - | `agents/agent-session.sh` | - |
 | `image-volumes/resolve` | actions | - | `agents/agent-session.sh` | - |
-| `images-env-concurrent-pins` | suite | - | `agents/images.env` | - |
+| `images-env-concurrent-pins` | suite | - | `argocd/components/agent-images/images.env` | - |
 | `issue-body/issue-body` | suite | - | `-` | - |
 | `issue-derivation` | suite | - | `-` | - |
 | `item-class-batch/item-class-batch` | actions | - | `agents/coordinator-scan.sh` | - |

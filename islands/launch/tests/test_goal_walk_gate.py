@@ -5,24 +5,62 @@ from __future__ import annotations
 import pytest
 
 from gh_worlds import load_gh_world
-from launch.goal_walk import Refusal, Walk, walk
+from launch.directive import Deferral
+from launch.goal_walk import UNREADABLE_LINE, Refusal, Walk, walk
 from test_base_read_cases import parse_in_place
 from test_goal_walk_cases import CASE_IDS, CASES, ROWS
 
 REPO = "teststuffstash/homelab"
 
 
-def test_every_case_has_a_row_and_the_rest_are_uncased() -> None:
+def test_every_row_of_the_walk_has_its_case() -> None:
     import test_goal_walk_cases as mod
 
-    assert len(ROWS) == 5 and CASE_IDS == ["bucket-child", "direct-child"]
-    assert all(i in CASES for i in CASE_IDS)
-    for other in ("none-fallback", "unlabelled-budget", "child-with-budget-and-parent"):
-        assert other in {r.id.split(" ")[0] for r in ROWS} and other not in CASE_IDS
+    assert [r.id for r in ROWS] == CASE_IDS == ["bucket-child", "direct-child"]
     labelled = list(getattr(mod.test_walk, "pytestmark", []))
     assert any(m.name == "parametrize" and len(m.args[1]) == 2 and
                all(any(x.name == "rule" for x in p.marks) for p in m.args[1]) for m in labelled)
     assert all(CASES[i]["world"] == "homelab-278-parents" for i in CASE_IDS)
+
+
+def test_the_chain_cases_are_the_rows_of_the_table() -> None:
+    import test_goal_walk_chain_cases as mod
+
+    labelled = list(getattr(mod.test_a_chain_the_row_states, "pytestmark", []))
+    params = [p for m in labelled if m.name == "parametrize" for p in m.args[1]]
+    assert [p.id for p in params] == [r.id for r in mod.ROWS] == mod.CASE_IDS
+    assert all(any(x.name == "rule" for x in p.marks) for p in params)
+    assert len(set(mod.CASE_IDS)) == 6 and not set(mod.CASE_IDS) & set(CASE_IDS)
+    assert all(r["world"] == "launcher-vars" for r in mod.ROWS)
+    assert [r["rc?"] for r in mod.ROWS].count("continues") == 4
+    assert [r["rc?"] for r in mod.ROWS].count("0 (deferred)") == 2
+    assert parse_in_place("Budget", "o/r#1", mod.BUDGET_BODY)[:2] == (0, "8\n")
+    assert mod.answers_of("#91 (Budget:) → #62 (task/goal)") == [
+        {"number": 91, "labels": [], "body": mod.BUDGET_BODY},
+        {"number": 62, "labels": [{"name": "task/goal"}], "body": "x\n"}]
+    assert mod.calls_of("o/r", 5, [{"number": 7}, None]) == [
+        "GET /repos/o/r/issues/5/parent", "GET /repos/o/r/issues/7/parent"]
+
+
+def test_a_failed_parent_read_defers() -> None:
+    assert UNREADABLE_LINE == ("→ dispatch deferred — parent issue unreadable ({call}), "
+                               "cannot walk to the goal — the next pass retries")
+
+    def boom(call: str):
+        raise OSError("down")
+
+    assert walk("o/r", 1, boom, _fail) == Deferral(
+        0, UNREADABLE_LINE.format(call="GET /repos/o/r/issues/1/parent"))
+    seen: list[str] = []
+
+    def second(call: str):
+        seen.append(call)
+        if len(seen) == 1:
+            return {"number": 2, "labels": [], "body": "x"}
+        raise OSError("down")
+
+    assert walk("o/r", 1, second, parse_in_place) == Deferral(
+        0, UNREADABLE_LINE.format(call="GET /repos/o/r/issues/2/parent"))
 
 
 def _recording(calls: list[str]):

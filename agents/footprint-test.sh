@@ -172,9 +172,15 @@ expect_classify "codeowner-merge"  "agents"                  "agents/coordinator
 expect_classify "codeowner-merge"  "tofu-github"             "tofu/github/main.tf"
 expect_classify "machine-merge"    "tofu-cloudflare"         "tofu/cloudflare/dns.tf"
 
-# Carve-outs (unowned in CODEOWNERS — machine-merge)
-expect_classify "machine-merge"    "images-env"              "agents/images.env"
-expect_classify "machine-merge"    "kustomization"           "agents/coordinator/kustomization.yaml"
+# agents/coordinator/kustomization.yaml holds no pin since FU-328 (#4299), so its carve-out went:
+# the /agents/ owner reads it again (a new manifest registration is a human read)
+expect_classify "codeowner-merge"  "kustomization"           "agents/coordinator/kustomization.yaml"
+# Carve-outs (unowned in CODEOWNERS — machine-merge): the agent-images pin pair (FU-328), carved out
+# of the /argocd/components/ owner so the deploy-pin lane keeps auto-merging …
+expect_classify "machine-merge"    "images-env"              "argocd/components/agent-images/images.env"
+expect_classify "machine-merge"    "agent-images-pin"        "argocd/components/agent-images/kustomization.yaml"
+# … while the rest of the Component (the image fields every consumer rewrites) stays owned
+expect_classify "codeowner-merge"  "agent-images-paths"      "argocd/components/agent-images/image-paths.yaml"
 
 # Mixed footprint — highest tier wins
 expect_classify "codeowner-author" "mixed-author-wins"       "docs/agents/, .github/workflows/"

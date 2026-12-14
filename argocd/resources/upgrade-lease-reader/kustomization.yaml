@@ -19,10 +19,9 @@ configMapGenerator:
     files:
       - reader.sh
 
-# The tool image the lease chain already runs (kube-prometheus-stack-lease/hooks): bash + kubectl +
-# curl + jq + GNU date under the restricted security context. Pinned by hand to the tag
-# agents/coordinator/kustomization.yaml pins today; the deploy-pin job does not know this file, and a
-# stable tool image makes the drift harmless.
-images:
-  - name: registry.teststuff.net/agent-coordinator
-    newTag: 2026.10.10-gd303a3b5bd8d
+# The tool image the lease chain runs (kube-prometheus-stack-lease/hooks): bash + kubectl + curl +
+# jq + GNU date under the restricted security context. It rides the agent-coordinator pin through
+# the agent-images Component (FU-328) — cronjob.yaml names the image untagged, the Component
+# supplies the tag the deploy-pin last wrote, so this reader moves with every coordinator build.
+components:
+  - ../../components/agent-images

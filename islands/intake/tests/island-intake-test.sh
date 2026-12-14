@@ -597,10 +597,21 @@ fwd gateway
 
 # ── the CronWorkflow, structurally (the dig's FU-198 pins) ──────────────────────────────────────
 section "island-intake-argo.yaml — shape"
-CW='select(.kind == "CronWorkflow")'
+CW='select(.kind == "CronWorkflow" and .metadata.name == "island-intake")'
+# the file's second CronWorkflow: the Islands dashboard's publisher (Goal #4409's production leg)
+PW='select(.kind == "CronWorkflow" and .metadata.name == "island-intake-pipeline")'
+ypw() { yq -r "$PW | $1" "$YAML" | grep -v -e '^---$' -e '^$'; }
+{ [ "$(ypw '.spec.schedules | join("|")')" = '*/15 * * * *' ] && [ "$(ypw '.spec.concurrencyPolicy')" = Forbid ] \
+    && [ "$(ypw '.spec.workflowSpec.serviceAccountName')" = island-intake ] \
+    && [ "$(ypw '.spec.workflowSpec.templates[0].container.env[] | select(.name == "GH_TOKEN") | .valueFrom.secretKeyRef.name')" = intake-git ] \
+    && [ -n "$(ypw '.spec.workflowSpec.templates[0].container.env[] | select(.name == "PUSHGATEWAY") | .value')" ] \
+    && [ "$(ypw '.spec.workflowSpec.templates[0].synchronization // "none"')" = none ] \
+    && ypw '.spec.workflowSpec.templates[0].container.args[0]' | grep -qx 'exec bash islands/intake/scripts/pipeline-publish.sh' \
+    && [ -f "$REPO/islands/intake/scripts/pipeline-publish.sh" ]; } \
+  && ok "island-intake-pipeline: every 15 min, the intake identity and the Pushgateway, no semaphore; it runs pipeline-publish.sh from the clone" || bad "pipeline publisher" "$(ypw '.spec.schedules')"
 yqw() { yq -r "$CW | $1" "$YAML" | grep -v -e '^---$' -e '^$'; }
 [ "$(yqw '.spec.workflowSpec.synchronization // "none"')" = none ] && ok "no workflow-level semaphore" || bad "FU-198" "workflowSpec.synchronization set"
-[ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization != null) | .name')" = intake ] \
+[ "$(yqw '.spec.workflowSpec.templates[] | select(.synchronization.semaphores != null) | .name')" = intake ] \
   && ok "the semaphore sits on the intake LEAF" || bad "FU-198" "semaphore not on the leaf"
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .retryStrategy // "none"')" = none ] \
   && ok "the leaf carries no retryStrategy" || bad "FU-198" "leaf retries"
@@ -662,17 +673,20 @@ got="$(for f in "$CDIR"/*.yaml; do yq -r 'select(.kind == "ClusterRole" and (.me
         | .metadata.name as $n | .rules[] | .verbs[] | select(. != "get" and . != "list" and . != "watch") | $n + ":" + .' "$f"; done | nb | sort -u | tr '\n' ' ')"
 n="$(for f in "$CDIR"/*.yaml; do yq -r 'select(.kind == "ClusterRole" and (.metadata.name == "island-intake-read" or .metadata.name == "agent-read-infra" or .metadata.name == "agent-read-app")) | .metadata.name' "$f"; done | nb | grep -c .)"
 { [ -z "$got" ] && [ "$n" = 3 ]; } && ok "the three ClusterRoles it holds carry get/list/watch only" || bad "a write verb" "roles read: $n; $got"
-# the image: agent-base, untagged in the manifest; ONE kustomization entry carries the tag, as a one-line flow
-# mapping — a line that STARTS with `newTag:` is rewritten by the agent-coordinator deploy-pin with a coordinator tag
+# the image: agent-base, untagged in the manifest; the tag comes from the agent-images Component the
+# kustomization lists (FU-328) — ONE flow-style line there, rewritten by name by agent-runtime's
+# deploy-pin, equal to images.env's AGENT_BASE_IMAGE; the coordinator kustomization pins nothing itself
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.image')" = registry.teststuff.net/agent-base ] \
   && ok "the sitting's image is agent-base, with no tag in the manifest" || bad "image" "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.image')"
-BASE_TAG="$(yq -r '.images[] | select(.name == "registry.teststuff.net/agent-base") | .newTag' "$KZ")"
+AIK="$REPO/argocd/components/agent-images/kustomization.yaml"
+BASE_TAG="$(yq -r '.images[] | select(.name == "registry.teststuff.net/agent-base") | .newTag' "$AIK")"
 { grep -qE '^[0-9]{4}\.[0-9]+\.[0-9]+-g[0-9a-f]{12}(\.[0-9]+)?$' <<< "$BASE_TAG" \
-    && grep -qxF "  - { name: registry.teststuff.net/agent-base, newTag: $BASE_TAG }" "$KZ" \
-    && [ "$(grep -cE '^[[:space:]]+newTag:' "$KZ")" = 1 ] \
-    && [ "$(yq -r '.images[] | select(.name == "registry.teststuff.net/agent-coordinator") | .newTag' "$KZ")" != "$BASE_TAG" ]; } \
-  && ok "kustomization pins agent-base on ONE flow-style line ($BASE_TAG); the only \`newTag:\`-led line stays the coordinator's" \
-  || bad "agent-base pin" "newTag='$BASE_TAG'; newTag-led lines: $(grep -cE '^[[:space:]]+newTag:' "$KZ")"
+    && grep -qxF "  - { name: registry.teststuff.net/agent-base, newTag: $BASE_TAG }" "$AIK" \
+    && grep -qxF "AGENT_BASE_IMAGE=registry.teststuff.net/agent-base:$BASE_TAG" "$REPO/argocd/components/agent-images/images.env" \
+    && [ "$(yq -r '.components[]?' "$KZ")" = ../../argocd/components/agent-images ] \
+    && [ "$(yq -r '[.images[]?] | length' "$KZ")" = 0 ]; } \
+  && ok "agent-base rides the agent-images Component ($BASE_TAG, one flow-style line = images.env); the coordinator kustomization pins nothing itself" \
+  || bad "agent-base pin" "Component newTag='$BASE_TAG'; components: $(yq -r '.components' "$KZ" | tr '\n' ' '); own images: $(yq -r '[.images[]?] | length' "$KZ")"
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.env[] | select(.name == "HOME") | .value')" = /home/devbox ] \
   && ok "HOME is the base image's user's (/home/devbox)" || bad "HOME" "not /home/devbox"
 # the island's devbox: the two tools the pod image does not pre-bake, each locked for the pod's platform
@@ -902,13 +916,34 @@ yq -r "$CW | .spec.workflowSpec.templates[] | select(.name == \"list-islands\") 
 LIST_OUT="$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .outputs.parameters[] | select(.name == "islands") | .valueFrom.path' | sed -e "s#/tmp/#$TMP/run/#")"
 run_list() { # <island> [PATH prefix]
   rm -rf "$TMP/work" "$TMP/run"/*; : > "$TMP/devbox.calls"; mkdir -p "$TMP/work"
-  ( cd "$TMP" && H="$TMP" PATH="${2:-$BIN}:$PATH" HOME="$TMP/home" ISLAND="$1" GH_TOKEN=x bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
+  ( cd "$TMP" && H="$TMP" PATH="${2:-$BIN}:$PATH" HOME="$TMP/home" ISLAND="$1" GH_TOKEN=x SCHEDULED="${SCHED:-}" \
+      INTAKE_FULL_WALK_HOUR=05 INTAKE_HOURLY_ISLANDS="${HOURLY-scan}" bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
 run_list all; rc=$?
 { [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
   && ok "island=all: the list step clones and writes the selector's list as a JSON array to its output parameter's path" || bad "list step, all" "rc=$rc out=$LIST_OUT $(tail -2 "$TMP/list.log")"
 [ ! -s "$TMP/devbox.calls" ] && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .synchronization // "none"')" = none ] \
   && ok "…with no devbox and no semaphore slot (it starts no session)" || bad "list step cost" "$(cat "$TMP/devbox.calls")"
+# the hourly ticks: a scheduled instant on the hour, other than the full walk's, walks INTAKE_HOURLY_ISLANDS only
+SCHED=2026-12-13T05:00:00Z run_list all; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 10 ] && [ -e "$TMP/work/homelab" ]; } \
+  && ok "scheduled at the full walk's hour (05:00:00Z): every island" || bad "list step, 05Z" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
+SCHED=2026-12-13T14:00:00Z run_list all; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ] && grep -q 'hourly tick 2026-12-13T14:00:00Z' "$TMP/list.log"; } \
+  && ok "scheduled on any other hour: the hourly list only, no clone and no listed push" || bad "list step, hourly" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
+SCHED=2026-12-12T20:49:24+02:00 run_list all; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 10 ]; } \
+  && ok "a hand-submitted island=all (its scheduled time is the submit time, off the hour): every island, as before" || bad "list step, hand all" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null)"
+SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["retro"]' ]; } \
+  && ok "a named island on an hourly instant: that island" || bad "list step, named on the hour" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null)"
+{ [ "$(yqw '.spec.schedules | join("|")')" = '0 5 * * *|0 0-4,8-23 * * *' ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .container.env[] | select(.name == "SCHEDULED") | .value')" = '{{workflow.scheduledTime}}' ] \
+    && [ "$(yqw '.spec.concurrencyPolicy')" = Allow ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "experiments") | .synchronization.mutexes[].name')" = island-intake-experiments ] \
+    && [ "$(yqw '[.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name] | join(" ")')" = "experiments intake" ]; } \
+  && ok "schedules: the 05Z full walk + the hourly ticks; Allow, so no live run skips the full walk, and two mutexes keep sittings, and experiment reads, one at a time across runs; the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
 run_list scan; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ]; } \
   && ok "island=scan: that one name, no clone (\`-p island=scan\` keeps working)" || bad "list step, named" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
@@ -1353,6 +1388,22 @@ wreceipt 2026-10-26 c apply 2026-10-26T05:00:00Z "[{\"input\":\"$H#308\",\"outco
 wsel; [ "$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")" = "309 315 316 317" ] \
   && ok "a receipt that listed the item AFTER its target closed ends the stale re-read (#308)" || bad "stale ledger" "$(jq -c '[.inputs[] | select(.kind == "reread")]' "$TMP/wsel.json")"
 rm -rf "$TSW2/homelab/intake-gateway-2026-10-26"
+# a stale wait is HELD while a part cut from it is still moving (an OPEN issue labelled queued / in-progress / review
+# whose body's `Origin:` line names it): #308's target closed, but its part #390 is queued
+wpart() { # <n> <labels-json> <origin value>
+  jq -nc --argjson n "$1" --argjson l "$2" --arg o "$3" '{number: $n, title: "gateway: a part", body: ("---\nTouches: x\nOrigin: " + $o + "\n---\ntext"), state: "OPEN",
+    createdAt: "2026-10-24T00:00:00Z", updatedAt: "2026-10-24T00:00:00Z", closedAt: null, author: {login: "app/homelab-intake", is_bot: true},
+    labels: ($l | map({name: .})), comments: [], events: []}'; }
+wheld() { jq -c --argjson p "$(wpart "$@")" '. + [$p]' "$WISS" > "$TMP/wait-held.json"
+  INTAKE_ISSUES_JSON="$TMP/wait-held.json" INTAKE_REFS_JSON="$WREFS" INTAKE_TS_DIR="$TSW2" INTAKE_NOW="$NOW" bash "$SEL" --source wait --island gateway --out "$TMP/wsel.json" 2>"$TMP/wsel.err"
+  jq -r '[([.inputs[] | select(.kind == "reread") | .number] | index(308) != null), .counts.stale_held, (.stale_held | map("\(.id | sub("^[^#]*"; "")):\(.parts | join(","))") | join(" "))] | join("|")' "$TMP/wsel.json"; }
+{ [ "$(wheld 390 '["agent-fix","agent/queued"]' "$H#308")" = 'false|1|#308:390' ] && grep -q 'stale held.*#390' "$TMP/wsel.err" \
+    && [ "$(wheld 390 '["agent/in-progress"]' "#308")" = 'false|1|#308:390' ] && [ "$(wheld 390 '["agent/review"]' "$H#308")" = 'false|1|#308:390' ]; } \
+  && ok "a stale wait is held while a part cut from it (Origin: <repo>#<n> or #<n>) is queued, riding or in review — listed under stale_held, said on stderr" || bad "stale held" "$(wheld 390 '["agent/queued"]' "$H#308") $(cat "$TMP/wsel.err")"
+{ [ "$(wheld 390 '["agent-fix"]' "$H#308")" = 'true|0|' ] && [ "$(wheld 390 '["agent/blocked"]' "$H#308")" = 'true|0|' ] \
+    && [ "$(wheld 390 '["agent/queued"]' "$H#309")" = 'true|1|#309:390' ] && [ "$(wheld 390 '["agent/queued"]' "otherorg/other#308")" = 'true|0|' ] \
+    && [ "$(wheld 390 '["agent/queued"]' "dig:finding-308")" = 'true|0|' ]; } \
+  && ok "…not by a part the loop is not moving (unlabelled, agent/blocked), a part of another parent, or an Origin that names another repo or no issue" || bad "stale held negatives" "$(wheld 390 '["agent-fix"]' "$H#308")"
 wreceipt 2026-10-24 d apply 2026-10-24T05:00:00Z "[{\"input\":\"$H#317\",\"outcome\":\"unchanged\",\"refs\":[]}]"
 wsel; r1="$(jq -r '[.inputs[] | select(.kind == "reread") | .number] | join(" ")' "$TMP/wsel.json")"
 wreceipt 2026-10-26 c apply 2026-10-26T05:00:00Z "[{\"input\":\"$H#317\",\"outcome\":\"unchanged\",\"refs\":[]}]"
@@ -2600,7 +2651,7 @@ erun pass $NOW_AFTER --dry-run; rc=$?
 kill "$EPID" 2>/dev/null; wait "$EPID" 2>/dev/null
 
 # the workflow shape: the `experiments` step runs before the sittings, continues on failure, the workflow still fails
-SPEC='.spec.workflowSpec'
+SPEC='select(.metadata.name == "island-intake") | .spec.workflowSpec'
 steps="$(yq -r "$SPEC.templates[] | select(.name == \"intake-islands\") | .steps | map(.[].name) | join(\" \")" "$YAML")"
 [ "$steps" = "experiments islands sitting experiments-failed" ] && ok "intake-islands runs experiments → islands → sitting → experiments-failed, in that order" || bad "step order" "$steps"
 [ "$(yq -r "$SPEC.templates[] | select(.name == \"intake-islands\") | .steps[0][0].continueOn | [.failed, .error] | join(\",\")" "$YAML")" = true,true ] \

@@ -3,8 +3,7 @@
 A **world** is a named, recorded state of a surface the sitting talks to: expected behaviour is a
 function of (identity, world). Worlds are mined from the live surface, never invented
 ([../../../README.md](../../../README.md) §Built from the specs, never copied). Most of
-[access.md](../access.md)'s rows run over **the declared records** at the commit under test (the
-rulesets, the manifest, the mint site, the App declaration, the gateway policy, the selector's island table and the facts files `docs/intake/<island>.md`) — read in place,
+[access.md](../access.md)'s rows run over **the declared records** at the commit under test (the rulesets, the sitting's workflow manifest and every manifest that reads its App's Secrets, the mint sites of the sitting's token and of its read-only source token, the App declaration, the gateway policy, the transcripts Workspace, the egress policy, the launcher's LIVE READS block, the selector's island table and the facts files `docs/intake/<island>.md`) — read in place,
 no copy here. This directory holds only the GitHub answers.
 
 ## create-ref-refused-2026-11-22
@@ -16,7 +15,7 @@ sitting of 2026-11-22 calling `POST repos/teststuffstash/homelab/git/refs` for
 id are in the file's `provenance`). The body is whole (131 bytes, captured untruncated by the
 sitting's own `2>&1 | head -c 800`); the status is the body's and `gh`'s status line; the response
 **headers were not captured** — a world recorded by the step below has them. The body names no
-rule: which ruleset refused is read from the rulesets, not from this answer.
+rule: which ruleset refused is read from the rulesets, not from this answer. At that call `required-checks` covered `refs/heads/goal/**` and enforced `required_status_checks` on creation — `do_not_enforce_on_create` came with the fix (PR #3676) — and its token came from the same Secret (`coordinator-git`) as that of the accepted call below, whose answer names the grant `contents: write`; this call's own headers were not captured.
 
 ## create-ref-accepted-2026-11-22
 
@@ -25,7 +24,7 @@ sitting's identity for the throwaway ref `refs/heads/goal/0-access-probe`, made 
 `tofu/github` was applied with `do_not_enforce_on_create` (2026-11-22): `201` with the new ref. It
 holds the status, the whole body and the headers that identify the answer (`x-github-request-id`,
 `x-accepted-github-permissions`); the token came from the Secret the workflow's `GH_TOKEN` names,
-read at call time and written nowhere. This answer settles the open question the refused world
+read at call time and written nowhere. The answer's `x-accepted-github-permissions` header names `contents=write`, the grant the call needed and the token held. This answer settles the open question the refused world
 left: the `pull_request` rule of `required-approval-goal` does not refuse a creation. The same
 identity then deleted the probe ref (`204`) — it may delete a `goal/**` ref too; no row covers
 that act yet ([access.md](../access.md) §INTAKE-ACCESS-GOAL-BRANCH).

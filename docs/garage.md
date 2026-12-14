@@ -80,8 +80,11 @@ Cloudflare). HAProxy must allow large request bodies / streaming for S3 uploads 
   re-point happened 2026-08-04 (FU-136).
 - Updating Garage: Renovate bumps the tag pin in `scripts/vendor-garage-chart.sh` and the script
   rebuilds the vendored chart on that branch (`argocd/charts/garage/VENDORED.md`;
-  [`dependency-upgrades.md`](dependency-upgrades.md) class 20). How a bump rolls: [§Upgrading](#upgrading). The backup LXC's `garage_version`
-  ([`longhorn-backup.md`](longhorn-backup.md)) follows by hand.
+  [`dependency-upgrades.md`](dependency-upgrades.md) class 20). How a bump rolls: [§Upgrading](#upgrading). The backup LXC
+  ([`longhorn-backup.md`](longhorn-backup.md)) rides the same PR: the script also rewrites its
+  `garage_version` + `garage_sha256`, `--verify` in `ci` reds a split, the management box applies
+  its play on merge (`apply_ansible.garage_backup`) and `GarageBackupVersionSkew` reads what it runs
+  ([`dependency-upgrades.md`](dependency-upgrades.md) class 19).
 
 ## Durability — what actually stands between you and losing all of it
 

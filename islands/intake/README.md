@@ -19,6 +19,7 @@ and evidence: [docs/spikes/island-intake.md](../../docs/spikes/island-intake.md)
 | [`scripts/sitting.sh`](scripts/sitting.sh) | the launcher script: select → admit → the author session → rulings → lenses and repair → the label belt → receipt → the `/coordinate` ring |
 | [`scripts/claims-read.sh`](scripts/claims-read.sh) | the one read of the live AgentStack claims — where the stack islands are declared (§Stack islands) |
 | [`scripts/listed-push.sh`](scripts/listed-push.sh) | the list step's gauge of which islands the full walk holds — the gate that keeps `IslandIntakeStale` quiet for an island that left the list |
+| [`scripts/pipeline-publish.sh`](scripts/pipeline-publish.sh) | the pipeline publisher: every listed island's items, their states and waits (`intake-select.sh --source pipeline`) as one Pushgateway group, `island_intake_pipeline` — what the Islands dashboard reads |
 | [`scripts/facts-check.sh`](scripts/facts-check.sh) | the one test of "this facts file can carry a sitting", run by the launcher before any session and by the harness |
 | [`scripts/intake-wait-ledger.py`](scripts/intake-wait-ledger.py), [`scripts/intake-wait-cases.py`](scripts/intake-wait-cases.py) | the wait read's tally (which rule line is at the bar) and the recorded wait cases' validator |
 | [`scripts/experiment.py`](scripts/experiment.py) | the experiment block's loader: `load <file\|->` reads an issue body's `## Experiment` section and prints it as validated JSON, or exits with the first fault (`2` malformed, `3` `Experiment: none — <why>`, `4` neither) |
@@ -41,6 +42,14 @@ prints: each island that has a membership row in the selector's table and a fact
 a selector row and a facts file, and no manifest edit; `commons` has no facts file and gets no
 sitting.
 
+- **Hourly ticks for the islands on `INTAKE_HOURLY_ISLANDS`** (the list step's env; `scan` today).
+  The same CronWorkflow also fires on the hour at 00–04Z and 08–23Z, and those runs walk only
+  that list. A build island's tracker is cut one slice at a time, so on the daily edge its lane
+  waited about 23 hours after each merge; the selector offers a wait whose `blocked-on:` target
+  closed at once, and the hourly tick reads it. A tick with no input costs the experiment read and
+  a bootstrap pod, no session. Ticks may overlap (`concurrencyPolicy: Allow`, so the full walk is
+  never skipped); a mutex on the sitting's leaf keeps two sittings from running at once, and one on the experiment read keeps two reads from commenting twice. It is a stopgap: the manifest header's `edge` line says what replaces it.
+
 - **The run reads experiments first** (Goal #3586). Before the island list, the workflow's `experiments`
   step runs [`scripts/experiment-read.sh`](scripts/experiment-read.sh) through this island's devbox: every
   closed issue labelled `experiment/open` has its `## Experiment` block decided from Prometheus
@@ -60,7 +69,7 @@ sitting.
   `island-intake: <island> — no inputs`, pushes its metrics and exits 0.
 - **Each island keeps its own records and caps**: receipts under
   `s3://agent-transcripts/homelab/intake-<island>-<day>/`, `island_intake_*` metrics with its own
-  `island` label, `INTAKE_DAILY_MAX` apply sittings a day and ≤ 3 `queue` outcomes a sitting.
+  `island` label, `INTAKE_DAILY_MAX` (6) apply sittings a day and ≤ 3 `queue` outcomes a sitting.
 - **One island's failure does not stop the others**; the workflow ends Failed if any island did.
   `IslandIntakeStale` is per island: it fires for an island that ran before and has not for 2 days.
 - **Deadlines**: one sitting has 4 h (the `intake` template, = the script's `RUN_DEADLINE_S`); the
@@ -175,6 +184,7 @@ wait case names the rules file at the commit it was recorded on.
 | Consumer | What it uses |
 |---|---|
 | [`agents/coordinator/island-intake-argo.yaml`](../../agents/coordinator/island-intake-argo.yaml) (CronWorkflow `island-intake`, ns `agent-coordinator`, synced by the `agent-coordinator` ArgoCD app) | its `list-islands` step runs `scripts/intake-select.sh --list-islands` in a clone of homelab `master` (parameter `island=all`, the default) and the walk starts one pod per name; with `--claims` from `scripts/claims-read.sh` for the stack islands; each pod's bootstrap clones homelab `master` to `/work/homelab`, installs this directory's devbox and runs `exec bash islands/intake/scripts/sitting.sh` inside it (`devbox run`), as ServiceAccount `island-intake` — read-only on the kube API ([`agents/coordinator/rbac.yaml`](../../agents/coordinator/rbac.yaml)). The script takes its inputs from the container's environment: `MODE`, `REVIEW` (the workflow's parameters) and `ISLAND` (the walk's item), all set as `env` in the manifest, the `INTAKE_*` knobs, `GH_TOKEN` (Secret `intake-git` — the `homelab-intake` App, island intake's own; every leaf's bootstrap refuses an empty one rather than act as anyone else; the sitting's leaf also mounts that Secret at `GH_TOKEN_FILE`, and `scripts/sitting.sh` puts a `gh` that re-reads it per call first on PATH, so a 4-hour sitting's last writes never carry the pod-start ~1h token — homelab#3812), on the sitting's leaf `INTAKE_READ_GH_TOKEN` (Secret `intake-read-git` — the same App, `contents: read` on stacks' source repos only; optional), the transcripts-bucket keys, `PUSHGATEWAY`. The author and repair sessions run with the transcripts WRITER keys (canonical and the stack's copy) unset (`SESSION_UNSET` in `scripts/sitting.sh`; the harness fails on a Secret-sourced env nobody classified), the lenses under `env -i`. That is hygiene against env dumps, not a boundary: one uid runs the whole pod, so a session with Bash can read `/proc/1/environ`. It holds no Argo template tag |
+| the CronWorkflow `island-intake-pipeline` (the same manifest's second document; every 15 minutes) | runs `scripts/pipeline-publish.sh` from a clone of `master` with the `intake-git` token and `PUSHGATEWAY` — the Islands dashboard's publisher (Goal #4409); by hand: `argo -n agent-coordinator submit --from cronworkflow/island-intake-pipeline` |
 | [`agents/island_rules.py`](../../agents/island_rules.py) (the island rules digest) | evaluates the island table from `scripts/intake-select.sh` (the block between its `# ── the island table` and `# ── --source dig` markers), and finds the rule files by following the manifest's `exec bash …/sitting.sh` line |
 | [`agents/deep-dig-test.sh`](../../agents/deep-dig-test.sh) (`devbox run deep-dig-test`) | runs `tests/island-intake-test.sh` — intake is the dig's consumer, so its harness rides the dig's gate |
 | [`.claude/skills/intake/SKILL.md`](../../.claude/skills/intake/SKILL.md) (the seat's `/intake`) | `scripts/intake-select.sh --island <i> --json` and `rules/intake.md` as each sitting subagent's brief |
