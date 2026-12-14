@@ -429,6 +429,13 @@
     }
   },
   "errors": {
+    "store-unavailable": {
+      "status": 503,
+      "description": "a store outage: the store does not answer and this gateway has not served the session (its session cache has no row for the token) \u2014 retryable, `retry-after` 5 (the flush loop's interval); a session this gateway served rides on from its cache, on the credential this gateway last acquired while it is beyond the refresh margin (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-STORE-OUTAGE"
+      ]
+    },
     "turn-state-invalid": {
       "status": 400,
       "description": "routing state not issued for this session and turn",

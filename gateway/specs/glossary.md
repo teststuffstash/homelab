@@ -330,8 +330,8 @@ background loop, renders no store-derived gauge, and reads what the loops produc
 The store does not answer mid-life: on Postgres no connection can be opened, or the one in use broke
 (a CNPG switchover, a stopped server); on SQLite the file cannot be read or written. Distinct from the
 [store mode](#store-mode), chosen once at start. During one, a ride already admitted rides on from the
-pod's session cache, its request rows held in the pod's request buffer until the store answers, and an
-admission defers `store-unavailable` ([GW-STORE-OUTAGE](endpoints/anthropic-messages.md#gw-store-outage)).
+pod's session cache, its request rows held in the pod's request buffer until the store answers, an
+admission defers `store-unavailable` and the control plane's other store readers answer 503 `store-unavailable` ([GW-STORE-OUTAGE](endpoints/anthropic-messages.md#gw-store-outage)).
 
 ## bounded label
 

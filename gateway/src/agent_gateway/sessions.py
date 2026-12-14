@@ -56,13 +56,16 @@ from .pull import (
     TokenReviewer,
     identity_mismatch,
 )
-from .ridecache import RideCache
+from .ridecache import FLUSH_S, RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
 
 log = logging.getLogger("gateway.sessions")
 
 TOKEN_PREFIX = "gws_"
+# GW-STORE-OUTAGE: a 503 store-unavailable's retry-after (data plane and control plane) — the flush loop's interval,
+# the soonest this pod reads the store again
+STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
 
 
@@ -982,8 +985,8 @@ class SessionService:
             self.ride.seen(row)
 
     def authenticate(self, token: str | None, cached: bool = False) -> tuple[Session | None, str | None]:
-        """Data-plane auth: (session, None) or (None, typed 401 code). `cached` (the anthropic and openai
-        dialects' data plane, GW-STORE-OUTAGE): read through the session cache — a store that does not answer
+        """Data-plane auth: (session, None) or (None, typed 401 code). `cached` (every data-plane dialect,
+        GW-STORE-OUTAGE): read through the session cache — a store that does not answer
         serves the row this pod last saw, and a token the cache lacks answers `store-unavailable` (503)."""
         if not token or not token.startswith(TOKEN_PREFIX):
             return None, "session-unknown"
@@ -1048,18 +1051,54 @@ def _bearer(request: Request) -> str | None:
     return value.strip() or None
 
 
+def store_unavailable(what: str) -> JSONResponse:
+    """GW-STORE-OUTAGE §The control plane during an outage: the typed, retryable answer of a route that needs the store."""
+    log.warning("%s → 503 store-unavailable (the store does not answer)", what)
+    return error(503, "store-unavailable", "the store does not answer — retry", headers={"retry-after": STORE_RETRY_AFTER})
+
+
+class _StoreGone(Exception):
+    """The store did not answer inside a control-plane route (the outage flag is set): its answer is 503 store-unavailable."""
+
+
+def _through_store(svc: SessionService, what: str, fn: Callable, *args, **kwargs):
+    """A control-plane store call (GW-STORE-OUTAGE §The control plane during an outage): while the outage flag is set it
+    is not made at all; a store that does not answer sets the flag. Either way it raises _StoreGone — the route answers
+    503 store-unavailable ⚖ (no cache answer: the session cache holds only the rows this pod's data plane read, without
+    their counters' later writes, their outcome or another pod's release; no buffering: a release or an outcome must be
+    durable before it is acknowledged, and its checks read the store)."""
+    if svc.ride.down:
+        raise _StoreGone(what)
+    try:
+        return fn(*args, **kwargs)
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, what)
+        raise _StoreGone(what) from None
+
+
 async def post_session_env(request: Request) -> JSONResponse:
     svc: SessionService = request.app.state.sessions
-    return await svc.pull_env(request.path_params["id"], _bearer(request))
+    sid = request.path_params["id"]
+    if svc.ride.down:
+        return store_unavailable(f"env pull id={sid}")
+    try:
+        return await svc.pull_env(sid, _bearer(request))
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, "an env pull")
+        return store_unavailable(f"env pull id={sid}")
 
 
 async def _owned_row(request: Request, route: str) -> tuple[SessionService, Session | None, JSONResponse | None]:
-    """GET / DELETE: the caller check (401 / 403 / 503), the id (404), then ownership (403)."""
+    """GET / DELETE: the caller check (401 / 403 / 503), the id (404 — 503 store-unavailable while the store does not
+    answer), then ownership (403)."""
     svc: SessionService = request.app.state.sessions
     caller = await svc.auth.check(route, _bearer(request))
     if isinstance(caller, JSONResponse):
         return svc, None, caller
-    row = svc.store.get_session(request.path_params["id"])
+    try:
+        row = _through_store(svc, f"{route} id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+    except _StoreGone as e:
+        return svc, None, store_unavailable(str(e))
     if row is None:
         return svc, None, error(404, "session-not-found", "no session carries that id")
     denied = ControlPlaneAuth.authorize_owner(caller, route, row.id, row.caller)
@@ -1075,7 +1114,10 @@ async def get_session(request: Request) -> JSONResponse:
     svc, row, refused = await _owned_row(request, "lookup")
     if refused is not None:
         return refused
-    return JSONResponse(_public_row(svc, row, svc.clock()))
+    try:
+        return JSONResponse(_through_store(svc, f"lookup id={row.id}", _public_row, svc, row, svc.clock()))
+    except _StoreGone as e:
+        return store_unavailable(str(e))
 
 
 async def list_sessions(request: Request) -> JSONResponse:
@@ -1091,9 +1133,14 @@ async def list_sessions(request: Request) -> JSONResponse:
     if not task:
         return error(400, "malformed-body", "GET /sessions needs ?task=<exact task key>")
     now = svc.clock()
-    rows = [r for r in svc.store.sessions_by_task(task) if visible_to(caller, r.caller, r.stack)]
+    try:
+        rows = [r for r in _through_store(svc, f"list task={task}", svc.store.sessions_by_task, task)
+                if visible_to(caller, r.caller, r.stack)]
+        out = _through_store(svc, f"list task={task}", lambda: [_public_row(svc, r, now) for r in rows])
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     log.info("session: list task=%s caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
-    return JSONResponse({"sessions": [_public_row(svc, r, now) for r in rows]})
+    return JSONResponse({"sessions": out})
 
 
 async def post_session_outcome(request: Request) -> JSONResponse:
@@ -1103,7 +1150,10 @@ async def post_session_outcome(request: Request) -> JSONResponse:
     caller = await svc.auth.check("outcome", _bearer(request))
     if isinstance(caller, JSONResponse):
         return caller
-    row = svc.store.get_session(request.path_params["id"])
+    try:
+        row = _through_store(svc, f"outcome id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     if row is None:
         return error(404, "session-not-found", "no session carries that id")
     denied, judge = authorize_outcome(caller, row.id, row.caller, row.stack)
@@ -1115,10 +1165,12 @@ async def post_session_outcome(request: Request) -> JSONResponse:
         return error(400, "malformed-body", "body is not JSON")
     try:
         klass, sub, evidence = parse_outcome(body)
-        answer = svc.outcomes.report(row, klass, sub, evidence, caller.identity, judge)
+        answer = _through_store(svc, f"outcome id={row.id}", svc.outcomes.report, row, klass, sub, evidence, caller.identity, judge)
     except OutcomeRefused as e:
         log.info("session: outcome id=%s refused — %s", row.id, e.code)
         return error(e.status, e.code, e.message)
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     return JSONResponse(answer)
 
 
@@ -1126,7 +1178,10 @@ async def delete_session(request: Request) -> JSONResponse:
     svc, row, refused = await _owned_row(request, "release")
     if refused is not None:
         return refused
-    row = svc.store.release(row.id, svc.clock(), reason="released")
+    try:
+        row = _through_store(svc, f"release id={row.id}", svc.store.release, row.id, svc.clock(), reason="released")
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     svc._released(row)
     log.info("session: released id=%s rail=%s requests=%d caller=%s", row.id, row.rail, row.requests, row.caller or "(unauthenticated)")
     return JSONResponse({"id": row.id, "released_at": iso(row.released_at)})

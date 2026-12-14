@@ -14,7 +14,8 @@ Per pod, three things:
   event loop one failed call per outage, never one per request. The flush — the lifespan's loop, every
   `FLUSH_S`, in a worker thread — is the only thing that reads the store again.
 
-The codex rail's data plane (`/openai/v1/responses`) does not ride this (a ⚑ gap on the spec page).
+All three data-plane dialects ride this — the codex rail's (`/openai/v1/responses`, codex.py) too — and the
+control plane's store readers honour the flag (sessions.py `_through_store`: 503 store-unavailable).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from .store import Session, Store, Usage
 
@@ -77,6 +79,20 @@ class RideCache:
             log.warning("store outage: %s failed (%s: %s) — admitted sessions ride from this pod's session cache, "
                         "request rows are buffered, admissions defer store-unavailable", what, type(e).__name__,
                         str(e).strip().splitlines()[0] if str(e).strip() else "")
+
+    def side(self, what: str, skipped: Any, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """A data-plane store write (or read) that is not the request row — a strike, a capacity mark, the provider
+        plan's reads, the codex turn state and headroom report (GW-STORE-OUTAGE): while the flag is set it is skipped
+        (`skipped` is its answer), and a store that stops answering during it sets the flag and skips it the same ⚖ —
+        dropped, never buffered: these facts steer later admissions or turns, and a replay after the outage would
+        judge a window that has moved on."""
+        if not self.down:
+            try:
+                return fn(*args, **kwargs)
+            except self.store.unavailable as e:
+                self.lost(e, what)
+        log.warning("store outage: %s skipped", what)
+        return skipped
 
     # -- the session cache -------------------------------------------------------------------------
     def seen(self, row: Session) -> None:
