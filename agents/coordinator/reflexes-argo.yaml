@@ -54,6 +54,9 @@ spec:
     serviceAccountName: agent-coordinator
     activeDeadlineSeconds: 900
     ttlStrategy: { secondsAfterCompletion: 3600, secondsAfterFailure: 86400 }
+    podSpecPatch: |
+      volumes:
+        - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
     # FU-088 Argo layer: queue (not spawn) when the subscription pool is full — see the
     # subscription-capacity ConfigMap header. The tick holds its slot while its reviewers run.
     synchronization:
@@ -120,6 +123,9 @@ spec:
     serviceAccountName: agent-coordinator
     activeDeadlineSeconds: 900
     ttlStrategy: { secondsAfterCompletion: 3600, secondsAfterFailure: 86400 }
+    podSpecPatch: |
+      volumes:
+        - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
     entrypoint: main
     volumes:
       - { name: work, emptyDir: {} }
