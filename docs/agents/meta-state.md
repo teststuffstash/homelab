@@ -17,9 +17,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-14 — primary seat).** #4502 (old-scan stopgaps) ARMED 12-14 after reading its replay (1168/0).
-  Found, NOT fixed: the merge-conflict clause's PR read (`pr_json_mf`) lacks `body`, so its linked-issue holds never
-  fire live. 12-14 checks DONE: tmpfs per-stack runs (31 pods Succeeded, 0 OOM), pve firmware series back, Garage-skew +
+- **⚑ PICKUP (2026-12-14 — primary seat).** #4502 (old-scan stopgaps) MERGED 16:12Z (round 1: + `goal/**` exclusion).
+  IN FLIGHT: the merge-conflict clause's PR read (`pr_json_mf`) lacks `body` (its linked-issue holds never fire live)
+  — a subagent's PR adds it AND makes the replay fake gh project `--json` fields (the class: fixtures over-supply
+  fields, so a missing request never reds); read its "Found by projection" list. FU-328: NO disk change until the
+  by-device read of nvme1's writers is in (operator 12-14). 12-14 checks DONE: tmpfs per-stack runs (31 pods Succeeded, 0 OOM), pve firmware series back, Garage-skew +
   CF-expiry cleared, FU-328 read (no node drop). STILL DUE: Sunday 12-20 ~03:46Z drill: `mgmt_opnsense_drill_version_match`
   1 and score ~4 (#4497; firmware-repo switch unproven on a real VM); exporter job series ~1300 (983 on 12-14); maxRunners
   12 under a weekday burst (12-14 15Z: busy peak 9 in 3 d, arc queue p90 3 s over 330 jobs — light load, not the test).
