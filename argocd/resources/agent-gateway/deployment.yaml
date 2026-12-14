@@ -103,11 +103,14 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 15
-          # /livez, not /healthz or tcpSocket: answered on the event loop (a wedged loop fails it — a TCP handshake
-          # would still pass from the listen backlog), reads no store, ignores the drain (GW-HEALTH §Liveness).
+          # Stays /healthz until the assembly's image is live: ArgoCD applies this manifest at the assembly merge,
+          # BEFORE the image-pin PR brings an image that serves /livez — a /livez probe on the old image would
+          # restart the pod every ~3 min in between. The switch-over (#4475, after the new image runs) moves it to
+          # /livez: answered on the event loop, reads no store, ignores the drain (GW-HEALTH §Liveness). On SQLite
+          # /healthz is the same liveness the pod had before this Goal.
           livenessProbe:
             httpGet:
-              path: /livez
+              path: /healthz
               port: http
             initialDelaySeconds: 10
             periodSeconds: 60
