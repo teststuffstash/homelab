@@ -8,7 +8,9 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request it 
 merge-conflict-null-author <owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in
 flight for the pull request's source issue, or that issue is open and `agent/blocked` — `report merge-conflict-worker-live|
 merge-conflict-session-in-flight|merge-conflict-source-blocked <owner/repo>#<n> source=#<i>`, or, while the pull request
-carries an unresolved `blocked-on:` marker, `report merge-conflict-blocked-on <owner/repo>#<n> <marker>` — or nothing. A read
+carries an unresolved `blocked-on:` marker, `report merge-conflict-blocked-on <owner/repo>#<n> <marker>`, or, while its state
+fingerprint is the one its newest `state-fp:merge-conflict:` marker records, `report merge-conflict-debounced <owner/repo>#<n> <hash>`
+— or nothing. A read
 that fails prints `UNREADABLE: …` on standard error and the exit is 4 (an unreadable facts file or open list stops the
 entry before any line). Writes nothing to GitHub.
 """
@@ -24,7 +26,7 @@ from ... import gh, renovate, review_reflex
 from ...strict import lacking
 from ...updater import LIST_FIELDS
 from ..__main__ import read_facts
-from . import marker, source
+from . import currency, marker, source
 
 NAME = "merge-conflict"
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
@@ -39,6 +41,16 @@ def considered(pr: dict) -> bool:
     return NAME in names and not names & LEFT_OUT
 
 
+def held(repo: str, pr: dict, facts: dict) -> str | None:
+    """The `report` line that replaces the unit of a pull request (None: none does): the source issue's holds, the marker, the currency gate."""
+    n = pr["number"]
+    line = source.hold(repo, n, NAME, facts)
+    if line:
+        return line
+    comments = marker.read(repo, n)
+    return marker.hold(repo, n, NAME, comments) or currency.hold(repo, pr, NAME, comments)
+
+
 def decide(repo: str, pr: dict, worker: str, facts: dict) -> str | None:
     """The one line for a pull request the entry considers (None: no line); raises `LookupError(<what>)` when a read is unreadable."""
     n = pr["number"]
@@ -51,7 +63,7 @@ def decide(repo: str, pr: dict, worker: str, facts: dict) -> str | None:
     unit = f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
     blocked = "agent/blocked" in names
     if pr["reviewDecision"] != "CHANGES_REQUESTED":
-        return f"report merge-conflict-blocked {repo}#{n}" if blocked else source.hold(repo, n, NAME, facts) or marker.hold(repo, n, NAME) or unit
+        return f"report merge-conflict-blocked {repo}#{n}" if blocked else held(repo, pr, facts) or unit
     if blocked:
         return None
     probe = renovate.commit_probe(repo, n, "commits,reviews", review_reflex.COMMIT_REVIEW_PROBE)
@@ -65,7 +77,7 @@ def decide(repo: str, pr: dict, worker: str, facts: dict) -> str | None:
         if edited is None:
             raise LookupError("the last-edited read")
         again = edited > verdict
-    return (source.hold(repo, n, NAME, facts) or marker.hold(repo, n, NAME) or unit) if again else None
+    return (held(repo, pr, facts) or unit) if again else None
 
 
 def main(argv: list[str]) -> int:
@@ -85,7 +97,7 @@ def main(argv: list[str]) -> int:
         except ValueError:
             what = "answered no parseable JSON"
         else:
-            missing = lacking(prs, [review_reflex.OPEN_LIST_ENTRY])
+            missing = lacking(prs, [{**review_reflex.OPEN_LIST_ENTRY, "reviews": currency.REVIEWS}])
             what = f"answered {missing}" if missing else ""
     if what:
         print(f"UNREADABLE: {repo} the open pull request list {what}", file=sys.stderr)
