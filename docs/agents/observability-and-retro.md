@@ -342,9 +342,9 @@ printing 0% for a state the gate may price at maximum would put the two in contr
 screen. The goal still appears in the registry **table** (that reads `goal_budget_usd`
 directly); it is only the derived gauge that has nothing to say.
 
-**Panel:** `agent-goals` (Grafana uid `agent-goals`), shipped as a ConfigMap beside the collector
-in `argocd/resources/github-exporter/` — not in `tofu/dashboards/`, which needs a `for_each` entry
-and an operator `tofu apply` per dashboard. Registry table → the goal issue; tree table → the
+**Panel:** `agent-goals` (Grafana uid `agent-goals`), shipped as an ArgoCD ConfigMap with the
+other agent-loop dashboards in [`agents/coordinator/`](../../agents/coordinator/kustomization.yaml)
+(Grafana folder `agent-loop`; grouped by owner 2026-12-14, it began beside the collector). Registry table → the goal issue; tree table → the
 existing per-issue `$` drill-down.
 
 **Two honesty signals, on the panel by design.** `goal_tree_truncated=1` means that repo has more
