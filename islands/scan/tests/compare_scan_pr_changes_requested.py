@@ -5,9 +5,11 @@ New: `python -m scan_island.scan.prs.changes_requested teststuffstash/homelab --
 on the recorded world `pr-board` with the case's one pull request lifted onto it (as `compare_reflex_pick.lift` builds one); the facts
 file names no live worker and no item session, the lifted pull read carries the body of the case's list entry, null where the entry holds none,
 and the lifted comments read carries the comments of the case's PR view (`lift_comments`), an empty list where the directory holds no view of it.
+A commit the case's view gives no `committedDate` is not lifted: the old member reads such a commit as no content date (`newest_commit_at` is `""`), and so does the entry over a view without it.
+The lifted last-edited read answers the directory's `api-graphql.json` entry for the pull request and, where the directory holds none (`blocked-held`), `lastEditedAt: null` — a body never edited, as every other directory answers for these pull requests.
 `tests/replay.py`, `tests/compare.py`, `tests/compare_reflex_pick.py`, `tests/world.py` are imported, not edited.
 
-The decision is computed from each side's own run, never written: `unit`, `re-review pending`, `blocked` (new side only) or `no line`.
+The decision is computed from each side's own run, never written: `unit`, `re-review pending`, `blocked-on <marker>` (the marker as that side's own line names it), `blocked` (new side only) or `no line`.
 A compared case is one BOTH sides decided. Any other new side is a failed comparison no ruling passes.
 """
 
@@ -34,7 +36,7 @@ RULINGS_DIR = Path(__file__).resolve().parent / "comparison"
 DIFFERS = "decision differs:"
 FAMILY = FIXTURES / "changes-requested"
 DIRECTORIES = ("dispatched", "blocked-held", "blocked-on-human-still-blocked", "body-edit-held", "body-edit-specs-reviewer-held", "reviewable-again-held")
-FLOOR = 5
+FLOOR = 10
 NEW = [sys.executable, "-m", "scan_island.scan.prs.changes_requested", REPO]
 RULINGS_NAME = "changes-requested.rulings"
 NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
@@ -64,6 +66,11 @@ CASES = [
     Case("reviewable-again-held", 1096),
     Case("body-edit-held", 1097),
     Case("body-edit-specs-reviewer-held", 1097),
+    Case("dispatched", 1098),
+    Case("reviewable-again-held", 1099),
+    Case("blocked-held", 1100),
+    Case("blocked-on-human-still-blocked", 456),
+    Case("blocked-on-human-still-blocked", 457),
 ]
 
 
@@ -108,6 +115,10 @@ def old_decision(case: Case, stream: bytes) -> str | None:
     for i, ln in enumerate(lines[:-1]):
         if ln.startswith("OUT ORPHAN [homelab] ⏳ changes-requested held (re-review pending") and lines[i + 1] == f"OUT ORPHAN   PR #{n}":
             return "re-review pending"
+    for ln in lines:
+        m = re.fullmatch(rf"OUT ORPHAN \[homelab\] ⏳ changes-requested BLOCKED-ON — PR #{n}: a terminal ruling recorded `blocked-on: (\S+)` and the blocker is still unresolved .*", ln)
+        if m:
+            return f"blocked-on {m.group(1)}"
     for ln in lines:
         if ln.startswith(("OUT UNIT ", "OUT ORPHAN ")) and (f"pr-{n}" in ln or f"PR #{n}" in ln):
             return None
@@ -183,7 +194,7 @@ def lift(case: Case, tmp: Path) -> World:
     listed_comments = [] if view is None else view.get("comments", [])
     serve(["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"], "lifted.comments.json", lift_comments(rec_comments[0], listed_comments))  # type: ignore[index]
     if view is not None:
-        commits = view["commits"]
+        commits = [c for c in view["commits"] if "committedDate" in c]
         view_commits, listed = [], []
         for i, c in enumerate(commits):
             oid = _oid(case, i)
@@ -198,11 +209,10 @@ def lift(case: Case, tmp: Path) -> World:
         serve(["api", f"repos/{REPO}/pulls/{n}/commits?per_page=100"], "lifted.parents.json", listed)
 
     edited = family_edited(case)
-    if edited is not None:
-        body = copy.deepcopy(rec_edited)
-        pr = body["data"]["repository"]["pullRequest"]  # type: ignore[index]
-        pr["number"], pr["lastEditedAt"] = n, edited["lastEditedAt"]
-        serve([f"number={n}" if a == "number=3557" else a for a in edited_argv], "lifted.edited.json", body)
+    body = copy.deepcopy(rec_edited)
+    pr = body["data"]["repository"]["pullRequest"]  # type: ignore[index]
+    pr["number"], pr["lastEditedAt"] = n, None if edited is None else edited["lastEditedAt"]
+    serve([f"number={n}" if a == "number=3557" else a for a in edited_argv], "lifted.edited.json", body)
 
     (out / "provenance.yaml").write_text(_provenance_text({"world": "pr-board", "repo": REPO, "reads": reads, "writes": prov["writes"]}), "utf-8")
     return World("pr-board", root=out.parent)
@@ -230,6 +240,9 @@ def new_decision(case: Case, run) -> str | None:
         return "re-review pending"
     if out == f"report changes-requested-blocked {REPO}#{n}\n":
         return "blocked"
+    m = re.fullmatch(rf"report changes-requested-blocked-on {re.escape(REPO)}#{n} (\S+)\n", out)
+    if m:
+        return f"blocked-on {m.group(1)}"
     return None
 
 
