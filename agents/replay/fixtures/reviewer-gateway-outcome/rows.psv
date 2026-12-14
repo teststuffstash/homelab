@@ -1,0 +1,15 @@
+# reviewer-gateway-outcome — the decision table (family contract in fixture.yaml). Row state lives in rows/<id>/vars.sh.
+# id                     | world | patch | env | expect                 | params
+off                      |       |       |     | off                    |
+verdict-clean            |       |       |     | verdict-clean          |
+changes-requested-clean  |       |       |     | verdict-clean          |
+stand-aside              |       |       |     | stand-aside            |
+agent-error              |       |       |     | agent-error            |
+death-retry              |       |       |     | death-retry            |
+no-verdict-cap-reached   |       |       |     | no-verdict-cap-reached |
+budget-exhausted         |       |       |     | budget-exhausted       |
+ride-posted              |       |       |     | ride-posted            |
+posts-unreadable         |       |       |     | posts-unreadable       |
+report-fails             |       |       |     | report-fails           |
+pull-failed              |       |       |     | pull-failed            |
+contract-unreadable      |       |       |     | contract-unreadable    |
