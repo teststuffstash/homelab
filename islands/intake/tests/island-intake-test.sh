@@ -2245,8 +2245,8 @@ stack_run alpha/alpha-app apply; rc=$?
 [ "$rc" = 0 ] && ok "a stack island's sitting (alpha/alpha-app) exits 0" || bad "stack sitting" "rc=$rc $(tail -4 "$TMP/run.log")"
 # every other call is the brief's render-time read list (agents/kube-reads.sh), equally flag-free
 { [ "$(grep -cx 'kubectl get agentstacks.platform.teststuff.net -o json' "$TMP/skubectl.calls")" = 1 ] \
-    && ! grep -vx -e 'kubectl get agentstacks.platform.teststuff.net -o json' -e 'kubectl auth can-i --list' "$TMP/skubectl.calls" | grep -q .; } 2>/dev/null \
-  && ok "…the leaf reads the live claims once, with no client flag (any override makes in-pod kubectl skip the ServiceAccount config); its only other call is the brief's flag-free \`auth can-i --list\`" || bad "leaf claims read" "$(cat "$TMP/skubectl.calls" 2>&1)"
+    && ! grep -vx -e 'kubectl get agentstacks.platform.teststuff.net -o json' "$TMP/skubectl.calls" | grep -vxE 'kubectl auth can-i --list -n [a-z0-9-]+' | grep -q .; } 2>/dev/null \
+  && ok "…the leaf reads the live claims once, with no client flag (any override makes in-pod kubectl skip the ServiceAccount config); its only other calls are the brief's \`auth can-i --list -n <ns>\` reads, no client flag" || bad "leaf claims read" "$(cat "$TMP/skubectl.calls" 2>&1)"
 { grep -qE "^git clone -c http\.extraHeader=Authorization: Basic [A-Za-z0-9+/=]+ --depth 1 https://github\.com/teststuffstash/alpha-app\.git $TMP/work/island-repo \(cwd $TMP/work/homelab\)\$" "$TMP/sgit.calls" \
     && [ "$(grep -c ' clone ' "$TMP/sgit.calls")" = 2 ] && [ -s "$TMP/work/island-repo/docs/intake.md" ] && [ -s "$TMP/work/homelab/islands/intake/rules/intake.md" ] \
     && grep -q "^git -C $TMP/work/island-repo remote set-url --push origin " "$TMP/sgit.calls"; } \
