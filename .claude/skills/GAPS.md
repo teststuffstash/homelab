@@ -317,6 +317,10 @@ bounded build); handoff-G4 waits on claude-jail#11.
       #4285 added `scope: vendor` for vendor alerts only. Fix shape: a `maint handoff --id --alert --match` verb that
       records it, so `check`/`close` print HANDED OFF and stop blocking (a build); until then the skill says plainly
       that `--force` after a spoken hand-off is the path.
+- [ ] maintenance-window-G12 — sighted 2026-12-14 (second jail, gateway switch-over #4532): nothing says how to stop
+      a GitOps-managed Deployment inside a window — a hand `kubectl scale` is reverted by selfHeal, and the root app
+      reverts a paused child Application. Improvised: automated off on the root `platform` AND the child, both
+      syncPolicies recorded, restored and compared after (the gateway README documents it for that case, #4537).
 
 ## opnsense-as-code
 
@@ -380,6 +384,10 @@ bounded build); handoff-G4 waits on claude-jail#11.
       reset") does not name `fetch`; a second jail ran `git fetch` in `/workspace/homelab` per goal branch and
       reported it as a rule break. Fix shape: name `fetch` (ref writes are writes) or allow remote-ref updates;
       either way read with `git -C <clone>`.
+- [ ] second-jail-G10 — sighted 2026-12-13 (second jail, Goal #4465): seat-built Goal children labelled `agent-fix` +
+      `task/build` WITHOUT `agent/queued` were still queued by an island-intake sitting, and the loop built two in
+      parallel with the seat (#4498 duplicate closed, #4505 merged). Improvised: removed `agent-fix` from the rest.
+      Fix shape: the skill says leave `agent-fix` off seat-built children (or a seat-owned marker intake respects).
 
 ## seat-review
 

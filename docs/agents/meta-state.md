@@ -17,6 +17,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-14 — gateway HA, from the second jail; detail TICK-LOG 12-14).** OPERATOR: rule Goal #4465's
+  verdict from issuecomment-7705609181 (open points: reviewer rides record no outcome, 0 of 332 in 7 d; drill 2 was a
+  --pod-selector drain, not a full node; no opencode/codex worker ride covered) → then archive FU-271. SEAT: on/after
+  2026-12-28 a PR drops `pvc.yaml` from argocd/resources/agent-gateway/kustomization.yaml (SQLite rollback window
+  over; the app prunes the PVC). SEAT: agent-gateway-pg is the 4th platform CNPG cluster pinned to m70s/hp-01
+  (Goal pin 8) — decide whether the pattern spreads.
 - **⚑ PICKUP (2026-12-14 — primary seat).** #4502 (old-scan stopgaps) MERGED 16:12Z (round 1: + `goal/**` exclusion).
   IN FLIGHT: the merge-conflict clause's PR read (`pr_json_mf`) lacks `body` (its linked-issue holds never fire live)
   — a subagent's PR adds it AND makes the replay fake gh project `--json` fields (the class: fixtures over-supply
