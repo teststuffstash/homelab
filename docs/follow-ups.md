@@ -856,8 +856,8 @@ the block needs pruning, not more headings.
       2200 256 GB (`nvme-thin`); belt `DiskWearRateHigh` (#4171). Writers: [ledger §2026-12-10](storage-ledger.md#2026-12-10--what-writes-the-worker-vm-disks-fu-328)
       + [§2026-12-14](storage-ledger.md#2026-12-14--nx-02-nvme1-by-device-and-writer-fu-328) (by device: wk-04 227 of 273
       GB/day). (1) LIVE 12-13: #4461/#4462/#4463 tmpfs scratch (per pod ~241 → ~168 MB; no node-level drop). **Next:**
-      #4204 reopened 12-14 — `var-run-argo` on tmpfs for every remaining template (the argoexec copy, 166 MB/pod; PR in
-      flight), then re-read nvme1. Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
+      `var-run-argo` on tmpfs on all 21 Argo manifest files LIVE 12-14 19:42Z (#4546/#4547, lint + replay guard; #4204
+      closed) — re-read nvme1 on 12-16. Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
       is 2m live); one pin file (`argocd/components/agent-images/`, after belt #4294); replacement ≥ ~1 TB / ≥ ~1.3 PB
       rated — hardware repo R2 (operator's buy).
