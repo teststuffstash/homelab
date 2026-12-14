@@ -202,6 +202,7 @@ one node can mount (not ADR-139's "in-process limiters double every cap").
 replicas each counting alone would double every cap) — a pod stays unready through a store outage at start, a
 running one serves admitted sessions from its cache. A fourth platform cluster joins the three on m70s/hp-01;
 the PVC stays 14 days after the switch as the rollback.
+
 ---
 
 ## Compute, OS & provisioning
