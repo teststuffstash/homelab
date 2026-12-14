@@ -579,8 +579,9 @@ as a hash. **What the gateway cannot detect:** a re-run that restarts at attempt
 session was released or expired. The experiment saw Argo re-run a review as a fresh round-0
 admission. It is admitted as new, but it meets the task's strikes all the same.
 The consumers' side: report the outcome before the DELETE, and on a strike re-admit at the SAME
-round with `attempt + 1`, at most 2 automatic attempts (`agents/agent-session.sh` and
-`agents/specs-reviewer-session.sh`, under `AGENT_GATEWAY=sessions` / the specs review).
+round with `attempt + 1`, at most 2 automatic attempts (`agents/agent-session.sh`,
+`agents/reviewer-session.sh` and `agents/specs-reviewer-session.sh`, under `AGENT_GATEWAY=sessions` /
+the specs review).
 
 #### Strikes walk the list
 

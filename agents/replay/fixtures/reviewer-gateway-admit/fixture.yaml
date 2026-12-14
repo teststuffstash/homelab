@@ -9,7 +9,8 @@
 # the pod keeps the old-proxy /anthropic ref env. Set on another stack, or with an explicit --model
 # (a hand-run model pin, which the gateway cannot take — no dispatcher passes one) → one loud line,
 # no request, the old-proxy path. Otherwise ONE request: `{stack: platform, role: reviewer, task: review-<repo>-<pr>,
-# round, harness: claude, bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — `harness: claude`
+# round, attempt (sent only above 1: the strike re-entry's AGENT_GATEWAY_ATTEMPT, reviewer-gateway-outcome),
+# harness: claude, bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — `harness: claude`
 # because the reviewer pod runs claude only (the FU-188 pin's constraint, expressed as the request's
 # dialect narrowing). `dispatch` → MODEL = the gateway's wire model (rail prefix stripped), GO_SERVED
 # from the rail, the /route consult and the FU-088/Go ladder skipped (AGENT_ROUTER=off,
