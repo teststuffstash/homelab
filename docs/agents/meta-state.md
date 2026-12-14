@@ -17,6 +17,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-14 late — scan island #3448 split; TICK-LOG 12-14).** #3448 body trimmed 62k → 25k (archive comment
+  7714419167); FLEET/REFLEX-GATE/-DECORRELATE proxy reads split to #4559. Lane idle 10:35Z → day end = the
+  `INTAKE_DAILY_MAX=6` cap (operator-confirmed). TEST: the first sitting on #3448 after 00:00Z 12-15 — does it cut
+  the next parts (no-op-round check, `state-fp:merge-conflict:` write, …) as a `blockedBy` chain? If it cuts one again,
+  that is #4560 (intake cut depth) unfixed; rule #4560 on the intake island's next sitting.
 - **⚑ PICKUP (2026-12-14 — gateway HA, from the second jail; detail TICK-LOG 12-14).** OPERATOR: rule Goal #4465's
   verdict from issuecomment-7705609181 (open points: reviewer rides record no outcome, 0 of 332 in 7 d; drill 2 was a
   --pod-selector drain, not a full node; no opencode/codex worker ride covered) → then archive FU-271. SEAT: on/after
