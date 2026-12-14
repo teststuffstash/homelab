@@ -446,6 +446,31 @@ def test_add_issue_reads_fails_writing_nothing_when_a_dependency_read_answers_an
     assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
 
 
+def test_add_source_issue_issues_the_visibility_read_then_the_issue_read_alone(tmp_path):
+    rw, src, out, recorded, head = _issue_reads_world(tmp_path, [])
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "issue-board", "--add", "source-issue", "7", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], rw.issue_reads("7")[0]]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")  # no existing line changes or moves
+    [added] = parse_provenance(text)["reads"][1:]
+    assert added["file"] == "api.issues.7.json"
+    assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?", added["recorder_commit"]) and "recorded_at" in added and added["auth"] == "token"
+    assert (recorded / added["file"]).read_bytes() == (src / "r1.json").read_bytes()
+
+
+def test_add_source_issue_names_an_issue_and_refuses_one_already_recorded(tmp_path):
+    _rw, _src, out, recorded, _head = _issue_reads_world(tmp_path, [])
+    world = World("add-src", root=tmp_path)
+    none = world.run([sys.executable, str(RECORDER), "issue-board", "--add", "source-issue", "--out", str(out)])
+    assert none.rc != 0 and "names the issues" in none.stderr and none.argvs == []
+    assert world.run([sys.executable, str(RECORDER), "issue-board", "--add", "source-issue", "7", "--out", str(out)]).rc == 0
+    before = {p.name: p.read_bytes() for p in recorded.iterdir()}
+    again = world.run([sys.executable, str(RECORDER), "issue-board", "--add", "source-issue", "7", "--out", str(out)])
+    assert again.rc != 0 and "already holds api.issues.7.json" in again.stderr
+    assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
+
+
 def test_a_graphql_read_is_named_by_a_key_of_its_arguments():
     rw = _recorder_module()
     a, b = rw.last_edited_read("1"), rw.last_edited_read("2")  # differ in one argument

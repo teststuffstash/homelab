@@ -5,4 +5,3 @@
 # A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
 # a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
 debounced/600 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) the currency gate of SCAN-CLAUSE-DEBOUNCE; the entry reads no state-fp: marker and prints the unit on every run
-source-issue-blocked/700 | new | decision differs: old: source issue blocked; new: unit — SCAN-CLAUSE-PR lists as not built (🚧 WIP → #3448) the hold while the source issue is blocked; the entry reads no pull request body and no issue and prints its unit

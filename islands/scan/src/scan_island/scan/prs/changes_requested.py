@@ -5,8 +5,8 @@
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order, one line:
 `unit changes-requested|<repo>|pr-<n> <base>`, or `report changes-requested-blocked|changes-requested-rereview-pending
 <owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in flight for the pull
-request's source issue — `report changes-requested-worker-live|changes-requested-session-in-flight <owner/repo>#<n>
-source=#<i>`, or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
+request's source issue, or that issue is open and `agent/blocked` — `report changes-requested-worker-live|
+changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>`, or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
 (an unreadable facts file or open list stops the entry before any line). Writes nothing to GitHub.
 """
 

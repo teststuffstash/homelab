@@ -6,8 +6,8 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request it 
 `merge-conflict` label and none of `LEFT_OUT`; the clause's scope is the worker App's among them) in number order, one line:
 `unit merge-conflict|<repo>|pr-<n> <base>`, or `report merge-conflict-blocked|merge-conflict-seat-authored|
 merge-conflict-null-author <owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in
-flight for the pull request's source issue — `report merge-conflict-worker-live|merge-conflict-session-in-flight
-<owner/repo>#<n> source=#<i>`, or nothing. A read
+flight for the pull request's source issue, or that issue is open and `agent/blocked` — `report merge-conflict-worker-live|
+merge-conflict-session-in-flight|merge-conflict-source-blocked <owner/repo>#<n> source=#<i>`, or nothing. A read
 that fails prints `UNREADABLE: …` on standard error and the exit is 4 (an unreadable facts file or open list stops the
 entry before any line). Writes nothing to GitHub.
 """

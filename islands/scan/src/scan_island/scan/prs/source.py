@@ -1,8 +1,9 @@
-"""The source issue of a pull request, and the holds of a pull request's unit that read the facts file.
+"""The source issue of a pull request, and the holds of a pull request's unit that read the facts file or that issue.
 
 `hold` is called by the `changes-requested` and the `merge-conflict` entry (specs/scan-decision.md §SCAN-CLAUSE-PR)
 for a pull request whose `unit` line the entry would print: it makes the pull read, takes the source issue from the
-body, and answers the `report` line that replaces the unit, or None. Writes nothing.
+body, tests the facts file's two lists and then — only when neither lists the issue — makes the source issue read,
+and answers the `report` line that replaces the unit, or None. Writes nothing.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from ... import renovate
 from ...strict import Nullable
 
 PULL_BODY = {"body": Nullable(str)}
+SOURCE_ISSUE = {"state": str, "labels": [{"name": str}]}
 LINK = re.compile(r"(?im)(?<![a-z])(?:implements|close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]+#([0-9]+)|^[ \t]*issue:[ \t]*#([0-9]+)")
 
 
@@ -23,7 +25,7 @@ def source_issue(body: str | None) -> int | None:
 
 
 def hold(repo: str, n: int, clause: str, facts: dict) -> str | None:
-    """The `report` line that replaces the unit of pull request `n` (None: no hold); raises `LookupError(<what>)` when the pull read is unreadable."""
+    """The `report` line that replaces the unit of pull request `n` (None: no hold); raises `LookupError(<what>)` when the pull read or the source issue read is unreadable."""
     pull = renovate.read("api", f"repos/{repo}/pulls/{n}", shape=PULL_BODY)
     if pull is None:
         raise LookupError("the pull read")
@@ -34,4 +36,9 @@ def hold(repo: str, n: int, clause: str, facts: dict) -> str | None:
         return f"report {clause}-worker-live {repo}#{n} source=#{issue}"
     if issue in facts["session_pods"]:
         return f"report {clause}-session-in-flight {repo}#{n} source=#{issue}"
+    read = renovate.read("api", f"repos/{repo}/issues/{issue}", shape=SOURCE_ISSUE)
+    if read is None:
+        raise LookupError(f"the source issue read of #{issue}")
+    if read["state"] == "open" and "agent/blocked" in {label["name"] for label in read["labels"]}:
+        return f"report {clause}-source-blocked {repo}#{n} source=#{issue}"
     return None

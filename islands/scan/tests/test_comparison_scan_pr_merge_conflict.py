@@ -98,7 +98,7 @@ def test_the_decisions_are_the_predicted_ones():
         "clause/602": ("no line", "no line"),
         "debounced/600": ("debounced", "unit"),
         "null-author/603": ("null author", "null author"),
-        "source-issue-blocked/700": ("source issue blocked", "unit"),
+        "source-issue-blocked/700": ("source issue blocked", "source issue blocked"),
     }
 
 

@@ -1,7 +1,8 @@
 """The `merge-conflict` entry of SCAN-CLAUSE-PR (specs/scan-decision.md), on the recorded world `pr-board`.
 
-One case per row of `#### What does the merge-conflict entry print for a pull request?` and of `#### Does a live worker
-or an item session hold a pull request's unit?` (both entries): the description cell is the
+One case per row of `#### What does the merge-conflict entry print for a pull request?`, of `#### Does a live worker
+or an item session hold a pull request's unit?` and of `#### Does a blocked source issue hold a pull request's unit?`
+(the last two: both entries): the description cell is the
 case id verbatim, every other header cell a parameter (tests/page.py). Each row's state is pull request #3557's
 recorded answers with the row's cells applied as value overrides, as the table's legend says.
 """
@@ -23,6 +24,7 @@ from .test_scan_pr_changes_requested import (
     NEWEST_CONTENT_OID,
     PULL,
     REPO,
+    SOURCE,
     WORKER,
     _heads,
     entry_index,
@@ -36,6 +38,9 @@ ARGV = [sys.executable, "-m", "scan_island.scan.prs.merge_conflict", REPO]
 HOLD_QUESTION = "Does a live worker or an item session hold a pull request's unit?"
 HOLD_NAMES, HOLD_ROWS = params(tables(SPECS / "scan-decision.md"), HOLD_QUESTION)
 ENTRIES = {"changes-requested": CR_ARGV, "merge-conflict": ARGV}
+BLOCKED_QUESTION = "Does a blocked source issue hold a pull request's unit?"
+BLOCKED_NAMES, BLOCKED_ROWS = params(tables(SPECS / "scan-decision.md"), BLOCKED_QUESTION)
+SOURCE_READ = f"api repos/{REPO}/issues/3491"
 
 
 def build(author, labels, review_decision, newest_content_commit, body_last_edited, fault) -> World:
@@ -96,9 +101,9 @@ def _run_row(description: str, extra=None):
     return run(w)
 
 
-def test_conflict_unit_makes_the_list_read_then_the_pull_read():
+def test_conflict_unit_makes_the_list_read_the_pull_read_and_the_source_issue_read():
     calls = _heads(_run_row("conflict-unit"))
-    assert len(calls) == 2 and calls[1] == f"api repos/{REPO}/pulls/3557"
+    assert len(calls) == 3 and calls[1:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ]
 
 
 def test_conflict_unit_does_not_depend_on_the_probe():
@@ -106,9 +111,9 @@ def test_conflict_unit_does_not_depend_on_the_probe():
     assert r.stdout == "unit merge-conflict|homelab|pr-3557 goal/3490-scan-island-worlds\n" and r.rc == 0
 
 
-def test_round_pushed_makes_four_calls_and_no_graphql():
+def test_round_pushed_makes_five_calls_and_no_graphql():
     calls = _heads(_run_row("⚖ cr-round-pushed"))
-    assert len(calls) == 4 and calls[3] == f"api repos/{REPO}/pulls/3557"
+    assert len(calls) == 5 and calls[3:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ]
     assert calls[1] == f"pr view 3557 --repo {REPO} --json commits,reviews"
     assert calls[2] == f"api repos/{REPO}/pulls/3557/commits?per_page=100"
     assert not any(c.startswith("api graphql") for c in calls)
@@ -133,12 +138,17 @@ def _listed(cell: str) -> list[int] | None:
     return None if cell == "absent" else ([] if cell == "empty" else [int(cell)])
 
 
-def hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault):
+def hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, source_issue="as recorded", source_issue_labels="as recorded"):
     w = build("worker", labels, review_decision, "as recorded", body_last_edited, "none")
     if body != "as recorded":
         w.set(PULL, ("body",), ticks(body)[0])
+    if source_issue != "as recorded":
+        w.set(SOURCE, ("state",), source_issue)
+    if source_issue_labels != "as recorded":
+        first = w.get(SOURCE, ("labels", 0))
+        w.set(SOURCE, ("labels",), [{**first, "name": name} for name in ticks(source_issue_labels)])
     if fault != "none":
-        w.fault({"the pull read fails": PULL}[fault], "fail")
+        w.fault({"the pull read fails": PULL, "the source issue read fails": SOURCE}[fault], "fail")
     keys = (("live_workers", _listed(live_workers)), ("session_pods", _listed(session_pods)), ("live_worker_pods", 0))
     return run_entry(w, ENTRIES[entry], {k: v for k, v in keys if v is not None})
 
@@ -182,3 +192,45 @@ def test_a_facts_file_that_is_not_json_is_unreadable(entry):
 
 def test_the_pull_read_failure_names_the_pull_request():
     assert _hold_row("⚖ pull-unreadable").stderr.startswith(f"UNREADABLE: {REPO}#3557 the pull read")
+
+
+@rule("SCAN-CLAUSE-PR")
+@pytest.mark.parametrize(", ".join(BLOCKED_NAMES), [p for p in BLOCKED_ROWS])
+def test_blocked_source_issue_hold(
+    world, entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, source_issue, source_issue_labels, fault, expected_line, expected_exit
+):
+    assert world == "pr-board"
+    r = hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, source_issue, source_issue_labels)
+    assert r.rc == int(expected_exit), r.stdout + r.stderr
+    if expected_line == "unreadable":
+        assert r.stdout == ""
+        lines = r.stderr.splitlines()
+        assert len(lines) == 1 and lines[0].startswith("UNREADABLE: "), r.stderr
+    else:
+        assert r.stdout == ticks(expected_line)[0] + "\n" and "UNREADABLE" not in r.stderr
+
+
+def _blocked_row(description: str):
+    v = next(p for p in BLOCKED_ROWS if p.id == description).values
+    return hold_run(*v[1:8], v[10], v[8], v[9])
+
+
+def test_the_recorded_source_issue_is_closed_and_not_blocked():
+    w = World("pr-board")
+    assert w.get(SOURCE, ("state",)) == "closed"
+    assert [label["name"] for label in w.get(SOURCE, ("labels",))] == ["agent-fix", "agent/done", "task/build"]
+
+
+@pytest.mark.parametrize("description", ["⚖ worker-before-blocked", "⚖ session-before-blocked", "⚖ no-link-not-held", "⚖ rereview-not-held", "⚖ conflict-worker-before-blocked"])
+def test_a_pull_request_held_before_the_source_issue_makes_no_source_issue_read(description):
+    assert SOURCE_READ not in _heads(_blocked_row(description))
+
+
+@pytest.mark.parametrize("description", ["source-blocked", "open-not-blocked", "⚖ closed-not-held", "conflict-source-blocked", "cr-conflict-source-blocked"])
+def test_the_source_issue_read_is_the_last_read_after_the_pull_read(description):
+    assert _heads(_blocked_row(description))[-2:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ]
+
+
+@pytest.mark.parametrize("description", ["⚖ issue-unreadable", "⚖ conflict-issue-unreadable"])
+def test_the_source_issue_read_failure_names_the_pull_request_and_the_issue(description):
+    assert _blocked_row(description).stderr.startswith(f"UNREADABLE: {REPO}#3557 the source issue read of #3491")

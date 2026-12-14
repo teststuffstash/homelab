@@ -3,7 +3,8 @@
 Old: each fixture directory (`mode: actions`) replayed through the adapter (`replay.run_actions_case`).
 New: `python -m scan_island.scan.prs.merge_conflict teststuffstash/homelab --facts <file>` run by `World.run` (`WORKER_AUTHOR` scrubbed)
 on the recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`; the facts file names no
-live worker and no item session, and the lifted pull read carries the body of the case's list entry, null where the entry holds none.
+live worker and no item session, the lifted pull read carries the body of the case's list entry, null where the entry holds none, and each
+issue of the case's open issue list (`world/gh/issues-list.json`, where the directory holds one) is served as an open issue with its labels.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
 
@@ -131,6 +132,17 @@ def lift(case: Case, tmp: Path) -> World:
     pull = {**json.loads((rec / pull_read["file"]).read_text("utf-8")), "number": case.number, "body": e.get("body")}
     (out / "lifted.pull.json").write_text(json.dumps(pull, ensure_ascii=False) + "\n", "utf-8")
     reads.append({"argv": ["api", f"repos/{REPO}/pulls/{case.number}"], "file": "lifted.pull.json", "auth": "token"})
+    issues_file = case.dir / "world" / "gh" / "issues-list.json"
+    if issues_file.is_file():
+        issue_read = next((r for r in prov["reads"] if r["argv"] == ["api", f"repos/{REPO}/issues/3491"]), None)
+        if issue_read is None:
+            raise NotLifted("the recorded world pr-board holds no issue read of #3491")
+        rec_issue = json.loads((rec / issue_read["file"]).read_text("utf-8"))
+        for listed in json.loads(issues_file.read_text("utf-8")):
+            labels = [{**copy.deepcopy(rec_issue["labels"][0]), "name": lb["name"]} for lb in listed["labels"]]
+            name = f"lifted.issue.{listed['number']}.json"
+            (out / name).write_text(json.dumps({**rec_issue, "number": listed["number"], "state": "open", "labels": labels}, ensure_ascii=False) + "\n", "utf-8")
+            reads.append({"argv": ["api", f"repos/{REPO}/issues/{listed['number']}"], "file": name, "auth": "token"})
     (out / "provenance.yaml").write_text(_provenance_text({"world": "pr-board", "repo": REPO, "reads": reads, "writes": prov["writes"]}), "utf-8")
     return World("pr-board", root=out.parent)
 
@@ -159,6 +171,8 @@ def new_decision(case: Case, run) -> str | None:
         return "seat-authored"
     if out == f"report merge-conflict-null-author {REPO}#{n}\n":
         return "null author"
+    if re.fullmatch(rf"report merge-conflict-source-blocked {re.escape(REPO)}#{n} source=#[0-9]+\n", out):
+        return "source issue blocked"
     return None
 
 
