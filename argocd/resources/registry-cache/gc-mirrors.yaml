@@ -62,7 +62,7 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           containers:
             - name: trigger
-              image: registry.teststuff.net/agent-coordinator:2026.12.10-gbefda72bb36c
+              image: registry.teststuff.net/agent-coordinator:2026.12.14-gbefda72bb36c
               command: ["/bin/sh", "-c"]
               args:
                 - |
