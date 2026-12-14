@@ -41,6 +41,7 @@ ENTRIES = {"changes-requested": CR_ARGV, "merge-conflict": ARGV}
 BLOCKED_QUESTION = "Does a blocked source issue hold a pull request's unit?"
 BLOCKED_NAMES, BLOCKED_ROWS = params(tables(SPECS / "scan-decision.md"), BLOCKED_QUESTION)
 SOURCE_READ = f"api repos/{REPO}/issues/3491"
+COMMENTS_READ = f"api repos/{REPO}/issues/3557/comments?per_page=100"
 
 
 def build(author, labels, review_decision, newest_content_commit, body_last_edited, fault) -> World:
@@ -101,9 +102,9 @@ def _run_row(description: str, extra=None):
     return run(w)
 
 
-def test_conflict_unit_makes_the_list_read_the_pull_read_and_the_source_issue_read():
+def test_conflict_unit_makes_the_list_read_the_pull_read_the_source_issue_read_and_the_comments_read():
     calls = _heads(_run_row("conflict-unit"))
-    assert len(calls) == 3 and calls[1:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ]
+    assert len(calls) == 4 and calls[1:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ, COMMENTS_READ]
 
 
 def test_conflict_unit_does_not_depend_on_the_probe():
@@ -111,9 +112,9 @@ def test_conflict_unit_does_not_depend_on_the_probe():
     assert r.stdout == "unit merge-conflict|homelab|pr-3557 goal/3490-scan-island-worlds\n" and r.rc == 0
 
 
-def test_round_pushed_makes_five_calls_and_no_graphql():
+def test_round_pushed_makes_six_calls_and_no_graphql():
     calls = _heads(_run_row("⚖ cr-round-pushed"))
-    assert len(calls) == 5 and calls[3:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ]
+    assert len(calls) == 6 and calls[3:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ, COMMENTS_READ]
     assert calls[1] == f"pr view 3557 --repo {REPO} --json commits,reviews"
     assert calls[2] == f"api repos/{REPO}/pulls/3557/commits?per_page=100"
     assert not any(c.startswith("api graphql") for c in calls)
@@ -227,8 +228,11 @@ def test_a_pull_request_held_before_the_source_issue_makes_no_source_issue_read(
 
 
 @pytest.mark.parametrize("description", ["source-blocked", "open-not-blocked", "⚖ closed-not-held", "conflict-source-blocked", "cr-conflict-source-blocked"])
-def test_the_source_issue_read_is_the_last_read_after_the_pull_read(description):
-    assert _heads(_blocked_row(description))[-2:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ]
+def test_the_source_issue_read_follows_the_pull_read_and_only_a_unit_makes_the_comments_read(description):
+    calls = _heads(_blocked_row(description))
+    k = calls.index(f"api repos/{REPO}/pulls/3557")
+    held = description in ("source-blocked", "conflict-source-blocked", "cr-conflict-source-blocked")
+    assert calls[k:] == [f"api repos/{REPO}/pulls/3557", SOURCE_READ, *([] if held else [COMMENTS_READ])]
 
 
 @pytest.mark.parametrize("description", ["⚖ issue-unreadable", "⚖ conflict-issue-unreadable"])
