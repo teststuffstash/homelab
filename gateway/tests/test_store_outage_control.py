@@ -29,42 +29,59 @@ async def _call(gw, route: str, sid: str, task: str):
     return await gw.post(path, json=OUTCOME if path.endswith("/outcome") else None)
 
 
-# -- The control plane during an outage: description | route | store | status? | code? | retry_after? | ride_after? ------
+# -- The control plane during an outage: description | route | store | status? | code? | retry_after? | flag_after? | ride_after? --
 ROWS = [
     # every route below needs its session row (or the task's rows) from the store: 503 store-unavailable, retry-after 5
-    # (the flush loop's interval, as on the data plane) ⚖; the session served here then still rides from the cache (200)
-    pytest.param("GET /sessions/{id}", "refusing", 503, "store-unavailable", "5", 200,
+    # (the flush loop's interval, as on the data plane) ⚖; the route found the store gone, so the outage flag is set;
+    # the session served here then still rides from the cache (200)
+    pytest.param("GET /sessions/{id}", "refusing", 503, "store-unavailable", "5", "set", 200,
                  id="a session lookup during an outage answers 503 store-unavailable ⚖"),
-    pytest.param("GET /sessions?task=<task>", "refusing", 503, "store-unavailable", "5", 200,
+    pytest.param("GET /sessions?task=<task>", "refusing", 503, "store-unavailable", "5", "set", 200,
                  id="a task's session list during an outage answers 503 store-unavailable"),
-    pytest.param("POST /sessions/{id}/env", "refusing", 503, "store-unavailable", "5", 200,
+    pytest.param("POST /sessions/{id}/env", "refusing", 503, "store-unavailable", "5", "set", 200,
                  id="an env pull during an outage answers 503 store-unavailable"),
-    pytest.param("POST /sessions/{id}/outcome", "refusing", 503, "store-unavailable", "5", 200,
+    pytest.param("POST /sessions/{id}/outcome", "refusing", 503, "store-unavailable", "5", "set", 200,
                  id="an outcome report during an outage answers 503 store-unavailable"),
+    pytest.param("GET /sessions/{id}/capture", "refusing", 503, "store-unavailable", "5", "set", 200,
+                 id="a capture read during an outage answers 503 store-unavailable"),
+    # the session read answers, the capture read (the route's second store read) finds the store gone: the same 503, flag set
+    pytest.param("GET /sessions/{id}/capture", "refusing after the session read", 503, "store-unavailable", "5", "set", 200,
+                 id="an outage between a capture read's two store reads answers 503 store-unavailable"),
     # ⚖ a release is not buffered: 503, and nothing was released — the session rides on (200), the caller retries
-    pytest.param("DELETE /sessions/{id}", "refusing", 503, "store-unavailable", "5", 200,
+    pytest.param("DELETE /sessions/{id}", "refusing", 503, "store-unavailable", "5", "set", 200,
                  id="a release during an outage answers 503 and releases nothing ⚖"),
-    # the store answers again and the flush ran: the lookup answers the row again
-    pytest.param("GET /sessions/{id}", "answering again", 200, DASH, DASH, 200,
+    # the store answers again and the flush ran (flag clear): the lookup answers the row again
+    pytest.param("GET /sessions/{id}", "answering again", 200, DASH, DASH, "clear", 200,
                  id="once the store answers again and the flush ran, a lookup answers"),
     # the release lands: the session's next data-plane request is 401 session-released
-    pytest.param("DELETE /sessions/{id}", "answering again", 200, DASH, DASH, 401,
+    pytest.param("DELETE /sessions/{id}", "answering again", 200, DASH, DASH, "clear", 401,
                  id="once the store answers again and the flush ran, a release releases"),
 ]
 
 
-@pytest.mark.parametrize(("route", "store", "expected_status", "expected_code", "expected_retry_after", "expected_ride_after"), ROWS)
+@pytest.mark.parametrize(("route", "store", "expected_status", "expected_code", "expected_retry_after", "expected_flag_after",
+                          "expected_ride_after"), ROWS)
 async def test_the_control_plane_during_an_outage(pgw, clock, route, store, expected_status, expected_code,  # noqa: F811
-                                                  expected_retry_after, expected_ride_after):
+                                                  expected_retry_after, expected_flag_after, expected_ride_after):
     world(upstream="upstream-ok", note="on a Postgres store")
     task = "outage-control"
+    st = pgw.app.state.sessions.store
     with given(f"a goose worker session on rail openrouter, served once while the store answers; then the store {store}"):
         with quiet():
             doc = await admit(pgw.gw, task=task, **SESSION[OPENAI])
             assert (await pgw.gw.post(OPENAI, json=body(OPENAI, False), headers=bearer(doc))).status_code == 200
         sid = doc["session"]["id"]
         attach_json("the session", {"id": sid, "task": task})
-        pgw.begin("refused")
+        if store == "refusing after the session read":
+            real = st.captures
+
+            def captures(session_id):  # the outage begins between the route's two store reads, then the real read runs
+                pgw.begin("refused")
+                return real(session_id)
+
+            st.captures = captures  # type: ignore[method-assign]
+        else:
+            pgw.begin("refused")
         if store == "answering again":
             with quiet():
                 await pgw.gw.get(f"/sessions/{sid}")  # finds the store gone: the outage flag is set
@@ -73,19 +90,21 @@ async def test_the_control_plane_during_an_outage(pgw, clock, route, store, expe
     try:
         with when(f"{route}, then one POST {OPENAI} of the session"):
             r = await _call(pgw.gw, route, sid, task)
+            flag = "set" if pgw.app.state.ride.down else "clear"
             with quiet():
                 clock.advance(1)
                 ride = await pgw.gw.post(OPENAI, json=body(OPENAI, False), headers=bearer(doc))
     finally:
-        if store == "refusing":
+        if store.startswith("refusing"):
             pgw.end("refused")
     got_code = r.json()["error"]["code"] if r.status_code != 200 else DASH
     got_retry = r.headers.get("retry-after", DASH) if r.status_code != 200 else DASH
-    with then(f"status {expected_status}, code {expected_code}, retry-after {expected_retry_after}; the ride after: {expected_ride_after}",
+    with then(f"status {expected_status}, code {expected_code}, retry-after {expected_retry_after}, flag {expected_flag_after}; "
+              f"the ride after: {expected_ride_after}",
               expected_status={"expected": expected_status, "actual": r.status_code},
               expected_code={"expected": expected_code, "actual": got_code},
               expected_retry_after={"expected": expected_retry_after, "actual": got_retry},
+              expected_flag_after={"expected": expected_flag_after, "actual": flag},
               expected_ride_after={"expected": expected_ride_after, "actual": ride.status_code}):
-        assert (r.status_code, got_code, got_retry, ride.status_code) == (expected_status, expected_code, expected_retry_after,
-                                                                          expected_ride_after), r.text
-
+        assert (r.status_code, got_code, got_retry, flag, ride.status_code) == (
+            expected_status, expected_code, expected_retry_after, expected_flag_after, expected_ride_after), r.text

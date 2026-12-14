@@ -42,7 +42,15 @@ from .headroom import Headroom, ReportError, Verdict
 from .metrics import Metrics
 from .oauth import Code, Credential, Failure, Lifecycle, Store
 from .proxy import inbound_token  # one token rule for every dialect (GW-CRED-BOUNDARY)
-from .sessions import STORE_RETRY_AFTER, SessionService, _owned_row, error
+from .sessions import (
+    STORE_RETRY_AFTER,
+    SessionService,
+    _owned_row,
+    _StoreGone,
+    _through_store,
+    error,
+    store_unavailable,
+)
 from .store import Store as GatewayStore
 from .store import Usage
 from .turn_state import HEADER, TurnStates
@@ -377,7 +385,10 @@ async def get_session_capture(request: Request) -> Response:
     if refused is not None:
         return refused
     recorder = request.app.state.codex_proxy.recorder
-    bundle = recorder.bundle(row.id, row.task) if recorder is not None else None
+    try:  # GW-STORE-OUTAGE: the capture read is the route's second store read — guarded like the first
+        bundle = _through_store(svc, f"capture id={row.id}", recorder.bundle, row.id, row.task) if recorder is not None else None
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     if bundle is None:
         return error(404, "capture-not-found", "no capture records for that session (not scoped, or the recorder is off)")
     return JSONResponse(bundle)

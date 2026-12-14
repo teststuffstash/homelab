@@ -698,7 +698,7 @@ none starts during an outage).
 `store-unavailable`** with `retry-after: 5` while the store does not answer, after its caller check (401 / 403
 come first; the env pull, whose caller check needs the session's bind, answers 503 first). It honours the flag
 as the data plane does: while it is set the route does not call the store, and a route that finds the store
-gone sets it. ⚖ No route answers from the session cache: it holds only the rows this pod's data plane read —
+gone — at any of its store reads, not only the first — sets it. ⚖ No route answers from the session cache: it holds only the rows this pod's data plane read —
 not their later counters, their outcome, another pod's release, nor a task's other sessions — and a judge or
 launcher acting on such an answer would act on a guess (the alternative, a cache answer for `GET
 /sessions/{id}` of a session this pod served). ⚖ A release during an outage is not buffered: it answers the
@@ -891,20 +891,24 @@ rail, task `outage-control`, served once while the store answers.
 
 Legend: `route` = the call made (`{id}` = the session's id, `<task>` = its task; the outcome's body `{"class":
 "clean", "evidence": "dummy"}`); `store` = the database at the call (`refusing`; `answering again` = a lookup found it
-refusing — the outage flag set —, then it takes connections again and the flush ran once); `status?`; `code?` = the
-error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none); `ride_after?` =
+refusing — the outage flag set —, then it takes connections again and the flush ran once; `refusing after the session
+read` = the database answers the route's session read, then refuses every connection before its capture read); `status?`;
+`code?` = the error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none);
+`flag_after?` = this pod's outage flag right after the call (`set` / `clear`); `ride_after?` =
 the status of one `POST /openai/v1/chat/completions` of the session made right after, the store as at the call
 (`200` = it still rides, `401` = `session-released`).
 
-| description | route | store | status? | code? | retry_after? | ride_after? |
-|---|---|---|---|---|---|---|
-| a session lookup during an outage answers 503 store-unavailable ⚖ | GET /sessions/{id} | refusing | 503 | store-unavailable | 5 | 200 |
-| a task's session list during an outage answers 503 store-unavailable | GET /sessions?task=<task> | refusing | 503 | store-unavailable | 5 | 200 |
-| an env pull during an outage answers 503 store-unavailable | POST /sessions/{id}/env | refusing | 503 | store-unavailable | 5 | 200 |
-| an outcome report during an outage answers 503 store-unavailable | POST /sessions/{id}/outcome | refusing | 503 | store-unavailable | 5 | 200 |
-| a release during an outage answers 503 and releases nothing ⚖ | DELETE /sessions/{id} | refusing | 503 | store-unavailable | 5 | 200 |
-| once the store answers again and the flush ran, a lookup answers | GET /sessions/{id} | answering again | 200 | — | — | 200 |
-| once the store answers again and the flush ran, a release releases | DELETE /sessions/{id} | answering again | 200 | — | — | 401 |
+| description | route | store | status? | code? | retry_after? | flag_after? | ride_after? |
+|---|---|---|---|---|---|---|---|
+| a session lookup during an outage answers 503 store-unavailable ⚖ | GET /sessions/{id} | refusing | 503 | store-unavailable | 5 | set | 200 |
+| a task's session list during an outage answers 503 store-unavailable | GET /sessions?task=<task> | refusing | 503 | store-unavailable | 5 | set | 200 |
+| an env pull during an outage answers 503 store-unavailable | POST /sessions/{id}/env | refusing | 503 | store-unavailable | 5 | set | 200 |
+| an outcome report during an outage answers 503 store-unavailable | POST /sessions/{id}/outcome | refusing | 503 | store-unavailable | 5 | set | 200 |
+| a capture read during an outage answers 503 store-unavailable | GET /sessions/{id}/capture | refusing | 503 | store-unavailable | 5 | set | 200 |
+| an outage between a capture read's two store reads answers 503 store-unavailable | GET /sessions/{id}/capture | refusing after the session read | 503 | store-unavailable | 5 | set | 200 |
+| a release during an outage answers 503 and releases nothing ⚖ | DELETE /sessions/{id} | refusing | 503 | store-unavailable | 5 | set | 200 |
+| once the store answers again and the flush ran, a lookup answers | GET /sessions/{id} | answering again | 200 | — | — | clear | 200 |
+| once the store answers again and the flush ran, a release releases | DELETE /sessions/{id} | answering again | 200 | — | — | clear | 401 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
