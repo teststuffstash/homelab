@@ -6,7 +6,8 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in 
 `unit changes-requested|<repo>|pr-<n> <base>`, or `report changes-requested-blocked|changes-requested-rereview-pending
 <owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in flight for the pull
 request's source issue, or that issue is open and `agent/blocked` — `report changes-requested-worker-live|
-changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>`, or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
+changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>`, or, while the pull
+request carries an unresolved `blocked-on:` marker, `report changes-requested-blocked-on <owner/repo>#<n> <marker>` — or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
 (an unreadable facts file or open list stops the entry before any line). Writes nothing to GitHub.
 """
 
@@ -21,7 +22,7 @@ from ... import gh, renovate, review_reflex
 from ...strict import lacking
 from ...updater import LIST_FIELDS
 from ..__main__ import read_facts
-from . import source
+from . import marker, source
 
 NAME = "changes-requested"
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
@@ -61,7 +62,7 @@ def decide(repo: str, pr: dict, facts: dict) -> str | None:
         again = edited > verdict
     if again:
         return None if "merge-conflict" in names else f"report changes-requested-rereview-pending {item}"
-    return source.hold(repo, n, NAME, facts) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
+    return source.hold(repo, n, NAME, facts) or marker.hold(repo, n, NAME) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
 
 def main(argv: list[str]) -> int:
