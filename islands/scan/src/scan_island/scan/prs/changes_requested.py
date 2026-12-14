@@ -62,7 +62,7 @@ def decide(repo: str, pr: dict, facts: dict) -> str | None:
         again = edited > verdict
     if again:
         return None if "merge-conflict" in names else f"report changes-requested-rereview-pending {item}"
-    return source.hold(repo, n, NAME, facts) or marker.hold(repo, n, NAME) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
+    return source.hold(repo, n, NAME, facts) or marker.hold(repo, n, NAME, marker.read(repo, n)) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
 
 def main(argv: list[str]) -> int:

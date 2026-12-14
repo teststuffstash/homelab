@@ -22,6 +22,7 @@ from .compare_scan_pr_merge_conflict import (
     compare,
     family_entry,
     load_rulings,
+    new_run,
     old_stream,
     verdict,
 )
@@ -96,7 +97,7 @@ def test_the_decisions_are_the_predicted_ones():
         "clause/600": ("unit", "unit"),
         "clause/601": ("no line", "no line"),
         "clause/602": ("no line", "no line"),
-        "debounced/600": ("debounced", "unit"),
+        "debounced/600": ("debounced", "debounced"),
         "null-author/603": ("null author", "null author"),
         "source-issue-blocked/700": ("source issue blocked", "source issue blocked"),
     }
@@ -130,7 +131,20 @@ def test_control_a_ruling_for_an_equal_case_fails():
     assert "does not differ" in verdict(res, ("old", f"{DIFFERS} x"))
 
 
-def test_control_without_its_ruling_debounced_is_an_unruled_difference():
-    res = result(_case("debounced/600"))
-    assert res.differs
+def test_control_a_silent_stand_in_on_debounced_is_an_unruled_difference():
+    res = compare(_case("debounced/600"), SILENT)
+    assert res.decided and res.differs
+    assert res.decision_text() == "old: debounced; new: no line"
     assert "unruled difference" in verdict(res, None)
+
+
+def test_the_entry_computes_the_fingerprint_the_old_member_recorded(tmp_path):
+    run = new_run(_case("debounced/600"), tmp_path)
+    assert run.stdout == "report merge-conflict-debounced teststuffstash/homelab#600 a10d92af08ec\n" and run.rc == 0
+    view = (FAMILY / "debounced" / "world" / "gh" / "pr-view-600.json").read_text("utf-8")
+    assert "state-fp:merge-conflict:a10d92af08ec" in view
+
+
+def test_no_case_of_the_family_differs():
+    assert load_rulings() == {}
+    assert not [c.name for c in CASES if result(c).differs]
