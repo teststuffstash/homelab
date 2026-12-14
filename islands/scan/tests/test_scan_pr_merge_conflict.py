@@ -1,6 +1,7 @@
 """The `merge-conflict` entry of SCAN-CLAUSE-PR (specs/scan-decision.md), on the recorded world `pr-board`.
 
-One case per row of `#### What does the merge-conflict entry print for a pull request?`: the description cell is the
+One case per row of `#### What does the merge-conflict entry print for a pull request?` and of `#### Does a live worker
+or an item session hold a pull request's unit?` (both entries): the description cell is the
 case id verbatim, every other header cell a parameter (tests/page.py). Each row's state is pull request #3557's
 recorded answers with the row's cells applied as value overrides, as the table's legend says.
 """
@@ -13,22 +14,28 @@ import pytest
 
 from .page import params, tables, ticks
 from .rules import SPECS, rule
+from .test_scan_pr_changes_requested import ARGV as CR_ARGV
 from .test_scan_pr_changes_requested import (
     COMMITS,
     EDITED,
     FAULTS,
     LIST,
     NEWEST_CONTENT_OID,
+    PULL,
     REPO,
     WORKER,
     _heads,
     entry_index,
+    run_entry,
 )
 from .world import World
 
 QUESTION = "What does the merge-conflict entry print for a pull request?"
 NAMES, ROWS = params(tables(SPECS / "scan-decision.md"), QUESTION)
 ARGV = [sys.executable, "-m", "scan_island.scan.prs.merge_conflict", REPO]
+HOLD_QUESTION = "Does a live worker or an item session hold a pull request's unit?"
+HOLD_NAMES, HOLD_ROWS = params(tables(SPECS / "scan-decision.md"), HOLD_QUESTION)
+ENTRIES = {"changes-requested": CR_ARGV, "merge-conflict": ARGV}
 
 
 def build(author, labels, review_decision, newest_content_commit, body_last_edited, fault) -> World:
@@ -57,7 +64,7 @@ def build(author, labels, review_decision, newest_content_commit, body_last_edit
 
 
 def run(w: World):
-    return w.run(ARGV, scrub=("WORKER_AUTHOR",))
+    return run_entry(w, ARGV)
 
 
 @rule("SCAN-CLAUSE-PR")
@@ -89,9 +96,9 @@ def _run_row(description: str, extra=None):
     return run(w)
 
 
-def test_conflict_unit_makes_the_list_read_only():
-    r = _run_row("conflict-unit")
-    assert len(r.argvs) == 1
+def test_conflict_unit_makes_the_list_read_then_the_pull_read():
+    calls = _heads(_run_row("conflict-unit"))
+    assert len(calls) == 2 and calls[1] == f"api repos/{REPO}/pulls/3557"
 
 
 def test_conflict_unit_does_not_depend_on_the_probe():
@@ -99,9 +106,9 @@ def test_conflict_unit_does_not_depend_on_the_probe():
     assert r.stdout == "unit merge-conflict|homelab|pr-3557 goal/3490-scan-island-worlds\n" and r.rc == 0
 
 
-def test_round_pushed_makes_three_calls_and_no_graphql():
+def test_round_pushed_makes_four_calls_and_no_graphql():
     calls = _heads(_run_row("⚖ cr-round-pushed"))
-    assert len(calls) == 3
+    assert len(calls) == 4 and calls[3] == f"api repos/{REPO}/pulls/3557"
     assert calls[1] == f"pr view 3557 --repo {REPO} --json commits,reviews"
     assert calls[2] == f"api repos/{REPO}/pulls/3557/commits?per_page=100"
     assert not any(c.startswith("api graphql") for c in calls)
@@ -120,3 +127,58 @@ def test_cr_blocked_label_makes_the_list_read_only():
 @pytest.mark.parametrize("description", ["not-the-workers", "⚖ cr-seat-authored", "renovate-authored", "⚖ error-label", "⚖ arbitrate-label"])
 def test_a_pull_request_decided_by_author_and_labels_makes_the_list_read_only(description):
     assert len(_run_row(description).argvs) == 1
+
+
+def _listed(cell: str) -> list[int] | None:
+    return None if cell == "absent" else ([] if cell == "empty" else [int(cell)])
+
+
+def hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault):
+    w = build("worker", labels, review_decision, "as recorded", body_last_edited, "none")
+    if body != "as recorded":
+        w.set(PULL, ("body",), ticks(body)[0])
+    if fault != "none":
+        w.fault({"the pull read fails": PULL}[fault], "fail")
+    keys = (("live_workers", _listed(live_workers)), ("session_pods", _listed(session_pods)), ("live_worker_pods", 0))
+    return run_entry(w, ENTRIES[entry], {k: v for k, v in keys if v is not None})
+
+
+@rule("SCAN-CLAUSE-PR")
+@pytest.mark.parametrize(", ".join(HOLD_NAMES), [p for p in HOLD_ROWS])
+def test_source_issue_hold(world, entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, expected_line, expected_exit):
+    assert world == "pr-board"
+    r = hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault)
+    assert r.rc == int(expected_exit), r.stdout + r.stderr
+    if expected_line == "unreadable":
+        assert r.stdout == ""
+        lines = r.stderr.splitlines()
+        assert len(lines) == 1 and lines[0].startswith("UNREADABLE: "), r.stderr
+    elif expected_line == "none":
+        assert r.stdout == "" and "UNREADABLE" not in r.stderr
+    else:
+        assert r.stdout == ticks(expected_line)[0] + "\n" and "UNREADABLE" not in r.stderr
+
+
+def _hold_row(description: str):
+    return hold_run(*next(p for p in HOLD_ROWS if p.id == description).values[1:9])
+
+
+@pytest.mark.parametrize("description", ["⚖ rereview-not-held", "⚖ blocked-not-held", "⚖ cr-conflict-one-line", "⚖ conflict-blocked-not-held"])
+def test_a_pull_request_without_a_unit_line_makes_no_pull_read(description):
+    assert f"api repos/{REPO}/pulls/3557" not in _heads(_hold_row(description))
+
+
+@pytest.mark.parametrize("description", ["facts-unreadable", "conflict-facts-unreadable"])
+def test_an_unreadable_facts_file_stops_the_entry_before_any_read(description):
+    r = _hold_row(description)
+    assert r.argvs == [] and r.stderr.startswith("UNREADABLE: the facts file ")
+
+
+@pytest.mark.parametrize("entry", list(ENTRIES))
+def test_a_facts_file_that_is_not_json_is_unreadable(entry):
+    r = run_entry(build("worker", "`merge-conflict`", "as recorded", "as recorded", "before the verdict", "none"), ENTRIES[entry], "not json")
+    assert (r.stdout, r.rc, r.argvs) == ("", 4, [])
+
+
+def test_the_pull_read_failure_names_the_pull_request():
+    assert _hold_row("⚖ pull-unreadable").stderr.startswith(f"UNREADABLE: {REPO}#3557 the pull read")

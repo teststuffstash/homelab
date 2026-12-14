@@ -1,11 +1,13 @@
 """`changes-requested` owns a worker pull request whose review decision is CHANGES_REQUESTED.
 
-    python -m scan_island.scan.prs.changes_requested <owner/repo>
+    python -m scan_island.scan.prs.changes_requested <owner/repo> --facts <file>
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order, one line:
 `unit changes-requested|<repo>|pr-<n> <base>`, or `report changes-requested-blocked|changes-requested-rereview-pending
-<owner/repo>#<n>`, or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
-(an unreadable open list stops the entry before any line). Writes nothing to GitHub.
+<owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in flight for the pull
+request's source issue — `report changes-requested-worker-live|changes-requested-session-in-flight <owner/repo>#<n>
+source=#<i>`, or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
+(an unreadable facts file or open list stops the entry before any line). Writes nothing to GitHub.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ import sys
 from ... import gh, renovate, review_reflex
 from ...strict import lacking
 from ...updater import LIST_FIELDS
+from ..__main__ import read_facts
+from . import source
 
 NAME = "changes-requested"
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
@@ -37,7 +41,7 @@ def in_scope(pr: dict, worker: str) -> bool:
     )
 
 
-def decide(repo: str, pr: dict) -> str | None:
+def decide(repo: str, pr: dict, facts: dict) -> str | None:
     """The one line for a pull request in scope (None: no line); raises `LookupError(<what>)` when a read is unreadable."""
     n = pr["number"]
     names = {label["name"] for label in pr["labels"]}
@@ -57,14 +61,16 @@ def decide(repo: str, pr: dict) -> str | None:
         again = edited > verdict
     if again:
         return None if "merge-conflict" in names else f"report changes-requested-rereview-pending {item}"
-    return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
+    return source.hold(repo, n, NAME, facts) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.prs.changes_requested")
     ap.add_argument("repo")
+    ap.add_argument("--facts", required=True)
     args = ap.parse_args(argv)
     repo = args.repo
+    facts = read_facts(args.facts)
     worker = os.environ.get("WORKER_AUTHOR", "app/homelab-agents-1234")
     listing = gh.run("pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", LIST_FIELDS)
     if listing.returncode:
@@ -85,7 +91,7 @@ def main(argv: list[str]) -> int:
         if not in_scope(pr, worker):
             continue
         try:
-            line = decide(repo, pr)
+            line = decide(repo, pr, facts)
         except LookupError as e:
             print(f"UNREADABLE: {repo}#{pr['number']} {e}", file=sys.stderr)
             rc = 4

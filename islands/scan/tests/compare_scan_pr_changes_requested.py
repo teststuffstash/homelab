@@ -1,8 +1,9 @@
 """The scan's `changes-requested` replay family as a ruled comparison against the `changes-requested` entry (`SCAN-CLAUSE-PR`, homelab#4385).
 
 Old: each fixture directory (`mode: actions`) replayed through the adapter (`replay.run_actions_case`).
-New: `python -m scan_island.scan.prs.changes_requested teststuffstash/homelab` run by `World.run` (`WORKER_AUTHOR` scrubbed)
-on the recorded world `pr-board` with the case's one pull request lifted onto it (as `compare_reflex_pick.lift` builds one).
+New: `python -m scan_island.scan.prs.changes_requested teststuffstash/homelab --facts <file>` run by `World.run` (`WORKER_AUTHOR` scrubbed)
+on the recorded world `pr-board` with the case's one pull request lifted onto it (as `compare_reflex_pick.lift` builds one); the facts
+file names no live worker and no item session, and the lifted pull read carries the body of the case's list entry, null where the entry holds none.
 `tests/replay.py`, `tests/compare.py`, `tests/compare_reflex_pick.py`, `tests/world.py` are imported, not edited.
 
 The decision is computed from each side's own run, never written: `unit`, `re-review pending`, `blocked` (new side only) or `no line`.
@@ -35,6 +36,7 @@ DIRECTORIES = ("dispatched", "blocked-held", "blocked-on-human-still-blocked", "
 FLOOR = 5
 NEW = [sys.executable, "-m", "scan_island.scan.prs.changes_requested", REPO]
 RULINGS_NAME = "changes-requested.rulings"
+NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
 
 
 class NotLifted(Exception):
@@ -157,6 +159,8 @@ def lift(case: Case, tmp: Path) -> World:
     element["author"] = {**element["author"], "login": e["author"]["login"]}
     element["labels"] = [{**copy.deepcopy(rec_entry["labels"][0]), "name": lb["name"]} for lb in e["labels"]]
     serve(list_argv, "lifted.list.json", [element])
+    _, rec_pull = recorded(["api", f"repos/{REPO}/pulls/3557"])
+    serve(["api", f"repos/{REPO}/pulls/{n}"], "lifted.pull.json", {**copy.deepcopy(rec_pull), "number": n, "body": e.get("body")})  # type: ignore[dict-item]
 
     view = family_view(case)
     if view is not None:
@@ -189,7 +193,9 @@ def lift(case: Case, tmp: Path) -> World:
 
 
 def new_run(case: Case, tmp: Path, subject: Sequence[str] | None = None):
-    return lift(case, tmp).run(list(subject or NEW), scrub=("WORKER_AUTHOR",))
+    facts = tmp / "facts.json"
+    facts.write_text(json.dumps(NO_ONE))
+    return lift(case, tmp).run([*(subject or NEW), "--facts", str(facts)], scrub=("WORKER_AUTHOR",))
 
 
 def new_decision(case: Case, run) -> str | None:

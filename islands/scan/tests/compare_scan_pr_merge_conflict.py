@@ -1,8 +1,9 @@
 """The scan's `merge-conflict` replay family as a ruled comparison against the `merge-conflict` entry (`SCAN-CLAUSE-PR`, homelab#4484).
 
 Old: each fixture directory (`mode: actions`) replayed through the adapter (`replay.run_actions_case`).
-New: `python -m scan_island.scan.prs.merge_conflict teststuffstash/homelab` run by `World.run` (`WORKER_AUTHOR` scrubbed)
-on the recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`.
+New: `python -m scan_island.scan.prs.merge_conflict teststuffstash/homelab --facts <file>` run by `World.run` (`WORKER_AUTHOR` scrubbed)
+on the recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`; the facts file names no
+live worker and no item session, and the lifted pull read carries the body of the case's list entry, null where the entry holds none.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
 
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from .compare import _provenance_text
 from .compare import parse_rulings as _parse_rulings
-from .compare_scan_pr_changes_requested import DIFFERS, NotLifted, Result
+from .compare_scan_pr_changes_requested import DIFFERS, NO_ONE, NotLifted, Result
 from .replay import FIXTURES, ReplayRed, run_actions_case
 from .world import WORLDS, UnrecordedCall, World, parse_provenance
 
@@ -123,6 +124,13 @@ def lift(case: Case, tmp: Path) -> World:
     element["labels"] = [{**copy.deepcopy(rec_entry["labels"][0]), "name": lb["name"]} for lb in e["labels"]]
     (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
     reads = [{"argv": list(list_read["argv"]), "file": "lifted.list.json", "auth": "token"}]
+    pull_argv = ["api", f"repos/{REPO}/pulls/3557"]
+    pull_read = next((r for r in prov["reads"] if r["argv"] == pull_argv), None)
+    if pull_read is None:
+        raise NotLifted("the recorded world pr-board holds no pull read of #3557")
+    pull = {**json.loads((rec / pull_read["file"]).read_text("utf-8")), "number": case.number, "body": e.get("body")}
+    (out / "lifted.pull.json").write_text(json.dumps(pull, ensure_ascii=False) + "\n", "utf-8")
+    reads.append({"argv": ["api", f"repos/{REPO}/pulls/{case.number}"], "file": "lifted.pull.json", "auth": "token"})
     (out / "provenance.yaml").write_text(_provenance_text({"world": "pr-board", "repo": REPO, "reads": reads, "writes": prov["writes"]}), "utf-8")
     return World("pr-board", root=out.parent)
 
@@ -131,7 +139,9 @@ def lift(case: Case, tmp: Path) -> World:
 
 
 def new_run(case: Case, tmp: Path, subject: Sequence[str] | None = None):
-    return lift(case, tmp).run(list(subject or NEW), scrub=("WORKER_AUTHOR",))
+    facts = tmp / "facts.json"
+    facts.write_text(json.dumps(NO_ONE))
+    return lift(case, tmp).run([*(subject or NEW), "--facts", str(facts)], scrub=("WORKER_AUTHOR",))
 
 
 def new_decision(case: Case, run) -> str | None:
