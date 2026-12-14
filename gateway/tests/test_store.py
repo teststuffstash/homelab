@@ -370,11 +370,11 @@ def test_the_store_connections_server_side_keepalives(store, setting, expected_s
 
 
 CLIENT_PARAM_ROWS = [
-    pytest.param("postgres", "keepalives", "1", id="the store's client side has keepalives on"),
-    pytest.param("postgres", "keepalives_idle", "10", id="the store's client side probes after 10 s idle"),
-    pytest.param("postgres", "keepalives_interval", "5", id="the store's client side probes every 5 s"),
-    pytest.param("postgres", "keepalives_count", "3", id="the store's client side gives up after 3 probes"),
-    pytest.param("postgres", "tcp_user_timeout", "30000", id="the store's client side gives up on unacknowledged data after 30 s"),
+    pytest.param("postgres", "keepalives", "1", id="the store's client side is opened asking for keepalives on"),
+    pytest.param("postgres", "keepalives_idle", "10", id="the store's client side is opened asking for a 10 s keepalive idle"),
+    pytest.param("postgres", "keepalives_interval", "5", id="the store's client side is opened asking for a 5 s keepalive interval"),
+    pytest.param("postgres", "keepalives_count", "3", id="the store's client side is opened asking for 3 keepalive probes"),
+    pytest.param("postgres", "tcp_user_timeout", "30000", id="the store's client side is opened asking for a 30 s user timeout"),
 ]
 
 

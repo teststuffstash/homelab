@@ -318,11 +318,11 @@ vanished-peer settings as the [leader's lock connection](#gw-leader), in BOTH di
 (libpq's `keepalives` on, probes after 10 s idle, every 5 s, 3 misses, and a 30 s `tcp_user_timeout` —
 the call fails instead of hanging) and server-side (the backend's `tcp_keepalives_idle` /
 `tcp_keepalives_interval` / `tcp_keepalives_count` / `tcp_user_timeout`, asked for at connect — a backend
-whose gateway vanished ends, and so releases the rail lock an admission's transaction holds, below). The
-rows of [§The store connection's server-side keepalives](#the-store-connections-server-side-keepalives)
-and [§The store connection's client-side keepalives](#the-store-connections-client-side-keepalives) show
-both are asked for; their timing is unverified — the rows run on a unix socket, where both sides ignore
-them.
+whose gateway vanished ends, and so releases the rail lock an admission's transaction holds, below). Both
+sides are asked for ([§The store connection's server-side keepalives](#the-store-connections-server-side-keepalives),
+[§The store connection's client-side keepalives](#the-store-connections-client-side-keepalives)); the
+timing they buy is unverified — no row runs over TCP (the test server listens on a unix socket, where both
+sides ignore them); expected to hold as on any TCP connection.
 
 A session is admitted into a rail only while the rail holds fewer than its `max_sessions` active
 sessions, and that count and the insert run in one transaction holding the rail's write lock — on
@@ -467,7 +467,8 @@ offered four times, observed at 10, 10, 5, 20. With a bound of 2 sessions, sessi
 `t1` of account `a`, installs `v1`, then `v2`, and begins `t1` again; sessions `s2` and `s3` then begin
 `t1`, and `s1` begins `t1` once more.
 
-Legend: `prefixed?` = the `cooled` marks whose key starts with `r:m:` (`r:mx:p1` does not);
+Legend: `prefixed?` = the `cooled` marks whose key starts with `r:m:` (`r:mx:p1` does not), read after the
+three marks are set and before the clear;
 `cleared?` = the marks the clear removed, as `kind key until` (the never-set latch removes nothing);
 `reading?` = the stored `5h` reading as `window utilization resets_at seen_at` — a reading seen
 earlier than the stored one never replaces it; `headroom_writes?` = each offer's answer (`true` =
@@ -529,11 +530,11 @@ given, libpq's compiled default applies — for the TCP keepalive timings that i
 
 | description | store | parameter | asked? |
 |---|---|---|---|
-| the store's client side has keepalives on | `postgres` | `keepalives` | 1 |
-| the store's client side probes after 10 s idle | `postgres` | `keepalives_idle` | 10 |
-| the store's client side probes every 5 s | `postgres` | `keepalives_interval` | 5 |
-| the store's client side gives up after 3 probes | `postgres` | `keepalives_count` | 3 |
-| the store's client side gives up on unacknowledged data after 30 s | `postgres` | `tcp_user_timeout` | 30000 |
+| the store's client side is opened asking for keepalives on | `postgres` | `keepalives` | 1 |
+| the store's client side is opened asking for a 10 s keepalive idle | `postgres` | `keepalives_idle` | 10 |
+| the store's client side is opened asking for a 5 s keepalive interval | `postgres` | `keepalives_interval` | 5 |
+| the store's client side is opened asking for 3 keepalive probes | `postgres` | `keepalives_count` | 3 |
+| the store's client side is opened asking for a 30 s user timeout | `postgres` | `tcp_user_timeout` | 30000 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -567,8 +568,8 @@ parameters — this process notices a dead server) and server-side (the backend'
 `tcp_keepalives_interval` / `tcp_keepalives_count` / `tcp_user_timeout`, set at connect — the server ends the
 backend, and the lock, of a client that is gone). So the lock is free in well under a minute rather than
 after the kernel's two-hour default, which would hold leadership on a dead node through a drain or crash
-(the values homelab#4491's review set for the codex fence, which every Postgres connection the gateway
-opens carries — [the store's](#gw-store) too; the rows of
+(the values homelab#4491's review set for the codex fence; [the store's](#gw-store) connection carries
+them too; the rows of
 [§The lock connection's server-side keepalives](#the-lock-connections-server-side-keepalives) show the backend
 is asked for them; their timing is unverified — the rows run on a unix socket, where both sides ignore them).
 Every `GATEWAY_LEADER_RETRY_S` (10 s) each process makes one **attempt**: a follower asks for the lock
