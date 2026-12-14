@@ -268,7 +268,8 @@ paragraph or a fixture.
 The `Store` seam the codex OAuth lifecycle runs behind — `lock()` / `load()` / `save()`, one
 account per store, the lock held across load → refresh → save, `save` atomic and durable
 ([GW-CODEX-OAUTH](endpoints/openai-responses.md#gw-codex-oauth)). Tests drive a FAKE (process-memory)
-implementation; production runs gateway-local SQLite in `GATEWAY_DB` (`sqlite_oauth.py`).
+implementation; production keeps the record in the store `GATEWAY_DB` selects — a SQLite file behind a
+`flock` (`sqlite_oauth.py`) or Postgres behind an advisory lock (`pg_oauth.py`).
 
 ## control plane / data plane
 
@@ -302,9 +303,35 @@ Which store the gateway opened at start, reported as `db` by [`GET /healthz`](en
 ([GW-HEALTH](endpoints/health.md#gw-health)): `pvc` = SQLite at `GATEWAY_DB` (`/data/gateway.db`
 on the Longhorn PVC) — sessions survive a restart; `memory` = the **fail-open** in-memory store the
 gateway falls back to when that path is missing, read-only or corrupt at start — it keeps admitting,
-logs one `ERROR` line, and forgets every session at the next restart. Chosen once per process; it is
+logs one `ERROR` line, and forgets every session at the next restart; `postgres` = `GATEWAY_DB` is a
+`postgresql://` URI ([GW-STORE](endpoints/health.md#gw-store)) — the shared store several replicas count
+one cap in, **never** failed open: a database that does not answer at start keeps the pod unready
+(`/healthz` 503 `db-unavailable`) until it does. Chosen once per process; it is
 the `gateway_db_mode` gauge on `/metrics` ([GW-METRICS](endpoints/metrics.md#the-store-mode-is-a-gauge)),
 which `GatewayStoreMemoryMode` reads.
+
+## leader
+
+The one gateway process that runs the background loops — the credential re-probe, the session reaper,
+the Go and OpenRouter catalog schedules, the codex and Go usage polls, the wire probe — and renders the
+store-derived gauges ([GW-LEADER](endpoints/health.md#gw-leader)). Under the `postgres`
+[store mode](#store-mode) it is the holder of a session-level Postgres advisory lock on a connection of
+its own (the connection lost = the leadership lost); every other process is a **follower**, which reads
+the loops' results from the store. Under SQLite the one process is always the leader.
+
+## follower
+
+A gateway process that is not the [leader](#leader): it serves sessions and requests, runs no
+background loop, renders no store-derived gauge, and reads what the loops produced from the store
+([GW-LEADER](endpoints/health.md#gw-leader)).
+
+## store outage
+
+The store does not answer mid-life: on Postgres no connection can be opened, or the one in use broke
+(a CNPG switchover, a stopped server); on SQLite the file cannot be read or written. Distinct from the
+[store mode](#store-mode), chosen once at start. During one, a ride already admitted rides on from the
+pod's session cache, its request rows held in the pod's request buffer until the store answers, an
+admission defers `store-unavailable` and the control plane's other store readers answer 503 `store-unavailable` ([GW-STORE-OUTAGE](endpoints/anthropic-messages.md#gw-store-outage)).
 
 ## bounded label
 
@@ -393,9 +420,11 @@ What the gateway's capacity state remembers between admissions, one row of the s
 `capacity_marks` table each: `cooled` (a cell's [cooldown](#cooldown) and its `until`), `latched` (a
 rail's [latch](#latch)), `rejected` (a credential's rail + sha256 fingerprint, its stack, the
 backoff and the next re-verification) and `hold` (the backoff a credential's next rejection doubles
-from) — never a credential value. A new gateway on the same DB reloads them at start, dropping only
-what the in-memory logic would already have let go
-([GW-SESSIONS-CAPACITY §Kept across a restart](endpoints/sessions.md#kept-across-a-restart)).
+from) — never a credential value. The store holds the only copy, read at every admission, so every
+replica on the same store answers by the same marks
+([GW-SESSIONS-CAPACITY §Shared across replicas](endpoints/sessions.md#shared-across-replicas)); a new
+gateway prunes at start only what the admission would already have let go
+([§Kept across a restart](endpoints/sessions.md#kept-across-a-restart)).
 
 ## wire source
 

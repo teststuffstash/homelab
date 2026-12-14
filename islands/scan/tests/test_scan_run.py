@@ -57,6 +57,9 @@ LINES = {
     "blocked": f"report changes-requested-blocked {REPO}#3557",
     "conflict": f"spawn merge-conflict|homelab|pr-3557 {CR_BASE}",
     "conflict-blocked": f"report merge-conflict-blocked {REPO}#3557",
+    "seat-authored": f"report merge-conflict-seat-authored {REPO}#3557",
+    "worker-live": f"report changes-requested-worker-live {REPO}#3557 source=#3491",
+    "conflict-worker-live": f"report merge-conflict-worker-live {REPO}#3557 source=#3491",
     "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
 ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY", "WORKER_AUTHOR")

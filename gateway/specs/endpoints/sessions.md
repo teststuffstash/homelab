@@ -26,9 +26,9 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
-| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
+| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
 | [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
-| [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
+| [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks and readings shared across replicas and kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
 | [GW-SESSIONS-TOKEN](#gw-sessions-token) | `POST /sessions`, `GET /sessions/{id}` | `post.output.dispatch.session`, `get.output` | `session-not-found` | v0 |
 | [GW-SESSIONS-RELEASE](#gw-sessions-release) | `DELETE /sessions/{id}`, `GET /sessions/{id}` | `delete.output`, `get.output.released_at` | `session-not-found` | v0 |
@@ -40,6 +40,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 | [GW-REDACT](#gw-redact) | `all` | `$defs.error_envelope.error.message` (the one wire surface a log-shaped string reaches) + log lines (a formatter invariant) | — | v0 |
 | [GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve) (owned there) | `POST /sessions` | `post.output.dispatch.model` | — | linked — the model a dispatch names is the one every data-plane request must carry |
 | [GW-ACCESS](../access.md#gw-access) (owned there) | `POST /sessions` | `post.input.role` | — | linked — the role's rail set is the inventory's enforced column |
+| [GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage) (owned there) | `GET` / `DELETE /sessions/{id}`, `GET /sessions?task=`, `POST /sessions/{id}/env`, `POST /sessions/{id}/outcome`, `GET /sessions/{id}/capture` | `errors.store-unavailable` | `store-unavailable` | linked — during a store outage these routes answer 503 `store-unavailable`; the rows live there ([§The control plane during an outage](anthropic-messages.md#the-control-plane-during-an-outage)) |
 | [GW-CODEX-CAPTURE](openai-responses.md#gw-codex-capture) (owned there) | `GET /sessions/{id}/capture` | `capture` (the bundle — owned there, not in this schema) | `capture-not-found` | linked — the bundle is read under this page's lookup rule ([GW-SESSIONS-AUTH](#gw-sessions-auth)); its records and sanitization are [GW-CODEX-CAPTURE](openai-responses.md#gw-codex-capture)'s |
 
 ## Flow overview
@@ -219,6 +220,23 @@ held — the typed defer `tiers-underived`, `retry_after_s` the policy's `defer_
 the role's next rail; every rail held answers that defer, so a gateway on an empty store defers every session
 until its first derivation lands. A tier a derived rail holds no list for is passed over on that rail. The last
 good derivation is stored and a restart on a file store dispatches from it at once.
+**A draining gateway admits nothing** ([GW-HEALTH §The drain on SIGTERM](health.md#the-drain-on-sigterm)): once the
+process has received SIGTERM, every `POST /sessions` that passes the caller check and the body check answers the
+typed defer `draining`, `retry_after_s` the policy's `defer_retry_s` (60) — no walk runs, no session is minted.
+⚖ After those checks, not before: a refused caller or a malformed body is refused the same while draining, so
+the drain never turns a refusal into a wait; the alternative, deferring before the caller check, would answer
+an unauthenticated caller with a 200. ⚖ The wait is `defer_retry_s`, the full rail's wait: by then the
+caller's next ask reaches a ready pod where one exists (Kubernetes marks the terminating pod not-ready, [GW-HEALTH](health.md#the-drain-on-sigterm));
+the alternative, the drain's remaining budget (up to 600 s), would idle a caller for a drain it does not need to
+outwait. The data plane, `POST /sessions/{id}/env`, `/outcome`, `GET` and `DELETE` of sessions already admitted
+are served as before.
+**An admission while the store does not answer** ([GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage), the
+store outage's one home): every `POST /sessions` that passes the caller, body and drain checks answers the typed
+defer `store-unavailable`, `retry_after_s` the policy's `defer_retry_s` (60) ⚖ — no session can be counted against
+its rail's cap or minted without the store; the wait is the one knob every gateway-wide defer uses (the
+alternative, the outage loop's 5 s, has every waiting caller ask twelve times a minute for an outage a CNPG
+switchover measures at 16–17 s). The walk that first finds the store gone defers this way; while the gateway's
+outage flag is set no walk runs at all. After the caller and body checks, as the drain: a refusal stays a refusal.
 
 #### The policy walk
 
@@ -461,6 +479,42 @@ Legend: `active`, `credential` as in [§The policy walk](#the-policy-walk) (`ant
 |---|---|---|---|---|---|---|---|---|
 | a well-formed request that must wait | policy-default | worker | 0/3/20 | all resolve | 200 | — | defer | — |
 | the kube API is away while resolving the credential | policy-default | reviewer | 0/0/0 | anthropic_ref transient fault | 503 | credential-transient | — | 20 |
+
+#### A draining gateway admits nothing
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** — no rail is full, every credential
+resolves: a gateway not draining dispatches.
+Legend: `drain` = the process's state (`serving` = no SIGTERM; `draining` = SIGTERM received);
+`body` = the `POST /sessions` body (`worker` = `{stack: platform, role: worker, task}`; `not JSON` =
+an undecodable body); `status?` = the HTTP status; `decision?` = the answer's `decision`;
+`reason?` = the defer's `reason`, or the error code of a non-200; `retry_after_s?` = the defer's
+`retry_after_s`.
+
+| description | drain | body | status? | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|
+| a serving gateway dispatches | serving | worker | 200 | dispatch | — | — |
+| a draining gateway defers every admission ⚖ | draining | worker | 200 | defer | draining | 60 |
+| a malformed body is refused while draining, never deferred ⚖ | draining | not JSON | 400 | — | malformed-body | — |
+
+#### An admission while the store does not answer
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** on a Postgres store — a fresh database on the
+throwaway server of [GW-STORE](health.md#gw-store) — no rail is full, every credential resolves: a store that
+answers dispatches.
+Legend: `store` = the database before the call (`answering`; `refusing` = it refuses every new connection, its open
+ones ended — the call is the outage's first store call; `refusing, a second ask` = the same, after one admission
+already found it gone; `answering again` = after an admission found it refusing, it takes connections again and the
+outage loop's flush has run once); `body` = the `POST /sessions` body (`worker` = `{stack: platform, role: worker,
+task}`; `not JSON` = an undecodable body); `status?` = the HTTP status; `decision?` = the answer's `decision`;
+`reason?` = the defer's `reason`, or the error code of a non-200; `retry_after_s?` = the defer's `retry_after_s`.
+
+| description | store | body | status? | decision? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|
+| a store that answers dispatches | answering | worker | 200 | dispatch | — | — |
+| an admission while the store does not answer defers store-unavailable ⚖ | refusing | worker | 200 | defer | store-unavailable | 60 |
+| a second admission in the same outage defers the same | refusing, a second ask | worker | 200 | defer | store-unavailable | 60 |
+| a malformed body is refused during an outage, never deferred | refusing | not JSON | 400 | — | malformed-body | — |
+| once the store answers again and the flush ran, admissions dispatch | answering again | worker | 200 | dispatch | — | — |
 
 #### Counting
 
@@ -726,8 +780,8 @@ blocks lifts.
     a fresh rejection doubles the hold.
   A walk blocked only by rejected credentials defers `credential-rejected` with `retry_after_s` =
   the earliest re-verification. The [capacity marks](../glossary.md#capacity-mark) — the cooldowns, the latch, the rejections and the
-  backoff a repeat doubles from — are store-backed and survive a pod roll
-  ([§Kept across a restart](#kept-across-a-restart)). A policy refusal or an edge
+  backoff a repeat doubles from — live in the store, are read there by every replica and survive a pod roll
+  ([§Shared across replicas](#shared-across-replicas), [§Kept across a restart](#kept-across-a-restart)). A policy refusal or an edge
   refusal ([GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary)) rejects nothing.
 - **Go window draw** (`opencode`, per cell): each `window_draw.windows.<w>` (`5h` / `7d` / `30d`)
   sums the **model's** metered (2xx) requests inside the window open at `now`, priced from the
@@ -749,7 +803,9 @@ blocks lifts.
   any Go model is walked — [§Go account headroom](#go-account-headroom).
 - **Not in the catalog** (`opencode`, per cell): a Go model the catalog's config snapshot does not
   list, or that has no monthly-limit row under the policy's plan (or no snapshot exists yet), is
-  refused — `not-in-catalog`, `retry_after_s` = the next scheduled catalog refresh — never priced at
+  refused — `not-in-catalog`, `retry_after_s` = the next scheduled catalog refresh (the latest recorded
+  refresh attempt + the interval; `defer_retry_s` when none is scheduled or the scheduled one is already due ⚖ —
+  the alternative, `now + 1`, asks a restarted gateway's callers back every second) — never priced at
   a fallback (operator ruling 4). This is the 2026-10-14 retirement (the spike's §F3) turned from
   silent into a typed defer.
 
@@ -917,7 +973,7 @@ The worker's body. Legend: `refresh` = the world's Go catalog refreshed against 
 (`catalog-retired` = the catalog, models.dev, without `deepseek-v4.1-flash` — §F3 replayed;
 `docs-retired` = the limits answer without `claude-haiku-5-5`'s row; `none (a fresh store)` = no
 snapshot exists and no refresh has run); `retry_after_s?` = the next scheduled refresh, 21600 s
-after the one just run, or `defer_retry_s` (60) when none is scheduled yet.
+after the one just run, or `defer_retry_s` (60) when none is scheduled yet (or the scheduled one is already due).
 
 | description | world | refresh | rail | tier | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|
@@ -963,7 +1019,8 @@ The worker's body. Legend: the `world` is [policy-go](../worlds/README.md#policy
 gateway's own polls before the ask and what each made of the answer (`@ T0 − n` = polled n seconds
 before T0; `resets T0 + n` = that window resets n seconds after T0; `fresh` = rolling 20 %, weekly
 46 %, monthly 36 %, every window `ok`, resetting at T0 + 18000, T0 + 80000 and T0 + 2000000; `others
-fresh` keeps those values for the windows a cell does not name; `none` = no poll answered); `ask` =
+fresh` keeps those values for the windows a cell does not name; `<window> limited at n %` = that window
+answers `status: limited` (not `ok`) at `percent` n, resetting when `fresh` has it reset; `none` = no poll answered); `ask` =
 the seconds after T0 the admission is asked; `rail` = the body's, `(policy)` = the policy walk (the
 worker's rails: opencode, then openrouter).
 
@@ -1021,24 +1078,84 @@ The poll counter. Legend: `policies` = the world(s) `GET /metrics` is read under
 | each poll adds one to its outcome | policy-go | set | fresh @ T0 − 20 → accepted; monthly absent @ T0 − 10 → quota-invalid | accepted 1 · quota-invalid 1 · the other eight 0 |
 | a second reading in the same instant is counted out of order ⚖ | policy-go | set | fresh @ T0 − 10 → accepted; rolling 50 %, others fresh @ T0 − 10 → quota-out-of-order | accepted 1 · quota-out-of-order 1 · the other eight 0 |
 
+#### Shared across replicas
+
+The capacity state lives in the store and nowhere else, and every admission reads it there (Goal
+homelab#4465 pin 3): one row of `capacity_marks` per [capacity mark](../glossary.md#capacity-mark) —
+`cooled` (the cell `rail|model|provider`, until its reset), `latched` (the rail, until its reset),
+`rejected` (`rail|<credential fingerprint>` with the mark's stack, `at`, `backoff` and `until` = its
+next re-verification) and `hold` (the backoff a credential's next rejection doubles from; it has no
+expiry, so `until` is empty) — never a credential value; and one row of `utilization_readings` per
+(rail, window) of the subscription's last-seen utilization (a reading never replaces one seen later).
+A mark set, cleared or re-scheduled by one gateway process is therefore what every process on the
+same store answers by: a 2xx on any replica clears what any replica set, a repeat rejection on one
+doubles the hold another wrote, and the re-probe pass of one clears a rejection for all. No copy in a
+process can answer an admission. ⚖ The cost is store reads on the admission walk and one write per
+upstream 2xx (the delete that clears whatever is set, one statement whether or not anything is) —
+about a millisecond each against a ride's seconds (the alternative, a per-process cache invalidated
+by notification, is a second consistency system for a table of a few rows).
+
+**Replica A** and **replica B** are two gateways, each with its own store client on ONE Postgres
+database ([GW-STORE](health.md#gw-store)), sharing the world's fakes, policy and clock. Legend:
+`on_a` = the ride(s) through A at T0, as in the tables above (`5h 0.90 / 7d 0.10` = the anthropic
+answer's utilization headers, resetting at T0 + 3600 / T0 + 259200); `elapsed` = the seconds that
+pass next; `on_b` = what B does then (`—` = nothing; `the same session → 200` = the session A
+admitted sends its next request to B, answered 200; `the re-probe pass, the upstream answering
+upstream-ok` = B's re-probe pass of the due credentials; a ride = a new session's ride through B, of
+another task); `asked_on` = the replica the admission is asked of; `role` / `rail` = the body's
+(`(policy)` = the policy walk).
+
+| description | world | on_a | elapsed | on_b | asked_on | role | rail | decision? | rail? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| a cell cooled through replica A defers the same ask on replica B | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | +10 s | — | B | worker | openrouter | defer | — | cell-cooled | 32 |
+| a 429 latch set through A latches the subscription on B | policy-default · upstream-429 | reviewer ride on anthropic → 429 (retry-after: 30) | +10 s | — | B | reviewer | anthropic | defer | — | rail-latched | 20 |
+| a credential rejected through A is rejected on B, with its backoff | policy-default · upstream-401-key-expired | worker ride on opencode → upstream-401-key-expired | +10 s | — | B | worker | opencode | defer | — | credential-rejected | 50 |
+| a mark cleared through B is gone for A, which set it | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | +10 s | the same session → 200 | A | worker | openrouter | dispatch | openrouter | — | — |
+| a re-probe on B clears the rejection for A | policy-default · upstream-401-key-expired | worker ride on opencode → upstream-401-key-expired | +60 s | the re-probe pass, the upstream answering upstream-ok | A | worker | opencode | dispatch | opencode | — | — |
+| a repeat rejection on B doubles the hold A set | policy-default · upstream-401 | prober ride on anthropic → upstream-401 | +900 s | prober ride on anthropic → upstream-401 | A | prober | (policy) | defer | — | credential-rejected | 1800 |
+| a subscription reading over its threshold seen through A defers B | policy-default · upstream-ok | reviewer ride on anthropic → 5h 0.90 / 7d 0.10 (resets T0 + 3600 / T0 + 259200) | +10 s | — | B | reviewer | anthropic | defer | — | rail-window | 3590 |
+
+#### The Go account reading across replicas
+
+The [Go account headroom](#go-account-headroom) snapshot is the store's too (`headroom_snapshots`,
+the row of rail `opencode`), read at every verdict; "strictly newer" is judged against the stored
+row, so a reading older than one another replica accepted is `quota-out-of-order`. The staleness rule
+(`max_age_s`) is unchanged and counts from the reading's `observed_at`, whichever replica polled it.
+
+Replicas A and B as above, in the [policy-go](../worlds/README.md#policy-worlds) world, both pointed
+at the fake Go usage endpoint; the worker's body with `rail: opencode` is asked of B. Legend:
+`polls_on_a` = A's polls before the ask and what each made of the answer, spelled as in
+[§Go account headroom](#go-account-headroom)'s `polls`; `poll_on_b` = B's own poll after them
+(`none` = no poll), its report spelled the same; `ask` = the seconds after T0 the admission is asked;
+`outcome_on_b?` = B's poll outcome (`—` = no poll).
+
+| description | world | polls_on_a | poll_on_b | ask | outcome_on_b? | decision? | rail? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|---|---|---|
+| a Go reading accepted through A admits the opencode rail on B | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | none | 0 | — | dispatch | opencode | — | — |
+| a limited Go reading accepted through A defers B | policy-go · upstream-ok | rolling 95 % resets T0 + 1000, others fresh @ T0 − 10 → accepted | none | 0 | — | defer | — | quota-limited | 1000 |
+| a reading accepted through A goes stale on B at max_age_s | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | none | 115 | — | defer | — | quota-stale | 60 |
+| a report older than the one A accepted is out of order on B ⚖ | policy-go · upstream-ok | fresh @ T0 − 10 → accepted | rolling 95 % resets T0 + 1000, others fresh @ T0 − 20 | 0 | quota-out-of-order | dispatch | opencode | — | — |
+
+The last row's ⚖: the newest `observed_at` wins across replicas, as within one — the alternative,
+the last write winning, would let a slow poll on one replica replace a fresher reading with an older
+one.
+
 #### Kept across a restart
 
-The capacity state is written through to the store's `capacity_marks` table as it changes — one row
-per [capacity mark](../glossary.md#capacity-mark): `cooled` (the cell `rail|model|provider`, until its reset), `latched` (the rail, until its
-reset), `rejected` (`rail|<credential fingerprint>` with the mark's stack, `at`, `backoff` and
-`until` = its next re-verification) and `hold` (the backoff a credential's next rejection doubles
-from; it has no expiry in memory, so none in the store) — never a credential value. A new gateway on
-the same DB reloads them at start and logs `capacity: reloaded N marks …`; the fail-open `:memory:`
+A restart is the same read by a process that starts later: a new gateway on the same DB answers by
+the marks [§Shared across replicas](#shared-across-replicas) keeps, prunes at start what the logic
+would already have let go and logs `capacity: reloaded N marks …`; the fail-open `:memory:`
 store ([GW-HEALTH](health.md#gw-health)) keeps none. Operator ruling 2026-10-21: the old proxy
 persisted its latches (`router.latch_save`), so a roll must not forget what a 429 or a 401 taught.
-⚖ What a reload drops is exactly what the in-memory logic would already have let go by then: a
+⚖ What a reload drops is exactly what the admission would already have let go by then: a
 cooldown or latch past its `until`, a no-probe rail's rejection past its half-open (its `hold`
 stays, so a repeat still doubles), a latch on a rail that no longer latches — no `latch_429_hold_s`, or a
 `latch_scope` other than `account` (such a rail never sets one, so a latch written under the old
 policy must not block the whole rail after the roll — the #3622 rollout reloaded a Fable latch that deferred every
 reviewer until Fable's weekly reset), a mark on a rail the policy no longer names. ⚖ A probe rail's
 rejection past its due time reloads as due — the first re-probe pass after the roll sends it —
-because the in-memory mark waits for the probe's verdict, never a clock.
+because the mark waits for the probe's verdict, never a clock. The admission's reads apply the same
+predicates, so a latch another replica wrote under an older policy blocks nothing either.
 
 Legend: `arrange` = the ride(s) on the first gateway, as in the tables above; `roll` = the first
 gateway's store closes, that many seconds pass, a second gateway starts on the same DB path (a

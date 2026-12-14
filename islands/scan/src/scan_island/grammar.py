@@ -42,6 +42,22 @@ def body(slug: str, n: str) -> int:
     return 0
 
 
+def newest_blocked_on(bodies: list[str]) -> tuple[int, str | None] | None:
+    """The newest comment body that has a `blocked-on: ` line: its index and the marker of its last such line
+    (None: a value outside the grammar). None when no body has such a line."""
+    for i in range(len(bodies) - 1, -1, -1):
+        lines = [line for line in bodies[i].split("\n") if line.startswith("blocked-on: ")]
+        if lines:
+            m = BLOCKED_ON.match(lines[-1])
+            return i, (m[1] if m else None)
+    return None
+
+
+def state_fps(bodies: list[str]) -> list[dict]:
+    """Every `state-fp` marker of the bodies as `{clause, hash}`, in their order; a marker counts at the first characters of a line."""
+    return [{"clause": m[1], "hash": m[2]} for text in bodies for line in text.split("\n") if (m := STATE_FP.match(line))]
+
+
 def markers(slug: str, n: str) -> int:
     result = gh.run("api", f"repos/{slug}/issues/{n}/comments?per_page=100")
     try:
@@ -54,15 +70,9 @@ def markers(slug: str, n: str) -> int:
     except (ValueError, AttributeError) as e:
         print(f"UNREADABLE: {slug}#{n} the comments read failed: {' '.join(str(e).split())[-200:]}")
         return 4
-    blocked_on = None
-    for text in reversed(bodies):  # the newest comment that has a `blocked-on: ` line
-        lines = [line for line in text.split("\n") if line.startswith("blocked-on: ")]
-        if lines:
-            m = BLOCKED_ON.match(lines[-1])
-            blocked_on = m[1] if m else None
-            break
-    fps = [{"clause": m[1], "hash": m[2]} for text in bodies for line in text.split("\n") if (m := STATE_FP.match(line))]
-    print(json.dumps({"blocked_on": blocked_on, "state_fp": fps}))
+    found = newest_blocked_on(bodies)
+    blocked_on = found[1] if found else None
+    print(json.dumps({"blocked_on": blocked_on, "state_fp": state_fps(bodies)}))
     return 0
 
 

@@ -3,7 +3,7 @@
 admission reads the durable state, the data plane, the deployed policy). World `policy-codex`
 (refresh_margin_s 30). Ported from experiments/codex-rail/test_lifecycle.py (FU-270); the gateway rows
 are new. Argnames = each table's header, ids = its description cells (the scenario a case runs is keyed
-by its id — `request.node.callspec.id`); the durable-ownership table is tests/test_codex_sqlite.py.
+by its id — `request.node.callspec.id`); the durable-ownership and fencing tables are tests/test_codex_oauth_store.py.
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def _rotation(case: str, lab: Lab) -> tuple[str, object]:
                  id="concurrent owners share one rotation"),
     pytest.param("ready, 100 s from expiry", "—", "the stored credential", 0, "ready, unchanged", id="a fresh credential is returned without refresh"),
     pytest.param("ready, 1 s from expiry", "the rotation", "the rotation", "1 — it saw refreshing", "ready, rotated", id="the marker is durable before the exchange"),
-    pytest.param("rotated once, 10 s from the rotation's expiry", "a third credential", "the third credential, exchanged from the rotated one", 2, "ready",
+    pytest.param("ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry", "the rotation, then a third credential", "the third credential, exchanged from the rotated one", 2, "ready",
                  id="the next refresh uses the persisted rotation"),
     pytest.param("the stored credential, its record, a Failure", "—", "no DUMMY-SECRET in reprs, messages or tracebacks", "—", "—", id="no record or failure shows a credential"),
 ])

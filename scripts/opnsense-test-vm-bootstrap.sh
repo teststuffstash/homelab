@@ -27,7 +27,9 @@
 # OPN_TEST_SNAPSHOT (baseline), OPN_TEST_VM_NAME (opnsense-test), OPN_TEST_PVE (nx-02),
 # OPN_TEST_PVE_KEY — the harness's own defaults/expectations, so what this builds is what it
 # rolls back to. OPN_TEST_LAN_BRIDGE (vmbr1) and OPN_TEST_NANO_IMG (the tofu-downloaded nano) matter
-# to `create` only.
+# to `create` only. OPN_TEST_POINT (EPHEMERAL only — the rebuild drill passes prod's release, e.g.
+# 26.7.5): build at that release instead of the SERIES head, from pkg.opnsense.org's frozen
+# MINT/<point> repo (firmware.flavour; docs/opnsense-test-vm.md §The rebuild drill).
 #
 # Secrets live in the wallet (created on first bootstrap if missing):
 #   opnsense-test-root-password  opnsense-test-api-key  opnsense-test-api-secret
@@ -56,8 +58,17 @@ SERIES="${OPN_TEST_SERIES:-26.7}"                  # prod's SERIES (docs/opnsens
 NANO_VERSION="${OPN_TEST_NANO_VERSION:-26.7}"      # = tofu var.opnsense_test_nano_version (the birth image)
 # An OLDER birth series (the major trial's `--from`, docs/opnsense-test-vm.md §The major trial) is for
 # EPHEMERAL VMs only: 9110's baseline is prod's series by definition.
-[ -z "${OPN_TEST_SERIES:-}${OPN_TEST_NANO_VERSION:-}" ] || [ "${OPN_TEST_VMID:-9110}" != 9110 ] \
-  || { echo "OPN_TEST_SERIES/OPN_TEST_NANO_VERSION are for ephemeral VMs, never 9110" >&2; exit 2; }
+[ -z "${OPN_TEST_SERIES:-}${OPN_TEST_NANO_VERSION:-}${OPN_TEST_POINT:-}" ] || [ "${OPN_TEST_VMID:-9110}" != 9110 ] \
+  || { echo "OPN_TEST_SERIES/OPN_TEST_NANO_VERSION/OPN_TEST_POINT are for ephemeral VMs, never 9110" >&2; exit 2; }
+# shellcheck source=../opnsense/drill/fw-version.sh
+. "$PWD/opnsense/drill/fw-version.sh"
+# POINT: the rebuild drill builds at PROD's release, not the head (operator 2026-12-13; new releases are
+# the test-VM leg's to judge). The mirror's `latest` serves only the head, but every release keeps a
+# frozen repo, <ABI>/<SERIES>/MINT/<point>/latest (its last hotfix; the kernel/base sets stay in
+# <SERIES>/sets) — selected by firmware.flavour, which opnsense-update writes into the repo URL.
+POINT="${OPN_TEST_POINT:-}"
+[ -z "$POINT" ] || { [ "$(fw_point "$POINT" || true)" = "$POINT" ] && [ "$(fw_series "$POINT")" = "$SERIES" ]; } \
+  || { echo "OPN_TEST_POINT '$POINT' is not a release (X.Y[.Z]) of the declared SERIES $SERIES" >&2; exit 2; }
 PLUGINS="os-frr os-haproxy os-acme-client os-ddclient"   # what the ansible/opnsense-*.yml plays drive — the plays ASSERT them, installing is root's (FU-013)
 SNAP="${OPN_TEST_SNAPSHOT:-baseline}"      # the harness default (OPN_TEST_SNAPSHOT)
 # The ROUTER REHEARSAL shape (docs/opnsense-test-vm.md §The router rehearsal; ephemeral VMs only):
@@ -315,15 +326,35 @@ wait_firmware_job() {
   done
 }
 
-firmware_update() {  # the official path: `update` passes until the version stops moving = the series head
-  # The mirror serves only a series' HEAD, so an exact target point here is a build that breaks the
-  # day the head moves (26.7.4_1 → 26.7.5 on 2026-09-30, 26.7.5 → 26.7.6_3 on 2026-10-11 — both took
-  # every bootstrap + the weekly drill down). Git declares the SERIES; the head is a reading.
+# set_flavour — with POINT, firmware.flavour = <SERIES>/MINT/<POINT>/latest before the first update, so
+# every update pass and plugin install reads that release's frozen repo; read back, a failed set fails.
+set_flavour() {
+  [ -n "$POINT" ] || return 0
+  local want="$SERIES/MINT/$POINT/latest" cur
+  cur="$(api GET core/firmware/get)" || die "firmware/get unreadable"
+  [ "$(jq -r '.firmware.flavour' <<<"$cur")" = "$want" ] && return 0
+  api POST core/firmware/set "$(jq -c --arg f "$want" '.firmware.flavour = $f' <<<"$cur")" >/dev/null ||
+    die "firmware/set flavour refused"
+  [ "$(api GET core/firmware/get | jq -r '.firmware.flavour')" = "$want" ] || die "flavour did not read back"
+  log "firmware.flavour → $want (build at $POINT, not the $SERIES head)"
+}
+firmware_update() {  # the official path: `update` passes until the version stops moving = the series head (or POINT)
+  # The mirror's `latest` serves only a series' HEAD, so an exact target point there is a build that
+  # breaks the day the head moves (26.7.4_1 → 26.7.5 on 2026-09-30, 26.7.5 → 26.7.6_3 on 2026-10-11 —
+  # both took every bootstrap + the weekly drill down). Git declares the SERIES; the head is a reading.
+  # A POINT build reads MINT/<POINT> instead and must END at that release, or it fails (never a silent
+  # build at another version).
   local v prev="" i
+  set_flavour
   for i in 1 2 3 4; do
     v="$(api GET core/firmware/info | jq -r .product.product_version)"
     case "$v" in "$SERIES"|"$SERIES".*) ;; *) die "at $v — not the $SERIES series (NANO_VERSION birth image vs SERIES, doc §Version)";; esac
-    if [ "$v" = "$prev" ]; then log "at $v — the $SERIES head, nothing further to update"; return 0; fi
+    if [ "$v" = "$prev" ]; then
+      if [ -n "$POINT" ] && [ "$(fw_point "$v" || true)" != "$POINT" ]; then
+        die "stopped at $v, not release $POINT — does the mirror serve <ABI>/$SERIES/MINT/$POINT/latest? (doc §The rebuild drill)"
+      fi
+      log "at $v — the ${POINT:-$SERIES head}, nothing further to update"; return 0
+    fi
     prev="$v"
     log "update pass $i from $v"
     api POST core/firmware/update >/dev/null

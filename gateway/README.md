@@ -22,14 +22,14 @@ four live **rails** — `anthropic` (the operator's Claude subscription OAuth to
 | Terms (session, rail, dialect, harness, credential ref, policy, defer, island) | [`specs/glossary.md`](specs/glossary.md) |
 | The spine: launcher → pod env → LLM calls → release | [`specs/use-cases/uc-1-worker-ride.md`](specs/use-cases/uc-1-worker-ride.md) |
 | `POST/GET/DELETE /sessions`, the bound pod's env pull `POST /sessions/{id}/env`, the judge's `GET /sessions?task=` (`GW-SESSIONS-*`, `GW-MODEL-RESOLVE`) | [`specs/endpoints/sessions.md`](specs/endpoints/sessions.md) |
-| `POST /anthropic/v1/messages` (`GW-RAIL-*`, `GW-CRED-*`) | [`specs/endpoints/anthropic-messages.md`](specs/endpoints/anthropic-messages.md) |
+| `POST /anthropic/v1/messages` (`GW-RAIL-*`, `GW-CRED-*`), and what a store outage leaves an admitted ride on every data-plane dialect and the control plane (`GW-STORE-OUTAGE`) | [`specs/endpoints/anthropic-messages.md`](specs/endpoints/anthropic-messages.md) |
 | `POST /openai/v1/chat/completions`, `GET /openai/v1/models` — the OpenRouter rail and its provider axis (attribution, selection from the endpoint snapshot, request-level failover; `GW-RAIL-OPENROUTER`) | [`specs/endpoints/openai-chat.md`](specs/endpoints/openai-chat.md) |
 | `POST /openai/v1/responses` — the codex rail (`GW-RAIL-CODEX`, `GW-CODEX-HEADROOM`, `GW-CODEX-OAUTH`) and its scoped four-boundary capture, `GET /sessions/{id}/capture` (`GW-CODEX-CAPTURE`) | [`specs/endpoints/openai-responses.md`](specs/endpoints/openai-responses.md) |
 | `GET /catalog/opencode` — the Go catalog leg: vendor models, prices and per-model plan limits, refreshed every 6 h (`GW-CATALOG-GO`) | [`specs/endpoints/catalog.md`](specs/endpoints/catalog.md) |
 | `GET /catalog/openrouter` — the OpenRouter catalog leg: the weekly ranking ∩ AA-benched, each candidate's endpoints, the cells' entry states, the floors' verdict per harness (`pinnable` / `floor`) and the budget-capped entry canary (`GW-CATALOG-OR`; the jail launcher `scripts/canary-entrants.sh` walks the pinnable candidate cells cheapest-first) | [`specs/endpoints/catalog.md#gw-catalog-or`](specs/endpoints/catalog.md#gw-catalog-or) |
 | The tier evidence — the per-(rail, tier) model lists the admission walks, derived by the gateway at every good catalog refresh from the evidence in its own store, ordered by cost per clean ride (the openrouter model's selected endpoint, the Go plan's discounted price), the manual benchmark rows for a model the feed lacks (the optional `GATEWAY_BENCHMARKS_MANUAL` file, self-retiring), the evidence-age gauge `TierEvidenceStale` reads; git keeps only the policy's `tiers` block; the admission's rail choice between a model's twin cells (`GW-MODEL-TIERS`) | [`specs/endpoints/catalog.md#gw-model-tiers`](specs/endpoints/catalog.md#gw-model-tiers) |
 | `GET /catalog/tiers` — the runtime derivation: after every good catalog refresh the gateway derives the per-(rail, tier) lists from its own store (the benched rows, the Go price, the selected endpoints, the manual rows in the optional `GATEWAY_BENCHMARKS_MANUAL` file, the policy's `tiers`), keeps the last good one across restarts, and shows it with the evidence behind each id and whether it equals the list the admission walks — the admission walks the derivation itself (`GW-MODEL-TIERS`) | [`specs/endpoints/catalog.md#the-derivation-at-a-refresh`](specs/endpoints/catalog.md#the-derivation-at-a-refresh) |
-| `GET /metrics` (`GW-METRICS`), `GET /healthz` (`GW-HEALTH`) | [`specs/endpoints/metrics.md`](specs/endpoints/metrics.md), [`specs/endpoints/health.md`](specs/endpoints/health.md) |
+| `GET /metrics` (`GW-METRICS`), `GET /healthz` · `GET /livez` (`GW-HEALTH`), the store's two backends (`GW-STORE`), the one leader that runs the background loops (`GW-LEADER`) | [`specs/endpoints/metrics.md`](specs/endpoints/metrics.md), [`specs/endpoints/health.md`](specs/endpoints/health.md) |
 | Role × service access inventory (`GW-ACCESS`) | [`specs/access.md`](specs/access.md) |
 | Fixture worlds (the test policy, fake upstream behaviours) | [`specs/worlds/`](specs/worlds/) |
 | Evidence (`devbox run evidence` after a run; gitignored): the pinned tool's per-rule fragments + `evidence.json` + `digest.md`, and the run's one-file **Allure report** (`devbox run report`, open `allure-report-single/index.html`) | `allure-evidence/`, `allure-report-single/` |
@@ -42,21 +42,45 @@ cd gateway
 devbox run serve          # uvicorn on :8080; GATEWAY_POLICY=/etc/agent-gateway/policy.json, GATEWAY_DB=/data/gateway.db
 ```
 
-Environment: `GATEWAY_RELEASE` (the running release — the image tag the deploy pin carries, derived at render by the kustomization; answered as `/healthz` `release` and `gateway_build_info{release}`; unset or not tag-shaped = `unknown`), `GATEWAY_POLICY`, `GATEWAY_DB` (`:memory:` fail-open if the file is unusable —
-logged, and `/healthz` says `db: memory`), `OPENCODE_GO_API_KEY` (the gateway's own mounted Go
+Environment: `GATEWAY_RELEASE` (the running release — the image tag the deploy pin carries, derived at render by the kustomization; answered as `/healthz` `release` and `gateway_build_info{release}`; unset or not tag-shaped = `unknown`), `GATEWAY_POLICY`, `GATEWAY_DB` (a SQLite path, `:memory:` fail-open if the file is unusable —
+logged, and `/healthz` says `db: memory`; or a `postgresql://` URI — the Postgres backend, never failed open: the pod
+answers 503 `db-unavailable` on every path until the database answers — GW-STORE), `OPENCODE_GO_API_KEY` (the gateway's own mounted Go
 key), `GATEWAY_SELF_URL` (what the pod env points at; defaults to the cluster Service name),
 `ANTHROPIC_UPSTREAM` / `OPENROUTER_UPSTREAM` / `OPENCODE_GO_UPSTREAM` (base URLs, overridable for
-tests), `CODEX_UPSTREAM` (native backend; no default), `CODEX_SEED_FILE` (ESO-mounted JSON seed; SHA-256-gated import into `GATEWAY_DB`), `CODEX_USAGE_URL` (the account usage endpoint the gateway polls for headroom — GW-CODEX-HEADROOM §Poll; no default), `CODEX_CAPTURE_TASK_PREFIX` (GW-CODEX-CAPTURE's scope; empty = off) / `CODEX_CAPTURE_MAX_BYTES` (262144) / `CODEX_CAPTURE_RETENTION_DAYS` (7), `GATEWAY_CRED_CACHE_S` (300) / `GATEWAY_CRED_NEGATIVE_CACHE_S` (20), `GATEWAY_CONNECT_TIMEOUT_S` (10) / `GATEWAY_READ_TIMEOUT_S` (600, the upstream budget),
+tests), `CODEX_UPSTREAM` (native backend; no default), `CODEX_SEED_FILE` (ESO-mounted JSON seed; SHA-256-gated import into `GATEWAY_DB`), `CODEX_USAGE_URL` (the account usage endpoint the gateway polls for headroom — GW-CODEX-HEADROOM §Poll; no default), `CODEX_CAPTURE_TASK_PREFIX` (GW-CODEX-CAPTURE's scope; empty = off) / `CODEX_CAPTURE_MAX_BYTES` (262144) / `CODEX_CAPTURE_RETENTION_DAYS` (7), `GATEWAY_CRED_CACHE_S` (300) / `GATEWAY_CRED_NEGATIVE_CACHE_S` (20), `GATEWAY_CONNECT_TIMEOUT_S` (10) / `GATEWAY_READ_TIMEOUT_S` (600: httpx's per-read upstream timeout, and the fixed wall-clock cap on the drain after SIGTERM — GW-HEALTH §The drain on SIGTERM),
 `GATEWAY_GO_CATALOG_URL` / `GATEWAY_GO_CONFIG_URL` / `GATEWAY_GO_DOCS_URL` / `GATEWAY_GO_LIMITS_URL` (the Go catalog's four
 reads — models.dev, the console overlay, the Go page, the public Go models list — overridable for tests) and `GATEWAY_GO_CATALOG_REFRESH_S` (21600; 0 = no schedule), `GATEWAY_OR_MCP_URL` (the OpenRouter
 MCP the catalog's ranking + benchmark reads ride) and `GATEWAY_OR_CATALOG_REFRESH_S` (21600; 0 = no schedule),
 `GATEWAY_BENCHMARKS_MANUAL` (the optional manual benchmark rows the tier derivation reads; unset = none),
 `OPENCODE_USAGE_URL` (the Go account usage endpoint the gateway polls with its own key — GW-SESSIONS-CAPACITY §Go account headroom, read only when the policy carries `rails.opencode.headroom`; unset under that block = the Go rail answers `quota-unknown`), `GATEWAY_WIRE` (GW-WIRE-PROBE's declarations file; unset = no probe) / `GATEWAY_WIRE_MAX_BYTES` (1048576),
+`GATEWAY_LEADER_RETRY_S` (10: seconds between leadership attempts under a `postgresql://` `GATEWAY_DB` — GW-LEADER),
 `GATEWAY_PORT` (8080) and `GATEWAY_LOG_LEVEL` (INFO).
 
 Deploy manifests: `argocd/resources/agent-gateway/` (the Service is
 `agent-gateway.agent-egress.svc.cluster.local:8080`); image built by
 `.github/workflows/gateway-image.yaml`.
+
+### Migrating the PVC store to Postgres (the window)
+
+`python -m agent_gateway migrate --from <sqlite path> --to <postgresql URI>` copies a SQLite store into an
+**empty** Postgres database — every table, the codex OAuth record included — in one transaction, moves each
+identity column past its largest copied id, then verifies on a fresh connection: the row count of every table
+against the source and the codex record read back field for field. Exit 0 only when all of it matches; 1 = a
+mismatch, 2 = refused before anything was written (a non-empty target, a source that is not a SQLite file, a
+source table or column the target lacks). A copy that fails midway rolls back: the target stays empty, the
+verb can be run again. The source is opened read-only. Rows written while it copies are not copied, so run it
+in a window with the gateway stopped:
+
+1. Scale the gateway to zero (`kubectl -n agent-egress scale deploy/agent-gateway --replicas=0` — inside a
+   maintenance window; the PVC is then written by no one).
+2. Copy, from a pod mounting the PVC (or a copy of `gateway.db` taken now) with the `agent-gateway-pg` URI in the
+   environment: `python -m agent_gateway migrate --from /data/gateway.db --to "$GATEWAY_DB"`. Read the per-table
+   lines; stop on any `FAIL` or a nonzero exit.
+3. Switch: point `GATEWAY_DB` at the `postgresql://` URI (the Deployment's manifest, a PR), scale up; each pod's
+   `GET /healthz` answers `db: "postgres"`.
+4. Keep the PVC (and its Longhorn backups) unchanged for **14 days** — it is the rollback: set `GATEWAY_DB` back to
+   the path and the gateway runs on the store as it stood at step 1 (rides written to Postgres since are lost).
+   Delete it after the 14 days.
 
 ## Test
 
@@ -142,6 +166,10 @@ deferred and 58 dispatched session requests were uncounted, so the dispatched sh
   OpenRouter-shaped alias): goose computes `$OPENROUTER_HOST/api/v1/…` and opencode's provider
   baseURL is `<host>/api/v1` today (`agents/agent-session.sh`), so the alias is what those
   harnesses reach if a launcher keeps today's wiring. One handler set, two prefixes.
+- The store's Postgres leg in the suite (`tests/_pg.py`) starts one throwaway server per pytest process
+  from this devbox's `postgresql` package; outside the devbox the run fails (never skips) for want of
+  `initdb`. Until homelab#4470 the codex OAuth store is SQLite-only: under a `postgresql://`
+  `GATEWAY_DB`, `__main__` wires no codex credential backend (one `ERROR` line says so).
 - The codex rail uses gateway-local SQLite in `GATEWAY_DB`; `CODEX_UPSTREAM` and
   `CODEX_SEED_FILE` enable the executable's native backend. The mounted seed is imported only
   when its content hash changes; rotations and recovery markers remain local and durable.

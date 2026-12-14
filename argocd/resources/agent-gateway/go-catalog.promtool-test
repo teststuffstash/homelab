@@ -158,3 +158,32 @@ tests:
       - eval_time: 75m
         alertname: GoCatalogPolicyModelMissing
         exp_alerts: []
+
+  # ══ S_TWO — TWO PODS (GW-LEADER): the catalog gauges are store-derived — the leader (pod A) renders
+  # them, the follower (pod B) does not. The docs snapshot is past 24 h from minute 0 (86400 + 60 ×
+  # minute); for: 30m → firing at 40m with 86400 + 2400 = 88800 — ONE alert for source docs. ═══════════
+  - interval: 1m
+    name: S_TWO two pods — a stale docs snapshot on the leader fires once
+    input_series:
+      - series: 'gateway_go_catalog_age_seconds{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",source="docs"}'
+        values: "86400+60x60"
+      - series: 'gateway_go_catalog_models{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",source="docs"}'
+        values: "29x60"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "1x60"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GoCatalogStale
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: GoCatalogStale
+        exp_alerts:
+          - exp_labels:
+              source: docs
+              severity: warning
+              triage: dig
+            exp_annotations:
+              summary: "The gateway's Go catalog (docs) has had no good refresh for 24 h, or has no snapshot"
+              description: "gateway_go_catalog_age_seconds{source=\"docs\"} is past 24 h, or gateway_go_catalog_models is 0 (88800); the gateway keeps its last good snapshot. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep \"catalog: docs\" names the failing step (fetch answered <status>, fetch failed, parse failed, implausible); (2) gateway_go_catalog_last_outcome{source=\"docs\"}; (3) GET /catalog/opencode on the gateway, sources.docs. The contract is gateway/specs/endpoints/catalog.md."

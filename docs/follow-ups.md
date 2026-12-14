@@ -142,10 +142,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
-      [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg #4097 in `shadow` (the
-      operator flips `on`). **Next:** (2) prod behind: 26.7.5 vs
-      the test VM's 26.7.10p1 (promoted 2026-12-02, #4053; reboot; `os-frr` 2.0, FU-298) — should clear 17 of the drill's
-      22 rows; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg `on` since 12-13 (#4458;
+      first live update opnsense-pve 26.7.5 → 26.7.11p1 confirmed). Drill builds at prod's MASTER release since 12-13 (#4497).
+      **Next:** (1) the MASTER leg (not built; nx02 on 26.7.5); (2) the next weekly drill scores ~4 and reads
+      `version_match` 1; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
@@ -487,10 +487,10 @@ the block needs pruning, not more headings.
       12-12, ~3 d) and `vq6sm` (wk-metal-03, 12-12 20:53Z → 12-13 16:16Z, deleted in a window). Cause: the listener acks a
       job and blocks forever on `GetJobMessageAsync` (runner 2.338.2, no deadline) — no Worker starts, GitHub fails the
       job at +10 min, the pod never exits. `ArcRunnerPodOverstayed` caught both only at ~16.5 h, and stood 60 h on
-      sighting 1 with no one acting (a `triage: dig` routing gap). **Next:** the sharper belt — pod alive 15 min after
-      GitHub completed its job (`github_ci_job_completed_timestamp` × `kube_pod_info`; backtest 0 false fires, catches
-      vq6sm ~16 h earlier; a re-run attempt needs `filter=all` + `run_attempt` — a cardinality call); run side: alert at
-      2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
+      sighting 1 with no one acting (a `triage: dig` routing gap). Runner belt LIVE 2026-12-13 (#4492):
+      `ArcRunnerAliveAfterJobDone` (pod alive 15 min after its job completed; vq6sm replay fires ~16 h earlier) + exporter
+      `filter=all`/`run_attempt` (lh5df's re-run gap; partial-re-run copies no longer go negative). **Next:** run side —
+      alert at 2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
 
 - [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
       reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at

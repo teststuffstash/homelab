@@ -97,3 +97,25 @@ async def test_gates_place(codex_app, codex_gw, codex_store, codex_upstream, clo
         with then("the headroom verdict is now quota-limited (the session was not re-gated)", verdict={"actual": str(codex_app.state.codex.headroom.verdict())}):
             assert codex_app.state.codex.headroom.verdict() == Verdict.LIMITED
     expect("answer", answer, expected_answer)
+
+
+# -- the verdict across replicas (Goal homelab#4465 pin 3: the snapshot is the store's) -------------------
+@pytest.mark.parametrize(("headroom_on_a", "expected_decision", "expected_reason", "expected_retry_after_s"), [
+    pytest.param("20 % / 64 %", "dispatch", "—", "—", id="a report accepted through replica A admits the codex harness on replica B"),
+    # 96 % ≥ the 0.95 ceiling; fresh_report's 5h window resets at now + 1000
+    pytest.param("96 % / 64 %", "defer", "quota-limited", 1000, id="an exhausted window observed through A defers B until its reset"),
+])
+async def test_verdict_across_replicas(codex_replicas, clock, headroom_on_a, expected_decision, expected_reason, expected_retry_after_s):
+    world("policy-codex")
+    row(headroom_on_a=headroom_on_a, expected_decision=expected_decision, expected_reason=expected_reason,
+        expected_retry_after_s=expected_retry_after_s)
+    async with codex_replicas() as ((a, _gw_a), (_b, gw_b)):
+        _observe(a, clock, headroom_on_a)
+        with when(f"POST /sessions {{role: prober, harness: codex}} to B, on the headroom A observed ({headroom_on_a})"):
+            r = await gw_b.post("/sessions", json=POST)
+    doc = r.json()
+    verdicts(
+        decision=(doc.get("decision"), expected_decision),
+        reason=(doc.get("reason", "—"), expected_reason),
+        retry_after_s=(doc.get("retry_after_s", "—"), expected_retry_after_s),
+    )

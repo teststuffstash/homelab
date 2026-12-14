@@ -30,5 +30,21 @@
     "new": "skip; labels none; error —",
     "ruling": "old",
     "why": "The page says the plan lists a finding whose decision is not accepted as `skip` (specs/findings.md RETRO-ACCEPT-QUEUE: `skip` (not accepted, …), and the row's `action?`). The old member's `plan` leaves such a finding out of the plan (agents/retro_queue.py), so the printed plan does not say why nothing was queued for it."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "two marked issues are refused",
+    "old": "writes none; parent —; error duplicate finding issues require disposition: rf-0000000000000000",
+    "new": "writes none; parent —; error duplicate finding issues require disposition",
+    "ruling": "old",
+    "why": "The page gives the refusal's text as `duplicate finding issues require disposition` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` adds `: <finding id>` to it (agents/retro_queue.py), so its text is not the key the schema lists."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "new work with no parent is refused before filing",
+    "old": "writes none; parent —; error new work requires an existing retro-batch or origin issue",
+    "new": "writes none; parent —; error new findings require a --batch or origin_issue before filing",
+    "ruling": "old",
+    "why": "The page gives the refusal's text as `new findings require a --batch or origin_issue before filing` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses the same case with a text of its own (agents/retro_queue.py), which is no key of the schema."
   }
 ]

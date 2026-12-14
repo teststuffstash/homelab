@@ -1303,7 +1303,7 @@
       "key": "3:agent-base",
       "last_proven": "2026-11-28T16:20:12Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.12.12-g34d5efff6860; 6 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.12-g34d5efff6860; 7 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
         "argocd/components/agent-images/images.env",

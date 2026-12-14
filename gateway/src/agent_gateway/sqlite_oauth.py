@@ -2,7 +2,8 @@
 
 The separate flock spans exchange; SQLite transactions stay short so session writes proceed.
 Every save commits with synchronous=FULL, including the write-ahead refreshing marker.
-The mounted ESO seed is an import, never a write-back destination.
+The mounted ESO seed is an import, never a write-back destination. Under a postgresql:// GATEWAY_DB
+the same record lives in Postgres instead (pg_oauth.PostgresStore, the advisory-lock fencing).
 """
 from __future__ import annotations
 
@@ -19,6 +20,38 @@ from pathlib import Path
 from .oauth import Code, Credential, Failure, Record, finite, valid
 
 MAX_SEED_BYTES = 65536
+
+
+def seed_digest(seed_file: str) -> str | None:
+    """The mounted seed's SHA-256 (of at most MAX_SEED_BYTES + 1 bytes — an oversized seed never matches), None
+    when no seed is mounted."""
+    try:
+        with open(seed_file, "rb") as source:
+            return hashlib.sha256(source.read(MAX_SEED_BYTES + 1)).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+def read_seed(seed_file: str, stored_hash: str | None) -> tuple[Credential, str] | None:
+    """The seed import, one rule for every backend: None = nothing to import (the mounted bytes hash to
+    `stored_hash`, or the seed is gone after an import); else the seed's record and its SHA-256. A missing
+    seed with no record, an oversized or an invalid one raises ValueError (the store class, fail closed)."""
+    try:
+        with open(seed_file, "rb") as source:
+            raw = source.read(MAX_SEED_BYTES + 1)
+    except FileNotFoundError:
+        if stored_hash is not None:
+            return None
+        raise ValueError from None
+    if len(raw) > MAX_SEED_BYTES:
+        raise ValueError
+    digest = hashlib.sha256(raw).hexdigest()
+    if stored_hash == digest:
+        return None  # no decoding/re-import; a rotated record and its marker win over the seed
+    credential = Credential(**json.loads(raw))
+    if not finite(credential.expires_at) or not valid(replace(credential, expires_at=1), 0):
+        raise ValueError
+    return credential, digest
 
 
 class SqliteStore:
@@ -65,22 +98,10 @@ class SqliteStore:
 
     def _seed(self):
         row = self.db.execute("SELECT seed_hash FROM codex_oauth WHERE id=1").fetchone()
-        try:
-            with open(self.seed_file, "rb") as source:
-                raw = source.read(MAX_SEED_BYTES + 1)
-        except FileNotFoundError:
-            if row:
-                return
-            raise ValueError from None
-        if len(raw) > MAX_SEED_BYTES:
-            raise ValueError
-        digest = hashlib.sha256(raw).hexdigest()
-        if row and row[0] == digest:
-            return  # no decoding/re-import; a rotated record and its marker win over the seed
-        doc = json.loads(raw)
-        credential = Credential(**doc)
-        if not finite(credential.expires_at) or not valid(replace(credential, expires_at=1), 0):
-            raise ValueError
+        imported = read_seed(self.seed_file, row[0] if row else None)
+        if imported is None:
+            return
+        credential, digest = imported
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO codex_oauth VALUES (1,?,?,?,?,?,?)",
                             (credential.access_token, credential.refresh_token, credential.account_id,

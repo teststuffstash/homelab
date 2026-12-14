@@ -101,3 +101,32 @@ tests:
       - eval_time: 40m
         alertname: CodexUsagePollStale
         exp_alerts: []
+
+  # ══ P_TWO — TWO PODS, A HAND-OVER (GW-LEADER): only the leader polls; every pod renders the counter
+  # family from 0. Pod A leads and polls (accepted, twice a minute) until minute 20, then is gone (a
+  # drained node); pod B renders zeros, takes the lock at minute 21 and polls from then on. sum(increase)
+  # over the pods never sits at 0 for 15 m and no window lacks an accepted poll for 5 m: both silent. ═══
+  - interval: 1m
+    name: P_TWO two pods — the poll moves with the leadership, both alerts stay quiet
+    input_series:
+      - series: 'gateway_codex_usage_poll_total{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",outcome="accepted"}'
+        values: "0+2x20 _x40"
+      - series: 'gateway_codex_usage_poll_total{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway",outcome="upstream-http-error"}'
+        values: "0x20 _x40"
+      - series: 'gateway_codex_usage_poll_total{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway",outcome="accepted"}'
+        values: "0x21 0+2x39"
+      - series: 'gateway_codex_usage_poll_total{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway",outcome="upstream-http-error"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CodexUsagePollStale
+        exp_alerts: []
+      - eval_time: 24m
+        alertname: CodexUsagePollStale
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: CodexUsagePollSilent
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: CodexUsagePollSilent
+        exp_alerts: []

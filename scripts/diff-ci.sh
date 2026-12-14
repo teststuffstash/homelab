@@ -167,7 +167,7 @@ MAP=(
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
   # as the "Scan island suite" step (#3391).
-  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested)/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
+  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested|merge-conflict)/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
   # the scan island's browsable specs site (islands/scripts/specs-site.sh: the suite for its evidence,
   # the mkdocs build, the mirror to the scan-specs bucket; soft-skips the upload without
   # GATEWAY_SPECS_S3_* creds, so locally it is the dogfood build). Inputs: the island, the script, and
@@ -215,7 +215,8 @@ MAP=(
   # workflow and the token's mint site, the App declaration, the gateway policy. Not in GitHub CI yet
   # (a ci.yaml step is an operator-direct change, the #3627 pattern).
   # The facts page's cases also read the facts check, the selector's island list and the facts files.
-  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
+  # The transcripts and metrics rows read the transcripts Workspace, the egress policy and the launcher.
+  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
   # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
   # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "specs-review-self-test:^agents/specs-reviewer-session\.sh$"

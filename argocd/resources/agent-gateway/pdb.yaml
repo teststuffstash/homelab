@@ -1,0 +1,16 @@
+# One gateway pod stays up through a voluntary disruption (a node drain, a Talos upgrade): with two
+# replicas on two zones (deployment.yaml), the drain waits until the evicted pod's replacement is Ready
+# elsewhere. Only valid with replicas >= 2 — on one replica minAvailable 1 blocks every drain (Goal #4465
+# pin 10, ADR-175).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-gateway
+  namespace: agent-egress
+  labels:
+    app: agent-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: agent-gateway

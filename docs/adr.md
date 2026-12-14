@@ -182,6 +182,27 @@ its Actions secrets) — stated in `secrets.md`, not closed here. Bot commits ar
 which is the host and the mono jail only. The owner's long-lived tokens are retired as their
 consumers move.
 
+### ADR-175 — The gateway's store moves to Postgres; it runs two replicas (2026-12-13)
+**Status:** Accepted (operator, 2026-12-13 — ordered as Goal #4465). Amends [ADR-139](#adr-139--the-egress-proxys-shape-the-git-broker-leaves-the-gateway-becomes-its-own-project-ha-waits-for-a-measured-store-2026-09-21)'s
+"single-replica on SQLite" and executes its deferred HA step (FU-271).
+**Decision:** the agent-gateway's store is a CloudNativePG cluster, `agent-gateway-pg` in `agent-egress`;
+SQLite stays as the second backend of one store interface (tests, jail runs, the fail-open). Two replicas,
+rolling update: shared state read from the store at decision time, one leader (a Postgres advisory lock) runs
+the background loops, the store fences the codex refresh, a pod drains on shutdown. Pins and measurements:
+[Goal #4465](https://github.com/teststuffstash/homelab/issues/4465).
+**Considered:** Postgres plus Valkey as a faster session store (rejected: ~3 store calls of ~1 ms per request
+against a 2.1 s p10 LLM latency — a second failover system buys nothing measurable); Valkey alone (rejected:
+the ledger is relational, and the rotated codex refresh token must survive a crash); one replica with a
+graceful drain only (kept as the first child, but a node drain still waits for the volume, and every FU-270
+stack sits behind one pod); status quo.
+**Why:** a restart loses almost no state — it cuts the requests in flight, and a node drain waits ~20 s for
+the ReadWriteOnce volume; the caps are counted in the store, so what blocks a second replica is a file only
+one node can mount (not ADR-139's "in-process limiters double every cap").
+**Consequences:** depends on `agent-gateway-pg`; under a Postgres URI no fail-open to memory at start (two
+replicas each counting alone would double every cap) — a pod stays unready through a store outage at start, a
+running one serves admitted sessions from its cache. A fourth platform cluster joins the three on m70s/hp-01;
+the PVC stays 14 days after the switch as the rollback.
+
 ---
 
 ## Compute, OS & provisioning
@@ -2503,6 +2524,7 @@ freedom — measurement: [change-hotspots §2026-09-21](spikes/change-hotspots.m
 **Consequences:** agent-runtime#144's broker retry stays as defense in depth; the renames sit in
 the glossary's pending list. Tracker: FU-269 (broker), FU-127 (structured ids), FU-270 (gateway
 project), FU-271 (HA measurement).
+**Amended 2026-12-13 ([ADR-175](#adr-175--the-gateways-store-moves-to-postgres-it-runs-two-replicas-2026-12-13)):** the store moves to Postgres and the gateway runs two replicas — the HA step deferred above.
 **Amended 2026-10-16 (P2 ruling, [context-and-autonomy.md](spikes/context-and-autonomy.md) §plan):** step
 (3) executed as an in-monorepo island (`gateway/`, own build/specs/tests, image CI in this repo —
 homelab#2606), not a separate repo, and in PARALLEL to the untouched proxy rather than as a move; the

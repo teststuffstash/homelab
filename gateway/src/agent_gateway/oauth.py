@@ -1,7 +1,8 @@
 """The codex rail's OAuth lifecycle behind a persistence interface (GW-CODEX-OAUTH).
 
-The native exchange and Store are injected. Production uses sqlite_oauth.SqliteStore
-with the ESO seed as an import; rotations remain gateway-local (operator 2026-10-19).
+The native exchange and Store are injected. Production uses the selected store's record —
+sqlite_oauth.SqliteStore (a GATEWAY_DB path) or pg_oauth.PostgresStore (a postgresql:// URI) — with the
+ESO seed as an import; rotations remain gateway-local (operator 2026-10-19).
 
 The store contract: one account per store; `lock()` is exclusive across ALL owners and spans load →
 exchange → save; `save` atomically replaces the record and acknowledges only after durability; a
@@ -80,6 +81,16 @@ class Lifecycle:
         if not finite(margin) or margin < 0:
             raise ValueError("invalid refresh margin")
         self.store, self.exchange, self.clock, self.margin = store, exchange, clock, margin
+        self._last: Credential | None = None  # what this process's last successful acquire returned (cached())
+
+    def cached(self) -> Credential | None:
+        """GW-STORE-OUTAGE: the credential this process's last successful `acquire` returned, while it is still more
+        than `margin` from expiry — acquire's own test, without the store. None = no acquire yet, or a refresh is due
+        (which needs the fence, i.e. the store). The codex data plane's answer while the gateway's store does not
+        answer; never consulted while it does."""
+        last = self._last
+        now = self.clock()
+        return last if last is not None and finite(now) and last.expires_at > now + self.margin else None
 
     def acquire(self) -> Credential:
         """A usable access credential, refreshing once under the store lock when it is within
@@ -95,6 +106,7 @@ class Lifecycle:
         if code is not None:
             # Outside the except block: no secret-bearing exception context / traceback chain.
             raise Failure(code)
+        self._last = result
         return result
 
     def status(self) -> Code | None:
@@ -102,8 +114,13 @@ class Lifecycle:
         `ready`, else the code `acquire` would fail with — without refreshing anything."""
         code = None
         try:
-            with self.store.lock():
-                state = self.store.load().state
+            # A store that can read the state without its fence (`peek`, PostgresStore) answers from that read, so an
+            # admission never waits on another process's refresh; None from it, or no peek, = the fenced read.
+            peek = getattr(self.store, "peek", None)
+            state = peek() if peek is not None else None
+            if state is None:
+                with self.store.lock():
+                    state = self.store.load().state
         except Exception:  # noqa: BLE001
             code = Code.STORE
         if code is not None:

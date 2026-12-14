@@ -1,7 +1,7 @@
-"""The labelled LAUNCH-CARD-FACTS cases: the 11 rows of "A fact's line".
+"""The labelled LAUNCH-CARD-FACTS cases: the 20 rows of "A fact's line".
 
 A row's `lines?` cell gives each line by its pieces (the legend of the table); the whole text of a
-line is its fact's `x-line` in `context.schema.json`.
+line is a key of its fact in `context.schema.json`.
 """
 
 from __future__ import annotations
@@ -12,7 +12,16 @@ import allure
 import pytest
 
 from conftest import rule
-from launch.card_facts import context_repos_line, docker_line, feedback_lines, issue_context_line
+from launch.card_facts import (
+    context_repos_line,
+    docker_line,
+    egress_line,
+    feedback_lines,
+    issue_context_line,
+    round_line,
+    web_research_line,
+    write_scope_line,
+)
 from page import table_under
 
 CONTEXT = Path(__file__).resolve().parent.parent / "specs" / "context.md"
@@ -41,6 +50,20 @@ def lines_of(fact: str, inputs: dict[str, str]) -> list[str]:
         assert inputs["mcp_endpoint"] in ("set", "not set")
         endpoint = "https://mcp.example.test/mcp" if inputs["mcp_endpoint"] == "set" else ""
         return feedback_lines(endpoint, inputs["harness"], inputs["model"], inputs["base_image"])
+    if fact == "Egress":
+        assert inputs["egress"] in ("enforced", "monitored")
+        profile = inputs.get("profile", "")
+        if profile == "(not declared)":
+            profile = ""
+        return [egress_line(inputs["egress"] == "enforced", profile)]
+    if fact == "Web research":
+        return [web_research_line(inputs["harness"])]
+    if fact == "Round":
+        limit = None if inputs["rounds_max"] == "(not set)" else inputs["rounds_max"]
+        return [round_line(int(inputs["round"]), limit)]
+    if fact == "Write scope":
+        assert inputs["recipe"] in ("fix", "research")
+        return [write_scope_line(inputs["recipe"] == "research")]
     pytest.fail(f"fact cell not understood: {fact!r}")
 
 

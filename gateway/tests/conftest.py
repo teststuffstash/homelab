@@ -52,7 +52,7 @@ from agent_gateway.config import Policy, Settings
 from agent_gateway.credentials import StaticSecrets
 from agent_gateway.liveness import StaticPods
 from agent_gateway.pull import StaticTokenReviews
-from agent_gateway.store import Store
+from agent_gateway.store import Store, is_postgres
 
 # Store template (test-speed only; production Store is untouched). A Store opened on a NEW file
 # applies _SCHEMA in one transaction (Store._apply_schema) — still ~40 ms per test for its commit's
@@ -64,7 +64,7 @@ from agent_gateway.store import Store
 # - Isolation: the template is only ever read (copied); each test gets its own file. A path that
 #   already exists (restart/migration/corrupt/read-only cases) and ":memory:" take the real path.
 # - Parallel workers: built per process in its own mkdtemp dir, so xdist workers never share it.
-#   Lazy, so a spawned child that imports this module but opens no Store (test_codex_sqlite's
+#   Lazy, so a spawned child that imports this module but opens no Store (test_codex_oauth_store's
 #   crash worker, which leaves by os._exit and skips atexit) builds nothing and leaks nothing.
 # - A failed copy (unwritable/missing dir) falls through to the real __init__ and its fail-open.
 _store_init = Store.__init__
@@ -83,7 +83,7 @@ def _store_template() -> str:
 
 
 def _store_init_from_template(self: Store, path: str) -> None:
-    if path != ":memory:" and not os.path.exists(path):
+    if path != ":memory:" and not is_postgres(path) and not os.path.exists(path):  # a postgresql:// URI takes the real path
         with contextlib.suppress(OSError):
             shutil.copyfile(_store_template(), path)
     _store_init(self, path)
@@ -966,6 +966,7 @@ from ._codex_world import (  # noqa: E402,F401
     codex_app,
     codex_gw,
     codex_policy,
+    codex_replicas,
     codex_store,
     codex_transport,
     codex_upstream,
