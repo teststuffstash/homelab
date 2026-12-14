@@ -565,7 +565,7 @@ after.
 | an equal or older timestamp cannot overwrite | `poll, T−10, 20 % / 64 %` | `poll, T−10 / T−11 / T−110, 20 % / 64 %, limited` | `quota-out-of-order` | `0.2 / 0.64` | `admit` |
 | a newer report from another source replaces | `poll, T−10, 20 % / 64 %` | `jail, T−1, 20 % / 64 %, limited` | `accepted` | `0.2 / 0.64, limited` | `quota-limited` |
 
-> Tombstone (removed by PR #4525, Goal #4465's assembly; one cycle): ~~a gateway restart forgets~~ → "a restart onto a fresh memory store forgets ⚖" — the snapshot is the store's now, so a restart on the same store keeps it ("a gateway restart on the same store keeps the snapshot").
+> Tombstone (removed by PR #4493, Goal #4465; one cycle): ~~a gateway restart forgets~~ → "a restart onto a fresh memory store forgets ⚖" — the snapshot is the store's now, so a restart on the same store keeps it ("a gateway restart on the same store keeps the snapshot").
 
 #### A malformed report is refused
 
