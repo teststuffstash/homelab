@@ -71,16 +71,28 @@ source table or column the target lacks). A copy that fails midway rolls back: t
 verb can be run again. The source is opened read-only. Rows written while it copies are not copied, so run it
 in a window with the gateway stopped:
 
-1. Scale the gateway to zero (`kubectl -n agent-egress scale deploy/agent-gateway --replicas=0` — inside a
-   maintenance window; the PVC is then written by no one).
-2. Copy, from a pod mounting the PVC (or a copy of `gateway.db` taken now) with the `agent-gateway-pg` URI in the
-   environment: `python -m agent_gateway migrate --from /data/gateway.db --to "$GATEWAY_DB"`. Read the per-table
-   lines; stop on any `FAIL` or a nonzero exit.
-3. Switch: point `GATEWAY_DB` at the `postgresql://` URI (the Deployment's manifest, a PR), scale up; each pod's
-   `GET /healthz` answers `db: "postgres"`.
-4. Keep the PVC (and its Longhorn backups) unchanged for **14 days** — it is the rollback: set `GATEWAY_DB` back to
-   the path and the gateway runs on the store as it stood at step 1 (rides written to Postgres since are lost).
-   Delete it after the 14 days.
+1. Open a maintenance window, then pause ArgoCD's self-heal on BOTH the root `platform` Application and
+   `agent-gateway` (`kubectl -n argocd patch applications.argoproj.io <app> --type json -p
+   '[{"op":"remove","path":"/spec/syncPolicy/automated"}]'`). Record both `spec.syncPolicy` objects first.
+   Both are needed: `agent-gateway` self-heals the Deployment, and the root self-heals the `agent-gateway`
+   Application object, so a pause on the child alone is reverted.
+2. Merge the switch PR (the Deployment's `GATEWAY_DB` from the `agent-gateway-pg-app` Secret's `uri`, replicas,
+   strategy, PDB) while paused. It changes git only. If it merged while auto-sync ran, the pods would start on
+   the empty database and admit rides, and step 4 would refuse the non-empty target.
+3. Scale the gateway to zero (`kubectl -n agent-egress scale deploy/agent-gateway --replicas=0`). The pod drains
+   (open streams finish, up to 600 s); after it exits, nothing writes the PVC.
+4. Copy, from a one-shot pod with the running image, the PVC mounted **read-write** (the store is in WAL mode;
+   a read-only open can need its `-shm` file) and `GATEWAY_DB` from the Secret:
+   `python -m agent_gateway migrate --from /data/gateway.db --to "$GATEWAY_DB"`. Read the per-table lines; stop
+   on any `FAIL`, a nonzero exit, or a codex line other than `present, every field equal`. Delete the pod.
+5. Restore `agent-gateway`'s sync policy. ArgoCD applies the switch: each pod's `GET /healthz` answers
+   `db: "postgres"`, and `gateway_leader` reads 1 on exactly one pod. Then restore the root's sync policy, and
+   compare both with the recorded copies.
+6. Keep the PVC (and its Longhorn backups) unchanged for **14 days**. It is the rollback: revert the switch PR and
+   the gateway runs on the store as it stood at step 3 (rides written to Postgres since are lost). Delete it
+   after the 14 days by removing `pvc.yaml` from the kustomization (the app prunes).
+
+Production ran this on 2026-12-14 (#4475, PR #4532): 59 s of downtime, 15 tables and the codex record verified.
 
 ## Test
 
