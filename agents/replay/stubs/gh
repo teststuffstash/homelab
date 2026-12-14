@@ -139,16 +139,40 @@ for a in "$@"; do
   case "$a" in --jq=*) _rp_jq="${a#--jq=}" ;; esac
   PREV="$a"
 done
+_rp_paginate_flag=""; [ "${IS_API_PAGINATE:-0}" = 1 ] && _rp_paginate_flag="paginate"
+
+# `--json` PROJECTION: the real gh returns EXACTLY the requested fields — every one of them (null
+# when GitHub has no value) and nothing else; on a list, per element. Serving the whole world file
+# instead let a clause read a field it never requested and stay green: the merge-conflict clause
+# parsed `.body` out of a `gh pr view --json headRefOid,…,commits` read for months, so its FU-146
+# live-worker hold and its BLOCKED-SOURCE hold never fired live while their fixtures passed
+# (found 2026-12-14 on #4502). So the world file is the RECORDING, and the fake answers the
+# question asked of it. gh projects first and runs --jq on the projection — so does this.
+if [ -n "$_rp_json" ]; then
+  command -v jq >/dev/null 2>&1 || _rp_die "a clause passed --json but jq is not on PATH (run via devbox)"
+  # Into a variable, NOT piped: see the --jq note below (exit 9 must kill the stub, not half a pipe).
+  _rp_body="$(_rp_serve "$WORDS" "$_rp_paginate_flag")" || exit 9
+  _rp_fields="$(printf '%s' "$_rp_json" | jq -Rc 'split(",") | map(select(length > 0))')"
+  _rp_body="$(printf '%s' "$_rp_body" | jq -c --argjson f "$_rp_fields" '
+      def proj: if type == "object" then . as $o | reduce $f[] as $k ({}; .[$k] = $o[$k]) else . end;
+      if type == "array" then map(proj) else proj end')" \
+    || _rp_die "the world file answering \`gh $WORDS --json\` is not JSON — gh's --json output always is; fix the recording"
+  if [ -n "$_rp_jq" ]; then
+    printf '%s' "$_rp_body" | jq -r "$_rp_jq"
+    exit $?
+  fi
+  printf '%s\n' "$_rp_body"
+  exit 0
+fi
+
 if [ -n "$_rp_jq" ]; then
   command -v jq >/dev/null 2>&1 || _rp_die "a clause passed --jq but jq is not on PATH (run via devbox)"
   # Served into a variable, NOT piped: `_rp_serve`'s exit 9 for an unrecorded READ would only kill
   # the left half of a pipeline, and a silently-empty read is the exact lie that whole guard exists
   # to prevent.
-  _rp_paginate_flag=""; [ "${IS_API_PAGINATE:-0}" = 1 ] && _rp_paginate_flag="paginate"
   _rp_body="$(_rp_serve "$WORDS" "$_rp_paginate_flag")" || exit 9
   printf '%s' "$_rp_body" | jq -r "$_rp_jq"
   exit $?
 fi
 
-_rp_paginate_flag=""; [ "${IS_API_PAGINATE:-0}" = 1 ] && _rp_paginate_flag="paginate"
 _rp_serve "$WORDS" "$_rp_paginate_flag"
