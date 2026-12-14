@@ -40,6 +40,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 | [GW-REDACT](#gw-redact) | `all` | `$defs.error_envelope.error.message` (the one wire surface a log-shaped string reaches) + log lines (a formatter invariant) | — | v0 |
 | [GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve) (owned there) | `POST /sessions` | `post.output.dispatch.model` | — | linked — the model a dispatch names is the one every data-plane request must carry |
 | [GW-ACCESS](../access.md#gw-access) (owned there) | `POST /sessions` | `post.input.role` | — | linked — the role's rail set is the inventory's enforced column |
+| [GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage) (owned there) | `GET` / `DELETE /sessions/{id}`, `GET /sessions?task=`, `POST /sessions/{id}/env`, `POST /sessions/{id}/outcome`, `GET /sessions/{id}/capture` | `errors.store-unavailable` | `store-unavailable` | linked — during a store outage these routes answer 503 `store-unavailable`; the rows live there ([§The control plane during an outage](anthropic-messages.md#the-control-plane-during-an-outage)) |
 | [GW-CODEX-CAPTURE](openai-responses.md#gw-codex-capture) (owned there) | `GET /sessions/{id}/capture` | `capture` (the bundle — owned there, not in this schema) | `capture-not-found` | linked — the bundle is read under this page's lookup rule ([GW-SESSIONS-AUTH](#gw-sessions-auth)); its records and sanitization are [GW-CODEX-CAPTURE](openai-responses.md#gw-codex-capture)'s |
 
 ## Flow overview

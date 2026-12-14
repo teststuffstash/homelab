@@ -48,6 +48,7 @@ admission reasons and the error envelope.
 | [GW-CODEX-REFRESH](#gw-codex-refresh) | `refresh` | `credential-revoked`, `credential-refresh-uncertain`, `credential-recovery-required` | native transport wired; the deployed policy declares the rail (2026-10-22) |
 | [GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve) (owned there) | `input.body.model` | `model-not-session` | linked — exact on this rail |
 | [GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary) (owned there) | `input.headers.authorization` | `session-unknown`, `session-expired`, `session-released` | linked |
+| [GW-STORE-OUTAGE](anthropic-messages.md#gw-store-outage) (owned there) | `errors.store-unavailable` | `store-unavailable`, `credential-store-unavailable` | linked — a store outage does not end an admitted codex ride: the session cache, the buffered request row, the last acquired credential while beyond the refresh margin, the turn state neither checked nor forwarded ([§The codex rail through an outage](anthropic-messages.md#the-codex-rail-through-an-outage)) |
 | [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) (owned there) | `admission.reasons` | — | linked — the headroom defers are three more `defer.reason` values |
 | [GW-SESSIONS-ENV](sessions.md#gw-sessions-env) (owned there) | — | — | linked — the codex harness's env rows |
 
@@ -235,7 +236,7 @@ header, cookie or other caller header crosses. A missing or invalid turn id disa
 issuance. The state lives in the gateway's store (`codex_turn_states`, one row per session), read and
 written at each request and answer, so whichever replica serves a session's next turn holds the
 state its previous turn was issued (Goal homelab#4465 pin 3; rows below the first table). Eviction,
-or a restart onto the fail-open `:memory:` store, requires a fresh turn. ⚖ Bounds: printable
+or a restart onto the fail-open `:memory:` store, requires a fresh turn. During a store outage a request rides without the state ([GW-STORE-OUTAGE §The codex rail through an outage](anthropic-messages.md#the-codex-rail-through-an-outage)). ⚖ Bounds: printable
 ASCII, 4096 bytes for state, 128 for the turn id, 1024 session entries (LRU). An oversized or
 invalid upstream state is dropped. A delayed old-turn response cannot install state into the newer
 turn. These are gateway judgments, not vendor limits.
@@ -932,7 +933,7 @@ repr. The deployed policy declares the rail since 2026-10-22 (every role lists i
 On the data plane a lifecycle failure answers before upstream is contacted:
 `credential-store-unavailable` → 503 with `retry-after` = the policy's `defer_retry_s` (60 in
 `policy-codex`, the loader's default; the store may answer next time); every
-other code → 401 with that code (a durable state only an operator act changes). At admission the
+other code → 401 with that code (a durable state only an operator act changes); during a store outage the request rides on this pod's last acquired credential instead while it is beyond the margin ([GW-STORE-OUTAGE §The codex rail through an outage](anthropic-messages.md#the-codex-rail-through-an-outage)). At admission the
 durable state is read without refreshing: `ready` admits, `revoked` / `refreshing` skip the rail
 (`credential-unresolved`), a rail with no credential backend at all is the same definitive miss
 (`credential-unresolved`), a store that does not answer is 503 `credential-transient` — except that

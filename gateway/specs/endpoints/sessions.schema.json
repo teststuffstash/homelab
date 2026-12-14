@@ -926,6 +926,13 @@
     }
   },
   "errors": {
+    "store-unavailable": {
+      "status": 503,
+      "description": "a store outage on a route that needs the store (GET / DELETE /sessions/{id}, GET /sessions?task=, POST /sessions/{id}/env, POST /sessions/{id}/outcome, GET /sessions/{id}/capture): nothing was read or changed \u2014 retryable, `retry-after` 5 (the flush loop's interval); after the caller check on the routes that have one, first on the env pull (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-STORE-OUTAGE"
+      ]
+    },
     "malformed-body": {
       "status": 400,
       "description": "the request body fails this schema's `post.input` (missing field, enum miss, negative round), or a list without `task` (`list.input`)",

@@ -81,6 +81,16 @@ class Lifecycle:
         if not finite(margin) or margin < 0:
             raise ValueError("invalid refresh margin")
         self.store, self.exchange, self.clock, self.margin = store, exchange, clock, margin
+        self._last: Credential | None = None  # what this process's last successful acquire returned (cached())
+
+    def cached(self) -> Credential | None:
+        """GW-STORE-OUTAGE: the credential this process's last successful `acquire` returned, while it is still more
+        than `margin` from expiry — acquire's own test, without the store. None = no acquire yet, or a refresh is due
+        (which needs the fence, i.e. the store). The codex data plane's answer while the gateway's store does not
+        answer; never consulted while it does."""
+        last = self._last
+        now = self.clock()
+        return last if last is not None and finite(now) and last.expires_at > now + self.margin else None
 
     def acquire(self) -> Credential:
         """A usable access credential, refreshing once under the store lock when it is within
@@ -96,6 +106,7 @@ class Lifecycle:
         if code is not None:
             # Outside the except block: no secret-bearing exception context / traceback chain.
             raise Failure(code)
+        self._last = result
         return result
 
     def status(self) -> Code | None:

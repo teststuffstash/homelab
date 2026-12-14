@@ -33,16 +33,13 @@ from .config import model_matches, wire_model
 from .credentials import CredentialTransient, CredentialUnresolved
 from .metrics import Metrics
 from .providers import UNATTRIBUTED, Endpoint, attribute, limit_source, pin, provider_error
-from .ridecache import FLUSH_S
-from .sessions import SessionService, error
+from .sessions import STORE_RETRY_AFTER, SessionService, error
 from .store import Session, Usage
 
 log = logging.getLogger("gateway.proxy")
 
 USAGE_CAPTURE_MAX = 4 * 1024 * 1024  # bytes of response kept for the best-effort usage parse
 DEFAULT_RETRY_AFTER = "30"
-# GW-STORE-OUTAGE: a data-plane 503 store-unavailable's retry-after — the flush loop's interval, the soonest this pod reads the store again
-STORE_RETRY_AFTER = str(int(FLUSH_S))
 ERROR_BODY_MAX = 64 * 1024  # an upstream 401/403 body is read (never relayed) to classify it
 
 # An upstream 401 is always a credential verdict. A 403 is one ONLY when its JSON error object names
@@ -426,19 +423,8 @@ class Proxy:
         log.warning("failover %s %s session=%s: %s → %s (%s: %s)", row.rail, wire, row.id, ep.slug, nxt.slug, kind, why)
 
     def _side(self, what: str, skipped, fn, *args, **kwargs):
-        """A data-plane store write (or read) that is not the request row — a strike, a capacity mark, the
-        provider plan's reads (GW-STORE-OUTAGE): while the outage flag is set it is skipped (`skipped` is its
-        answer), and a store that stops answering during it sets the flag and skips it the same ⚖ — dropped,
-        never buffered: these facts steer later admissions, and a replay after the outage would judge a window
-        that has moved on."""
-        ride = self.sessions.ride
-        if not ride.down:
-            try:
-                return fn(*args, **kwargs)
-            except self.sessions.store.unavailable as e:
-                ride.lost(e, what)
-        log.warning("store outage: %s skipped", what)
-        return skipped
+        """RideCache.side — a data-plane store call that is not the request row, skipped during an outage (GW-STORE-OUTAGE)."""
+        return self.sessions.ride.side(what, skipped, fn, *args, **kwargs)
 
     def _provider_outcome(self, row: Session, wire: str, ep: Endpoint | None, outcome: str, attributed: str | None = None) -> None:
         """`gateway_provider_requests_total` — the openrouter rail only; the cell's provider is the

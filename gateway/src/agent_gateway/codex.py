@@ -13,6 +13,12 @@ Per admission (`SessionService.admit`, on the codex rail): backend present → h
 the lifecycle's durable state. Per request: session → dialect → body (model, mode, input) →
 `Lifecycle.acquire()` (off the event loop: the store lock may wait on another owner's refresh) →
 the allowlisted upstream headers → stream with the bounded parser → one accounting record.
+
+A store outage (GW-STORE-OUTAGE, ridecache.py — the same machinery as the other dialects): the session from
+the pod's session cache, the request row buffered; the credential is the lifecycle's last acquired one while
+it is beyond the refresh margin (`Lifecycle.cached`), a due refresh answers 503 `credential-store-unavailable`
+(GW-CODEX-OAUTH's answer); the turn state is neither checked, forwarded nor issued, the headroom headers and
+a canary's throttle are skipped, and no capture starts.
 """
 
 from __future__ import annotations
@@ -36,7 +42,15 @@ from .headroom import Headroom, ReportError, Verdict
 from .metrics import Metrics
 from .oauth import Code, Credential, Failure, Lifecycle, Store
 from .proxy import inbound_token  # one token rule for every dialect (GW-CRED-BOUNDARY)
-from .sessions import SessionService, _owned_row, error
+from .sessions import (
+    STORE_RETRY_AFTER,
+    SessionService,
+    _owned_row,
+    _StoreGone,
+    _through_store,
+    error,
+    store_unavailable,
+)
 from .store import Store as GatewayStore
 from .store import Usage
 from .turn_state import HEADER, TurnStates
@@ -60,6 +74,7 @@ PREVIEW_READ_BYTES = 4096
 # Stream outcome → the status the request row and gateway_requests_total record. The client got
 # 200 + bytes in every case; a broken stream is recorded as the gateway's 502, a client that went
 # away as 499 (⚖ GW-RAIL-CODEX).
+_SKIPPED = object()  # RideCache.side's answer for a call skipped during a store outage
 OUTCOME_STATUS = {"completed": 200, "failed": 200, "incomplete": 200, "truncated": 502,
                   "protocol-error": 502, "transport-error": 502, "cancelled": 499, "pending": 499}
 
@@ -151,7 +166,14 @@ class CodexProxy:
         return resp
 
     async def _forward(self, request: Request, cap_box: list[Capture]) -> Response:
-        row, code = self.sessions.authenticate(inbound_token(request))
+        ride = self.sessions.ride
+        row, code = self.sessions.authenticate(inbound_token(request), cached=True)
+        if code == "store-unavailable":
+            # GW-STORE-OUTAGE: the store does not answer and this pod never served the token — a retryable 503 ⚖
+            log.warning("%s %s → 503 store-unavailable (a session this pod has not served, the store does not answer)",
+                        request.method, request.url.path)
+            return self._refuse("none", None, 503, code, "the store does not answer and this gateway has not served this session — retry",
+                                headers={"retry-after": STORE_RETRY_AFTER})
         if code:
             log.info("%s %s → 401 %s", request.method, request.url.path, code)
             return self._refuse("none", None, 401, code, "session token unknown, expired or released")
@@ -165,7 +187,8 @@ class CodexProxy:
             doc = None
         if not isinstance(doc, dict):
             return self._refuse(row.rail, row.role, 400, "malformed-body", "body must be a JSON object")
-        cap = self.recorder.start(row.id, row.task) if self.recorder is not None else None
+        # GW-STORE-OUTAGE: no capture starts during an outage (its records would go to a store that does not answer)
+        cap = self.recorder.start(row.id, row.task) if self.recorder is not None and not ride.down else None
         if cap is not None:
             cap_box.append(cap)
             self._record(cap, "client-request", request.method, request.url.path, request.headers, raw, doc)
@@ -185,7 +208,7 @@ class CodexProxy:
             self.metrics.credential(row.rail, "definitive")
             return self._refuse(row.rail, row.role, 401, "credential-unresolved", "the codex rail has no credential backend")
         try:
-            credential = await asyncio.to_thread(self.rail.lifecycle.acquire)
+            credential = await asyncio.to_thread(self._credential)
         except Failure as f:
             self.metrics.credential(row.rail, "transient" if f.code is Code.STORE else "definitive")
             log.warning("codex: credential %s session=%s", f.code.value, row.id)
@@ -197,10 +220,15 @@ class CodexProxy:
         except responses.Refused:
             return self._refuse(row.rail, row.role, 401, "credential-invalid", "the codex credential is not usable: credential-invalid")
         try:
-            turn_key = self.turn_states.request(row.id, credential.account_id, doc, request.headers.get(HEADER))
+            # GW-STORE-OUTAGE ⚖: during an outage the turn state can be neither checked nor kept — the request rides
+            # without it (the inbound header is not forwarded, no state is issued back)
+            turn_key = ride.side("the codex turn state", _SKIPPED, self.turn_states.request, row.id, credential.account_id, doc,
+                                 request.headers.get(HEADER))
         except ValueError:
             return self._refuse(row.rail, row.role, 400, "turn-state-invalid", "routing state is not bound to this session and turn")
-        if request.headers.get(HEADER) is not None:
+        if turn_key is _SKIPPED:
+            turn_key = None
+        elif request.headers.get(HEADER) is not None:
             headers[HEADER] = request.headers[HEADER]
         del credential
         t0 = time.monotonic()
@@ -240,19 +268,32 @@ class CodexProxy:
             await resp.aclose()
             elapsed = time.monotonic() - t0
             self.metrics.request(row.rail, DIALECT, 429, elapsed, role=row.role)
-            self.sessions.store.record_request(row.id, 429, int(elapsed * 1000))
+            ride.record(row.id, 429, int(elapsed * 1000), ts=self.sessions.clock())
             if row.canary_provider == "codex" and self.sessions.codex_catalog is not None:
                 # GW-CATALOG-CODEX-CANARY: a 429 on the canary's turn is no verdict — the id backs off and stays candidate
-                self.sessions.codex_catalog.throttle(row.model, self.sessions.clock())
+                ride.side("the codex canary's throttle", None, self.sessions.codex_catalog.throttle, row.model, self.sessions.clock())
             out = {"content-type": resp.headers.get("content-type", "application/json"),
                    "retry-after": resp.headers.get("retry-after", "30")}
             if cap is not None:
                 self._record(cap, "client-response", 429, out, "rate-limited", len(body), None)
                 self.recorder.persist(cap)
             return Response(body, status_code=429, headers=out)
-        state = self.turn_states.response(row.id, turn_key, resp.headers.get(HEADER))
+        state = (ride.side("the codex turn state", None, self.turn_states.response, row.id, turn_key, resp.headers.get(HEADER))
+                 if turn_key is not None else None)
         self._headroom_headers(row, resp.headers)
         return self._stream(resp, row, t0, {HEADER: state} if state else {}, cap)
+
+    def _credential(self) -> Credential:
+        """The lifecycle's acquire while the store answers; during an outage (GW-STORE-OUTAGE) the lifecycle's last
+        acquired credential while it is beyond the refresh margin ⚖ — a refresh needs the fence, which is the store,
+        so a due one answers the store class (503 `credential-store-unavailable`, GW-CODEX-OAUTH's answer) without
+        trying it."""
+        if self.sessions.ride.down:
+            cached = self.rail.lifecycle.cached()
+            if cached is None:
+                raise Failure(Code.STORE)
+            return cached
+        return self.rail.lifecycle.acquire()
 
     def _headroom_headers(self, row, headers) -> None:
         """GW-CODEX-HEADROOM §Upstream headers: the relayed answer's `x-codex-*` windows are the second
@@ -262,8 +303,9 @@ class CodexProxy:
             report = codex_headers.translate(headers, self.rail.headroom.clock())
             if report is None:
                 outcome = "absent"
+            elif self.sessions.ride.side("the codex upstream headroom report", _SKIPPED, self.rail.headroom.observe, report) is _SKIPPED:
+                return  # GW-STORE-OUTAGE: the report is dropped, uncounted (no read was judged)
             else:
-                self.rail.headroom.observe(report)
                 outcome = "accepted"
         except ReportError as e:
             outcome = str(e)
@@ -282,7 +324,7 @@ class CodexProxy:
     def _upstream_error(self, row, status: int, code: str, detail: str, t0: float, cap: Capture | None = None) -> Response:
         elapsed = time.monotonic() - t0
         self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role)
-        self.sessions.store.record_request(row.id, status, int(elapsed * 1000))
+        self.sessions.ride.record(row.id, status, int(elapsed * 1000), ts=self.sessions.clock())
         log.warning("%s codex session=%s: %s", code, row.id, detail)
         if cap is not None:
             self._record(cap, "client-response", status, {"content-type": "application/json"}, code, 0, None)
@@ -303,7 +345,7 @@ class CodexProxy:
                 usage = usage_of(obs)
                 self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role)
                 self.metrics.tokens(row.rail, usage, role=row.role)
-                self.sessions.store.record_request(row.id, status, int(elapsed * 1000), usage)
+                self.sessions.ride.record(row.id, status, int(elapsed * 1000), usage, ts=self.sessions.clock())
                 log.info("responses rail=codex session=%s outcome=%s status=%d ms=%d in=%d cache_read=%d out=%d",
                          row.id, obs.outcome, status, int(elapsed * 1000), usage.tokens_in, usage.tokens_cache_read,
                          usage.tokens_out)
@@ -343,7 +385,10 @@ async def get_session_capture(request: Request) -> Response:
     if refused is not None:
         return refused
     recorder = request.app.state.codex_proxy.recorder
-    bundle = recorder.bundle(row.id, row.task) if recorder is not None else None
+    try:  # GW-STORE-OUTAGE: the capture read is the route's second store read — guarded like the first
+        bundle = _through_store(svc, f"capture id={row.id}", recorder.bundle, row.id, row.task) if recorder is not None else None
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     if bundle is None:
         return error(404, "capture-not-found", "no capture records for that session (not scoped, or the recorder is off)")
     return JSONResponse(bundle)
