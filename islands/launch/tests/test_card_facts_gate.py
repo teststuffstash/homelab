@@ -11,13 +11,24 @@ from launch.card_facts import (
     CONTEXT_REPOS,
     DOCKER_NO,
     DOCKER_YES,
+    EGRESS_ENFORCED,
+    EGRESS_MONITORED,
     FEEDBACK_TOOL,
     ISSUE_CONTEXT,
+    ROUND,
     VERSION_SKEW,
+    WEB_NONE,
+    WEB_SEARCH,
+    WRITE_FIX,
+    WRITE_RESEARCH,
     context_repos_line,
     docker_line,
+    egress_line,
     feedback_lines,
     issue_context_line,
+    round_line,
+    web_research_line,
+    write_scope_line,
 )
 from test_card_facts_cases import CASE_IDS, ROWS, assert_line
 from test_card_facts_cases import test_a_facts_line as _case
@@ -31,9 +42,10 @@ def test_the_cases_are_the_rows_in_order_with_their_marks() -> None:
     ps = params[0].args[1]
     assert [p.id for p in ps] == CASE_IDS == [r.id for r in ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in ps)
-    assert len(set(CASE_IDS)) == 11
+    assert len(set(CASE_IDS)) == 20
     assert all(r["world"] == "launcher-vars" for r in ROWS)
     assert sum(r["fact"] == "Docker" for r in ROWS) == 2
+    assert [sum(r["fact"] == f for r in ROWS) for f in ("Egress", "Web research", "Round", "Write scope")] == [3, 2, 2, 2]
     assert sum(r["lines?"] == "—" for r in ROWS) == 4
 
 
@@ -45,6 +57,13 @@ def test_the_constants_are_the_schemas_lines() -> None:
     assert ISSUE_CONTEXT == facts["issue_context"]["x-line"]
     assert FEEDBACK_TOOL == facts["feedback_tool"]["x-line"]
     assert VERSION_SKEW == facts["version_skew"]["x-line"]
+    assert EGRESS_ENFORCED == facts["egress_enforced"]["x-line-yes"]
+    assert EGRESS_MONITORED == facts["egress_enforced"]["x-line-no"]
+    assert WEB_SEARCH == facts["web_research"]["x-line-websearch"]
+    assert WEB_NONE == facts["web_research"]["x-line-none"]
+    assert ROUND == facts["round"]["x-line"]
+    assert WRITE_FIX == facts["write_scope"]["x-line-fix"]
+    assert WRITE_RESEARCH == facts["write_scope"]["x-line-research"]
 
 
 def test_made_by_hand() -> None:
@@ -60,6 +79,22 @@ def test_made_by_hand() -> None:
         FEEDBACK_TOOL.replace("<harness>", "h").replace("<model>", "m"),
         VERSION_SKEW.replace("<pin>", "t"),
     ]
+
+
+def test_the_four_lines_made_by_hand() -> None:
+    assert egress_line(False, "python") == EGRESS_MONITORED
+    assert egress_line(True, "python") == EGRESS_ENFORCED.replace("<profile>", "python")
+    assert egress_line(True, "") == EGRESS_ENFORCED.replace("<profile>", "baseline")
+    assert web_research_line("claude") == WEB_SEARCH
+    for h in ("goose", "opencode", "codex", ""):
+        assert web_research_line(h) == WEB_NONE
+    assert round_line(2, None) == ROUND.replace("<r>", "2").replace("<N>", "5")
+    assert round_line(2, "") == round_line(2, None)
+    assert round_line(4, "9") == ROUND.replace("<r>", "4").replace("<N>", "9")
+    assert write_scope_line(True) == WRITE_RESEARCH
+    assert write_scope_line(False) == WRITE_FIX
+    assert "research/" in WRITE_RESEARCH
+    assert "research/" not in WRITE_FIX
 
 
 def test_assert_line_reads_a_cell_as_the_legend_does() -> None:
