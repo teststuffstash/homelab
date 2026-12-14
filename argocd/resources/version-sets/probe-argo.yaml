@@ -21,6 +21,9 @@ spec:
   entrypoint: main
   activeDeadlineSeconds: 1800
   ttlStrategy: { secondsAfterCompletion: 21600, secondsAfterFailure: 86400 }
+  podSpecPatch: |
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   volumes:
     - name: probe
       configMap: { name: version-set-probe, defaultMode: 0555 }
@@ -49,7 +52,7 @@ spec:
           - { name: probe, mountPath: /probe }
         resources:
           requests: { cpu: 20m, memory: 64Mi }
-          limits: { memory: 128Mi }
+          limits: { memory: 256Mi } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit
       outputs:
         parameters:
           - name: consumers
