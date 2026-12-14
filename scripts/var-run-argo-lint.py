@@ -33,12 +33,7 @@ import tempfile
 # Files whose coverage lands in their own change. A miss there is listed, never fatal; an entry
 # whose file is now covered is STALE and fails — delete it in the change that covers the file.
 # Shrink-only: a NEW file never goes here.
-PENDING = {
-    "agents/coordinator/sentinel-argo.yaml":
-        "pin-only-lint guarded (ADR-100) — covered by #4547 (operator lane), which deletes this entry",
-    "agents/coordinator/reflexes-argo.yaml":
-        "pin-only-lint guarded (ADR-100) — covered by #4547 (operator lane), which deletes this entry",
-}
+PENDING = {}
 
 KIND_RE = re.compile(r"^\s*kind:\s*(Workflow|WorkflowTemplate|ClusterWorkflowTemplate|CronWorkflow|Sensor)\s*$", re.M)
 WF_KIND_RE = re.compile(r"^\s*kind:\s*(Workflow|WorkflowTemplate|ClusterWorkflowTemplate|CronWorkflow)\s*$", re.M)
