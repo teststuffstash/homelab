@@ -35,3 +35,13 @@ groups:
         annotations:
           summary: 'More than 20 % of the gateway''s real requests were answered 5xx over the last 30 minutes'
           description: '{{ $value | humanizePercentage }} of the real-traffic requests (traffic="real", at least 10 in the window) got a 5xx from the gateway. Check: (1) sum by (rail, status) (increase(gateway_requests_total{job="agent-gateway",traffic="real"}[30m])) names the rail and the status — 502 is an unreachable upstream, 503 the gateway''s own refusal; (2) kubectl -n agent-egress logs deploy/agent-gateway --tail=100; (3) GET /healthz on the gateway. A 4xx is not counted: 429 and 424 are the upstream''s answers passed through (a 424 on the opencode rail has its own alert, GoRailCredentialRejected). The contract is gateway/specs/endpoints/metrics.md (GW-METRICS).'
+      - alert: GatewayNoLeader
+        expr: |
+          max(gateway_leader{job="agent-gateway"}) == 0
+        for: 10m
+        labels:
+          severity: warning
+          triage: now
+        annotations:
+          summary: 'No agent-gateway pod holds the leadership for 10 minutes — the catalog refreshes, usage polls, credential re-probe and session reaper are not running'
+          description: 'Every scraped agent-gateway pod renders gateway_leader 0: none holds the leader advisory lock on the gateway''s Postgres, so none runs the background loops — the codex and Go headroom readings go stale (their admissions defer quota-stale) and the catalogs stop refreshing. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "leader:" names each pod''s attempts (the lock could not be asked for = the database does not answer the lock connection); (2) GET /healthz on each pod answers db: postgres; (3) the agent-gateway-pg cluster has a writable primary (CNPGNoWritablePrimary). The contract is gateway/specs/endpoints/health.md#gw-leader (GW-LEADER).'

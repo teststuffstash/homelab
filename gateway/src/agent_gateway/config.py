@@ -882,6 +882,9 @@ class Settings:
     # GW-CATALOG-CODEX-CANARY: the codex rail's entry-canary declaration. Unset, absent or empty = none loaded:
     # every codex canary defers `canary-budget`. Its own file, never the policy.
     codex_canary_path: str = ""
+    # GW-LEADER: seconds between leadership attempts — a follower tries for the lock, the leader checks the lock's
+    # connection (Postgres only; under SQLite the process always leads).
+    leader_retry_s: float = 10.0
 
     @staticmethod
     def from_env(env: dict[str, str] | None = None) -> Settings:
@@ -918,4 +921,5 @@ class Settings:
             wire_max_bytes=int(e.get("GATEWAY_WIRE_MAX_BYTES", "1048576")),
             wire_path=e.get("GATEWAY_WIRE", "").strip(),
             codex_canary_path=e.get("GATEWAY_CODEX_CANARY", "").strip(),
+            leader_retry_s=float(e.get("GATEWAY_LEADER_RETRY_S", "10")),
         )

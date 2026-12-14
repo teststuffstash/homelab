@@ -144,6 +144,14 @@ spec:
     # fixture: db-mode.promtool-{rules,test} beside this file.
     #   GatewayStoreMemoryMode — the memory store has been the mode for 5 m. No absent() leg: an image
     #                            older than the family is silent, a PVC store is silent.
+    #   GatewayStoreUnreachable — one pod's store-outage flag (gateway_store_outage, GW-STORE-OUTAGE) has been
+    #                            1 for 2 m. A started Postgres-mode pod stays READY through a store outage
+    #                            (it serves its admitted rides from its session cache), so readiness never
+    #                            shows it: this gauge is the only machine signal that the pod defers every
+    #                            admission `store-unavailable`. ⚖ for: 2m — a CNPG switchover's 16–17 s write
+    #                            gap (docs/postgres.md) stays silent; the alternative, 10 m, leaves the loop
+    #                            admitting nothing for that long unannounced. Per pod (by pod): one pod cut
+    #                            off from a store the other reaches is the case worth naming.
     - name: agent-gateway-db-mode
       rules:
         - alert: GatewayStoreMemoryMode
@@ -156,6 +164,16 @@ spec:
           annotations:
             summary: 'The gateway runs on its fail-open memory store — sessions, caps and rotated credentials do not survive its next restart'
             description: 'gateway_db_mode{mode="memory"} is 1: the gateway did not open its PVC store at start, so it admits rides from memory and forgets them at the next restart. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "db: memory" names the path and the error (missing, read-only or corrupt); (2) GET /healthz on the gateway answers db: memory; (3) the agent-gateway Deployment mounts its /data PVC. The contract is gateway/specs/endpoints/health.md (GW-HEALTH) and gateway/specs/endpoints/metrics.md (GW-METRICS).'
+        - alert: GatewayStoreUnreachable
+          expr: |
+            max by (pod) (gateway_store_outage{job="agent-gateway"}) == 1
+          for: 2m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'A gateway pod cannot reach its store — it serves the rides it admitted, and defers every new admission'
+            description: 'gateway_store_outage is 1 on pod {{ $labels.pod }}: its store (Postgres) has not answered for 2 m. The pod stays ready and serves the rides it already admitted from its session cache, buffering their request rows; every POST /sessions it receives answers defer store-unavailable. Check: (1) the CNPG cluster agent-gateway-pg in agent-egress — kubectl -n agent-egress get cluster agent-gateway-pg and its pods (a primary, ready instances); (2) the pod''s connectivity to it — kubectl -n agent-egress logs {{ $labels.pod }} | grep "store outage" names the first failed call and its error; (3) GET /healthz on the pod answers store: unavailable while it lasts. The contract is gateway/specs/endpoints/anthropic-messages.md (GW-STORE-OUTAGE).'
     - name: agent-gateway-openrouter-catalog
       rules:
         - alert: OpenRouterCatalogStale
@@ -274,6 +292,15 @@ spec:
     #                       over the 14 d: true in no minute (the floor held in 3 005 of them, all since
     #                       the traffic label went live on 2026-11-17). The numerator `or vector(0)`
     #                       makes an all-success window read 0 rather than no sample.
+    #   GatewayNoLeader   — every scraped pod renders gateway_leader 0 for 10 m: no pod holds the leader
+    #                       advisory lock, so no background loop runs (catalog refreshes, usage polls, the
+    #                       credential re-probe, the reaper — GW-LEADER, gateway/specs/endpoints/health.md).
+    #                       A pod roll or a CNPG failover hands the lock over within one retry interval
+    #                       (GATEWAY_LEADER_RETRY_S, 10 s), so 10 m is sixty intervals. An image older than the
+    #                       family renders no gateway_leader: max() is empty and the alert is silent.
+    # Two pods (the HA Deployment): the store-derived gauges every other group reads render on the leader
+    # only (GW-METRICS §Store-derived gauges come from the leader), so their max() reads one series; the
+    # counters stay per pod and are read with sum(). Each fixture carries a two-pod scenario.
     - name: agent-gateway-requests
       rules:
         - alert: GatewayAbsent
@@ -300,6 +327,16 @@ spec:
           annotations:
             summary: 'More than 20 % of the gateway''s real requests were answered 5xx over the last 30 minutes'
             description: '{{ $value | humanizePercentage }} of the real-traffic requests (traffic="real", at least 10 in the window) got a 5xx from the gateway. Check: (1) sum by (rail, status) (increase(gateway_requests_total{job="agent-gateway",traffic="real"}[30m])) names the rail and the status — 502 is an unreachable upstream, 503 the gateway''s own refusal; (2) kubectl -n agent-egress logs deploy/agent-gateway --tail=100; (3) GET /healthz on the gateway. A 4xx is not counted: 429 and 424 are the upstream''s answers passed through (a 424 on the opencode rail has its own alert, GoRailCredentialRejected). The contract is gateway/specs/endpoints/metrics.md (GW-METRICS).'
+        - alert: GatewayNoLeader
+          expr: |
+            max(gateway_leader{job="agent-gateway"}) == 0
+          for: 10m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'No agent-gateway pod holds the leadership for 10 minutes — the catalog refreshes, usage polls, credential re-probe and session reaper are not running'
+            description: 'Every scraped agent-gateway pod renders gateway_leader 0: none holds the leader advisory lock on the gateway''s Postgres, so none runs the background loops — the codex and Go headroom readings go stale (their admissions defer quota-stale) and the catalogs stop refreshing. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "leader:" names each pod''s attempts (the lock could not be asked for = the database does not answer the lock connection); (2) GET /healthz on each pod answers db: postgres; (3) the agent-gateway-pg cluster has a writable primary (CNPGNoWritablePrimary). The contract is gateway/specs/endpoints/health.md#gw-leader (GW-LEADER).'
     # ── The gateway's KPIs, each with a target (cut from #3505) ──
     # Two recorded 7-day ratios and an alert under each; the table is gateway/README.md §KPIs.
     # Behaviour fixture: kpi.promtool-{rules,test}.

@@ -110,7 +110,7 @@ async def test_a_reads_answer_is_kept(cworld, vendor, vendor_transport, clock, c
         raw = json.dumps(usage_doc(clock)).encode()
         client = httpx.AsyncClient(transport=httpx.MockTransport(
             lambda r: httpx.Response(200, headers={"content-type": "application/json"}, content=raw)))
-        rail = CodexRail(Policy.load(CODEX_POLICY).rails["codex"], clock, CodexBackend(codex_store, exchange), CODEX_BASE)
+        rail = CodexRail(Policy.load(CODEX_POLICY).rails["codex"], clock, CodexBackend(codex_store, exchange), CODEX_BASE, app.state.store)
         poll = UsagePoll(rail, client, CODEX_USAGE_URL, Metrics(["platform"]), clock, app.state.wire)
         with when("the codex usage poll reads the account's usage at T0"):
             await poll.poll()
@@ -278,7 +278,7 @@ async def test_the_account_classs_allowlist(tmp_path, settings, secrets, store, 
         raw = json.dumps(usage_doc(clock)).encode()
         client = httpx.AsyncClient(transport=httpx.MockTransport(
             lambda r: httpx.Response(200, headers={"content-type": "application/json"}, content=raw)))
-        rail = CodexRail(Policy.load(CODEX_POLICY).rails["codex"], clock, CodexBackend(codex_store, exchange), CODEX_BASE)
+        rail = CodexRail(Policy.load(CODEX_POLICY).rails["codex"], clock, CodexBackend(codex_store, exchange), CODEX_BASE, app.state.store)
         with when("the codex usage poll reads the account's usage with no declarations file"):
             await UsagePoll(rail, client, CODEX_USAGE_URL, Metrics(["platform"]), clock, app.state.wire).poll()
         await client.aclose()

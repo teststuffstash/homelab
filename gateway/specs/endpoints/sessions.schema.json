@@ -454,9 +454,11 @@
             "canary-not-due",
             "quota-unknown",
             "quota-stale",
-            "quota-limited"
+            "quota-limited",
+            "draining",
+            "store-unavailable"
           ],
-          "description": "rail-capacity = every slot taken; rail-window = a window utilization or Go window draw at its threshold; rail-latched = an upstream 429 latch on an account-scope rail; cell-cooled = the tier model's (rail, model) cell cooled by an upstream 429 until its reset; not-in-catalog = the Go model is not listed by the Go catalog, or has no monthly limit under the policy's plan (GW-CATALOG-GO) \u2014 refused, never priced at a fallback, polled until the next catalog refresh; credential-rejected = the stack's credential for every remaining rail was rejected upstream (401/403 credential reason) \u2014 an operator act, polled at defer_retry_s (GW-SESSIONS-CAPACITY); tiers-underived = the rail holds no tier derivation yet (GW-SESSIONS-ADMIT) \u2014 held, polled at defer_retry_s; quota-* = the codex rail's headroom verdicts (GW-CODEX-HEADROOM, openai-responses.md); the reason and retry_after_s name the blocked rail that frees first",
+          "description": "rail-capacity = every slot taken; rail-window = a window utilization or Go window draw at its threshold; rail-latched = an upstream 429 latch on an account-scope rail; cell-cooled = the tier model's (rail, model) cell cooled by an upstream 429 until its reset; not-in-catalog = the Go model is not listed by the Go catalog, or has no monthly limit under the policy's plan (GW-CATALOG-GO) \u2014 refused, never priced at a fallback, polled until the next catalog refresh; credential-rejected = the stack's credential for every remaining rail was rejected upstream (401/403 credential reason) \u2014 an operator act, polled at defer_retry_s (GW-SESSIONS-CAPACITY); tiers-underived = the rail holds no tier derivation yet (GW-SESSIONS-ADMIT) \u2014 held, polled at defer_retry_s; quota-* = the codex rail's headroom verdicts (GW-CODEX-HEADROOM, openai-responses.md); draining = the gateway received SIGTERM and admits nothing more (GW-SESSIONS-ADMIT); store-unavailable = the store does not answer (a store outage, GW-SESSIONS-ADMIT / GW-STORE-OUTAGE) \u2014 nothing can be counted or minted; the reason and retry_after_s name the blocked rail that frees first, except draining and store-unavailable, which name no rail (the whole gateway is affected; retry_after_s is the policy defer_retry_s)",
           "x-requirements": [
             "GW-SESSIONS-RETRY",
             "GW-SESSIONS-CAPACITY",
@@ -924,6 +926,13 @@
     }
   },
   "errors": {
+    "store-unavailable": {
+      "status": 503,
+      "description": "a store outage on a route that needs the store (GET / DELETE /sessions/{id}, GET /sessions?task=, POST /sessions/{id}/env, POST /sessions/{id}/outcome, GET /sessions/{id}/capture): nothing was read or changed \u2014 retryable, `retry-after` 5 (the flush loop's interval); after the caller check on the routes that have one, first on the env pull (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-STORE-OUTAGE"
+      ]
+    },
     "malformed-body": {
       "status": 400,
       "description": "the request body fails this schema's `post.input` (missing field, enum miss, negative round), or a list without `task` (`list.input`)",

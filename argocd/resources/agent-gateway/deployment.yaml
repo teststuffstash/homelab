@@ -12,8 +12,9 @@ metadata:
     app: agent-gateway
 spec:
   replicas: 1
-  # The session store PVC is RWO — RollingUpdate would deadlock on the volume attach. Cost: a
-  # ~10-20s blackout per roll; launchers fail-open/retry by design. rollingUpdate: null is
+  # The session store PVC is RWO — RollingUpdate would deadlock on the volume attach. Cost: a roll
+  # waits for open requests to finish (admissions defer `draining`), up to 600 s, then a ~10-20s
+  # volume re-attach blackout; #4475 replaces Recreate with RollingUpdate on two replicas. rollingUpdate: null is
   # LOAD-BEARING under ServerSideApply (the openrouter-proxy lesson): the live object carries
   # defaulted rollingUpdate fields and switching type without clearing them is rejected.
   strategy:
@@ -28,6 +29,11 @@ spec:
         app: agent-gateway
     spec:
       serviceAccountName: agent-gateway
+      # GW-HEALTH §The drain on SIGTERM (gateway/specs/endpoints/health.md): on SIGTERM the gateway defers
+      # admissions `draining`, keeps both probes unchanged, lets open streams finish and exits when nothing is
+      # open or at the drain's wall-clock cap, GATEWAY_READ_TIMEOUT_S (600, the default). Grace = that cap + 60 s,
+      # so the kubelet's SIGKILL never lands inside the drain (Goal #4465 pin 7).
+      terminationGracePeriodSeconds: 660
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -83,6 +89,12 @@ spec:
             # policy block = every opencode admission defers quota-unknown.
             - name: OPENCODE_USAGE_URL
               value: https://opencode.ai/zen/go/v1/usage
+          # The SIGTERM waits 5 s while the pod's endpoint removal propagates (python:3.15-slim is Debian:
+          # coreutils' `sleep` is in the image), so little new traffic reaches a draining pod.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 8080
@@ -92,6 +104,11 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 15
+          # Stays /healthz until the assembly's image is live: ArgoCD applies this manifest at the assembly merge,
+          # BEFORE the image-pin PR brings an image that serves /livez — a /livez probe on the old image would
+          # restart the pod every ~3 min in between. The switch-over (#4475, after the new image runs) moves it to
+          # /livez: answered on the event loop, reads no store, ignores the drain (GW-HEALTH §Liveness). On SQLite
+          # /healthz is the same liveness the pod had before this Goal.
           livenessProbe:
             httpGet:
               path: /healthz

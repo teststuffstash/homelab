@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from agent_gateway import __version__
+from agent_gateway.store import iso
 
 from ._catalog_rows import (
     OR_RAIL,
@@ -245,7 +246,7 @@ async def test_fetch_sends(gw, app, mcp, mcp_answer, expected_calls, expected_au
 RESTART_ROWS = [
     pytest.param("T0 + 600 s", 600, 2, 15, 21000, 21000, id="a PVC store keeps the snapshot and the cells across a restart"),
     pytest.param("T0 + 3600 s", 3600, 2, 15, 18000, 18000, id="a restart inside the interval refreshes nothing at start ⚖"),
-    pytest.param("T0 + 21600 s", 21600, 2, 15, 0, 60, id="a restart after the interval refreshes at start"),
+    pytest.param("T0 + 21600 s", 21600, 2, 15, 0, 60, id="a restart after the interval refreshes at start ⚖"),
 ]
 
 
@@ -270,7 +271,8 @@ async def test_restart(gw, app, clock, settings, policy, secrets, mcp_transport,
             expected_startup_delay={"expected": expected_startup_delay, "actual": second.or_delay},
             expected_retry_after_s={"expected": expected_retry_after_s, "actual": answer.get("retry_after_s")},
             defer={"expected": {"decision": "defer", "reason": "not-in-catalog"}, "actual": {k: answer.get(k) for k in ("decision", "reason")}},
-            last_attempt_at={"expected": None, "actual": v["last_attempt_at"]},
+            # GW-LEADER: the view's last attempt is the store's record of the leader's — #1's refresh at T0, kept across the restart
+            last_attempt_at={"expected": iso(T0), "actual": v["last_attempt_at"]},
             restart_at={"actual": restart_at})
 
 

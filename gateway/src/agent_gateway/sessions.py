@@ -20,6 +20,7 @@ import re
 import secrets
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from starlette.requests import Request
@@ -55,12 +56,16 @@ from .pull import (
     TokenReviewer,
     identity_mismatch,
 )
+from .ridecache import FLUSH_S, RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
 
 log = logging.getLogger("gateway.sessions")
 
 TOKEN_PREFIX = "gws_"
+# GW-STORE-OUTAGE: a 503 store-unavailable's retry-after (data plane and control plane) — the flush loop's interval,
+# the soonest this pod reads the store again
+STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
 
 
@@ -278,6 +283,8 @@ class SessionService:
         self.codex = None  # a codex.CodexRail when the policy declares the rail (GW-CODEX-HEADROOM)
         self.go_headroom: Headroom | None = None  # the Go rail's account headroom when its policy declares one (app.py hands it in)
         self.outcomes = Outcomes(store, metrics, policy.outcome_window_s, clock)  # GW-SESSIONS-OUTCOME
+        # GW-STORE-OUTAGE: the session cache, the request buffer and the outage flag (per pod)
+        self.ride = RideCache(store, clock, on_drop=metrics.store_buffer_dropped)
         self.providers: EndpointSnapshot | None = None  # GW-RAIL-OPENROUTER: the endpoint snapshot (app.py hands it in)
         self.codex_catalog = None  # a codex_catalog.CodexCatalog: the codex ids' entry states + the canary gate (app.py hands it in)
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
@@ -399,7 +406,7 @@ class SessionService:
         # refused — and this one admitted. Never two live sessions for one attempt.
         for dup in self.store.active_duplicates(adm.stack.name, adm.task, adm.round, adm.attempt, adm.caller,
                                                 adm.bind.pod if adm.bind else None, self.clock()):
-            self.store.release(dup, self.clock(), reason="superseded")
+            self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
         struck_models, struck_cells, struck_harnesses = self._struck(adm)
@@ -730,10 +737,12 @@ class SessionService:
         if due is not None:
             return self._defer(adm, "credential-rejected", f"the upstream rejected the {rail} credential of stack {adm.stack.name}",
                                retry_after_s=max(1, math.ceil(due - now)))
-        cat.canary_admissions["dispatch"] += 1
-        log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
-                 budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
-        return self._dispatch(adm, rail, model, now)
+        def admitted() -> None:  # counted only once the slot is really taken (a capped insert may still defer rail-capacity)
+            cat.canary_admissions["dispatch"] += 1
+            log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
+                     budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
+
+        return self._dispatch(adm, rail, model, now, on_dispatch=admitted)
 
     async def _admit_codex_canary(self, adm: Admission) -> JSONResponse:
         """GW-CATALOG-CODEX-CANARY: a session on one codex catalog id. In order: the policy declares a codex rail
@@ -786,8 +795,8 @@ class SessionService:
             self.metrics.credential(rail, "definitive" if blocked[0] == "credential-unresolved" else "resolved")
             return self._defer(adm, blocked[0], f"codex {blocked[0]}", retry_after_s=max(1, math.ceil(blocked[1])))
         self.metrics.credential(rail, "resolved")
-        log.info("session: codex canary admitted on %s — %d/%d this refresh", model, admitted + 1, decl.max_per_refresh)
-        return self._dispatch(adm, rail, model, now)
+        return self._dispatch(adm, rail, model, now, on_dispatch=lambda: log.info(
+            "session: codex canary admitted on %s — %d/%d this refresh", model, admitted + 1, decl.max_per_refresh))
 
     def _defer(self, adm: Admission, reason: str, detail: str, retry_after_s: int | None = None,
                escalate: bool = False) -> JSONResponse:
@@ -823,19 +832,30 @@ class SessionService:
                 cells.add((st["rail"], st["model"], st["provider"] or ""))
         return models, cells, harnesses
 
-    def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None) -> JSONResponse:
+    def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None,
+                  on_dispatch: Callable[[], None] | None = None) -> JSONResponse:
+        """Take the slot and answer `dispatch`, or `defer rail-capacity` when the capped insert finds the rail full;
+        `on_dispatch` runs only after the slot is taken (a caller's dispatch count and log never precede it)."""
         sid = uuid.uuid4().hex
         common = dict(id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
                       caller=adm.caller, canary_provider=adm.canary[1] if adm.canary else None)
         who = adm.caller or "(unauthenticated)"
+        # GW-STORE §One cap across processes: the walk's active_count read is a pre-check; the slot is taken
+        # here, counted and inserted in one locked transaction, so a second gateway on the same store
+        # (or a concurrent admission in this one) cannot take the rail's last slot twice.
+        cap = self.policy.rails[rail].max_sessions
         if adm.bind is not None:
             # GW-SESSIONS-PULL: nothing credential-shaped leaves in this answer — the token is minted
             # at the pull, so the row holds the unminted placeholder no token hashes to.
-            row = self.store.create_session(
-                **common, token_hash=UNMINTED_PREFIX + sid, bind_namespace=adm.bind.namespace,
+            row = self.store.create_session_capped(
+                cap, now, **common, token_hash=UNMINTED_PREFIX + sid, bind_namespace=adm.bind.namespace,
                 bind_serviceaccount=adm.bind.serviceaccount, bind_pod=adm.bind.pod,
             )
+            if row is None:
+                return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
+            if on_dispatch is not None:
+                on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
             log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
@@ -852,7 +872,11 @@ class SessionService:
                 "rail_choice": choice,
             })
         token = new_token()
-        row = self.store.create_session(**common, token_hash=token_hash(token))
+        row = self.store.create_session_capped(cap, now, **common, token_hash=token_hash(token))
+        if row is None:
+            return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
+        if on_dispatch is not None:
+            on_dispatch()
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
@@ -948,18 +972,30 @@ class SessionService:
             gone = st.state in ("gone", "terminal") or (
                 st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
             if gone:
-                self.store.release(row.id, now, reason="pod-gone")
+                self._released(self.store.release(row.id, now, reason="pod-gone"))
                 self.metrics.session_reaped(row.rail)
                 reaped += 1
                 log.warning("session: reaped id=%s rail=%s — pod %s/%s is %s", row.id, row.rail, row.live_namespace,
                             row.live_pod, st.state if st.state != "running" else "a different pod (uid)")
         return reaped
 
-    def authenticate(self, token: str | None) -> tuple[Session | None, str | None]:
-        """Data-plane auth: (session, None) or (None, typed 401 code)."""
+    def _released(self, row: Session | None) -> None:
+        """A release this pod saw (DELETE, superseded, pod-gone): the session cache holds the released row (GW-STORE-OUTAGE)."""
+        if row is not None:
+            self.ride.seen(row)
+
+    def authenticate(self, token: str | None, cached: bool = False) -> tuple[Session | None, str | None]:
+        """Data-plane auth: (session, None) or (None, typed 401 code). `cached` (every data-plane dialect,
+        GW-STORE-OUTAGE): read through the session cache — a store that does not answer
+        serves the row this pod last saw, and a token the cache lacks answers `store-unavailable` (503)."""
         if not token or not token.startswith(TOKEN_PREFIX):
             return None, "session-unknown"
-        row = self.store.get_by_token_hash(token_hash(token))
+        if cached:
+            row, answered = self.ride.lookup(token_hash(token))
+            if not answered:
+                return None, "store-unavailable"
+        else:
+            row = self.store.get_by_token_hash(token_hash(token))
         if row is None:
             return None, "session-unknown"
         state = row.state(self.clock())
@@ -974,7 +1010,8 @@ class SessionService:
 
 async def post_sessions(request: Request) -> JSONResponse:
     """GW-SESSIONS-AUTH first (401 / 403 / 503 before the body is read), then the body (400), then
-    the caller's entry against the body's stack, role and bind (403), then the admission walk."""
+    the caller's entry against the body's stack, role and bind (403), then the drain (defer
+    `draining`), then the admission walk."""
     svc: SessionService = request.app.state.sessions
     caller = await svc.auth.check("admit", _bearer(request))
     if isinstance(caller, JSONResponse):
@@ -990,7 +1027,20 @@ async def post_sessions(request: Request) -> JSONResponse:
     denied = ControlPlaneAuth.authorize_admission(caller, adm.stack.name, adm.role.name, adm.bind.namespace if adm.bind else None)
     if denied is not None:
         return denied
-    return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    if request.app.state.drain.draining:
+        # GW-SESSIONS-ADMIT §A draining gateway admits nothing: after the caller and body checks (a
+        # refusal stays a refusal), before the walk — the pod is going away, the caller asks again.
+        return svc._defer(adm, "draining", "the gateway is draining (SIGTERM)")
+    # GW-SESSIONS-ADMIT §An admission while the store does not answer: after the drain, before the walk — while
+    # the outage flag is set no walk runs (it would read a store that does not answer); a walk that finds the
+    # store gone sets the flag and defers the same.
+    if svc.ride.down:
+        return svc._defer(adm, "store-unavailable", "the store does not answer")
+    try:
+        return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, "an admission")
+        return svc._defer(adm, "store-unavailable", "the store does not answer")
 
 
 def _bearer(request: Request) -> str | None:
@@ -1001,18 +1051,54 @@ def _bearer(request: Request) -> str | None:
     return value.strip() or None
 
 
+def store_unavailable(what: str) -> JSONResponse:
+    """GW-STORE-OUTAGE §The control plane during an outage: the typed, retryable answer of a route that needs the store."""
+    log.warning("%s → 503 store-unavailable (the store does not answer)", what)
+    return error(503, "store-unavailable", "the store does not answer — retry", headers={"retry-after": STORE_RETRY_AFTER})
+
+
+class _StoreGone(Exception):
+    """The store did not answer inside a control-plane route (the outage flag is set): its answer is 503 store-unavailable."""
+
+
+def _through_store(svc: SessionService, what: str, fn: Callable, *args, **kwargs):
+    """A control-plane store call (GW-STORE-OUTAGE §The control plane during an outage): while the outage flag is set it
+    is not made at all; a store that does not answer sets the flag. Either way it raises _StoreGone — the route answers
+    503 store-unavailable ⚖ (no cache answer: the session cache holds only the rows this pod's data plane read, without
+    their counters' later writes, their outcome or another pod's release; no buffering: a release or an outcome must be
+    durable before it is acknowledged, and its checks read the store)."""
+    if svc.ride.down:
+        raise _StoreGone(what)
+    try:
+        return fn(*args, **kwargs)
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, what)
+        raise _StoreGone(what) from None
+
+
 async def post_session_env(request: Request) -> JSONResponse:
     svc: SessionService = request.app.state.sessions
-    return await svc.pull_env(request.path_params["id"], _bearer(request))
+    sid = request.path_params["id"]
+    if svc.ride.down:
+        return store_unavailable(f"env pull id={sid}")
+    try:
+        return await svc.pull_env(sid, _bearer(request))
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, "an env pull")
+        return store_unavailable(f"env pull id={sid}")
 
 
 async def _owned_row(request: Request, route: str) -> tuple[SessionService, Session | None, JSONResponse | None]:
-    """GET / DELETE: the caller check (401 / 403 / 503), the id (404), then ownership (403)."""
+    """GET / DELETE: the caller check (401 / 403 / 503), the id (404 — 503 store-unavailable while the store does not
+    answer), then ownership (403)."""
     svc: SessionService = request.app.state.sessions
     caller = await svc.auth.check(route, _bearer(request))
     if isinstance(caller, JSONResponse):
         return svc, None, caller
-    row = svc.store.get_session(request.path_params["id"])
+    try:
+        row = _through_store(svc, f"{route} id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+    except _StoreGone as e:
+        return svc, None, store_unavailable(str(e))
     if row is None:
         return svc, None, error(404, "session-not-found", "no session carries that id")
     denied = ControlPlaneAuth.authorize_owner(caller, route, row.id, row.caller)
@@ -1028,7 +1114,10 @@ async def get_session(request: Request) -> JSONResponse:
     svc, row, refused = await _owned_row(request, "lookup")
     if refused is not None:
         return refused
-    return JSONResponse(_public_row(svc, row, svc.clock()))
+    try:
+        return JSONResponse(_through_store(svc, f"lookup id={row.id}", _public_row, svc, row, svc.clock()))
+    except _StoreGone as e:
+        return store_unavailable(str(e))
 
 
 async def list_sessions(request: Request) -> JSONResponse:
@@ -1044,9 +1133,14 @@ async def list_sessions(request: Request) -> JSONResponse:
     if not task:
         return error(400, "malformed-body", "GET /sessions needs ?task=<exact task key>")
     now = svc.clock()
-    rows = [r for r in svc.store.sessions_by_task(task) if visible_to(caller, r.caller, r.stack)]
+    try:
+        rows = [r for r in _through_store(svc, f"list task={task}", svc.store.sessions_by_task, task)
+                if visible_to(caller, r.caller, r.stack)]
+        out = _through_store(svc, f"list task={task}", lambda: [_public_row(svc, r, now) for r in rows])
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     log.info("session: list task=%s caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
-    return JSONResponse({"sessions": [_public_row(svc, r, now) for r in rows]})
+    return JSONResponse({"sessions": out})
 
 
 async def post_session_outcome(request: Request) -> JSONResponse:
@@ -1056,7 +1150,10 @@ async def post_session_outcome(request: Request) -> JSONResponse:
     caller = await svc.auth.check("outcome", _bearer(request))
     if isinstance(caller, JSONResponse):
         return caller
-    row = svc.store.get_session(request.path_params["id"])
+    try:
+        row = _through_store(svc, f"outcome id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     if row is None:
         return error(404, "session-not-found", "no session carries that id")
     denied, judge = authorize_outcome(caller, row.id, row.caller, row.stack)
@@ -1068,10 +1165,12 @@ async def post_session_outcome(request: Request) -> JSONResponse:
         return error(400, "malformed-body", "body is not JSON")
     try:
         klass, sub, evidence = parse_outcome(body)
-        answer = svc.outcomes.report(row, klass, sub, evidence, caller.identity, judge)
+        answer = _through_store(svc, f"outcome id={row.id}", svc.outcomes.report, row, klass, sub, evidence, caller.identity, judge)
     except OutcomeRefused as e:
         log.info("session: outcome id=%s refused — %s", row.id, e.code)
         return error(e.status, e.code, e.message)
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     return JSONResponse(answer)
 
 
@@ -1079,6 +1178,10 @@ async def delete_session(request: Request) -> JSONResponse:
     svc, row, refused = await _owned_row(request, "release")
     if refused is not None:
         return refused
-    row = svc.store.release(row.id, svc.clock(), reason="released")
+    try:
+        row = _through_store(svc, f"release id={row.id}", svc.store.release, row.id, svc.clock(), reason="released")
+    except _StoreGone as e:
+        return store_unavailable(str(e))
+    svc._released(row)
     log.info("session: released id=%s rail=%s requests=%d caller=%s", row.id, row.rail, row.requests, row.caller or "(unauthenticated)")
     return JSONResponse({"id": row.id, "released_at": iso(row.released_at)})

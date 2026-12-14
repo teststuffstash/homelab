@@ -20,9 +20,21 @@ import pytest
 from agent_gateway import __version__
 from agent_gateway.app import create_app
 from agent_gateway.config import Policy
+from agent_gateway.store import Store
 
 from ._rows import DASH, POLICY, body_of, enter_world, expect, inputs
-from .conftest import GO_KEY, HERE, ObservedAsyncClient, attach_json, given, rule, then, then_eq, when
+from .conftest import (
+    GO_KEY,
+    HERE,
+    ObservedAsyncClient,
+    attach_json,
+    given,
+    rule,
+    seed_go_catalog,
+    then,
+    then_eq,
+    when,
+)
 
 pytestmark = rule("GW-SESSIONS-CAPACITY")
 
@@ -301,9 +313,12 @@ async def test_a_failed_poll_is_counted(settings, secrets, store, clock, reviews
     outcomes, verdicts, counted, contacted = [], [], [], []
     with given(f"last_reading = {last_reading}; each variant of answer = {answer} is offered to its own gateway"):
         apps = []
-        for kind, arg in FAIL_ANSWERS[answer]:
+        for i, (kind, arg) in enumerate(FAIL_ANSWERS[answer]):
             cfg = dataclasses.replace(settings, opencode_go_api_key="") if kind == "nokey" else settings
-            app, client = _go_app(cfg, secrets, store, clock, reviews, pods, go_usage, policy, "set")
+            # its own gateway = its own store: the headroom snapshot is the store's, so two gateways on one
+            # store would share the last reading (§Shared across replicas)
+            own = store if i == 0 else seed_go_catalog(Store(":memory:"))
+            app, client = _go_app(cfg, secrets, own, clock, reviews, pods, go_usage, policy, "set")
             apps.append((kind, arg, app, client))
     try:
         with when("the gateway polls once more, after the last reading"):

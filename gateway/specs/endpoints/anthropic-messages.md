@@ -12,8 +12,9 @@ body's `model` is checked against the session's model ([GW-MODEL-RESOLVE](#gw-mo
 session's [rail](../glossary.md#rail) decides the upstream URL, the credential and the header
 rewrites ([GW-RAIL-ANTHROPIC](#gw-rail-anthropic), [GW-RAIL-OPENCODE](#gw-rail-opencode),
 [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)); the upstream response streams back
-**byte-unchanged** (SSE included); usage is recorded on the session best-effort. This page owns the
-four requirements below; the OpenRouter rail's rows live on [openai-chat.md](openai-chat.md) and are
+**byte-unchanged** (SSE included); usage is recorded on the session best-effort. A store outage does
+not end an admitted ride ([GW-STORE-OUTAGE](#gw-store-outage) — one home for both dialects). This page owns the
+five requirements below; the OpenRouter rail's rows live on [openai-chat.md](openai-chat.md) and are
 linked from the coupling table.
 
 ## Interface — the machine half
@@ -29,6 +30,7 @@ Messages body itself is the vendor's — the gateway validates only what it read
 | [GW-RAIL-OPENCODE](#gw-rail-opencode) | `upstream.opencode` (URL, auth, session headers), `input.headers.x-opencode-session`, `input.headers.x-claude-code-session-id` | `upstream-auth`, `upstream-unreachable`, `upstream-timeout` | v0; the `upstream-timeout` row `🚧 WIP` (the `upstream-slow` world is clock-faked only) |
 | [GW-MODEL-RESOLVE](#gw-model-resolve) | `input.body.model` | `model-not-session` | v0 — the ADR-096 ladder `⚑ gap` ([the ladder gaps](#gaps-the-adr-096-ladder)); the provider pin is [GW-RAIL-OPENROUTER §Selection](openai-chat.md#selection--the-gateways-own-evidence-never-exacto)'s (homelab#2741 — no `:exacto`, not ported) |
 | [GW-CRED-BOUNDARY](#gw-cred-boundary) | `input.headers.authorization`, `input.headers.x-api-key`, `upstream.*.auth` | `session-unknown`, `session-expired`, `session-released`, `credential-unresolved`, `credential-transient`, `upstream-auth`, `upstream-refused`, `upstream-edge-refused`, `header-refused` | v0; the codex rail's `upstream-auth` is still 502 (`⚑ gap`, [the codex rail's verdict](#gaps-the-codex-rails-verdict)) |
+| [GW-STORE-OUTAGE](#gw-store-outage) | `errors.store-unavailable`; `openai-responses.schema.json` `errors.store-unavailable`; `sessions.schema.json` `errors.store-unavailable`; `health.schema.json` `output.store`; `metrics.schema.json` `families.gateway_store_outage`, `families.gateway_store_buffer_dropped_total` | `store-unavailable`, `credential-store-unavailable` | v0 — on this dialect, the openai dialect ([openai-chat.md](openai-chat.md)) and the codex rail's responses dialect ([openai-responses.md](openai-responses.md)); the control plane's store readers ([sessions.md](sessions.md)) |
 | [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter) (owned on openai-chat.md) | `upstream.openrouter` | `upstream-auth`, `upstream-unreachable` | linked — the anthropic-dialect cell is a verified row there |
 | [GW-SESSIONS-RELEASE](sessions.md#gw-sessions-release) (owned on sessions.md) | `input.headers.authorization` | `session-expired`, `session-released` | linked |
 | [GW-CRED-RESOLVE](sessions.md#gw-cred-resolve) (owned on sessions.md) | `upstream.*.auth` | `credential-unresolved`, `credential-transient` | linked |
@@ -40,6 +42,8 @@ flowchart LR
   A["inbound auth\nBearer gws_… or x-api-key gws_…"] --> S{"a live session?"}
   S -->|unknown · released · expired| E1["401 typed"]
   S -->|credential unreadable| E2["401 credential-unresolved\n503 credential-transient"]
+  S -->|the store does not answer| C["this pod's session cache —\n503 store-unavailable if it lacks the token"]
+  C -->|cached, live| M
   S -->|resolved| M{"body.model = the session's model?"}
   M -->|no| E3["403 model-not-session"]
   M -->|yes| H["inbound auth stripped\nthe rail's credential injected"]
@@ -58,6 +62,7 @@ flowchart LR
   click S href "#gw-cred-boundary" "GW-CRED-BOUNDARY" _self
   click E1 href "#a-session-that-can-no-longer-serve" "A session that can no longer serve" _self
   click E2 href "#a-session-that-can-no-longer-serve" "A session that can no longer serve" _self
+  click C href "#gw-store-outage" "GW-STORE-OUTAGE" _self
   click M href "#gw-model-resolve" "GW-MODEL-RESOLVE" _self
   click E3 href "#the-bodys-model-against-the-sessions" "The body's model against the session's" _self
   click H href "#what-of-the-inbound-reaches-upstream" "What of the inbound reaches upstream" _self
@@ -92,6 +97,7 @@ Every requirement of this page, in reading order; the flow overview above links 
 | [GW-RAIL-OPENCODE](#gw-rail-opencode) | the Go rail | the `upstream-timeout` row `🚧 WIP` (the `upstream-slow` world is clock-faked only) |
 | [GW-MODEL-RESOLVE](#gw-model-resolve) | the model check | the ADR-096 ladder `⚑ gap` ([the ladder gaps](#gaps-the-adr-096-ladder)) |
 | [GW-CRED-BOUNDARY](#gw-cred-boundary) | the credential boundary | the codex rail's `upstream-auth` is still 502 (`⚑ gap`, [the codex rail's verdict](#gaps-the-codex-rails-verdict)) |
+| [GW-STORE-OUTAGE](#gw-store-outage) | a store outage, all three data-plane dialects and the control plane's store readers; readiness and `/metrics` through it | v0 |
 
 ## GW-RAIL-ANTHROPIC
 
@@ -600,5 +606,312 @@ nor the block page crosses back).
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "GW-CRED-BOUNDARY.md"
+
+</details>
+
+## GW-STORE-OUTAGE
+
+A [store outage](../glossary.md#store-outage) — the store does not answer: on Postgres no connection
+can be opened or the one in use broke (a CNPG switchover's write gap was 16–17 s,
+`docs/postgres.md`), on SQLite the file cannot be read or written — does not end a ride already
+admitted (Goal homelab#4465 pin 6). This holds on every data-plane dialect, this page's
+`POST /anthropic/v1/messages`, [openai-chat.md](openai-chat.md)'s `POST /openai/v1/chat/completions` and
+the codex rail's `POST /openai/v1/responses` ([openai-responses.md](openai-responses.md)) — one home here,
+the codex rail's own facts in [§The codex rail through an outage](#the-codex-rail-through-an-outage). Each
+gateway pod keeps three things of its own:
+
+- **the session cache** — every session row a data-plane request of this pod read from the store,
+  keyed by its token's hash, kept until the row's `expires_at`; a release this pod performs (`DELETE`,
+  superseded, pod-gone) replaces it with the released row. During an outage a request is
+  authorised from it as [GW-CRED-BOUNDARY](#gw-cred-boundary) authorises from the store: a live row
+  rides, a released or expired one is the same typed 401. A release another pod performed during the
+  outage is not seen ⚖ (the alternative, refusing every cached row, ends every ride the outage
+  touches): a session revoked on the other replica keeps riding on this one until the outage ends —
+  never past its own `expires_at` (the policy's `session_ttl_s`) — the worst case for whoever revokes a
+  token during an incident;
+- **the request buffer** — the request row and its session's counter update that the store could not
+  take, held in memory in arrival order and written in that order once the store answers, each row
+  at most once (a row the store already holds — its commit landed before the connection broke — is
+  not written again). It is bounded at **10 000 rows** ⚖ (~a week of today's ~1,260 requests a day,
+  ~2 MB; the alternatives: unbounded, which grows the pod for as long as an outage lasts, or ~100,
+  which loses rows in a busy hour's outage); past the bound the oldest row is dropped, one `WARNING`
+  line names it and `gateway_store_buffer_dropped_total` counts it
+  ([GW-METRICS](metrics.md#gw-metrics)). While any row waits, a new request row queues behind it,
+  never written ahead of it, and the loop writes the buffer whether the flag is set or not. A row the
+  store refuses for a reason that is not an outage (a defect in the row, not a store that does not
+  answer) is retried on the next passes and dropped after its third failed flush, logged and counted
+  the same ⚖ (the alternative, retrying it forever, leaves the flag — and every admission's defer — set
+  for good behind one bad row). A pod that ends during an outage loses its unflushed rows ⚖
+  (accepted by the Goal: the alternative is a durable local queue — the volume two replicas exist to
+  shed);
+- **the outage flag** — set by the first data-plane or admission store call that finds the store not
+  answering (one `WARNING` line per outage), cleared once the buffer is empty and the store answered.
+  While it is set no data-plane request and no admission calls the store at all ⚖ (the alternative,
+  trying the store on every request, stalls every open stream behind each failed connect); a loop of
+  the pod's own tries the store every 5 s (unverified — expected to run the flush every 5 s), writing the buffer, and one `INFO` line ends the outage.
+
+A session this pod never served — its cache has no row for the token — answers **503
+`store-unavailable`** with `retry-after: 5` (the loop's interval) ⚖: without the store the token may
+well be live (the other replica admitted it, or served it until it went away), and the harnesses retry
+a 503; the alternative, 401 `session-unknown` as for any unknown token, would end that ride for good.
+For the same reason a token nobody minted answers the same 503 during an outage — the two cannot be
+told apart without the store. A request with no `gws_` token is 401 `session-unknown` as always.
+The request's other store writes — a strike ([GW-SESSIONS-OUTCOME](sessions.md#gw-sessions-outcome)),
+a capacity mark ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)), a canary's throttle — and
+the openrouter provider plan's reads are skipped during an outage, the request riding unpinned ⚖
+(dropped, never buffered: those facts steer later admissions, and a replay after the outage would
+judge a window that has moved on; the alternative, buffering them beside the request rows). An
+admission during an outage answers the typed defer `store-unavailable`
+([GW-SESSIONS-ADMIT §An admission while the store does not answer](sessions.md#an-admission-while-the-store-does-not-answer)).
+
+<a id="the-codex-rail-through-an-outage"></a>**The codex rail through an outage.** A codex request rides the
+same session cache, buffer and flag. Two more things it reads need the store, each decided here:
+
+- **its credential** — the codex OAuth record lives in the same database
+  ([GW-CODEX-OAUTH](openai-responses.md#gw-codex-oauth)), so an outage takes it too. While the flag is set the
+  request uses the credential this pod's last successful acquire returned, as long as it is still more than
+  `refresh_margin_s` from expiry (acquire's own test) ⚖; once it is not, a refresh is due, and a refresh
+  needs the record's fence — the store — so the request answers GW-CODEX-OAUTH's store class, **503
+  `credential-store-unavailable`** with `retry-after` = the policy's `defer_retry_s`, without trying it (the
+  alternative, that 503 for every codex request of the outage, ends nothing either but stalls every codex
+  ride for the whole outage; refreshing without the fence risks replaying a rotated refresh token, the one
+  unrecoverable move). A pod that never acquired the credential answers the same 503. The cached credential
+  is the one this pod last saw: a rotation or a revocation another pod performed after it is not seen — the
+  vendor then refuses the old token (502 `upstream-auth`), never past its own expiry. While the flag is
+  clear nothing changes: every request acquires through the store, and a store fault there is GW-CODEX-OAUTH's
+  503 as before;
+- **its turn state** ([GW-RAIL-CODEX §Opaque turn state](openai-responses.md#opaque-turn-state)) — during an
+  outage it can be neither checked nor kept, so the request rides without it ⚖: an inbound
+  `x-codex-turn-state` is not forwarded (whatever its value — nothing unchecked crosses) and no state is issued
+  back; the store keeps the turn's state from before the outage, which the next request after it is checked
+  against (the alternative, a per-pod copy of the states checked from memory, needs writing them back after
+  the outage over whatever the other replica wrote meanwhile).
+
+The codex request's other store calls are skipped as above: the upstream headroom headers
+([GW-CODEX-UPSTREAM-HEADERS](openai-responses.md#gw-codex-upstream-headers) — neither stored nor counted), a
+codex canary's throttle on a 429, and the capture ([GW-CODEX-CAPTURE](openai-responses.md#gw-codex-capture) —
+none starts during an outage).
+
+**The control plane during an outage.** Every control-plane route that reads or writes the store —
+`GET` / `DELETE /sessions/{id}`, `GET /sessions?task=`, `POST /sessions/{id}/env`,
+`POST /sessions/{id}/outcome` and `GET /sessions/{id}/capture` ([sessions.md](sessions.md)) — answers **503
+`store-unavailable`** with `retry-after: 5` while the store does not answer, after its caller check (401 / 403
+come first; the env pull, whose caller check needs the session's bind, answers 503 first). It honours the flag
+as the data plane does: while it is set the route does not call the store, and a route that finds the store
+gone — at any of its store reads, not only the first — sets it. ⚖ No route answers from the session cache: it holds only the rows this pod's data plane read —
+not their later counters, their outcome, another pod's release, nor a task's other sessions — and a judge or
+launcher acting on such an answer would act on a guess (the alternative, a cache answer for `GET
+/sessions/{id}` of a session this pod served). ⚖ A release during an outage is not buffered: it answers the
+503 and releases nothing, the session riding on until the caller's retry lands or its `expires_at` (the
+alternative, buffering it as the request rows are, acknowledges a release the other replica does not see and a
+pod that ends loses). An outcome report is not buffered for the same reason — its window and one-class checks
+read the store.
+
+**Readiness through an outage.** A Postgres-mode gateway that has started (its store answered once —
+[GW-HEALTH §A Postgres store is waited for](health.md#a-postgres-store-is-waited-for-never-failed-open),
+unchanged) stays ready while the store does not answer: `GET /healthz` answers `200 {ok, db, release,
+store: "unavailable"}` ⚖ — readiness means "this pod can serve the rides it admitted", and two pods
+failing it together (each probe failing past the readiness window, 3 × 15 s) would leave the Service no
+endpoint, ending exactly the rides this requirement keeps; the alternative, 503 `db-unavailable` as at
+start, does that for any outage longer than the window. The `store` key is absent while the store answers
+⚖ (the alternative, always present, changes the exact body every other [GW-HEALTH](health.md#gw-health) row
+pins). The probe sets the outage flag when its ping finds the store gone, and pings nothing while the flag is
+set. A SQLite store that stops answering keeps GW-HEALTH's 503. Because readiness stays green, the outage is
+a gauge: `gateway_store_outage` is `1` while the pod's flag is set, else `0`
+([GW-METRICS](metrics.md#gw-metrics)); `GatewayStoreUnreachable` fires on a pod whose gauge has read `1`
+for 2 m (`argocd/resources/agent-gateway/prometheusrule.yaml`, a switchover's write gap stays silent;
+unverified here — proven by its promtool scenarios S5–S7, `db-mode.promtool-test`). `GET /metrics` answers through the outage: a series derived from the
+store (the active-session gauge, the OpenRouter catalog's and the wire probe's) holds the value of its last
+good read ⚖ (the alternative, dropping the series, reads as a gateway that never had them; zeros read as
+an empty gateway).
+
+**World: [`policy-default`](../worlds/README.md#policy-worlds)** on a Postgres store — a fresh
+database on the throwaway server of [GW-STORE](health.md#gw-store) — whose outage is real: `refused`
+= the database refuses every new connection and the open ones are ended (the shape of a switchover's
+write gap); `stopped` = the whole server stops and is started again. "The store returns" = the same
+database takes connections again; "the flush" = the loop's one pass, run once.
+
+#### A ride across an outage
+
+One session, three requests, one second apart: request 1 while the store answers; request 2 a
+stream (`upstream-stream`), the outage beginning after its first byte has been relayed; request 3
+during the outage. Then the store returns, its ledger is read, the flush runs, and it is read again.
+
+Legend: `route` = the path the session rides — `/anthropic/v1/messages` a reviewer session on the
+`anthropic` rail, `/openai/v1/chat/completions` a goose worker session on the `openrouter` rail;
+`event` = the outage (World above); `statuses?` = the three requests' statuses, in order;
+`ledger_before_flush?` / `ledger_after_flush?` = the session's request rows in the store, each by
+its request's number (1–3), in `ts` order; `requests?` = the session's request counter after the
+flush; `incomplete?` = its incomplete-answer counter after the flush (`0` = the stream open across
+the outage's start ended with its terminal event).
+
+| description | route | event | statuses? | ledger_before_flush? | ledger_after_flush? | requests? | incomplete? |
+|---|---|---|---|---|---|---|---|
+| a stream open when the database refuses connections completes, and its rows land after it returns | `/anthropic/v1/messages` | `refused` | `200, 200, 200` | `1` | `1, 2, 3` | `3` | `0` |
+| the openai dialect rides the same outage the same way | `/openai/v1/chat/completions` | `refused` | `200, 200, 200` | `1` | `1, 2, 3` | `3` | `0` |
+| a stream open when the server stops completes, and its rows land after it starts again | `/anthropic/v1/messages` | `stopped` | `200, 200, 200` | `1` | `1, 2, 3` | `3` | `0` |
+
+#### Who rides during an outage
+
+A goose worker session on the `openrouter` rail, admitted while the store answers; the database then
+refuses connections and one `POST /openai/v1/chat/completions` is made.
+
+Legend: `session` = what this pod did with the session before the outage — `served here` = one
+request through this pod; `admitted, never served here` = admitted, no request (the shape of a session
+the other replica served); `served, then released here` = one request, then `DELETE` through this pod;
+`served, expires during the outage` = one request, then the clock passes `expires_at` (the policy's
+`session_ttl_s`) during the outage; `a token nobody minted` = `Bearer gws_` + 32 `A`s; `no token` = no
+auth header; `code?` = the error envelope's code (`—` on a 200); `retry_after?` = the answer's
+`retry-after` header (`—` = none).
+
+| description | session | status? | code? | retry_after? |
+|---|---|---|---|---|
+| a session this pod served rides on from its cache | served here | 200 | — | — |
+| a session this pod never served answers 503 store-unavailable ⚖ | admitted, never served here | 503 | store-unavailable | 5 |
+| a release this pod saw is kept through the outage | served, then released here | 401 | session-released | — |
+| a cached session still expires | served, expires during the outage | 401 | session-expired | — |
+| a token nobody minted is not told apart during an outage | a token nobody minted | 503 | store-unavailable | 5 |
+| no token is refused without the store | no token | 401 | session-unknown | — |
+
+#### The buffer's bound
+
+A goose worker session on the `openrouter` rail, served once while the store answers (that row lands
+at once and is not counted below); the buffer's bound is set; the database refuses connections;
+requests are made one second apart; the store returns and the flush runs.
+
+Legend: `bound` = the buffer's bound for this row (production: 10 000); `outage_requests` = the
+requests made during the outage, each `200`; `stored_after_flush?` = those requests whose rows are
+in the store after the flush, by their number in the outage (1 = its first); `dropped?` =
+`gateway_store_buffer_dropped_total` after it; `drop_lines?` = the `WARNING` lines naming a dropped row.
+
+| description | bound | outage_requests | stored_after_flush? | dropped? | drop_lines? |
+|---|---|---|---|---|---|
+| rows within the bound all reach the store | 2 | 2 | 1, 2 | 0 | 0 |
+| past the bound the oldest row is dropped, counted and logged ⚖ | 2 | 3 | 2, 3 | 1 | 1 |
+
+#### Readiness through an outage
+
+Legend: `started` = whether the gateway has started on its store (`started` = it answered once and the
+gateway serves; `not started` = it has not answered since the process began — the start gate); `store` =
+the database at the probes (`answering`; `refusing` = it refuses every new connection, open ones ended;
+`answering again` = a probe found it refusing, then it takes connections again and the outage loop's flush
+ran once); `probes` = `GET /healthz` calls, 15 s apart; `statuses?` = their statuses, in order;
+`store_field?` = the 200 body's `store` key (`—` = absent); `outage_gauge?` = `gateway_store_outage` read from
+`GET /metrics` after the probes (`—` = `/metrics` answered 503).
+
+| description | started | store | probes | statuses? | store_field? | outage_gauge? |
+|---|---|---|---|---|---|---|
+| a started gateway whose store answers is ready | started | answering | 1 | 200 | — | 0 |
+| an outage past the readiness window leaves the pod ready, the outage visible ⚖ | started | refusing | 4 | 200, 200, 200, 200 | unavailable | 1 |
+| once the store answers again and the flush ran, the outage is over | started | answering again | 1 | 200 | — | 0 |
+| a gateway whose store never answered since start stays unready | not started | refusing | 1 | 503 | — | — |
+
+#### The buffer's edges
+
+**World:** no gateway — the pod's buffer over a Postgres store, as in [GW-STORE](health.md#gw-store);
+rows are request rows of one session, numbered by when they were made (1, 2).
+
+Legend: `state` = the buffer before the passes — `flag clear, row 1 waiting` = row 1 is in the buffer
+and the outage flag is clear (the state a row recorded just as the outage ended could once be left
+in); `then request 2` = after that, a request records row 2; `flag set, rows 1 and 2 waiting` = both
+rows buffered, the flag set; `row 1 a defect on every flush` / `on 2 flushes` = writing row 1 fails with
+an error that is not an outage (a Postgres `DataError`) on every flush, or on the first two; `passes`
+= passes of the flush loop, run one after another; `stored?` = the rows in the store, in the order they
+were written; `flag_after?` = the outage flag after the passes; `dropped?` = the rows dropped (the
+`gateway_store_buffer_dropped_total` increments).
+
+| description | state | passes | stored? | flag_after? | dropped? |
+|---|---|---|---|---|---|
+| a row waiting behind a clear flag is still written | flag clear, row 1 waiting | 1 | 1 | clear | 0 |
+| a request while rows wait queues behind them | flag clear, row 1 waiting, then request 2 | 1 | 1, 2 | clear | 0 |
+| a row that fails three flushes for a defect is dropped, the rest flows ⚖ | flag set, rows 1 and 2 waiting, row 1 a defect on every flush | 3 | 2 | clear | 1 |
+| a defect that clears before the third pass is written in order | flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes | 3 | 1, 2 | clear | 0 |
+
+#### A codex ride across an outage
+
+**World: [`policy-codex`](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** on a Postgres
+store as above — the gateway's store **and** the codex OAuth record on the one database, so the outage takes
+both; the record seeded 1 s from expiry, the exchange rotating it to a credential 2000 s away,
+`refresh_margin_s` 30, `defer_retry_s` 60. A codex session (prober, harness `codex`) admitted on fresh headroom,
+then three requests one second apart, as in [§A ride across an outage](#a-ride-across-an-outage): request 1
+while the store answers; request 2, the outage beginning after its first byte; request 3 during the outage.
+Then the store returns, its ledger is read, the flush runs, and it is read again.
+
+Legend: `event` = the outage (World above); `statuses?`, `ledger_before_flush?`, `ledger_after_flush?`,
+`requests?` as in [§A ride across an outage](#a-ride-across-an-outage); `exchanges?` = the OAuth refresh
+exchanges over the whole ride (request 1 refreshes the 1-s credential; request 3 rides on its rotation, 1997 s
+from expiry, beyond the margin).
+
+| description | event | statuses? | ledger_before_flush? | ledger_after_flush? | requests? | exchanges? |
+|---|---|---|---|---|---|---|
+| a codex stream open when the database refuses connections completes, and its rows land after it returns | `refused` | `200, 200, 200` | `1` | `1, 2, 3` | `3` | `1` |
+| a codex stream open when the server stops completes, and its rows land after it starts again | `stopped` | `200, 200, 200` | `1` | `1, 2, 3` | `3` | `1` |
+
+#### Who rides the codex rail during an outage
+
+World as in [§A codex ride across an outage](#a-codex-ride-across-an-outage). A codex session admitted while the
+store answers; the database then refuses connections, the clock is set, and one `POST /openai/v1/responses` is made.
+
+Legend: `session` = what this pod did with the session before the outage — `served here` = one request through this
+pod (which refreshed the credential: this pod's last acquired credential is the rotation); `admitted, never served
+here` = admitted, no request; `credential_left_s` = seconds from the request to the expiry of this pod's last acquired
+credential (`—` = this pod acquired none); the margin is 30, and "beyond the margin" means strictly more than 30;
+`status?`; `code?` = the error envelope's code (`—` on a 200); `retry_after?` = the answer's `retry-after` header (`—`
+= none); `upstream_calls?` = the backend's calls during the outage.
+
+| description | session | credential_left_s | status? | code? | retry_after? | upstream_calls? |
+|---|---|---|---|---|---|---|
+| a codex session this pod served rides on the cached credential | served here | 1990 | 200 | — | — | 1 |
+| a credential just beyond the refresh margin still rides | served here | 31 | 200 | — | — | 1 |
+| a refresh due during the outage answers the credential store's 503 ⚖ | served here | 30 | 503 | credential-store-unavailable | 60 | 0 |
+| a codex session this pod never served answers 503 store-unavailable | admitted, never served here | — | 503 | store-unavailable | 5 | 0 |
+
+#### The codex turn state during an outage
+
+World as in [§A codex ride across an outage](#a-codex-ride-across-an-outage), the backend answering every request
+with the state `dummy-state`. A codex session's turn `dummy-turn` is served while the store answers — the client
+receives the state —; then the database refuses connections.
+
+Legend: `sequence` = what follows, in order — `replay` = a request of turn `dummy-turn` carrying the issued state;
+`forged replay` = the same carrying another value; `store returns` = the database takes connections again and the
+flush runs; `status?` = the last request's status; `forwarded?` = whether the backend's call for the last request
+carried `x-codex-turn-state` (`yes` / `no`); `issued?` = the state header on the last answer (`the issued state` =
+`dummy-state`, `none` = absent).
+
+| description | sequence | status? | forwarded? | issued? |
+|---|---|---|---|---|
+| a replay during an outage rides without the turn state ⚖ | issue, outage, replay | 200 | no | none |
+| a forged state during an outage does not cross | issue, outage, forged replay | 200 | no | none |
+| after the outage the turn's state is checked and forwarded again | issue, outage, replay, store returns, replay | 200 | yes | the issued state |
+
+#### The control plane during an outage
+
+World as in [§Who rides during an outage](#who-rides-during-an-outage): a goose worker session on the `openrouter`
+rail, task `outage-control`, served once while the store answers.
+
+Legend: `route` = the call made (`{id}` = the session's id, `<task>` = its task; the outcome's body `{"class":
+"clean", "evidence": "dummy"}`); `store` = the database at the call (`refusing`; `answering again` = a lookup found it
+refusing — the outage flag set —, then it takes connections again and the flush ran once; `refusing after the session
+read` = the database answers the route's session read, then refuses every connection before its capture read); `status?`;
+`code?` = the error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none);
+`flag_after?` = this pod's outage flag right after the call (`set` / `clear`); `ride_after?` =
+the status of one `POST /openai/v1/chat/completions` of the session made right after, the store as at the call
+(`200` = it still rides, `401` = `session-released`).
+
+| description | route | store | status? | code? | retry_after? | flag_after? | ride_after? |
+|---|---|---|---|---|---|---|---|
+| a session lookup during an outage answers 503 store-unavailable ⚖ | GET /sessions/{id} | refusing | 503 | store-unavailable | 5 | set | 200 |
+| a task's session list during an outage answers 503 store-unavailable | GET /sessions?task=<task> | refusing | 503 | store-unavailable | 5 | set | 200 |
+| an env pull during an outage answers 503 store-unavailable | POST /sessions/{id}/env | refusing | 503 | store-unavailable | 5 | set | 200 |
+| an outcome report during an outage answers 503 store-unavailable | POST /sessions/{id}/outcome | refusing | 503 | store-unavailable | 5 | set | 200 |
+| a capture read during an outage answers 503 store-unavailable | GET /sessions/{id}/capture | refusing | 503 | store-unavailable | 5 | set | 200 |
+| an outage between a capture read's two store reads answers 503 store-unavailable | GET /sessions/{id}/capture | refusing after the session read | 503 | store-unavailable | 5 | set | 200 |
+| a release during an outage answers 503 and releases nothing ⚖ | DELETE /sessions/{id} | refusing | 503 | store-unavailable | 5 | set | 200 |
+| once the store answers again and the flush ran, a lookup answers | GET /sessions/{id} | answering again | 200 | — | — | clear | 200 |
+| once the store answers again and the flush ran, a release releases | DELETE /sessions/{id} | answering again | 200 | — | — | clear | 401 |
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "GW-STORE-OUTAGE.md"
 
 </details>

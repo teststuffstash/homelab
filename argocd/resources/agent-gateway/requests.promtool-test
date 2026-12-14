@@ -93,3 +93,67 @@ tests:
       - eval_time: 20m
         alertname: GatewayErrorShare
         exp_alerts: []
+
+  # ══ L1 — TWO PODS, ONE LEADER: pod A renders gateway_leader 1, pod B 0 — max() is 1, silent ═════
+  - interval: 1m
+    name: L1 two pods, one leader — silent
+    input_series:
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "1x30"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GatewayNoLeader
+        exp_alerts: []
+
+  # ══ L2 — HAND-OVER: A leads until minute 10, then follows; B leads from minute 11 (one minute with no
+  # leader — a failover's gap, far under for: 10m) — silent throughout ═══════════════════════════════
+  - interval: 1m
+    name: L2 hand-over — a one-minute gap between leaders stays silent
+    input_series:
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "1x10 0x20"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x11 1x19"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GatewayNoLeader
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: GatewayNoLeader
+        exp_alerts: []
+
+  # ══ L3 — NO LEADER: both pods render 0 from minute 0 (neither can take the lock); for: 10m holds,
+  # then fires — one alert for the job, not one per pod (max() drops the pod labels) ═════════════════
+  - interval: 1m
+    name: L3 no leader — both pods at 0 fires after 10 m, once
+    input_series:
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "0x30"
+      - series: 'gateway_leader{container="gateway",endpoint="http",instance="10.244.3.17:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-q2x9t",service="agent-gateway"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GatewayNoLeader
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: GatewayNoLeader
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: now
+            exp_annotations:
+              summary: 'No agent-gateway pod holds the leadership for 10 minutes — the catalog refreshes, usage polls, credential re-probe and session reaper are not running'
+              description: 'Every scraped agent-gateway pod renders gateway_leader 0: none holds the leader advisory lock on the gateway''s Postgres, so none runs the background loops — the codex and Go headroom readings go stale (their admissions defer quota-stale) and the catalogs stop refreshing. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "leader:" names each pod''s attempts (the lock could not be asked for = the database does not answer the lock connection); (2) GET /healthz on each pod answers db: postgres; (3) the agent-gateway-pg cluster has a writable primary (CNPGNoWritablePrimary). The contract is gateway/specs/endpoints/health.md#gw-leader (GW-LEADER).'
+
+  # ══ L4 — AN OLDER IMAGE: no pod renders gateway_leader at all — max() is empty, silent ═════════════
+  - interval: 1m
+    name: L4 no family — an image older than gateway_leader stays silent
+    input_series:
+      - series: 'up{container="gateway",endpoint="http",instance="10.244.7.31:8080",job="agent-gateway",namespace="agent-egress",pod="agent-gateway-6d484cdd96-bb87m",service="agent-gateway"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GatewayNoLeader
+        exp_alerts: []
