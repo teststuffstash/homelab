@@ -213,6 +213,8 @@ spec:
                   operator: NotIn
                   values:
                     - "true"
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   ttlStrategy: { secondsAfterCompletion: 86400 }
   arguments:
     parameters:
@@ -303,7 +305,7 @@ spec:
             exit 1
         resources:
           requests: { cpu: "10m", memory: "32Mi" }
-          limits: { memory: "128Mi" }
+          limits: { memory: "256Mi" } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit
     # ── THE RETRY WRAPPER (FU-198 ruling, operator-approved design-agents sitting 2026-10-14) ────
     # The FU-113(b) retry — the one that waits out the FU-088 latch, i.e. waits for CAPACITY — lives
     # HERE, on a steps template that holds NO semaphore, and NOT on the `respond` leaf that does.

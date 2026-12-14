@@ -1309,6 +1309,9 @@ spec:
                 serviceAccountName: agentstack-loop
                 activeDeadlineSeconds: 1800
                 ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
+                podSpecPatch: |
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: {} }

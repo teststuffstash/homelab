@@ -37,7 +37,7 @@ spec:
   entrypoint: main
   serviceAccountName: specs-review
   # homelab#103 soft hostname spread — rationale on the `switchboard` WorkflowTemplate (coordinate-argo.yaml — was `coordinate`, ADR-120)
-  # (coordinate-argo.yaml). Its two keys (topologySpreadConstraints, affinity) are a verbatim copy; keep those in sync. The volumes key is this file's own (homelab#4204).
+  # (coordinate-argo.yaml). Verbatim copy; keep in sync.
   # homelab#867 soft Longhorn-disk de-preference — same rationale.
   podSpecPatch: |
     topologySpreadConstraints:
@@ -222,6 +222,9 @@ spec:
       - name: specs-review-shadow
   activeDeadlineSeconds: 3600
   ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 86400 }
+  podSpecPatch: |
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   volumes:
     - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
     - { name: specs-reviewer-git, secret: { secretName: specs-reviewer-git, optional: true } }
