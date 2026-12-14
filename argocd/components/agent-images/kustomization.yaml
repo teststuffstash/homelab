@@ -30,6 +30,6 @@ configurations:
 
 images:
   # agent-coordinator — coordinator/reviewer/reflex pods, the lease reader + hooks (agent-coordinator's deploy-pin).
-  - { name: registry.teststuff.net/agent-coordinator, newTag: 2026.12.14-gbefda72bb36c }
+  - { name: registry.teststuff.net/agent-coordinator, newTag: 2026.12.10-gbefda72bb36c }
   # agent-base — the island intake sitting's pods (agent-runtime's deploy-pin).
   - { name: registry.teststuff.net/agent-base, newTag: 2026.12.14-gdf342a7c0fb2.150 }
