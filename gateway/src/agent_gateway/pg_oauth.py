@@ -28,20 +28,16 @@ import threading
 
 from .oauth import Code, Credential, Failure, Record
 from .sqlite_oauth import read_seed, seed_digest
-from .store import lock_key
+from .store import PG_SERVER_KEEPALIVE, PG_TCP_KEEPALIVE, lock_key
 
 LOCK_NAME = "codex_oauth"
 # ⚖ The fence's wait bound: longer than one whole exchange (native_oauth.TIMEOUT_S 10 s per phase), so a waiter
 # behind a live refresh gets the rotation; a holder that never releases (its node gone without a FIN) costs a
 # waiter at most this, answered as the store class (retriable), never an unbounded block.
 LOCK_WAIT_S = 30.0
-# A vanished peer is noticed in seconds, not the kernel's 2 h keepalive default, in BOTH directions: keepalive probes
-# after 10 s idle, every 5 s, 3 misses; unacknowledged data gives up after 30 s. _TCP is this client's side (libpq).
-# _SERVER is the server backend's side of the same connection — the side that matters for the fence: the advisory
-# lock lives in that backend, which outlives a holder whose node vanished without a FIN until ITS keepalive fires.
-# Both are ignored on a unix socket (Postgres reads the server ones as 0 there).
-_TCP = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 30000}
-_SERVER = {"tcp_keepalives_idle": 10, "tcp_keepalives_interval": 5, "tcp_keepalives_count": 3, "tcp_user_timeout": 30000}
+# The vanished-peer keepalives (store.PG_TCP_KEEPALIVE / PG_SERVER_KEEPALIVE — one home for every Postgres connection):
+# the server side matters most here, since the advisory lock lives in the backend, which outlives a holder whose
+# node vanished without a FIN until ITS keepalive fires. The server side is SET per session with the other GUCs.
 _DDL = """CREATE TABLE IF NOT EXISTS codex_oauth (
     id INTEGER PRIMARY KEY CHECK(id=1), access TEXT NOT NULL, refresh TEXT NOT NULL, account TEXT NOT NULL,
     expires DOUBLE PRECISION NOT NULL, state TEXT NOT NULL, seed_hash TEXT NOT NULL)"""
@@ -50,11 +46,11 @@ _DDL = """CREATE TABLE IF NOT EXISTS codex_oauth (
 def _open(uri: str, lock_wait_s: float):
     import psycopg
 
-    conn = psycopg.connect(uri, autocommit=True, connect_timeout=5, **_TCP)
+    conn = psycopg.connect(uri, autocommit=True, connect_timeout=5, **PG_TCP_KEEPALIVE)
     try:
         conn.execute("SET synchronous_commit = on")  # explicit: no database/role default may weaken a save
         conn.execute(f"SET lock_timeout = {int(lock_wait_s * 1000)}")  # bounds pg_advisory_lock's wait (ms)
-        for name, value in _SERVER.items():  # user-context GUCs: the backend holding our lock reaps us if we vanish
+        for name, value in PG_SERVER_KEEPALIVE.items():  # user-context GUCs: the backend holding our lock reaps us if we vanish
             conn.execute(f"SET {name} = {int(value)}")
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key("schema"),))  # the Store's DDL lock
