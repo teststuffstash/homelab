@@ -1,17 +1,21 @@
-"""The lines of four facts of the environment card: Docker, the context repos, the issue context, the
-feedback tool with the version skew (LAUNCH-CARD-FACTS).
+"""The lines of eight facts of the environment card: Docker, the context repos, the issue context, the
+feedback tool with the version skew, the egress, web research, the round and the write scope (LAUNCH-CARD-FACTS).
 
 - `docker_line(docker)` answers the Docker line of a ride with (`DOCKER_YES`) or without (`DOCKER_NO`) a daemon.
 - `context_repos_line(urls)` answers the context-repos line with the repos' names filled, or None when no repo is passed.
 - `issue_context_line(task, preflight)` answers the issue-context line for an `issue-<N>` task with pre-flight on, else None.
 - `feedback_lines(mcp_endpoint, harness, model, base_image)` answers the feedback-tool line and the version-skew line,
   or [] when the claim declares no MCP endpoint.
+- `egress_line(enforced, profile)` answers the egress line: enforced, with the profile (`baseline` for an empty one), or monitored.
+- `web_research_line(harness)` answers the web-research line of the `claude` harness, or of any other harness.
+- `round_line(round_n, rounds_max)` answers the round line; a `rounds_max` of None or "" gives the limit 5.
+- `write_scope_line(research)` answers the write-scope line of a research recipe, or of any other recipe.
 
-Each line's text is its fact's `x-line` in `context.schema.json`; the constants below equal them.
+Each line's text is a key of its fact in `context.schema.json`; the constants below equal them.
 
-Not built here: the card's other fact lines (the package proxies, the egress, web research, the round,
-the write scope, the base branch, the image volumes), the order of the card's lines, and the
-`Docker: NO` line of a ride whose footprint does not reach the claim's Docker paths.
+Not built here: the card's other fact lines (the package proxies, the base branch, the image volumes),
+the order of the card's lines, and the `Docker: NO` line of a ride whose footprint does not reach the
+claim's Docker paths.
 """
 
 from __future__ import annotations
@@ -42,6 +46,37 @@ FEEDBACK_TOOL = (
 VERSION_SKEW = (
     "- **Version skew:** Production serves <pin> (pinned release); this worktree runs HEAD. If behavior differs from production, the pin is the reference."
 )
+
+EGRESS_ENFORCED = (
+    "- **Egress: ENFORCED** (profile: <profile>). Only allowlisted hosts are reachable; a miss HANGS. Use the mirrors above; don't reach upstream package/registry hosts directly."
+)
+
+EGRESS_MONITORED = (
+    "- **Egress: monitored, not blocked** — calls work; destinations are logged for the allowlist harvest."
+)
+
+WEB_SEARCH = (
+    "- **Web research: WebSearch available** (server-side — runs OUTSIDE this pod, unaffected by the egress posture). WebFetch fetches FROM this pod and rides the egress posture above; if it fails, use WebSearch and mark snippet-level provenance."
+)
+
+WEB_NONE = (
+    "- **Web research: NO** (this harness has no web tool, and the platform offers none). Say a claim that needs the web is unverified rather than filling the gap from memory."
+)
+
+ROUND = (
+    "- **Round <r>** of <N> (a CHANGES_REQUESTED review or CI-red-on-your-change costs a round; infra failures don't). Land one tight, correct change."
+)
+
+WRITE_FIX = (
+    "- **Write scope:** you can only push a `fix/`-prefixed branch and open a PR — master is unreachable (branch protection + token scope). A real boundary, not something to route around."
+)
+
+WRITE_RESEARCH = (
+    "- **Write scope:** you can only push a `research/`-prefixed branch (the recipe's branch rule) and open a PR — master is unreachable (branch protection + token scope). A real boundary, not something to route around."
+)
+
+DEFAULT_PROFILE = "baseline"
+DEFAULT_ROUNDS_MAX = "5"
 
 
 def docker_line(docker: bool) -> str:
@@ -76,3 +111,21 @@ def feedback_lines(mcp_endpoint: str, harness: str, model: str, base_image: str)
         FEEDBACK_TOOL.replace("<harness>", harness).replace("<model>", model),
         VERSION_SKEW.replace("<pin>", base_image.rsplit(":", 1)[-1]),
     ]
+
+
+def egress_line(enforced: bool, profile: str) -> str:
+    if not enforced:
+        return EGRESS_MONITORED
+    return EGRESS_ENFORCED.replace("<profile>", profile or DEFAULT_PROFILE)
+
+
+def web_research_line(harness: str) -> str:
+    return WEB_SEARCH if harness == "claude" else WEB_NONE
+
+
+def round_line(round_n: int, rounds_max: str | None) -> str:
+    return ROUND.replace("<r>", str(round_n)).replace("<N>", rounds_max or DEFAULT_ROUNDS_MAX)
+
+
+def write_scope_line(research: bool) -> str:
+    return WRITE_RESEARCH if research else WRITE_FIX
