@@ -12,7 +12,7 @@ from ... import renovate
 from ...grammar import newest_blocked_on
 from ...strict import Nullable
 
-COMMENTS = [{"body": Nullable(str), "created_at": str, "user": Nullable({"type": str})}]
+COMMENTS = [{"body": Nullable(str), "created_at": str, "user": Nullable({"type": str}), "author_association": str}]
 TARGET = {"state": str}
 
 

@@ -115,7 +115,7 @@ before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 �
 ### SCAN-GH-MARKERS
 
 The machine comments the island writes or reads; each is anchored at the first characters of a
-line, never matched as a substring, so a quote of one is inert:
+line, never matched as a substring, so a quote of one is inert — but for the read of an `agent-event`, which is anchored at the first characters of its comment's body (the paragraph on the `agent-event` reader, below):
 
 - writes: `🤖 \`state-fp:<clause>:<hash>\`` on the PR at dispatch ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce));
   `<!-- agent-event kind=<k> ts=<iso> -->` lines appended to the item's single
@@ -133,9 +133,13 @@ The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one RES
 
 The reader returns every `state-fp` marker of the item as `{clause, hash}`, oldest comment first; a marker counts at the first characters of a line.
 
+The `agent-event` reader is a function of the marker grammar (`grammar.events`), called by the no-op-round check of [SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr) and by no entry of this page: of a comment whose body starts with `<!-- agent-summary -->` it returns every text `<!-- agent-event kind=<k> ts=<ts> -->` as `(kind, ts)`, in the body's order — `<k>` of lower-case letters and `-`, `<ts>` the characters up to the next space — and of any other body none. ⚖ An event counts wherever it stands in such a body, not only at the first characters of a line: the old member's writer puts the event at the end of its line (`machine-comment.sh:90`), and the anchor is the first characters of the comment's body, so a quote of a summary comment inside another comment is inert. The alternative anchors the event at the first characters of a line, as every other marker of this page is, and reads no event the old member wrote. No row: the rows of the no-op-round check hold the events ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr), `#### Does a no-op round hold a changes-requested unit?`).
+
 **World:** [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here): the comment lists of #3118 and #3270, one comment's `body` overridden per row.
 
 #### Where does a `blocked-on:` marker count?
+
+Legend: every row runs `python -m scan_island.grammar markers teststuffstash/homelab 3118` on the recorded world `goal-checkpoint`, whose comments read of #3118 holds six comments, none with a line starting `blocked-on: `. `the newest comment's body` is the body the row puts in place of the newest comment's: where the cell quotes a line, a body that has that line where the cell says and no other line starting `blocked-on: `; `no such line` is a body with no line starting `blocked-on: `, and where the cell names the comment before it, that comment's body is put in place too, with the quoted first line. The other comments are as recorded. `fault`: `—` means that no read fails. `marker?` is the marker the reader returns; `none` means that it returns none.
 
 | description | world | item | the newest comment's body | fault | marker? |
 |---|---|---|---|---|---|
@@ -152,6 +156,8 @@ The reader returns every `state-fp` marker of the item as `{clause, hash}`, olde
 `older-marker-under-newer-comment ⚖`: the alternative is "only the newest comment counts"; the reader's choice follows the old read (`agents/coordinator-scan.sh:1012`, the newest comment that has a marker).
 
 #### Which state fingerprints does an item carry?
+
+Legend: every row runs `python -m scan_island.grammar markers teststuffstash/homelab <item>` on the recorded world `goal-checkpoint`; `comments` is the item's comments read. #3270's, `as recorded (19 comments)`, holds fourteen lines that start with a `state-fp` marker, from the oldest comment on: `goal-checkpoint-b:45e577830cbe`, `merge-conflict:fd566df9f9b0`, `goal-checkpoint-b:3803f56c0ded`, `goal-checkpoint-b:51c2e0ea21c0`, `goal-checkpoint-b:b948a3e70f72`, `assembly-cr:00edca49844d`, `goal-checkpoint-b:612c262c68e3`, `assembly-cr:2069473efa2a`, `goal-checkpoint-b:ed034089be18`, `goal-checkpoint-b:cc76b3ccbc2a`, `assembly-cr:c650201f4f13`, `goal-checkpoint-b:6454b603a894`, `goal-checkpoint-b:df984798cebc`, `goal-checkpoint-b:e17e4ce98551` — and no other `state-fp` marker. #3118's, as recorded, is six comments, none of which holds a `state-fp` marker; a row overrides the body of one of them to the line it quotes. `fingerprints?`: `none` means that the reader returns an empty list.
 
 | description | world | item | comments | fingerprints? |
 |---|---|---|---|---|
