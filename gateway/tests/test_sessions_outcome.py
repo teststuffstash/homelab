@@ -407,7 +407,7 @@ async def test_refutation(gw, upstreams, store, world, sequence, expected_strike
         with when("POST /sessions/{id}/outcome {class: clean} on the Go twin's session"):
             r = await _report(gw, a2["session"]["id"], {"class": "clean"}, None)
         refuted = r.json()["refuted"]
-    elif sequence.startswith("an earlier session"):
+    elif sequence.startswith("an earlier session's"):
         with given("two worker sessions on the task, both admitted on the same model (round 2 does not supersede round 1)"):
             with quiet():
                 a1 = await open_session(gw, **WORKER)
