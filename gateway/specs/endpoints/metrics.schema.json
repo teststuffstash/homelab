@@ -38,6 +38,22 @@
       "type": "string",
       "description": "a key of policy.stacks"
     },
+    "request_role": {
+      "enum": [
+        "worker",
+        "reviewer",
+        "coordinator",
+        "responder",
+        "retro",
+        "prober",
+        "researcher",
+        "none"
+      ]
+    },
+    "request_stack": {
+      "type": "string",
+      "description": "the session's stack — a key of policy.stacks, else other; none on a request no live session owns"
+    },
     "decision": {
       "enum": [
         "dispatch",
@@ -275,6 +291,12 @@
         },
         "traffic": {
           "$ref": "#/$defs/traffic"
+        },
+        "role": {
+          "$ref": "#/$defs/request_role"
+        },
+        "stack": {
+          "$ref": "#/$defs/request_stack"
         }
       },
       "x-requirements": [
@@ -306,6 +328,12 @@
         },
         "traffic": {
           "$ref": "#/$defs/traffic"
+        },
+        "role": {
+          "$ref": "#/$defs/request_role"
+        },
+        "stack": {
+          "$ref": "#/$defs/request_stack"
         }
       },
       "x-requirements": [

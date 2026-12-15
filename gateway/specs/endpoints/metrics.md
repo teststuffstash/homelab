@@ -121,17 +121,17 @@ the session the request rides on: `synthetic` when that session was admitted wit
 role the probe ticks and the entry canary ride as), `real` for every other role, and `none` on a
 request no live session owns — exactly the answers whose `rail` is `none`, an expired or released
 token included, whatever role its session had (an expired `prober` token is `none`, not
-`synthetic`). Three values, not `role` itself: `role` would multiply every series, the latency
-buckets included, by seven ⚖.
+`synthetic`). Three values, not `role` itself, on the latency histogram and the incomplete counter: `role` would multiply the buckets by seven ⚖.
+The two plain counters, `gateway_requests_total` and `gateway_tokens_total`, also carry the session's `role` and `stack` ⚖ — spend and traffic by who rode are then a `sum by`, at the cost of at most (8 roles × the policy's stacks + 2) times their series, and no bucket (the alternative, a second pair of families with the identity labels, would count every request twice). Both are read from the session like `traffic`: its role and its stack (a policy key, else `other`), and `none` for both on a request no live session owns.
 
 **World: [policy-default](../worlds/README.md#policy-worlds)** with the upstream behaviour the
 `world` cell names ([worlds](../worlds/README.md#upstream-behaviours-fake-upstreams)); the provider
 rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot. The two Go-reading rows of [§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader) ride [policy-go](../worlds/README.md#policy-worlds) instead.
 Legend, shared by the tables below: `event` = what happened before the read (`none` = a fresh
 gateway; `a worker dispatched on opencode` = one `POST /sessions` for stack `platform`, role
-`worker`, admitted on the Go rail; `one openai call on <rail>` = a worker session on that rail,
+`worker`, admitted on the Go rail; `one openai call on <rail>` = a worker session of stack `platform` on that rail,
 harness `goose`, then one `POST /openai/v1/chat/completions`, `streamed` = with `stream: true`;
-`one call on anthropic` = a reviewer session, harness `claude`, then one `POST /anthropic/v1/messages`;
+`one call on anthropic` = a reviewer session of stack `platform`, harness `claude`, then one `POST /anthropic/v1/messages`;
 `every family driven` = a dispatch and a served openai call, a reviewer session and a served
 anthropic call, a truncated stream, a `no-verdict` outcome, an unknown stack, an unknown token and a
 transient credential); `series` = the sample line read from `GET /metrics`; `value?` = its value.
@@ -141,8 +141,8 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | family | labels | what it counts |
 |---|---|---|
 | `gateway_sessions_total` | `rail`, `role`, `stack`, `decision` | every `POST /sessions` answer; `rail` = `none` on a defer ⚖ |
-| `gateway_requests_total` | `rail`, `dialect`, `status`, `traffic` | every data-plane request, by the status the gateway returned |
-| `gateway_tokens_total` | `rail`, `class`, `traffic` | usage recorded from upstream bodies in four classes: `in` (UNCACHED input — the openai dialect's `prompt_tokens` minus `cached_tokens`), `cache_read`, `cache_write`, `out` — the split the window draw and the cost ledger price from ⚖ |
+| `gateway_requests_total` | `rail`, `dialect`, `status`, `traffic`, `role`, `stack` | every data-plane request, by the status the gateway returned |
+| `gateway_tokens_total` | `rail`, `class`, `traffic`, `role`, `stack` | usage recorded from upstream bodies in four classes: `in` (UNCACHED input — the openai dialect's `prompt_tokens` minus `cached_tokens`), `cache_read`, `cache_write`, `out` — the split the window draw and the cost ledger price from ⚖ |
 | `gateway_credential_resolve_total` | `rail`, `outcome` | every ref resolution verdict |
 | `gateway_upstream_auth_rejected_total` | `rail` | every upstream 401/403 the gateway reads as a CREDENTIAL verdict — the request answered 424 `upstream-auth` ([GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary); a policy refusal, 403 `upstream-refused`, is not counted here): the event series the dead-key alert reads; `gateway_credentials_rejected` below is the state. Every rail renders from 0 ⚖ |
 | `gateway_strikes_total` | `class`, `source` | strikes written to the store ([GW-SESSIONS-OUTCOME](sessions.md#gw-sessions-outcome)): `class` a strike class of the one vocabulary, `source` `outcome` (the consumer) or `gateway` (a transport fact) |
@@ -218,11 +218,11 @@ its token.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
-| a served request is counted by status | `policy-default · upstream-ok` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="200",traffic="real"}` | `1` |
-| a refused request is counted by its status ⚖ | `policy-default · upstream-ok` | `an expired token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none"}` | `1` |
-| an upstream 429 keeps its status | `policy-default · upstream-429` | `one openai call on openrouter` | `gateway_requests_total{rail="openrouter",dialect="openai",status="429",traffic="real"}` | `1` |
-| an upstream auth rejection is answered 424 and counted at it | `policy-default · upstream-401` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="424",traffic="real"}` | `1` |
-| an unreachable upstream is answered 502 and counted at it | `policy-default · upstream-down` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="502",traffic="real"}` | `1` |
+| a served request is counted by status | `policy-default · upstream-ok` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="200",traffic="real",role="worker",stack="platform"}` | `1` |
+| a refused request is counted by its status ⚖ | `policy-default · upstream-ok` | `an expired token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none",role="none",stack="none"}` | `1` |
+| an upstream 429 keeps its status | `policy-default · upstream-429` | `one openai call on openrouter` | `gateway_requests_total{rail="openrouter",dialect="openai",status="429",traffic="real",role="worker",stack="platform"}` | `1` |
+| an upstream auth rejection is answered 424 and counted at it | `policy-default · upstream-401` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="424",traffic="real",role="worker",stack="platform"}` | `1` |
+| an unreachable upstream is answered 502 and counted at it | `policy-default · upstream-down` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="502",traffic="real",role="worker",stack="platform"}` | `1` |
 
 #### Tokens and upstream time are observed per rail
 
@@ -231,10 +231,10 @@ cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 7}
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
-| uncached input tokens are counted as in | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="in",traffic="real"}` | `12` |
-| cache reads are counted as cache_read | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_read",traffic="real"}` | `300` |
-| cache writes are counted as cache_write | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_write",traffic="real"}` | `40` |
-| output tokens are counted as out | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="out",traffic="real"}` | `7` |
+| uncached input tokens are counted as in | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="in",traffic="real",role="reviewer",stack="platform"}` | `12` |
+| cache reads are counted as cache_read | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_read",traffic="real",role="reviewer",stack="platform"}` | `300` |
+| cache writes are counted as cache_write | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_write",traffic="real",role="reviewer",stack="platform"}` | `40` |
+| output tokens are counted as out | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="out",traffic="real",role="reviewer",stack="platform"}` | `7` |
 | upstream time is observed per rail | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_upstream_seconds_count{rail="anthropic",traffic="real"}` | `1` |
 
 #### Real and synthetic traffic are told apart
@@ -246,10 +246,10 @@ subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
-| a reviewer's request is real traffic | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real"}` | `1` |
-| a prober's request is synthetic traffic ⚖ | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="synthetic"}` | `1` |
-| a prober's tokens are synthetic | `policy-default · upstream-ok-cached` | `one call on anthropic by a prober` | `gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic"}` | `12` |
-| an expired prober token is none, not synthetic ⚖ | `policy-default · upstream-ok` | `an expired prober token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none"}` | `1` |
+| a reviewer's request is real traffic | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}` | `1` |
+| a prober's request is synthetic traffic ⚖ | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="synthetic",role="prober",stack="platform"}` | `1` |
+| a prober's tokens are synthetic | `policy-default · upstream-ok-cached` | `one call on anthropic by a prober` | `gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic",role="prober",stack="platform"}` | `12` |
+| an expired prober token is none, not synthetic ⚖ | `policy-default · upstream-ok` | `an expired prober token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none",role="none",stack="none"}` | `1` |
 | a prober's upstream time is synthetic | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_upstream_seconds_count{rail="anthropic",traffic="synthetic"}` | `1` |
 | a prober's upstream buckets are synthetic | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_upstream_seconds_bucket{rail="anthropic",traffic="synthetic",le="+Inf"}` | `1` |
 
@@ -343,6 +343,9 @@ value is seen) — a regular expression where the set is a pattern; the `window`
 | status is a numeric HTTP status | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `status` | `^[1-5][0-9][0-9]$` |
 | class is one of the four usage classes | `policy-default · upstream-ok` | `every family driven` | `gateway_tokens_total` | `class` | `in, cache_read, cache_write, out` |
 | traffic is real, synthetic or none | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `traffic` | `real, synthetic, none` |
+| a request's role is the role enum plus none ⚖ | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `role` | `worker, reviewer, coordinator, responder, retro, prober, researcher, none` |
+| a request's stack is a policy key, other or none ⚖ | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `stack` | `platform, oracle, other, none` |
+| tokens carry the same role set | `policy-default · upstream-ok` | `every family driven` | `gateway_tokens_total` | `role` | `worker, reviewer, coordinator, responder, retro, prober, researcher, none` |
 | window is a subscription window name | `policy-default · upstream-ok` | `every family driven` | `gateway_subscription_utilization` | `window` | `5h, 7d, rolling, weekly, monthly, other` |
 
 #### Labels are bounded: credentials, the control plane, the catalog
@@ -476,7 +479,7 @@ pods reading one store would otherwise render one value twice, so `sum()` over p
 (and the alternative, `max()` in every query, is a rule each new panel must remember). A follower
 renders those families not at all — no HELP, no TYPE, no series — never a zero, which `max()` would
 read as a value. Everything a pod counts itself renders on every pod: every counter (the requests and
-admissions it answered, the loops' attempts — a follower's stay at 0) — a counter series whose label set names an event this pod never answered has no line on it (`gateway_sessions_total`, `gateway_requests_total`: the `(rail, role, stack, decision)` and `(rail, dialect, status, traffic)` sets are not rendered from 0), the store mode, the build, and
+admissions it answered, the loops' attempts — a follower's stay at 0) — a counter series whose label set names an event this pod never answered has no line on it (`gateway_sessions_total`, `gateway_requests_total`: the `(rail, role, stack, decision)` and `(rail, dialect, status, traffic, role, stack)` sets are not rendered from 0), the store mode, the build, and
 `gateway_leader` itself. The subscription windows are the store's ⚖: an anthropic answer's window headers
 are written as a reading by whichever pod served it, a codex or Go headroom report is stored by whichever
 pod accepted it ([GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas)), and
@@ -507,7 +510,7 @@ line). The Go catalog snapshot was stored at T0, so its age is `0`.
 | a capacity-mark gauge comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_cells_cooled{rail="openrouter"}` | 0 | absent |
 | a catalog age comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_age_seconds{source="config"}` | 0 | absent |
 | an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | absent | 1 |
-| a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real"}` | absent | 1 |
+| a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}` | absent | 1 |
 | a loop's counter renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_refresh_total{source="config",outcome="ok"}` | 0 | 0 |
 | the store mode renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_db_mode{mode="postgres"}` | 1 | 1 |
 
