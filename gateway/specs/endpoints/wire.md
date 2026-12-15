@@ -74,20 +74,20 @@ unreachable vendor) leaves the last good answer in place and records the failure
 answer is bounded (`GATEWAY_WIRE_MAX_BYTES`, default 1048576): a `public` answer over the bound is
 cut and marked `complete: false`; an `account` answer over it keeps no structure (a cut document has
 none) and records `over-bound`. An answer that echoes a credential the gateway holds is withheld whole.
-The record is in the SQLite store and survives a restart. A recorder fault never takes a read down.
+The record is in the gateway's store (SQLite or Postgres — [GW-STORE](health.md#gw-store)) and survives a restart on the same store. A recorder fault never takes a read down.
 The `sha256` is the answer's digest as the vendor sent it.
 
 Unverified — expected to hold, no row yet: an `account` answer over the bound records `over-bound`;
 a recorder fault never takes a read down; the parsers, snapshots and views are unchanged; the sources
 `go-docs`, `openrouter-endpoints`, `openrouter-mcp-rankings` and `openrouter-mcp-benchmarks` record as
-described; a failed `go-limits` read records the failure as any source's does.
+described; a failed `go-limits` read records the failure as any source's does; a restart on a Postgres store keeps the record as a restart on the SQLite file does ([GW-STORE](health.md#gw-store)); a restart onto the `memory` [store mode](../glossary.md#store-mode) forgets the record, as that store forgets the sessions ([GW-HEALTH](health.md#gw-health)).
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)** — every world's gateway starts from the Go
 catalog's fakes; the codex usage fake answers the observed shape (synthetic values, dummy identity — the codex credential's account id is `dummy-account`).
 
 #### A read's answer is kept
 
-Legend: `read` = the answer the fake gives at the stated time; `credential_sent` = the credential the
+Legend: `read` = the answer the fake gives at the stated time (`no allowlist (GATEWAY_WIRE unset)` = no declarations file is read, so no key is allowlisted); `credential_sent` = the credential the
 read carries; `source_class?` = the class the source is recorded under; `stored?` = the record's bytes; `sha256?` = the record's digest; `fetched_at?` =
 the record's time.
 
@@ -97,20 +97,20 @@ the record's time.
 | a later answer replaces it | `go-models-dev` | `catalog-ok at T0, then catalog-trimmed at T0 + 21600 s` | none (no credential, no account header) | `public` | the later bytes | the later bytes' sha256 | `T0 + 21600 s` |
 | a shape the parser refuses is still recorded ⚖ | `go-models-dev` | `catalog-malformed at T0` | none (no credential, no account header) | `public` | the malformed bytes | their sha256 | `T0` |
 | the Go limits read's bytes are kept verbatim | `go-limits` | `limits-ok at T0` | none (no credential, no account header) | `public` | the fake's bytes, byte-identical | the bytes' sha256 | `T0` |
-| an account read keeps its structure and no string value ⚖ | `codex-usage` | `the observed usage shape at T0` | the codex bearer and account header | `account` | every key, number and boolean; every string `{"len": n}` | the raw bytes' sha256 | `T0` |
+| an account read keeps its structure and no string value ⚖ | `codex-usage` | `the observed usage shape at T0, no allowlist (GATEWAY_WIRE unset)` | the codex bearer and account header | `account` | every key, number and boolean; every string `{"len": n}` | the raw bytes' sha256 | `T0` |
 
 #### A failed read, a bound, a restart
 
 Legend: `max_bytes` = the recorder's bound; `last_ok?` = the kept answer's bytes; `last_error?` = the
 failure recorded beside it; `complete?` = whether the kept answer is whole (a source with no kept
-answer is whole).
+answer is whole). `restart at <time> on the same store (a SQLite file)` = the gateway is closed and a new one starts at that time on the same `GATEWAY_DB` file — the `pvc` store mode's shape.
 
 | description | source | read | max_bytes | last_ok? | last_error? | complete? |
 |---|---|---|---|---|---|---|
 | a failed read keeps the last good answer and records the failure beside it ⚖ | `go-models-dev` | `catalog-ok at T0, then catalog-503 at T0 + 60 s` | `1048576` | T0's bytes | status 503 at the later time | `true` |
 | an unreachable vendor records no bytes | `go-models-dev` | `catalog-down at T0` | `1048576` | none | unreachable | `true` |
 | an answer over the bound is cut and says so ⚖ | `go-models-dev` | `catalog-ok at T0` | `600` | the first 600 bytes | none | `false` |
-| a record survives a restart | `go-models-dev` | `catalog-ok at T0, restart at T0 + 3600 s` | `1048576` | T0's bytes | none | `true` |
+| a record survives a restart | `go-models-dev` | `catalog-ok at T0, restart at T0 + 3600 s on the same store (a SQLite file)` | `1048576` | T0's bytes | none | `true` |
 
 #### The credential never lands in a record
 
@@ -133,7 +133,7 @@ the number of the stored record's fields (body included) that contain the Go key
 Legend: `keep_keys` = the source's allowlist in the declarations file; `answer` = what the fake upstream
 answers (a parenthesis after the JSON says what the row needs known about a value: `credential-shaped,
 held by no rail` = it matches a [GW-REDACT](sessions.md#gw-redact) credential pattern and is no
-credential of the world's); `stored?` = the record's bytes; `load?` = whether the declarations load (`—` = no file is read).
+credential of the world's); `stored?` = the record's bytes; `load?` = whether the declarations load (`—` = no file is read). Every row's answer is read on the `codex` rail, whose account id is `dummy-account`: by the declared `codex-models` probe ([GW-WIRE-PROBE](#gw-wire-probe)), whose allowlist `keep_keys` is — except the row whose `keep_keys` cell names source `codex-usage`, where no declarations file is read and the answer is the codex usage poll's.
 
 | description | keep_keys | answer | stored? | load? |
 |---|---|---|---|---|
@@ -147,7 +147,7 @@ credential of the world's); `stored?` = the record's bytes; `load?` = whether th
 #### What an allowlist may not name
 
 Legend: `keep_keys` = the allowlist in the declarations file; `load?` = whether the declarations load. The
-floor is the observed identity fields and anything token-, cookie-, secret-, password-, credential-,
+floor is the observed identity fields (`email`, `account_id`, `user_id`) and anything token-, cookie-, secret-, password-, credential-,
 authorization- or email-named ⚖.
 
 | description | keep_keys | load? |
