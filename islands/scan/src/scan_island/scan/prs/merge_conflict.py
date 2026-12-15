@@ -64,7 +64,7 @@ def decide(repo: str, pr: dict, worker: str, facts: dict) -> str | None:
     blocked = "agent/blocked" in names
     if pr["reviewDecision"] != "CHANGES_REQUESTED":
         return f"report merge-conflict-blocked {repo}#{n}" if blocked else held(repo, pr, facts) or unit
-    if blocked:
+    if blocked or pr["headRefName"].startswith("goal/"):
         return None
     probe = renovate.commit_probe(repo, n, "commits,reviews", review_reflex.COMMIT_REVIEW_PROBE)
     if probe is None:

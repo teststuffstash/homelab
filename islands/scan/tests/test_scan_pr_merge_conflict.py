@@ -44,13 +44,15 @@ SOURCE_READ = f"api repos/{REPO}/issues/3491"
 COMMENTS_READ = f"api repos/{REPO}/issues/3557/comments?per_page=100"
 
 
-def build(author, labels, review_decision, newest_content_commit, body_last_edited, fault) -> World:
+def build(author, labels, review_decision, newest_content_commit, body_last_edited, fault, head="as recorded") -> World:
     w = World("pr-board")
     i = entry_index(w)
     if author == "worker":
         w.set(LIST, (i, "author", "login"), WORKER)
     elif author != "as recorded":
         w.set(LIST, (i, "author", "login"), ticks(author)[0])
+    if head != "as recorded":
+        w.set(LIST, (i, "headRefName"), ticks(head)[0])
     if labels != "as recorded":
         first = w.get(LIST, (i, "labels", 0))
         w.set(LIST, (i, "labels"), [{**first, "name": name} for name in ticks(labels)])
@@ -75,9 +77,9 @@ def run(w: World):
 
 @rule("SCAN-CLAUSE-PR")
 @pytest.mark.parametrize(", ".join(NAMES), [p for p in ROWS])
-def test_merge_conflict_entry(world, author, labels, review_decision, newest_content_commit, body_last_edited, fault, expected_line, expected_exit):
+def test_merge_conflict_entry(world, author, head, labels, review_decision, newest_content_commit, body_last_edited, fault, expected_line, expected_exit):
     assert world == "pr-board"
-    r = run(build(author, labels, review_decision, newest_content_commit, body_last_edited, fault))
+    r = run(build(author, labels, review_decision, newest_content_commit, body_last_edited, fault, head))
     assert r.rc == int(expected_exit), r.stdout + r.stderr
     if expected_line == "unreadable":
         assert r.stdout == ""
@@ -96,7 +98,7 @@ def _state(description: str):
 
 def _run_row(description: str, extra=None):
     v = _state(description)
-    w = build(*v[1:7])
+    w = build(v[1], *v[3:8], v[2])
     if extra:
         extra(w)
     return run(w)
@@ -128,6 +130,15 @@ def test_nothing_newer_makes_four_calls():
 
 def test_cr_blocked_label_makes_the_list_read_only():
     assert len(_run_row("⚖ cr-blocked-label").argvs) == 1
+
+
+@pytest.mark.parametrize("description", ["⚖ cr-assembly-head", "⚖ cr-assembly-head-no-read"])
+def test_a_changes_requested_assembly_pull_request_makes_the_list_read_only(description):
+    assert len(_run_row(description).argvs) == 1
+
+
+def test_an_assembly_pull_request_that_is_not_changes_requested_makes_the_reads_of_conflict_unit():
+    assert _heads(_run_row("⚖ assembly-head-not-cr")) == _heads(_run_row("conflict-unit"))
 
 
 @pytest.mark.parametrize("description", ["not-the-workers", "⚖ cr-seat-authored", "renovate-authored", "⚖ error-label", "⚖ arbitrate-label"])
