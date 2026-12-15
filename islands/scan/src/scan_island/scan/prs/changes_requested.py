@@ -8,7 +8,7 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in 
 request's source issue, or that issue is open and `agent/blocked` — `report changes-requested-worker-live|
 changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>`, or, while the pull
 request carries an unresolved `blocked-on:` marker, `report changes-requested-blocked-on <owner/repo>#<n> <marker>`, or, when its last
-completed round pushed nothing, `report changes-requested-noop-round <owner/repo>#<n>` — or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
+completed round pushed nothing, `report changes-requested-noop-round <owner/repo>#<n>` or, for the first such round since a directive, `report changes-requested-noop-rerun <owner/repo>#<n> round=<k>` — or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
 (an unreadable facts file or open list stops the entry before any line). Writes nothing to GitHub.
 """
 

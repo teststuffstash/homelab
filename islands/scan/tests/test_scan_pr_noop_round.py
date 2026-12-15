@@ -12,6 +12,7 @@ import re
 import pytest
 
 from scan_island.grammar import events
+from scan_island.scan.prs import noop
 
 from .page import params, tables, ticks
 from .rules import SPECS, rule
@@ -23,6 +24,7 @@ QUESTION = "Does a no-op round hold a changes-requested unit?"
 NAMES, ROWS = params(tables(SPECS / "scan-decision.md"), QUESTION)
 AUTHORS = {"a Bot": ("Bot", "NONE"), "a collaborator": ("User", "COLLABORATOR"), "an outsider": ("User", "NONE")}
 NOOP = f"report changes-requested-noop-round {REPO}#3147"
+RERUN = f"report changes-requested-noop-rerun {REPO}#3147 round=2"
 
 
 def _at(hhmm: str) -> str:
@@ -34,7 +36,7 @@ def _events(first_line: str, named: str) -> str:
     lines = [first_line]
     for event in named.split(", "):
         kind, hhmm = event.split(" ")
-        assert kind in ("stats", "arbitrate"), event
+        assert kind in ("stats", "arbitrate", "noop-rerun"), event
         ts = _at(hhmm)
         lines.append(f"- `{ts}` · run stats <!-- agent-event kind={kind} ts={ts} -->")
     return "\n".join(lines)
@@ -96,9 +98,9 @@ def _row(description: str):
     return noop_run(*next(p for p in ROWS if p.id == description).values[1:7])
 
 
-def test_the_table_holds_both_lines():
+def test_the_table_holds_the_three_lines():
     lines = [p.values[7] for p in ROWS]
-    assert f"`{NOOP}`" in lines and "`unit changes-requested|homelab|pr-3147 master`" in lines
+    assert f"`{NOOP}`" in lines and f"`{RERUN}`" in lines and "`unit changes-requested|homelab|pr-3147 master`" in lines
 
 
 def test_the_recorded_comment_is_a_collaborators_and_counts_as_nothing():
@@ -108,11 +110,30 @@ def test_the_recorded_comment_is_a_collaborators_and_counts_as_nothing():
     assert not body.startswith(("<!-- agent-summary -->", "ARBITRATE")) and "Agent run stats" not in body
 
 
-@pytest.mark.parametrize("description", ["⚖ two-rounds-no-push", "no-round", "⚖ ruled-since", "⚖ directive-of-an-outsider"])
+@pytest.mark.parametrize(
+    "description",
+    ["⚖ two-rounds-no-push", "no-round", "⚖ ruled-since", "⚖ directive-of-an-outsider", "⚖ directive-before-the-round", "⚖ rerun-spent"],
+)
 def test_the_check_makes_no_read_after_the_comments_read(description):
     r = _row(description)
     heads = _heads(r)
     assert heads[-1] == COMMENTS_READ and heads.count(COMMENTS_READ) == 1
+
+
+def test_a_directive_is_not_looked_for_on_the_source_issue():
+    r = noop_run("as recorded", "`Closes #3491`", "empty", "`summary: stats 08:00, stats 09:00`", "none", "none")
+    assert r.stdout == NOOP + "\n"
+    assert _heads(r)[-2:] == [f"api repos/{REPO}/issues/3491", COMMENTS_READ]
+
+
+def test_the_round_of_a_re_run_counts_the_comments_that_hold_run_stats():
+    comment = {"body": "🤖 Agent run stats", "created_at": "2026-11-10T08:00:00Z", "user": {"type": "Bot"}, "author_association": "NONE"}
+    directive = {**comment, "body": "ARBITRATE: push the fix", "created_at": "2026-11-10T08:30:00Z"}
+    later = {**comment, "created_at": "2026-11-10T09:00:00Z"}
+    assert noop.hold(REPO, 3147, "changes-requested", [comment, directive, later], "") == RERUN
+    assert noop.hold(REPO, 3147, "changes-requested", [comment, {**directive, "body": "ARBITRATED"}, later], "") == RERUN
+    unsigned = {**directive, "user": {"type": "User"}}
+    assert noop.hold(REPO, 3147, "changes-requested", [comment, unsigned, later], "") == NOOP
 
 
 def test_the_event_reader_reads_a_summary_comment_only():
