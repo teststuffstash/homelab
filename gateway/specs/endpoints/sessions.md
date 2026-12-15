@@ -307,6 +307,8 @@ A boot refresh that does not come back `ok` still derives from the stored snapsh
 
 #### The policy without the priced rails' lists
 
+The subscription rail's list stays required: its derivation candidates are the policy's ids ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), so the loader refuses a policy without `rails.anthropic.models`, naming it; the priced rails' lists are optional and order nothing.
+
 | description | policy | load? |
 |---|---|---|
 | a policy with the lists loads; they order nothing | policy-default | ok |
