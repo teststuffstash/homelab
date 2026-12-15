@@ -4,7 +4,7 @@ A **world** is a named, recorded state of a surface the sitting talks to: expect
 function of (identity, world). Worlds are mined from the live surface, never invented
 ([../../../README.md](../../../README.md) §Built from the specs, never copied). Most of
 [access.md](../access.md)'s rows run over **the declared records** at the commit under test (the rulesets, the sitting's workflow manifest and every manifest that reads its App's Secrets, the mint sites of the sitting's token and of its read-only source token, the App declaration, the gateway policy, the transcripts Workspace, the egress policy, the launcher's LIVE READS block, the selector's island table and the facts files `docs/intake/<island>.md`) — read in place,
-no copy here. This directory holds only the GitHub answers.
+no copy here. This directory holds only the recorded answers: GitHub's, and the cluster's claims list.
 
 ## create-ref-refused-2026-11-22
 
@@ -40,3 +40,23 @@ gh api -X DELETE repos/teststuffstash/homelab/git/refs/heads/goal/0-access-probe
 
 A `422` instead means a rule refuses the creation again: record THAT answer as the world and
 re-open the fix.
+
+## claims-2026-12-15
+
+[`claims-2026-12-15.json`](claims-2026-12-15.json) — the cluster's answer to
+`kubectl get agentstacks.platform.teststuff.net -o json`, read by the intake island's scheduled
+sitting of 2026-12-15 from its pod, as ServiceAccount `island-intake` (the read
+`scripts/claims-read.sh` makes). It supplies the claims file of a row that names it: four stacks —
+`circles` (repos `circles-iac`, `circles`), `oracle` (`oracle-iac`, `allure-behavior-snippets`,
+`oracle-fleet`), `platform` (`agent-runtime`, `agent-coordinator`, `homelab`,
+`openrouter-operator`) and `sleep` (`sleep-iac`, `snore-recorder`, `sleep-tracking`). One repo
+declares an island: `oracle-fleet` of stack `oracle`, with `intake.facts: docs/intake.md`. No
+other repo has an `intake` entry.
+
+⚖ The file keeps of each claim only what the selector reads — the stack's name, each repo's name
+and its `intake` entry — plus `apiVersion`, `kind` and `metadata.resourceVersion`; the file's
+`provenance` lists what was left out. The alternative records the whole answer (110399 bytes: every
+stack's models, budgets and policies), which no row reads and which a later claim edit would date.
+
+To record a new one, from a sitting's pod: `kubectl get agentstacks.platform.teststuff.net -o json`,
+cut to the same keys.
