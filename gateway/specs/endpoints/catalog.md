@@ -1149,7 +1149,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
   **retired** (the view's `manual.retired`) — the file cannot shadow real evidence. A candidate row
   scored from one says so: `score_source: manual` with `score_source_url` and `score_read_at`
   (optional row keys, absent on a feed-scored row). The join stays the rule below: a manual id is
-  one more AA id it runs over, never a policy-id → row pair. The file is strict — every row carries exactly
+  one more AA id it runs over, never a policy-id → row pair. A top-level key beginning with `_` is a comment and is ignored; any other unknown top-level key is refused ⚖ (so the committed file's `_comment` loads). The file is strict — every row carries exactly
   the row keys: a `vendor/model` id no other row repeats, at least one score (each a number in
   [0, 100] or null), its https source url, the day it was read (`YYYY-MM-DD`) and a non-empty
   note; an unknown key at either level, or a row short of that, and the whole file is refused and
