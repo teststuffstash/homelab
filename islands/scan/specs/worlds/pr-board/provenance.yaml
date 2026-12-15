@@ -121,3 +121,8 @@ writes:
     method: "gh"
     path: "pr merge {pull_number} --repo teststuffstash/homelab --auto --squash"
     exit: 0
+  - op: "update-comment"
+    method: "PATCH"
+    path: "repos/teststuffstash/homelab/issues/comments/{comment_id}"
+    operation_id: "issues/update-comment"
+    statuses: ["200"]

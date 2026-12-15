@@ -1,0 +1,106 @@
+{
+  "provenance": {
+    "recorded_at": "2026-12-15T05:46:57Z",
+    "source": "the intake island's scheduled sitting of 2026-12-15, from its pod: `kubectl get agentstacks.platform.teststuff.net -o json` (the read of `islands/intake/scripts/claims-read.sh`)",
+    "identity": "ServiceAccount `island-intake` in namespace `agent-coordinator` (ClusterRole `island-intake-read`)",
+    "captured": "the answer had 4 items (110399 bytes). Kept: the list's `apiVersion` and `kind`; of each item `apiVersion`, `kind`, `metadata.name`, `metadata.resourceVersion`, and of each entry of `spec.repos` its `name` and, where the claim has one, its `intake`. Every other key is left out: the selector reads none of them. Nothing is added or reordered."
+  },
+  "request": {
+    "command": "kubectl get agentstacks.platform.teststuff.net -o json"
+  },
+  "response": {
+    "body": {
+      "apiVersion": "v1",
+      "kind": "List",
+      "items": [
+        {
+          "apiVersion": "platform.teststuff.net/v1alpha1",
+          "kind": "AgentStack",
+          "metadata": {
+            "name": "circles",
+            "resourceVersion": "159399389"
+          },
+          "spec": {
+            "repos": [
+              {
+                "name": "circles-iac"
+              },
+              {
+                "name": "circles"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "platform.teststuff.net/v1alpha1",
+          "kind": "AgentStack",
+          "metadata": {
+            "name": "oracle",
+            "resourceVersion": "159399404"
+          },
+          "spec": {
+            "repos": [
+              {
+                "name": "oracle-iac"
+              },
+              {
+                "name": "allure-behavior-snippets"
+              },
+              {
+                "name": "oracle-fleet",
+                "intake": {
+                  "facts": "docs/intake.md"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "platform.teststuff.net/v1alpha1",
+          "kind": "AgentStack",
+          "metadata": {
+            "name": "platform",
+            "resourceVersion": "159399388"
+          },
+          "spec": {
+            "repos": [
+              {
+                "name": "agent-runtime"
+              },
+              {
+                "name": "agent-coordinator"
+              },
+              {
+                "name": "homelab"
+              },
+              {
+                "name": "openrouter-operator"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "platform.teststuff.net/v1alpha1",
+          "kind": "AgentStack",
+          "metadata": {
+            "name": "sleep",
+            "resourceVersion": "159399395"
+          },
+          "spec": {
+            "repos": [
+              {
+                "name": "sleep-iac"
+              },
+              {
+                "name": "snore-recorder"
+              },
+              {
+                "name": "sleep-tracking"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

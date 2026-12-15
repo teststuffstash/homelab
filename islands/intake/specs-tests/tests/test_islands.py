@@ -1,11 +1,12 @@
-"""specs/islands.md — one rule()-labelled case per proven row (LIST, RESOLVE); every case runs the real script.
+"""specs/islands.md — one rule()-labelled case per row (LIST, RESOLVE, CLAIMS); every case runs the real script.
 
-INTAKE-ISLANDS-CLAIMS has no case: it lands unproven. Expected values are literals, each read off the
-page's row (the comment names it).
+Expected values are literals, each read off the page's row (the comment names it). A CLAIMS case takes its
+claims file from the recorded world specs/worlds/claims-2026-12-15.json, or writes the one its row states.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -164,4 +165,137 @@ def test_stack_name_without_claims(desc: str) -> None:
     assert r.stdout == ""
     assert r.stderr.splitlines() == ["intake-select: island 'alpha/alpha-app' is a stack island — it needs "
                                      "--claims <file>"]
+    assert r.returncode == 2
+
+
+# ── INTAKE-ISLANDS-CLAIMS ──────────────────────────────────────────────────────────────────────
+
+WORLD = decl.REPO / "islands" / "intake" / "specs" / "worlds" / "claims-2026-12-15.json"
+# Legend `alpha-beta`: a claims list in the shape of the recorded answer, beta before alpha.
+ALPHA_BETA = {"apiVersion": "v1", "kind": "List", "items": [
+    {"apiVersion": "platform.teststuff.net/v1alpha1", "kind": "AgentStack", "metadata": {"name": "beta"},
+     "spec": {"repos": [{"name": "beta-web", "intake": {"facts": "docs/intake.md"}},
+                        {"name": "beta-svc", "intake": {"facts": "docs/intake/facts.md"}}]}},
+    {"apiVersion": "platform.teststuff.net/v1alpha1", "kind": "AgentStack", "metadata": {"name": "alpha"},
+     "spec": {"repos": [{"name": "alpha-iac"},
+                        {"name": "alpha-app", "intake": {"facts": "docs/intake.md"}}]}}]}
+NO_CLAIM = ("intake-select: island '{0}' resolves to nothing — no claim declares repos[].intake.facts "
+            "under that stack/repo name")
+
+
+def _world_claims(tmp_path: Path) -> str:
+    """The claims file of world claims-2026-12-15: the recorded answer's body, written whole."""
+    f = tmp_path / "claims.json"
+    f.write_text(json.dumps(json.loads(WORLD.read_text(encoding="utf-8"))["response"]["body"]), encoding="utf-8")
+    return str(f)
+
+
+def _alpha_beta(tmp_path: Path) -> str:
+    f = tmp_path / "claims.json"
+    f.write_text(json.dumps(ALPHA_BETA), encoding="utf-8")
+    return str(f)
+
+
+def _platform_names() -> str:
+    """What --list-islands prints in the checkout without --claims."""
+    r = run.script(SELECT, "--list-islands")
+    assert r.returncode == 0 and r.stdout
+    return r.stdout
+
+
+@pytest.mark.parametrize("desc", [pytest.param("recorded-claims-list", marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="recorded-claims-list")])
+def test_recorded_claims_list(desc: str, tmp_path: Path) -> None:
+    # row recorded-claims-list.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--list-islands", "--claims", _world_claims(tmp_path))
+    assert r.stdout == _platform_names() + "oracle/oracle-fleet\n"
+    assert r.stderr == ""
+    assert r.returncode == 0
+
+
+@pytest.mark.parametrize("desc", [pytest.param("recorded-stack-island", marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="recorded-stack-island")])
+def test_recorded_stack_island(desc: str, tmp_path: Path) -> None:
+    # row recorded-stack-island.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--resolve", "--island", "oracle/oracle-fleet", "--claims", _world_claims(tmp_path),
+                   env={"ORG": ""})
+    assert r.stdout == ('{"island":"oracle/oracle-fleet","kind":"stack","repo":"teststuffstash/oracle-fleet",'
+                        '"facts":"docs/intake.md"}\n')
+    assert r.stderr == ""
+    assert r.returncode == 0
+
+
+@pytest.mark.parametrize("desc", [pytest.param("platform-stack-declares-no-island",
+                                               marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="platform-stack-declares-no-island")])
+def test_platform_stack_declares_no_island(desc: str, tmp_path: Path) -> None:
+    # row platform-stack-declares-no-island.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--resolve", "--island", "platform/homelab", "--claims", _world_claims(tmp_path))
+    assert r.stdout == ""
+    assert r.stderr.splitlines() == [NO_CLAIM.format("platform/homelab")]
+    assert r.returncode == 2
+
+
+@pytest.mark.parametrize("desc", [pytest.param("claimed-islands-after-the-platform's",
+                                               marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="claimed-islands-after-the-platform's")])
+def test_claimed_islands_after_the_platforms(desc: str, tmp_path: Path) -> None:
+    # row claimed-islands-after-the-platform's.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--list-islands", "--claims", _alpha_beta(tmp_path))
+    assert r.stdout == _platform_names() + "alpha/alpha-app\nbeta/beta-svc\nbeta/beta-web\n"
+    assert r.stderr == ""
+    assert r.returncode == 0
+
+
+@pytest.mark.parametrize("desc", [pytest.param("claims-file-not-a-list", marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="claims-file-not-a-list")])
+def test_claims_file_not_a_list(desc: str, tmp_path: Path) -> None:
+    # row claims-file-not-a-list.
+    allure.dynamic.title(desc)
+    f = tmp_path / "claims.json"
+    f.write_text("not json\n", encoding="utf-8")
+    r = run.script(SELECT, "--list-islands", "--claims", str(f))
+    assert r.stdout == _platform_names()
+    assert r.stderr.splitlines() == [f"intake-select: --claims {f} is unreadable or not a claims list"]
+    assert r.returncode == 2
+
+
+@pytest.mark.parametrize("desc", [pytest.param("stack-island", marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="stack-island")])
+def test_stack_island(desc: str, tmp_path: Path) -> None:
+    # row stack-island.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--resolve", "--island", "alpha/alpha-app", "--claims", _alpha_beta(tmp_path),
+                   env={"ORG": ""})
+    assert r.stdout == ('{"island":"alpha/alpha-app","kind":"stack","repo":"teststuffstash/alpha-app",'
+                        '"facts":"docs/intake.md"}\n')
+    assert r.stderr == ""
+    assert r.returncode == 0
+
+
+@pytest.mark.parametrize("desc", [pytest.param("org-from-the-environment", marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="org-from-the-environment")])
+def test_org_from_the_environment(desc: str, tmp_path: Path) -> None:
+    # row org-from-the-environment.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--resolve", "--island", "beta/beta-svc", "--claims", _alpha_beta(tmp_path),
+                   env={"ORG": "otherorg"})
+    assert r.stdout == ('{"island":"beta/beta-svc","kind":"stack","repo":"otherorg/beta-svc",'
+                        '"facts":"docs/intake/facts.md"}\n')
+    assert r.stderr == ""
+    assert r.returncode == 0
+
+
+@pytest.mark.parametrize("desc", [pytest.param("repo-without-the-field", marks=rule("INTAKE-ISLANDS-CLAIMS"),
+                                               id="repo-without-the-field")])
+def test_repo_without_the_field(desc: str, tmp_path: Path) -> None:
+    # row repo-without-the-field.
+    allure.dynamic.title(desc)
+    r = run.script(SELECT, "--resolve", "--island", "alpha/alpha-iac", "--claims", _alpha_beta(tmp_path))
+    assert r.stdout == ""
+    assert r.stderr.splitlines() == [NO_CLAIM.format("alpha/alpha-iac")]
     assert r.returncode == 2

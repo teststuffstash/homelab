@@ -1,4 +1,4 @@
-"""The goal-ancestor walk — LAUNCH-PREFLIGHT-GOAL-BUDGET, "The walk" and "A chain the row states" (specs/dispatch.md).
+"""The goal-ancestor walk — LAUNCH-PREFLIGHT-GOAL-BUDGET, "The walk", "A chain the row states" and "What a parent read answers" (specs/dispatch.md).
 
 `walk(repo, n, read, parse)` climbs the dispatched issue's native parent chain and answers a `Walk`
 (the issue the card reads, whether the budget gate reads it, the ancestors climbed past), a
@@ -6,17 +6,26 @@
 <ref>`) or a `Deferral` (exit 0 and the one line of `UNREADABLE_LINE`) for a parent read that fails.
 `read(call)` answers the parsed JSON of one parent read, or None when the issue has no parent, and
 raises when the read fails; `parse(key, ref, body)` answers `(exit code, stdout, stderr)` of the one
-parser. It prints nothing and ends no process.
+parser.
 
-Not built here (no row decides them): calling the walk from a pre-flight; an answer of a parent read
-that is not an issue; a parent in another repo (every call uses the dispatched issue's `repo`); a
-bound on the walk; a refusal for a malformed machine block on the `task/goal` ancestor itself (the
-label answers before the parser is called on that body); and a parser that cannot be started or
-exits with another code than 0 or 2 (its `out` is read as after exit 0).
+`parent_answer(status, body)` reads the HTTP answer of one parent read: it answers the parent (status
+200 and a body that is a JSON object with a whole number as its `number` and a list as its `labels`),
+or None for GitHub's answer that the issue has no parent (status 404 and a JSON object whose `message`
+is `NO_PARENT_MESSAGE`), and raises `ParentReadFailed` for every other answer. `parent_read(get)`
+answers a `read` for `walk`: `get(call)` answers `(status, body)` of the call and raises when the call
+gets no HTTP answer. The module prints nothing and ends no process.
+
+Not built here (no row decides them): sending a parent read to GitHub (`get` is the caller's); calling
+the walk from a pre-flight; a parent whose label is not an object or that has no `body`; a parent in
+another repo (every call uses the dispatched issue's `repo`); a bound on the walk; a refusal for a
+malformed machine block on the `task/goal` ancestor itself (the label answers before the parser is
+called on that body); and a parser that cannot be started or exits with another code than 0 or 2 (its
+`out` is read as after exit 0).
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -25,11 +34,39 @@ from launch.directive import Deferral
 
 UNREADABLE_LINE = "→ dispatch deferred — parent issue unreadable ({call}), cannot walk to the goal — the next pass retries"
 
+NO_PARENT_MESSAGE = "No parent issue found"
+
 Parse = Callable[[str, str, str], tuple[int, str, str]]
 
 
 def parent_call(repo: str, n: int) -> str:
     return f"GET /repos/{repo}/issues/{n}/parent"
+
+
+class ParentReadFailed(Exception):
+    pass
+
+
+def parent_answer(status: int, body: str) -> dict[str, Any] | None:
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        raise ParentReadFailed from None
+    if status == 200 and isinstance(parsed, dict):
+        number = parsed.get("number")
+        if isinstance(number, int) and not isinstance(number, bool) and isinstance(parsed.get("labels"), list):
+            return parsed
+    if status == 404 and isinstance(parsed, dict) and parsed.get("message") == NO_PARENT_MESSAGE:
+        return None
+    raise ParentReadFailed
+
+
+def parent_read(get: Callable[[str], tuple[int, str]]) -> Callable[[str], dict[str, Any] | None]:
+    def read(call: str) -> dict[str, Any] | None:
+        status, body = get(call)
+        return parent_answer(status, body)
+
+    return read
 
 
 @dataclass(frozen=True)

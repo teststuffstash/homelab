@@ -166,3 +166,141 @@ def test_world_says():
         3429, "closed", "completed", "2026-11-29T21:16:49Z", False)
     assert (m["number"], m["state"], m["merged"], m["merged_at"]) == (3337, "closed", True, "2026-11-15T20:28:47Z")
     assert x["message"] == "Not Found"
+
+
+Q = 'repo:o/r is:issue in:body "retro-finding:rf-1"'
+Q_CALL = "search/issues?q=repo%3Ao%2Fr+is%3Aissue+in%3Abody+%22retro-finding%3Arf-1%22&per_page=100"
+SUBS = "/repos/o/r/issues/7/sub_issues"
+P100 = {"per_page": "100"}
+
+
+def test_record_sub_issues():
+    run, calls = fake({("api", "-i", "repos/o/r/issues/7/sub_issues?per_page=100"): (0, HEAD + b"[]")})
+    q = dict(P100)
+    got = rg.record(SUBS, run, NOW, "t", q)
+    assert got["request"] == {"method": "GET", "path": SUBS, "query": P100}
+    assert (got["status"], got["body"]) == (200, "[]")
+    assert calls == [["api", "repos/o/r"], ["api", "-i", "repos/o/r/issues/7/sub_issues?per_page=100"]]
+    assert q == P100
+    assert worlds.parse(json.dumps(got))
+
+
+def test_record_search():
+    run, calls = fake({("api", "-i", Q_CALL): (0, HEAD + b'{"total_count": 0}')})
+    query = {"q": Q, "per_page": "100"}
+    got = rg.record("/search/issues", run, NOW, "t", query)
+    assert got["request"] == {"method": "GET", "path": "/search/issues", "query": query}
+    assert (got["status"], got["body"]) == (200, '{"total_count": 0}')
+    assert calls == [["api", "repos/o/r"], ["api", "-i", Q_CALL]]
+    assert worlds.parse(json.dumps(got))
+
+
+def _s(q, **kw):
+    return ("/search/issues", {"q": q, "per_page": "100", **kw})
+
+
+@pytest.mark.parametrize(
+    "path,query",
+    [
+        ("/repos/o/r/issues/7", P100),
+        (SUBS, {}),
+        (SUBS, {"per_page": "50"}),
+        (SUBS, {"per_page": "100", "page": "2"}),
+        ("/repos/o/r/pulls/7/sub_issues", P100),
+        ("/search/issues", {"q": Q}),
+        ("/search/issues", {"q": Q, "per_page": "50"}),
+        ("/search/issues", {"q": Q, "per_page": "100", "page": "2"}),
+        _s('is:issue "retro-finding:rf-1"'),
+        _s(Q + " repo:o/q"),
+        _s(Q + " org:o"),
+        _s(Q + " user:o"),
+        _s(Q + " owner:o"),
+        _s(Q + " ORG:o"),
+        _s(Q + " User:o"),
+        _s(Q + " (org:o)"),
+        _s(Q + " -org:o"),
+        _s(Q + "\torg:o"),
+        _s(Q + "\nis:open"),
+        _s(Q + " REPO:o/q"),
+        _s("(" + Q + ")"),
+        _s("REPO:o/r is:issue"),
+        _s('repo:o is:issue "retro-finding:rf-1"'),
+        ("/search/code", {"q": Q, "per_page": "100"}),
+    ],
+)
+def test_lookup_refused_without_a_call(path, query):
+    run, calls = fake({})
+    with pytest.raises(rg.Refused):
+        rg.record(path, run, NOW, "t", query)
+    assert calls == []
+
+
+def test_main_query(tmp_path, capsys):
+    run, _ = fake({("api", "-i", "repos/o/r/issues/7/sub_issues?per_page=100"): (0, HEAD + b"[]")})
+    out = tmp_path / "w" / "c.json"
+    base = ["--path", SUBS, "--out", str(out), "--recorded-by", "t"]
+    assert rg.main([*base, "--query", "per_page"], run) == 2
+    assert rg.main([*base, "--query", "per_page=100", "--query", "per_page=100"], run) == 2
+    assert not out.exists()
+    capsys.readouterr()
+    assert rg.main([*base, "--query", "per_page=100"], run) == 0
+    assert capsys.readouterr().out == "recorded c.json: 200\n"
+    e = worlds.load_path(out)
+    assert (e.status, e.body, e.request.query) == (200, "[]", {"per_page": "100"})
+
+
+LOOK = {
+    "marked-one": ("/search/issues", "FID", 200),
+    "marked-none": ("/search/issues", "NONE", 200),
+    "marked-down": ("/search/issues", "FID", None),
+    "children-some": (R + "/issues/3384/sub_issues", None, 200),
+    "children-none": (R + "/issues/3429/sub_issues", None, 200),
+    "children-missing": (R + "/issues/0/sub_issues", None, 404),
+    "children-down": (R + "/issues/3384/sub_issues", None, None),
+}
+FID = "rf-0000000000000000"
+
+
+def _search(fid):
+    return {"q": 'repo:teststuffstash/homelab is:issue in:body "retro-finding:' + fid + '"', "per_page": "100"}
+
+
+def test_lookup_entries():
+    assert sorted(p.stem for p in (worlds.WORLDS / "github-lookups").glob("*.json")) == sorted(LOOK)
+
+
+@pytest.mark.parametrize("name", sorted(LOOK))
+def test_lookup_entry(name):
+    path, kind, status = LOOK[name]
+    want = {"FID": _search(FID), "NONE": _search("rf-ffffffffffffffff"), None: {"per_page": "100"}}[kind]
+    e = worlds.load("github-lookups", name)
+    assert (e.surface, e.request.method) == ("github", "GET")
+    assert (e.request.path, e.request.query, e.status) == (path, want, status)
+    assert (e.body is None) == name.endswith("-down")
+    if e.body is not None:
+        json.loads(e.body)
+        assert re.search(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_", e.body) is None
+
+
+def _lbody(name):
+    return json.loads(worlds.load("github-lookups", name).body)
+
+
+def test_lookup_says():
+    from retro_island.accept_act import marker
+
+    one, none, some = _lbody("marked-one"), _lbody("marked-none"), _lbody("children-some")
+    assert (one["incomplete_results"], none["incomplete_results"]) == (False, False)
+    assert len(one["items"]) == one["total_count"] and len(none["items"]) == none["total_count"]
+    held = [i for i in one["items"] if marker(FID) in (i["body"] or "")]
+    assert [(i["number"], i["html_url"], "pull_request" in i) for i in held] == [
+        (4521, "https://github.com/teststuffstash/homelab/issues/4521", False)
+    ]
+    assert not [i for i in none["items"] if marker("rf-ffffffffffffffff") in (i["body"] or "")]
+    assert [(c["number"], c["id"]) for c in some][:4] == [
+        (3385, 6396378338), (3386, 6396378848), (3387, 6396379390), (3388, 6396379927)]
+    urls = [c["html_url"] for c in some]
+    assert "https://github.com/teststuffstash/homelab/issues/3385" in urls
+    assert "https://github.com/teststuffstash/homelab/issues/3429" not in urls
+    assert _lbody("children-none") == []
+    assert _lbody("children-missing")["message"] == "Not Found"
