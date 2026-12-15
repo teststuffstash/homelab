@@ -612,7 +612,7 @@ poll, probe and canary counters (every pod renders its own) and the wire probe's
 The store-derived gauges render on the leader only
 ([GW-METRICS §Store-derived gauges come from the leader](metrics.md#store-derived-gauges-come-from-the-leader)).
 
-**World: [policy-default](../worlds/README.md#policy-worlds)**. **Process A** and **process B** are two
+**World: [policy-default](../worlds/README.md#policy-worlds)**; the rows of [§A follower reads the leader's results](#a-follower-reads-the-leaders-results) name beside it the Go catalog behaviour the fake vendor answers a refresh with (`catalog-retired`, [worlds](../worlds/README.md#the-go-catalogs-fakes)). **Process A** and **process B** are two
 gateways, each with its own store client on ONE fresh Postgres database ([GW-STORE](#gw-store)) and its
 own lock connection, sharing the world's fakes, policy and clock (`sqlite` rows: process A alone on a
 SQLite file). The loops this world declares are four: `go-catalog`, `openrouter-catalog`, `reaper`,
@@ -620,10 +620,10 @@ SQLite file). The loops this world declares are four: `go-catalog`, `openrouter-
 
 #### Who leads
 
-Legend: `store` = the backend; `events` = what happens, in order — `A starts` = process A starts (its
-first attempt, then its loops if it leads); `B attempts` = one attempt by B (`×3` = three); `the server
-ends A's lock connection` = the server terminates the process serving A's lock connection (the shape of
-a vanished node or a failover; A's store connection is untouched); `A stops` = A shuts down;
+Legend: `store` = the backend; `events` = what happens, in order — `A starts` / `B starts` = that process starts (its
+first attempt, then its loops if it leads); `A attempts` / `B attempts` = one attempt by that process (`×3` = three); `the server
+ends A's lock connection` / `… B's lock connection` = the server terminates the process serving that process's lock connection (the shape of
+a vanished node or a failover; its store connection is untouched); `A stops` = A shuts down;
 `leaders?` = the processes that consider themselves the leader after the events (`none` = none);
 `loops_on_a?` / `loops_on_b?` = the loops running in A / B (`none` = no loop; `—` = there is no B).
 
@@ -657,7 +657,7 @@ fresh, the reaper sleeps its interval, no OpenRouter schedule and no re-probe ar
 but the row writes. The worker's body names `rail`, at T0 = 1800000000. Legend: `on_leader` = what A
 does first — `the Go catalog's config source refreshes against catalog-retired` = A's catalog refresh
 as its `go-catalog` loop runs it, the fake vendor no longer listing `deepseek-v4.1-flash` (the worker's
-opencode model; [worlds/README.md](../worlds/README.md)), at T0; `—` = nothing; `asked_on` = the process
+opencode model; [worlds/README.md](../worlds/README.md)), at T0; `—` = nothing (in an expected cell: the answer carries no such field); `asked_on` = the process
 the admission is asked of; `retry_after_s?` follows [sessions.md §Not in the catalog](sessions.md#not-in-the-catalog):
 the leader's last attempt (T0) + the refresh interval (21600) − now (T0).
 

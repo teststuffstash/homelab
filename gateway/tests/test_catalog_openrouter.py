@@ -55,6 +55,32 @@ def _models_cell(v: dict) -> str:
     return ", ".join({M: "M", G: "G"}.get(m, m) for m in sorted(v["models"])) or "none"
 
 
+def _cells_cell(v: dict) -> str:
+    """The `cells?` cell as the page spells it: the total, and for a two-model snapshot its terms (distinct providers per model)."""
+    total = v["cells"]["candidate"]
+    if len(v["models"]) < 2:
+        return str(total)
+    terms = {n: len({e["slug"] for e in v["models"][m]["endpoints"]}) for n, m in (("M", M), ("G", G))}
+    return f"{total} (M {terms['M']} providers + G {terms['G']} providers)"
+
+
+_MCP_SHAPES = {
+    "1 (the first initialize, which ends the refresh)": ["initialize"],
+    "2 (initialize + the first tools/call, whose result ends the refresh)": ["initialize", "list-daily-model-rankings"],
+    "2 (initialize + the first list-daily-model-rankings, parsed as it arrives)": ["initialize", "list-daily-model-rankings"],
+    "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)": ["initialize", "list-daily-model-rankings", "initialize",
+                                                                          "list-daily-model-rankings", "initialize", "list-benchmarks"],
+}
+
+
+def _mcp_calls_cell(expected: str, calls: list[dict]) -> str:
+    """The `mcp_calls?` cell: the count, and where a cell names the calls, the sequence it claims (the call's tool, or `initialize`)."""
+    seq = [c["method"] if c["method"] == "initialize" else (c["params"] or {}).get("name") for c in calls]
+    if expected in _MCP_SHAPES:
+        return expected if seq == _MCP_SHAPES[expected] else f"{len(seq)} {seq}"
+    return str(len(seq))
+
+
 def _endpoints(upstreams, cell: str) -> None:
     """The `endpoints` legend: `ok`; `<behaviour> for G` / `for M` / `for M and G`."""
     if cell == "ok":
@@ -70,11 +96,11 @@ def _verdicts(v: dict, model: str, slug: str) -> dict[str, dict]:
 
 # ── A refresh builds the snapshot ─────────────────────────────────────────────────────────────
 BUILD_ROWS = [
-    pytest.param("ok", "ok", "ok", "M, G", "8 (13 ranked, 8 benched)", 6, 15, 0,
+    pytest.param("ok", "ok", "ok", "M, G", "8 (13 ranked, 8 benched)", 6, "15 (M 8 providers + G 7 providers)", 0,
                  id="a first refresh: ranked ∩ benched, then the endpoints per candidate"),
-    pytest.param("ok", "endpoints-503 for G", "ok", "M", "8 (13 ranked, 8 benched)", 7, 8, 0,
+    pytest.param("ok", "endpoints-503 for G", "ok", "M", "8 (13 ranked, 8 benched)", 7, "8", 0,
                  id="a candidate whose endpoints read fails is absent; the refresh still lands ⚖"),
-    pytest.param("ok", "endpoints-null-uptime for G", "ok", "M, G", "8 (13 ranked, 8 benched)", 6, 15, 1,
+    pytest.param("ok", "endpoints-null-uptime for G", "ok", "M, G", "8 (13 ranked, 8 benched)", 6, "15 (M 8 providers + G 7 providers)", 1,
                  id="an endpoint without an uptime figure does not fail its model's parse ⚖"),
 ]
 
@@ -96,14 +122,16 @@ async def test_refresh_builds_the_snapshot(gw, app, upstreams, mcp_answer, endpo
             expected_models={"expected": expected_models, "actual": _models_cell(v)},
             expected_candidates={"expected": expected_candidates, "actual": candidates},
             expected_unreadable={"expected": expected_unreadable, "actual": v["endpoint_failures"]},
-            expected_cells={"expected": expected_cells, "actual": v["cells"]["candidate"]},
+            expected_cells={"expected": expected_cells, "actual": _cells_cell(v)},
             expected_uptime_null={"expected": expected_uptime_null,
                                   "actual": sum(1 for m in v["models"].values() for e in m["endpoints"] if e["uptime_1d"] is None)},
             mcp_answer={"actual": mcp_answer}, endpoints={"actual": endpoints})
 
 
 PERMASLUG_ROWS = [
-    pytest.param("M-20260910 and M-20261017, both slices", "M, G", 9904923281600, 36555899534763,
+    pytest.param("M-20260910 and M-20261017, both slices", "M, G",
+                 "9904923281600 (M-20260910 8550881819200 + M-20261017 1354041462400)",
+                 "36555899534763 (M-20260910 32832415061947 + M-20261017 3723484472816)",
                  id="a dated permaslug joins its id: two stamps of one model are one candidate ⚖"),
 ]
 
@@ -118,12 +146,18 @@ async def test_permaslug_joins_id(gw, app, rankings, expected_models, expected_p
                              if r["model_permaslug"].startswith(M) and r["date"] == "2026-10-12"}) for s in ("programming", "tool_calling")}
         attach_json("the stamps of M in the latest week", stamps)
         assert stamps == {s: [f"{M}-20260910", f"{M}-20261017"] for s in stamps}
+        terms = {s: {r["model_permaslug"]: int(r["total_tokens"]) for r in json.loads((fixtures / f"rankings-{s}.json").read_text())["data"]
+                     if r["model_permaslug"].startswith(M) and r["date"] == "2026-10-12"} for s in ("programming", "tool_calling")}
+
+    def summed(s: str, total: int) -> str:
+        a, b = terms[s][f"{M}-20260910"], terms[s][f"{M}-20261017"]
+        return f"{total} (M-20260910 {a} + M-20261017 {b})"
     await or_refresh(app)
     v = await or_view(gw)
     verdict(f"models = {expected_models} · programming_tokens = {expected_programming_tokens} · tool_calling_tokens = {expected_tool_calling_tokens}",
             expected_models={"expected": expected_models, "actual": _models_cell(v)},
-            expected_programming_tokens={"expected": expected_programming_tokens, "actual": v["models"][M]["ranking"]["programming"]},
-            expected_tool_calling_tokens={"expected": expected_tool_calling_tokens, "actual": v["models"][M]["ranking"]["tool_calling"]},
+            expected_programming_tokens={"expected": expected_programming_tokens, "actual": summed("programming", v["models"][M]["ranking"]["programming"])},
+            expected_tool_calling_tokens={"expected": expected_tool_calling_tokens, "actual": summed("tool_calling", v["models"][M]["ranking"]["tool_calling"])},
             rankings={"actual": rankings})
 
 
@@ -176,13 +210,13 @@ async def test_other_bucket_never_ranked(gw, app, mcp, upstreams, rankings, benc
 
 # ── A failed read keeps the last good ─────────────────────────────────────────────────────────
 FAIL_ROWS = [
-    pytest.param("2", "503", "ok", "present", "fetch-failed", 2, 1, id="the MCP answers an error: fetch-failed, the last good kept"),
-    pytest.param("2", "down", "ok", "present", "fetch-failed", 2, 0, id="the MCP is unreachable: fetch-failed"),
-    pytest.param("2", "malformed", "ok", "present", "parse-failed", 2, 2, id="a tool result that is not JSON is a parse failure ⚖"),
-    pytest.param("2", "rankings-undated", "ok", "present", "parse-failed", 2, 2, id="rankings without dates are a parse failure"),
-    pytest.param("2", "ok", "endpoints-503 for M and G", "present", "implausible", 2, 6, id="every endpoints read failing keeps the last good"),
-    pytest.param("none", "benchmarks-empty", "ok", "present", "implausible", 0, 6, id="no benched candidate: implausible, nothing taken ⚖"),
-    pytest.param("none", "ok", "ok", "absent", "fetch-failed", 0, 0, id="no account key: fetch-failed, no MCP call"),
+    pytest.param("2", "503", "ok", "present", "fetch-failed", 2, "1 (the first initialize, which ends the refresh)", id="the MCP answers an error: fetch-failed, the last good kept"),
+    pytest.param("2", "down", "ok", "present", "fetch-failed", 2, "0", id="the MCP is unreachable: fetch-failed"),
+    pytest.param("2", "malformed", "ok", "present", "parse-failed", 2, "2 (initialize + the first tools/call, whose result ends the refresh)", id="a tool result that is not JSON is a parse failure ⚖"),
+    pytest.param("2", "rankings-undated", "ok", "present", "parse-failed", 2, "2 (initialize + the first list-daily-model-rankings, parsed as it arrives)", id="rankings without dates are a parse failure"),
+    pytest.param("2", "ok", "endpoints-503 for M and G", "present", "implausible", 2, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="every endpoints read failing keeps the last good"),
+    pytest.param("none", "benchmarks-empty", "ok", "present", "implausible", 0, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="no benched candidate: implausible, nothing taken ⚖"),
+    pytest.param("none", "ok", "ok", "absent", "fetch-failed", 0, "0", id="no account key: fetch-failed, no MCP call"),
 ]
 
 
@@ -208,7 +242,7 @@ async def test_failed_read_keeps_last_good(gw, app, mcp, mcp_transport, upstream
     verdict(f"outcome = {expected_outcome} · models = {expected_models} · mcp_calls = {expected_mcp_calls}",
             expected_outcome={"expected": expected_outcome, "actual": outcome},
             expected_models={"expected": expected_models, "actual": len(v["models"])},
-            expected_mcp_calls={"expected": expected_mcp_calls, "actual": len(mcp.calls)},
+            expected_mcp_calls={"expected": expected_mcp_calls, "actual": _mcp_calls_cell(expected_mcp_calls, mcp.calls)},
             last_good={"actual": last_good}, mcp_answer={"actual": mcp_answer}, endpoints={"actual": endpoints}, account_key={"actual": account_key})
 
 
@@ -244,9 +278,9 @@ async def test_fetch_sends(gw, app, mcp, mcp_answer, expected_calls, expected_au
 
 # ── Kept across a restart ─────────────────────────────────────────────────────────────────────
 RESTART_ROWS = [
-    pytest.param("T0 + 600 s", 600, 2, 15, 21000, 21000, id="a PVC store keeps the snapshot and the cells across a restart"),
-    pytest.param("T0 + 3600 s", 3600, 2, 15, 18000, 18000, id="a restart inside the interval refreshes nothing at start ⚖"),
-    pytest.param("T0 + 21600 s", 21600, 2, 15, 0, 60, id="a restart after the interval refreshes at start ⚖"),
+    pytest.param("T0 + 600 s", 600, 2, "15 (M 8 providers + G 7 providers)", 21000, 21000, id="a PVC store keeps the snapshot and the cells across a restart"),
+    pytest.param("T0 + 3600 s", 3600, 2, "15 (M 8 providers + G 7 providers)", 18000, 18000, id="a restart inside the interval refreshes nothing at start ⚖"),
+    pytest.param("T0 + 21600 s", 21600, 2, "15 (M 8 providers + G 7 providers)", 0, 60, id="a restart after the interval refreshes at start ⚖"),
 ]
 
 
@@ -267,7 +301,7 @@ async def test_restart(gw, app, clock, settings, policy, secrets, mcp_transport,
     verdict(f"age_s = {expected_age_s} · models = {expected_models} · cells = {expected_cells} · startup_delay = {expected_startup_delay} · retry_after_s = {expected_retry_after_s}",
             expected_age_s={"expected": expected_age_s, "actual": v["age_s"]},
             expected_models={"expected": expected_models, "actual": len(v["models"])},
-            expected_cells={"expected": expected_cells, "actual": v["cells"]["candidate"]},
+            expected_cells={"expected": expected_cells, "actual": _cells_cell(v)},
             expected_startup_delay={"expected": expected_startup_delay, "actual": second.or_delay},
             expected_retry_after_s={"expected": expected_retry_after_s, "actual": answer.get("retry_after_s")},
             defer={"expected": {"decision": "defer", "reason": "not-in-catalog"}, "actual": {k: answer.get(k) for k in ("decision", "reason")}},
@@ -314,6 +348,11 @@ def _recorded() -> dict[str, dict]:
             for r in fixture("benchmarks-aa.json")["data"]}
 
 
+def _indices_cell(model: str, row: dict) -> str:
+    """A benched row as the page spells it: the id and its three indices, a null as `null`."""
+    return f"`{model}`: " + ", ".join(f"`{k}` {'null' if row[k] is None else row[k]}" for k in ("intelligence", "coding", "agentic"))
+
+
 def _candidates_cell(v: dict) -> str:
     src = v["sources"]
     return f"{src['candidates']} ({src['ranking']['ranked']} ranked, {src['benchmarks']['rows']} benched)"
@@ -322,9 +361,9 @@ def _candidates_cell(v: dict) -> str:
 BENCHED_ROWS = [
     pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "8 ids, the unranked one among them",
                  id="every benched row is kept, ranked or not ⚖"),
-    pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "the unranked id: its `intelligence`, `coding`, `agentic` as the recorded answer gives them",
+    pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8",
                  id="a benched row outside the ranking is served with its three indices ⚖"),
-    pytest.param("ok", "8 (13 ranked, 8 benched)", "a recorded row with a null index: that index null, the others as given",
+    pytest.param("ok", "8 (13 ranked, 8 benched)", "`deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null",
                  id="an index the feed does not give stays null, never 0 ⚖"),
     pytest.param("ok", "8 (13 ranked, 8 benched)", "no dated permaslug and no `:variant` among the keys",
                  id="a row is keyed as the candidates are — the stamp stripped, a `:variant` under its family ⚖"),
@@ -341,11 +380,13 @@ async def test_benched_set_kept_whole(gw, app, mcp, mcp_answer, expected_candida
     got, rec = v["benchmarks"], _recorded()
     if expected_benchmarks.startswith("8 ids"):
         actual = "8 ids, the unranked one among them" if len(got) == 8 and UNRANKED_ID in got and UNRANKED_ID not in v["models"] else f"{sorted(got)}"
-    elif expected_benchmarks.startswith("the unranked id"):
-        actual = expected_benchmarks if got.get(UNRANKED_ID) == rec[UNRANKED_ID] and all(rec[UNRANKED_ID].values()) else f"{got.get(UNRANKED_ID)} vs {rec[UNRANKED_ID]}"
-    elif expected_benchmarks.startswith("a recorded row with a null"):
-        nulled = [m for m, r in rec.items() if None in r.values()]
-        actual = expected_benchmarks if nulled and all(got[m] == rec[m] for m in nulled) else f"{nulled}: {[got.get(m) for m in nulled]}"
+    elif expected_benchmarks.startswith(f"`{UNRANKED_ID}`"):
+        actual = _indices_cell(UNRANKED_ID, got[UNRANKED_ID]) if got.get(UNRANKED_ID) == rec[UNRANKED_ID] else f"{got.get(UNRANKED_ID)} vs {rec[UNRANKED_ID]}"
+    elif expected_benchmarks.startswith("`deepseek/deepseek-v4.1-flash`"):
+        named = "deepseek/deepseek-v4.1-flash"
+        nulled = [m for m, r in rec.items() if None in r.values()]  # every recorded row with a null index is kept as given; the cell names one
+        actual = (_indices_cell(named, got[named]) if named in nulled and all(got[m] == rec[m] for m in nulled)
+                  else f"{nulled}: {[got.get(m) for m in nulled]}")
     else:
         bad = [k for k in got if re.search(r"-\d{8}$", k) or re.search(r":(?!free$)", k)]
         actual = expected_benchmarks if not bad and set(got) == set(rec) else f"stamped/variant keys: {bad}; keys {sorted(got)}"
