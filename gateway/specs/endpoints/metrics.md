@@ -118,7 +118,7 @@ buckets included, by seven ⚖.
 
 **World: [policy-default](../worlds/README.md#policy-worlds)** with the upstream behaviour the
 `world` cell names ([worlds](../worlds/README.md#upstream-behaviours-fake-upstreams)); the provider
-rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot.
+rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot. The two Go-reading rows of [§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader) ride [policy-go](../worlds/README.md#policy-worlds) instead.
 Legend, shared by the tables below: `event` = what happened before the read (`none` = a fresh
 gateway; `a worker dispatched on opencode` = one `POST /sessions` for stack `platform`, role
 `worker`, admitted on the Go rail; `one openai call on <rail>` = a worker session on that rail,
@@ -349,7 +349,7 @@ Legend (above); `a worker admitted at tier light, a twin on both rails` = one `P
 for a worker, harness `opencode`, tier `light`, where the tier names one model on both the Go and
 the OpenRouter rail ([GW-MODEL-TIERS §The rail choice](catalog.md#the-rail-choice)); `the
 openrouter rail's policy models` = every id of `rails.openrouter.models`; `the endpoint snapshot's
-slugs, unattributed` = the snapshot's tag-base slugs plus `unattributed`; a `label` cell naming two
+slugs, unattributed` = the snapshot's tag-base slugs plus `unattributed`; a `family` cell naming two families reads the series of both, and a `label` cell naming two
 labels reads both.
 
 | description | world | event | family | label | values_within? |
@@ -407,8 +407,8 @@ Legend: `families` = the families to find — `the schema's, less the codex rail
 
 The release is read once at start ([GW-HEALTH](health.md#gw-health)) and rendered as an info series, so
 a query can join any family on it (`... * on (pod) group_left (release) gateway_build_info`) and select
-the samples since a release started serving. Legend: `GATEWAY_RELEASE` as on the
-[health page](health.md#the-answer-names-the-running-release); `series` = the sample line read from
+the samples since a release started serving. Legend: `GATEWAY_RELEASE` = the environment variable the release is read from at start, as on the
+[health page](health.md#the-answer-names-the-running-release) (`unset` = the variable is not set; an unset value and a value that is not tag-shaped both read `unknown`); `series` = the sample line read from
 `GET /metrics` on a fresh gateway; `value?` = its value.
 
 | description | world | GATEWAY_RELEASE | series | value? |
@@ -456,7 +456,7 @@ pods reading one store would otherwise render one value twice, so `sum()` over p
 (and the alternative, `max()` in every query, is a rule each new panel must remember). A follower
 renders those families not at all — no HELP, no TYPE, no series — never a zero, which `max()` would
 read as a value. Everything a pod counts itself renders on every pod: every counter (the requests and
-admissions it answered, the loops' attempts — a follower's stay at 0), the store mode, the build, and
+admissions it answered, the loops' attempts — a follower's stay at 0) — a counter series whose label set names an event this pod never answered has no line on it (`gateway_sessions_total`, `gateway_requests_total`: the `(rail, role, stack, decision)` and `(rail, dialect, status, traffic)` sets are not rendered from 0), the store mode, the build, and
 `gateway_leader` itself. The subscription windows are the store's ⚖: an anthropic answer's window headers
 are written as a reading by whichever pod served it, a codex or Go headroom report is stored by whichever
 pod accepted it ([GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas)), and
@@ -506,7 +506,7 @@ rail) and `gateway_opencode_usage_poll_total` (only under `rails.opencode.headro
 The Go account reading in the [policy-go](../worlds/README.md#policy-worlds) world, both gateways pointed at the
 fake Go usage endpoint. Legend: `poll_on_b` = B's own usage poll before the reads, its report spelled as in
 [GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom) (`fresh` = rolling 20 % resetting
-at T0 + 18000, weekly 46 %, monthly 36 %); `series`, `on_leader?`, `on_follower?` as above.
+at T0 + 18000, weekly 46 %, monthly 36 %; `@ T0 − 10` = the reading's observation time, inside the world's 120 s freshness; `→ accepted` = the poll's outcome, the headroom took the reading); `series`, `on_leader?`, `on_follower?` as above.
 
 | description | world | poll_on_b | series | on_leader? | on_follower? |
 |---|---|---|---|---|---|

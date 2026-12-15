@@ -625,7 +625,7 @@ Legend: the clock is `now` = 1800000000; `reports` = the reports offered, in ord
 Legend: `profile` = the row's policy profile: the world's policy with
 `rails.codex.headroom.windows_minutes` replaced by these minutes (the world's own profile is
 `300, 10080`); one report carrying exactly these windows is offered and accepted; `labels?` = the
-`window` label values rendered on `rail="codex"`.
+`window` label values rendered on `rail="codex"`; the vocabulary spells two profile minutes, 300 → `5h` and 10080 → `7d`; every other minute (here 1440 and 90) renders `other`.
 
 | description | profile | labels? |
 |---|---|---|
