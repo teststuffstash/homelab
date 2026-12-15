@@ -6,7 +6,16 @@ import pytest
 
 from gh_worlds import load_gh_world
 from launch.directive import Deferral
-from launch.goal_walk import UNREADABLE_LINE, Refusal, Walk, walk
+from launch.goal_walk import (
+    NO_PARENT_MESSAGE,
+    UNREADABLE_LINE,
+    ParentReadFailed,
+    Refusal,
+    Walk,
+    parent_answer,
+    parent_read,
+    walk,
+)
 from test_base_read_cases import parse_in_place
 from test_goal_walk_cases import CASE_IDS, CASES, ROWS
 
@@ -130,3 +139,45 @@ def test_malformed_block_refuses() -> None:
 def test_missing_labels_raises() -> None:
     with pytest.raises(KeyError):
         walk("o/r", 1, lambda call: {"number": 2, "body": "x"}, parse_in_place)
+
+
+def test_the_parent_answer_cases_are_the_rows_of_the_table() -> None:
+    import test_parent_answer_cases as mod
+
+    labelled = list(getattr(mod.test_what_a_parent_read_answers, "pytestmark", []))
+    params = [p for m in labelled if m.name == "parametrize" for p in m.args[1]]
+    assert [p.id for p in params] == [r.id for r in mod.ROWS] == mod.CASE_IDS
+    assert all(any(x.name == "rule" for x in p.marks) for p in params)
+    assert len(set(mod.CASE_IDS)) == 8
+    assert all(r["world"] == "launcher-vars" for r in mod.ROWS)
+    assert [r["rc?"] for r in mod.ROWS].count("continues") == 2
+    assert [r["rc?"] for r in mod.ROWS].count("0 (deferred)") == 6
+    assert [r["status"] for r in mod.ROWS] == ["200", "404", "404", "500", "(none)", "200", "200", "404"]
+
+
+def test_parent_answer_by_hand() -> None:
+    assert NO_PARENT_MESSAGE == "No parent issue found"
+    parent = {"number": 2, "labels": [], "body": "x"}
+    assert parent_answer(200, '{"number": 2, "labels": [], "body": "x"}') == parent
+    assert parent_answer(404, '{"message": "No parent issue found"}') is None
+    for status, body in [
+        (404, '{"message": "no parent issue found"}'),
+        (403, '{"message": "No parent issue found"}'),
+        (200, '{"message": "No parent issue found"}'),
+        (404, '{"number": 2, "labels": []}'),
+        (200, '{"number": true, "labels": []}'),
+        (200, '{"number": 2.0, "labels": []}'),
+        (200, '{"number": 2, "labels": {}}'),
+        (200, "[1]"),
+        (200, ""),
+    ]:
+        with pytest.raises(ParentReadFailed):
+            parent_answer(status, body)
+    call = "GET /repos/o/r/issues/1/parent"
+    assert parent_read(lambda c: (200, '{"number": 2, "labels": [], "body": "x"}'))(call) == parent
+
+    def boom(c: str):
+        raise OSError("down")
+
+    with pytest.raises(OSError):
+        parent_read(boom)(call)
