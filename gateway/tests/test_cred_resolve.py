@@ -68,7 +68,8 @@ def _arrange(secrets, app, rail: str, secret_read: str) -> None:
     state = READS[secret_read]
     ref = SUB_REF if rail == "anthropic" else OR_REF
     target = "the gateway's Go key mount" if rail == "opencode" else f"credential ref {ref}"
-    with given(f"secret_read = {secret_read}, read after the good read's 300 s entry expired (+301 s): {target} is {state}"):
+    cache = "" if rail == "opencode" else ", read after the good read's 300 s entry expired (+301 s)"
+    with given(f"secret_read = {secret_read}{cache}: {target} is {state}"):
         if state == "absent":
             secrets.secrets.pop(ref)
         elif state == "unlabelled":
@@ -80,7 +81,7 @@ def _arrange(secrets, app, rail: str, secret_read: str) -> None:
         elif state == "no-env":
             app.state.resolver.opencode_go_api_key = None
         app.state.resolver.forget()
-        attach_json(f"the Secret source after: {target} is {state}", {"ref": ref, "state": state, "cache": "good read's 300 s entry expired (+301 s)", "secrets": sorted(secrets.secrets),
+        attach_json(f"the Secret source after: {target} is {state}", {"ref": ref, "state": state, "cache": None if rail == "opencode" else "good read's 300 s entry expired (+301 s)", "secrets": sorted(secrets.secrets),
                                                                    "transient": sorted(secrets.transient),
                                                                    "go_key_mounted": app.state.resolver.opencode_go_api_key is not None})
 
