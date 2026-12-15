@@ -263,6 +263,7 @@ ADDED_WRITES = {
     "pr-board": [
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
         Write("pr-merge-auto", "gh", f"pr merge {{pull_number}} --repo {REPO} --auto --squash", exit=0),
+        Write("update-comment", "PATCH", f"repos/{REPO}/issues/comments/{{comment_id}}", "issues/update-comment", ("200",)),
     ],
 }
 
