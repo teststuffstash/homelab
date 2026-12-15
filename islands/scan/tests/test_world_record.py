@@ -352,7 +352,8 @@ def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_la
     )
     (recorded / "provenance.yaml").write_text(head)
     ok = {"content": {"application/json": {"schema": {"type": "object"}}}}
-    desc = {"paths": {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}}}, "components": {"schemas": {}, "responses": {}}}
+    paths = {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}}, "/u": {"patch": {"operationId": "issues/update-comment", "responses": {"200": ok}}}}
+    desc = {"paths": paths, "components": {"schemas": {}, "responses": {}}}
     (tmp_path / "desc.json").write_text(json.dumps(desc))
     import argparse
 
@@ -361,8 +362,8 @@ def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_la
     text = (recorded / "provenance.yaml").read_text()
     assert text.startswith(head)  # nothing existing changes or moves
     ops = [w["op"] for w in parse_provenance(text)["writes"]]
-    assert ops == ["add-labels", "create-comment", "pr-merge-auto"]
-    assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json"]
+    assert ops == ["add-labels", "create-comment", "pr-merge-auto", "update-comment"]
+    assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json", "update-comment.200.json"]
     assert commit in json.loads((recorded / "schemas" / "create-comment.201.json").read_text())["$comment"]
     with pytest.raises(SystemExit, match="already declares"):  # a second run adds nothing
         rw.add_writes(args)
