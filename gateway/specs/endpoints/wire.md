@@ -210,8 +210,8 @@ rail's own credential lifecycle — the bearer and the account header the rail's
 never a refresh of its own — and is recorded as an `account` source, so its answer is structure and
 lengths. The bytes are opaque to the probe: it assumes no shape. GET only, never an inference path, never
 a host the rail does not already reach: the loader refuses a rail the policy does not declare, an absolute
-URL, an inference path (`/responses`, `/chat/completions`, `/messages`, …), a `path` that carries a query (`?`), an `interval_s` under 60 (seconds), a `query` whose values are not strings, and any key that is not
-`rail`, `path`, `query` or `interval_s` — a method is not a key ⚖. No file (unset, or a path that does not exist), or an empty one, means no
+URL, a scheme-relative `path` (`//host/…`), a `path` with a `..` segment, an inference path (`/responses`, `/chat/completions`, `/messages`, …), a `path` that carries a query (`?`), an `interval_s` under 60 (seconds), a `query` whose values are not strings, and any key that is not
+`rail`, `path`, `query` or `interval_s` — a method is not a key ⚖. The file is a JSON object whose top-level keys are `probes` and `keep_keys`; a top-level key beginning with `_` (and a `_`-prefixed key inside a probe) is a comment and is ignored, any other key is refused ⚖: a file that is not an object refuses the load naming `object`, any other top-level key refuses it naming the key. No file (unset, or a path that does not exist), or an empty one, means no
 probe goes out and no account string is kept ⚖. A probe reads at start unless its record is younger than
 its interval (then at the record's time + the interval), so a restart inside the interval reads nothing; a
 read with no usable credential fetches nothing and counts `no-credential` ⚖. A no-credential attempt writes no record, and the probe's next read is due at that attempt's time + the interval, not at the next tick ⚖.

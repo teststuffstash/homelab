@@ -244,8 +244,7 @@ Rows run with no last good snapshot. Legend: `config-disables` = `deepseek-v4-pr
 #### An override's fields win
 
 Legend: `cost?` = the row's cost rows as `in / out / cache_read / cache_write` per 1M tokens (`—` =
-none), `; above N:` the tier above N tokens; `config-reprices` = two `cost` rows and `limit.context`
-200000 for `claude-haiku-5-5`.
+none), `; above N:` the tier above N tokens; `config-reprices` = for `claude-haiku-5-5` two `cost` rows (0.2 / 1 / 0.02 / 0.25, and above 200000 tokens 1 / 5 / 0.1 / 1.25) and `limit.context` 200000; the catalog's row for that model carries `family` `claude-haiku`, `tool_call` true and `limit.output` 128000, which no override replaces.
 
 | description | config | model | family? | tools? | cost? | context? | output? |
 |---|---|---|---|---|---|---|---|
@@ -318,7 +317,7 @@ The `docs` source keeps its snapshot by the same rules; its model count is the n
 
 #### The page's promotion and plan rows
 
-Legend: `promotion?` = the snapshot's `promotion` map and `plan_fees?` as on the page; `passed_over?` = what the refresh's log names as passed over (Plan-table rows and model ids) — a `go-teams` key of `monthly_usage` is not logged, so it is never in the cell; `peak_models?` = the model ids the snapshot's `peak` map holds.
+Legend: `promotion?` = the snapshot's `promotion` map and `plan_fees?` = the snapshot's plan fees, read from the recorded page's Plan table (`**Go**` $10/month, `**Go Plus**` $40/month); `passed_over?` = what the refresh's log names as passed over (Plan-table rows and model ids) — a `go-teams` key of `monthly_usage` is not logged, so it is never in the cell; `peak_models?` = the model ids the snapshot's `peak` map holds.
 
 | description | docs | limits | outcome? | models? | promotion? | peak_models? | plan_fees? | passed_over? |
 |---|---|---|---|---|---|---|---|---|
@@ -624,7 +623,7 @@ good snapshot kept on any failure and persisted in the store, shown on `/metrics
   Both MCP calls ride the openrouter ACCOUNT key (`catalog.account_ref`, a labelled Secret — the
   old proxy's `ROUTER_ACCOUNT_REF`; the gateway's own namespace gains the one get-secrets Role,
   `argocd/resources/agent-gateway/rbac.yaml`) over the MCP's JSON-RPC (`initialize`, then
-  `tools/call`; a real User-Agent — Cloudflare 403s a bare client).
+  `tools/call`; a real User-Agent, `agent-gateway/<version> (openrouter-catalog)` — Cloudflare 403s a bare client).
 - **Candidates** = ranked ∩ benched. Per candidate, `GET <openrouter>/v1/models/<id>/endpoints`
   (public, unauthenticated), parsed by GW-RAIL-OPENROUTER's `parse_endpoints` into the
   [endpoint snapshot](../glossary.md#endpoint-snapshot) (`$defs.openrouter_snapshot`: the rows plus
@@ -686,9 +685,9 @@ snapshot whose `uptime_1d` is null.
 
 | description | mcp_answer | endpoints | outcome? | models? | candidates? | unreadable? | cells? | uptime_null? |
 |---|---|---|---|---|---|---|---|---|
-| a first refresh: ranked ∩ benched, then the endpoints per candidate | ok | ok | ok | M, G | 8 (13 ranked, 8 benched) | 6 | 15 | 0 |
+| a first refresh: ranked ∩ benched, then the endpoints per candidate | ok | ok | ok | M, G | 8 (13 ranked, 8 benched) | 6 | 15 (M 8 providers + G 7 providers) | 0 |
 | a candidate whose endpoints read fails is absent; the refresh still lands ⚖ | ok | endpoints-503 for G | ok | M | 8 (13 ranked, 8 benched) | 7 | 8 | 0 |
-| an endpoint without an uptime figure does not fail its model's parse ⚖ | ok | endpoints-null-uptime for G | ok | M, G | 8 (13 ranked, 8 benched) | 6 | 15 | 1 |
+| an endpoint without an uptime figure does not fail its model's parse ⚖ | ok | endpoints-null-uptime for G | ok | M, G | 8 (13 ranked, 8 benched) | 6 | 15 (M 8 providers + G 7 providers) | 1 |
 
 #### A dated permaslug joins its id
 
@@ -697,7 +696,7 @@ Legend: `rankings` = the stamps of M the latest week's rows carry; `programming_
 
 | description | rankings | models? | programming_tokens? | tool_calling_tokens? |
 |---|---|---|---|---|
-| a dated permaslug joins its id: two stamps of one model are one candidate ⚖ | M-20260910 and M-20261017, both slices | M, G | 9904923281600 | 36555899534763 |
+| a dated permaslug joins its id: two stamps of one model are one candidate ⚖ | M-20260910 and M-20261017, both slices | M, G | 9904923281600 (M-20260910 8550881819200 + M-20261017 1354041462400) | 36555899534763 (M-20260910 32832415061947 + M-20261017 3723484472816) |
 
 #### A `:free` id joins its family's AA row
 
@@ -735,11 +734,13 @@ carries `coding` and `agentic` as null in the fixture.
 | description | mcp_answer | candidates? | benchmarks? |
 |---|---|---|---|
 | every benched row is kept, ranked or not ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | 8 ids, the unranked one among them |
-| a benched row outside the ranking is served with its three indices ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | the unranked id: its `intelligence`, `coding`, `agentic` as the recorded answer gives them |
-| an index the feed does not give stays null, never 0 ⚖ | ok | 8 (13 ranked, 8 benched) | a recorded row with a null index: that index null, the others as given |
+| a benched row outside the ranking is served with its three indices ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8 |
+| an index the feed does not give stays null, never 0 ⚖ | ok | 8 (13 ranked, 8 benched) | `deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null |
 | a row is keyed as the candidates are — the stamp stripped, a `:variant` under its family ⚖ | ok | 8 (13 ranked, 8 benched) | no dated permaslug and no `:variant` among the keys |
 
 #### A failed read keeps the last good benched set
+
+Legend: `last_good` here = `fetched T0, 8 ids`: one good refresh at T0 (`mcp_answer` `ok`) whose snapshot's `benchmarks` holds the fixture's 8 benched ids; `benchmarks?` as in the table above (`the 8 ids of T0` = those same ids, unchanged).
 
 | description | last_good | mcp_answer | outcome? | benchmarks? |
 |---|---|---|---|---|
@@ -747,6 +748,8 @@ carries `coding` and `agentic` as null in the fixture.
 | a benchmarks answer the leg cannot read is a parse failure, the set stands | fetched T0, 8 ids | benchmarks-malformed | parse-failed | the 8 ids of T0 |
 
 #### The benched set is kept across a restart
+
+Legend: `last_good` as in the table above; `mcp_answer` `none (restart at T0 + 3600 s)` = gateway #2 starts on the same store at T0 + 3600 s and the view is read before any refresh, so the MCP is not asked.
 
 | description | last_good | mcp_answer | benchmarks? |
 |---|---|---|---|
@@ -760,12 +763,12 @@ fails before any request reaches it, so none is counted).
 
 | description | last_good | mcp_answer | endpoints | account_key | outcome? | models? | mcp_calls? |
 |---|---|---|---|---|---|---|---|
-| the MCP answers an error: fetch-failed, the last good kept | 2 | 503 | ok | present | fetch-failed | 2 | 1 |
+| the MCP answers an error: fetch-failed, the last good kept | 2 | 503 | ok | present | fetch-failed | 2 | 1 (the first initialize, which ends the refresh) |
 | the MCP is unreachable: fetch-failed | 2 | down | ok | present | fetch-failed | 2 | 0 |
-| a tool result that is not JSON is a parse failure ⚖ | 2 | malformed | ok | present | parse-failed | 2 | 2 |
-| rankings without dates are a parse failure | 2 | rankings-undated | ok | present | parse-failed | 2 | 2 |
-| every endpoints read failing keeps the last good | 2 | ok | endpoints-503 for M and G | present | implausible | 2 | 6 |
-| no benched candidate: implausible, nothing taken ⚖ | none | benchmarks-empty | ok | present | implausible | 0 | 6 |
+| a tool result that is not JSON is a parse failure ⚖ | 2 | malformed | ok | present | parse-failed | 2 | 2 (initialize + the first tools/call, whose result ends the refresh) |
+| rankings without dates are a parse failure | 2 | rankings-undated | ok | present | parse-failed | 2 | 2 (initialize + the first list-daily-model-rankings, parsed as it arrives) |
+| every endpoints read failing keeps the last good | 2 | ok | endpoints-503 for M and G | present | implausible | 2 | 6 (3 × initialize + tools/call: two rankings slices, one benchmarks) |
+| no benched candidate: implausible, nothing taken ⚖ | none | benchmarks-empty | ok | present | implausible | 0 | 6 (3 × initialize + tools/call: two rankings slices, one benchmarks) |
 | no account key: fetch-failed, no MCP call | none | ok | ok | absent | fetch-failed | 0 | 0 |
 
 #### What a fetch sends (OpenRouter)
@@ -788,9 +791,9 @@ refresh — #1's recorded attempt at T0 + 21600, the store keeping the [leader](
 
 | description | restart_at | age_s? | models? | cells? | startup_delay? | retry_after_s? |
 |---|---|---|---|---|---|---|
-| a PVC store keeps the snapshot and the cells across a restart | T0 + 600 s | 600 | 2 | 15 | 21000 | 21000 |
-| a restart inside the interval refreshes nothing at start ⚖ | T0 + 3600 s | 3600 | 2 | 15 | 18000 | 18000 |
-| a restart after the interval refreshes at start ⚖ | T0 + 21600 s | 21600 | 2 | 15 | 0 | 60 |
+| a PVC store keeps the snapshot and the cells across a restart | T0 + 600 s | 600 | 2 | 15 (M 8 providers + G 7 providers) | 21000 | 21000 |
+| a restart inside the interval refreshes nothing at start ⚖ | T0 + 3600 s | 3600 | 2 | 15 (M 8 providers + G 7 providers) | 18000 | 18000 |
+| a restart after the interval refreshes at start ⚖ | T0 + 21600 s | 21600 | 2 | 15 (M 8 providers + G 7 providers) | 0 | 60 |
 
 #### What /metrics says about the OpenRouter catalog
 
@@ -837,7 +840,7 @@ three:` when the three harnesses share the reason); `rows?` = the view rows of t
 #### Selected is a pinnable cell
 
 Legend: `canaried` = the cells a clean canary made `eligible`; `selected?` / `order?` = M's
-`selected` and `order` on the view; `open_inference?` / `deepinfra?` = that cell's `state` and
+`selected` and `order` on the view (`order` = the cells that are both `eligible` and pinnable for the canary harness, in selection's order; `selected` is its first); `open_inference?` / `deepinfra?` = that cell's `state` and
 `pinnable.opencode`.
 
 | description | canaried | selected? | order? | open_inference? | deepinfra? |
@@ -1146,7 +1149,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
   **retired** (the view's `manual.retired`) — the file cannot shadow real evidence. A candidate row
   scored from one says so: `score_source: manual` with `score_source_url` and `score_read_at`
   (optional row keys, absent on a feed-scored row). The join stays the rule below: a manual id is
-  one more AA id it runs over, never a policy-id → row pair. The file is strict — every row carries exactly
+  one more AA id it runs over, never a policy-id → row pair. A top-level key beginning with `_` is a comment and is ignored; any other unknown top-level key is refused ⚖ (so the committed file's `_comment` loads). The file is strict — every row carries exactly
   the row keys: a `vendor/model` id no other row repeats, at least one score (each a number in
   [0, 100] or null), its https source url, the day it was read (`YYYY-MM-DD`) and a non-empty
   note; an unknown key at either level, or a row short of that, and the whole file is refused and
@@ -1156,7 +1159,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
   `join_aa_id`, `same_model`, `cost_per_clean_ride`, `undecided`, `unscored`), run by the gateway
   at each good catalog refresh ([§The derivation at a refresh](#the-derivation-at-a-refresh)); the
   last good derivation is kept and is the list the admission walks. A list is ordered by cost per
-  clean ride; ties break by input price, then score descending, then id. ⚖ A tier whose derivation is
+  clean ride; ties break by input price, then score descending, then id. ⚖ A subscription rail (`PRICELESS_RAILS` = `anthropic`, `codex`) has no price: every benched candidate with a value on the score axis is in its pool unpriced, and each of its lists is ordered by score ascending — the cost proxy — then id, under the same bands and cap. ⚖ A tier whose derivation is
   **empty** — no benched, priced candidate reaches its band (the openrouter rail before its first
   eligible cell) — is **undecided**: its last derived list stands and the view names it. ⚖ A
   benched candidate with **no value on the score axis** — the feed scores a row on some axes and
@@ -1320,7 +1323,7 @@ the three keys, `feed` when it carries none of them; `retired?` = `tiers_output`
 
 #### The manual file's shape
 
-Legend: `manual` = the file — `the committed file` (`benchmarks-manual.json`), or an edit to a
+Legend: `manual` = the file — `the committed file` (`benchmarks-manual.json`: a `_comment` string beside `rows`, and one row carrying exactly the row keys — `{id: anthropic/claude-fable-5.2, intelligence: 65, coding: null, agentic: null, source_url: https://artificialanalysis.ai/models/claude-fable-5-2, read_at: 2026-11-11, note: <non-empty>}`), or an edit to a
 one-row document `{rows: [{id: anthropic/claude-fx-5.2, intelligence: 65, coding: null, agentic:
 null, source_url: https://bench.example/fx, read_at: 2027-01-10, note: fx}]}` (`as is` = unchanged;
 `x = v` sets, `x dropped` deletes, `rows.0 twice` repeats the row); `load?` = `parse_manual`'s answer.
@@ -1523,6 +1526,17 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 | description | store_state | equals_walked? |
 |---|---|---|
 | after the cut-over every tier equals what the admission walks ⚖ | a derivation at T0 | true on every tier |
+
+#### The derivation as series
+
+Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `value?` = the line's value, `absent` = no such line.
+
+| description | store_before | refresh | series | value? |
+|---|---|---|---|---|
+| a derived list renders one series per model, by position | catalogs and benched rows at T0, no derivation | ok | `gateway_tier_cell{rail="openrouter",tier="light",model="z-ai/glm-5.3-flash",position="1"}` | `1` |
+| the list's last model carries the last position | catalogs and benched rows at T0, no derivation | ok | `gateway_tier_cell{rail="openrouter",tier="light",model="deepseek/deepseek-v4-flash",position="3"}` | `1` |
+| a model in no list has no series ⚖ | catalogs and benched rows at T0, no derivation | GLM intelligence null | `gateway_tier_cell{rail="openrouter",model="z-ai/glm-5.3-flash"}` | `absent` |
+| a rail with no derivation has no series ⚖ | empty store | openrouter leg fetch-failed | `gateway_tier_cell{rail="openrouter"}` | `absent` |
 
 #### What a failed input leaves
 

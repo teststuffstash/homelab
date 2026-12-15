@@ -52,7 +52,8 @@ CHAT = "/openai/v1/chat/completions"
 MESSAGES = "/anthropic/v1/messages"
 OR_M = "deepseek/deepseek-v4.1-flash"
 OR_M2 = "deepseek/deepseek-v4-flash"
-MODEL_FAMILIES = ("gateway_provider_requests_total", "gateway_provider_failovers_total", "gateway_rail_choice_total")
+MODEL_FAMILIES = ("gateway_provider_requests_total", "gateway_provider_failovers_total", "gateway_rail_choice_total",
+                  "gateway_cell_cooled_until_seconds", "gateway_tier_cell")
 LABEL_RE = re.compile(r'^(gateway_[a-z_]+)\{([^}]*)\} ')
 
 
@@ -143,10 +144,11 @@ async def _provider_world(fx: Fixtures) -> None:
     fx.app.state.providers.reload()
 
 
-async def _provider_ride(fx: Fixtures, event: str, act: bool, model: str, tier: str, display: str | None = None, fail_deepinfra: bool = False) -> None:
+async def _provider_ride(fx: Fixtures, event: str, act: bool, model: str, tier: str, display: str | None = None, fail_deepinfra: bool = False,
+                         deepinfra: str = "upstream-500") -> None:
     await _provider_world(fx)
     if fail_deepinfra:
-        fx.upstreams["openrouter"].provider_behaviours["deepinfra"] = "upstream-500"
+        fx.upstreams["openrouter"].provider_behaviours["deepinfra"] = deepinfra
     fx.upstreams["openrouter"].provider_display = display
     with given(f"openrouter-endpoints seeded; a worker session on rail openrouter, tier {tier} (harness opencode)"):
         fx.doc = await open_session(fx.gw, role="worker", harness="opencode", rail="openrouter", tier=tier)
@@ -258,6 +260,8 @@ async def _drive(fx: Fixtures, event: str, behaviour: str | None, act: bool) -> 
             attach_json("the re-probe pass", {"probes sent": sent})
     elif event == "deepinfra answers 500, atlas-cloud serves":
         await _provider_ride(fx, event, act, OR_M, "heavy", fail_deepinfra=True)
+    elif event == "deepinfra answers 429, atlas-cloud serves":
+        await _provider_ride(fx, event, act, OR_M, "heavy", fail_deepinfra=True, deepinfra="upstream-429")
     elif event == "a ride on deepseek/deepseek-v4-flash, the answer unnamed":
         await _provider_ride(fx, event, act, OR_M2, "standard", display=None)
     elif event == "a ride on deepseek/deepseek-v4-flash, the answer names Sail Research":
@@ -283,7 +287,7 @@ DISPATCH, ANTHROPIC, ON_OPENCODE, ON_OPENROUTER = ("a worker dispatched on openc
 PROBER_CALL = "one call on anthropic by a prober"
 FAILOVER = "deepinfra answers 500, atlas-cloud serves"
 SESSIONS_TOTAL = 'gateway_sessions_total{rail="%s",role="worker",stack="platform",decision="%s"}'
-REQUESTS_TOTAL = 'gateway_requests_total{rail="%s",dialect="%s",status="%s",traffic="%s"}'
+REQUESTS_TOTAL = 'gateway_requests_total{rail="%s",dialect="%s",status="%s",traffic="%s",role="%s",stack="%s"}'
 PROVIDER_TOTAL = 'gateway_provider_requests_total{rail="openrouter",model="%s",provider="%s",outcome="%s"}'
 
 
@@ -314,13 +318,13 @@ async def test_sessions_and_outcomes_are_counted(fx, world, event, series, expec
 
 
 REQUEST_ROWS = [
-    pytest.param(OK, ON_OPENCODE, REQUESTS_TOTAL % ("opencode", "openai", "200", "real"), 1, id="a served request is counted by status"),
-    pytest.param(OK, "an expired token on /anthropic/v1/messages", REQUESTS_TOTAL % ("none", "anthropic", "401", "none"), 1,
+    pytest.param(OK, ON_OPENCODE, REQUESTS_TOTAL % ("opencode", "openai", "200", "real", "worker", "platform"), 1, id="a served request is counted by status"),
+    pytest.param(OK, "an expired token on /anthropic/v1/messages", REQUESTS_TOTAL % ("none", "anthropic", "401", "none", "none", "none"), 1,
                  id="a refused request is counted by its status ⚖"),
-    pytest.param(S429, ON_OPENROUTER, REQUESTS_TOTAL % ("openrouter", "openai", "429", "real"), 1, id="an upstream 429 keeps its status"),
-    pytest.param(S401, ON_OPENCODE, REQUESTS_TOTAL % ("opencode", "openai", "424", "real"), 1,
+    pytest.param(S429, ON_OPENROUTER, REQUESTS_TOTAL % ("openrouter", "openai", "429", "real", "worker", "platform"), 1, id="an upstream 429 keeps its status"),
+    pytest.param(S401, ON_OPENCODE, REQUESTS_TOTAL % ("opencode", "openai", "424", "real", "worker", "platform"), 1,
                  id="an upstream auth rejection is answered 424 and counted at it"),
-    pytest.param(DOWN, ON_OPENCODE, REQUESTS_TOTAL % ("opencode", "openai", "502", "real"), 1,
+    pytest.param(DOWN, ON_OPENCODE, REQUESTS_TOTAL % ("opencode", "openai", "502", "real", "worker", "platform"), 1,
                  id="an unreachable upstream is answered 502 and counted at it"),
 ]
 
@@ -331,21 +335,21 @@ async def test_requests_are_counted_by_status(fx, world, event, series, expected
 
 
 TOKEN_ROWS = [
-    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="in",traffic="real"}', 12, id="uncached input tokens are counted as in"),
-    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="cache_read",traffic="real"}', 300, id="cache reads are counted as cache_read"),
-    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="cache_write",traffic="real"}', 40, id="cache writes are counted as cache_write"),
-    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="out",traffic="real"}', 7, id="output tokens are counted as out"),
+    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="in",traffic="real",role="reviewer",stack="platform"}', 12, id="uncached input tokens are counted as in"),
+    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="cache_read",traffic="real",role="reviewer",stack="platform"}', 300, id="cache reads are counted as cache_read"),
+    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="cache_write",traffic="real",role="reviewer",stack="platform"}', 40, id="cache writes are counted as cache_write"),
+    pytest.param(CACHED, ANTHROPIC, 'gateway_tokens_total{rail="anthropic",class="out",traffic="real",role="reviewer",stack="platform"}', 7, id="output tokens are counted as out"),
     pytest.param(OK, ANTHROPIC, 'gateway_upstream_seconds_count{rail="anthropic",traffic="real"}', 1, id="upstream time is observed per rail"),
 ]
 
 
 TRAFFIC_ROWS = [
-    pytest.param(OK, ANTHROPIC, REQUESTS_TOTAL % ("anthropic", "anthropic", "200", "real"), 1, id="a reviewer's request is real traffic"),
-    pytest.param(OK, PROBER_CALL, REQUESTS_TOTAL % ("anthropic", "anthropic", "200", "synthetic"), 1, id="a prober's request is synthetic traffic ⚖"),
-    pytest.param(CACHED, PROBER_CALL, 'gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic"}', 12, id="a prober's tokens are synthetic"),
+    pytest.param(OK, ANTHROPIC, REQUESTS_TOTAL % ("anthropic", "anthropic", "200", "real", "reviewer", "platform"), 1, id="a reviewer's request is real traffic"),
+    pytest.param(OK, PROBER_CALL, REQUESTS_TOTAL % ("anthropic", "anthropic", "200", "synthetic", "prober", "platform"), 1, id="a prober's request is synthetic traffic ⚖"),
+    pytest.param(CACHED, PROBER_CALL, 'gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic",role="prober",stack="platform"}', 12, id="a prober's tokens are synthetic"),
     pytest.param(OK, PROBER_CALL, 'gateway_upstream_seconds_count{rail="anthropic",traffic="synthetic"}', 1, id="a prober's upstream time is synthetic"),
     pytest.param(OK, PROBER_CALL, 'gateway_upstream_seconds_bucket{rail="anthropic",traffic="synthetic",le="+Inf"}', 1, id="a prober's upstream buckets are synthetic"),
-    pytest.param(OK, "an expired prober token on /anthropic/v1/messages", REQUESTS_TOTAL % ("none", "anthropic", "401", "none"), 1,
+    pytest.param(OK, "an expired prober token on /anthropic/v1/messages", REQUESTS_TOTAL % ("none", "anthropic", "401", "none", "none", "none"), 1,
                  id="an expired prober token is none, not synthetic ⚖"),
 ]
 
@@ -408,6 +412,30 @@ PROVIDER_ROWS = [
 @pytest.mark.parametrize(SERIES_ARGS, PROVIDER_ROWS)
 async def test_the_provider_families(fx, world, event, series, expected_value):
     await _series_row(fx, world, event, series, expected_value)
+
+
+# -- The cooled cells are named: description | world | event | series | value? ---------------------
+COOLED = 'gateway_cell_cooled_until_seconds{rail="openrouter",model="%s",provider="%s"}'
+COOLED_ROWS = [
+    pytest.param(OR_WORLD, "deepinfra answers 429, atlas-cloud serves", COOLED % (OR_M, "deepinfra"), "T + 30",
+                 id="a cooled cell is named with the second its cooldown ends"),
+    pytest.param(OR_WORLD, "deepinfra answers 429, atlas-cloud serves", COOLED % (OR_M, "atlas-cloud"), "absent",
+                 id="the provider that served is not cooled ⚖"),
+    pytest.param(BASE, "none", COOLED % (OR_M, "deepinfra"), "absent", id="a fresh gateway names no cooled cell"),
+]
+
+
+@pytest.mark.parametrize(SERIES_ARGS, COOLED_ROWS)
+async def test_the_cooled_cells_are_named(fx, world, event, series, expected_value):
+    behaviour = _world(world, event)
+    t0 = fx.clock()  # the fake clock does not move while the ride runs: T is the 429's instant
+    await _drive(fx, event, behaviour, act=True)
+    with when("GET /metrics on the leader"):
+        text = await _metrics(fx.gw)
+    with then(f"{series} = {expected_value}"):
+        attach_json("sample: gateway_cell_cooled_until_seconds lines", _lines(text, "gateway_cell_cooled_until_seconds"))
+        want = None if expected_value == "absent" else t0 + float(expected_value.removeprefix("T + "))
+        check("expected_value", _value(text, series), want)
 
 
 # -- Every rail renders from 0: description | world | family | value? -----------------------------
@@ -481,6 +509,9 @@ SESSION_LABEL_ROWS = [
     pytest.param(OK, DRIVEN, "gateway_requests_total", "status", STATUS_PATTERN, id="status is a numeric HTTP status"),
     pytest.param(OK, DRIVEN, "gateway_tokens_total", "class", "in, cache_read, cache_write, out", id="class is one of the four usage classes"),
     pytest.param(OK, DRIVEN, "gateway_requests_total", "traffic", "real, synthetic, none", id="traffic is real, synthetic or none"),
+    pytest.param(OK, DRIVEN, "gateway_requests_total", "role", "worker, reviewer, coordinator, responder, retro, prober, researcher, none", id="a request's role is the role enum plus none ⚖"),
+    pytest.param(OK, DRIVEN, "gateway_requests_total", "stack", "platform, oracle, other, none", id="a request's stack is a policy key, other or none ⚖"),
+    pytest.param(OK, DRIVEN, "gateway_tokens_total", "role", "worker, reviewer, coordinator, responder, retro, prober, researcher, none", id="tokens carry the same role set"),
     pytest.param(OK, DRIVEN, "gateway_subscription_utilization", "window", "5h, 7d, rolling, weekly, monthly, other", id="window is a subscription window name"),
 ]
 

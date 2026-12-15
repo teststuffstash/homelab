@@ -106,11 +106,11 @@ The `anthropic` [rail](../glossary.md#rail) is the operator's Claude subscriptio
 OAuth token from the `claude-session` Secret the stack's `anthropic_ref` names — deployed: a Secret
 in the platform namespace, `agent-egress/claude-session-<mainRepo>`, never one in a stack's namespace). claude-code sends the beta
 `oauth-2025-04-20` only when IT holds the OAuth token; through the gateway it does not, so the
-gateway **adds** `anthropic-beta: oauth-2025-04-20`, merged with any inbound beta list (the old
-proxy's `OAUTH_BETA` precedent). The rail speaks the anthropic [dialect](../glossary.md#dialect)
+gateway **adds** `anthropic-beta: oauth-2025-04-20`, appended to any inbound beta list after its last entry, `,`-separated with no space (an entry already there is not repeated) (the old
+proxy's `OAUTH_BETA` precedent). An inbound `x-api-key` never reaches upstream; every other inbound header the gateway does not rewrite is forwarded unchanged. The rail speaks the anthropic [dialect](../glossary.md#dialect)
 only: an openai-dialect request on a session pinned here is 501 `dialect-unsupported-on-rail`, and
-so is the models list. Upstream 429 passes through with its `retry-after`; upstream 401/403 is 424
-`upstream-auth`, 403 `upstream-refused` or 403 `upstream-edge-refused`
+so is the models list. Upstream 429 passes through with its `retry-after`; an upstream 401 is 424 `upstream-auth`; an upstream 403 is 424
+`upstream-auth`, 403 `upstream-refused` or 403 `upstream-edge-refused` by what its body says
 ([GW-CRED-BOUNDARY](#gw-cred-boundary)) with no upstream body; timeouts are connect 10 s / read
 600 s (504 `upstream-timeout`); a connection that fails for any other reason — refused, DNS, TLS,
 reset — is 502 `upstream-unreachable` (nothing reached the vendor; the request row is written, so a
@@ -163,7 +163,7 @@ content-type); `content_encoding?` = the answer's `content-encoding` (`(none)` =
 `recorded?` = the session's `requests · tokens_in · tokens_cache_read · tokens_cache_write ·
 tokens_out` after the call — a non-streamed answer's from its `usage`, a stream's from its final
 `message_delta` (the `message_start` input count), decoded through the content-encoding;
-`input_tokens` already excludes the cache.
+`input_tokens` already excludes the cache. `upstream-ok` answers `usage {input_tokens: 12, output_tokens: 7}`; `upstream-stream` and `upstream-stream-gzip` carry `message_start` `input_tokens: 23` and a final `message_delta` `output_tokens: 9`.
 
 | description | upstream | stream | status? | body? | content_encoding? | recorded? |
 |---|---|---|---|---|---|---|
@@ -479,7 +479,7 @@ Pods never see a real key. Inbound, the only credential is the
 latter); when both are sent the bearer is consulted ⚖. The inbound auth header **never** reaches
 upstream; the upstream credential is injected from the session's rail
 ([GW-CRED-RESOLVE](sessions.md#gw-cred-resolve)) and hop-by-hop headers are stripped. An
-unknown, expired or released token is a typed 401; a resolvable session whose credential
+unknown token, or no session token at all, is 401 `session-unknown`; an expired one 401 `session-expired`; a released one 401 `session-released`; a resolvable session whose credential
 cannot be read is 401 `credential-unresolved` (definitive) or 503 `credential-transient`.
 Upstream 401/403 never relays its body — a key hint never crosses back — and is told apart by
 what it says (the body is read, never forwarded): a 401, or a 403 whose error names a credential
@@ -546,7 +546,7 @@ Legend: `inbound` = the header(s) the pod sends beside `Authorization: Bearer <s
 (`Name: value` pairs, `;`-separated; `(none)` = the bearer alone); `upstream_header?` = the same
 header(s) as the upstream received them (`(absent)` = it did not reach upstream; `(the gateway's
 own)` = the gateway's HTTP client's value, never the pod's; `<OPENROUTER_API_KEY>` = the stack
-key's Secret key, never a value). No `gws_` token reaches upstream on any row.
+key's Secret key, never a value); a header the expected cell names that `inbound` does not (`Transfer-Encoding`) is one the pod did not send, and the upstream received none either. No `gws_` token reaches upstream on any row.
 
 | description | upstream | inbound | upstream_header? |
 |---|---|---|---|
@@ -624,7 +624,7 @@ gateway pod keeps three things of its own:
   keyed by its token's hash, kept until the row's `expires_at`; a release this pod performs (`DELETE`,
   superseded, pod-gone) replaces it with the released row. During an outage a request is
   authorised from it as [GW-CRED-BOUNDARY](#gw-cred-boundary) authorises from the store: a live row
-  rides, a released or expired one is the same typed 401. A release another pod performed during the
+  rides, a released one is 401 `session-released`, an expired one 401 `session-expired`. A release another pod performed during the
   outage is not seen ⚖ (the alternative, refusing every cached row, ends every ride the outage
   touches): a session revoked on the other replica keeps riding on this one until the outage ends —
   never past its own `expires_at` (the policy's `session_ttl_s`) — the worst case for whoever revokes a
@@ -675,7 +675,7 @@ same session cache, buffer and flag. Two more things it reads need the store, ea
   `credential-store-unavailable`** with `retry-after` = the policy's `defer_retry_s`, without trying it (the
   alternative, that 503 for every codex request of the outage, ends nothing either but stalls every codex
   ride for the whole outage; refreshing without the fence risks replaying a rotated refresh token, the one
-  unrecoverable move). A pod that never acquired the credential answers the same 503. The cached credential
+  unrecoverable move). A pod that never acquired the credential answers the same 503. The session check comes first: a session this pod never served answers `store-unavailable` whether or not the pod holds a credential. The cached credential
   is the one this pod last saw: a rotation or a revocation another pod performed after it is not seen — the
   vendor then refuses the old token (502 `upstream-auth`), never past its own expiry. While the flag is
   clear nothing changes: every request acquires through the store, and a store fault there is GW-CODEX-OAUTH's
@@ -716,7 +716,7 @@ endpoint, ending exactly the rides this requirement keeps; the alternative, 503 
 start, does that for any outage longer than the window. The `store` key is absent while the store answers
 ⚖ (the alternative, always present, changes the exact body every other [GW-HEALTH](health.md#gw-health) row
 pins). The probe sets the outage flag when its ping finds the store gone, and pings nothing while the flag is
-set. A SQLite store that stops answering keeps GW-HEALTH's 503. Because readiness stays green, the outage is
+set. A SQLite store that stops answering keeps GW-HEALTH's 503. A gateway that has not started answers `GET /metrics` 503 as it answers `/healthz` (the start gate), so it has no gauge to read. Because readiness stays green, the outage is
 a gauge: `gateway_store_outage` is `1` while the pod's flag is set, else `0`
 ([GW-METRICS](metrics.md#gw-metrics)); `GatewayStoreUnreachable` fires on a pod whose gauge has read `1`
 for 2 m (`argocd/resources/agent-gateway/prometheusrule.yaml`, a switchover's write gap stays silent;
@@ -729,7 +729,7 @@ an empty gateway).
 database on the throwaway server of [GW-STORE](health.md#gw-store) — whose outage is real: `refused`
 = the database refuses every new connection and the open ones are ended (the shape of a switchover's
 write gap); `stopped` = the whole server stops and is started again. "The store returns" = the same
-database takes connections again; "the flush" = the loop's one pass, run once.
+database takes connections again; "the flush" = the loop's one pass, run once. The fake upstream answers `upstream-ok` on every request a table does not give another behaviour.
 
 #### A ride across an outage
 
@@ -832,7 +832,7 @@ were written; `flag_after?` = the outage flag after the passes; `dropped?` = the
 **World: [`policy-codex`](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** on a Postgres
 store as above — the gateway's store **and** the codex OAuth record on the one database, so the outage takes
 both; the record seeded 1 s from expiry, the exchange rotating it to a credential 2000 s away,
-`refresh_margin_s` 30, `defer_retry_s` 60. A codex session (prober, harness `codex`) admitted on fresh headroom,
+`refresh_margin_s` 30, `defer_retry_s` 60. The codex backend answers `upstream-ok`. A codex session (prober, harness `codex`) admitted on fresh headroom,
 then three requests one second apart, as in [§A ride across an outage](#a-ride-across-an-outage): request 1
 while the store answers; request 2, the outage beginning after its first byte; request 3 during the outage.
 Then the store returns, its ledger is read, the flush runs, and it is read again.
@@ -872,7 +872,7 @@ World as in [§A codex ride across an outage](#a-codex-ride-across-an-outage), t
 with the state `dummy-state`. A codex session's turn `dummy-turn` is served while the store answers — the client
 receives the state —; then the database refuses connections.
 
-Legend: `sequence` = what follows, in order — `replay` = a request of turn `dummy-turn` carrying the issued state;
+Legend: `sequence` = the whole row, in order — `issue` = the turn `dummy-turn` served while the store answers, its state issued; `outage` = the database refuses connections; `replay` = a request of turn `dummy-turn` carrying the issued state;
 `forged replay` = the same carrying another value; `store returns` = the database takes connections again and the
 flush runs; `status?` = the last request's status; `forwarded?` = whether the backend's call for the last request
 carried `x-codex-turn-state` (`yes` / `no`); `issued?` = the state header on the last answer (`the issued state` =

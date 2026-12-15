@@ -90,7 +90,7 @@ Every requirement of this page, in reading order; the flow overview above links 
 ## GW-RAIL-OPENROUTER
 
 The `openrouter` [rail](../glossary.md#rail) is the stack's own OpenRouter key (`OPENROUTER_API_KEY` from
-`stacks.<stack>.openrouter_ref`), injected as `Authorization: Bearer <key>`. Openai dialect →
+`stacks.<stack>.openrouter_ref`), injected as `Authorization: Bearer <key>`. The session token is read from the inbound `Authorization` bearer or `x-api-key`, and neither inbound header reaches upstream; every other inbound header the gateway does not rewrite is forwarded unchanged. Openai dialect →
 `https://openrouter.ai/api/v1/chat/completions`; models → `https://openrouter.ai/api/v1/models`;
 the OpenRouter-shaped alias `POST /api/v1/chat/completions` serves the same path.
 Anthropic dialect → `https://openrouter.ai/api/v1/messages` — **verified 2026-10-15**:
@@ -102,8 +102,7 @@ openapi file is the citation. ⚖ Whether that endpoint honours `anthropic-beta`
 anywhere read — the header is forwarded untouched and the row is **verify during
 implementation**. The body's `model` is the bare policy id (the [wire id](../glossary.md#wire-id)).
 Upstream 429 passes through with `retry-after` (and cools the session's cell —
-[§Capacity](sessions.md#gw-sessions-capacity)); 401/403 is 424 `upstream-auth`,
-403 `upstream-refused` or 403 `upstream-edge-refused`
+[§Capacity](sessions.md#gw-sessions-capacity)); a 401 is 424 `upstream-auth`; a 403 is 424 `upstream-auth`, 403 `upstream-refused` or 403 `upstream-edge-refused` by what its body says
 ([GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary)); a connection that fails before any
 byte is sent is 502 `upstream-unreachable` (a timeout is 504 `upstream-timeout`). ⚖ The policy
 keeps the harness's User-Agent on this rail (`user_agent: forward`). The experiment's inkling rides
@@ -117,7 +116,7 @@ with `GET /v1/key` (free) — unverified in this rule's rows; the probe is
 Stream completeness on this dialect: the terminal event is `data: [DONE]`; the rule and the four
 `incomplete` reasons are [GW-RAIL-ANTHROPIC](anthropic-messages.md#gw-rail-anthropic)'s. A
 stream cut mid-body — the status and a first chunk delivered, then the read fails — is recorded
-under the reason the failure had (`timeout` or `transport-error`), the bytes the pod got unchanged.
+under the reason the failure had (`timeout`, its request row's status 504; or `transport-error`, the row keeping the status delivered), the bytes the pod got unchanged.
 
 **World: [`policy-default`](../worlds/README.md#policy-worlds)** — a worker session on this rail
 (harness `goose` on the openai dialect, `claude` on the anthropic one), stack `platform` unless a
@@ -157,7 +156,7 @@ included, same content-type); `recorded?` = the session's `requests · tokens_in
 tokens_cache_read · tokens_cache_write · tokens_out` after the call — the openai dialect's
 `prompt_tokens` / `completion_tokens` with `tokens_in` = `prompt_tokens` −
 `prompt_tokens_details.cached_tokens` ⚖, the anthropic dialect's `input_tokens` /
-`output_tokens`, a stream's last chunk's `usage` when present.
+`output_tokens`, a stream's last chunk's `usage` when present. `upstream-ok` answers `usage {prompt_tokens: 7, completion_tokens: 3}` on the openai dialect and `{input_tokens: 12, output_tokens: 7}` on the anthropic one; `upstream-stream`'s last chunk carries `usage {prompt_tokens: 19, completion_tokens: 4}`.
 
 | description | upstream | path | upstream_path? | status? | body? | recorded? |
 |---|---|---|---|---|---|---|
@@ -230,7 +229,7 @@ the answer's.
 
 **World: `policy-default · openrouter-endpoints`** ([worlds/README.md](../worlds/README.md#the-openrouter-endpoints-world)):
 the store holds the snapshot of `deepseek/deepseek-v4.1-flash` (**M** — the openrouter heavy tier;
-ten endpoints trimmed from the live answer of 2026-10-19, every cell eligible); `deepseek/deepseek-v4-flash`
+ten endpoints trimmed from the live answer of 2026-10-19, every cell eligible); the snapshot's `provider_name` per slug: `deepinfra` `DeepInfra`, `atlas-cloud` `AtlasCloud`, `morph` `Morph`, `inference-net` `InferenceNet`, `baidu` `Baidu`, `open-inference` `OpenInference`, `alibaba` `Alibaba`, `parasail` `Parasail`; `deepseek/deepseek-v4-flash`
 (**M′** — the standard tier) has no entry and rides unpinned. A worker session with harness
 `opencode`, `rail: openrouter`, its tier picking M or M′; `POST /openai/v1/chat/completions`.
 
@@ -378,7 +377,7 @@ request to the next provider in the order**, silently to the harness, ⚖ bounde
 `providers.max_providers_per_request` (one pin + the failovers). Every attempt is a request row with its
 provider and status, and counts on `gateway_provider_requests_total{rail,model,provider,outcome}`; a
 move counts on `gateway_provider_failovers_total{model,from,to}` ([GW-METRICS](metrics.md#gw-metrics)).
-**After a byte has been relayed: never** — the stream-completeness outcome stands (the same line the
+**After a byte has been relayed: never** — the stream-completeness outcome stands, and a stream recorded `incomplete` strikes the answering cell `stream-incomplete` (the same line the
 codex rail draws). The order exhausted → the last attempt's answer is the typed outcome: a relayed
 5xx / 429 / 4xx, 502 `upstream-unreachable`, 504 `upstream-timeout`, or 502 `upstream-content-type` for
 an unreadable 2xx. The connect-failure and timeout failovers, and the exhausted order's 502 / 504

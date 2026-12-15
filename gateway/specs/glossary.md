@@ -337,12 +337,11 @@ admission defers `store-unavailable` and the control plane's other store readers
 
 A Prometheus label whose value set `metrics.schema.json` declares in full
 ([GW-METRICS](endpoints/metrics.md#gw-metrics)): a value outside the set renders as `other`, so a
-task key, a session id, a token or a model the policy does not name can never create a series —
-cardinality is a property of the policy, not of traffic. The exception is `release`: the one label whose
+task key, a session id, a token or a model that neither the policy nor the stored tier derivation names can never create a series — cardinality is a property of the policy and the catalogs, not of traffic. The exception is `release`: the one label whose
 value comes from the deploy, one value per process, bounded by the pattern `^[A-Za-z0-9._-]{1,64}$`, never
 by traffic; it is fixed once at start by [GW-HEALTH](endpoints/health.md#gw-health)'s clause, where anything
 not tag-shaped is already `unknown`, so `other` never appears on it. `model` is bounded to the policy's
-openrouter ids and `provider` to the endpoint snapshot's slugs; `task`, `session`, `id` and `token`
+openrouter ids — on the two routing-state gauges (`gateway_cell_cooled_until_seconds`, `gateway_tier_cell`) to the ids the stored tier derivation lists or the policy names on that rail — and `provider` to the endpoint snapshot's slugs (`none` on a cooled cell that names no provider); `task`, `session`, `id` and `token`
 are no label on any family.
 
 ## access inventory

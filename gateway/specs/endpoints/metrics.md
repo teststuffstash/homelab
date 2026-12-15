@@ -5,11 +5,11 @@ schema: metrics.schema.json
 ---
 # GET /metrics — the `gateway_*` families, with bounded labels only
 
-The evidence surface the alert belts read. Forty-three families in the schema (the codex rail's
+The evidence surface the alert belts read. Forty-six families in the schema (the codex rail's
 two render only while the policy declares that rail, the Go usage poll's one only while the policy carries `rails.opencode.headroom`), Prometheus text format, no auth (in-cluster,
 scraped by the ServiceMonitor). **Every label value is drawn from a bounded set** declared in the
 schema — a [bounded label](../glossary.md#bounded-label): never a task key, a session id, or a model
-string outside the policy's set — so cardinality is a property of the policy, not of traffic. The one
+string outside the policy's set and the stored tier derivation's lists — so cardinality is a property of the policy and the catalogs, not of traffic. The one
 exception is `release`, the one label whose value comes from the deploy: one value per process, bounded by
 the pattern `^[A-Za-z0-9._-]{1,64}$`, never by traffic.
 
@@ -27,6 +27,8 @@ the process is down.
 | [GW-CRED-RESOLVE](sessions.md#gw-cred-resolve) (owned there) | `families.gateway_credential_resolve_total` | — | linked — the `outcome` label is that requirement's verdict class |
 | [GW-SESSIONS-AUTH](sessions.md#gw-sessions-auth) (owned there) | `families.gateway_control_plane_unauthenticated_total` | — | linked — the rollout knob's soak signal; its increments are rows there |
 | [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) §Capacity (owned there) | `families.gateway_cells_cooled`, `families.gateway_credentials_rejected` | — | linked — the admission's transport facts as gauges |
+| [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) (owned there) | `families.gateway_cell_cooled_until_seconds` | — | linked — which cells are cooled and until when; the cooldown rule is rows there, the series' shape is rows below |
+| [GW-MODEL-TIERS](catalog.md#gw-model-tiers) (owned there) | `families.gateway_tier_cell` | — | linked — the stored derivation as series; its values are rows there |
 | [GW-RAIL-ANTHROPIC](anthropic-messages.md#gw-rail-anthropic) / [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter) (owned there) | `families.gateway_requests_incomplete_total` | — | linked — the stream-completeness rule |
 | [GW-CATALOG-GO](catalog.md#gw-catalog-go) (owned there) | `families.gateway_go_catalog_*` | — | linked — the Go catalog's freshness, size and refresh outcomes; their values are rows there |
 | [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter) (owned there) | `families.gateway_provider_requests_total`, `families.gateway_provider_failovers_total` | — | linked — the provider axis: attempts per cell and failovers; their values are rows there and below |
@@ -92,7 +94,13 @@ and a gauge reads its source at render time (active sessions, cooled cells, reje
 the subscription windows the store holds). A gauge whose source is the store renders on the
 [leader](../glossary.md#leader) only ([§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader)). Every label value is checked against its family's declared set
 before it becomes a series: a value outside the set renders as `other`, so a task key, a session
-id, a token or a model the policy does not name can never create a series. `release` is the exception ⚖:
+id, a token or a model that neither the policy nor the stored tier derivation names can never create a series.
+
+⚖ The routing state is two leader-rendered gauges, read from the store at render time. `gateway_cell_cooled_until_seconds` has one series per cooled (rail, model, provider) cell — the cells [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) cools on a 429, whichever task's ride cooled them — whose value is the unix second the cooldown ends, and no series for a cell that is not cooled (the alternative, a series at 0 per known cell, would render every cell of every rail forever). `gateway_tier_cell` has one series at 1 per model of the stored derivation's list for a (rail, tier) — the list the admission walks ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)) — `position` counting from 1. ⚖ A rail with no stored derivation has no series, as the admission holds that rail (`tiers-underived`); the alternative, a series per model of the policy's `rails.<rail>.models`, would show lists that order nothing. Both families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of either. Neither carries a `state` label ⚖: a label whose value changes makes two series of one cell across the change, so "cooled" is read by joining the two gauges on `(rail, model)` (the alternative, `state` on `gateway_tier_cell`, was not taken). On both, `model` is an id the stored derivation lists or the policy names on that rail, and `provider` is the cooled cell's provider slug.
+
+Unverified — expected to hold, no row yet: a cell a 2xx clears early ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)) has no series at the next render; a model that leaves a derived list at a later refresh leaves no series; a `model` outside both sets renders `other`; a cooled cell that names no provider renders `provider="none"`.
+
+`release` is the exception ⚖:
 it is fixed once at start by [GW-HEALTH's clause](health.md#gw-health), where anything not tag-shaped is
 already `unknown` (which itself matches the pattern), so no out-of-pattern `release` reaches the renderer
 and `other` never appears on it — `other` on the series and `unknown` on `/healthz` would give one fact
@@ -113,17 +121,17 @@ the session the request rides on: `synthetic` when that session was admitted wit
 role the probe ticks and the entry canary ride as), `real` for every other role, and `none` on a
 request no live session owns — exactly the answers whose `rail` is `none`, an expired or released
 token included, whatever role its session had (an expired `prober` token is `none`, not
-`synthetic`). Three values, not `role` itself: `role` would multiply every series, the latency
-buckets included, by seven ⚖.
+`synthetic`). Three values, not `role` itself, on the latency histogram and the incomplete counter: `role` would multiply the buckets by seven ⚖.
+The two plain counters, `gateway_requests_total` and `gateway_tokens_total`, also carry the session's `role` and `stack` ⚖ — spend and traffic by who rode are then a `sum by`, at the cost of at most (8 roles × the policy's stacks + 2) times their series, and no bucket (the alternative, a second pair of families with the identity labels, would count every request twice). Both are read from the session like `traffic`: its role and its stack (a policy key, else `other`), and `none` for both on a request no live session owns.
 
 **World: [policy-default](../worlds/README.md#policy-worlds)** with the upstream behaviour the
 `world` cell names ([worlds](../worlds/README.md#upstream-behaviours-fake-upstreams)); the provider
-rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot.
+rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot. The two Go-reading rows of [§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader) ride [policy-go](../worlds/README.md#policy-worlds) instead.
 Legend, shared by the tables below: `event` = what happened before the read (`none` = a fresh
 gateway; `a worker dispatched on opencode` = one `POST /sessions` for stack `platform`, role
-`worker`, admitted on the Go rail; `one openai call on <rail>` = a worker session on that rail,
+`worker`, admitted on the Go rail; `one openai call on <rail>` = a worker session of stack `platform` on that rail,
 harness `goose`, then one `POST /openai/v1/chat/completions`, `streamed` = with `stream: true`;
-`one call on anthropic` = a reviewer session, harness `claude`, then one `POST /anthropic/v1/messages`;
+`one call on anthropic` = a reviewer session of stack `platform`, harness `claude`, then one `POST /anthropic/v1/messages`;
 `every family driven` = a dispatch and a served openai call, a reviewer session and a served
 anthropic call, a truncated stream, a `no-verdict` outcome, an unknown stack, an unknown token and a
 transient credential); `series` = the sample line read from `GET /metrics`; `value?` = its value.
@@ -133,8 +141,8 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | family | labels | what it counts |
 |---|---|---|
 | `gateway_sessions_total` | `rail`, `role`, `stack`, `decision` | every `POST /sessions` answer; `rail` = `none` on a defer ⚖ |
-| `gateway_requests_total` | `rail`, `dialect`, `status`, `traffic` | every data-plane request, by the status the gateway returned |
-| `gateway_tokens_total` | `rail`, `class`, `traffic` | usage recorded from upstream bodies in four classes: `in` (UNCACHED input — the openai dialect's `prompt_tokens` minus `cached_tokens`), `cache_read`, `cache_write`, `out` — the split the window draw and the cost ledger price from ⚖ |
+| `gateway_requests_total` | `rail`, `dialect`, `status`, `traffic`, `role`, `stack` | every data-plane request, by the status the gateway returned |
+| `gateway_tokens_total` | `rail`, `class`, `traffic`, `role`, `stack` | usage recorded from upstream bodies in four classes: `in` (UNCACHED input — the openai dialect's `prompt_tokens` minus `cached_tokens`), `cache_read`, `cache_write`, `out` — the split the window draw and the cost ledger price from ⚖ |
 | `gateway_credential_resolve_total` | `rail`, `outcome` | every ref resolution verdict |
 | `gateway_upstream_auth_rejected_total` | `rail` | every upstream 401/403 the gateway reads as a CREDENTIAL verdict — the request answered 424 `upstream-auth` ([GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary); a policy refusal, 403 `upstream-refused`, is not counted here): the event series the dead-key alert reads; `gateway_credentials_rejected` below is the state. Every rail renders from 0 ⚖ |
 | `gateway_strikes_total` | `class`, `source` | strikes written to the store ([GW-SESSIONS-OUTCOME](sessions.md#gw-sessions-outcome)): `class` a strike class of the one vocabulary, `source` `outcome` (the consumer) or `gateway` (a transport fact) |
@@ -166,6 +174,8 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-utilization` (0–1) seen on the subscription rail, by whichever pod — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
 | `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-reset` (unix seconds) seen on the subscription rail, by whichever pod; on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
 | `gateway_cells_cooled` | gauge | `rail` | (rail, model, provider) cells an upstream 429 cooled, until their reset — admission skips them ([§Capacity](sessions.md#gw-sessions-capacity)); counted per rail (`model` is no label on this gauge); every rail renders from 0 |
+| `gateway_cell_cooled_until_seconds` | gauge | `rail`, `model`, `provider` | the unix second each cooled (rail, model, provider) cell's cooldown ends ([§Capacity](sessions.md#gw-sessions-capacity)) — a series only while the cell is cooled; `gateway_cells_cooled` is its count per rail |
+| `gateway_tier_cell` | gauge | `rail`, `tier`, `model`, `position` | 1 for each model of the list the admission walks for the (rail, tier) ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), `position` from 1 in walk order |
 | `gateway_credentials_rejected` | gauge | `rail` | rail credentials an upstream 401/403 rejected, until a 2xx on them or a new value — the alert hook for a dead key; every rail renders from 0 ⚖ |
 | `gateway_go_catalog_age_seconds` | gauge | `source` | seconds since the source's last good snapshot was fetched — absent until one exists ([GW-CATALOG-GO](catalog.md#gw-catalog-go)) |
 | `gateway_go_catalog_models` | gauge | `source` | models in the source's last good snapshot; 0 = none yet |
@@ -208,11 +218,11 @@ its token.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
-| a served request is counted by status | `policy-default · upstream-ok` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="200",traffic="real"}` | `1` |
-| a refused request is counted by its status ⚖ | `policy-default · upstream-ok` | `an expired token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none"}` | `1` |
-| an upstream 429 keeps its status | `policy-default · upstream-429` | `one openai call on openrouter` | `gateway_requests_total{rail="openrouter",dialect="openai",status="429",traffic="real"}` | `1` |
-| an upstream auth rejection is answered 424 and counted at it | `policy-default · upstream-401` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="424",traffic="real"}` | `1` |
-| an unreachable upstream is answered 502 and counted at it | `policy-default · upstream-down` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="502",traffic="real"}` | `1` |
+| a served request is counted by status | `policy-default · upstream-ok` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="200",traffic="real",role="worker",stack="platform"}` | `1` |
+| a refused request is counted by its status ⚖ | `policy-default · upstream-ok` | `an expired token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none",role="none",stack="none"}` | `1` |
+| an upstream 429 keeps its status | `policy-default · upstream-429` | `one openai call on openrouter` | `gateway_requests_total{rail="openrouter",dialect="openai",status="429",traffic="real",role="worker",stack="platform"}` | `1` |
+| an upstream auth rejection is answered 424 and counted at it | `policy-default · upstream-401` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="424",traffic="real",role="worker",stack="platform"}` | `1` |
+| an unreachable upstream is answered 502 and counted at it | `policy-default · upstream-down` | `one openai call on opencode` | `gateway_requests_total{rail="opencode",dialect="openai",status="502",traffic="real",role="worker",stack="platform"}` | `1` |
 
 #### Tokens and upstream time are observed per rail
 
@@ -221,10 +231,10 @@ cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 7}
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
-| uncached input tokens are counted as in | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="in",traffic="real"}` | `12` |
-| cache reads are counted as cache_read | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_read",traffic="real"}` | `300` |
-| cache writes are counted as cache_write | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_write",traffic="real"}` | `40` |
-| output tokens are counted as out | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="out",traffic="real"}` | `7` |
+| uncached input tokens are counted as in | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="in",traffic="real",role="reviewer",stack="platform"}` | `12` |
+| cache reads are counted as cache_read | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_read",traffic="real",role="reviewer",stack="platform"}` | `300` |
+| cache writes are counted as cache_write | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="cache_write",traffic="real",role="reviewer",stack="platform"}` | `40` |
+| output tokens are counted as out | `policy-default · upstream-ok-cached` | `one call on anthropic` | `gateway_tokens_total{rail="anthropic",class="out",traffic="real",role="reviewer",stack="platform"}` | `7` |
 | upstream time is observed per rail | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_upstream_seconds_count{rail="anthropic",traffic="real"}` | `1` |
 
 #### Real and synthetic traffic are told apart
@@ -236,10 +246,10 @@ subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
-| a reviewer's request is real traffic | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real"}` | `1` |
-| a prober's request is synthetic traffic ⚖ | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="synthetic"}` | `1` |
-| a prober's tokens are synthetic | `policy-default · upstream-ok-cached` | `one call on anthropic by a prober` | `gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic"}` | `12` |
-| an expired prober token is none, not synthetic ⚖ | `policy-default · upstream-ok` | `an expired prober token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none"}` | `1` |
+| a reviewer's request is real traffic | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}` | `1` |
+| a prober's request is synthetic traffic ⚖ | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="synthetic",role="prober",stack="platform"}` | `1` |
+| a prober's tokens are synthetic | `policy-default · upstream-ok-cached` | `one call on anthropic by a prober` | `gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic",role="prober",stack="platform"}` | `12` |
+| an expired prober token is none, not synthetic ⚖ | `policy-default · upstream-ok` | `an expired prober token on /anthropic/v1/messages` | `gateway_requests_total{rail="none",dialect="anthropic",status="401",traffic="none",role="none",stack="none"}` | `1` |
 | a prober's upstream time is synthetic | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_upstream_seconds_count{rail="anthropic",traffic="synthetic"}` | `1` |
 | a prober's upstream buckets are synthetic | `policy-default · upstream-ok` | `one call on anthropic by a prober` | `gateway_upstream_seconds_bucket{rail="anthropic",traffic="synthetic",le="+Inf"}` | `1` |
 
@@ -274,6 +284,16 @@ fake set back to `upstream-ok`, the clock advanced 60 s, then the re-probe pass 
 | a rejected credential is counted on its rail | `policy-default · upstream-401` | `one openai call on openrouter` | `gateway_credentials_rejected{rail="openrouter"}` | `1` |
 | an incomplete stream is counted by reason | `policy-default · upstream-stream-truncated` | `one streamed openai call on opencode` | `gateway_requests_incomplete_total{rail="opencode",dialect="openai",reason="no-terminal",traffic="real"}` | `1` |
 | a credential re-probe is counted by outcome | `policy-default · upstream-401-key-expired` | `one openai call on opencode answered 401, 60 s, the re-probe answered upstream-ok` | `gateway_credential_probes_total{rail="opencode",outcome="cleared"}` | `1` |
+
+#### The cooled cells are named
+
+Legend (above); T = the gateway's clock when the 429 is answered; deepinfra answers 429, atlas-cloud serves = a worker ride on the heavy tier of the openrouter-endpoints snapshot, pinned to deepinfra first, whose 429 (upstream-429: retry-after: 30) fails over to atlas-cloud; value? = the sample's value, absent = no such line.
+
+| description | world | event | series | value? |
+|---|---|---|---|---|
+| a cooled cell is named with the second its cooldown ends | `policy-default · openrouter-endpoints` | `deepinfra answers 429, atlas-cloud serves` | `gateway_cell_cooled_until_seconds{rail="openrouter",model="deepseek/deepseek-v4.1-flash",provider="deepinfra"}` | `T + 30` |
+| the provider that served is not cooled ⚖ | `policy-default · openrouter-endpoints` | `deepinfra answers 429, atlas-cloud serves` | `gateway_cell_cooled_until_seconds{rail="openrouter",model="deepseek/deepseek-v4.1-flash",provider="atlas-cloud"}` | `absent` |
+| a fresh gateway names no cooled cell | `policy-default` | `none` | `gateway_cell_cooled_until_seconds{rail="openrouter",model="deepseek/deepseek-v4.1-flash",provider="deepinfra"}` | `absent` |
 
 #### Every rail renders from 0
 
@@ -323,6 +343,9 @@ value is seen) — a regular expression where the set is a pattern; the `window`
 | status is a numeric HTTP status | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `status` | `^[1-5][0-9][0-9]$` |
 | class is one of the four usage classes | `policy-default · upstream-ok` | `every family driven` | `gateway_tokens_total` | `class` | `in, cache_read, cache_write, out` |
 | traffic is real, synthetic or none | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `traffic` | `real, synthetic, none` |
+| a request's role is the role enum plus none ⚖ | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `role` | `worker, reviewer, coordinator, responder, retro, prober, researcher, none` |
+| a request's stack is a policy key, other or none ⚖ | `policy-default · upstream-ok` | `every family driven` | `gateway_requests_total` | `stack` | `platform, oracle, other, none` |
+| tokens carry the same role set | `policy-default · upstream-ok` | `every family driven` | `gateway_tokens_total` | `role` | `worker, reviewer, coordinator, responder, retro, prober, researcher, none` |
 | window is a subscription window name | `policy-default · upstream-ok` | `every family driven` | `gateway_subscription_utilization` | `window` | `5h, 7d, rolling, weekly, monthly, other` |
 
 #### Labels are bounded: credentials, the control plane, the catalog
@@ -349,7 +372,7 @@ Legend (above); `a worker admitted at tier light, a twin on both rails` = one `P
 for a worker, harness `opencode`, tier `light`, where the tier names one model on both the Go and
 the OpenRouter rail ([GW-MODEL-TIERS §The rail choice](catalog.md#the-rail-choice)); `the
 openrouter rail's policy models` = every id of `rails.openrouter.models`; `the endpoint snapshot's
-slugs, unattributed` = the snapshot's tag-base slugs plus `unattributed`; a `label` cell naming two
+slugs, unattributed` = the snapshot's tag-base slugs plus `unattributed`; a `family` cell naming two families reads the series of both, and a `label` cell naming two
 labels reads both.
 
 | description | world | event | family | label | values_within? |
@@ -367,7 +390,7 @@ labels reads both.
 
 Legend (above); `absent` = what no series may carry: `the forbidden label names` = the schema's
 `forbidden_labels` (`task`, `session`, `id`, `token`) on any family, and `model` on every family but
-`gateway_provider_requests_total`, `gateway_provider_failovers_total` and `gateway_rail_choice_total`;
+`gateway_provider_requests_total`, `gateway_provider_failovers_total`, `gateway_rail_choice_total`, `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`;
 `the ride's identifiers` = the task key, the session id, the session token, the model and the
 unknown stack name the drive used, as substrings of the exposition; `found?` = the ones found
 (`none`).
@@ -407,8 +430,8 @@ Legend: `families` = the families to find — `the schema's, less the codex rail
 
 The release is read once at start ([GW-HEALTH](health.md#gw-health)) and rendered as an info series, so
 a query can join any family on it (`... * on (pod) group_left (release) gateway_build_info`) and select
-the samples since a release started serving. Legend: `GATEWAY_RELEASE` as on the
-[health page](health.md#the-answer-names-the-running-release); `series` = the sample line read from
+the samples since a release started serving. Legend: `GATEWAY_RELEASE` = the environment variable the release is read from at start, as on the
+[health page](health.md#the-answer-names-the-running-release) (`unset` = the variable is not set; an unset value and a value that is not tag-shaped both read `unknown`); `series` = the sample line read from
 `GET /metrics` on a fresh gateway; `value?` = its value.
 
 | description | world | GATEWAY_RELEASE | series | value? |
@@ -456,7 +479,7 @@ pods reading one store would otherwise render one value twice, so `sum()` over p
 (and the alternative, `max()` in every query, is a rule each new panel must remember). A follower
 renders those families not at all — no HELP, no TYPE, no series — never a zero, which `max()` would
 read as a value. Everything a pod counts itself renders on every pod: every counter (the requests and
-admissions it answered, the loops' attempts — a follower's stay at 0), the store mode, the build, and
+admissions it answered, the loops' attempts — a follower's stay at 0) — a counter series whose label set names an event this pod never answered has no line on it (`gateway_sessions_total`, `gateway_requests_total`: the `(rail, role, stack, decision)` and `(rail, dialect, status, traffic, role, stack)` sets are not rendered from 0), the store mode, the build, and
 `gateway_leader` itself. The subscription windows are the store's ⚖: an anthropic answer's window headers
 are written as a reading by whichever pod served it, a codex or Go headroom report is stored by whichever
 pod accepted it ([GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas)), and
@@ -487,7 +510,7 @@ line). The Go catalog snapshot was stored at T0, so its age is `0`.
 | a capacity-mark gauge comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_cells_cooled{rail="openrouter"}` | 0 | absent |
 | a catalog age comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_age_seconds{source="config"}` | 0 | absent |
 | an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | absent | 1 |
-| a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real"}` | absent | 1 |
+| a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}` | absent | 1 |
 | a loop's counter renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_refresh_total{source="config",outcome="ok"}` | 0 | 0 |
 | the store mode renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_db_mode{mode="postgres"}` | 1 | 1 |
 
@@ -506,7 +529,7 @@ rail) and `gateway_opencode_usage_poll_total` (only under `rails.opencode.headro
 The Go account reading in the [policy-go](../worlds/README.md#policy-worlds) world, both gateways pointed at the
 fake Go usage endpoint. Legend: `poll_on_b` = B's own usage poll before the reads, its report spelled as in
 [GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom) (`fresh` = rolling 20 % resetting
-at T0 + 18000, weekly 46 %, monthly 36 %); `series`, `on_leader?`, `on_follower?` as above.
+at T0 + 18000, weekly 46 %, monthly 36 %; `@ T0 − 10` = the reading's observation time, inside the world's 120 s freshness; `→ accepted` = the poll's outcome, the headroom took the reading); `series`, `on_leader?`, `on_follower?` as above.
 
 | description | world | poll_on_b | series | on_leader? | on_follower? |
 |---|---|---|---|---|---|

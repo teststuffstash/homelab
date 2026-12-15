@@ -364,7 +364,7 @@ REFUTE_ROWS = [
     pytest.param("policy-default · upstream-500", "upstream-500, then upstream-ok on the same session",
                  "{opencode, opencode-go/deepseek-v4.1-flash, opencode, provider-5xx, cell, gateway}", DASH, id="a bare 2xx refutes nothing"),
     pytest.param("policy-default · upstream-500", "upstream-500, then the consumer reports clean", "none", 1, id="a clean outcome refutes the task's counted strikes"),
-    pytest.param("policy-default", "the heavy model struck no-verdict; a standard-tier session of the task reports clean",
+    pytest.param("policy-default", "an earlier session of the task on opencode, tier heavy (opencode-go/claude-haiku-5-5, harness claude) reported no-verdict (counted); a standard-tier session of the task reports clean",
                  "{opencode, opencode-go/claude-haiku-5-5, claude, no-verdict, model, outcome}", 0, id="a clean outcome on another model refutes nothing there"),
     pytest.param("policy-default · upstream-429", "an earlier session's counted no-verdict on opencode-go/deepseek-v4.1-flash; this session upstream-429, then the consumer reports clean",
                  "none", 1, id="a clean outcome after a 429 still refutes ⚖"),
@@ -407,7 +407,7 @@ async def test_refutation(gw, upstreams, store, world, sequence, expected_strike
         with when("POST /sessions/{id}/outcome {class: clean} on the Go twin's session"):
             r = await _report(gw, a2["session"]["id"], {"class": "clean"}, None)
         refuted = r.json()["refuted"]
-    elif sequence.startswith("an earlier session"):
+    elif sequence.startswith("an earlier session's"):
         with given("two worker sessions on the task, both admitted on the same model (round 2 does not supersede round 1)"):
             with quiet():
                 a1 = await open_session(gw, **WORKER)

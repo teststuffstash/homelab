@@ -147,8 +147,8 @@ class CodexProxy:
         self.turn_states = TurnStates(store)
         self.recorder = recorder
 
-    def _refuse(self, rail: str, role: str | None, status: int, code: str, message: str, headers: dict | None = None) -> Response:
-        self.metrics.request(rail, DIALECT, status, role=role)
+    def _refuse(self, rail: str, row, status: int, code: str, message: str, headers: dict | None = None) -> Response:
+        self.metrics.request(rail, DIALECT, status, role=row and row.role, stack=row and row.stack)
         return error(status, code, message, headers)
 
     async def forward(self, request: Request) -> Response:
@@ -179,14 +179,14 @@ class CodexProxy:
             return self._refuse("none", None, 401, code, "session token unknown, expired or released")
         assert row is not None
         if row.rail != "codex":
-            return self._refuse(row.rail, row.role, 501, "dialect-unsupported-on-rail", f"rail {row.rail} does not serve the responses dialect")
+            return self._refuse(row.rail, row, 501, "dialect-unsupported-on-rail", f"rail {row.rail} does not serve the responses dialect")
         raw = await request.body()
         try:
             doc = json.loads(raw) if raw else None
         except ValueError:
             doc = None
         if not isinstance(doc, dict):
-            return self._refuse(row.rail, row.role, 400, "malformed-body", "body must be a JSON object")
+            return self._refuse(row.rail, row, 400, "malformed-body", "body must be a JSON object")
         # GW-STORE-OUTAGE: no capture starts during an outage (its records would go to a store that does not answer)
         cap = self.recorder.start(row.id, row.task) if self.recorder is not None and not ride.down else None
         if cap is not None:
@@ -199,33 +199,33 @@ class CodexProxy:
             raw = json.dumps(doc, separators=(",", ":")).encode()
         elif not isinstance(asked, str) or not model_matches(row.rail, row.model, asked):
             log.warning("model-not-session: session=%s asked=%s session_model=%s", row.id, asked, row.model)
-            return self._refuse(row.rail, row.role, 403, "model-not-session", f"this session rides {row.model}")
+            return self._refuse(row.rail, row, 403, "model-not-session", f"this session rides {row.model}")
         try:
             responses.check_body(doc)
         except responses.Refused as e:
-            return self._refuse(row.rail, row.role, 400, str(e), "the codex rail serves streaming Responses with store=false and array input")
+            return self._refuse(row.rail, row, 400, str(e), "the codex rail serves streaming Responses with store=false and array input")
         if self.rail is None or self.rail.lifecycle is None:
             self.metrics.credential(row.rail, "definitive")
-            return self._refuse(row.rail, row.role, 401, "credential-unresolved", "the codex rail has no credential backend")
+            return self._refuse(row.rail, row, 401, "credential-unresolved", "the codex rail has no credential backend")
         try:
             credential = await asyncio.to_thread(self._credential)
         except Failure as f:
             self.metrics.credential(row.rail, "transient" if f.code is Code.STORE else "definitive")
             log.warning("codex: credential %s session=%s", f.code.value, row.id)
-            return self._refuse(row.rail, row.role, FAILURE_STATUS[f.code], f.code.value, f"the codex credential is not usable: {f.code.value}",
+            return self._refuse(row.rail, row, FAILURE_STATUS[f.code], f.code.value, f"the codex credential is not usable: {f.code.value}",
                                 headers={"retry-after": str(self.sessions.policy.defer_retry_s)} if f.code is Code.STORE else None)
         self.metrics.credential(row.rail, "resolved")
         try:
             headers = responses.upstream_headers(credential.access_token, credential.account_id)
         except responses.Refused:
-            return self._refuse(row.rail, row.role, 401, "credential-invalid", "the codex credential is not usable: credential-invalid")
+            return self._refuse(row.rail, row, 401, "credential-invalid", "the codex credential is not usable: credential-invalid")
         try:
             # GW-STORE-OUTAGE ⚖: during an outage the turn state can be neither checked nor kept — the request rides
             # without it (the inbound header is not forwarded, no state is issued back)
             turn_key = ride.side("the codex turn state", _SKIPPED, self.turn_states.request, row.id, credential.account_id, doc,
                                  request.headers.get(HEADER))
         except ValueError:
-            return self._refuse(row.rail, row.role, 400, "turn-state-invalid", "routing state is not bound to this session and turn")
+            return self._refuse(row.rail, row, 400, "turn-state-invalid", "routing state is not bound to this session and turn")
         if turn_key is _SKIPPED:
             turn_key = None
         elif request.headers.get(HEADER) is not None:
@@ -267,7 +267,7 @@ class CodexProxy:
             body = await resp.aread()
             await resp.aclose()
             elapsed = time.monotonic() - t0
-            self.metrics.request(row.rail, DIALECT, 429, elapsed, role=row.role)
+            self.metrics.request(row.rail, DIALECT, 429, elapsed, role=row.role, stack=row.stack)
             ride.record(row.id, 429, int(elapsed * 1000), ts=self.sessions.clock())
             if row.canary_provider == "codex" and self.sessions.codex_catalog is not None:
                 # GW-CATALOG-CODEX-CANARY: a 429 on the canary's turn is no verdict — the id backs off and stays candidate
@@ -323,7 +323,7 @@ class CodexProxy:
 
     def _upstream_error(self, row, status: int, code: str, detail: str, t0: float, cap: Capture | None = None) -> Response:
         elapsed = time.monotonic() - t0
-        self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role)
+        self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role, stack=row.stack)
         self.sessions.ride.record(row.id, status, int(elapsed * 1000), ts=self.sessions.clock())
         log.warning("%s codex session=%s: %s", code, row.id, detail)
         if cap is not None:
@@ -343,8 +343,8 @@ class CodexProxy:
                 elapsed = time.monotonic() - t0
                 status = OUTCOME_STATUS[obs.outcome]
                 usage = usage_of(obs)
-                self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role)
-                self.metrics.tokens(row.rail, usage, role=row.role)
+                self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role, stack=row.stack)
+                self.metrics.tokens(row.rail, usage, role=row.role, stack=row.stack)
                 self.sessions.ride.record(row.id, status, int(elapsed * 1000), usage, ts=self.sessions.clock())
                 log.info("responses rail=codex session=%s outcome=%s status=%d ms=%d in=%d cache_read=%d out=%d",
                          row.id, obs.outcome, status, int(elapsed * 1000), usage.tokens_in, usage.tokens_cache_read,

@@ -216,6 +216,17 @@ class TierDerivation:
             return None
         return tuple(((v.get("tiers") or {}).get(tier) or {}).get("list") or ())
 
+    def cells(self) -> list[tuple[str, str, str, int]]:
+        """`gateway_tier_cell`: (rail, tier, model, position from 1) for every model of the STORED derivation's walked
+        lists; a rail with no derivation has none."""
+        out: list[tuple[str, str, str, int]] = []
+        stored = self.body.get("rails") or {}  # the stored row itself, not walk(): what is rendered is what is stored
+        for rail in RAILS:
+            for tier in TIERS:
+                ids = (((stored.get(rail) or {}).get("tiers") or {}).get(tier) or {}).get("list") or ()
+                out += [(rail, tier, mid, i) for i, mid in enumerate(ids, 1)]
+        return out
+
     def evidence_age(self, now: float) -> float | None:
         """`gateway_tier_evidence_age_seconds`: seconds since the benched set's `as_of` behind the walked
         derivation (⚖ the OpenRouter snapshot's `fetched_at` when the feed names no `as_of`). None — no

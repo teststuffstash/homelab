@@ -20,7 +20,7 @@ INELIGIBLE = ("open-inference/fp4", "alibaba", "parasail/fp8")
 
 ONE_STRUCK = "T's earlier ride struck harness-gave-up on deepinfra"
 ALL_STRUCK = "T's five earlier rides struck deepinfra, atlas-cloud, morph, inference-net, baidu"
-ALL_COOLED = "two requests whose pinned attempts all answered 429 (retry-after: 30)"
+ALL_COOLED = "two requests whose pinned attempts answered 429 (retry-after: 30) on all five eligible providers: deepinfra, atlas-cloud, morph, inference-net, baidu"
 NO_STEER = "T's unpinned v4-flash ride (served by Sail Research) struck harness-gave-up"
 # T = the row's task (strikes are per task)
 TASKS = {ONE_STRUCK: "homelab-2741-one-struck", ALL_STRUCK: "homelab-2741-all-struck", ALL_COOLED: "homelab-2741-cooled",
