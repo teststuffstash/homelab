@@ -533,3 +533,51 @@ async def test_evidence_age(gw, app, mcp, clock, store_state, read_at, expected_
     verdict(f"age = {expected_age}", expected_age={"expected": expected_age, "actual": num(float(m.group(1))) if m else "absent"},
             declared={"expected": True, "actual": "# TYPE gateway_tier_evidence_age_seconds gauge" in text}, store_state={"actual": store_state},
             read_at={"actual": read_at})
+
+
+# ── The derivation as series ─────────────────────────────────────────────────────────────────
+SERIES_ROWS = [
+    pytest.param("catalogs and benched rows at T0, no derivation", "ok",
+                 'gateway_tier_cell{rail="openrouter",tier="light",model="z-ai/glm-5.3-flash",position="1"}', "1",
+                 id="a derived list renders one series per model, by position"),
+    pytest.param("catalogs and benched rows at T0, no derivation", "ok",
+                 'gateway_tier_cell{rail="openrouter",tier="light",model="deepseek/deepseek-v4-flash",position="3"}', "1",
+                 id="the list's last model carries the last position"),
+    pytest.param("catalogs and benched rows at T0, no derivation", "GLM intelligence null",
+                 'gateway_tier_cell{rail="openrouter",model="z-ai/glm-5.3-flash"}', "absent", id="a model in no list has no series ⚖"),
+    pytest.param("empty store", "openrouter leg fetch-failed", 'gateway_tier_cell{rail="openrouter"}', "absent",
+                 id="a rail with no derivation has no series ⚖"),
+]
+
+
+def _sample_lines(text: str, selector: str) -> list[str]:
+    """The sample lines carrying every label of `selector` (a subset of the family's labels reads every such line)."""
+    family, _, rest = selector.partition("{")
+    want = [kv for kv in rest.rstrip("}").split(",") if kv]
+    return [ln for ln in text.splitlines() if ln.startswith(family + "{") and all(kv in ln for kv in want)]
+
+
+@pytest.mark.parametrize(("store_before", "refresh", "series", "expected_value"), SERIES_ROWS, ids=[p.id for p in SERIES_ROWS])
+async def test_the_derivation_as_series(gw, app, mcp, clock, store_before, refresh, series, expected_value):
+    world(note=f"{WORLD}; a hand-written openrouter view, the real OpenRouter leg for the failed refresh")
+    td = app.state.tier_derivation
+    with given(f"store_before = {store_before}"):
+        assert td.derived_at is None
+        td.or_view = lambda: hand_view()
+        clock.advance(21600)
+        if refresh == "GLM intelligence null":
+            td.or_view = lambda: hand_view(at=clock(), glm_intelligence="null")
+    with when(f"the OpenRouter leg's refresh at T0 + 21600 s ({refresh})"):
+        if refresh == "openrouter leg fetch-failed":
+            mcp.mcp = "503"
+            with quiet():
+                await app.state.orcatalog.refresh()
+        else:
+            app.state.orcatalog.on_refresh()
+        text = (await gw.get("/metrics")).text
+    lines = _sample_lines(text, series)
+    attach_json(f"sample: {series}", lines)
+    values = {ln.rsplit(" ", 1)[1] for ln in lines}
+    verdict(f"{series} = {expected_value}", expected_value={"expected": expected_value, "actual": ", ".join(sorted(values)) or "absent"},
+            declared={"expected": True, "actual": "# TYPE gateway_tier_cell gauge" in text}, store_before={"actual": store_before},
+            refresh={"actual": refresh})

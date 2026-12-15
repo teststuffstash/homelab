@@ -1527,6 +1527,17 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 |---|---|---|
 | after the cut-over every tier equals what the admission walks ⚖ | a derivation at T0 | true on every tier |
 
+#### The derivation as series
+
+Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `value?` = the line's value, `absent` = no such line.
+
+| description | store_before | refresh | series | value? |
+|---|---|---|---|---|
+| a derived list renders one series per model, by position | catalogs and benched rows at T0, no derivation | ok | `gateway_tier_cell{rail="openrouter",tier="light",model="z-ai/glm-5.3-flash",position="1"}` | `1` |
+| the list's last model carries the last position | catalogs and benched rows at T0, no derivation | ok | `gateway_tier_cell{rail="openrouter",tier="light",model="deepseek/deepseek-v4-flash",position="3"}` | `1` |
+| a model in no list has no series ⚖ | catalogs and benched rows at T0, no derivation | GLM intelligence null | `gateway_tier_cell{rail="openrouter",model="z-ai/glm-5.3-flash"}` | `absent` |
+| a rail with no derivation has no series ⚖ | empty store | openrouter leg fetch-failed | `gateway_tier_cell{rail="openrouter"}` | `absent` |
+
 #### What a failed input leaves
 
 Legend: `store_before` = the store before the refresh (`a derivation at T0` = a good `openrouter-catalog`

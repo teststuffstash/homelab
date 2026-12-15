@@ -5,11 +5,11 @@ schema: metrics.schema.json
 ---
 # GET /metrics — the `gateway_*` families, with bounded labels only
 
-The evidence surface the alert belts read. Forty-three families in the schema (the codex rail's
+The evidence surface the alert belts read. Forty-six families in the schema (the codex rail's
 two render only while the policy declares that rail, the Go usage poll's one only while the policy carries `rails.opencode.headroom`), Prometheus text format, no auth (in-cluster,
 scraped by the ServiceMonitor). **Every label value is drawn from a bounded set** declared in the
 schema — a [bounded label](../glossary.md#bounded-label): never a task key, a session id, or a model
-string outside the policy's set — so cardinality is a property of the policy, not of traffic. The one
+string outside the policy's set and the stored tier derivation's lists — so cardinality is a property of the policy and the catalogs, not of traffic. The one
 exception is `release`, the one label whose value comes from the deploy: one value per process, bounded by
 the pattern `^[A-Za-z0-9._-]{1,64}$`, never by traffic.
 
@@ -27,6 +27,8 @@ the process is down.
 | [GW-CRED-RESOLVE](sessions.md#gw-cred-resolve) (owned there) | `families.gateway_credential_resolve_total` | — | linked — the `outcome` label is that requirement's verdict class |
 | [GW-SESSIONS-AUTH](sessions.md#gw-sessions-auth) (owned there) | `families.gateway_control_plane_unauthenticated_total` | — | linked — the rollout knob's soak signal; its increments are rows there |
 | [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) §Capacity (owned there) | `families.gateway_cells_cooled`, `families.gateway_credentials_rejected` | — | linked — the admission's transport facts as gauges |
+| [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) (owned there) | `families.gateway_cell_cooled_until_seconds` | — | linked — which cells are cooled and until when; the cooldown rule is rows there, the series' shape is rows below |
+| [GW-MODEL-TIERS](catalog.md#gw-model-tiers) (owned there) | `families.gateway_tier_cell` | — | linked — the stored derivation as series; its values are rows there |
 | [GW-RAIL-ANTHROPIC](anthropic-messages.md#gw-rail-anthropic) / [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter) (owned there) | `families.gateway_requests_incomplete_total` | — | linked — the stream-completeness rule |
 | [GW-CATALOG-GO](catalog.md#gw-catalog-go) (owned there) | `families.gateway_go_catalog_*` | — | linked — the Go catalog's freshness, size and refresh outcomes; their values are rows there |
 | [GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter) (owned there) | `families.gateway_provider_requests_total`, `families.gateway_provider_failovers_total` | — | linked — the provider axis: attempts per cell and failovers; their values are rows there and below |
@@ -92,7 +94,13 @@ and a gauge reads its source at render time (active sessions, cooled cells, reje
 the subscription windows the store holds). A gauge whose source is the store renders on the
 [leader](../glossary.md#leader) only ([§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader)). Every label value is checked against its family's declared set
 before it becomes a series: a value outside the set renders as `other`, so a task key, a session
-id, a token or a model the policy does not name can never create a series. `release` is the exception ⚖:
+id, a token or a model that neither the policy nor the stored tier derivation names can never create a series.
+
+⚖ The routing state is two leader-rendered gauges, read from the store at render time. `gateway_cell_cooled_until_seconds` has one series per cooled (rail, model, provider) cell — the cells [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) cools on a 429, whichever task's ride cooled them — whose value is the unix second the cooldown ends, and no series for a cell that is not cooled (the alternative, a series at 0 per known cell, would render every cell of every rail forever). `gateway_tier_cell` has one series at 1 per model of the stored derivation's list for a (rail, tier) — the list the admission walks ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)) — `position` counting from 1. ⚖ A rail with no stored derivation has no series, as the admission holds that rail (`tiers-underived`); the alternative, a series per model of the policy's `rails.<rail>.models`, would show lists that order nothing. Both families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of either. Neither carries a `state` label ⚖: a label whose value changes makes two series of one cell across the change, so "cooled" is read by joining the two gauges on `(rail, model)` (the alternative, `state` on `gateway_tier_cell`, was not taken). On both, `model` is an id the stored derivation lists or the policy names on that rail, and `provider` is the cooled cell's provider slug.
+
+Unverified — expected to hold, no row yet: a cell a 2xx clears early ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)) has no series at the next render; a model that leaves a derived list at a later refresh leaves no series; a `model` outside both sets renders `other`; a cooled cell that names no provider renders `provider="none"`.
+
+`release` is the exception ⚖:
 it is fixed once at start by [GW-HEALTH's clause](health.md#gw-health), where anything not tag-shaped is
 already `unknown` (which itself matches the pattern), so no out-of-pattern `release` reaches the renderer
 and `other` never appears on it — `other` on the series and `unknown` on `/healthz` would give one fact
@@ -166,6 +174,8 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-utilization` (0–1) seen on the subscription rail, by whichever pod — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
 | `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-reset` (unix seconds) seen on the subscription rail, by whichever pod; on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
 | `gateway_cells_cooled` | gauge | `rail` | (rail, model, provider) cells an upstream 429 cooled, until their reset — admission skips them ([§Capacity](sessions.md#gw-sessions-capacity)); counted per rail (`model` is no label on this gauge); every rail renders from 0 |
+| `gateway_cell_cooled_until_seconds` | gauge | `rail`, `model`, `provider` | the unix second each cooled (rail, model, provider) cell's cooldown ends ([§Capacity](sessions.md#gw-sessions-capacity)) — a series only while the cell is cooled; `gateway_cells_cooled` is its count per rail |
+| `gateway_tier_cell` | gauge | `rail`, `tier`, `model`, `position` | 1 for each model of the list the admission walks for the (rail, tier) ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), `position` from 1 in walk order |
 | `gateway_credentials_rejected` | gauge | `rail` | rail credentials an upstream 401/403 rejected, until a 2xx on them or a new value — the alert hook for a dead key; every rail renders from 0 ⚖ |
 | `gateway_go_catalog_age_seconds` | gauge | `source` | seconds since the source's last good snapshot was fetched — absent until one exists ([GW-CATALOG-GO](catalog.md#gw-catalog-go)) |
 | `gateway_go_catalog_models` | gauge | `source` | models in the source's last good snapshot; 0 = none yet |
@@ -275,6 +285,16 @@ fake set back to `upstream-ok`, the clock advanced 60 s, then the re-probe pass 
 | an incomplete stream is counted by reason | `policy-default · upstream-stream-truncated` | `one streamed openai call on opencode` | `gateway_requests_incomplete_total{rail="opencode",dialect="openai",reason="no-terminal",traffic="real"}` | `1` |
 | a credential re-probe is counted by outcome | `policy-default · upstream-401-key-expired` | `one openai call on opencode answered 401, 60 s, the re-probe answered upstream-ok` | `gateway_credential_probes_total{rail="opencode",outcome="cleared"}` | `1` |
 
+#### The cooled cells are named
+
+Legend (above); T = the gateway's clock when the 429 is answered; deepinfra answers 429, atlas-cloud serves = a worker ride on the heavy tier of the openrouter-endpoints snapshot, pinned to deepinfra first, whose 429 (upstream-429: retry-after: 30) fails over to atlas-cloud; value? = the sample's value, absent = no such line.
+
+| description | world | event | series | value? |
+|---|---|---|---|---|
+| a cooled cell is named with the second its cooldown ends | `policy-default · openrouter-endpoints` | `deepinfra answers 429, atlas-cloud serves` | `gateway_cell_cooled_until_seconds{rail="openrouter",model="deepseek/deepseek-v4.1-flash",provider="deepinfra"}` | `T + 30` |
+| the provider that served is not cooled ⚖ | `policy-default · openrouter-endpoints` | `deepinfra answers 429, atlas-cloud serves` | `gateway_cell_cooled_until_seconds{rail="openrouter",model="deepseek/deepseek-v4.1-flash",provider="atlas-cloud"}` | `absent` |
+| a fresh gateway names no cooled cell | `policy-default` | `none` | `gateway_cell_cooled_until_seconds{rail="openrouter",model="deepseek/deepseek-v4.1-flash",provider="deepinfra"}` | `absent` |
+
 #### Every rail renders from 0
 
 A fresh gateway, no request yet. Legend: `family` = the family read; `value?` = the sample of
@@ -367,7 +387,7 @@ labels reads both.
 
 Legend (above); `absent` = what no series may carry: `the forbidden label names` = the schema's
 `forbidden_labels` (`task`, `session`, `id`, `token`) on any family, and `model` on every family but
-`gateway_provider_requests_total`, `gateway_provider_failovers_total` and `gateway_rail_choice_total`;
+`gateway_provider_requests_total`, `gateway_provider_failovers_total`, `gateway_rail_choice_total`, `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`;
 `the ride's identifiers` = the task key, the session id, the session token, the model and the
 unknown stack name the drive used, as substrings of the exposition; `found?` = the ones found
 (`none`).
