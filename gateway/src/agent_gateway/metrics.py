@@ -141,6 +141,10 @@ class Metrics:
         self._gauge_source: Callable[[], dict[str, int]] | None = None
         self._cooled_source: Callable[[], dict[str, int]] | None = None
         self._rejected_source: Callable[[], dict[str, int]] | None = None
+        # GW-METRICS §The routing state: the cooled cells and the stored derivation's lists, read at render time (leader only).
+        self._cooled_cells: Callable[[], list[tuple[str, str, str, float]]] = lambda: []
+        self._tier_cells: Callable[[], list[tuple[str, str, str, int]]] = lambda: []
+        self._routed_models: Callable[[], set[str]] = lambda: set()
         self._extra: list[Callable[[], list[str]]] = []
         # GW-MODEL-TIERS: the rail choice's counter (model bounded like the provider families) and the
         # mounted tier-evidence snapshot's age (None = none mounted — no series).
@@ -173,6 +177,14 @@ class Metrics:
     def bind_transport_facts(self, cooled: Callable[[], dict[str, int]], rejected: Callable[[], dict[str, int]]) -> None:
         """The capacity state's two gauges (sessions.md §Capacity): cooled cells, rejected credentials."""
         self._cooled_source, self._rejected_source = cooled, rejected
+
+    def bind_routing_state(self, cooled: Callable[[], list[tuple[str, str, str, float]]],
+                           tier_cells: Callable[[], list[tuple[str, str, str, int]]],
+                           policy_models: Callable[[], set[str]]) -> None:
+        """GW-METRICS §The routing state: `gateway_cell_cooled_until_seconds` from the cooled cells (rail, model,
+        provider, until), `gateway_tier_cell` from the stored derivation's (rail, tier, model, position); a `model`
+        is bounded to the ids the derivation lists or the policy names (`policy_models`)."""
+        self._cooled_cells, self._tier_cells, self._routed_models = cooled, tier_cells, policy_models
 
     def bind_provider_bounds(self, models: Callable[[], set[str]], providers: Callable[[], set[str]]) -> None:
         self._provider_models, self._provider_slugs = models, providers
@@ -328,10 +340,21 @@ class Metrics:
             cooled = self._cooled_source() if self._cooled_source else {}
             rejected = self._rejected_source() if self._rejected_source else {}
             sub = self._subscription_series()
+            cells = self._cooled_cells()
+            tier_cells = self._tier_cells()
+            routed = self._routed_models() | {m for _r, _t, m, _p in tier_cells}
             # Every rail renders, zeros included (an absent series reads as "never scraped", not "none").
             lines += ["# HELP gateway_cells_cooled (rail, model) cells an upstream 429 cooled, until their reset — admission skips them.",
                       "# TYPE gateway_cells_cooled gauge"]
             lines += [f"gateway_cells_cooled{_fmt_labels({'rail': rail})} {cooled.get(rail, 0)}" for rail in RAILS]
+            lines += ["# HELP gateway_cell_cooled_until_seconds Unix seconds at which a cooled (rail, model, provider) cell's cooldown ends; a series only while the cell is cooled (GW-SESSIONS-CAPACITY).",
+                      "# TYPE gateway_cell_cooled_until_seconds gauge"]
+            for rail, model, provider, until in sorted(cells):
+                lines.append(f"gateway_cell_cooled_until_seconds{_fmt_labels({'rail': _bounded(rail, RAILS), 'model': _bounded(model, routed), 'provider': provider or 'none'})} {until:.0f}")
+            lines += ["# HELP gateway_tier_cell 1 for each model of the stored derivation's list for (rail, tier) - the list the admission walks -, position 1 = the list's first id (GW-MODEL-TIERS).",
+                      "# TYPE gateway_tier_cell gauge"]
+            for rail, tier, model, pos in tier_cells:
+                lines.append(f"gateway_tier_cell{_fmt_labels({'rail': _bounded(rail, RAILS), 'tier': tier, 'model': _bounded(model, routed), 'position': str(pos)})} 1")
             lines += ["# HELP gateway_credentials_rejected Rail credentials an upstream 401/403 rejected, until a 2xx on them or a new credential.",
                       "# TYPE gateway_credentials_rejected gauge"]
             lines += [f"gateway_credentials_rejected{_fmt_labels({'rail': rail})} {rejected.get(rail, 0)}" for rail in RAILS]

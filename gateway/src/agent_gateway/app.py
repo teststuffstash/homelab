@@ -110,6 +110,12 @@ async def metrics(request: Request) -> PlainTextResponse:
     return PlainTextResponse(request.app.state.metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
+def or_models_wire(policy: Policy) -> set[str]:
+    """The policy's openrouter models in their wire spelling (the cooled cells key on it)."""
+    r = policy.rails.get("openrouter")
+    return {wire_model("openrouter", mid) for ids in (r.models.values() if r else ()) for mid in ids}
+
+
 def outage_safe(fn, ride, store: Store, empty):
     """GW-STORE-OUTAGE (/metrics through an outage): a /metrics source that reads the store answers its last good value
     while the outage flag is set (no store call), or when the store stops answering during the read (the flag is set);
@@ -237,6 +243,11 @@ def create_app(
     # The walked derivation's evidence age is the staleness alert's signal (a comparison on a month-old
     # price is a wrong answer — #2718 item 3); absent while no derivation exists.
     m.bind_tier_evidence(outage_safe(lambda: tier_derivation.evidence_age(clock()), sessions.ride, store, None))
+    # GW-METRICS §The routing state: the cooled cells and the stored derivation's lists, as gauges (leader only).
+    policy_ids = {mid for r in policy.rails.values() for ids in r.models.values() for mid in ids} | or_models_wire(policy)
+    m.bind_routing_state(outage_safe(lambda: sessions.capacity.cooled_cells(clock()), sessions.ride, store, []),
+                         outage_safe(tier_derivation.cells, sessions.ride, store, []),
+                         lambda: policy_ids)
     proxy = Proxy(sessions, m, settings.upstreams, client)
     # The codex rail exists only when the policy declares it; it has a credential backend only when
     # one is handed in (tests: the FAKE store; production: __main__'s SqliteStore or PostgresStore + NativeRefresh).

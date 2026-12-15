@@ -390,6 +390,15 @@ class Capacity:
                 out[rail] = out.get(rail, 0) + 1
         return out
 
+    def cooled_cells(self, now: float) -> list[tuple[str, str, str, float]]:
+        """Every cooled cell, whichever task's ride cooled it: (rail, model, provider, until); provider '' = the unpinned cell."""
+        out: list[tuple[str, str, str, float]] = []
+        for row in self.store.marks_load("cooled"):
+            parts = row["key"].split("|")
+            if len(parts) == 3 and (row["until"] or 0.0) > now:
+                out.append((parts[0], parts[1], parts[2], float(row["until"])))
+        return out
+
     def rejected_counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
         for row in self.store.marks_load("rejected"):

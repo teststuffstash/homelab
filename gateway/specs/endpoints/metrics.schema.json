@@ -206,6 +206,25 @@
         "order"
       ],
       "description": "why one rail's twin cell went first (sessions.schema.json $defs.rail_choice.reason)"
+    },
+    "routed_model": {
+      "type": "string",
+      "description": "an id the stored derivation lists or the policy names on that rail, else other"
+    },
+    "cell_provider": {
+      "type": "string",
+      "description": "the cooled cell's provider slug, none where the cell names no provider"
+    },
+    "tier": {
+      "enum": [
+        "light",
+        "standard",
+        "heavy"
+      ]
+    },
+    "position": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
     }
   },
   "families": {
@@ -380,6 +399,49 @@
       "x-requirements": [
         "GW-METRICS",
         "GW-SESSIONS-ADMIT"
+      ]
+    },
+    "gateway_cell_cooled_until_seconds": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "model": {
+          "$ref": "#/$defs/routed_model"
+        },
+        "provider": {
+          "$ref": "#/$defs/cell_provider"
+        }
+      },
+      "description": "unix seconds at which a cooled (rail, model, provider) cell's cooldown ends; a series only while the cell is cooled (GW-SESSIONS-CAPACITY)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-SESSIONS-CAPACITY"
+      ]
+    },
+    "gateway_tier_cell": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "tier": {
+          "$ref": "#/$defs/tier"
+        },
+        "model": {
+          "$ref": "#/$defs/routed_model"
+        },
+        "position": {
+          "$ref": "#/$defs/position"
+        }
+      },
+      "description": "1 for each model of the stored derivation's list for (rail, tier) - the list the admission walks -, position 1 = the list's first id; no series for a rail with no stored derivation (GW-MODEL-TIERS)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-MODEL-TIERS"
       ]
     },
     "gateway_credentials_rejected": {
@@ -869,6 +931,6 @@
     "id",
     "token"
   ],
-  "$comment_model_label": "`model` is permitted ONLY on the two provider families and the rail choice, bounded to the policy's openrouter ids (GW-RAIL-OPENROUTER, GW-MODEL-TIERS); every other family stays without it",
+  "$comment_model_label": "`model` is permitted ONLY on the two provider families and the rail choice, bounded to the policy's openrouter ids (GW-RAIL-OPENROUTER, GW-MODEL-TIERS), and on the two routing-state gauges `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`, bounded to the ids the stored derivation lists or the policy names (GW-METRICS); every other family stays without it",
   "errors": {}
 }
