@@ -1,7 +1,10 @@
-"""The lines of eight facts of the environment card: Docker, the context repos, the issue context, the
-feedback tool with the version skew, the egress, web research, the round and the write scope (LAUNCH-CARD-FACTS).
+"""The lines of nine facts of the environment card: Docker, the context repos, the issue context, the
+feedback tool with the version skew, the egress, web research, the round, the write scope and the base
+branch (LAUNCH-CARD-FACTS).
 
 - `docker_line(docker)` answers the Docker line of a ride with (`DOCKER_YES`) or without (`DOCKER_NO`) a daemon.
+- `docker_not_reached_line(paths)` answers the Docker line of a ride that has no daemon because its footprint
+  does not reach the claim's Docker paths, with the paths filled.
 - `context_repos_line(urls)` answers the context-repos line with the repos' names filled, or None when no repo is passed.
 - `issue_context_line(task, preflight)` answers the issue-context line for an `issue-<N>` task with pre-flight on, else None.
 - `feedback_lines(mcp_endpoint, harness, model, base_image)` answers the feedback-tool line and the version-skew line,
@@ -10,12 +13,13 @@ feedback tool with the version skew, the egress, web research, the round and the
 - `web_research_line(harness)` answers the web-research line of the `claude` harness, or of any other harness.
 - `round_line(round_n, rounds_max)` answers the round line; a `rounds_max` of None or "" gives the limit 5.
 - `write_scope_line(research)` answers the write-scope line of a research recipe, or of any other recipe.
+- `base_line(base, armed)` answers the base-branch line of a base that is not `master` — armed, or not armed —
+  or None for the base `master`.
 
 Each line's text is a key of its fact in `context.schema.json`; the constants below equal them.
 
-Not built here: the card's other fact lines (the package proxies, the base branch, the image volumes),
-the order of the card's lines, and the `Docker: NO` line of a ride whose footprint does not reach the
-claim's Docker paths.
+Not built here: the card's other fact lines (the package proxies, the image volumes), the order of the
+card's lines, which rides have a Docker daemon, and taking the ride's base and arming from the pre-flight.
 """
 
 from __future__ import annotations
@@ -29,6 +33,18 @@ DOCKER_YES = (
 
 DOCKER_NO = (
     "- **Docker: NO.** No daemon in this ride — docker-backed e2e gates run in GitHub CI, not here; don't try to start clusters."
+)
+
+DOCKER_NOT_REACHED = (
+    "- **Docker: NO.** No daemon in this ride: this repo gives one only to a ride whose issue `Touches:` reaches `<paths>`, and yours does not. A gate under those paths cannot run here — if your change needs to edit them, STOP and report that the issue's `Touches:` is too narrow; do not edit them and do not skip the gate."
+)
+
+BASE_NOT_ARMED = (
+    "- **Base branch: `<base>`, NOT master.** Your clone is already on it and your branch forks from it. `pr-open` targets it by default; never pass another `--base`, or the PR will target master and its diff will include everything in `<base>` on top of your work. This PR is human-gated: it will NOT auto-merge, which is deliberate."
+)
+
+BASE_ARMED = (
+    "- **Base branch: `<base>`, NOT master.** Your clone is already on it and your branch forks from it. `pr-open` targets it by default; never pass another `--base`, or the PR will target master and its diff will include everything in `<base>` on top of your work. This PR is armed to auto-merge into `<base>` once its required reviews and checks pass; the human read is the goal's assembly into master, not this PR."
 )
 
 CONTEXT_REPOS = (
@@ -82,10 +98,14 @@ DEFAULT_ROUNDS_MAX = "5"
 def docker_line(docker: bool) -> str:
     """The Docker line of a ride with a daemon (`DOCKER_YES`) or without one (`DOCKER_NO`).
 
-    It is the line of the two rides the page gives a text for; the no-daemon ride whose footprint does
-    not reach the claim's Docker paths is not this function's.
+    The no-daemon ride whose footprint does not reach the claim's Docker paths is not this function's: its
+    line is `docker_not_reached_line`'s.
     """
     return DOCKER_YES if docker else DOCKER_NO
+
+
+def docker_not_reached_line(paths: Sequence[str]) -> str:
+    return DOCKER_NOT_REACHED.replace("<paths>", ", ".join(paths))
 
 
 def repo_name(url: str) -> str:
@@ -129,3 +149,9 @@ def round_line(round_n: int, rounds_max: str | None) -> str:
 
 def write_scope_line(research: bool) -> str:
     return WRITE_RESEARCH if research else WRITE_FIX
+
+
+def base_line(base: str, armed: bool) -> str | None:
+    if base == "master":
+        return None
+    return (BASE_ARMED if armed else BASE_NOT_ARMED).replace("<base>", base)

@@ -1,4 +1,4 @@
-"""The labelled LAUNCH-CARD-FACTS cases: the 20 rows of "A fact's line".
+"""The labelled LAUNCH-CARD-FACTS cases: the 27 rows of "A fact's line".
 
 A row's `lines?` cell gives each line by its pieces (the legend of the table); the whole text of a
 line is a key of its fact in `context.schema.json`.
@@ -13,8 +13,10 @@ import pytest
 
 from conftest import rule
 from launch.card_facts import (
+    base_line,
     context_repos_line,
     docker_line,
+    docker_not_reached_line,
     egress_line,
     feedback_lines,
     issue_context_line,
@@ -36,7 +38,10 @@ def inputs_of(cell: str) -> dict[str, str]:
 
 def lines_of(fact: str, inputs: dict[str, str]) -> list[str]:
     if fact == "Docker":
-        assert inputs["docker"] in ("yes", "no")
+        assert inputs["docker"] in ("yes", "no", "not reached")
+        if inputs["docker"] == "not reached":
+            return [docker_not_reached_line(inputs["docker_paths"].split(", "))]
+        assert "docker_paths" not in inputs
         return [docker_line(inputs["docker"] == "yes")]
     if fact == "Context repos":
         urls = [] if inputs["context_repos"] == "none" else inputs["context_repos"].split(", ")
@@ -64,6 +69,10 @@ def lines_of(fact: str, inputs: dict[str, str]) -> list[str]:
     if fact == "Write scope":
         assert inputs["recipe"] in ("fix", "research")
         return [write_scope_line(inputs["recipe"] == "research")]
+    if fact == "Base branch":
+        assert inputs["armed"] in ("yes", "no")
+        line = base_line(inputs["base"], inputs["armed"] == "yes")
+        return [] if line is None else [line]
     pytest.fail(f"fact cell not understood: {fact!r}")
 
 
