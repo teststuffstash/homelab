@@ -94,7 +94,7 @@ KEPT_ROWS = [
                  id="a shape the parser refuses is still recorded ⚖"),
     pytest.param("go-limits", "limits-ok at T0", NOCRED, "public", "the fake's bytes, byte-identical", "the bytes' sha256", "T0",
                  id="the Go limits read's bytes are kept verbatim"),
-    pytest.param("codex-usage", "the observed usage shape at T0", "the codex bearer and account header", "account", "every key, number and boolean; every string `{\"len\": n}`",
+    pytest.param("codex-usage", "the observed usage shape at T0, no allowlist (GATEWAY_WIRE unset)", "the codex bearer and account header", "account", "every key, number and boolean; every string `{\"len\": n}`",
                  "the raw bytes' sha256", "T0", id="an account read keeps its structure and no string value ⚖"),
 ]
 
@@ -149,7 +149,7 @@ FAIL_ROWS = [
                  id="a failed read keeps the last good answer and records the failure beside it ⚖"),
     pytest.param("go-models-dev", "catalog-down at T0", 1048576, "none", "unreachable", "true", id="an unreachable vendor records no bytes"),
     pytest.param("go-models-dev", "catalog-ok at T0", 600, "the first 600 bytes", "none", "false", id="an answer over the bound is cut and says so ⚖"),
-    pytest.param("go-models-dev", "catalog-ok at T0, restart at T0 + 3600 s", 1048576, "T0's bytes", "none", "true",
+    pytest.param("go-models-dev", "catalog-ok at T0, restart at T0 + 3600 s on the same store (a SQLite file)", 1048576, "T0's bytes", "none", "true",
                  id="a record survives a restart"),
 ]
 
@@ -175,7 +175,8 @@ async def test_a_failed_read_a_bound_a_restart(cworld, vendor, vendor_transport,
             with quiet():
                 await first.state.catalog.refresh_source("config")
         app = first
-        if restart:
+    if restart:
+        with when("the gateway restarts at T0 + 3600 s on the same store (a SQLite file)"):
             first.state.store.close()
             clock.t = T0 + 3600
             app = cworld.build()
