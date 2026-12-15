@@ -2310,7 +2310,7 @@ counts each verdict.
 #### The read's verdict
 
 A session admitted on the rail while the ref was good, then the Secret read changes. Legend:
-`secret_read` = what the Secret source answers the ref afterwards; `admission?` = the next admission
+`secret_read` = what the Secret source answers the ref once the good read's 300 s entry has expired (+301 s, as in [§The caches](#the-caches) "a positive entry expires"); `admission?` = the next admission
 on that rail only (a `defer`'s `retry_after_s` is the policy's `defer_retry_s`, 60 in this world); `data_plane?` = the session's next data-plane request; `resolve_total?` = the
 rail's `gateway_credential_resolve_total{outcome=…}` series.
 
