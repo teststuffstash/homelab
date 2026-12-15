@@ -8,8 +8,11 @@ from pathlib import Path
 import pytest
 
 from launch.card_facts import (
+    BASE_ARMED,
+    BASE_NOT_ARMED,
     CONTEXT_REPOS,
     DOCKER_NO,
+    DOCKER_NOT_REACHED,
     DOCKER_YES,
     EGRESS_ENFORCED,
     EGRESS_MONITORED,
@@ -21,8 +24,10 @@ from launch.card_facts import (
     WEB_SEARCH,
     WRITE_FIX,
     WRITE_RESEARCH,
+    base_line,
     context_repos_line,
     docker_line,
+    docker_not_reached_line,
     egress_line,
     feedback_lines,
     issue_context_line,
@@ -42,17 +47,21 @@ def test_the_cases_are_the_rows_in_order_with_their_marks() -> None:
     ps = params[0].args[1]
     assert [p.id for p in ps] == CASE_IDS == [r.id for r in ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in ps)
-    assert len(set(CASE_IDS)) == 20
+    assert len(set(CASE_IDS)) == 27
     assert all(r["world"] == "launcher-vars" for r in ROWS)
-    assert sum(r["fact"] == "Docker" for r in ROWS) == 2
+    assert sum(r["fact"] == "Docker" for r in ROWS) == 4
     assert [sum(r["fact"] == f for r in ROWS) for f in ("Egress", "Web research", "Round", "Write scope")] == [3, 2, 2, 2]
-    assert sum(r["lines?"] == "—" for r in ROWS) == 4
+    assert sum(r["lines?"] == "—" for r in ROWS) == 6
+    assert sum(r["fact"] == "Base branch" for r in ROWS) == 5
 
 
 def test_the_constants_are_the_schemas_lines() -> None:
     facts = json.loads(SCHEMA.read_text(encoding="utf-8"))["properties"]["card"]["properties"]["facts"]["properties"]
     assert DOCKER_YES == facts["docker"]["x-line-yes"]
     assert DOCKER_NO == facts["docker"]["x-line-no"]
+    assert DOCKER_NOT_REACHED == facts["docker"]["x-line-not-reached"]
+    assert BASE_NOT_ARMED == facts["base"]["x-line-not-armed"]
+    assert BASE_ARMED == facts["base"]["x-line-armed"]
     assert CONTEXT_REPOS == facts["context_repos"]["x-line"]
     assert ISSUE_CONTEXT == facts["issue_context"]["x-line"]
     assert FEEDBACK_TOOL == facts["feedback_tool"]["x-line"]
@@ -95,6 +104,23 @@ def test_the_four_lines_made_by_hand() -> None:
     assert write_scope_line(False) == WRITE_FIX
     assert "research/" in WRITE_RESEARCH
     assert "research/" not in WRITE_FIX
+
+
+def test_the_docker_and_base_lines_made_by_hand() -> None:
+    assert docker_not_reached_line(["a/**"]) == DOCKER_NOT_REACHED.replace("<paths>", "a/**")
+    assert docker_not_reached_line(["a/**", "b"]) == DOCKER_NOT_REACHED.replace("<paths>", "a/**, b")
+    assert DOCKER_NOT_REACHED.count("<paths>") == 1
+    assert base_line("master", True) is None
+    assert base_line("master", False) is None
+    assert base_line("goal/1-x", True) == BASE_ARMED.replace("<base>", "goal/1-x")
+    assert base_line("goal/1-x", False) == BASE_NOT_ARMED.replace("<base>", "goal/1-x")
+    assert base_line("feature-x", False) == BASE_NOT_ARMED.replace("<base>", "feature-x")
+    assert BASE_ARMED.count("<base>") == 3
+    assert BASE_NOT_ARMED.count("<base>") == 2
+    cut = "on top of your work. "
+    assert BASE_ARMED.split(cut)[0] == BASE_NOT_ARMED.split(cut)[0]
+    assert BASE_NOT_ARMED.endswith(cut + "This PR is human-gated: it will NOT auto-merge, which is deliberate.")
+    assert "human-gated" not in BASE_ARMED
 
 
 def test_assert_line_reads_a_cell_as_the_legend_does() -> None:
