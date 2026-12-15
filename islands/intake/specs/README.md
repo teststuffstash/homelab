@@ -36,9 +36,9 @@ What this island adds, by rule:
   pipeline yet: missing proof — <what>` for one without; a `⚑ gap` names its date, PR and work
   issue (rule 10). The running code's bash harness (`../tests/island-intake-test.sh`) is not this
   root's evidence; it rides `deep-dig-test`.
-- **Rule 9 (external facts):** GitHub REST and ruleset behaviour, marked `> **External:**` at the
+- **Rule 9 (external facts):** GitHub REST and ruleset behaviour, and the shape of the cluster's claims answer, marked `> **External:**` at the
   requirement that rests on it, with where it was observed or "verify".
-- **Worlds:** a row runs over the declared records at the commit under test, or a recorded GitHub
+- **Worlds:** a row runs over the declared records at the commit under test, or a recorded GitHub or cluster
   answer ([worlds/README.md](worlds/README.md)) — mined, never invented. A row whose input is a file's
   text states that text in its own cells and names no world.
 

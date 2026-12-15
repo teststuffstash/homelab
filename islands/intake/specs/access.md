@@ -183,7 +183,7 @@ Legend: `listed by the main token's mint` = whether the `repositories` of the si
 | description | repo | listed by the main token's mint | expected? |
 |---|---|---|---|
 | clone-homelab | `teststuffstash/homelab` | yes | allowed |
-| clone-stack-repo | a repo a live claim declares under `repos[].intake.facts` | yes — verify: the live claims are no declared record and no world records them | allowed |
+| clone-stack-repo | a repo a live claim declares under `repos[].intake.facts` | yes — verify: the live claims are no declared record; world [`claims-2026-12-15`](worlds/README.md#claims-2026-12-15) records one answer of them, and nothing joins its repos to the mint | allowed |
 | read-source-repo | a repo the source token's mint lists | no | allowed, read only (the token's mint is `contents: read`; no main-token repo) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
