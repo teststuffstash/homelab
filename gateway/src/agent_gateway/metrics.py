@@ -1,8 +1,8 @@
 """Hand-rolled Prometheus text exposition (GW-METRICS) — bounded label values only.
 
 Families: `gateway_sessions_active{rail}`, `gateway_sessions_total{rail,role,stack,decision}`,
-`gateway_requests_total{rail,dialect,status,traffic}`, `gateway_upstream_seconds{rail,traffic}` (histogram),
-`gateway_tokens_total{rail,class,traffic}`, `gateway_credential_resolve_total{rail,outcome}`,
+`gateway_requests_total{rail,dialect,status,traffic,role,stack}`, `gateway_upstream_seconds{rail,traffic}` (histogram),
+`gateway_tokens_total{rail,class,traffic,role,stack}`, `gateway_credential_resolve_total{rail,outcome}`,
 `gateway_upstream_auth_rejected_total{rail}` (every upstream 401/403 credential verdict, answered 424 `upstream-auth` —
 the rail's credential is bad; every rail renders from 0),
 `gateway_control_plane_unauthenticated_total{route,reason}` (GW-SESSIONS-AUTH — every control-plane
@@ -109,8 +109,8 @@ class Metrics:
         self.stacks = tuple(stacks)
         self._lock = threading.Lock()
         self.sessions_total: dict[tuple[str, str, str, str], int] = {}
-        self.requests_total: dict[tuple[str, str, str, str], int] = {}
-        self.tokens_total: dict[tuple[str, str, str], int] = {}
+        self.requests_total: dict[tuple[str, str, str, str, str, str], int] = {}
+        self.tokens_total: dict[tuple[str, str, str, str, str], int] = {}
         self.cred_total: dict[tuple[str, str], int] = {}
         self.upstream_auth_total: dict[str, int] = {}
         self.poll_total: dict[str, int] = {}  # GW-CODEX-HEADROOM §Poll
@@ -250,10 +250,19 @@ class Metrics:
         with self._lock:
             self.sessions_total[key] = self.sessions_total.get(key, 0) + 1
 
-    def request(self, rail: str, dialect: str, status: int, upstream_s: float | None = None, *, role: str | None = None) -> None:
+    def _identity(self, rail: str, role: str | None, stack: str | None) -> tuple[str, str]:
+        """GW-METRICS §Labels are bounded: the session's (role, stack) — a ROLES value, a policy stack key else
+        `other`; `none` for both on a request no live session owns (rail `none`, or no session read)."""
+        if rail == "none" or role is None or stack is None:
+            return "none", "none"
+        return _bounded(role, ROLES), _bounded(stack, self.stacks)
+
+    def request(self, rail: str, dialect: str, status: int, upstream_s: float | None = None, *, role: str | None = None,
+                stack: str | None = None) -> None:
         r = _bounded(rail, RAILS + ("none",))  # `none`: refused before a session named a rail
         t = traffic_of(r, role)
-        key = (r, _bounded(dialect, DIALECTS), _status_class(status), t)
+        ro, st = self._identity(r, role, stack)
+        key = (r, _bounded(dialect, DIALECTS), _status_class(status), t, ro, st)
         with self._lock:
             self.requests_total[key] = self.requests_total.get(key, 0) + 1
             if upstream_s is not None:
@@ -265,15 +274,17 @@ class Metrics:
                 self.upstream_sum[rt] = self.upstream_sum.get(rt, 0.0) + upstream_s
                 self.upstream_count[rt] = self.upstream_count.get(rt, 0) + 1
 
-    def tokens(self, rail: str, usage, role: str | None = None) -> None:
+    def tokens(self, rail: str, usage, role: str | None = None, stack: str | None = None) -> None:
         r = _bounded(rail, RAILS)
         t = traffic_of(r, role)
+        ro, st = self._identity(r, role, stack)
         counts = {"in": usage.tokens_in, "cache_read": usage.tokens_cache_read,
                   "cache_write": usage.tokens_cache_write, "out": usage.tokens_out}
         with self._lock:
             for cls, n in counts.items():
                 if n:
-                    self.tokens_total[(r, cls, t)] = self.tokens_total.get((r, cls, t), 0) + n
+                    k = (r, cls, t, ro, st)
+                    self.tokens_total[k] = self.tokens_total.get(k, 0) + n
 
     def _subscription_series(self) -> dict[tuple[str, str], tuple[float, float]]:
         """{(rail, window label): (used, resets_at)} from the bound source — the `window` label is the
@@ -365,9 +376,9 @@ class Metrics:
             lines += ["# HELP gateway_sessions_total POST /sessions decisions.", "# TYPE gateway_sessions_total counter"]
             for (rail, role, stack, decision), n in sorted(self.sessions_total.items()):
                 lines.append(f"gateway_sessions_total{_fmt_labels({'rail': rail, 'role': role, 'stack': stack, 'decision': decision})} {n}")
-            lines += ["# HELP gateway_requests_total Data-plane requests by rail, dialect, response status and traffic class.", "# TYPE gateway_requests_total counter"]
-            for (rail, dialect, status, traffic), n in sorted(self.requests_total.items()):
-                lines.append(f"gateway_requests_total{_fmt_labels({'rail': rail, 'dialect': dialect, 'status': status, 'traffic': traffic})} {n}")
+            lines += ["# HELP gateway_requests_total Data-plane requests by rail, dialect, response status, traffic class, role and stack.", "# TYPE gateway_requests_total counter"]
+            for (rail, dialect, status, traffic, role, stack), n in sorted(self.requests_total.items()):
+                lines.append(f"gateway_requests_total{_fmt_labels({'rail': rail, 'dialect': dialect, 'status': status, 'traffic': traffic, 'role': role, 'stack': stack})} {n}")
             lines += ["# HELP gateway_upstream_seconds Upstream round-trip (first byte to last byte) per rail.", "# TYPE gateway_upstream_seconds histogram"]
             for rt in sorted(self.upstream_buckets):
                 rail, traffic = rt
@@ -377,9 +388,9 @@ class Metrics:
                 lines.append(f"gateway_upstream_seconds_bucket{_fmt_labels({'rail': rail, 'traffic': traffic, 'le': '+Inf'})} {self.upstream_count[rt]}")
                 lines.append(f"gateway_upstream_seconds_sum{_fmt_labels({'rail': rail, 'traffic': traffic})} {self.upstream_sum[rt]:.6f}")
                 lines.append(f"gateway_upstream_seconds_count{_fmt_labels({'rail': rail, 'traffic': traffic})} {self.upstream_count[rt]}")
-            lines += ["# HELP gateway_tokens_total Tokens reported by upstream usage, by rail and class (in = uncached input).", "# TYPE gateway_tokens_total counter"]
-            for (rail, cls, traffic), n in sorted(self.tokens_total.items()):
-                lines.append(f"gateway_tokens_total{_fmt_labels({'rail': rail, 'class': cls, 'traffic': traffic})} {n}")
+            lines += ["# HELP gateway_tokens_total Tokens reported by upstream usage, by rail, class, traffic, role and stack (in = uncached input).", "# TYPE gateway_tokens_total counter"]
+            for (rail, cls, traffic, role, stack), n in sorted(self.tokens_total.items()):
+                lines.append(f"gateway_tokens_total{_fmt_labels({'rail': rail, 'class': cls, 'traffic': traffic, 'role': role, 'stack': stack})} {n}")
             if leader:
                 lines += ["# HELP gateway_subscription_utilization Last-seen subscription window utilization (0-1) per rail and window.", "# TYPE gateway_subscription_utilization gauge"]
                 for (rail, w), (used, _reset) in sorted(sub.items()):
