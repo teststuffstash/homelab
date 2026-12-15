@@ -20,6 +20,8 @@ from .item_facts import Refusal, read_and_parse
 LOOSE_TOUCHES = re.compile(r"^[ \t]*[*_#>\- ]*touches[*_]*:", re.IGNORECASE)
 BLOCKED_ON = re.compile(r"blocked-on: (human|issue=[0-9]+|pr=[0-9]+)")
 STATE_FP = re.compile(r"🤖 `state-fp:([a-z-]+):([0-9a-f]{6,64})`")
+SUMMARY = "<!-- agent-summary -->"
+EVENT = re.compile(r"<!-- agent-event kind=([a-z-]+) ts=([^ ]+) -->")
 
 
 def body(slug: str, n: str) -> int:
@@ -56,6 +58,11 @@ def newest_blocked_on(bodies: list[str]) -> tuple[int, str | None] | None:
 def state_fps(bodies: list[str]) -> list[dict]:
     """Every `state-fp` marker of the bodies as `{clause, hash}`, in their order; a marker counts at the first characters of a line."""
     return [{"clause": m[1], "hash": m[2]} for text in bodies for line in text.split("\n") if (m := STATE_FP.match(line))]
+
+
+def events(body: str) -> list[tuple[str, str]]:
+    """Every `agent-event` of a comment body as `(kind, ts)`, in their order: none unless the body starts with `<!-- agent-summary -->`; an event counts wherever it stands in such a body."""
+    return EVENT.findall(body) if body.startswith(SUMMARY) else []
 
 
 def markers(slug: str, n: str) -> int:
