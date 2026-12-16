@@ -425,7 +425,9 @@ dashboard (`argocd/resources/github-exporter/dashboard-ci-health.json`, uid `ci-
 ledger-reflex run republishes the WHOLE ledger as windowed gauges (`agent_ledger_tasks`,
 `agent_ledger_rounds{ci}`, `agent_ledger_ci_causes{class,basis,job_step}`, each with
 `window=7d|30d|all`; `ledger.py` `ledger_metrics`) to the pushgateway group
-`job/agent_ledger/bucket/agent-transcripts`, under the GitHub Actions run panels. These numbers are also
+`job/agent_ledger/bucket/agent-transcripts`, under the GitHub Actions run panels. The push is
+best-effort, so its freshness gauge (`agent_ledger_generated_timestamp_seconds`) is the belt:
+`AgentLedgerStale` / `AgentLedgerAbsent` (github-exporter `prometheusrule.yaml`, group `agent-ledger`). These numbers are also
 the KPI set the retro measures itself against: cost/issue, rounds/issue, blocked rate, estimator
 error.
 

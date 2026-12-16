@@ -1175,3 +1175,29 @@ spec:
           annotations:
             summary: "Prometheus holds {{ $value | humanizeDuration }} of history — GithubCiWallTimeDrift's 14-day lookback is blind"
             description: 'The oldest sample Prometheus holds is {{ $value | humanizeDuration }} old. GithubCiWallTimeDrift compares the last 7 days against the 7 days before them, so under 14 days of history its baseline reads nothing and it can never fire. Grow `retentionSize` (argocd/platform/values/kube-prometheus-stack.yaml) or cut series count; shortening the alert''s windows is the last resort. Check: (time() - min(prometheus_tsdb_lowest_timestamp_seconds)) / 86400.'
+
+    # The ledger reflex's pushgateway group (agents/ledger.py push_metrics — the CI Health
+    # dashboard's agent half). The gateway re-serves the last push forever, so freshness is the
+    # only signal the panels are current (docs/patterns/observability.md §Batch jobs push). The
+    # push is best-effort and silent by design — a reflex that runs but cannot push is ONLY seen here.
+    - name: agent-ledger
+      rules:
+        - alert: AgentLedgerStale
+          expr: time() - max(agent_ledger_generated_timestamp_seconds{job="agent_ledger"}) > 7200
+          for: 30m
+          labels:
+            severity: warning
+            # triage: one CronWorkflow's log names the step; nothing acute rides on a dashboard
+            triage: dig
+          annotations:
+            summary: 'ledger-reflex has not refreshed the agent_ledger group for {{ $value | humanizeDuration }}'
+            description: 'The */30 CronWorkflow agent-coordinator/ledger-reflex stopped publishing `agent_ledger_*`, so the CI Health dashboard''s agent-lane panels show old numbers as current. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=ledger-reflex` and the newest pod log: `ledger: pushgateway push failed` = the sink or egress (agents/coordinator/egress-cnp.yaml → monitoring); `reader/writer S3 keys absent` = the reflex exits before the push; no recent workflow = the cron itself.'
+        - alert: AgentLedgerAbsent
+          expr: absent(agent_ledger_generated_timestamp_seconds{job="agent_ledger"})
+          for: 1d
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: ledger-reflex has never pushed its agent_ledger group
+            description: 'No `agent_ledger` group in the pushgateway for a day — the CI Health dashboard''s agent lane is blind. Check that ledger-reflex (agents/coordinator/reflexes-argo.yaml) carries AGENT_PUSHGATEWAY_URL and ran; its log says whether the push was attempted.'

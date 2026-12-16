@@ -424,6 +424,45 @@ check(val("agent_ledger_rows") == 3, "agent_ledger_rows counts parseable lines o
 os.environ.pop("AGENT_PUSHGATEWAY_URL", None)
 ledger.push_metrics(M_LINES)  # unset URL → no network, no exception
 check(True, "push_metrics is a no-op without AGENT_PUSHGATEWAY_URL")
+
+# push_metrics against a real local HTTP server: the request shape the pushgateway contract needs
+# (PUT = replace the group, the fixed job/bucket grouping key, the text exposition content type),
+# and a sink that answers 500 or is not listening never raises out of the reflex.
+import http.server, socket, threading
+GOT = []
+class _H(http.server.BaseHTTPRequestHandler):
+    status = 200
+    def do_PUT(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        GOT.append((self.command, self.path, self.headers.get("Content-Type"), self.rfile.read(n).decode()))
+        self.send_response(type(self).status); self.end_headers()
+    def log_message(self, *a):
+        pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), _H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+os.environ["AGENT_PUSHGATEWAY_URL"] = "http://127.0.0.1:%d/" % srv.server_port
+ledger.push_metrics(M_LINES)
+check(len(GOT) == 1 and GOT[0][0] == "PUT", "push_metrics PUTs (replace the whole group)")
+check(GOT[0][1] == "/metrics/job/agent_ledger/bucket/%s" % ledger.BUCKET,
+      "push_metrics targets the fixed grouping key job/agent_ledger/bucket/<bucket>")
+check((GOT[0][2] or "").startswith("text/plain"), "push_metrics sends the text exposition content type")
+check("agent_ledger_generated_timestamp_seconds " in GOT[0][3] and "agent_ledger_tasks{" in GOT[0][3],
+      "push_metrics body carries the freshness gauge and the series")
+_H.status = 500
+try:
+    ledger.push_metrics(M_LINES)
+    check(True, "a 500 from the sink is swallowed (the reflex's ledger write is the job)")
+except Exception as e:
+    check(False, "a 500 from the sink is swallowed — raised %r" % e)
+srv.shutdown(); srv.server_close()
+_s = socket.socket(); _s.bind(("127.0.0.1", 0)); _dead = _s.getsockname()[1]; _s.close()
+os.environ["AGENT_PUSHGATEWAY_URL"] = "http://127.0.0.1:%d" % _dead
+try:
+    ledger.push_metrics(M_LINES)
+    check(True, "an unreachable sink is swallowed")
+except Exception as e:
+    check(False, "an unreachable sink is swallowed — raised %r" % e)
+os.environ.pop("AGENT_PUSHGATEWAY_URL", None)
 PYEOF
 
 out="$(python3 "$TMP/emitter_test.py" 2>&1)"; rc=$?
