@@ -1,6 +1,6 @@
 """The store contract suite's Postgres leg (GW-STORE, homelab#4469): ONE throwaway server per pytest
 process, from the gateway devbox's `postgresql` package — `initdb` into a temp dir, `pg_ctl start`
-listening on a unix socket only (no TCP port, so parallel runs never collide), stopped and removed
+listening on a unix socket and on 127.0.0.1 at a port the OS handed free at the first start (`start_server()` binds that same port again), stopped and removed
 at exit. Each test that asks gets a fresh database (`fresh_db()`), so tests never share rows.
 
 A run without the binaries FAILS — `pytest.fail`, never a skip: the Postgres leg is half the
@@ -12,6 +12,7 @@ import atexit
 import functools
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -37,8 +38,11 @@ def _server() -> str:
     os.mkdir(sock)
     subprocess.run(["initdb", "-D", data, "-U", DB_USER, "--auth=trust", "-E", "UTF8", "--no-sync", "--no-instructions"],
                    check=True, capture_output=True)
-    opts = f"-k {sock} -c listen_addresses='' -c fsync=off -c max_connections=100"
-    _CTL.update(data=data, opts=opts, log=os.path.join(root, "log"))
+    with socket.socket() as probe:  # the OS hands a free port; the server binds it right after (and again at start_server())
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    opts = f"-k {sock} -p {port} -c listen_addresses=127.0.0.1 -c fsync=off -c max_connections=100"
+    _CTL.update(data=data, opts=opts, log=os.path.join(root, "log"), port=str(port))
     subprocess.run(["pg_ctl", "-D", data, "-o", opts, "-l", _CTL["log"], "-w", "start"], check=True, capture_output=True)
 
     def _stop() -> None:
@@ -52,7 +56,13 @@ def _server() -> str:
 def uri(dbname: str, password: str | None = None) -> str:
     """A postgresql:// URI to `dbname` on the throwaway server (over its unix socket)."""
     auth = DB_USER + (f":{password}" if password else "")
-    return f"postgresql://{auth}@/{dbname}?host={quote(_server(), safe='')}"
+    return f"postgresql://{auth}@/{dbname}?host={quote(_server(), safe='')}&port={_CTL['port']}"
+
+
+def tcp_uri(dbname: str) -> str:
+    """A postgresql:// URI to `dbname` over TCP (127.0.0.1) — the transport the server-side keepalives act on."""
+    _server()
+    return f"postgresql://{DB_USER}@127.0.0.1:{_CTL['port']}/{dbname}"
 
 
 def create_db(dbname: str) -> None:
@@ -62,11 +72,11 @@ def create_db(dbname: str) -> None:
         conn.execute(f'CREATE DATABASE "{dbname}"')
 
 
-def fresh_db() -> str:
-    """A new, empty database on the server; its URI."""
+def fresh_db(tcp: bool = False) -> str:
+    """A new, empty database on the server; its URI (over TCP when `tcp`, else the unix socket)."""
     name = "t_" + uuid.uuid4().hex[:16]
     create_db(name)
-    return uri(name)
+    return tcp_uri(name) if tcp else uri(name)
 
 
 def terminate_backends(dbname_uri: str) -> int:

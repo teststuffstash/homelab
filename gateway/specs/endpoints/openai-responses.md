@@ -930,7 +930,7 @@ fault answers its own code first: an exchange that raised anything but a revocat
 (another account, a CR/LF in a token, a non-finite or already-past expiry, none at all) is
 `credential-invalid`; a store fault is `credential-store-unavailable`. An authoritative revocation
 persists `revoked` and answers `credential-revoked`, as does every later acquire. No failure carries a credential in its message, its exception chain or any
-repr. The deployed policy declares the rail since 2026-10-22 (every role lists it since 2026-10-23).
+repr, and neither the credential's nor the record's repr shows a token. The deployed policy declares the rail since 2026-10-22 (every role lists it since 2026-10-23).
 
 On the data plane a lifecycle failure answers before upstream is contacted:
 `credential-store-unavailable` → 503 with `retry-after` = the policy's `defer_retry_s` (60 in
@@ -945,7 +945,7 @@ on Postgres a `refreshing` marker whose fence a live owner holds reads `ready`
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** —
 `refresh_margin_s` 30; the stored credential 1 s from expiry, its rotation 2000 s away; the FAKE
 store (`MemoryStore`, process memory with injectable save failures) at the `oauth.Lifecycle` seam
-and behind the gateway; the durable-ownership, fencing and Postgres-fault rows run a real store — `sqlite` (a file
+and behind the gateway; the durable-ownership, fencing and Postgres-fault rows run a real store (the fence-keepalive rows a `postgres` one opened over TCP, 127.0.0.1) — `sqlite` (a file
 on a temporary path) or `postgres` (a fresh database on the throwaway Postgres 18.6 server the gateway
 devbox starts, as [GW-STORE](health.md#gw-store)'s rows do); the deployed-policy row reads a committed
 file, not the world.
@@ -967,12 +967,12 @@ production wiring" gap rows close here — recovery is an operator re-seed with 
 never a gateway write-back). On SQLite a POSIX file lock spans load/exchange/save and each
 FULL-synchronous transaction commits independently, so the marker survives process exit; on Postgres
 the fence and the commits are [the next section's](#fencing-across-processes). The seed rule is one
-on both backends. No credential memory fallback, and no fallback from Postgres to a file.
+on both backends. No credential memory fallback (a `:memory:` path is refused, answered `credential-store-unavailable`), and no fallback from Postgres to a file.
 
 Legend: `store` = the backend (`sqlite` = a file on a temporary path, `postgres` = a fresh database on
 the throwaway server); `sequence` = what happens to the store, in order; `result?` = the durable state read back
 (or the failure code); `refresh_token?` = WHICH refresh token the record holds, by name (`seed`,
-`rotation`, `reseed`); `imports?` = the seed imports the last owner made (`—` = not read).
+`rotation`, `reseed`; `—` = no record read); `imports?` = the seed imports the last owner made (`—` = not read).
 
 | description | store | sequence | result? | refresh_token? | imports? |
 |---|---|---|---|---|---|
@@ -996,14 +996,12 @@ Two gateway processes on one store never both refresh. On Postgres, `lock()` tak
 store's, which keeps answering session writes while the lock is held through the exchange — and
 releases it after the save; each `save` is its own transaction, committed with `synchronous_commit =
 on` before it returns. A connection that is lost releases the lock server-side; the next owner reads
-what the dead one committed (`refreshing` fails closed, the crash row above). unverified — no row
-exercises TCP (the test server listens on a unix socket, where Postgres ignores these and reads the
-server-side ones as 0): TCP keepalives (10 s idle, 5 s interval, 3 probes) and a 30 s
+what the dead one committed (`refreshing` fails closed, the crash row above). TCP keepalives (10 s idle, 5 s interval, 3 probes) and a 30 s
 `tcp_user_timeout`, set on BOTH ends of each store connection — the client's libpq options and the
 server backend's `tcp_keepalives_idle` / `_interval` / `_count` / `tcp_user_timeout`, set per session,
 since the advisory lock lives in the server backend and outlives a vanished holder until that end's
 keepalive fires — make a vanished peer's session — and its
-lock — end in well under a minute rather than the kernel's two-hour default. ⚖ A session-level lock
+lock — end in well under a minute rather than the kernel's two-hour default. The fence connection's backend keeps the server-side values in force over TCP ([§The fence connection's server-side keepalives](#the-fence-connections-server-side-keepalives)); the client side and the timing are unverified — no row reads the owner's libpq options or drops packets between the two ends. ⚖ A session-level lock
 with per-save commits, not one transaction holding `pg_advisory_xact_lock` across load → exchange →
 save: that transaction would roll the write-ahead `refreshing` marker back with a crash mid-exchange,
 and the next owner would replay a rotated refresh token — the one unrecoverable move.
@@ -1070,26 +1068,37 @@ the 10 s were up; `—` = no holder in the row).
 | a failed unlock keeps the body's failure | `the record is revoked; the server ends the session inside the body, so the unlock fails` | `acquire()` | `credential-revoked` | — |
 | a stale connection is reconnected once before the lock ⚖ | `the server ended the store's idle connection (a restart, a switchover)` | `acquire()` | `the stored credential` | — |
 
+#### The fence connection's server-side keepalives
+
+An owner on a `postgres` store opened over TCP (127.0.0.1) whose `acquire()` at clock 0 (outside the margin) returned the stored credential; the connection `lock()` takes the fence on is read with `pg_settings` and `SHOW`. Legend: `setting` = the server setting read; `source?` = where the backend's value came from (`session` = the connection's own per-session `SET`); `shown?` = what `SHOW` answers — over TCP the value the connection `SET`, as the prose above gives it (10 s idle, 5 s interval, 3 probes, a 30 s `tcp_user_timeout`), in the setting's own unit (seconds for the timings, a count for `tcp_keepalives_count`, milliseconds for `tcp_user_timeout`: 30 s reads `30000`).
+
+| description | store | setting | source? | shown? |
+|---|---|---|---|---|
+| the fence's backend keeps a 10 s keepalive idle in force | `postgres` | `tcp_keepalives_idle` | session | 10 |
+| the fence's backend keeps a 5 s keepalive interval in force | `postgres` | `tcp_keepalives_interval` | session | 5 |
+| the fence's backend keeps 3 keepalive probes in force | `postgres` | `tcp_keepalives_count` | session | 3 |
+| the fence's backend keeps a 30 s user timeout in force | `postgres` | `tcp_user_timeout` | session | 30000 |
+
 #### A rotation
 
 Legend: `store` = the record when the row starts (`ready, 1 s from expiry` = inside the margin),
 then any acquire made before the one the row judges (`acquired once (the rotation)` = one acquire
 that exchanges the rotation, its call counted in `exchanges?`); `exchange` = what the exchange returns, per call in order (`—` = never called); `result?` = what `acquire()`
 returned; `exchanges?` = exchange calls; `state?` = the durable state after, and which credential
-a `ready` record holds (`rotated` = the exchange's; `unchanged` = the one it started with).
+a `ready` record holds (`rotated` = the exchange's first answer, the rotation; `the third credential` = its second answer; `unchanged` = the one it started with). `the stored credential, its record, a Failure` = the three objects read, no acquire made; `result?` there = what their reprs, messages and tracebacks hold; `—` in `exchanges?` / `state?` = not read.
 
 | description | store | exchange | result? | exchanges? | state? |
 |---|---|---|---|---|---|
 | concurrent owners share one rotation | `ready, 1 s from expiry; 16 owners at once` | `the rotation` | `every owner gets the rotation` | 1 | `ready, rotated` |
 | a fresh credential is returned without refresh | `ready, 100 s from expiry` | — | `the stored credential` | 0 | `ready, unchanged` |
 | the marker is durable before the exchange | `ready, 1 s from expiry` | `the rotation` | `the rotation` | `1 — it saw refreshing` | `ready, rotated` |
-| the next refresh uses the persisted rotation | `ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry` | `the rotation, then a third credential` | `the third credential, exchanged from the rotated one` | 2 | `ready` |
+| the next refresh uses the persisted rotation | `ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry` | `the rotation, then a third credential` | `the third credential, exchanged from the rotated one` | 2 | `ready, the third credential` |
 | no record or failure shows a credential | `the stored credential, its record, a Failure` | — | `no DUMMY-SECRET in reprs, messages or tracebacks` | — | — |
 
 #### A store fault
 
-Legend: `store` = the fault injected (`save #1` = the marker write, `save #2` = the rotation write);
-`exchange` as above; `result?` = the failure code(s) across two acquires; `exchanges?`; `state?`.
+Legend: `store` = the fault injected (`save #1` = the marker write, `save #2` = the write after the exchange — the rotation, or the revocation);
+`exchange` as above; `result?` = the failure code(s) across two acquires (one code = the row makes one acquire); `exchanges?`; `state?`.
 
 | description | store | exchange | result? | exchanges? | state? |
 |---|---|---|---|---|---|
@@ -1102,12 +1111,12 @@ Legend: `store` = the fault injected (`save #1` = the marker write, `save #2` = 
 
 #### The exchange's answer
 
-Legend: `exchange` = how the exchange ends; `result?` = the failure code(s) across two acquires;
+Legend: `exchange` = how the exchange ends (`revoke() on a fresh credential` = no exchange: an explicit `revoke()` on a credential beyond the margin, then one acquire — one code in `result?`); `result?` = the failure code(s) across two acquires;
 `exchanges?`; `state?`.
 
 | description | exchange | result? | exchanges? | state? |
 |---|---|---|---|---|
-| a crash after the exchange requires recovery ⚖ | `the process dies right after the exchange` | `credential-recovery-required on restart` | 1 | `refreshing` |
+| a crash after the exchange requires recovery ⚖ | `the lifecycle dies right after the exchange (the store survives it)` | `credential-recovery-required on restart` | 1 | `refreshing` |
 | an uncertain exchange is never retried ⚖ | `times out` | `credential-refresh-uncertain, then credential-recovery-required` | 1 | `refreshing` |
 | revocation survives restart | `says revoked` | `credential-revoked, then credential-revoked` | 1 | `revoked` |
 | explicit revocation blocks a cached access token | `revoke() on a fresh credential` | `credential-revoked` | 0 | `revoked` |
@@ -1115,8 +1124,8 @@ Legend: `exchange` = how the exchange ends; `result?` = the failure code(s) acro
 
 #### Admission reads the durable state
 
-Legend: `record` = the durable record's state (or the backend) at `POST /sessions {role: prober,
-harness: codex}`; `admission?` = the answer.
+Legend: `record` = the durable record's state, the fault the store raises, or the backend, at `POST /sessions {role: prober,
+harness: codex}`; a `codex` harness rides only the codex rail ([sessions.md §The harness follows the cell](sessions.md#the-harness-follows-the-cell)), so a skipped rail is the admission's `defer` with the skip's reason; `admission?` = the answer.
 
 | description | record | admission? |
 |---|---|---|
@@ -1129,7 +1138,7 @@ harness: codex}`; `admission?` = the answer.
 
 Legend: `record` = the durable record or the fault when the admitted session rides; `status?` /
 `code?` = the ride's answer (`then` = the second request's); `retry_after?` = its `retry-after`
-header; `upstream_calls?`; `exchanges?`.
+header (`—` = the answer carries none: no code on a 200, no `retry-after` header); `upstream_calls?`; `exchanges?`; the codex upstream answers `upstream-ok` ([worlds](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)).
 
 | description | record | status? | code? | retry_after? | upstream_calls? | exchanges? |
 |---|---|---|---|---|---|---|
@@ -1142,11 +1151,13 @@ The rotating ride's upstream bearer is the rotated access token.
 
 #### The deployed policy
 
+Legend: `policy_file` = the committed policy read; `declared?` = what it declares.
+
 | description | policy_file | declared? |
 |---|---|---|
 | the deployed policy lists the subscription rails for every role ⚖ | `argocd/resources/agent-gateway/policy.json` | `rails.codex with its headroom and oauth blocks; every role lists anthropic, opencode and codex; openrouter walks last where listed, the prober excepted` |
 
-The rail was lit 2026-10-22 (FU-270: the seed minted in #2826, the poll in #2828); the per-role
+The deployed `rails.codex` carries its `headroom` and `oauth` blocks, and every role lists `anthropic`, `opencode` and `codex`. The rail was lit 2026-10-22 (FU-270: the seed minted in #2826, the poll in #2828); the per-role
 order is the weekly knob (operator ruling 2026-10-23 —
 [GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harness-follows-the-cell)); the
 metered `openrouter` rail walks LAST except for the `prober`, whose probes are that rail's.

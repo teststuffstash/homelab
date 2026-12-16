@@ -345,10 +345,10 @@ def test_a_lost_connection(store, event, expected_first_call, expected_next_call
 
 # -- The store connection's keepalives -----------------------------------------------------------------
 SERVER_GUC_ROWS = [
-    pytest.param("postgres", "tcp_keepalives_idle", "client", "10", "0", id="the store's backend is asked for a 10 s keepalive idle"),
-    pytest.param("postgres", "tcp_keepalives_interval", "client", "5", "0", id="the store's backend is asked for a 5 s keepalive interval"),
-    pytest.param("postgres", "tcp_keepalives_count", "client", "3", "0", id="the store's backend is asked for 3 keepalive probes"),
-    pytest.param("postgres", "tcp_user_timeout", "client", "30000", "0", id="the store's backend is asked for a 30 s user timeout"),
+    pytest.param("postgres", "tcp_keepalives_idle", "client", "10", "10", id="the store's backend keeps a 10 s keepalive idle in force"),
+    pytest.param("postgres", "tcp_keepalives_interval", "client", "5", "5", id="the store's backend keeps a 5 s keepalive interval in force"),
+    pytest.param("postgres", "tcp_keepalives_count", "client", "3", "3", id="the store's backend keeps 3 keepalive probes in force"),
+    pytest.param("postgres", "tcp_user_timeout", "client", "30000", "30000", id="the store's backend keeps a 30 s user timeout in force"),
 ]
 
 
@@ -356,8 +356,8 @@ SERVER_GUC_ROWS = [
 def test_the_store_connections_server_side_keepalives(store, setting, expected_source, expected_requested, expected_shown):
     world()
     assert store == "postgres"  # the one backend with a connection
-    with given(f"store {store}: a Postgres store that answered once"):
-        s = Store(_pg.fresh_db())
+    with given(f"store {store}: a Postgres store that answered once, opened over TCP (127.0.0.1)"):
+        s = Store(_pg.fresh_db(tcp=True))
         assert s.ping()
     try:
         with when(f"on the store's connection: pg_settings for {setting}, then SHOW {setting}"):
@@ -382,8 +382,8 @@ CLIENT_PARAM_ROWS = [
 def test_the_store_connections_client_side_keepalives(store, parameter, expected_asked):
     world()
     assert store == "postgres"
-    with given(f"store {store}: a Postgres store that answered once"):
-        s = Store(_pg.fresh_db())
+    with given(f"store {store}: a Postgres store that answered once, opened over TCP (127.0.0.1)"):
+        s = Store(_pg.fresh_db(tcp=True))
         assert s.ping()
     try:
         with when(f"on the store's connection: the libpq connection option {parameter}"):

@@ -321,8 +321,7 @@ the call fails instead of hanging) and server-side (the backend's `tcp_keepalive
 whose gateway vanished ends, and so releases the rail lock an admission's transaction holds, below). Both
 sides are asked for ([§The store connection's server-side keepalives](#the-store-connections-server-side-keepalives),
 [§The store connection's client-side keepalives](#the-store-connections-client-side-keepalives)); the
-timing they buy is unverified — no row runs over TCP (the test server listens on a unix socket, where both
-sides ignore them); expected to hold as on any TCP connection.
+backend keeps the server-side values in force on a TCP connection; the timing they buy (a backend ending within about 30 s of a vanished client) is unverified — no row drops packets between the two ends; expected to hold as on any TCP connection.
 
 A session is admitted into a rail only while the rail holds fewer than its `max_sessions` active
 sessions, and that count and the insert run in one transaction holding the rail's write lock — on
@@ -336,7 +335,7 @@ the count stays as a pre-check.
 
 **World: [policy-default](../worlds/README.md#policy-worlds)** — no gateway: the rows read `Store`
 instances directly. `store` = the backend a row's store runs on — `sqlite` = a fresh SQLite file,
-`postgres` = a fresh, empty Postgres database (Postgres 18).
+`postgres` = a fresh, empty Postgres database (Postgres 18) on the throwaway server, which listens on a unix socket and on 127.0.0.1; a row's store connects over the unix socket unless its table says TCP.
 
 Every table of the contract below starts from an empty store, with the clock fixed by the row, and
 reads one store instance. A **session** in these tables is an opencode session of stack `st`, task
@@ -508,25 +507,19 @@ after it.
 
 #### The store connection's server-side keepalives
 
-A Postgres store that answered once; its connection is read with `pg_settings` and `SHOW`. Legend:
-`setting` = the server setting read; `source?` = where the backend's value of it came from (`client` = the
-connection asked for it at connect); `requested?` = the value the connection asked for
-(`pg_settings.reset_val`, the session's own default); `shown?` = what `SHOW` answers — `0` here because the
-rows' server listens on a unix socket, where Postgres ignores the TCP settings and reads them as 0 (so the
-rows prove the request reaches the backend, not the timing on a TCP connection).
+A Postgres store that answered once, opened over TCP (127.0.0.1); its connection is read with `pg_settings` and `SHOW`. Legend: `setting` = the server setting read; `source?` = where the backend's value of it came from (`client` = the connection asked for it at connect); `requested?` = the value the connection asked for (`pg_settings.reset_val`, the session's own default); `shown?` = what `SHOW` answers — the value in force on this TCP connection: over TCP the backend keeps the value the connection asked for in force, so `shown?` is `requested?`. `requested?` and `shown?` are in the setting's own unit — seconds for the keepalive timings, a count for `tcp_keepalives_count`, milliseconds for `tcp_user_timeout` (30 s reads `30000`).
 
 | description | store | setting | source? | requested? | shown? |
 |---|---|---|---|---|---|
-| the store's backend is asked for a 10 s keepalive idle | `postgres` | `tcp_keepalives_idle` | client | 10 | 0 |
-| the store's backend is asked for a 5 s keepalive interval | `postgres` | `tcp_keepalives_interval` | client | 5 | 0 |
-| the store's backend is asked for 3 keepalive probes | `postgres` | `tcp_keepalives_count` | client | 3 | 0 |
-| the store's backend is asked for a 30 s user timeout | `postgres` | `tcp_user_timeout` | client | 30000 | 0 |
+| the store's backend keeps a 10 s keepalive idle in force | `postgres` | `tcp_keepalives_idle` | client | 10 | 10 |
+| the store's backend keeps a 5 s keepalive interval in force | `postgres` | `tcp_keepalives_interval` | client | 5 | 5 |
+| the store's backend keeps 3 keepalive probes in force | `postgres` | `tcp_keepalives_count` | client | 3 | 3 |
+| the store's backend keeps a 30 s user timeout in force | `postgres` | `tcp_user_timeout` | client | 30000 | 30000 |
 
 #### The store connection's client-side keepalives
 
-The same store; its connection's libpq options are read (the connection's own conninfo). Legend:
-`parameter` = the libpq connection option; `asked?` = the value the connection was opened with (`—` = not
-given, libpq's compiled default applies — for the TCP keepalive timings that is the kernel's).
+A Postgres store that answered once, opened over the unix socket; its connection's libpq options are read (the connection's own conninfo — the same over either transport). Legend:
+`parameter` = the libpq connection option; `asked?` = the value the connection was opened with, in libpq's units — seconds for the keepalive timings, a count for `keepalives_count`, milliseconds for `tcp_user_timeout` (30 s reads `30000`), `1` = on (`—` = not given, libpq's compiled default applies — for the TCP keepalive timings that is the kernel's).
 
 | description | store | parameter | asked? |
 |---|---|---|---|
@@ -571,7 +564,7 @@ after the kernel's two-hour default, which would hold leadership on a dead node 
 (the values homelab#4491's review set for the codex fence; [the store's](#gw-store) connection carries
 them too; the rows of
 [§The lock connection's server-side keepalives](#the-lock-connections-server-side-keepalives) show the backend
-is asked for them; their timing is unverified — the rows run on a unix socket, where both sides ignore them).
+keeps them in force on a TCP connection; the client side and the timing are unverified — no row reads the lock connection's libpq options or drops packets between the two ends).
 Every `GATEWAY_LEADER_RETRY_S` (10 s) each process makes one **attempt**: a follower asks for the lock
 (never waiting for it), the leader runs `SELECT 1` on the lock's connection ⚖ (the alternatives: 1 s,
 ten times the queries for a hand-over nine seconds sooner, when every loop's own period is 30 s or more;
@@ -614,7 +607,7 @@ The store-derived gauges render on the leader only
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**; the rows of [§A follower reads the leader's results](#a-follower-reads-the-leaders-results) name beside it the Go catalog behaviour the fake vendor answers a refresh with (`catalog-retired`, [worlds](../worlds/README.md#the-go-catalogs-fakes)). **Process A** and **process B** are two
 gateways, each with its own store client on ONE fresh Postgres database ([GW-STORE](#gw-store)) and its
-own lock connection, sharing the world's fakes, policy and clock (`sqlite` rows: process A alone on a
+own lock connection, both over the server's unix socket — over TCP (127.0.0.1) in [§The lock connection's server-side keepalives](#the-lock-connections-server-side-keepalives) — sharing the world's fakes, policy and clock (`sqlite` rows: process A alone on a
 SQLite file). The loops this world declares are four: `go-catalog`, `openrouter-catalog`, `reaper`,
 `reprobe` — written `all four` below (no codex rail, no Go headroom block, no wire declarations).
 
@@ -658,7 +651,7 @@ but the row writes. The worker's body names `rail`, at T0 = 1800000000. Legend: 
 does first — `the Go catalog's config source refreshes against catalog-retired` = A's catalog refresh
 as its `go-catalog` loop runs it, the fake vendor no longer listing `deepseek-v4.1-flash` (the worker's
 opencode model; [worlds/README.md](../worlds/README.md)), at T0; `—` = nothing (in an expected cell: the answer carries no such field); `asked_on` = the process
-the admission is asked of; `retry_after_s?` follows [sessions.md §Not in the catalog](sessions.md#not-in-the-catalog):
+the admission is asked of; `decision?` / `rail?` / `reason?` = the admission's answer — `dispatch` on the named rail while the stored Go catalog lists the worker's model, `defer` with reason `not-in-catalog` and no rail (`—`) once the stored catalog no longer lists it ([sessions.md §Not in the catalog](sessions.md#not-in-the-catalog)); `retry_after_s?` follows [sessions.md §Not in the catalog](sessions.md#not-in-the-catalog):
 the leader's last attempt (T0) + the refresh interval (21600) − now (T0).
 
 | description | world | on_leader | asked_on | rail | decision? | rail? | reason? | retry_after_s? |
@@ -669,19 +662,17 @@ the leader's last attempt (T0) + the refresh interval (21600) − now (T0).
 
 #### The lock connection's server-side keepalives
 
-A leads (one attempt); its lock connection is read with `pg_settings` and `SHOW`. Legend: `setting` = the server
+A leads (one attempt); its lock connection, opened over TCP (127.0.0.1), is read with `pg_settings` and `SHOW`. Legend: `setting` = the server
 setting read; `source?` = where the backend's value of it came from (`client` = the connection asked for it at
 connect); `requested?` = the value the connection asked for (`pg_settings.reset_val`, the session's own default);
-`shown?` = what `SHOW` answers — `0` here because the rows' server listens on a unix socket, where Postgres
-ignores the TCP settings and reads them as 0 (so the rows prove the request reaches the backend, not the timing
-on a TCP connection).
+`shown?` = what `SHOW` answers — the value in force on this TCP connection: over TCP the backend keeps the value the connection asked for in force, so `shown?` is `requested?`. `requested?` and `shown?` are in the setting's own unit — seconds for the keepalive timings, a count for `tcp_keepalives_count`, milliseconds for `tcp_user_timeout` (30 s reads `30000`).
 
 | description | setting | source? | requested? | shown? |
 |---|---|---|---|---|
-| the lock's backend is asked for a 10 s keepalive idle | `tcp_keepalives_idle` | client | 10 | 0 |
-| the lock's backend is asked for a 5 s keepalive interval | `tcp_keepalives_interval` | client | 5 | 0 |
-| the lock's backend is asked for 3 keepalive probes | `tcp_keepalives_count` | client | 3 | 0 |
-| the lock's backend is asked for a 30 s user timeout | `tcp_user_timeout` | client | 30000 | 0 |
+| the lock's backend keeps a 10 s keepalive idle in force | `tcp_keepalives_idle` | client | 10 | 10 |
+| the lock's backend keeps a 5 s keepalive interval in force | `tcp_keepalives_interval` | client | 5 | 5 |
+| the lock's backend keeps 3 keepalive probes in force | `tcp_keepalives_count` | client | 3 | 3 |
+| the lock's backend keeps a 30 s user timeout in force | `tcp_user_timeout` | client | 30000 | 30000 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
