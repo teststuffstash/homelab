@@ -169,6 +169,111 @@ data:
         }
       }
 
+      // CACHE-PROXIES: the four nginx pull-through caches (pypi-cache, npm-cache, nix-cache,
+      // devbox-search) log ONE JSON LINE PER REQUEST to stdout (their configmap.yaml, `cachejson`
+      // log_format). This stage turns each line into the `loki_process_custom_cache_*` metrics and
+      // then DROPS it: the caches serve every CI job, and shipping every access line to Loki would
+      // buy nothing the counters do not already say while costing the ingest budget
+      // (LokiNamespaceLogVolumeHigh trips at 25 KB/s per tenant; the whole cluster sits at ~12 KB/s).
+      // Only 5xx lines are kept (they carry the URI path, which no metric label ever does).
+      //
+      // Metric labels are the ENTRY's labels (the kernel-oops counter's precedent above): the stream
+      // labels, plus the four bounded ones stage.labels adds just below — cache (4), cache_status
+      // (HIT/MISS/EXPIRED/STALE/UPDATING/REVALIDATED/BYPASS + `probe` + `none`), status_class (1xx..5xx),
+      // upstream (the 2-3 hosts a cache fronts). NEVER the URL/path, never `status` itself. The
+      // stream labels `namespace`/`pod`/`container` collide with the PodMonitor's own target labels,
+      // so Prometheus renames them exported_* — which is why the alerts key on `cache`, not namespace.
+      //
+      // ⚠ SAME PLACEMENT RULE AS THE KERNEL STAGE: before stage.tenant, so ADR-118's write half is
+      // unaffected. The labels stage.labels adds are removed again (stage.label_drop) before the 5xx
+      // lines that survive reach Loki, so they are not stream labels there. The selector's line filter
+      // (`|= "cache_status"`) skips the nginx error log (stderr, plain text) which shares the stream.
+      stage.match {
+        selector = "{namespace=~\"pypi-cache|npm-cache|nix-cache|devbox-search\", container=\"nginx\"} |= \"cache_status\""
+
+        stage.json {
+          expressions = {
+            cache                  = "cache",
+            cache_status           = "cache_status",
+            status                 = "status",
+            request_time           = "request_time",
+            upstream_response_time = "upstream_response_time",
+            body_bytes_sent        = "body_bytes_sent",
+            upstream               = "upstream",
+          }
+        }
+
+        // 200 -> 2xx. The class is the label; the exact code never is.
+        stage.regex {
+          source     = "status"
+          expression = "^(?P<status_class>[0-9])"
+        }
+        stage.template {
+          source   = "status_class"
+          template = "{{ .Value }}xx"
+        }
+
+        // $upstream_response_time is "" on a cache HIT and `0.1, 0.2` after an upstream retry: take
+        // the LAST number, and no key at all (so no histogram observation) when there is none.
+        stage.regex {
+          source     = "upstream_response_time"
+          expression = "(?P<upstream_time>[0-9.]+)\\s*$"
+        }
+
+        stage.labels {
+          values = {
+            cache        = "",
+            cache_status = "",
+            status_class = "",
+            upstream     = "",
+          }
+        }
+
+        // max_idle_duration 24h for the same reason as the kernel counter (the 5-minute default prune
+        // would delete a rare 5xx series before anyone reads the alert).
+        stage.metrics {
+          metric.counter {
+            name              = "cache_requests_total"
+            description       = "requests answered by an nginx pull-through cache (cache, cache_status, status_class, upstream)"
+            match_all         = true
+            action            = "inc"
+            max_idle_duration = "24h"
+          }
+          metric.counter {
+            name              = "cache_bytes_sent_total"
+            description       = "response body bytes an nginx pull-through cache sent (same labels)"
+            source            = "body_bytes_sent"
+            action            = "add"
+            max_idle_duration = "24h"
+          }
+          metric.histogram {
+            name              = "cache_request_duration_seconds"
+            description       = "total time nginx spent on a request, client side ($request_time)"
+            source            = "request_time"
+            buckets           = [0.005, 0.025, 0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600]
+            max_idle_duration = "24h"
+          }
+          metric.histogram {
+            name              = "cache_upstream_response_seconds"
+            description       = "time the upstream took to answer ($upstream_response_time; misses and revalidations only)"
+            source            = "upstream_time"
+            buckets           = [0.005, 0.025, 0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600]
+            max_idle_duration = "24h"
+          }
+        }
+
+        // Everything but 5xx is now only a number in Prometheus.
+        stage.drop {
+          source              = "status_class"
+          expression          = "^[1-4]xx$"
+          drop_counter_reason = "cache_access_line_counted"
+        }
+
+        stage.label_drop {
+          values = ["cache", "cache_status", "status_class", "upstream"]
+        }
+      }
+
       stage.tenant {
         label = "namespace"
       }

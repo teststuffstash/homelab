@@ -24,7 +24,7 @@ spec:
         # BUMP THIS IN THE SAME COMMIT AS ANY alloy-config.yaml CHANGE.
         # (The durable fix is a real content hash — needs a kustomize configMapGenerator here,
         # which this directory does not use today; FU-190.)
-        config-hash: v6-kernel-oops-rip-not-call-trace
+        config-hash: v7-cache-proxies-access-metrics
     spec:
       serviceAccountName: alloy
       tolerations:

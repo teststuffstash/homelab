@@ -190,6 +190,13 @@ set, the restart/replay semantics and the expression's two disjuncts are documen
 live; what belongs here is the precedent: **a new log-derived belt is a sender-side metric plus an
 ordinary PrometheusRule, never a ruler rule.**
 
+The second user of that precedent is the four nginx pull-through caches (pypi-cache, npm-cache,
+nix-cache, devbox-search): each logs one JSON line per request, a second `stage.match` in
+[`alloy-config.yaml`](../argocd/resources/loki/alloy-config.yaml) turns the lines into
+`loki_process_custom_cache_*` metrics and **drops them** (only 5xx lines reach Loki — at CI request
+rates the access log would be pure ingest cost), and `CacheServingErrors` / `CacheAccessLogSilent`
+in [`prometheusrule.yaml`](../argocd/resources/loki/prometheusrule.yaml) read them.
+
 ## What tenancy costs the operator
 
 Two regressions land with step 2. Neither is a defect to file; both are properties of tenant ==
