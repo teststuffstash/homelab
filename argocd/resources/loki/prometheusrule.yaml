@@ -146,3 +146,71 @@ spec:
               ship it, only a console can. The known instance of this class was the upstream
               PAGE_TABLE_CHECK bug on Talos < v1.13.10 (docs/incidents/2026-09-16-page-table-check-reboots.md);
               a new one starts by reading the RIP/Comm lines, not by assuming that one.
+    # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
+    # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
+    # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own
+    # detector comes first. The counters are produced the kernel-oops way — nginx's JSON access line
+    # -> a stage.match/stage.metrics in argocd/resources/loki/alloy-config.yaml (cache-proxies) ->
+    # `loki_process_custom_cache_*` -> an ordinary PrometheusRule here, never a Loki ruler rule
+    # (docs/loki-tenancy.md §The belt could not stay in the ruler). Labels on the series: `cache`
+    # (the namespace name: pypi-cache | npm-cache | nix-cache | devbox-search), `cache_status`
+    # (nginx $upstream_cache_status, plus `probe` = the kubelet /healthz and `none` = never reached
+    # the cache), `status_class` (1xx..5xx), `upstream`. ⚠ Alloy's stream labels `namespace`/`pod`
+    # collide with the PodMonitor's target labels and arrive as exported_*, so these rules key on
+    # `cache`, never on namespace.
+    # THRESHOLDS ARE NOT FROM DATA: these series did not exist before this change, so there is no
+    # history to size against. The error rule is a deliberately coarse floor (>=5 errors AND >5 % of
+    # the cache's traffic for 10 m) meant to be tightened from the first weeks of the dashboard.
+    # `none` is excluded from the error rule because it carries the devbox-search limit_req
+    # rejections (503 by default — the cache doing its job, not failing) and nginx's own 4xx/5xx
+    # that never touched the cache.
+    # NO LATENCY ALERT, on purpose: there is no evidence yet of what a bad p95 is for a package
+    # fetch that legitimately takes minutes on a cold miss; latency is for the dashboard.
+    - name: cache-proxies
+      rules:
+        - alert: CacheServingErrors
+          expr: |
+            sum by (cache) (increase(loki_process_custom_cache_requests_total{status_class="5xx",cache_status!~"none|probe"}[15m])) >= 5
+            and
+            sum by (cache) (increase(loki_process_custom_cache_requests_total{status_class="5xx",cache_status!~"none|probe"}[15m]))
+              / sum by (cache) (increase(loki_process_custom_cache_requests_total{cache_status!="probe"}[15m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+            # triage: the 5xx lines (with URI) are kept in Loki and the upstream is one curl away
+            triage: dig
+          annotations:
+            summary: "{{ $labels.cache }} is answering 5xx to more than 5 % of its requests"
+            description: >-
+              {{ $labels.cache }} has returned at least 5 server errors AND more than 5 % of its
+              requests as 5xx for 10 minutes (HIT/MISS/EXPIRED/STALE/BYPASS rows only; limit_req
+              rejections and requests that never reached the cache are not counted). CI jobs that
+              use it will see timeouts or failed installs. Which upstream: the `upstream` label on
+              loki_process_custom_cache_requests_total{status_class="5xx"}. The 5xx access lines
+              (they carry the URI) are in Loki, tenant `{{ $labels.cache }}`:
+              {namespace="{{ $labels.cache }}",container="nginx"} |= `"status":"5`. Check them, the
+              pod's nginx error log, and whether the upstream answers from the node
+              (a curl to its host) before concluding anything.
+        - alert: CacheAccessLogSilent
+          # Every cache's kubelet readiness/liveness probe hits /healthz several times a minute and is
+          # logged as cache_status="probe", so a healthy pipeline NEVER goes quiet even at 3 a.m. with no CI.
+          # label_replace maps the deployment's namespace onto the `cache` label the series carry.
+          expr: |
+            label_replace(kube_deployment_status_replicas_available{namespace=~"pypi-cache|npm-cache|nix-cache|devbox-search"} > 0, "cache", "$1", "namespace", "(.*)")
+            unless on (cache)
+            (sum by (cache) (rate(loki_process_custom_cache_requests_total{cache_status="probe"}[10m])) > 0)
+          for: 20m
+          labels:
+            severity: warning
+            # triage: one pod, one Alloy node and one config line to check
+            triage: dig
+          annotations:
+            summary: "{{ $labels.cache }} is running but its access-log metrics stopped"
+            description: >-
+              {{ $labels.cache }} has an available pod but `loki_process_custom_cache_requests_total`
+              has not counted even the kubelet /healthz probes for 20 minutes, so every cache metric
+              and alert for it is blind. The cache itself may be fine. What to check: that the pod
+              logs JSON lines (`kubectl -n {{ $labels.cache }} logs deploy/{{ $labels.cache }}` — a
+              config without the `cachejson` access_log, e.g. a rolled-back configmap), that the
+              Alloy pod on its node is Running and the Alloy PodMonitor target is `up` (podmonitor-alloy.yaml
+              keeps only loki_process_custom_*), and the cache-proxies stage in alloy-config.yaml.

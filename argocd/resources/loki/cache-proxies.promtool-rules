@@ -1,0 +1,31 @@
+# HAND COPY of the cache-proxies group in prometheusrule.yaml (this dir) — the drift pin in
+# scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name against the CR. The
+# rationale and the description annotations live only with the CR. Re-render with:
+#   devbox run -- yq '{"groups": [.spec.groups[] | select(.name == "cache-proxies") | del(.rules[].annotations.description)]}' argocd/resources/loki/prometheusrule.yaml
+# Loaded by cache-proxies.promtool-test.
+groups:
+  - name: cache-proxies
+    rules:
+      - alert: CacheServingErrors
+        expr: |
+          sum by (cache) (increase(loki_process_custom_cache_requests_total{status_class="5xx",cache_status!~"none|probe"}[15m])) >= 5
+          and
+          sum by (cache) (increase(loki_process_custom_cache_requests_total{status_class="5xx",cache_status!~"none|probe"}[15m]))
+            / sum by (cache) (increase(loki_process_custom_cache_requests_total{cache_status!="probe"}[15m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: "{{ $labels.cache }} is answering 5xx to more than 5 % of its requests"
+      - alert: CacheAccessLogSilent
+        expr: |
+          label_replace(kube_deployment_status_replicas_available{namespace=~"pypi-cache|npm-cache|nix-cache|devbox-search"} > 0, "cache", "$1", "namespace", "(.*)")
+          unless on (cache)
+          (sum by (cache) (rate(loki_process_custom_cache_requests_total{cache_status="probe"}[10m])) > 0)
+        for: 20m
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: "{{ $labels.cache }} is running but its access-log metrics stopped"
