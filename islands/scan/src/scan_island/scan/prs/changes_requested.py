@@ -8,7 +8,7 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in 
 request's source issue, or that issue is open and `agent/blocked` — `report changes-requested-worker-live|
 changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>`, or, while the pull
 request carries an unresolved `blocked-on:` marker, `report changes-requested-blocked-on <owner/repo>#<n> <marker>`, or, when its last
-completed round pushed nothing, `report changes-requested-noop-round <owner/repo>#<n>` or, for the first such round since a directive, `report changes-requested-noop-rerun <owner/repo>#<n> round=<k>` — or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
+completed round pushed nothing (a directive is read on the source issue's comments too — the one read made for a no-op round only), `report changes-requested-noop-round <owner/repo>#<n>` or, for the first such round since a directive, `report changes-requested-noop-rerun <owner/repo>#<n> round=<k>` — or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
 (an unreadable facts file or open list stops the entry before any line). Writes nothing to GitHub.
 """
 
@@ -63,12 +63,13 @@ def decide(repo: str, pr: dict, facts: dict) -> str | None:
         again = edited > verdict
     if again:
         return None if "merge-conflict" in names else f"report changes-requested-rereview-pending {item}"
-    line = source.hold(repo, n, NAME, facts)
+    line, issue = source.find(repo, n, NAME, facts)
     if line:
         return line
     comments = marker.read(repo, n)
     unit = f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
-    return marker.hold(repo, n, NAME, comments) or noop.hold(repo, n, NAME, comments, content) or unit
+    named = None if issue is None else lambda: marker.read(repo, issue, f"the source issue's comments read of #{issue}")
+    return marker.hold(repo, n, NAME, comments) or noop.hold(repo, n, NAME, comments, content, named) or unit
 
 
 def main(argv: list[str]) -> int:

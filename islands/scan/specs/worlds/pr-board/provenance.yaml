@@ -86,6 +86,11 @@ reads:
     auth: "token"
     recorded_at: "2026-12-14T02:49:29Z"
     recorder_commit: "11bc8d69358d5a345cb78f5c00af86048b44b684"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3491/comments?per_page=100"]
+    file: "api.issues.3491.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-16T04:46:12Z"
+    recorder_commit: "5da9569f8427b9c43ddeab02642d15597aa3062a"
 writes:
   - op: "update-branch"
     method: "PUT"

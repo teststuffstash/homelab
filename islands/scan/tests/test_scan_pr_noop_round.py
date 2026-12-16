@@ -20,6 +20,11 @@ from .test_scan_pr_blocked_on import BODY, COMMENTS, COMMENTS_READ, VIEW, _index
 from .test_scan_pr_changes_requested import ARGV, COMMITS, LIST, REPO, WORKER, _heads, run_entry
 from .world import World
 
+SOURCE_QUESTION = "Does a directive on the source issue re-run a no-op round?"
+SOURCE_NAMES, SOURCE_ROWS = params(tables(SPECS / "scan-decision.md"), SOURCE_QUESTION)
+SOURCE_COMMENTS = "api.issues.3491.comments@per_page=100.json"
+SOURCE_COMMENTS_READ = f"api repos/{REPO}/issues/3491/comments?per_page=100"
+SOURCE_FAULTS = {"the source issue's comments read fails": "fail", "the source issue's first comment lacks `author_association`": "absent"}
 QUESTION = "Does a no-op round hold a changes-requested unit?"
 NAMES, ROWS = params(tables(SPECS / "scan-decision.md"), QUESTION)
 AUTHORS = {"a Bot": ("Bot", "NONE"), "a collaborator": ("User", "COLLABORATOR"), "an outsider": ("User", "NONE")}
@@ -120,10 +125,10 @@ def test_the_check_makes_no_read_after_the_comments_read(description):
     assert heads[-1] == COMMENTS_READ and heads.count(COMMENTS_READ) == 1
 
 
-def test_a_directive_is_not_looked_for_on_the_source_issue():
+def test_a_directive_is_looked_for_on_the_source_issue():
     r = noop_run("as recorded", "`Closes #3491`", "empty", "`summary: stats 08:00, stats 09:00`", "none", "none")
     assert r.stdout == NOOP + "\n"
-    assert _heads(r)[-2:] == [f"api repos/{REPO}/issues/3491", COMMENTS_READ]
+    assert _heads(r)[-3:] == [f"api repos/{REPO}/issues/3491", COMMENTS_READ, SOURCE_COMMENTS_READ]
 
 
 def test_the_round_of_a_re_run_counts_the_comments_that_hold_run_stats():
@@ -148,3 +153,30 @@ def test_a_live_worker_holds_before_the_comments_read():
 
 def test_a_comment_lacking_the_association_names_the_pull_request():
     assert _row("⚖ association-absent").stderr.startswith(f"UNREADABLE: {REPO}#3147 the comments read")
+
+
+def source_run(first_comment, later_comment, source_comment, fault):
+    w = build("as recorded", "`Closes #3491`", first_comment, later_comment, "none")
+    if source_comment != "as recorded":
+        m = re.fullmatch(r"(a Bot|a collaborator|an outsider), at ([0-9:]+), `(.*)`", source_comment)
+        kind, association = AUTHORS[m[1]]
+        for path, value in {("created_at",): _at(m[2]), ("user", "type"): kind, ("author_association",): association, ("body",): m[3]}.items():
+            w.set(SOURCE_COMMENTS, (0, *path), value)
+    if fault != "none":
+        w.fault(SOURCE_COMMENTS, SOURCE_FAULTS[fault], **({"field": (0, "author_association")} if SOURCE_FAULTS[fault] == "absent" else {}))
+    facts = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
+    return run_entry(w, ARGV, facts)
+
+
+@rule("SCAN-CLAUSE-PR")
+@pytest.mark.parametrize(", ".join(SOURCE_NAMES), [p for p in SOURCE_ROWS])
+def test_source_directive_rerun(world, first_comment, later_comment, source_comment, fault, expected_line, expected_exit):
+    assert world == "pr-board"
+    r = source_run(first_comment, later_comment, source_comment, fault)
+    assert r.rc == int(expected_exit), r.stdout + r.stderr
+    if expected_line == "unreadable":
+        assert r.stdout == ""
+        lines = r.stderr.splitlines()
+        assert len(lines) == 1 and lines[0].startswith(f"UNREADABLE: {REPO}#3147 "), r.stderr
+    else:
+        assert r.stdout == ticks(expected_line)[0] + "\n" and "UNREADABLE" not in r.stderr
