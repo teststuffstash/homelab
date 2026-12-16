@@ -225,10 +225,10 @@ async def test_a_follower_reads_the_leaders_results(settings, policy, secrets, m
 
 # -- the lock connection's server-side keepalives ------------------------------------------------------
 GUC_ROWS = [
-    pytest.param("tcp_keepalives_idle", "client", "10", "0", id="the lock's backend is asked for a 10 s keepalive idle"),
-    pytest.param("tcp_keepalives_interval", "client", "5", "0", id="the lock's backend is asked for a 5 s keepalive interval"),
-    pytest.param("tcp_keepalives_count", "client", "3", "0", id="the lock's backend is asked for 3 keepalive probes"),
-    pytest.param("tcp_user_timeout", "client", "30000", "0", id="the lock's backend is asked for a 30 s user timeout"),
+    pytest.param("tcp_keepalives_idle", "client", "10", "10", id="the lock's backend keeps a 10 s keepalive idle in force"),
+    pytest.param("tcp_keepalives_interval", "client", "5", "5", id="the lock's backend keeps a 5 s keepalive interval in force"),
+    pytest.param("tcp_keepalives_count", "client", "3", "3", id="the lock's backend keeps 3 keepalive probes in force"),
+    pytest.param("tcp_user_timeout", "client", "30000", "30000", id="the lock's backend keeps a 30 s user timeout in force"),
 ]
 
 
@@ -238,7 +238,7 @@ async def test_the_lock_connections_server_side_keepalives(settings, policy, sec
     enter_world("policy-default")
     inputs(setting=setting)
     async with two_replicas(settings, mcp_transport, policy=policy, secrets=secrets, clock=clock, reviews=reviews, pods=pods,
-                            leader_retry_s=0, reprobe_every_s=0) as ((a, _), (_b, _)):
+                            leader_retry_s=0, reprobe_every_s=0, tcp=True) as ((a, _), (_b, _)):
         lead = a.state.leadership
         try:
             with given("A leads (one attempt; its loops cancelled before they run)"):

@@ -21,10 +21,10 @@ from .conftest import ObservedAsyncClient, given, seed_go_catalog
 
 
 @contextlib.asynccontextmanager
-async def two_replicas(settings, transport, *, policy, secrets, clock, reviews=None, pods=None, codex_backend=None, **app_kwargs):
+async def two_replicas(settings, transport, *, policy, secrets, clock, reviews=None, pods=None, codex_backend=None, tcp: bool = False, **app_kwargs):
     """Yield ((app A, client A), (app B, client B)) — two gateways, two store clients, one database
     (`app_kwargs` reach both `create_app` calls)."""
-    uri = _pg.fresh_db()
+    uri = _pg.fresh_db(tcp=tcp)
     cfg = dataclasses.replace(settings, db_path=uri)
     stores = [Store(uri), Store(uri)]
     seed_go_catalog(stores[0])
