@@ -17,6 +17,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-16 — CI health + caches; detail TICK-LOG 12-16).** LIVE: CI Health (`ci-health`) and Caches
+  (`caches`) dashboards, `AgentLedger*` + `Cache*` alerts. OPERATOR: close #1280 (evidence in its TICK-LOG entry)?
+  Open thresholds: the Cache* alerts are a coarse floor — re-size from ~2 weeks of data (bot comment on #4628:
+  devbox-search `none` 503s sit in the CacheServingErrors denominator). Discussed, not filed: ci-cause class
+  definitions in README §ci-cause + review rulings writing no `ci-cause:` line; runner-loss series ("failed, no failed
+  step") in the github-exporter; arc-uv-cache I/O probe; CI runners through the PyPI cache (FU-220). Next week: FU-332.
 - **⚑ PICKUP (2026-12-14 late — scan island #3448 split; TICK-LOG 12-14).** #3448 body trimmed 62k → 25k (archive comment
   7714419167); FLEET/REFLEX-GATE/-DECORRELATE proxy reads split to #4559. Lane idle 10:35Z → day end = the
   `INTAKE_DAILY_MAX=6` cap (operator-confirmed). TEST: the first sitting on #3448 after 00:00Z 12-15 — does it cut
