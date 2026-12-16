@@ -389,12 +389,86 @@ finally:
     ledger.sh = _saved_sh2
     ledger.terminal_issues = _saved_terminal
     ledger.repos_from_stacks = _saved_repos
+# ── the Prometheus view (ledger_metrics): windowed counts from the whole ledger ──────────────
+NOW = 1797000000  # fixed clock; rows below sit 1 d, 10 d and 100 d before it
+def _stamp(days):
+    import time as _t
+    return _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(NOW - days * 86400))
+M_LINES = [
+    json.dumps({"project": "p", "stack": "s", "terminal_label": "agent/done", "closed_at": _stamp(1),
+                "ci_sequence": [False, True],
+                "ci_causes": [{"job_step": 'e2e/kind "x"', "class": "timing", "basis": "observed"}]}),
+    json.dumps({"project": "p", "stack": "s", "terminal_label": "agent/blocked", "closed_at": _stamp(10),
+                "ci_sequence": [None], "ci_causes": []}),
+    json.dumps({"project": "p", "stack": "s", "terminal_label": "agent/done", "closed_at": None,
+                "ts": _stamp(100), "ci_sequence": [True]}),
+    "not json",
+]
+mtext = ledger.ledger_metrics(M_LINES, NOW)
+def val(series):
+    for l in mtext.splitlines():
+        if l.startswith(series + " "):
+            return int(l.rsplit(" ", 1)[1])
+    return None
+T = 'agent_ledger_tasks{project="p",stack="s",terminal_label="%s",window="%s"}'
+check(val(T % ("agent/done", "7d")) == 1, "7d window holds only the 1-day row")
+check(val(T % ("agent/blocked", "7d")) == 0, "a 10-day row is outside 7d — pushed as an explicit 0, never absent")
+check(val(T % ("agent/blocked", "30d")) == 1, "a 10-day row is inside 30d")
+check(val(T % ("agent/done", "all")) == 2, "all window counts every parseable row (ts fallback when closed_at is null)")
+R = 'agent_ledger_rounds{project="p",stack="s",ci="%s",window="30d"}'
+check((val(R % "failed"), val(R % "passed"), val(R % "unknown")) == (1, 1, 1),
+      "rounds split by CI outcome (False=failed, True=passed, None=unknown)")
+check(val('agent_ledger_ci_causes{project="p",stack="s",class="timing",basis="observed",job_step="e2e/kind \\"x\\"",window="7d"}') == 1,
+      "ci-cause marker counted with its job_step quote-escaped")
+check(val("agent_ledger_rows") == 3, "agent_ledger_rows counts parseable lines only")
+os.environ.pop("AGENT_PUSHGATEWAY_URL", None)
+ledger.push_metrics(M_LINES)  # unset URL → no network, no exception
+check(True, "push_metrics is a no-op without AGENT_PUSHGATEWAY_URL")
+
+# push_metrics against a real local HTTP server: the request shape the pushgateway contract needs
+# (PUT = replace the group, the fixed job/bucket grouping key, the text exposition content type),
+# and a sink that answers 500 or is not listening never raises out of the reflex.
+import http.server, socket, threading
+GOT = []
+class _H(http.server.BaseHTTPRequestHandler):
+    status = 200
+    def do_PUT(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        GOT.append((self.command, self.path, self.headers.get("Content-Type"), self.rfile.read(n).decode()))
+        self.send_response(type(self).status); self.end_headers()
+    def log_message(self, *a):
+        pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), _H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+os.environ["AGENT_PUSHGATEWAY_URL"] = "http://127.0.0.1:%d/" % srv.server_port
+ledger.push_metrics(M_LINES)
+check(len(GOT) == 1 and GOT[0][0] == "PUT", "push_metrics PUTs (replace the whole group)")
+check(GOT[0][1] == "/metrics/job/agent_ledger/bucket/%s" % ledger.BUCKET,
+      "push_metrics targets the fixed grouping key job/agent_ledger/bucket/<bucket>")
+check((GOT[0][2] or "").startswith("text/plain"), "push_metrics sends the text exposition content type")
+check("agent_ledger_generated_timestamp_seconds " in GOT[0][3] and "agent_ledger_tasks{" in GOT[0][3],
+      "push_metrics body carries the freshness gauge and the series")
+_H.status = 500
+try:
+    ledger.push_metrics(M_LINES)
+    check(True, "a 500 from the sink is swallowed (the reflex's ledger write is the job)")
+except Exception as e:
+    check(False, "a 500 from the sink is swallowed — raised %r" % e)
+srv.shutdown(); srv.server_close()
+_s = socket.socket(); _s.bind(("127.0.0.1", 0)); _dead = _s.getsockname()[1]; _s.close()
+os.environ["AGENT_PUSHGATEWAY_URL"] = "http://127.0.0.1:%d" % _dead
+try:
+    ledger.push_metrics(M_LINES)
+    check(True, "an unreachable sink is swallowed")
+except Exception as e:
+    check(False, "an unreachable sink is swallowed — raised %r" % e)
+os.environ.pop("AGENT_PUSHGATEWAY_URL", None)
 PYEOF
 
 out="$(python3 "$TMP/emitter_test.py" 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then
   n="$(printf '%s\n' "$out" | grep -c '^OK:')"
-  ok "ledger emitter row composition — $n checks (rounds order + strike merge + flat derivation + snapshot)"
+  ok "ledger emitter row composition — $n checks (rounds order + strike merge + flat derivation + snapshot + metrics view)"
 else
   bad "ledger emitter row composition" "$out"
 fi

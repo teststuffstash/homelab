@@ -158,6 +158,8 @@ spec:
             - { name: GH_TOKEN_FILE, value: "/var/run/coordinator-git/GH_TOKEN" }
             - { name: AGENT_TS_ENDPOINT, value: "http://garage.garage.svc.cluster.local:3900" }
             - { name: AGENT_TS_BUCKET, value: "agent-transcripts" }
+            # the agent_ledger_* gauges behind the CI Health dashboard (ledger.py push_metrics)
+            - { name: AGENT_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
             - name: AGENT_TS_READER_ID
               valueFrom: { secretKeyRef: { name: agent-transcripts-s3, key: reader_access_key_id, optional: true } }
             - name: AGENT_TS_READER_SECRET

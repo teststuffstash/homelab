@@ -1,0 +1,62 @@
+# Behaviour fixture for AgentLedgerStale / AgentLedgerAbsent (the ledger reflex's freshness belt).
+#   devbox run -- promtool test rules argocd/resources/github-exporter/agent-ledger.promtool-test
+# The input timestamp is in promtool's clock (time() at minute m = 60*m), so "fresh" = value
+# tracks the eval time and "stale" = value frozen.
+rule_files:
+  - agent-ledger.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  # Fresh for an hour, then frozen at 3600: age crosses 7200 s after minute 180, `for: 30m` →
+  # firing from minute 211. At 200 it is only pending; at 240 it fires.
+  - interval: 1m
+    name: "a frozen freshness gauge fires after 2h + for 30m, not before"
+    input_series:
+      - series: 'agent_ledger_generated_timestamp_seconds{job="agent_ledger",bucket="agent-transcripts"}'
+        values: "0+60x60 3600+0x240"
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: AgentLedgerStale
+        exp_alerts: []
+      - eval_time: 240m
+        alertname: AgentLedgerStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+      - eval_time: 240m
+        alertname: AgentLedgerAbsent
+        exp_alerts: []
+
+  # A reflex that keeps pushing (every 30 min) never goes stale.
+  - interval: 30m
+    name: "a gauge refreshed every 30 min stays silent"
+    input_series:
+      - series: 'agent_ledger_generated_timestamp_seconds{job="agent_ledger",bucket="agent-transcripts"}'
+        values: "0+1800x20"
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: AgentLedgerStale
+        exp_alerts: []
+
+  # Never pushed: absent for a day fires; the stale rule has nothing to read and stays silent.
+  - interval: 5m
+    name: "no agent_ledger group for a day fires AgentLedgerAbsent"
+    input_series:
+      - series: 'agent_ledger_generated_timestamp_seconds{job="some_other_job"}'
+        values: "0+300x300"
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: AgentLedgerAbsent
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: AgentLedgerAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              job: agent_ledger
+      - eval_time: 25h
+        alertname: AgentLedgerStale
+        exp_alerts: []

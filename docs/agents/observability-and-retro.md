@@ -420,7 +420,14 @@ guard's `minWindowTasks` floor counts these window tasks; a refused window is no
 rolls into the next. Its intended statistics include:
 cost vs estimator band (**calibration error**), rounds used, retry storms (the 812×-403 class),
 CI red/green sequence, review flip-flops, wall time, cache-hit %, requests, tokens/request.
-Grafana dashboard over the ledger = the long-promised stats v2 (**FU-057**). These numbers are also
+Grafana dashboard over the ledger = the long-promised stats v2 (**FU-057**). Its first slice is the **CI Health**
+dashboard (`argocd/resources/github-exporter/dashboard-ci-health.json`, uid `ci-health`): every
+ledger-reflex run republishes the WHOLE ledger as windowed gauges (`agent_ledger_tasks`,
+`agent_ledger_rounds{ci}`, `agent_ledger_ci_causes{class,basis,job_step}`, each with
+`window=7d|30d|all`; `ledger.py` `ledger_metrics`) to the pushgateway group
+`job/agent_ledger/bucket/agent-transcripts`, under the GitHub Actions run panels. The push is
+best-effort, so its freshness gauge (`agent_ledger_generated_timestamp_seconds`) is the belt:
+`AgentLedgerStale` / `AgentLedgerAbsent` (github-exporter `prometheusrule.yaml`, group `agent-ledger`). These numbers are also
 the KPI set the retro measures itself against: cost/issue, rounds/issue, blocked rate, estimator
 error.
 
