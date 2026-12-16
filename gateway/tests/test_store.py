@@ -382,8 +382,8 @@ CLIENT_PARAM_ROWS = [
 def test_the_store_connections_client_side_keepalives(store, parameter, expected_asked):
     world()
     assert store == "postgres"
-    with given(f"store {store}: a Postgres store that answered once, opened over TCP (127.0.0.1)"):
-        s = Store(_pg.fresh_db(tcp=True))
+    with given(f"store {store}: a Postgres store that answered once, opened over the unix socket"):
+        s = Store(_pg.fresh_db())
         assert s.ping()
     try:
         with when(f"on the store's connection: the libpq connection option {parameter}"):
