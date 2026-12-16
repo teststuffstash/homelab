@@ -1,0 +1,28 @@
+# registry-cache — the pull-through mirrors. Kustomize since the Caches dashboard needed a
+# configMapGenerator (the dashboard JSON is versioned by the generated name); every manifest in
+# this directory is listed here, so a NEW manifest needs a line below or ArgoCD never applies it.
+# The *.promtool-rules / *.promtool-test files are lint fixtures, not manifests.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - blob-warmer.yaml
+  - gc-mirrors.yaml
+  - ingress-policy.yaml
+  - mirror-debug-servicemonitor.yaml
+  - mirror-docker-io.yaml
+  - mirror-ghcr-upstream-auth.yaml
+  - mirror-ghcr.yaml
+  - mirror-mcr.yaml
+  - mirror-probes.yaml
+  - prometheusrule.yaml
+  - store-maintenance.yaml
+
+configMapGenerator:
+  - name: grafana-dashboard-caches
+    namespace: registry-cache
+    files:
+      - caches.json=dashboard-caches.json
+    options:
+      labels:
+        grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
