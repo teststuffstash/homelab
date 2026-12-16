@@ -15,8 +15,14 @@ whatever the base and the recipe.
 
 `arm_lines(ref, declared, recipe, no_arm_flag, issue)` answers the lines the launcher prints about the
 base and the arming of a ride without a work branch: at most one `→ Base:` line, then at most one line
-about a research recipe or a `--ref` base that leaves the PR un-armed. The five functions read no
-environment variable, print nothing and end no process. Not built: which stream the lines are printed on.
+about a research recipe or a `--ref` base that leaves the PR un-armed.
+
+`ride_arming(repo, ref, declared, recipe, no_arm_flag, issue, work_branch, read)` answers the ride's
+base, its `NO_ARM` and every line the launcher prints about them, on a fix round too: the lines of
+`arm_lines`, then the line of `fix_round_arming` when the read of the work branch's open PR is what
+leaves the PR un-armed. The `→ Base:` line says the arming the base, the recipe and `--no-arm` derive,
+before that read. The six functions read no environment variable, print nothing and end no process.
+Not built: which stream the lines are printed on.
 """
 
 from __future__ import annotations
@@ -102,3 +108,19 @@ def fix_round_arming(
 
 def fix_round_no_arm(repo: str, work_branch: str, no_arm: str, read: Callable[[str], Any]) -> str:
     return fix_round_arming(repo, work_branch, no_arm, read)[0]
+
+
+def ride_arming(
+    repo: str,
+    ref: str | None,
+    declared: str,
+    recipe: str,
+    no_arm_flag: bool,
+    issue: int,
+    work_branch: str,
+    read: Callable[[str], Any],
+) -> tuple[str, str, tuple[str, ...]]:
+    base, no_arm = base_and_no_arm(ref, declared, recipe, no_arm_flag)
+    lines = arm_lines(ref, declared, recipe, no_arm_flag, issue)
+    no_arm, fix_round_lines = fix_round_arming(repo, work_branch, no_arm, read)
+    return base, no_arm, lines + fix_round_lines
