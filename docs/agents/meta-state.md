@@ -462,7 +462,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (6) pve's CMOS clear reset "Restore on AC Power Loss" — UNREADABLE headless: a monitor/GPU visit or a deliberate
   plug-pull test; until then pve may stay dark after a power cut. The pve x16 NVMe test-fit also rides a pve visit.
   (7) Human-next-mover PR: sleep-iac#80 (`merge-conflict`; needs a new head commit to leave the status cap).
-  (8) Operator/seat sittings, open: #1237 (E1), #1224 (parts-coverage), #1280 (kind-timing evidence),
+  (8) Operator/seat sittings, open: #1237 (E1), #1280 (kind-timing evidence),
   #1370 (FU-171 resight).
   (9) Cloudflare `Cache Purge` onto tofu-apply vs relying on oracle-fleet#414's Cache-Control: undecided.
   (10) Whether the 10 `cronjob-needs-priority` Audit-warned CronJobs get a PriorityClass each (10-09).
