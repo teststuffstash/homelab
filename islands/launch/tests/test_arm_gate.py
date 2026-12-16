@@ -10,6 +10,7 @@ import test_arm_cases
 import test_arm_lines_cases
 import test_arm_open_pr_cases
 import test_arm_override_cases
+import test_arm_round_lines_cases
 from gh_worlds import load_gh_world
 from launch.argv import parse_argv
 from launch.arm import (
@@ -20,6 +21,7 @@ from launch.arm import (
     derive_no_arm,
     fix_round_arming,
     fix_round_no_arm,
+    ride_arming,
 )
 from launch.duplicate import open_prs_call
 from page import table_under
@@ -245,3 +247,54 @@ def test_the_base_line_names_the_arming_the_ride_has() -> None:
                 first = arm_lines(None, declared, recipe, flag, 7)[0]
                 assert ("auto-merge ARMED (" in first) == (no_arm == "")
                 assert ("auto-merge NOT armed (" in first) == (no_arm == "1")
+
+
+def test_the_round_lines_table_has_11_rows_and_their_cases() -> None:
+    rows = table_under("The lines of a fix round", page=DISPATCH)
+    ids = [r.id for r in rows]
+    other = {r.id for r in table_under("The base and the overrides", page=DISPATCH)}
+    other |= set(CASES) | {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
+    other |= {r.id for r in table_under("What the arming says", page=DISPATCH)}
+    assert len(rows) == 11 and len(set(ids)) == 11 and not set(ids) & other
+    marks = test_arm_round_lines_cases.test_arm_round_lines.pytestmark[0]
+    assert marks.args[0] == "case_id"
+    params = marks.args[1]
+    assert [p.id for p in params] == ids == test_arm_round_lines_cases.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert {r["world"] for r in rows} == {"homelab-open-prs"}
+    assert sum(1 for r in rows if r["no_arm?"] == "1") == 8
+    assert all(r["lines?"] == "—" or len(r["lines?"].split(" + ")) in (1, 2, 3) for r in rows)
+    assert sum(1 for r in rows if r["work_branch_pr"] == test_arm_round_lines_cases.MAJOR_CELL) == 7
+    no_read = [r for r in rows if r["list_read?"] == "no"]
+    assert len(no_read) == 4 and all(r["no_arm?"] == "1" for r in no_read)
+
+
+def test_the_ride_arming() -> None:
+    major = MAJOR_LINE.format(branch="b", pr=1)
+    unreadable = UNREADABLE_LINE.format(branch="b")
+    read = answer_with({open_prs_call("o/r"): [pr(1, "b", MAJOR_LABELS)]})
+    base_line = (
+        "→ Base: goal/1-a (declared on #7) — forking from it, PR opens against it, "
+        "auto-merge ARMED (protected integration branch)"
+    )
+    assert ride_arming("o/r", None, "goal/1-a", "fix", False, 7, "b", read) == ("goal/1-a", "1", (base_line, major))
+    assert ride_arming("o/r", None, "", "fix", False, 7, "b", read) == ("master", "1", (major,))
+    assert ride_arming("o/r", None, "", "fix", False, 7, "", read) == ("master", "", ())
+    assert ride_arming("o/r", None, "", "fix", False, 7, "b", answer_with({})) == ("master", "1", (unreadable,))
+    for ref, declared, recipe, flag in (
+        (None, "feature-x", "fix", False),
+        ("feature-y", "", "fix", False),
+        (None, "goal/1-a", "fix", True),
+        (None, "", "research", False),
+    ):
+        calls: list[str] = []
+
+        def recording(call: str, calls=calls):
+            calls.append(call)
+            raise RuntimeError("boom")
+
+        base, no_arm, lines = ride_arming("o/r", ref, declared, recipe, flag, 7, "b", recording)
+        assert (base, no_arm) == base_and_no_arm(ref, declared, recipe, flag)
+        assert no_arm == "1"
+        assert lines == arm_lines(ref, declared, recipe, flag, 7)
+        assert calls == []
