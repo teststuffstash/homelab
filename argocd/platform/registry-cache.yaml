@@ -14,7 +14,6 @@ spec:
     repoURL: https://github.com/teststuffstash/homelab.git
     targetRevision: master
     path: argocd/resources/registry-cache
-    directory: { recurse: false }
   destination:
     server: https://kubernetes.default.svc
     namespace: registry-cache
