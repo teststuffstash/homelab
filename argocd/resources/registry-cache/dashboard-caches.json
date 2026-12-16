@@ -15,7 +15,32 @@
     "images"
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "cache",
+        "label": "cache",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(loki_process_custom_cache_requests_total, cache)",
+          "refId": "cache"
+        },
+        "definition": "label_values(loki_process_custom_cache_requests_total, cache)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
+      }
+    ]
   },
   "time": {
     "from": "now-7d",
@@ -24,7 +49,7 @@
   "timezone": "browser",
   "title": "Caches",
   "uid": "caches",
-  "description": "Image pulls per node (kubelet), the pull-through registry mirrors, the first-party registry and the cache-health signals the existing alerts read. The four nginx caches (PyPI, npm, Nix, devbox-search) get request panels once their metrics land.",
+  "description": "Image pulls per node (kubelet), the pull-through registry mirrors, the first-party registry and the cache-health signals the existing alerts read. The four nginx caches (PyPI, npm, Nix, devbox-search) get request, hit-ratio, error, latency and probe panels from their access-log metrics.",
   "panels": [
     {
       "id": 1,
@@ -886,6 +911,656 @@
       }
     },
     {
+      "id": 29,
+      "type": "row",
+      "title": "nginx caches \u2014 PyPI, npm, Nix, devbox-search",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 58
+      },
+      "panels": []
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Request rate by cache and cache status",
+      "description": "Real traffic only: the kubelet /healthz probe is excluded. cache_status none = never reached the cache (devbox-search rate-limit 503s land here). The PyPI cache shows near-zero non-probe traffic by design: locked `uv sync --frozen` bypasses it (FU-220). Another cache flat at zero while CI ran: check the probe stats below, then that the cache pod is Running and CI points at it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 59
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache, cache_status) (rate(loki_process_custom_cache_requests_total{cache=~\"$cache\",cache_status!=\"probe\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}} {{cache_status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Hit ratio by cache",
+      "description": "HIT / all non-probe requests that reached the cache (HIT, MISS, EXPIRED, STALE, UPDATING, REVALIDATED, BYPASS; none and probe excluded). Low on a cache that should be warm: check whether its volume was wiped or evicting (the volume panels in the health-signals row), and for BYPASS in the request-rate panel. PyPI near zero traffic is expected (FU-220 bypass), so its ratio is noise.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 59
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=~\"$cache\",cache_status=\"HIT\"}[$__rate_interval])) / sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=~\"$cache\",cache_status!~\"probe|none\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "5xx share by cache",
+      "description": "5xx responses / all non-probe requests, the same shape as CacheServingErrors (which fires at >=5 errors and >5 % for 10 m; none excluded from the numerator). Above that: read the 5xx access lines in Loki (tenant = the cache name, {namespace=\"<cache>\",container=\"nginx\"} |= `\"status\":\"5`) and check whether the upstream answers from the node.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 67
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=~\"$cache\",status_class=\"5xx\",cache_status!~\"none|probe\"}[$__rate_interval])) / sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=~\"$cache\",cache_status!=\"probe\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "Request duration p50 / p90 by cache",
+      "description": "nginx $request_time for requests that reached the cache (probe and none excluded). Cold misses legitimately take minutes, so judge p90 against the hit ratio. A p50 climbing while hits dominate: check the cache pod CPU/disk (volume panels below) and its node; p90 only: see the upstream panel.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 67
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le, cache) (rate(loki_process_custom_cache_request_duration_seconds_bucket{cache=~\"$cache\",cache_status!~\"probe|none\"}[$__rate_interval])))",
+          "legendFormat": "p50 {{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le, cache) (rate(loki_process_custom_cache_request_duration_seconds_bucket{cache=~\"$cache\",cache_status!~\"probe|none\"}[$__rate_interval])))",
+          "legendFormat": "p90 {{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Upstream response time p90 by cache",
+      "description": "nginx $upstream_response_time, observed only for misses and revalidations: the is-the-upstream-slow signal (pypi.org, files.pythonhosted.org, registry.npmjs.org, cache.nixos.org, search.devbox.sh). High here and in the request p90 together: the upstream or the node's egress is slow; check with a curl to that host from the node. Empty on a quiet cache is normal (no misses). PyPI is mostly idle by design (FU-220).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 67
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.9, sum by (le, cache) (rate(loki_process_custom_cache_upstream_response_seconds_bucket{cache=~\"$cache\",cache_status!~\"probe|none\"}[$__rate_interval])))",
+          "legendFormat": "p90 {{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "Bytes served: HIT vs MISS",
+      "description": "Response body bytes per second sent to clients, split into cache hits and misses. Mostly MISS bytes on a warm cache means the cache is not absorbing the load (see hit ratio); the HIT share is the egress the cache saved. PyPI near zero traffic is expected (FU-220).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 75
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache, cache_status) (rate(loki_process_custom_cache_bytes_sent_total{cache=~\"$cache\",cache_status=~\"HIT|MISS\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}} {{cache_status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 36,
+      "type": "stat",
+      "title": "Access-log probe: pypi-cache",
+      "description": "Rate of the kubelet /healthz probe lines the cache logs (a heartbeat, a few per minute). 0 or no data = the access-log metrics pipeline is broken while the pod may be fine (CacheAccessLogSilent): check the Alloy pod on the cache's node, the Alloy PodMonitor target and the cache-proxies stage in argocd/resources/loki/alloy-config.yaml. PyPI's probe line is the only expected traffic here (FU-220).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 3,
+        "x": 12,
+        "y": 75
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=\"pypi-cache\",cache_status=\"probe\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.0001
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "NO DATA"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 37,
+      "type": "stat",
+      "title": "Access-log probe: npm-cache",
+      "description": "Rate of the kubelet /healthz probe lines the cache logs (a heartbeat, a few per minute). 0 or no data = the access-log metrics pipeline is broken while the pod may be fine (CacheAccessLogSilent): check the Alloy pod on the cache's node, the Alloy PodMonitor target and the cache-proxies stage in argocd/resources/loki/alloy-config.yaml.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 3,
+        "x": 15,
+        "y": 75
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=\"npm-cache\",cache_status=\"probe\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.0001
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "NO DATA"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 38,
+      "type": "stat",
+      "title": "Access-log probe: nix-cache",
+      "description": "Rate of the kubelet /healthz probe lines the cache logs (a heartbeat, a few per minute). 0 or no data = the access-log metrics pipeline is broken while the pod may be fine (CacheAccessLogSilent): check the Alloy pod on the cache's node, the Alloy PodMonitor target and the cache-proxies stage in argocd/resources/loki/alloy-config.yaml.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 3,
+        "x": 18,
+        "y": 75
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=\"nix-cache\",cache_status=\"probe\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.0001
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "NO DATA"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 39,
+      "type": "stat",
+      "title": "Access-log probe: devbox-search",
+      "description": "Rate of the kubelet /healthz probe lines the cache logs (a heartbeat, a few per minute). 0 or no data = the access-log metrics pipeline is broken while the pod may be fine (CacheAccessLogSilent): check the Alloy pod on the cache's node, the Alloy PodMonitor target and the cache-proxies stage in argocd/resources/loki/alloy-config.yaml.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 3,
+        "x": 21,
+        "y": 75
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cache) (rate(loki_process_custom_cache_requests_total{cache=\"devbox-search\",cache_status=\"probe\"}[$__rate_interval]))",
+          "legendFormat": "{{cache}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.0001
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "NO DATA"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 17,
       "type": "row",
       "title": "First-party registry (registry.teststuff.net)",
@@ -894,7 +1569,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 58
+        "y": 83
       },
       "panels": []
     },
@@ -911,7 +1586,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 59
+        "y": 84
       },
       "targets": [
         {
@@ -982,7 +1657,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 59
+        "y": 84
       },
       "targets": [
         {
@@ -1044,7 +1719,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 59
+        "y": 84
       },
       "targets": [
         {
@@ -1106,7 +1781,7 @@
         "h": 4,
         "w": 12,
         "x": 12,
-        "y": 59
+        "y": 84
       },
       "targets": [
         {
@@ -1169,7 +1844,7 @@
         "h": 3,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 88
       },
       "options": {
         "mode": "markdown",
@@ -1185,7 +1860,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 66
+        "y": 91
       },
       "panels": []
     },
@@ -1202,7 +1877,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 67
+        "y": 92
       },
       "targets": [
         {
@@ -1260,7 +1935,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 67
+        "y": 92
       },
       "targets": [
         {
@@ -1318,7 +1993,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 67
+        "y": 92
       },
       "targets": [
         {
@@ -1385,7 +2060,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 74
+        "y": 99
       },
       "targets": [
         {
@@ -1443,7 +2118,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 74
+        "y": 99
       },
       "targets": [
         {
