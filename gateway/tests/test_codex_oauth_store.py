@@ -330,6 +330,33 @@ def test_postgres_faults_around_the_fence(tmp_path, request, fault, call, expect
     verdicts(answer=(answer, expected_answer), returned=(returned, expected_returned))
 
 
+FENCE_GUC_ROWS = [
+    pytest.param("postgres", "tcp_keepalives_idle", "session", "10", id="the fence's backend keeps a 10 s keepalive idle in force"),
+    pytest.param("postgres", "tcp_keepalives_interval", "session", "5", id="the fence's backend keeps a 5 s keepalive interval in force"),
+    pytest.param("postgres", "tcp_keepalives_count", "session", "3", id="the fence's backend keeps 3 keepalive probes in force"),
+    pytest.param("postgres", "tcp_user_timeout", "session", "30000", id="the fence's backend keeps a 30 s user timeout in force"),
+]
+
+
+@pytest.mark.parametrize(("store", "setting", "expected_source", "expected_shown"), FENCE_GUC_ROWS)
+def test_the_fence_connections_server_side_keepalives(tmp_path, store, setting, expected_source, expected_shown):
+    world("policy-codex")
+    row(store=store, setting=setting, expected_source=expected_source, expected_shown=expected_shown)
+    seed = tmp_path / "seed"
+    with given("store postgres opened over TCP (127.0.0.1): an owner whose acquire() at clock 0 returned the stored credential"):
+        seed.write_text(json.dumps(asdict(OLD)))
+        owner = PostgresStore(_pg.fresh_db(tcp=True), str(seed))
+        assert _acquire(Lifecycle(owner, lambda _: NEW, lambda: 0, 30)) == "the stored credential"
+    try:
+        with when(f"on the connection lock() takes the fence on: pg_settings for {setting}, then SHOW {setting}"):
+            with owner.lock():
+                source = owner.conn.execute("SELECT source FROM pg_settings WHERE name = %s", (setting,)).fetchone()[0]
+                shown = owner.conn.execute(f"SHOW {setting}").fetchone()[0]
+    finally:
+        owner._drop()
+    verdicts(source=(source, expected_source), shown=(shown, expected_shown))
+
+
 def _acquire(life: Lifecycle) -> str:
     try:
         credential = life.acquire()

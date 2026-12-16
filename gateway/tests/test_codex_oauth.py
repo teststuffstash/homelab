@@ -73,7 +73,7 @@ class Lab:
         s = self.store.record.state
         held = self.store.record.credential.refresh_token  # WHICH credential, by its refresh token
         if s == "ready":
-            return f"{s}, rotated" if held == self.new.refresh_token else f"{s}, unchanged" if held == self.old.refresh_token else s
+            return f"{s}, rotated" if held == self.new.refresh_token else f"{s}, unchanged" if held == self.old.refresh_token else f"{s}, the third credential" if held == "DUMMY-SECRET-third" else s
         return s
 
 
@@ -120,7 +120,7 @@ def _rotation(case: str, lab: Lab) -> tuple[str, object]:
                  id="concurrent owners share one rotation"),
     pytest.param("ready, 100 s from expiry", "—", "the stored credential", 0, "ready, unchanged", id="a fresh credential is returned without refresh"),
     pytest.param("ready, 1 s from expiry", "the rotation", "the rotation", "1 — it saw refreshing", "ready, rotated", id="the marker is durable before the exchange"),
-    pytest.param("ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry", "the rotation, then a third credential", "the third credential, exchanged from the rotated one", 2, "ready",
+    pytest.param("ready, 1 s from expiry; acquired once (the rotation), then 10 s from the rotation's expiry", "the rotation, then a third credential", "the third credential, exchanged from the rotated one", 2, "ready, the third credential",
                  id="the next refresh uses the persisted rotation"),
     pytest.param("the stored credential, its record, a Failure", "—", "no DUMMY-SECRET in reprs, messages or tracebacks", "—", "—", id="no record or failure shows a credential"),
 ])
@@ -266,7 +266,7 @@ def _answer(case: str, lab: Lab) -> tuple[str, object, str]:
 
 
 @pytest.mark.parametrize(("exchange", "expected_result", "expected_exchanges", "expected_state"), [
-    pytest.param("the process dies right after the exchange", "credential-recovery-required on restart", 1, "refreshing",
+    pytest.param("the lifecycle dies right after the exchange (the store survives it)", "credential-recovery-required on restart", 1, "refreshing",
                  id="a crash after the exchange requires recovery ⚖"),
     pytest.param("times out", "credential-refresh-uncertain, then credential-recovery-required", 1, "refreshing", id="an uncertain exchange is never retried ⚖"),
     pytest.param("says revoked", "credential-revoked, then credential-revoked", 1, "revoked", id="revocation survives restart"),
