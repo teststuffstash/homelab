@@ -1,7 +1,7 @@
 """SCAN-LANE-WALK, the pass entry (specs/scan-decision.md), over the recorded worlds `issue-board` and `pr-board`, served together.
 
 One case per row of `What does one pass print?` and of `What does one pass print for a worker pull request with
-CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?` and of `What does one pass write for a no-op round?`, id = the description cell verbatim; every other header cell a
+CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?` and of `What does one pass write for a no-op round?` and of `What does one pass write for a Renovate pull request in conflict?`, id = the description cell verbatim; every other header cell a
 parameter read through tests/page.py and decoded here. The legend's state is applied as value overrides on the
 recorded world. Unlabelled cases hold what the page marks "unverified, no row".
 """
@@ -64,6 +64,8 @@ LINES = {
     "arbitrated": f"report changes-requested-arbitrated {REPO}#3147",
     "arbitrate-failed": f"report changes-requested-arbitrate-failed {REPO}#3147",
     "fix-round-3147": "spawn changes-requested|homelab|pr-3147 master",
+    "ticked": f"report renovate-rebase-ticked {REPO}#3147",
+    "tick-failed": f"report renovate-rebase-tick-failed {REPO}#3147",
     "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
 ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY", "WORKER_AUTHOR")
@@ -268,6 +270,51 @@ def test_one_pass_writes_for_a_no_op_round(tmp_path, world, pr3147_first_comment
     assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
 
 
+RT_QUESTION = "What does one pass write for a Renovate pull request in conflict?"
+RT_NAMES, RT_CASES = params(TABLES, RT_QUESTION)
+RT_VIEW = f"{ALSO}/pr-view-3147.commits.json"
+RT_PULL = f"{ALSO}/api.pulls.3147.json"
+RT_FAULTS = {"the pull update fails": "update-pull", "#3147's comments read fails": ES_COMMENTS, "#3887's issue read fails": ISSUE_READ}
+RT_PATHS = {"update-pull": f"repos/{REPO}/pulls/3147", "create-comment": f"repos/{REPO}/issues/3147/comments"}
+RT_BOX = " - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box"
+
+
+def rt_board(labels: str, fault: str) -> World:
+    """The legend's state of pull request #3147 on `pr-board`, as `build` of test_scan_pr_renovate_tick.py applies it."""
+    w = board("docs/intake/scan.md", 2000, 0)
+    listed = w.get(PR_LIST, ())
+    i = next(k for k, pr in enumerate(listed) if pr["number"] == 3147)
+    w.set(PR_LIST, (i, "author", "login"), "app/homelab-renovate-1234")
+    if labels != "none":
+        label = next(pr["labels"][0] for pr in listed if pr["labels"])
+        w.set(PR_LIST, (i, "labels"), [{**label, "name": tick(n)} for n in labels.split(", ")])
+    for c, commit in enumerate(w.get(RT_VIEW, ("commits",))):
+        for a in range(len(commit["authors"])):
+            w.set(RT_VIEW, ("commits", c, "authors", a, "login"), "homelab-renovate-1234[bot]")
+    w.set(RT_PULL, ("body",), w.get(RT_PULL, ("body",)) + "\n" + RT_BOX)
+    if fault != "none":
+        w.fault(RT_FAULTS[fault], "fail")
+    return w
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(RT_NAMES), [c.values for c in RT_CASES], ids=[c.id for c in RT_CASES])
+def test_one_pass_writes_for_a_renovate_pull_request_in_conflict(tmp_path, world, pr3147_labels, fault, expected_writes, expected_lines, expected_exit):
+    assert world == f"{WORLD}, {ALSO}"
+    r = run(rt_board(pr3147_labels, fault), tmp_path, ES_FACTS)
+    assert r.rc == int(expected_exit), r.stderr
+    writes = [c for c in r.calls if c["kind"] == "write"]
+    named = [] if expected_writes == "none" else [x.strip("`") for x in expected_writes.split(", ")]
+    assert [c["op"] for c in writes] == named, r.argvs
+    for op, call in zip(named, writes, strict=True):
+        assert RT_PATHS[op] in call["argv"], call["argv"]
+    if expected_lines == "unreadable":
+        assert r.stdout == ""
+        assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
+        return
+    assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
+
+
 # --- unverified, no row ---
 
 
@@ -288,6 +335,21 @@ def test_the_escalation_is_not_run_when_another_stage_stops_the_pass(tmp_path):
 def test_the_escalation_makes_no_call_without_a_no_op_round(tmp_path):
     r = _es_row(tmp_path, "no-noop-round-no-write")
     assert _comments_reads(r) == 1 and not [c for c in r.calls if c["kind"] == "write"]
+
+
+def _rt_row(tmp_path, description: str):
+    values = next(c.values for c in RT_CASES if c.id == description)
+    return run(rt_board(values[1], values[2]), tmp_path, ES_FACTS)
+
+
+def test_the_tick_makes_the_one_comments_read_of_3147_and_none_when_another_stage_stops_the_pass(tmp_path):
+    assert _comments_reads(_rt_row(tmp_path, "renovate-pr-ticked")) == 1
+    assert _comments_reads(_rt_row(tmp_path, "stopped-pass-ticks-nothing ⚖")) == 0
+
+
+def test_a_refused_update_passes_the_ticks_warning_on(tmp_path):
+    r = _rt_row(tmp_path, "tick-refused-reported ⚖")
+    assert [x for x in r.stderr.splitlines() if x.startswith(f"renovate-rebase-tick[{REPO}]: ")] and "UNREADABLE" not in r.stderr
 
 
 def test_a_refused_add_passes_the_escalations_warning_on(tmp_path):
