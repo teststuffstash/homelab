@@ -210,7 +210,7 @@ spec:
               {{ $labels.cache }} has an available pod but `loki_process_custom_cache_requests_total`
               has not counted even the kubelet /healthz probes for 20 minutes, so every cache metric
               and alert for it is blind. The cache itself may be fine. What to check: that the pod
-              logs JSON lines (`kubectl -n {{ $labels.cache }} logs deploy/{{ $labels.cache }}` — a
+              logs JSON lines (`kubectl -n {{ $labels.cache }} logs deploy/{{ $labels.deployment }}` — a
               config without the `cachejson` access_log, e.g. a rolled-back configmap), that the
               Alloy pod on its node is Running and the Alloy PodMonitor target is `up` (podmonitor-alloy.yaml
               keeps only loki_process_custom_*), and the cache-proxies stage in alloy-config.yaml.
