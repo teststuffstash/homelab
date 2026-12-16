@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-332**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-333**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -660,6 +660,12 @@ the block needs pruning, not more headings.
 
 ### Observability & evidence — alerts, transcripts, retro, the prober
 
+- [ ] **FU-332** — **Nothing says what watches each LIVE service in `SERVICES.md`.** A 2026-12-16 pass could not map
+      rows to detectors (many rows link no manifests; chart-values monitors are invisible), and the PyPI/npm/devbox-search
+      caches had no metrics, alerts or dashboard at all — CI reds in a stack were the only detector. **Next:** a
+      `Watched by` cell per LIVE row (alert group / probe / dashboard uid, or `unwatched: <why>`) + a docs-lint check
+      that every LIVE row carries one; then the gap list is mechanical. Parked by the operator to the week of
+      2026-12-21 (token budget); the caches' own detectors went to the PR lane separately on 2026-12-16.
 - [ ] **FU-303** — **etcd `:2381` metrics listen in plain HTTP on every interface of the three CPs.** Scraped since
       2026-12-09 (#4253, #4257); the slow-fsync belt is BUILT (#4418, 2026-12-12: EtcdWalFsyncSlow +
       EtcdBackendCommitSlow, >1 % of a member's ops over 128 ms in 30 m, floor 100, `for: 30m`, dig; replay silent,
