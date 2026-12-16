@@ -21,6 +21,14 @@
 # (unreachable, a harness this pod cannot run) → `gateway admission refused rc=N — old-proxy
 # fallback`, and everything stays on the old-proxy path (the seat's transition rule, FU-270).
 #
+# THE SAME-KEY GATE (homelab#4541). Before that request, a holder of this (pr, head) key is refused:
+# a pod of the key that is not terminal → the FU-092 refusal line, exit 3; no pod (or an unreadable
+# one) and an active gateway session of this (stack, task, round, attempt, bind) admitted under
+# 300 s ago → the refusal line naming the session, exit 3. Neither sends a request or a release. A
+# terminal pod, a session of another bind or state, one 300 s old or older, and a list read that
+# fails all let the request go out (fail-open). `kubectl get pod` and `GET /sessions?task=` are
+# shadowed in bridge.sh for it.
+#
 # `curl` is shadowed as the gateway seam (the POST body IS the asserted request; the DELETE is the
 # release). HERE is a temp dir holding the real helper + a fixture claims mirror, so the stack guard
 # reads a recorded mirror, never the live one. Row state lives in rows/<id>/vars.sh.

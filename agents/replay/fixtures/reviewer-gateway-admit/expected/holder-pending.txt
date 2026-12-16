@@ -1,0 +1,3 @@
+CALL kubectl -n platform-agents get pod reviewer-homelab-42-0a1b2c3d --ignore-not-found -o jsonpath={.status.phase}
+ERR REVIEW REFUSED: pod reviewer-homelab-42-0a1b2c3d already Pending — this (pr, head) is under review (FU-092 key); no gateway request.
+RC 3

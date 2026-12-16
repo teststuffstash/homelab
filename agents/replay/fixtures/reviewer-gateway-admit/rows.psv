@@ -11,3 +11,12 @@ defer                    |       |       | AGENT_GATEWAY=sessions               
 unreachable              |       |       | AGENT_GATEWAY=sessions                | unreachable            |
 no-caller-token          |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | no-caller-token |
 harness-unrunnable       |       |       | AGENT_GATEWAY=sessions                | harness-unrunnable     |
+holder-running           |       |       | AGENT_GATEWAY=sessions                | holder-running         |
+holder-pending           |       |       | AGENT_GATEWAY=sessions                | holder-pending         |
+holder-succeeded         |       |       | AGENT_GATEWAY=sessions                | holder-succeeded       |
+holder-unreadable        |       |       | AGENT_GATEWAY=sessions                | holder-unreadable      |
+holder-session-fresh     |       |       | AGENT_GATEWAY=sessions                | holder-session-fresh   |
+holder-session-300       |       |       | AGENT_GATEWAY=sessions                | holder-session-300     |
+holder-session-other-bind |       |       | AGENT_GATEWAY=sessions                | holder-session-other-bind |
+holder-session-released  |       |       | AGENT_GATEWAY=sessions                | holder-session-released |
+holder-list-503          |       |       | AGENT_GATEWAY=sessions                | holder-list-503        |

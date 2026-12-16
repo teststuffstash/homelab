@@ -1,3 +1,5 @@
+CALL kubectl -n platform-agents get pod reviewer-homelab-42-0a1b2c3d --ignore-not-found -o jsonpath={.status.phase}
+CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions?task=review-homelab-42 [auth: Bearer fake-caller-token-projected]
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"reviewer","task":"review-homelab-42","round":1,"attempt":2,"harness":"claude","bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"reviewer-homelab-42-0a1b2c3d"}}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/4567cdef [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): dispatch claude/opus [rail=anthropic,harness=claude,session=4567cdef,context_tokens=null] (task=review-homelab-42, round=1) — bound to platform-agents/agentstack-loop pod reviewer-homelab-42-0a1b2c3d; the pod pulls env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
