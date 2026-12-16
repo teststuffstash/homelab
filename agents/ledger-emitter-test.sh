@@ -389,12 +389,47 @@ finally:
     ledger.sh = _saved_sh2
     ledger.terminal_issues = _saved_terminal
     ledger.repos_from_stacks = _saved_repos
+# ── the Prometheus view (ledger_metrics): windowed counts from the whole ledger ──────────────
+NOW = 1797000000  # fixed clock; rows below sit 1 d, 10 d and 100 d before it
+def _stamp(days):
+    import time as _t
+    return _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(NOW - days * 86400))
+M_LINES = [
+    json.dumps({"project": "p", "stack": "s", "terminal_label": "agent/done", "closed_at": _stamp(1),
+                "ci_sequence": [False, True],
+                "ci_causes": [{"job_step": 'e2e/kind "x"', "class": "timing", "basis": "observed"}]}),
+    json.dumps({"project": "p", "stack": "s", "terminal_label": "agent/blocked", "closed_at": _stamp(10),
+                "ci_sequence": [None], "ci_causes": []}),
+    json.dumps({"project": "p", "stack": "s", "terminal_label": "agent/done", "closed_at": None,
+                "ts": _stamp(100), "ci_sequence": [True]}),
+    "not json",
+]
+mtext = ledger.ledger_metrics(M_LINES, NOW)
+def val(series):
+    for l in mtext.splitlines():
+        if l.startswith(series + " "):
+            return int(l.rsplit(" ", 1)[1])
+    return None
+T = 'agent_ledger_tasks{project="p",stack="s",terminal_label="%s",window="%s"}'
+check(val(T % ("agent/done", "7d")) == 1, "7d window holds only the 1-day row")
+check(val(T % ("agent/blocked", "7d")) == 0, "a 10-day row is outside 7d — pushed as an explicit 0, never absent")
+check(val(T % ("agent/blocked", "30d")) == 1, "a 10-day row is inside 30d")
+check(val(T % ("agent/done", "all")) == 2, "all window counts every parseable row (ts fallback when closed_at is null)")
+R = 'agent_ledger_rounds{project="p",stack="s",ci="%s",window="30d"}'
+check((val(R % "failed"), val(R % "passed"), val(R % "unknown")) == (1, 1, 1),
+      "rounds split by CI outcome (False=failed, True=passed, None=unknown)")
+check(val('agent_ledger_ci_causes{project="p",stack="s",class="timing",basis="observed",job_step="e2e/kind \\"x\\"",window="7d"}') == 1,
+      "ci-cause marker counted with its job_step quote-escaped")
+check(val("agent_ledger_rows") == 3, "agent_ledger_rows counts parseable lines only")
+os.environ.pop("AGENT_PUSHGATEWAY_URL", None)
+ledger.push_metrics(M_LINES)  # unset URL → no network, no exception
+check(True, "push_metrics is a no-op without AGENT_PUSHGATEWAY_URL")
 PYEOF
 
 out="$(python3 "$TMP/emitter_test.py" 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then
   n="$(printf '%s\n' "$out" | grep -c '^OK:')"
-  ok "ledger emitter row composition — $n checks (rounds order + strike merge + flat derivation + snapshot)"
+  ok "ledger emitter row composition — $n checks (rounds order + strike merge + flat derivation + snapshot + metrics view)"
 else
   bad "ledger emitter row composition" "$out"
 fi

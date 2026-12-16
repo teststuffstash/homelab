@@ -13,7 +13,10 @@ crashes the reflex.
 
 Env: GH_TOKEN(+FILE) for `gh issue list`; AGENT_TS_ENDPOINT/BUCKET + reader (list+get) and writer
 (put) keys for the bucket. Repos come from agents/stacks.json (the same source coordinator-scan uses).
+AGENT_PUSHGATEWAY_URL (optional): when set, every run also republishes the WHOLE ledger as windowed
+`agent_ledger_*` gauges (ledger_metrics) for the CI Health dashboard — unset = no push (tests, jail).
 """
+import calendar
 import json
 import os
 import re
@@ -21,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 ENDPOINT = os.environ.get("AGENT_TS_ENDPOINT", "http://garage.garage.svc.cluster.local:3900")
 BUCKET = os.environ.get("AGENT_TS_BUCKET", "agent-transcripts")
@@ -392,6 +396,98 @@ def summarize(project, issue, rid, rsec):
     }
 
 
+# ── Prometheus view of the ledger (the CI Health dashboard) ───────────────────────────────────
+# The ledger is the only place ci-cause markers and per-round CI outcomes live; Prometheus cannot
+# ingest history, so every run re-derives windowed COUNTS from the whole ledger and replaces the
+# pushgateway group (PUT) — a label set that leaves a window disappears instead of going stale.
+# A row's time is its closed_at (the terminal moment), else its stamp time.
+METRIC_WINDOWS = (("7d", 7 * 86400), ("30d", 30 * 86400), ("all", None))
+PUSH_JOB = "agent_ledger"  # fixed grouping key job/agent_ledger/bucket/<bucket> — names the ledger, never the run
+
+
+def _row_epoch(row):
+    for k in ("closed_at", "ts"):
+        v = row.get(k)
+        if not v:
+            continue
+        for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H%M%SZ"):
+            try:
+                return calendar.timegm(time.strptime(v, fmt))
+            except (ValueError, TypeError):
+                pass
+    return None
+
+
+def _esc(v):
+    return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+def ledger_metrics(lines, now):
+    """Exposition text for the whole ledger: per window, tasks by terminal label, worker rounds by
+    CI outcome, and ci-cause markers by class/basis/job_step. Unparseable lines are skipped."""
+    fams = {
+        "agent_ledger_tasks": ("Ledgered agent-fix tasks by terminal label, closed within the window.", {}),
+        "agent_ledger_rounds": ("Worker rounds of ledgered tasks by the round's CI outcome (passed|failed|unknown).", {}),
+        "agent_ledger_ci_causes": ("ci-cause markers (ci-red/arbitrate rulings) on ledgered tasks by class, basis and job/step.", {}),
+    }
+    rows = 0
+    for ln in lines:
+        try:
+            row = json.loads(ln)
+        except Exception:
+            continue
+        rows += 1
+        t = _row_epoch(row)
+        base = (("project", row.get("project") or ""), ("stack", row.get("stack") or ""))
+        # "all" always counts, so its label sets are the full set every window reports (zeros
+        # included — the pushgateway rule: absent must mean "not pushed", never zero).
+        for wname, wsec in METRIC_WINDOWS:
+            if wsec is not None and (t is None or now - t > wsec):
+                continue
+
+            def inc(fam, extra, n=1, wname=wname):
+                series = fams[fam][1].setdefault(base + extra, {})
+                series[wname] = series.get(wname, 0) + n
+
+            inc("agent_ledger_tasks", (("terminal_label", row.get("terminal_label") or ""),))
+            for ci in row.get("ci_sequence") or []:
+                inc("agent_ledger_rounds", (("ci", {True: "passed", False: "failed"}.get(ci, "unknown")),))
+            for c in row.get("ci_causes") or []:
+                if not isinstance(c, dict):
+                    continue
+                inc("agent_ledger_ci_causes", (("class", c.get("class") or "unknown"),
+                                               ("basis", c.get("basis") or "unknown"),
+                                               ("job_step", c.get("job_step") or "")))
+    out = []
+    for name, (help_, series) in fams.items():
+        out += ["# HELP %s %s" % (name, help_), "# TYPE %s gauge" % name]
+        for key in sorted(series):
+            for wname, _ in METRIC_WINDOWS:
+                labels = ",".join('%s="%s"' % (k, _esc(v)) for k, v in key + (("window", wname),))
+                out.append("%s{%s} %d" % (name, labels, series[key].get(wname, 0)))
+    out += ["# HELP agent_ledger_rows Lines in the ledger at the last run.",
+            "# TYPE agent_ledger_rows gauge", "agent_ledger_rows %d" % rows,
+            "# HELP agent_ledger_generated_timestamp_seconds When the ledger reflex last published this group.",
+            "# TYPE agent_ledger_generated_timestamp_seconds gauge",
+            "agent_ledger_generated_timestamp_seconds %d" % now]
+    return "\n".join(out) + "\n"
+
+
+def push_metrics(lines):
+    """Best-effort: a metrics-sink outage never fails the reflex (the ledger write is the job)."""
+    url = os.environ.get("AGENT_PUSHGATEWAY_URL", "")
+    if not url:
+        return
+    body = ledger_metrics(lines, int(time.time())).encode()
+    req = urllib.request.Request("%s/metrics/job/%s/bucket/%s" % (url.rstrip("/"), PUSH_JOB, BUCKET), data=body,
+                                 method="PUT", headers={"Content-Type": "text/plain; version=0.0.4"})
+    try:
+        urllib.request.urlopen(req, timeout=10).read()
+        print("ledger: pushed %d bytes of agent_ledger_* gauges" % len(body))
+    except Exception as e:
+        print("ledger: pushgateway push failed (%s) — ledger unaffected" % e, file=sys.stderr)
+
+
 def main():
     org = os.environ.get("ORG", "teststuffstash")
     rid = os.environ.get("AGENT_TS_READER_ID", "")
@@ -475,6 +571,7 @@ def main():
         seen.add(key)
         print("ledger: + %s (%s, %d rounds, $%.4f)" % (key, label, len(rounds), summ["total_cost_usd"]))
 
+    push_metrics(existing_lines + new)
     if not new:
         print("ledger: no new terminal tasks to record (%d already ledgered)" % len(existing_lines))
         return

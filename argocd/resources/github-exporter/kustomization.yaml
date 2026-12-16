@@ -31,5 +31,13 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+  # CI Health: the run-level panels (this exporter) over the agent fix lane's per-round CI and
+  # ci-cause rulings (agent_ledger_*, pushed by agents/ledger.py from the ledger reflex).
+  - name: grafana-dashboard-ci-health
+    files:
+      - ci-health.json=dashboard-ci-health.json
+    options:
+      labels:
+        grafana_dashboard: "1"
   # The agent-goals dashboard (ADR-102 goal registry) moved 2026-12-14 to agents/coordinator/
   # (the agent-loop dashboards, grouped by owner) — same uid, same queries.
