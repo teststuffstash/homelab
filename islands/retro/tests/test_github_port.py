@@ -32,7 +32,12 @@ ROWS = [
 
 
 def issues(urls):
-    return ", ".join(f"#{u.rsplit('/', 1)[1]}" for u in urls) or "none"
+    nums = []
+    for u in urls:
+        m = re.fullmatch(r"https://github\.com/teststuffstash/homelab/issues/([0-9]+)", u)
+        assert m, f"not an html_url: {u}"
+        nums.append(f"#{m.group(1)}")
+    return ", ".join(nums) or "none"
 
 
 def read_cell(answer):
