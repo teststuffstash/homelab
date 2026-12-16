@@ -355,7 +355,7 @@ Legend: `knob` = the varied input (`the default claim (…)` = a ride that is no
 
 | description | world | knob | card_line? |
 |---|---|---|---|
-| env-card-machine-markers/env-card-machine-markers-capture | launcher-vars | the default claim (claude, egress enforced, no Docker): `task: (not set); preflight: off; context_repos: none; mcp_endpoint: not set; base_image: (not set); profile: baseline; round: 1; rounds_max: 3; recipe: fix; base: master; armed: no; proxy_vars: (not set); image_volumes: (none)` | no issue link, id or date in any fact line after the ground rules |
+| env-card-machine-markers/env-card-machine-markers-capture | launcher-vars | the default claim (claude, egress enforced, no Docker): `task: (not set); preflight: on; context_repos: none; mcp_endpoint: not set; base_image: (not set); profile: (not declared); round: 1; rounds_max: 3; recipe: fix; base: master; armed: no; proxy_vars: (not set); image_volumes: (none)` | no issue link, id or date in any fact line after the ground rules |
 | direct-child | homelab-278-parents | `--task issue-291` on `teststuffstash/homelab`: the parent of homelab#291 is the goal #278 | `**This issue is one child of a GOAL.** …` + `#278 — Goal: platform FU build-out …` + its quoted `## Acceptance` (the goal's body has no `## Goal` section) |
 
 #### A fact's line
