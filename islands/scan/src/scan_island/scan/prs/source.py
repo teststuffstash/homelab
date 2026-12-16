@@ -26,19 +26,24 @@ def source_issue(body: str | None) -> int | None:
 
 def hold(repo: str, n: int, clause: str, facts: dict) -> str | None:
     """The `report` line that replaces the unit of pull request `n` (None: no hold); raises `LookupError(<what>)` when the pull read or the source issue read is unreadable."""
+    return find(repo, n, clause, facts)[0]
+
+
+def find(repo: str, n: int, clause: str, facts: dict) -> tuple[str | None, int | None]:
+    """`hold`'s line and the source issue the body names (None without one)."""
     pull = renovate.read("api", f"repos/{repo}/pulls/{n}", shape=PULL_BODY)
     if pull is None:
         raise LookupError("the pull read")
     issue = source_issue(pull["body"])
     if issue is None:
-        return None
+        return None, None
     if issue in facts["live_workers"]:
-        return f"report {clause}-worker-live {repo}#{n} source=#{issue}"
+        return f"report {clause}-worker-live {repo}#{n} source=#{issue}", issue
     if issue in facts["session_pods"]:
-        return f"report {clause}-session-in-flight {repo}#{n} source=#{issue}"
+        return f"report {clause}-session-in-flight {repo}#{n} source=#{issue}", issue
     read = renovate.read("api", f"repos/{repo}/issues/{issue}", shape=SOURCE_ISSUE)
     if read is None:
         raise LookupError(f"the source issue read of #{issue}")
     if read["state"] == "open" and "agent/blocked" in {label["name"] for label in read["labels"]}:
-        return f"report {clause}-source-blocked {repo}#{n} source=#{issue}"
-    return None
+        return f"report {clause}-source-blocked {repo}#{n} source=#{issue}", issue
+    return None, issue

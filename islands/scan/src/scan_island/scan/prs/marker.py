@@ -16,11 +16,11 @@ COMMENTS = [{"body": Nullable(str), "created_at": str, "user": Nullable({"type":
 TARGET = {"state": str}
 
 
-def read(repo: str, n: int) -> list:
-    """The comments read of pull request `n`; raises `LookupError(<what>)` when it is unreadable."""
+def read(repo: str, n: int, what: str = "the comments read") -> list:
+    """The comments read of pull request (or issue) `n`; raises `LookupError(<what>)` when it is unreadable."""
     comments = renovate.read("api", f"repos/{repo}/issues/{n}/comments?per_page=100", shape=COMMENTS)
     if comments is None:
-        raise LookupError("the comments read")
+        raise LookupError(what)
     return comments
 
 

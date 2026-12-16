@@ -6,8 +6,9 @@ New: `python -m scan_island.scan.prs.changes_requested teststuffstash/homelab --
 on the recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`: the list entry carries the
 case's number, review decision, head, author and labels; the commit and review probe and the pull-commits read the commits and reviews of
 the case's PR view; the last-edited read the directory's `api-graphql.json` answer; the pull read the body of the case's list entry; the
-issue read of each issue of the case's open issue list (`world/gh/openall.json`) an open issue with its labels; and the comments read the
-view's comments (`lift_comments`). The facts file names no live worker and no item session.
+issue read of each issue of the case's open issue list (`world/gh/openall.json`) an open issue with its labels; the comments read the
+view's comments (`lift_comments`); and the comments read of the source issue the pull request's body names (the six `no-op-after-directive-cr-*`
+pull requests name `Fixes #1200`) the comments of the directory's `world/gh/issue-view-1200.json`, lifted by `lift_comments` too. The facts file names no live worker and no item session.
 
 A lifted comment carries the author type the directory's REST comments answer gives its node id (`Bot` or `User`; a comment that answer
 does not hold, or that has no author, has a null author) and the `authorAssociation` of the view (`NONE` where the view gives none): the
@@ -181,6 +182,10 @@ def lift(case: Case, tmp: Path) -> World:
     view = family_view(case)
     comments = lift_comments(rec_comments[0], view["comments"], family_types(case))  # type: ignore[index]
     serve(["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"], "lifted.comments.json", comments)
+    source_view = _gh(case, "issue-view-1200.json")
+    if source_view["comments"]:  # type: ignore[index]
+        raise NotLifted(f"{case.name}: the source issue's view holds a comment — not lifted")
+    serve(["api", f"repos/{REPO}/issues/1200/comments?per_page=100"], "lifted.source-comments.json", [])
     view_commits, listed_commits = [], []
     for i, c in enumerate(view["commits"]):
         oid = _oid(case, i)

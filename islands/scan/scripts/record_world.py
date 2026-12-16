@@ -76,6 +76,12 @@ answers an empty list.
 read a pull request entry makes of a pull request's source issue (specs/scan-decision.md §SCAN-CLAUSE-PR): one file
 and one `reads` entry per issue, as `--add issue-reads` writes them; no dependency read is made.
 
+    uv run --frozen python scripts/record_world.py pr-board --add source-comments <issue> [<issue> …]
+
+`--add source-comments` adds, for each named issue, the comments read alone (`gh api repos/<repo>/issues/<n>/comments?per_page=100`) —
+the read a pull request entry makes of a pull request's source issue for a no-op round (specs/scan-decision.md §SCAN-CLAUSE-PR):
+one file and one `reads` entry per issue, written through the same path as `--add source-issue`.
+
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
 github/rest-api-description repo, at a named commit) into `schemas/`. The answers in `writes/` are
@@ -659,6 +665,13 @@ def add_source_issue(args: argparse.Namespace) -> int:
     return _add_reads(args, "source-issue", lambda _items: [issue_reads(n)[0] for n in args.prs])
 
 
+def add_source_comments(args: argparse.Namespace) -> int:
+    """`--add source-comments <issue> …`: the comments read of each named issue, and no other read of it."""
+    if not args.prs:
+        raise SystemExit("record_world: --add source-comments names the issues whose comments read to record")
+    return _add_reads(args, "source-comments", lambda _items: [issue_comments_read(n) for n in args.prs])
+
+
 def _recorded_items(text: str) -> list[int]:
     m = re.search(r"^items: (\[.*\])$", text, re.M)
     if not m:
@@ -670,12 +683,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "writes", "issue-reads", "source-issue"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "writes", "issue-reads", "source-issue", "source-comments"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
