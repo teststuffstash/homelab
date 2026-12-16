@@ -1,4 +1,4 @@
-"""The labelled LAUNCH-CARD-FACTS cases: the 27 rows of "A fact's line".
+"""The labelled LAUNCH-CARD-FACTS cases: the 40 rows of "A fact's line".
 
 A row's `lines?` cell gives each line by its pieces (the legend of the table); the whole text of a
 line is a key of its fact in `context.schema.json`.
@@ -6,6 +6,7 @@ line is a key of its fact in `context.schema.json`.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import allure
@@ -19,7 +20,9 @@ from launch.card_facts import (
     docker_not_reached_line,
     egress_line,
     feedback_lines,
+    image_volume_lines,
     issue_context_line,
+    package_proxies_line,
     round_line,
     web_research_line,
     write_scope_line,
@@ -34,6 +37,16 @@ CASE_IDS = [r.id for r in ROWS]
 
 def inputs_of(cell: str) -> dict[str, str]:
     return dict(item.split(": ", 1) for item in cell.split("; "))
+
+
+VOLUME_ENTRY = re.compile(r"(.*) at (\S+) from (\S+) → (mounted|not served|outside the fence|name collides|path collides)")
+
+
+def volume_entry(text: str) -> tuple[str, str, str, str]:
+    m = VOLUME_ENTRY.fullmatch(text)
+    assert m, f"image volume entry not understood: {text!r}"
+    name, path, reference, outcome = m.groups()
+    return ("" if name == "(empty)" else name, path, reference, outcome)
 
 
 def lines_of(fact: str, inputs: dict[str, str]) -> list[str]:
@@ -73,6 +86,18 @@ def lines_of(fact: str, inputs: dict[str, str]) -> list[str]:
         assert inputs["armed"] in ("yes", "no")
         line = base_line(inputs["base"], inputs["armed"] == "yes")
         return [] if line is None else [line]
+    if fact == "Package proxies":
+        assert inputs["egress"] in ("enforced", "monitored")
+        cell = inputs["proxy_vars"]
+        env = {} if cell == "(not set)" else dict(part.split("=", 1) for part in cell.split(", "))
+        return [package_proxies_line(inputs["egress"] == "enforced", env)]
+    if fact == "Image volumes":
+        cell = inputs["image_volumes"]
+        if cell == "(none)":
+            return image_volume_lines([])
+        if cell == "(unreadable)":
+            return image_volume_lines(None)
+        return image_volume_lines([volume_entry(part) for part in cell.split(", ")])
     pytest.fail(f"fact cell not understood: {fact!r}")
 
 

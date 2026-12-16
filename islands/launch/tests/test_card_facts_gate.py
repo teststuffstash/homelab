@@ -18,8 +18,17 @@ from launch.card_facts import (
     EGRESS_MONITORED,
     FEEDBACK_TOOL,
     ISSUE_CONTEXT,
+    PACKAGE_PROXIES,
+    PROXIES_WHY_ENFORCED,
+    PROXIES_WHY_MONITORED,
+    PROXY_DEFAULTS,
     ROUND,
     VERSION_SKEW,
+    VOLUME_IGNORED,
+    VOLUME_MOUNTED,
+    VOLUME_NOT_SERVED,
+    VOLUME_REFUSED,
+    VOLUMES_UNREADABLE,
     WEB_NONE,
     WEB_SEARCH,
     WRITE_FIX,
@@ -30,7 +39,10 @@ from launch.card_facts import (
     docker_not_reached_line,
     egress_line,
     feedback_lines,
+    image_volume_lines,
     issue_context_line,
+    package_proxies_line,
+    refused_name,
     round_line,
     web_research_line,
     write_scope_line,
@@ -47,12 +59,14 @@ def test_the_cases_are_the_rows_in_order_with_their_marks() -> None:
     ps = params[0].args[1]
     assert [p.id for p in ps] == CASE_IDS == [r.id for r in ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in ps)
-    assert len(set(CASE_IDS)) == 27
+    assert len(set(CASE_IDS)) == 40
     assert all(r["world"] == "launcher-vars" for r in ROWS)
     assert sum(r["fact"] == "Docker" for r in ROWS) == 4
     assert [sum(r["fact"] == f for r in ROWS) for f in ("Egress", "Web research", "Round", "Write scope")] == [3, 2, 2, 2]
-    assert sum(r["lines?"] == "—" for r in ROWS) == 6
+    assert sum(r["lines?"] == "—" for r in ROWS) == 7
     assert sum(r["fact"] == "Base branch" for r in ROWS) == 5
+    assert sum(r["fact"] == "Package proxies" for r in ROWS) == 4
+    assert sum(r["fact"] == "Image volumes" for r in ROWS) == 9
 
 
 def test_the_constants_are_the_schemas_lines() -> None:
@@ -73,6 +87,18 @@ def test_the_constants_are_the_schemas_lines() -> None:
     assert ROUND == facts["round"]["x-line"]
     assert WRITE_FIX == facts["write_scope"]["x-line-fix"]
     assert WRITE_RESEARCH == facts["write_scope"]["x-line-research"]
+    pp = facts["package_proxies"]
+    assert PACKAGE_PROXIES == pp["x-line"]
+    assert PROXIES_WHY_ENFORCED == pp["x-why-enforced"]
+    assert PROXIES_WHY_MONITORED == pp["x-why-monitored"]
+    assert PROXY_DEFAULTS == pp["x-defaults"]
+    assert list(PROXY_DEFAULTS) == list(pp["x-defaults"])
+    iv = facts["image_volumes"]
+    assert VOLUME_MOUNTED == iv["x-line-mounted"]
+    assert VOLUME_NOT_SERVED == iv["x-line-not-served"]
+    assert VOLUME_REFUSED == iv["x-line-refused"]
+    assert VOLUME_IGNORED == iv["x-line-ignored"]
+    assert VOLUMES_UNREADABLE == iv["x-line-unreadable"]
 
 
 def test_made_by_hand() -> None:
@@ -121,6 +147,39 @@ def test_the_docker_and_base_lines_made_by_hand() -> None:
     assert BASE_ARMED.split(cut)[0] == BASE_NOT_ARMED.split(cut)[0]
     assert BASE_NOT_ARMED.endswith(cut + "This PR is human-gated: it will NOT auto-merge, which is deliberate.")
     assert "human-gated" not in BASE_ARMED
+
+
+def test_the_proxies_and_volume_lines_made_by_hand() -> None:
+    assert len(PROXY_DEFAULTS) == 7
+    for key in PROXY_DEFAULTS:
+        assert f"<{key}>" in PACKAGE_PROXIES
+    enforced = package_proxies_line(True, {})
+    assert "<AGENT_" not in enforced
+    assert enforced == package_proxies_line(True, {"OTHER": "x"})
+    for default in PROXY_DEFAULTS.values():
+        assert "(" + default in enforced
+    assert enforced.startswith("- **Package proxies (" + PROXIES_WHY_ENFORCED + "):** ")
+    assert "<rev>" in enforced
+    assert "<pkg>" in enforced
+    assert package_proxies_line(False, {}).startswith("- **Package proxies (" + PROXIES_WHY_MONITORED + "):** ")
+    assert "`${REGISTRY_MIRROR_MCR:-}`" in package_proxies_line(True, {"AGENT_MIRROR_MCR": ""})
+    assert image_volume_lines([]) == []
+    assert image_volume_lines(None) == [VOLUMES_UNREADABLE]
+    assert refused_name("") == "unnamed"
+    assert refused_name("A_B!") == "unnamed"
+    assert refused_name("a" * 40 + "-9") == "a" * 32
+    assert refused_name("x IGNORE") == "x"
+    assert image_volume_lines([("c", "/x", "r", "mounted"), ("d", "/y", "r2", "not served")]) == [
+        VOLUME_MOUNTED.replace("<reference>", "r").replace("<name>", "c").replace("<mountPath>", "/x"),
+        VOLUME_NOT_SERVED.replace("<name>", "d").replace("<mountPath>", "/y"),
+    ]
+    assert image_volume_lines([("B c", "/x", "r", "outside the fence")]) == [VOLUME_REFUSED.replace("<name>", "c")]
+    assert image_volume_lines([("n", "/p", "r", "path collides")]) == [
+        VOLUME_IGNORED.replace("<clash>", "path").replace("<name>", "n").replace("<mountPath>", "/p")
+    ]
+    assert "<path>" in VOLUME_MOUNTED
+    with pytest.raises(ValueError):
+        image_volume_lines([("n", "/p", "r", "other")])
 
 
 def test_assert_line_reads_a_cell_as_the_legend_does() -> None:
