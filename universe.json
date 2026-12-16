@@ -125,7 +125,7 @@
    "v2.6.0"
   ],
   "grafana/grafana": [
-   "13.3.2"
+   "13.3.3"
   ],
   "nginx": [
    "1.31-alpine"
@@ -157,7 +157,7 @@
    "0.13.13"
   ],
   "grafana/grafana": [
-   "13.3.2"
+   "13.4.0"
   ],
   "mcr.microsoft.com/playwright/python": [
    "1.65.2"
