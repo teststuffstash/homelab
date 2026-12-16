@@ -6,9 +6,10 @@ Runs, each as its own process: the ownership entry, the c4c5-redispatch entry, t
 merge-conflict entry, the queued clause (none of the five reads its standard input; each is called with the
 repository and the facts file), then the structural hold (called with the repository alone;
 fed the c4c5-redispatch lines, then the changes-requested entry's, then the merge-conflict entry's, then the queued clause's; a `unit` line whose item is `pr-<n>` is read as one whose item is `issue-<n>` is), the footprint hold, the WIP ceiling, the item-session hold, the per-base PR cap (each
-fed the standard output of the one before), then the walk. Prints the PR cap's lines that are not `unit` lines, then `spawn <unit> <lane>` per walk winner.
+fed the standard output of the one before), then the walk. Last, once every stage before it has exited 0, the escalation (called with the repository alone, fed the changes-requested entry's lines).
+Prints the PR cap's lines that are not `unit` lines, then the escalation's lines, then `spawn <unit> <lane>` per walk winner.
 A stage that exits other than 0 stops the pass: nothing on standard output, its standard error, its exit code.
-Writes nothing to GitHub.
+The escalation's writes are the pass's only writes to GitHub.
 """
 
 from __future__ import annotations
@@ -27,6 +28,8 @@ ENTRIES = (
     "scan_island.scan.clauses.queued_dispatch",
 )
 SPAWN = re.compile(r"spawn \S+ \S+#([0-9]+) base=(.+)$")
+CHANGES_REQUESTED = "scan_island.scan.prs.changes_requested"
+ESCALATE = "scan_island.scan.prs.escalate"
 
 
 def stage(module: str, args: list[str], stdin: str) -> subprocess.CompletedProcess:
@@ -52,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         ("scan_island.scan.holds.item_session", facts),
         ("scan_island.scan.holds.pr_cap", branch),
     ]
-    text, held, stderrs = "", "", []
+    text, held, noop, stderrs = "", "", "", []
     for module, extra in stages:
         entry = module in ENTRIES
         p = stage(module, [repo, *extra], "" if entry else text)
@@ -62,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
         stderrs.append(p.stderr)
         if module in ENTRIES[1:]:
             held += p.stdout
+        if module == CHANGES_REQUESTED:
+            noop = p.stdout
         text = held if module == ENTRIES[-1] else p.stdout
     lines = text.splitlines()
     units: dict[str, str] = {}
@@ -82,6 +87,12 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(w.stderr)
         return w.returncode
     stderrs.append(w.stderr)
+    last = stage(ESCALATE, [repo], noop)
+    if last.returncode != 0:
+        sys.stderr.write(last.stderr)
+        return last.returncode
+    stderrs.append(last.stderr)
+    printed += last.stdout.splitlines()
     for e in stderrs:
         sys.stderr.write(e)
     for line in printed:

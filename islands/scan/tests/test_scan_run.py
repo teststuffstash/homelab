@@ -1,7 +1,7 @@
 """SCAN-LANE-WALK, the pass entry (specs/scan-decision.md), over the recorded worlds `issue-board` and `pr-board`, served together.
 
 One case per row of `What does one pass print?` and of `What does one pass print for a worker pull request with
-CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?`, id = the description cell verbatim; every other header cell a
+CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?` and of `What does one pass write for a no-op round?`, id = the description cell verbatim; every other header cell a
 parameter read through tests/page.py and decoded here. The legend's state is applied as value overrides on the
 recorded world. Unlabelled cases hold what the page marks "unverified, no row".
 """
@@ -60,6 +60,10 @@ LINES = {
     "seat-authored": f"report merge-conflict-seat-authored {REPO}#3557",
     "worker-live": f"report changes-requested-worker-live {REPO}#3557 source=#3491",
     "conflict-worker-live": f"report merge-conflict-worker-live {REPO}#3557 source=#3491",
+    "noop-round": f"report changes-requested-noop-round {REPO}#3147",
+    "arbitrated": f"report changes-requested-arbitrated {REPO}#3147",
+    "arbitrate-failed": f"report changes-requested-arbitrate-failed {REPO}#3147",
+    "fix-round-3147": "spawn changes-requested|homelab|pr-3147 master",
     "structural": f"hold structural pin-only-guarded {REPO}#{QUEUED} guarded=agents/coordinator/reflexes-argo.yaml,agents/coordinator/sentinel-argo.yaml",
 }
 ENV_OFF = ("REPO_MAX_WIP", "REPO_PR_CAP", "C4C5_PERSIST_S", "SCAN_FOOTPRINT_SH", "SCAN_ISSUE_BODY", "WORKER_AUTHOR")
@@ -220,7 +224,76 @@ def test_one_pass_prints_for_a_worker_pull_request_in_conflict(
     assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
 
 
+ES_QUESTION = "What does one pass write for a no-op round?"
+ES_NAMES, ES_CASES = params(TABLES, ES_QUESTION)
+ES_COMMENTS = f"{ALSO}/api.issues.3147.comments@per_page=100.json"
+ES_VIEW = f"{ALSO}/pr-view-3147.commits,reviews.json"
+ES_FAULTS = {"the label add fails": ("add-labels", 1), "the escalation's comments read fails": (ES_COMMENTS, 2), "#3887's issue read fails": (ISSUE_READ, 1)}
+ES_PATHS = {"create-label": f"repos/{REPO}/labels", "add-labels": f"repos/{REPO}/issues/3147/labels"}
+ES_FACTS = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
+
+
+def es_board(first_comment: str, fault: str) -> World:
+    """The legend's state of pull request #3147 on `pr-board`, as `build` of test_scan_pr_noop_round.py applies it."""
+    w = board("docs/intake/scan.md", 2000, 0)
+    i = next(k for k, pr in enumerate(json.loads((World(ALSO).dir / "pr-list.json").read_text("utf-8"))) if pr["number"] == 3147)
+    w.set(PR_LIST, (i, "author", "login"), WORKER)
+    w.set(PR_LIST, (i, "reviewDecision"), "CHANGES_REQUESTED")
+    w.set(ES_VIEW, ("reviews",), w.get(PR_PROBE, ("reviews",)))
+    if first_comment != "as recorded":
+        times = [f"2026-11-10T{e.removeprefix('stats ')}:00Z" for e in tick(first_comment).removeprefix("summary: ").split(", ")]
+        w.set(ES_COMMENTS, (0, "body"), "\n".join(["<!-- agent-summary -->", *(f"- `{t}` · run stats <!-- agent-event kind=stats ts={t} -->" for t in times)]))
+    if fault != "none":
+        target, occurrence = ES_FAULTS[fault]
+        w.fault(target, "fail", occurrence=occurrence)
+    return w
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(ES_NAMES), [c.values for c in ES_CASES], ids=[c.id for c in ES_CASES])
+def test_one_pass_writes_for_a_no_op_round(tmp_path, world, pr3147_first_comment, fault, expected_writes, expected_lines, expected_exit):
+    assert world == f"{WORLD}, {ALSO}"
+    r = run(es_board(pr3147_first_comment, fault), tmp_path, ES_FACTS)
+    assert r.rc == int(expected_exit), r.stderr
+    writes = [c for c in r.calls if c["kind"] == "write"]
+    named = [] if expected_writes == "none" else [x.strip("`") for x in expected_writes.split(", ")]
+    assert [c["op"] for c in writes] == [x.partition(" ")[0] for x in named], r.argvs
+    for name, call in zip(named, writes, strict=True):
+        op, _, ref = name.partition(" ")
+        assert (ES_PATHS.get(op) or f"repos/{REPO}/issues/comments/{ref}") in call["argv"], call["argv"]
+    if expected_lines == "unreadable":
+        assert r.stdout == ""
+        assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
+        return
+    assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
+
+
 # --- unverified, no row ---
+
+
+def _es_row(tmp_path, description: str):
+    values = next(c.values for c in ES_CASES if c.id == description)
+    return run(es_board(values[1], values[2]), tmp_path, ES_FACTS)
+
+
+def _comments_reads(r) -> int:
+    return sum(c.get("file") == ES_COMMENTS for c in r.calls)
+
+
+def test_the_escalation_is_not_run_when_another_stage_stops_the_pass(tmp_path):
+    assert _comments_reads(_es_row(tmp_path, "stopped-pass-writes-nothing ⚖")) == 1
+    assert _comments_reads(_es_row(tmp_path, "noop-round-escalated ⚖")) == 2
+
+
+def test_the_escalation_makes_no_call_without_a_no_op_round(tmp_path):
+    r = _es_row(tmp_path, "no-noop-round-no-write")
+    assert _comments_reads(r) == 1 and not [c for c in r.calls if c["kind"] == "write"]
+
+
+def test_a_refused_add_passes_the_escalations_warning_on(tmp_path):
+    r = _es_row(tmp_path, "add-refused-reported ⚖")
+    assert [x for x in r.stderr.splitlines() if x.startswith(f"escalate[{REPO}]: ")] and "UNREADABLE" not in r.stderr
+
 
 GOOD = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
 ABANDONED = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}

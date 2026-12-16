@@ -5,6 +5,7 @@ component would see on its stdout, stderr and exit status.
 """
 
 import json
+import shutil
 import sys
 
 import pytest
@@ -282,3 +283,23 @@ def test_an_override_of_the_second_worlds_answer_is_served():
 def test_a_read_both_worlds_hold_is_refused():
     with pytest.raises(ValueError):
         World("pr-board", also="pr-board")
+
+def test_a_write_the_second_world_declares_is_answered_by_it():
+    assert not World("issue-board").provenance.get("writes")
+    w = World("issue-board", also="pr-board")
+    add = w.run(["gh", "api", "-X", "POST", f"repos/{REPO}/issues/3147/labels", "-f", "labels[]=agent/arbitrate"])
+    assert add.rc == 0 and [c["op"] for c in add.calls] == ["add-labels"]
+    assert add.stdout.encode() == (WORLDS / "pr-board" / "writes" / "add-labels.200.json").read_bytes()
+    w.fault("create-label", "status", status=422)
+    create = w.run(["gh", "api", "-X", "POST", f"repos/{REPO}/labels", "-f", "name=agent/arbitrate"])
+    assert create.rc == 1 and create.calls[0]["fault"] == "status"
+    assert create.stdout.encode() == (WORLDS / "pr-board" / "writes" / "create-label.422.json").read_bytes()
+
+
+def test_a_write_op_both_worlds_declare_is_refused(tmp_path):
+    text = (WORLDS / "pr-board" / "provenance.yaml").read_text("utf-8")
+    shutil.copytree(WORLDS / "pr-board", tmp_path / "first")
+    (tmp_path / "second").mkdir()
+    (tmp_path / "second" / "provenance.yaml").write_text(text[: text.index("reads:\n")] + text[text.index("writes:\n") :], "utf-8")
+    with pytest.raises(ValueError, match="both declare the write"):
+        World("first", root=tmp_path, also="second")

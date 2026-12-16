@@ -7,8 +7,9 @@
     run = w.run([sys.executable, "-m", "scan_island.updater", "teststuffstash/homelab"])
     run.rc, run.stdout, run.calls                                   # what the component issued
 
-    World("issue-board", also="pr-board") serves the reads of both worlds to one run; the second world's answer
-    files are addressed `pr-board/<file>` in set/get/add/fault. A read both hold, or two repositories, is a ValueError.
+    World("issue-board", also="pr-board") serves the reads and the writes of both worlds to one run; the second world's
+    answer files are addressed `pr-board/<file>` in set/get/add/fault, and a write is named by its op, whichever world
+    declares it. A read both hold, a write op both declare, or two repositories, is a ValueError.
 
 The world on disk is never written: every run materialises a copy in a temp dir, applies the case's
 overrides there, and puts `tests/fake_gh.py` first on PATH as `gh`. An override that names a field
@@ -128,8 +129,8 @@ class World:
         self.also = also
         self.provenance = parse_provenance((self.dir / "provenance.yaml").read_text("utf-8"))
         if also is not None:
-            # A second recorded world of the same repository: its reads are served beside the first's, its answer
-            # files addressed `<also>/<file>`. Its writes are not served.
+            # A second recorded world of the same repository: its reads and its writes are served beside the first's,
+            # its answer files addressed `<also>/<file>`.
             self.also_dir = root / also
             second = parse_provenance((self.also_dir / "provenance.yaml").read_text("utf-8"))
             if second.get("repo") != self.provenance.get("repo"):
@@ -138,7 +139,16 @@ class World:
             both = sorted(" ".join(r["argv"]) for r in second.get("reads", []) if tuple(r["argv"]) in held)
             if both:
                 raise ValueError(f"{name} and {also} both hold the read(s): {both}")
-            self.provenance = {**self.provenance, "reads": [*self.provenance.get("reads", []), *({**r, "file": f"{also}/{r['file']}"} for r in second.get("reads", []))]}
+            declared = {w["op"] for w in self.provenance.get("writes", [])}
+            twice = sorted(w["op"] for w in second.get("writes", []) if w["op"] in declared)
+            if twice:
+                raise ValueError(f"{name} and {also} both declare the write(s): {twice}")
+            self._also_ops = {w["op"] for w in second.get("writes", [])}
+            self.provenance = {
+                **self.provenance,
+                "reads": [*self.provenance.get("reads", []), *({**r, "file": f"{also}/{r['file']}"} for r in second.get("reads", []))],
+                "writes": [*self.provenance.get("writes", []), *second.get("writes", [])],
+            }
         self._answers: dict[str, object] = {}
         self._faults: list[dict] = []
 
@@ -200,7 +210,8 @@ class World:
         if kind == "absent":
             _walk(self._answer(target), field, target)
         if kind == "status":
-            if target not in ops or str(status) not in ops[target].get("statuses", []) or not (self.dir / "writes" / f"{target}.{status}.json").is_file():
+            held = self.also_dir if self.also is not None and target in self._also_ops else self.dir
+            if target not in ops or str(status) not in ops[target].get("statuses", []) or not (held / "writes" / f"{target}.{status}.json").is_file():
                 raise ValueError(f"{self.name}: {target} has no hand-written {status} answer")
         self._faults.append({"target": target, "kind": kind, "occurrence": occurrence, "field": list(field), "status": status, "stderr": stderr})
         return self
@@ -217,6 +228,10 @@ class World:
             shutil.copytree(self.dir, served)
             if self.also is not None:
                 shutil.copytree(self.also_dir, served / self.also)
+                (served / "writes").mkdir(exist_ok=True)
+                for answer in sorted((self.also_dir / "writes").glob("*.json")):
+                    if answer.name.split(".")[0] in self._also_ops:
+                        shutil.copy(answer, served / "writes" / answer.name)
             for file, data in self._answers.items():
                 (served / file).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
             plan = {
