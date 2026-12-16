@@ -1,6 +1,6 @@
-"""The lines of nine facts of the environment card: Docker, the context repos, the issue context, the
-feedback tool with the version skew, the egress, web research, the round, the write scope and the base
-branch (LAUNCH-CARD-FACTS).
+"""The lines of eleven facts of the environment card: the package proxies, Docker, the context repos, the
+issue context, the feedback tool with the version skew, the egress, web research, the round, the write
+scope, the base branch and the image volumes (LAUNCH-CARD-FACTS).
 
 - `docker_line(docker)` answers the Docker line of a ride with (`DOCKER_YES`) or without (`DOCKER_NO`) a daemon.
 - `docker_not_reached_line(paths)` answers the Docker line of a ride that has no daemon because its footprint
@@ -15,17 +15,22 @@ branch (LAUNCH-CARD-FACTS).
 - `write_scope_line(research)` answers the write-scope line of a research recipe, or of any other recipe.
 - `base_line(base, armed)` answers the base-branch line of a base that is not `master` — armed, or not armed —
   or None for the base `master`.
+- `package_proxies_line(enforced, env)` answers the package-proxies line: the egress state's reason, and each
+  proxy's address from `env` — a variable's value when it is set, the empty value too, else its default.
+- `image_volume_lines(entries)` answers the image-volume lines: one per entry, in the claim's order, by the
+  entry's outcome; the one line of an unreadable list for None; [] for no entry.
 
 Each line's text is a key of its fact in `context.schema.json`; the constants below equal them.
 
-Not built here: the card's other fact lines (the package proxies, the image volumes), the order of the
-card's lines, which rides have a Docker daemon, and taking the ride's base and arming from the pre-flight.
+Not built here: the order of the card's lines, which rides have a Docker daemon, taking the ride's base and
+arming from the pre-flight, and which image-volume entry has which outcome (the fence, a collision, the
+registry's answer).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 DOCKER_YES = (
     "- **Docker: YES.** A real daemon is live at `$DOCKER_HOST` (`docker info` succeeds). The `docker`/`kind` CLIs come from your `devbox.json` (`docker-client`+`kind`) — if `docker` is 'command not found', add `docker-client` there (never download). Run `kind`/`k3d` here for e2e gates. **CRITICAL:** a kind/k3d NODE's own image pulls go to docker.io/ghcr.io and are egress-DENIED → the node never goes Ready and `create` times out (looks like 'docker is broken' — it's the MISSING MIRROR). Point the node's containerd at the mirrors BEFORE it starts — kind: `docker exec <node> tee /etc/containerd/certs.d/<reg>/hosts.toml` pointing at `$REGISTRY_MIRROR_DOCKER_IO`/`$REGISTRY_MIRROR_GHCR`; k3d: `--registry-config`. For a non-Hub `FROM` in `docker build` (daemon.json's own mirror is Hub-only), create the mirror builder first — `docker buildx create --driver docker-container --driver-opt default-load=true --config $BUILDKITD_TOML --use --bootstrap` — and if `docker buildx` is 'command not found', add `docker-buildx` to your `devbox.json` (never download)."
@@ -89,6 +94,48 @@ WRITE_FIX = (
 
 WRITE_RESEARCH = (
     "- **Write scope:** you can only push a `research/`-prefixed branch (the recipe's branch rule) and open a PR — master is unreachable (branch protection + token scope). A real boundary, not something to route around."
+)
+
+PACKAGE_PROXIES = (
+    "- **Package proxies (<why>):** `devbox install` → `$NIX_CACHE_URL` (<AGENT_NIX_CACHE_URL>, automatic); `devbox add` resolves via `$DEVBOX_SEARCH_HOST` (<AGENT_DEVBOX_SEARCH_HOST>, automatic — no WAN needed); the global nix flake registry is pinned EMPTY (`$NIX_CONFIG`), so an indirect ref like `nix run nixpkgs#foo` fails fast — use `devbox add` or a direct `github:NixOS/nixpkgs/<rev>#foo` ref; container images → docker.io=`$REGISTRY_MIRROR_DOCKER_IO` (<AGENT_MIRROR_DOCKER_IO>), ghcr.io=`$REGISTRY_MIRROR_GHCR` (<AGENT_MIRROR_GHCR>), mcr.microsoft.com=`$REGISTRY_MIRROR_MCR` (<AGENT_MIRROR_MCR>), **HTTP-only**; python → pip/uv against `$UV_DEFAULT_INDEX`/`$PIP_INDEX_URL` (<AGENT_PYPI_CACHE_URL>, on python-profile rides) or upstream pypi.org + files.pythonhosted.org (open on the python egress profile — fallback if cache unavailable); node → `npm ci`/`npm install` against `$NPM_CONFIG_REGISTRY` (<AGENT_NPM_CACHE_URL>, every ride, automatic — no registry.npmjs.org egress needed; a package-lock.json keeps its canonical `https://registry.npmjs.org/…` `resolved` URLs and npm swaps the host at fetch time, so never rewrite them to the proxy). **uv lockfile caveat:** python-profile rides also set `$UV_FROZEN=1`, because uv records the resolving index inside `uv.lock` — so `uv sync`/`uv run` install from the COMMITTED lock and can never rewrite it to the LAN index, and `uv lock` no-ops with a warning. Two consequences to act on: a repo with no committed `uv.lock` fails loudly (commit one), and to CHANGE a dependency you must re-lock explicitly against canonical PyPI — `UV_FROZEN=0 UV_DEFAULT_INDEX=https://pypi.org/simple uv add <pkg>` — because a plain `uv add` here edits `pyproject.toml`, leaves the lock stale and still exits 0. **Pod-only caveat:** these vars exist ONLY inside agent pods; a repo script that consumes them MUST supply a default (`${REGISTRY_MIRROR_DOCKER_IO:-<AGENT_MIRROR_DOCKER_IO>}`, `${REGISTRY_MIRROR_GHCR:-<AGENT_MIRROR_GHCR>}`, `${REGISTRY_MIRROR_MCR:-<AGENT_MIRROR_MCR>}`), because the same script runs in CI/dev environments without them. **Scheme caveat:** the values carry `http://` (correct for containerd/k3d `endpoint =` config), but a bare image ref cannot carry a scheme — use `${VAR#*://}` to strip it."
+)
+
+PROXIES_WHY_ENFORCED = (
+    "upstream is egress-blocked — a miss HANGS, it does not error"
+)
+
+PROXIES_WHY_MONITORED = (
+    "upstream is reachable today (egress monitor mode) but WILL be blocked at enforcement — use the proxies anyway so the ride stays reproducible"
+)
+
+PROXY_DEFAULTS = {
+    "AGENT_NIX_CACHE_URL": "http://192.168.40.23",
+    "AGENT_DEVBOX_SEARCH_HOST": "http://192.168.40.27",
+    "AGENT_MIRROR_DOCKER_IO": "http://192.168.40.20",
+    "AGENT_MIRROR_GHCR": "http://192.168.40.21",
+    "AGENT_MIRROR_MCR": "http://192.168.40.31",
+    "AGENT_PYPI_CACHE_URL": "http://192.168.40.34/simple/",
+    "AGENT_NPM_CACHE_URL": "http://npm-cache.teststuff.net/",
+}
+
+VOLUME_MOUNTED = (
+    "- **Data volume `<name>`: mounted READ-ONLY at `<mountPath>`** (OCI image `<reference>`). It is the stack's published artifact, not a checkout — never try to write there; list it (`ls -R <mountPath>`) to find the files. For a SQLite file open it immutable: `sqlite3.connect(\"file:<path>?immutable=1\", uri=True)`."
+)
+
+VOLUME_NOT_SERVED = (
+    "- **Data volume `<name>`: declared, NOT mounted** (the registry did not serve its digest at launch). Do not look for `<mountPath>`; say so if the task needed it."
+)
+
+VOLUME_REFUSED = (
+    "- **Data volume `<name>`: declared, NOT mounted** (the claim's entry is outside the platform fence). Do not look for it; say so if the task needed it."
+)
+
+VOLUME_IGNORED = (
+    "- **A second claim entry (`<name>` at `<mountPath>`) was IGNORED** — its <clash> collides with an earlier entry. Only the earlier entry's line above describes what is mounted."
+)
+
+VOLUMES_UNREADABLE = (
+    "- **Data volumes: the claim's `fixer.imageVolumes` was unreadable at launch — none mounted.** Say so if the task needed one."
 )
 
 DEFAULT_PROFILE = "baseline"
@@ -155,3 +202,35 @@ def base_line(base: str, armed: bool) -> str | None:
     if base == "master":
         return None
     return (BASE_ARMED if armed else BASE_NOT_ARMED).replace("<base>", base)
+
+
+def package_proxies_line(enforced: bool, env: Mapping[str, str]) -> str:
+    line = PACKAGE_PROXIES.replace("<why>", PROXIES_WHY_ENFORCED if enforced else PROXIES_WHY_MONITORED)
+    for var, default in PROXY_DEFAULTS.items():
+        line = line.replace(f"<{var}>", env.get(var, default))
+    return line
+
+
+def refused_name(name: str) -> str:
+    kept = "".join(ch for ch in name if ch in "abcdefghijklmnopqrstuvwxyz0123456789-")
+    return kept[:32] or "unnamed"
+
+
+def image_volume_line(name: str, mount_path: str, reference: str, outcome: str) -> str:
+    if outcome == "outside the fence":
+        return VOLUME_REFUSED.replace("<name>", refused_name(name))
+    if outcome == "mounted":
+        line = VOLUME_MOUNTED.replace("<reference>", reference)
+    elif outcome == "not served":
+        line = VOLUME_NOT_SERVED
+    elif outcome in ("name collides", "path collides"):
+        line = VOLUME_IGNORED.replace("<clash>", "name" if outcome == "name collides" else "path")
+    else:
+        raise ValueError(f"unknown image-volume outcome: {outcome!r}")
+    return line.replace("<name>", name).replace("<mountPath>", mount_path)
+
+
+def image_volume_lines(entries: Sequence[tuple[str, str, str, str]] | None) -> list[str]:
+    if entries is None:
+        return [VOLUMES_UNREADABLE]
+    return [image_volume_line(*e) for e in entries]
