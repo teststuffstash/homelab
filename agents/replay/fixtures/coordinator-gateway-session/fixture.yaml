@@ -13,8 +13,9 @@
 #      dispatch env (it overrides the manifest's old-proxy ANTHROPIC_*), --model = the wire model,
 #      CLAUDE_CODE_MAX_CONTEXT_TOKENS = context_tokens; on a codex cell → agent-codex runs with the
 #      dispatch env, `-c allow_login_shell=false -c model_reasoning_effort=medium`, approvals and
-#      sandbox bypassed, the prompt = the brief prepended to the run; its JSON stream stays off the
-#      pod log, the last agent message is printed. Then ONE DELETE.
+#      sandbox bypassed, the brief prepended to the run in a prompt FILE that argv points at (the
+#      brief is >128 KiB — one execve argument caps at MAX_ARG_STRLEN; dispatch-codex-big-brief);
+#      its JSON stream stays off the pod log, the last agent message is printed. Then ONE DELETE.
 #   3. defer (rc 1) → no claude, no latch probe, CS_DEFERRED=1 (detach_post rings no doorbell), rc 0.
 #   4. refused before any request (rc 2: no caller token) or fail closed (rc 3: non-200 /
 #      unreachable) → the loud line `gateway admission refused rc=N — old-proxy fallback`, then

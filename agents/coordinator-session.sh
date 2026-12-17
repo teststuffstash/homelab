@@ -389,7 +389,7 @@ SNIP
 # The harness follows the cell (gateway/specs/endpoints/sessions.md §The harness follows the cell):
 # the request names NO harness, so the walk follows roles.coordinator.rails, and `--harnesses
 # claude,codex` is what this pod runs. A codex cell runs agent-codex (coord_codex): the brief is
-# PREPENDED to the prompt (codex has no --append-system-prompt-file), approvals/sandbox bypassed
+# PREPENDED to the prompt in a file argv points at (codex has no --append-system-prompt-file), approvals/sandbox bypassed
 # (the claude arm's bypassPermissions), commands in a non-login shell, reasoning effort medium; its
 # JSONL stays in the run log, the pod log gets the final message. Known gap: the pod's FU-088 label
 # is set launcher-side, before this in-pod admission, so a codex ride still carries
@@ -420,19 +420,21 @@ coord_old_gate() {   # FU-270: transition fallback — the launcher's FU-088 rai
   SUBSCRIPTION_TIER=dispatch bash "${COORD_HOMELAB:-/work/homelab}/agents/subscription-latch.sh"
 }
 coord_codex() {   # the codex arm: agent-codex on the dispatch env (\$@), prompt = brief + run
-  local _p _log="${TMPDIR:-/tmp}/codex-run.jsonl" _rc
+  local _p _pf _log="${TMPDIR:-/tmp}/codex-run.jsonl" _rc
   if ! command -v agent-codex >/dev/null 2>&1; then
     echo "FATAL: the gateway admitted this tick on the codex rail, but agent-codex is not on PATH in this image (bump AGENT_COORDINATOR_IMAGE)" >&2
     return 127
   fi
-  _p="$(cat /work/coord-run)"
-  [ -s "${CS_BRIEF:-}" ] && _p="SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session.
-
-$(cat "$CS_BRIEF")
-
----
-
-$_p"
+  # The brief (agents/coordinator/README.md, >128 KiB) cannot ride argv: one execve argument is
+  # capped at MAX_ARG_STRLEN (131072 bytes, E2BIG). The prompt goes to a FILE and argv carries a
+  # one-line pointer to it — the worker's `Read /tmp/fix-recipe.yaml` shape.
+  _pf="${TMPDIR:-/tmp}/coord-codex-prompt.md"
+  { if [ -s "${CS_BRIEF:-}" ]; then
+      printf '%s\n\n' "SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session."
+      cat "$CS_BRIEF"; printf '\n\n---\n\n'
+    fi
+    cat /work/coord-run; } > "$_pf"
+  _p="Read ${_pf} in full and follow it exactly: it holds your system instructions (the coordinator brief), then your task."
   rm -f "$_log"
   ( export WORKDIR="$PWD" RUN_LOG="$_log"
     env "$@" agent-codex -c allow_login_shell=false -c model_reasoning_effort=medium \

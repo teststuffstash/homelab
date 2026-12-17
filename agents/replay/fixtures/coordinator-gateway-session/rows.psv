@@ -3,6 +3,7 @@
 # id                    | world | patch | env | expect                | params
 dispatch                |       |       |     | dispatch              |
 dispatch-codex          |       |       |     | dispatch-codex        |
+dispatch-codex-big-brief |      |       |     | dispatch-codex-big-brief |
 goal-heavy-tier         |       |       |     | goal-heavy-tier       |
 defer                   |       |       |     | defer                 |
 http-503-fallback       |       |       |     | http-503-fallback     |

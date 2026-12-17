@@ -5,7 +5,8 @@ ARG2 allow_login_shell=false
 ARG3 -c
 ARG4 model_reasoning_effort=medium
 ARG5 --dangerously-bypass-approvals-and-sandbox
-ARG6 SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session.||You are the coordinator.||---||Reconcile EXACTLY ONE work unit
+ARG6 Read pod/tmp/coord-codex-prompt.md in full and follow it exactly: it holds your system instructions (the coordinator brief), then your task.
+PROMPT-FILE bytes=166 first=SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as  last=Reconcile EXACTLY ONE work unit
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-2 [auth: Bearer fake-caller-token-projected]
 OUT GW_COORD='1'
 OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts

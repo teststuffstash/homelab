@@ -14,7 +14,10 @@ chmod +x "$_t/bin/claude"
 cat > "$_t/bin/agent-codex" <<STUB
 #!/usr/bin/env bash
 { echo "CALL agent-codex argc=\$# [OPENAI_BASE_URL=\${OPENAI_BASE_URL-} OPENAI_API_KEY=\${OPENAI_API_KEY-} CODEX_MODEL=\${CODEX_MODEL-} RUN_LOG=\${RUN_LOG#\$REPLAY_WORLD/}]"
-  i=0; for a in "\$@"; do i=\$((i + 1)); printf 'ARG%d %s\n' "\$i" "\$(printf '%s' "\$a" | tr '\n' '|')"; done; } >> "$REPLAY_ACTIONS"
+  i=0; for a in "\$@"; do i=\$((i + 1)); printf 'ARG%d %s\n' "\$i" "\$(printf '%s' "\$a" | sed "s|\$REPLAY_WORLD/||g" | tr '\n' '|')"; done
+  # the prompt file argv points at: its size, first and last lines
+  _pf="\$(printf '%s' "\${@: -1}" | sed -n 's/^Read \([^ ]*\) in full.*/\1/p')"
+  [ -z "\$_pf" ] || printf 'PROMPT-FILE bytes=%s first=%s last=%s\n' "\$(wc -c < "\$_pf")" "\$(head -n1 "\$_pf" | cut -c1-60)" "\$(tail -n1 "\$_pf" | cut -c1-60)"; } >> "$REPLAY_ACTIONS"
 echo "→ agent-codex: provider block rendered (stub)"
 echo '{"type":"thread.started","thread_id":"stub-thread"}'
 printf '%s\n' '{"type":"thread.started","thread_id":"stub-thread"}' \
