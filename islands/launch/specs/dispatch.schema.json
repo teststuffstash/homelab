@@ -61,7 +61,7 @@
           "properties": {
             "number": { "type": "integer" },
             "hops": { "type": "integer", "minimum": 0 },
-            "verdict": { "enum": ["within", "exhausted", "terminal", "unfunded"] },
+            "verdict": { "enum": ["within", "exhausted", "terminal", "no-budget"] },
             "ledger_degraded": { "type": "boolean" }
           },
           "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"]
