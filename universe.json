@@ -55,7 +55,7 @@
    "29-dind"
   ],
   "docker.io/grafana/alloy": [
-   "v1.22.0"
+   "v1.22.1"
   ],
   "docker.io/grafana/loki": [
    "3.7.11"
