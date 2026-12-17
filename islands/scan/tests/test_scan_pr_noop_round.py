@@ -81,7 +81,7 @@ def build(newest_content_commit, body, first_comment, later_comment, fault) -> W
 
 def noop_run(newest_content_commit, body, live_workers, first_comment, later_comment, fault):
     w = build(newest_content_commit, body, first_comment, later_comment, fault)
-    facts = {"live_workers": [] if live_workers == "empty" else [int(live_workers)], "session_pods": [], "live_worker_pods": 0}
+    facts = {"live_workers": [] if live_workers == "empty" else [int(live_workers)], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
     return run_entry(w, ARGV, facts)
 
 
@@ -164,7 +164,7 @@ def source_run(first_comment, later_comment, source_comment, fault):
             w.set(SOURCE_COMMENTS, (0, *path), value)
     if fault != "none":
         w.fault(SOURCE_COMMENTS, SOURCE_FAULTS[fault], **({"field": (0, "author_association")} if SOURCE_FAULTS[fault] == "absent" else {}))
-    facts = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
+    facts = {"live_workers": [], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
     return run_entry(w, ARGV, facts)
 
 

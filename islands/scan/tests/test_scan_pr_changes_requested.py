@@ -28,7 +28,7 @@ EDITED = "api.graphql.a904c9bffcad.json"
 WORKER = "app/homelab-agents-1234"
 PULL = "api.pulls.3557.json"
 SOURCE = "api.issues.3491.json"
-NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
+NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
 NEWEST_CONTENT_OID = "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4"
 FAULTS = {
     "the open list read fails": LIST,

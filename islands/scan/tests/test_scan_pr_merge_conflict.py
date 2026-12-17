@@ -150,7 +150,7 @@ def _listed(cell: str) -> list[int] | None:
     return None if cell == "absent" else ([] if cell == "empty" else [int(cell)])
 
 
-def hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, source_issue="as recorded", source_issue_labels="as recorded"):
+def hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, source_issue="as recorded", source_issue_labels="as recorded", pr_session_pods="empty"):
     w = build("worker", labels, review_decision, "as recorded", body_last_edited, "none")
     if body != "as recorded":
         w.set(PULL, ("body",), ticks(body)[0])
@@ -161,15 +161,15 @@ def hold_run(entry, labels, review_decision, body_last_edited, body, live_worker
         w.set(SOURCE, ("labels",), [{**first, "name": name} for name in ticks(source_issue_labels)])
     if fault != "none":
         w.fault({"the pull read fails": PULL, "the source issue read fails": SOURCE}[fault], "fail")
-    keys = (("live_workers", _listed(live_workers)), ("session_pods", _listed(session_pods)), ("live_worker_pods", 0))
+    keys = (("live_workers", _listed(live_workers)), ("session_pods", _listed(session_pods)), ("live_worker_pods", 0), ("pr_session_pods", _listed(pr_session_pods)))
     return run_entry(w, ENTRIES[entry], {k: v for k, v in keys if v is not None})
 
 
 @rule("SCAN-CLAUSE-PR")
 @pytest.mark.parametrize(", ".join(HOLD_NAMES), [p for p in HOLD_ROWS])
-def test_source_issue_hold(world, entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, expected_line, expected_exit):
+def test_source_issue_hold(world, entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, pr_session_pods, fault, expected_line, expected_exit):
     assert world == "pr-board"
-    r = hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault)
+    r = hold_run(entry, labels, review_decision, body_last_edited, body, live_workers, session_pods, fault, pr_session_pods=pr_session_pods)
     assert r.rc == int(expected_exit), r.stdout + r.stderr
     if expected_line == "unreadable":
         assert r.stdout == ""
@@ -182,7 +182,8 @@ def test_source_issue_hold(world, entry, labels, review_decision, body_last_edit
 
 
 def _hold_row(description: str):
-    return hold_run(*next(p for p in HOLD_ROWS if p.id == description).values[1:9])
+    v = next(p for p in HOLD_ROWS if p.id == description).values
+    return hold_run(*v[1:8], v[9], pr_session_pods=v[8])
 
 
 @pytest.mark.parametrize("description", ["⚖ rereview-not-held", "⚖ blocked-not-held", "⚖ cr-conflict-one-line", "⚖ conflict-blocked-not-held"])
@@ -190,7 +191,16 @@ def test_a_pull_request_without_a_unit_line_makes_no_pull_read(description):
     assert f"api repos/{REPO}/pulls/3557" not in _heads(_hold_row(description))
 
 
-@pytest.mark.parametrize("description", ["facts-unreadable", "conflict-facts-unreadable"])
+@pytest.mark.parametrize(
+    "description",
+    ["own-session-in-flight", "⚖ own-session-before-worker", "conflict-own-session-in-flight", "⚖ conflict-own-session-before-worker"],
+)
+def test_the_pull_requests_own_session_makes_no_pull_read_and_no_source_issue_read(description):
+    calls = _heads(_hold_row(description))
+    assert f"api repos/{REPO}/pulls/3557" not in calls and SOURCE_READ not in calls
+
+
+@pytest.mark.parametrize("description", ["facts-unreadable", "conflict-facts-unreadable", "pr-sessions-absent", "conflict-pr-sessions-absent"])
 def test_an_unreadable_facts_file_stops_the_entry_before_any_read(description):
     r = _hold_row(description)
     assert r.argvs == [] and r.stderr.startswith("UNREADABLE: the facts file ")
