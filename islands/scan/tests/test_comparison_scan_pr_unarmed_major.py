@@ -116,7 +116,7 @@ def test_a_ruling_names_a_case_of_the_family():
 
 def test_the_decisions_are_the_predicted_ones():
     assert {c.name: (result(c).old, result(c).new) for c in CASES} == {
-        "blocked-on-human/30": ("blocked-on", "unit"),
+        "blocked-on-human/30": ("blocked-on", "blocked-on"),
         "content-push-rearms/31": ("unit", "unit"),
         "cr-emits/30": ("unit", "unit"),
         "debounced/30": ("debounced", "unit"),

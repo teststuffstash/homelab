@@ -1,7 +1,8 @@
 """The `blocked-on:` marker hold of a pull request's unit (specs/scan-decision.md §SCAN-CLAUSE-PR).
 
 `hold` is called by the `changes-requested` and the `merge-conflict` entry for a pull request whose `unit` line the
-entry would print and that no hold on its source issue replaced: the entry makes the comments read (`read`), and `hold` takes the marker of the
+entry would print and that no hold on its source issue replaced, and by the `unarmed-major` entry for every pull request
+in its scope, before it counts the rides: the entry makes the comments read (`read`), and `hold` takes the marker of the
 newest comment that carries one (the island's one marker grammar, `grammar.newest_blocked_on`), tests whether what the
 marker names is still unresolved, and answers the `report` line that replaces the unit, or None. Writes nothing.
 """

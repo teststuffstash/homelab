@@ -4,7 +4,6 @@
 # spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
 # A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
 # a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
-blocked-on-human/30 | new | decision differs: old: blocked-on; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the old member's other tests of an un-armed `major`, which this entry does not make — its `blocked-on:` marker hold"
 debounced/30 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the currency gate of SCAN-CLAUSE-DEBOUNCE", the gate that section puts on every `unarmed-major` unit
 heartbeat-debounced/30 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the currency gate of SCAN-CLAUSE-DEBOUNCE", the gate that section puts on every `unarmed-major` unit
 rebase-debounced/31 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the currency gate of SCAN-CLAUSE-DEBOUNCE", the gate that section puts on every `unarmed-major` unit

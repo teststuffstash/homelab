@@ -4,8 +4,9 @@
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order (the `major` label,
 no auto-merge request, none of `LEFT_OUT`; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
-unit's place, once five rides are recorded since the newest `arbitrate` event — `report unarmed-major-rides-exhausted
-<owner/repo>#<n>`. A ride is a comment of the pull request's comments read that has a line starting with an
+unit's place, while the pull request carries an unresolved `blocked-on:` marker — `report unarmed-major-blocked-on
+<owner/repo>#<n> <marker>` (`marker.hold`, tested first), or, once five rides are recorded since the newest `arbitrate`
+event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`. A ride is a comment of the pull request's comments read that has a line starting with an
 `unarmed-major` dispatch marker, `state-fp:unarmed-major:<hash>` (the island's one marker grammar, `grammar.state_fps`). A read that fails prints
 `UNREADABLE: …` on standard error and the exit is 4 (an unreadable facts file or open list stops the entry before any
 line). Writes nothing to GitHub.
@@ -43,7 +44,11 @@ def rides(comments: list) -> int:
 def decide(repo: str, pr: dict) -> str:
     """The one line for a pull request in scope; raises `LookupError(<what>)` when the comments read is unreadable."""
     n = pr["number"]
-    if rides(marker.read(repo, n)) >= RIDES:
+    comments = marker.read(repo, n)
+    held = marker.hold(repo, n, NAME, comments)
+    if held:
+        return held
+    if rides(comments) >= RIDES:
         return f"report {NAME}-rides-exhausted {repo}#{n}"
     return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
