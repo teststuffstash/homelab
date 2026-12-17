@@ -1,7 +1,7 @@
 """SCAN-LANE-WALK, the pass entry (specs/scan-decision.md), over the recorded worlds `issue-board` and `pr-board`, served together.
 
 One case per row of `What does one pass print?` and of `What does one pass print for a worker pull request with
-CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?` and of `What does one pass write for a no-op round?` and of `What does one pass write for a Renovate pull request in conflict?`, id = the description cell verbatim; every other header cell a
+CHANGES_REQUESTED?` and of `What does one pass print for a worker pull request in conflict?` and of `What does one pass write for a no-op round?` and of `What does one pass write for a Renovate pull request in conflict?` and of `What does one pass write for a worker pull request in conflict?`, id = the description cell verbatim; every other header cell a
 parameter read through tests/page.py and decoded here. The legend's state is applied as value overrides on the
 recorded world. Unlabelled cases hold what the page marks "unverified, no row".
 """
@@ -223,7 +223,8 @@ def test_one_pass_prints_for_a_worker_pull_request_in_conflict(
         assert r.stdout == ""
         assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
         return
-    assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
+    marked = {"marked": f"report merge-conflict-marked {REPO}#3557 " + ("e5c8c23d8fc3" if pr3557_review_decision == "as recorded" else "993289039ba3")}
+    assert r.stdout.splitlines() == [{**LINES, **marked}[t.strip()] for t in expected_lines.split(";")]
 
 
 ES_QUESTION = "What does one pass write for a no-op round?"
@@ -315,7 +316,101 @@ def test_one_pass_writes_for_a_renovate_pull_request_in_conflict(tmp_path, world
     assert r.stdout.splitlines() == [LINES[t.strip()] for t in expected_lines.split(";")]
 
 
+CW_QUESTION = "What does one pass write for a worker pull request in conflict?"
+CW_NAMES, CW_CASES = params(TABLES, CW_QUESTION)
+CW_HEAD = "dd452d85dc02f12d0fbfd5c794eeec51bbe96770"
+CW_RUNS = f"{ALSO}/api.commits.{CW_HEAD}.check-runs@per_page=100.json"
+CW_STATUS = f"{ALSO}/api.commits.{CW_HEAD}.status.json"
+CW_FP = "6fe254f288fc"
+CW_FAULTS = {
+    "the conflict marker's open list read fails": (PR_LIST, 4, "fail"),
+    "the check runs read fails": (CW_RUNS, 1, "fail"),
+    "the status read fails": (CW_STATUS, 1, "fail"),
+    "the marker's create is refused": ("create-comment", 1, "status"),
+    "#3887's issue read fails": (ISSUE_READ, 1, "fail"),
+}
+CW_LINES = {
+    "conflict": "spawn merge-conflict|homelab|pr-3147 master",
+    "marked": f"report merge-conflict-marked {REPO}#3147 {CW_FP}",
+    "unmarked": f"report merge-conflict-unmarked {REPO}#3147",
+    "debounced": f"report merge-conflict-debounced {REPO}#3147 {CW_FP}",
+    "spawn": LINES["spawn"],
+}
+
+
+def cw_board(first_comment: str, fault: str) -> World:
+    """The legend's state of pull request #3147 on `pr-board`: the worker App's, labelled `merge-conflict`."""
+    w = board("docs/intake/scan.md", 2000, 0)
+    listed = w.get(PR_LIST, ())
+    i = next(k for k, pr in enumerate(listed) if pr["number"] == 3147)
+    w.set(PR_LIST, (i, "author", "login"), WORKER)
+    label = next(pr["labels"][0] for pr in listed if pr["labels"])
+    w.set(PR_LIST, (i, "labels"), [{**label, "name": "merge-conflict"}])
+    if first_comment != "as recorded":
+        w.set(ES_COMMENTS, (0, "body"), f"🤖 `state-fp:{tick(first_comment)}`")
+    if fault != "none":
+        target, occurrence, kind = CW_FAULTS[fault]
+        w.fault(target, kind, occurrence=occurrence, **({"status": 403} if kind == "status" else {}))
+    return w
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(CW_NAMES), [c.values for c in CW_CASES], ids=[c.id for c in CW_CASES])
+def test_one_pass_writes_for_a_worker_pull_request_in_conflict(tmp_path, world, pr3147_first_comment, fault, expected_writes, expected_lines, expected_exit):
+    assert world == f"{WORLD}, {ALSO}"
+    r = run(cw_board(pr3147_first_comment, fault), tmp_path, ES_FACTS)
+    assert r.rc == int(expected_exit), r.stderr
+    writes = [c for c in r.calls if c["kind"] == "write"]
+    named = [] if expected_writes == "none" else [x.strip("`") for x in expected_writes.split(", ")]
+    assert [c["op"] for c in writes] == named, r.argvs
+    for call in writes:
+        assert f"repos/{REPO}/issues/3147/comments" in call["argv"], call["argv"]
+    if expected_lines == "unreadable":
+        assert r.stdout == ""
+        assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
+        return
+    assert r.stdout.splitlines() == [CW_LINES[t.strip()] for t in expected_lines.split(";")]
+
+
 # --- unverified, no row ---
+
+
+def _cw_row(tmp_path, description: str):
+    values = next(c.values for c in CW_CASES if c.id == description)
+    return run(cw_board(values[1], values[2]), tmp_path, ES_FACTS)
+
+
+def test_the_marker_written_is_the_one_the_currency_gate_reads(tmp_path):
+    from scan_island.grammar import state_fps
+
+    r = _cw_row(tmp_path, "conflict-marked ⚖")
+    [write] = [c for c in r.calls if c["kind"] == "write"]
+    body = next(a for a in write["argv"] if a.startswith("body=")).removeprefix("body=")
+    first = body.split("\n")[0]
+    assert first.startswith(f"🤖 `state-fp:merge-conflict:{CW_FP}` — ")
+    assert [(m["clause"], m["hash"]) for m in state_fps([body])] == [("merge-conflict", CW_FP)]
+    pattern = json.loads((SPECS / "github-grammar.schema.json").read_text("utf-8"))["properties"]["markers"]["properties"]["state_fp"]["pattern"]
+    import re
+
+    assert re.match(pattern, first)
+
+
+def test_a_refused_or_unreadable_marker_passes_its_warning_on(tmp_path):
+    for description in ("create-refused-unmarked ⚖", "check-runs-unreadable-unmarked ⚖", "list-unreadable-unmarked ⚖"):
+        r = _cw_row(tmp_path, description)
+        assert [x for x in r.stderr.splitlines() if x.startswith(f"conflict-marker[{REPO}]: ")], (description, r.stderr)
+        assert "UNREADABLE" not in r.stderr, description
+
+
+def test_the_marker_makes_no_read_without_a_merge_conflict_spawn(tmp_path):
+    r = _cw_row(tmp_path, "marker-equal-not-marked")
+    assert sum(c.get("file") == CW_RUNS for c in r.calls) == 1
+    assert sum(c.get("file") == PR_LIST for c in r.calls) == 3
+
+
+def test_the_marker_reads_the_open_list_once(tmp_path):
+    r = _cw_row(tmp_path, "conflict-marked ⚖")
+    assert sum(c.get("file") == PR_LIST for c in r.calls) == 4
 
 
 def _es_row(tmp_path, description: str):
