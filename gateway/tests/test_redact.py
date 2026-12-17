@@ -67,7 +67,7 @@ def test_arg_token_masked():
 LOG_ROWS = [
     pytest.param("policy-default · upstream-401", "upstream-401 on openrouter", "upstream-auth openrouter 401", "LEAK, sk-ant-oat, invalid x-api-key",
                  id="an upstream 401 body is summarised, not copied"),
-    pytest.param("policy-default", "Authorization: Bearer notatoken", "session-unknown", "notatoken",
+    pytest.param("policy-default", "POST /openai/v1/chat/completions with Authorization: Bearer notatoken", "session-unknown", "notatoken",
                  id="a bad inbound header is logged by shape"),
     pytest.param("policy-default", "POST /sessions", "id=…", "gws_",
                  id="a dispatch line names the session id, never the token"),
@@ -92,7 +92,7 @@ async def test_what_the_log_holds_and_never_holds(world, path, expected_log_line
         with when(f"path = {path}: POST /openai/v1/chat/completions on the openrouter session (upstream answers 401)"):
             r = await gw.post("/openai/v1/chat/completions", json={"messages": []}, headers=bearer(doc))
         assert r.status_code == 424, r.text
-    elif path == "Authorization: Bearer notatoken":
+    elif path == "POST /openai/v1/chat/completions with Authorization: Bearer notatoken":
         with when(f"path = {path}: POST /openai/v1/chat/completions with authorization 'Bearer notatoken'"):
             r = await gw.post("/openai/v1/chat/completions", json={"messages": []}, headers={"authorization": "Bearer notatoken"})
         assert r.status_code == 401, r.text

@@ -2386,7 +2386,7 @@ returned); `never_logged?` = fragments separated by `, `, none of which appears 
 | description | world | path | log_line_contains? | never_logged? |
 |---|---|---|---|---|
 | an upstream 401 body is summarised, not copied | policy-default · upstream-401 | upstream-401 on openrouter | upstream-auth openrouter 401 | LEAK, sk-ant-oat, invalid x-api-key |
-| a bad inbound header is logged by shape | policy-default | Authorization: Bearer notatoken | session-unknown | notatoken |
+| a bad inbound header is logged by shape | policy-default | POST /openai/v1/chat/completions with Authorization: Bearer notatoken | session-unknown | notatoken |
 | a dispatch line names the session id, never the token | policy-default | POST /sessions | id=… | gws_ |
 | a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
 | a refused pull never logs the presented token | policy-default | a pull whose token reviews as another ServiceAccount | pull-identity-refused | eyJ |
