@@ -1,0 +1,5 @@
+OUT review_codex rc=127
+OUT agent-codex: NOT CALLED
+OUT RESULT {"type":"result","subtype":"error_during_execution","is_error":true,"harness":"codex","model":"gpt-6.1-sol","result":"agent-codex not on PATH","num_turns":0,"total_cost_usd":null,"usage":{}}
+ERR FATAL: the gateway admitted this review on the codex rail, but agent-codex is not on PATH in this image — no review runs (bump AGENT_COORDINATOR_IMAGE)
+RC 0

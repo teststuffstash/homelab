@@ -1,0 +1,16 @@
+OUT → codex arm: agent-codex in /work/repo (model gpt-6.1-sol)
+OUT → agent-codex: provider block rendered (stub)
+OUT review_codex rc=3
+OUT CALL agent-codex argc=6
+OUT ARG1 -c
+OUT ARG2 allow_login_shell=false
+OUT ARG3 -c
+OUT ARG4 model_reasoning_effort=medium
+OUT ARG5 --dangerously-bypass-approvals-and-sandbox
+OUT ARG6 Review PR #42 and submit the verdict.
+OUT ENV WORKDIR=/work/repo
+OUT ENV RUN_LOG=/tmp/codex-run.jsonl
+OUT ENV CODEX_MCP_URL=<unset>
+OUT RESULT {"type":"result","subtype":"error_during_execution","is_error":true,"harness":"codex","model":"gpt-6.1-sol","session_id":"stub-thread","result":"stub verdict","num_turns":1,"total_cost_usd":null,"usage":{"input_tokens":60,"output_tokens":7,"cache_read_input_tokens":40},"codex_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7,"reasoning_output_tokens":3}}
+ERR WARN: codex arm — the /code-review instruction was not found in the prompt; it rides unrewritten
+RC 0
