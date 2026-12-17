@@ -1004,6 +1004,16 @@ the 2026-10-29 snapshot (`CODEX_CANDIDATES`). AA scores (the 2026-10-25 pull): a
 appears ("unbenched never tiers") and needs no edit when it does. What it does not settle:
 `model_usage` in the usage payload still names one key, so that field is not a catalog.
 
+**Re-read 2026-12-17 (homelab#4656 fallout).** The account's filter had moved: at `0.155.0` (the
+`codex-models` wire probe's `client_version`) the list no longer held `gpt-6.1-*` at all, and at
+`0.175.0` (the ride image's codex) it adds `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol` (each
+`minimal_client_version` `0.166.0`). One `store:false` turn each on the three: 200,
+`response.completed`, served model = asked, 18 in / 5 out. AA (the gateway's feed that day):
+6.3-astra 64, 6.2-astra 62, 6.2-sol 57, 6-astra 57, 6.1-sol 55, 6.1-terra 51. Candidates = the
+newest of each family: `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra` (luna 28 falls below the
+light band). The probe now sends the ride image's version; a hand pin drifts again on the next
+image bump until #3145 reads the catalog view.
+
 ### Build order and acceptance
 
 Under FU-270: specify the capture/export contract and prove sanitization offline; implement

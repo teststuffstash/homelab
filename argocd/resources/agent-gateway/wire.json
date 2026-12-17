@@ -1,7 +1,7 @@
 {
-  "_comment": "The gateway's wire declarations (GW-WIRE-PROBE, gateway/specs/endpoints/wire.md), read from GATEWAY_WIRE. A codeowner path: each change is the operator's merge (Goal #3300 acceptance 4). The codex-models probe: rail codex, GET /models, client_version 0.155.0 (the floor #3296 names), every 6 h. Its allowlist keeps the three strings #3296's view reads per model — slug, visibility, minimal_client_version — read off the first record's structure; every other string stays a length.",
+  "_comment": "The gateway's wire declarations (GW-WIRE-PROBE, gateway/specs/endpoints/wire.md), read from GATEWAY_WIRE. A codeowner path: each change is the operator's merge (Goal #3300 acceptance 4). The codex-models probe: rail codex, GET /models, client_version 0.175.0 (the codex CLI the ride image runs — agent-runtime agent-base/devbox.lock, 2026-12-17; the account hides every id whose minimal_client_version is above the sent one, so 0.155.0 — #3296's floor — hid gpt-6.1-*, gpt-6.2-* and gpt-6.3-astra), every 6 h. Its allowlist keeps the three strings #3296's view reads per model — slug, visibility, minimal_client_version — read off the first record's structure; every other string stays a length.",
   "probes": {
-    "codex-models": { "rail": "codex", "path": "/models", "query": { "client_version": "0.155.0" }, "interval_s": 21600 }
+    "codex-models": { "rail": "codex", "path": "/models", "query": { "client_version": "0.175.0" }, "interval_s": 21600 }
   },
   "keep_keys": {
     "codex-models": ["slug", "visibility", "minimal_client_version"]
