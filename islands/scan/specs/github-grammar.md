@@ -129,7 +129,7 @@ line, never matched as a substring, so a quote of one is inert — but for the r
 redrawn contract is one typed event per ride outcome ([§Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)
 "Observability"), unverified — expected to replace `agent-event` and `ci-cause:` first.
 
-The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one REST read of the item's comments, no GraphQL call, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<n>`, `pr=<n>` reads as no marker. Whether an item is held on it is the clauses' rule (`changes-requested`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to three clauses, not to the read.
+The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one REST read of the item's comments, no GraphQL call, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<n>`, `pr=<n>` reads as no marker. Whether an item is held on it is the clauses' rule (`changes-requested`, `merge-conflict`, `unarmed-major`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to the clauses, not to the read.
 
 The reader returns every `state-fp` marker of the item as `{clause, hash}`, oldest comment first; a marker counts at the first characters of a line.
 
