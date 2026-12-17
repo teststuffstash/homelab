@@ -131,6 +131,7 @@ no row drives these columns, they are documented in the inventory only).
 for stack `platform` naming the `rail` explicitly, no caller token (`control_plane_auth: observe`),
 the role's default harness and tier. Legend: `decision?` = the answer's `decision`; `reason?` = its
 `reason` (`none` on a dispatch).
+The roles' `rails`, in order: worker `[opencode, openrouter]`, reviewer `[anthropic, opencode]`, coordinator `[anthropic, opencode]`, responder `[anthropic, opencode]`, retro `[anthropic, openrouter]`, prober `[anthropic]`, researcher `[openrouter, anthropic]`.
 
 #### Who may ride the subscription rail
 

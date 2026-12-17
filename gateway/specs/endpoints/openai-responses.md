@@ -543,7 +543,7 @@ profile.
 
 **World: [policy-codex](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** — the
 experiment's fixture profile: `max_age_s` 120, ceiling 0.95, the 300- and 10080-minute windows;
-rows drive the `Headroom` seam with a clock at `T`.
+rows drive the `Headroom` seam with a clock at `T`. Every report and snapshot is `source poll`, `limited false`, the 5h and 7d windows resetting at T+1000 / T+8000, unless the row's cell says otherwise; a `report` cell names only what differs from that report.
 
 #### A report replaces the snapshot
 

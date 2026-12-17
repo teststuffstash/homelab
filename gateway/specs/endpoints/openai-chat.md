@@ -104,7 +104,7 @@ implementation**. The body's `model` is the bare policy id (the [wire id](../glo
 Upstream 429 passes through with `retry-after` (and cools the session's cell —
 [§Capacity](sessions.md#gw-sessions-capacity)); a 401 is 424 `upstream-auth`; a 403 is 424 `upstream-auth`, 403 `upstream-refused` or 403 `upstream-edge-refused` by what its body says
 ([GW-CRED-BOUNDARY](anthropic-messages.md#gw-cred-boundary)); a connection that fails before any
-byte is sent is 502 `upstream-unreachable` (a timeout is 504 `upstream-timeout`). ⚖ The policy
+byte is sent is 502 `upstream-unreachable` (a timeout is 504 `upstream-timeout`). Every call on the session writes one request row and adds 1 to the session's `requests`, whatever the upstream answered (a 429, a 401/403, no connection, a timeout). ⚖ The policy
 keeps the harness's User-Agent on this rail (`user_agent: forward`). The experiment's inkling rides
 passed OpenRouter's "agentic harnesses only" gate as opencode traffic (60 × 200); its one 403 was a
 bare smoke call. A fixed UA might fail that gate, while this rail's edge has not refused a caller UA.
@@ -156,7 +156,7 @@ included, same content-type); `recorded?` = the session's `requests · tokens_in
 tokens_cache_read · tokens_cache_write · tokens_out` after the call — the openai dialect's
 `prompt_tokens` / `completion_tokens` with `tokens_in` = `prompt_tokens` −
 `prompt_tokens_details.cached_tokens` ⚖, the anthropic dialect's `input_tokens` /
-`output_tokens`, a stream's last chunk's `usage` when present. `upstream-ok` answers `usage {prompt_tokens: 7, completion_tokens: 3}` on the openai dialect and `{input_tokens: 12, output_tokens: 7}` on the anthropic one; `upstream-stream`'s last chunk carries `usage {prompt_tokens: 19, completion_tokens: 4}`.
+`output_tokens`, a stream's last chunk's `usage` when present. `upstream-ok` answers `usage {prompt_tokens: 7, completion_tokens: 3}` on the openai dialect and `{input_tokens: 12, output_tokens: 7}` on the anthropic one; `upstream-stream`'s last chunk carries `usage {prompt_tokens: 19, completion_tokens: 4}`; the models list's answer carries no `usage`: it records the request and no tokens.
 
 | description | upstream | path | upstream_path? | status? | body? | recorded? |
 |---|---|---|---|---|---|---|
