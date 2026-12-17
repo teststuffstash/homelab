@@ -67,11 +67,11 @@ def test_arg_token_masked():
 LOG_ROWS = [
     pytest.param("policy-default · upstream-401", "upstream-401 on openrouter", "upstream-auth openrouter 401", "LEAK, sk-ant-oat, invalid x-api-key",
                  id="an upstream 401 body is summarised, not copied"),
-    pytest.param("policy-default", "Authorization: Bearer notatoken", "session-unknown", "notatoken",
+    pytest.param("policy-default", "POST /openai/v1/chat/completions with Authorization: Bearer notatoken", "session-unknown", "notatoken",
                  id="a bad inbound header is logged by shape"),
     pytest.param("policy-default", "POST /sessions", "id=…", "gws_",
                  id="a dispatch line names the session id, never the token"),
-    pytest.param("policy-default", "a bound dispatch, then its pull", "env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker", "eyJ, gws_",
+    pytest.param("policy-default", "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity", "env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker", "eyJ, gws_",
                  id="a pull line names the session and the identity, never either token"),
     pytest.param("policy-default", "a pull whose token reviews as another ServiceAccount", "pull-identity-refused", "eyJ",
                  id="a refused pull never logs the presented token"),
@@ -92,7 +92,7 @@ async def test_what_the_log_holds_and_never_holds(world, path, expected_log_line
         with when(f"path = {path}: POST /openai/v1/chat/completions on the openrouter session (upstream answers 401)"):
             r = await gw.post("/openai/v1/chat/completions", json={"messages": []}, headers=bearer(doc))
         assert r.status_code == 424, r.text
-    elif path == "Authorization: Bearer notatoken":
+    elif path == "POST /openai/v1/chat/completions with Authorization: Bearer notatoken":
         with when(f"path = {path}: POST /openai/v1/chat/completions with authorization 'Bearer notatoken'"):
             r = await gw.post("/openai/v1/chat/completions", json={"messages": []}, headers={"authorization": "Bearer notatoken"})
         assert r.status_code == 401, r.text
@@ -100,7 +100,7 @@ async def test_what_the_log_holds_and_never_holds(world, path, expected_log_line
         with when(f"path = {path} (platform worker) → dispatch"):
             doc = await open_session(gw)
         session_id = doc["session"]["id"]
-    elif path == "a bound dispatch, then its pull":
+    elif path == "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity":
         user = "system:serviceaccount:platform-agents:agentstack-worker"
         with given("a session bound to platform-agents/agentstack-worker pod fixer-1; the fake TokenReview answers that identity"):
             reviews.tokens[JWT] = Review(True, user, ("agent-gateway",), {POD_NAME_EXTRA: ("fixer-1",)})
