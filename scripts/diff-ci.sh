@@ -25,7 +25,7 @@
 #   key = ci_key(task) below. Every ci.yaml gate step reads its own key with
 #   `if: steps.diff.outputs.<key> != 'false'` — absent (push / dispatch: the diff step is skipped)
 #   means RUN, so master pushes run everything (the net). Fails open: an empty/unreadable list,
-#   or a change to ci.yaml, prints true for every row. The three other shared inputs are read for
+#   or a change to ci.yaml, prints true for every row. The other shared inputs below are read for
 #   WHAT changed (2026-11-13 — ~40 % of the full runs were a one-task edit; numbers in
 #   docs/spikes/ci-runtime-2026-11.md), each failing open when the base side cannot be read:
 #     devbox.json   only `shell.scripts` entries changed → the rows of those tasks, of every task
@@ -36,6 +36,13 @@
 #                   any task whose script runs `cd gateway &&`; the root closure is proven by
 #                   the warm step every run pays)
 #     diff-ci.sh    the rows whose task or regex differ from the base's (`--dump-map` below)
+#     agent-image pin files (PIN_FILES below — the deploy-pin's CLAUSE_PATHS inputs)
+#                   a pure tag swap (every changed line an agent-image pin line, in place, same
+#                   image name, only the tag differs) is not a clause-replay input: the replays run
+#                   devbox tools, never the pinned image, and the two FU-328 fixtures that read
+#                   these files check the image name and the line layout, which a swap keeps
+#                   (homelab#4661: replays were 622 s of a 644 s job). Every other row, and any
+#                   other edit to these files, is selected as before.
 #   The base side is origin/master in a full clone, else the PR base via the API
 #   (GITHUB_BASE_REF + GITHUB_REPOSITORY + GH_TOKEN, all present in ci.yaml's diff step).
 set -euo pipefail
@@ -369,6 +376,27 @@ while grew:
 print("\n".join(sorted(changed)))
 PY
 }
+# The agent-image pin files a deploy-pin PR changes that CLAUSE_PATHS selects (header).
+PIN_FILES='^(argocd/components/agent-images/(images\.env|kustomization\.yaml)|argocd/resources/agentstack/composition\.yaml)$'
+# pin_normalize <file> — the file with the tag of every agent-image pin LINE replaced by <tag>. The
+# three line shapes the deploy-pins write; the tag grammar is pin-only-lint.sh's COORD_PIN_ADDED
+# group, which covers only the coordinator's two env/Component shapes and only an added `+` line, so
+# it cannot be reused whole. Whole-line anchored with a strict tag: anything else on the line (a
+# `$(…)` after the tag, a moved line, a host or name change) survives the normalization and differs.
+pin_normalize() {
+  local img='registry\.teststuff\.net/agent-(base|coordinator)' tag='[A-Za-z0-9._-]+'
+  sed -E \
+    -e "s#^(AGENT_(BASE|COORDINATOR)_IMAGE=${img}:)${tag}\$#\\1<tag>#" \
+    -e "s#^([[:space:]]*image:[[:space:]]*${img}:)${tag}\$#\\1<tag>#" \
+    -e "s#^([[:space:]]*-[[:space:]]*\\{[[:space:]]*name:[[:space:]]*${img},[[:space:]]*newTag:[[:space:]]*)${tag}([[:space:]]*\\})\$#\\1<tag>\\3#" \
+    "$1"
+}
+# pin_swap_only <base copy> <path> — 0 when <path> differs from the base copy only in pin-line tags
+# (same lines, same positions, same image names); 1 otherwise, a missing head included.
+pin_swap_only() {
+  [ -f "$2" ] || return 1
+  cmp -s <(pin_normalize "$1") <(pin_normalize "$2")
+}
 if [ "${1:-}" = "--ci-outputs" ]; then
   list="${2:-}"; all=false; lock=false; tasks=""; maprows=""
   match=$(mktemp); trap 'rm -f "$match" "$match".*' EXIT
@@ -396,9 +424,19 @@ if [ "${1:-}" = "--ci-outputs" ]; then
       rm -f scripts/.diff-ci-base.sh
     fi
   fi
+  # the clause-replay row's own list: $match minus the pin files whose diff is a tag swap
+  cp "$match" "$match.clause"
+  if ! $all; then
+    for f in $(grep -xE "$PIN_FILES" "$list" || true); do
+      if base_file "$f" >"$match.pin" 2>/dev/null && pin_swap_only "$match.pin" "$f"; then
+        grep -vxF -- "$f" "$match.clause" >"$match.tmp" || true; mv "$match.tmp" "$match.clause"
+      fi
+    done
+  fi
   for entry in "${MAP[@]}"; do
     task="${entry%%:*}"; regex="${entry#*:}"; v=false
-    if $all || grep -qE "$regex" "$match" \
+    rows="$match"; [ "$task" = clause-replay ] && rows="$match.clause"
+    if $all || grep -qE "$regex" "$rows" \
        || grep -qxF -- "${task%% *}" <<<"$tasks" || grep -qxF -- "$task" <<<"$maprows"; then v=true
     elif $lock && ! jq -e --arg t "${task%% *}" '.shell.scripts[$t] | tostring | test("cd gateway &&")' devbox.json >/dev/null 2>&1; then v=true
     fi
