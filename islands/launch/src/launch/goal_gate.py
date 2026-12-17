@@ -3,7 +3,10 @@
 `goal_gate(state)` answers the gate's verdict, exit code and the four terms of Σ for one stated
 goal state. A counted child with no settled spend is live; a settled child on a subscription rail
 costs $0. A failed ledger read or descendant fetch charges every counted child its cap. The
-module reads no environment variable, makes no read, prints nothing and ends no process.
+dispatch's own reservation is charged once: a counted dispatch child's cap sits only in `live
+caps` while its spend is unknown (its recorded spend + cap once it is settled), and the degraded
+path adds no dispatch term at all. The module reads no environment variable, makes no read,
+prints nothing and ends no process.
 """
 
 from __future__ import annotations
@@ -26,7 +29,11 @@ class CountedChild:
 
 @dataclass(frozen=True)
 class GoalState:
-    """The goal state a row of "The gate" states, with no I/O seams."""
+    """The goal state a row of "The gate" states, with no I/O seams.
+
+    The Legend states either per-child spends (`children`) or one aggregate figure (`settled`),
+    never both: the gate adds them up when both are set, so a caller must set exactly one.
+    """
 
     labels: frozenset[str]
     budget: Decimal | None
@@ -50,9 +57,10 @@ class GateResult:
 
 def _terms(state: GoalState) -> tuple[Decimal, Decimal, Decimal]:
     children = {child.key: child for child in state.children}
-    this_dispatch = state.child_cap if state.dispatch_key in children else ZERO
     if state.ledger_failed or state.descendant_failed:
-        return ZERO, state.child_cap * len(children), this_dispatch
+        # Degraded: every counted child is charged its cap once — a counted dispatch child
+        # included — so there is no separate dispatch term (goal-budget.sh's degraded branch).
+        return ZERO, state.child_cap * len(children), ZERO
 
     settled = state.settled if state.settled is not None else ZERO
     live_caps = ZERO
@@ -61,6 +69,15 @@ def _terms(state: GoalState) -> tuple[Decimal, Decimal, Decimal]:
             live_caps += state.child_cap
         elif not child.subscription:
             settled += child.spend
+
+    # The dispatch's reservation is charged exactly once (goal-budget.sh: spent + cap).
+    dispatch_child = children.get(state.dispatch_key)
+    if dispatch_child is None:
+        this_dispatch = ZERO
+    elif dispatch_child.spend is None:
+        this_dispatch = ZERO  # live: its cap is already inside live_caps
+    else:
+        this_dispatch = state.child_cap  # settled: the cap rides with its recorded spend
     return settled, live_caps, this_dispatch
 
 

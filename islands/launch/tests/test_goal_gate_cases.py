@@ -97,3 +97,60 @@ def test_goal_gate(case_id: str) -> None:
     if terms is not None:
         with allure.step(f"then Σ terms = {row['goal_state'].rsplit(' = Σ ', 1)[1]}"):
             assert (result.settled, result.live_caps, result.this_dispatch, result.total) == terms
+
+
+# The dispatch child's reservation, charged once (goal-budget.sh: spent + cap). Not rows of the
+# page's table — the Legend states #509 is never a counted child, so these states no row names.
+# They pin the arbitration's rule: one cap for a dispatch child that is itself counted.
+
+
+def test_a_live_dispatch_child_is_charged_one_cap() -> None:
+    """The dispatch child is counted and live: its cap sits in `live caps`, `this dispatch` $0."""
+
+    state = GoalState(
+        labels=frozenset(),
+        budget=Decimal("3"),
+        children=(CountedChild(DISPATCH_KEY, None),),
+        child_cap=CAP,
+        dispatch_key=DISPATCH_KEY,
+    )
+    result = goal_gate(state)
+    assert (result.settled, result.live_caps, result.this_dispatch, result.total) == (
+        Decimal("0"), Decimal("2"), Decimal("0"), Decimal("2"),
+    )
+    assert (result.verdict, result.rc) == ("within", 0)
+
+
+def test_a_counted_dispatch_child_is_charged_one_cap_on_the_degraded_path() -> None:
+    """Degraded walk: `child_cap * len(children)` already contains the dispatch child, so no term."""
+
+    state = GoalState(
+        labels=frozenset(),
+        budget=Decimal("3"),
+        children=(CountedChild(DISPATCH_KEY, None),),
+        ledger_failed=True,
+        child_cap=CAP,
+        dispatch_key=DISPATCH_KEY,
+    )
+    result = goal_gate(state)
+    assert (result.settled, result.live_caps, result.this_dispatch, result.total) == (
+        Decimal("0"), Decimal("2"), Decimal("0"), Decimal("2"),
+    )
+    assert (result.verdict, result.rc) == ("within", 0)
+
+
+def test_a_settled_dispatch_child_is_charged_spent_plus_one_cap() -> None:
+    """The dispatch child is counted and settled: its spend plus one cap — never two caps."""
+
+    state = GoalState(
+        labels=frozenset(),
+        budget=Decimal("3"),
+        children=(CountedChild(DISPATCH_KEY, Decimal("1")),),
+        child_cap=CAP,
+        dispatch_key=DISPATCH_KEY,
+    )
+    result = goal_gate(state)
+    assert (result.settled, result.live_caps, result.this_dispatch, result.total) == (
+        Decimal("1"), Decimal("0"), Decimal("2"), Decimal("3"),
+    )
+    assert (result.verdict, result.rc) == ("within", 0)
