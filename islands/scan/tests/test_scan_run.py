@@ -147,7 +147,7 @@ def test_one_pass_prints(
     if fault != "none":
         assert fault in FAULTS
         w.fault(FAULTS[fault], "fail")
-    facts = {k: v for k, v in (("live_workers", numbers(live_workers)), ("session_pods", numbers(session_pods)), ("live_worker_pods", int(live_worker_pods))) if v is not None}
+    facts = {k: v for k, v in (("live_workers", numbers(live_workers)), ("session_pods", numbers(session_pods)), ("live_worker_pods", int(live_worker_pods)), ("pr_session_pods", [])) if v is not None}
     r = run(w, tmp_path, facts)
     assert r.rc == int(expected_exit), r.stderr
     if expected_lines == "unreadable":
@@ -179,7 +179,7 @@ def test_one_pass_prints_for_a_worker_pull_request(
 ):
     assert world == f"{WORLD}, {ALSO}"
     w = pr_board(board(tick(pr3448_touches), 2000, 0), pr3557_author, pr3557_labels, pr3557_body_last_edited, fault)
-    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods)}
+    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods), "pr_session_pods": []}
     r = run(w, tmp_path, facts)
     assert r.rc == int(expected_exit), r.stderr
     if expected_lines == "unreadable":
@@ -216,7 +216,7 @@ def test_one_pass_prints_for_a_worker_pull_request_in_conflict(
 ):
     assert world == f"{WORLD}, {ALSO}"
     w = mc_board(board(tick(pr3448_touches), 2000, 0), pr3557_author, pr3557_labels, pr3557_review_decision, pr3557_body_last_edited, fault)
-    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods)}
+    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods), "pr_session_pods": []}
     r = run(w, tmp_path, facts)
     assert r.rc == int(expected_exit), r.stderr
     if expected_lines == "unreadable":
@@ -232,7 +232,7 @@ ES_COMMENTS = f"{ALSO}/api.issues.3147.comments@per_page=100.json"
 ES_VIEW = f"{ALSO}/pr-view-3147.commits,reviews.json"
 ES_FAULTS = {"the label add fails": ("add-labels", 1), "the escalation's comments read fails": (ES_COMMENTS, 2), "#3887's issue read fails": (ISSUE_READ, 1)}
 ES_PATHS = {"create-label": f"repos/{REPO}/labels", "add-labels": f"repos/{REPO}/issues/3147/labels"}
-ES_FACTS = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
+ES_FACTS = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1, "pr_session_pods": []}
 
 
 def es_board(first_comment: str, fault: str) -> World:
@@ -357,8 +357,8 @@ def test_a_refused_add_passes_the_escalations_warning_on(tmp_path):
     assert [x for x in r.stderr.splitlines() if x.startswith(f"escalate[{REPO}]: ")] and "UNREADABLE" not in r.stderr
 
 
-GOOD = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1}
-ABANDONED = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
+GOOD = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1, "pr_session_pods": []}
+ABANDONED = {"live_workers": [], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
 OVERLAP = "islands/scan/src/scan_island/scan/"
 RELEASED = f"report footprint-released {REPO}#{HOLDER}"
 SPAWN = LINES["spawn"]
@@ -443,7 +443,7 @@ def test_two_queued_on_one_base_give_one_spawn(tmp_path):
 @pytest.mark.parametrize("fault", list(MC_FAULTS))
 def test_a_faulted_read_of_the_merge_conflict_entry_is_made_twice_and_stops_the_pass(tmp_path, fault):
     w = mc_board(board("docs/intake/scan.md", 2000, 0), "worker", "`merge-conflict`", "as recorded" if "probe" in fault else "`REVIEW_REQUIRED`", "before the verdict", fault)
-    r = run(w, tmp_path, {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1})
+    r = run(w, tmp_path, {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1, "pr_session_pods": []})
     recorded = next(x["argv"] for x in World(ALSO).provenance["reads"] if x["file"] == MC_FAULTS[fault].split("/", 1)[1])
     assert r.argvs.count(recorded) == 2
     assert (r.stdout, r.rc) == ("", 4)

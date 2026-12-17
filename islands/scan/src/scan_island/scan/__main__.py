@@ -18,13 +18,13 @@ from . import clauses, snapshot
 FACTS_SHAPE = {"live_workers": [int], "session_pods": [int]}
 
 
-def read_facts(path: str) -> dict:
+def read_facts(path: str, shape: dict = FACTS_SHAPE) -> dict:
     try:
         facts = json.loads(Path(path).read_text("utf-8"))
     except (OSError, ValueError) as e:
         print(f"UNREADABLE: the facts file {path}: {e}", file=sys.stderr)
         raise SystemExit(4) from None
-    missing = lacking(facts, FACTS_SHAPE)
+    missing = lacking(facts, shape)
     if missing:
         print(f"UNREADABLE: the facts file {path} is {missing}", file=sys.stderr)
         raise SystemExit(4)

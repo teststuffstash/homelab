@@ -7,7 +7,8 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request it 
 `unit merge-conflict|<repo>|pr-<n> <base>`, or `report merge-conflict-blocked|merge-conflict-seat-authored|
 merge-conflict-null-author <owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in
 flight for the pull request's source issue, or that issue is open and `agent/blocked` — `report merge-conflict-worker-live|
-merge-conflict-session-in-flight|merge-conflict-source-blocked <owner/repo>#<n> source=#<i>`, or, while the pull request
+merge-conflict-session-in-flight|merge-conflict-source-blocked <owner/repo>#<n> source=#<i>` (and, first, while the pull request's
+own item session is in flight, `report merge-conflict-session-in-flight <owner/repo>#<n> item=pr-<n>`), or, while the pull request
 carries an unresolved `blocked-on:` marker, `report merge-conflict-blocked-on <owner/repo>#<n> <marker>`, or, while its state
 fingerprint is the one its newest `state-fp:merge-conflict:` marker records, `report merge-conflict-debounced <owner/repo>#<n> <hash>`
 — or nothing. A read
@@ -86,7 +87,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--facts", required=True)
     args = ap.parse_args(argv)
     repo = args.repo
-    facts = read_facts(args.facts)
+    facts = read_facts(args.facts, source.FACTS_SHAPE)
     worker = os.environ.get("WORKER_AUTHOR", "app/homelab-agents-1234")
     listing = gh.run("pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", LIST_FIELDS)
     if listing.returncode:

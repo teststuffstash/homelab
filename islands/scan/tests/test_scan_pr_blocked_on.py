@@ -65,7 +65,7 @@ def build(entry, review_decision, newest_content_commit, body, marker_comment, l
 
 def marker_run(entry, review_decision, newest_content_commit, body, live_workers, marker_comment, later_comment, target, fault):
     w = build(entry, review_decision, newest_content_commit, body, marker_comment, later_comment, target, fault)
-    facts = {"live_workers": [] if live_workers == "empty" else [int(live_workers)], "session_pods": [], "live_worker_pods": 0}
+    facts = {"live_workers": [] if live_workers == "empty" else [int(live_workers)], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
     return run_entry(w, ENTRIES[entry], facts)
 
 

@@ -39,7 +39,7 @@ DIRECTORIES = ("dispatched", "blocked-held", "blocked-on-human-still-blocked", "
 FLOOR = 10
 NEW = [sys.executable, "-m", "scan_island.scan.prs.changes_requested", REPO]
 RULINGS_NAME = "changes-requested.rulings"
-NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0}
+NO_ONE = {"live_workers": [], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
 
 
 class NotLifted(Exception):

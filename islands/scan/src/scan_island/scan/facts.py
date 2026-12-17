@@ -3,7 +3,7 @@
     python -m scan_island.scan.facts <owner/repo>
 
 Makes the page's two kube reads — the repo's worker pods, then the coordinator's session pods — and prints
-one line, the JSON object `{"live_workers": [...], "session_pods": [...], "live_worker_pods": <k>}`.
+one line, the JSON object `{"live_workers": [...], "session_pods": [...], "live_worker_pods": <k>, "pr_session_pods": [...]}`.
 A read that fails, or whose answer is not a JSON object with an `items` list: nothing on standard output,
 `UNREADABLE: ` on standard error, exit 4.
 """
@@ -51,16 +51,26 @@ def main(argv: list[str] | None = None) -> int:
     alive = [p for p in workers if live(p)]
     worker_name = re.compile(rf"agent-{re.escape(repo)}-issue-([0-9]+)-r[0-9]+")
     session_name = re.compile(rf"coordinator-{re.escape(repo)}-issue-([0-9]+)")
-    issues, in_flight = set(), set()
+    pr_session_name = re.compile(rf"coordinator-{re.escape(repo)}-pr-([0-9]+)")
+    issues, in_flight, pr_in_flight = set(), set(), set()
     for p in alive:
         m = worker_name.fullmatch(str(p.get("metadata", {}).get("name", "")))
         if m:
             issues.add(int(m[1]))
     for p in sessions:
-        m = session_name.fullmatch(str(p.get("metadata", {}).get("name", "")))
-        if m and p.get("status", {}).get("phase") == "Running":
+        if p.get("status", {}).get("phase") != "Running":
+            continue
+        name = str(p.get("metadata", {}).get("name", ""))
+        if m := session_name.fullmatch(name):
             in_flight.add(int(m[1]))
-    print(json.dumps({"live_workers": sorted(issues), "session_pods": sorted(in_flight), "live_worker_pods": len(alive)}))
+        elif m := pr_session_name.fullmatch(name):
+            pr_in_flight.add(int(m[1]))
+    print(json.dumps({
+        "live_workers": sorted(issues),
+        "session_pods": sorted(in_flight),
+        "live_worker_pods": len(alive),
+        "pr_session_pods": sorted(pr_in_flight),
+    }))
     return 0
 
 

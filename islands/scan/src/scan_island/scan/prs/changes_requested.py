@@ -6,7 +6,8 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in 
 `unit changes-requested|<repo>|pr-<n> <base>`, or `report changes-requested-blocked|changes-requested-rereview-pending
 <owner/repo>#<n>`, or — in the unit's place, while a worker is live or an item session is in flight for the pull
 request's source issue, or that issue is open and `agent/blocked` — `report changes-requested-worker-live|
-changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>`, or, while the pull
+changes-requested-session-in-flight|changes-requested-source-blocked <owner/repo>#<n> source=#<i>` (and, first, while the
+pull request's own item session is in flight, `report changes-requested-session-in-flight <owner/repo>#<n> item=pr-<n>`), or, while the pull
 request carries an unresolved `blocked-on:` marker, `report changes-requested-blocked-on <owner/repo>#<n> <marker>`, or, when its last
 completed round pushed nothing (a directive is read on the source issue's comments too — the one read made for a no-op round only), `report changes-requested-noop-round <owner/repo>#<n>` or, for the first such round since a directive, `report changes-requested-noop-rerun <owner/repo>#<n> round=<k>` — or nothing. A read that fails prints `UNREADABLE: …` on standard error and the exit is 4
 (an unreadable facts file or open list stops the entry before any line). Writes nothing to GitHub.
@@ -78,7 +79,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--facts", required=True)
     args = ap.parse_args(argv)
     repo = args.repo
-    facts = read_facts(args.facts)
+    facts = read_facts(args.facts, source.FACTS_SHAPE)
     worker = os.environ.get("WORKER_AUTHOR", "app/homelab-agents-1234")
     listing = gh.run("pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", LIST_FIELDS)
     if listing.returncode:

@@ -47,7 +47,7 @@ def numbers(cell: str) -> list[int]:
 
 @rule("SCAN-HOLD-TRANSIENT")
 @pytest.mark.parametrize(",".join(NAMES), [c.values for c in CASES], ids=[c.id for c in CASES])
-def test_facts(world, worker_pods, session_pods, fault, expected_live_workers, expected_session_pods, expected_live_worker_pods, expected_exit):
+def test_facts(world, worker_pods, session_pods, fault, expected_live_workers, expected_session_pods, expected_live_worker_pods, expected_pr_session_pods, expected_exit):
     assert world == "kube-workers + kube-sessions"
     w, k = worlds()
     plus(w, WORKERS, worker_pods)
@@ -65,6 +65,7 @@ def test_facts(world, worker_pods, session_pods, fault, expected_live_workers, e
         "live_workers": numbers(expected_live_workers),
         "session_pods": numbers(expected_session_pods),
         "live_worker_pods": int(expected_live_worker_pods),
+        "pr_session_pods": numbers(expected_pr_session_pods),
     }
 
 
