@@ -1,0 +1,18 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"coordinator-homelab-issue-2700","round":0}
+CALL agent-codex argc=6 [OPENAI_BASE_URL=http://agent-gateway.agent-egress.svc.cluster.local:8080/openai/v1 OPENAI_API_KEY=gws_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC CODEX_MODEL=gpt-6.1-sol RUN_LOG=pod/tmp/codex-run.jsonl]
+ARG1 -c
+ARG2 allow_login_shell=false
+ARG3 -c
+ARG4 model_reasoning_effort=medium
+ARG5 --dangerously-bypass-approvals-and-sandbox
+ARG6 SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session.||You are the coordinator.||---||Reconcile EXACTLY ONE work unit
+CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-2 [auth: Bearer fake-caller-token-projected]
+OUT GW_COORD='1'
+OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts
+OUT → gateway(sessions): dispatch codex/gpt-6.1-sol [rail=codex,harness=codex,session=s-coord-2,context_tokens=null] (task=coordinator-homelab-issue-2700, round=0) — unbound; env OPENAI_BASE_URL,OPENAI_API_KEY,CODEX_MODEL written to $TMP/coordinator-gateway-session.dispatch-codex.fx/world/pod/tmp/coord-gw.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT → agent-codex: provider block rendered (stub)
+OUT tick done
+OUT → gateway(sessions): released s-coord-2
+OUT rc=0 CS_DEFERRED='' MODEL='codex/gpt-6.1-sol' env file left: no
+OUT REACHED: end
+RC 0

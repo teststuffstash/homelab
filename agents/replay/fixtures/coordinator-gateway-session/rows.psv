@@ -2,6 +2,7 @@
 # in rows/<id>/vars.sh.
 # id                    | world | patch | env | expect                | params
 dispatch                |       |       |     | dispatch              |
+dispatch-codex          |       |       |     | dispatch-codex        |
 goal-heavy-tier         |       |       |     | goal-heavy-tier       |
 defer                   |       |       |     | defer                 |
 http-503-fallback       |       |       |     | http-503-fallback     |
