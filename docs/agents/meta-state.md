@@ -17,13 +17,13 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-17 — codex for the claude-only callers, #4659; TICK-LOG 12-17).** Steps 1–2 DONE (image + reviewer
-  codex arm; first codex review #4656 approved on the pinned head). NEXT = step 3: `agents/coordinator-session.sh`
-  `coord_gw_claude` codex arm, the reviewer arm (#4660) as template — `--harnesses claude,codex`, `agent-codex -c
-  allow_login_shell=false -c model_reasoning_effort=medium`, brief via the prompt. It restarts item dispatch (workers
-  wait on a coordinator session). Seat-authored PRs on `agents/` merge on the codex reviewer's approval. CHECK first:
-  #4664 merged; the codex heavy list moved off the 18:24Z derivation (`GET /catalog/tiers`); compare the next codex
-  verdicts with a seat review (reasoning medium vs the 76-token baseline). Anthropic resets ~12-19 22:00Z.
+- **⚑ PICKUP (2026-12-17 — codex for the claude-only callers, #4659; TICK-LOG 12-17).** Steps 1–3 DONE: reviewer
+  codex arm (#4660, reasoning medium #4664), coordinator codex arm (#4665 — prompt via a FILE: the 161 KB brief
+  exceeds MAX_ARG_STRLEN as argv). #4657 (codex worker rides hung on stdin) fixed by #4666. NEXT: watch the first
+  coordinator tick the gateway admits on codex (pod log `rail=codex`, transcript `harness: codex`); its pod still
+  carries the FU-088 `subscription-session: claude` label (over-count, header-noted). CHECK: the codex heavy list
+  moved off the 18:24Z derivation (`GET /catalog/tiers`); compare the next codex verdicts with a seat review.
+  Anthropic resets ~12-19 22:00Z.
 - **⚑ PICKUP (2026-12-16 — CI health + caches; detail TICK-LOG 12-16).** LIVE: CI Health (`ci-health`) and Caches
   (`caches`) dashboards, `AgentLedger*` + `Cache*` alerts. OPERATOR: close #1280 (evidence in its TICK-LOG entry)?
   Open thresholds: the Cache* alerts are a coarse floor — re-size from ~2 weeks of data (bot comment on #4628:
