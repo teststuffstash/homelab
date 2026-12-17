@@ -1,0 +1,13 @@
+# Replay comparison rulings for the `unarmed-major` family (agents/replay/fixtures/unarmed-major/, read-only) — tests/compare_scan_pr_unarmed_major.py.
+# One line per case whose old-member decision differs from the new component's:
+#   <case> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+blocked-on-human/30 | new | decision differs: old: blocked-on; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the old member's other tests of an un-armed `major`, which this entry does not make — its `blocked-on:` marker hold"
+debounced/30 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the currency gate of SCAN-CLAUSE-DEBOUNCE", the gate that section puts on every `unarmed-major` unit
+heartbeat-debounced/30 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the currency gate of SCAN-CLAUSE-DEBOUNCE", the gate that section puts on every `unarmed-major` unit
+rebase-debounced/31 | new | decision differs: old: debounced; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … the currency gate of SCAN-CLAUSE-DEBOUNCE", the gate that section puts on every `unarmed-major` unit
+noop-ride-arbitrates/30 | new | decision differs: old: ride changed nothing; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … its `agent/arbitrate` for a ride that changed nothing"
+settling-held/31 | new | decision differs: old: settling; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … its hold of a head whose checks are still pending (`SETTLING`)"
+settling-unreadable-age/31 | new | decision differs: old: settling; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … its hold of a head whose checks are still pending (`SETTLING`)"

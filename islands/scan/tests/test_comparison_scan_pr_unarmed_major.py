@@ -1,0 +1,170 @@
+"""The scan's replay family `unarmed-major`, old member against `scan_island.scan.prs.unarmed_major` — its un-armed `major` cases.
+
+No case here carries a `rule()` label: a comparison is not evidence. A case counts as compared only when both sides
+decided; any other new side is a failed comparison no ruling passes. A differing case passes only with a ruling in
+`comparison/unarmed-major.rulings`. Mechanism: tests/compare_scan_pr_unarmed_major.py.
+"""
+
+import sys
+
+import allure
+import pytest
+
+from .compare_scan_pr_unarmed_major import (
+    CASES,
+    DIFFERS,
+    DIRECTORIES,
+    FAMILY,
+    FLOOR,
+    Case,
+    Result,
+    _pr_list,
+    compare,
+    family_entry,
+    family_view,
+    load_rulings,
+    new_run,
+    old_stream,
+    verdict,
+)
+
+_RESULTS: dict[str, Result] = {}
+
+NAMES = [
+    "blocked-on-human/30",
+    "content-push-rearms/31",
+    "cr-emits/30",
+    "debounced/30",
+    "files-unreadable/31",
+    "heartbeat-debounced/30",
+    "noop-ride-arbitrates/30",
+    "rebase-debounced/31",
+    "rejudge-rearms/30",
+    "settling-held/31",
+    "settling-unreadable-age/31",
+]
+NOT_COMPARED = {
+    "automerge-active-skips",
+    "automerge-green-skips",
+    "automerge-pending-skips",
+    "automerge-red-emits",
+    "automerge-red-settling-held",
+    "automerge-stale-emits",
+    "deps-review-cr-emits",
+    "deps-review-green-reflexs",
+    "deps-review-red-emits",
+    "deps-review-rides-exhausted",
+    "deps-review-rides-reset-after-arbitrate",
+    "lane-item",
+}
+
+
+def result(case: Case) -> Result:
+    if case.name not in _RESULTS:
+        _RESULTS[case.name] = compare(case)
+    return _RESULTS[case.name]
+
+
+def _case(name: str) -> Case:
+    return next(c for c in CASES if c.name == name)
+
+
+@pytest.mark.parametrize("directory", DIRECTORIES)
+def test_the_old_side_reproduces_its_own_expected_stream(directory):
+    actual, expected = old_stream(Case(directory, 0))
+    assert actual == expected
+
+
+def test_the_case_set_is_the_un_armed_major_pull_requests_of_the_family():
+    names = [f"{d}/{e['number']}" for d in DIRECTORIES for e in _pr_list(d)]
+    assert names == NAMES
+    assert [c.name for c in CASES] == NAMES
+    assert len(CASES) == FLOOR == 11
+    assert {p.name for p in FAMILY.iterdir() if p.is_dir()} == set(DIRECTORIES) | NOT_COMPARED
+
+
+def test_the_family_inputs_are_as_the_comparison_reads_them():
+    for c in CASES:
+        e = family_entry(c)
+        names = [x["name"] for x in e["labels"]]
+        assert "major" in names and e["autoMergeRequest"] is None
+        assert not {"major/awaiting-human", "agent/error", "agent/arbitrate", "merge-conflict"} & set(names)
+        assert e["author"] == {"login": "app/homelab-renovate-1234"}
+        assert family_view(c) is not None
+    for d in NOT_COMPARED - {"lane-item"}:
+        for e in _pr_list(d):
+            assert e["autoMergeRequest"] is not None and "major" not in [x["name"] for x in e["labels"]]
+
+
+@pytest.mark.parametrize("case", [pytest.param(c, id=c.name) for c in CASES])
+def test_comparison(case):
+    rulings = load_rulings()
+    with allure.step(f"Given the old member's run of case {case.name} and the entry as one process over the recorded world"):
+        res = result(case)
+    with allure.step("Then both sides decided, and unarmed-major.rulings rules the difference"):
+        problem = verdict(res, rulings.get(case.name))
+        assert problem is None, problem
+
+
+def test_the_floor_every_case_was_decided_on_both_sides():
+    assert len([c for c in CASES if result(c).decided]) == FLOOR
+
+
+def test_a_ruling_names_a_case_of_the_family():
+    load_rulings()
+
+
+def test_the_decisions_are_the_predicted_ones():
+    assert {c.name: (result(c).old, result(c).new) for c in CASES} == {
+        "blocked-on-human/30": ("blocked-on", "unit"),
+        "content-push-rearms/31": ("unit", "unit"),
+        "cr-emits/30": ("unit", "unit"),
+        "debounced/30": ("debounced", "unit"),
+        "files-unreadable/31": ("unit", "unit"),
+        "heartbeat-debounced/30": ("debounced", "unit"),
+        "noop-ride-arbitrates/30": ("ride changed nothing", "unit"),
+        "rebase-debounced/31": ("debounced", "unit"),
+        "rejudge-rearms/30": ("unit", "unit"),
+        "settling-held/31": ("settling", "unit"),
+        "settling-unreadable-age/31": ("settling", "unit"),
+    }
+
+
+def test_every_difference_is_ruled_new():
+    rulings = load_rulings()
+    assert sorted(rulings) == sorted(c.name for c in CASES if result(c).differs)
+    assert {word for word, _ in rulings.values()} == {"new"}
+
+
+# ── controls: the reds ───────────────────────────────────────────────────────────────────────────────
+
+EXIT3 = [sys.executable, "-c", "import sys; sys.exit(3)"]
+SILENT = [sys.executable, "-c", "pass"]
+
+
+def test_control_a_new_side_that_exits_3_is_a_failed_comparison_no_ruling_passes():
+    res = compare(_case("cr-emits/30"), EXIT3)
+    assert not res.decided and "exited 3" in res.failure
+    problem = verdict(res, ("old", f"{DIFFERS} whatever"))
+    assert problem is not None and "failed comparison" in problem
+
+
+def test_control_a_silent_stand_in_differs_and_passes_only_with_a_ruling():
+    res = compare(_case("cr-emits/30"), SILENT)
+    assert res.decided and res.differs
+    assert res.decision_text() == "old: unit; new: no line"
+    assert "unruled difference" in verdict(res, None)
+    assert "does not start" in verdict(res, ("old", f"old: {res.decision_text()}"))
+    assert verdict(res, ("old", f"{DIFFERS} {res.decision_text()}")) is None
+
+
+def test_control_a_ruling_for_an_equal_case_fails():
+    res = result(_case("cr-emits/30"))
+    assert not res.differs
+    assert "does not differ" in verdict(res, ("old", f"{DIFFERS} x"))
+
+
+def test_the_new_side_reads_the_list_and_the_comments_of_the_one_pull_request(tmp_path):
+    run = new_run(_case("debounced/30"), tmp_path)
+    assert run.stdout == "unit unarmed-major|homelab|pr-30 master\n" and run.rc == 0
+    assert [a[:2] for a in run.argvs] == [["pr", "list"], ["api", "repos/teststuffstash/homelab/issues/30/comments?per_page=100"]]
