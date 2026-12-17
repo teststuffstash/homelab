@@ -1253,6 +1253,7 @@ codex_result_json() {
        model: $model, result: "codex run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
 }
 # <<<REPLAY:reviewer-codex-result<<<
+# >>>REPLAY:reviewer-codex-invoke>>>
 # review_codex — the codex arm. agent-codex (the image's seam, agent-runtime agent-base/agent-codex)
 # renders $CODEX_HOME/config.toml from the pulled OPENAI_BASE_URL/CODEX_MODEL (+ CODEX_MCP_URL),
 # runs `codex exec --json` in $WORKDIR and tees the stream to $RUN_LOG. codex has no
@@ -1291,12 +1292,16 @@ $p"
     # re-assigns PATH for uid 1000 — which would drop /tmp/verdict-pin from the front and let
     # `gh pr review` file on whatever head exists at submit time (the homelab#3444 class). A non-login
     # shell inherits this process's PATH, shim first.
-    agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox "$p" </dev/null | grep -v '^{'
+    # model_reasoning_effort=medium (operator, 2026-12-17): unset, the model's own advertised default
+    # applies — the first codex review (#4656, gpt-6.1-sol) spent 76 reasoning tokens on 363k input.
+    # Medium is the starting point; raise it from evidence (seat-review comparisons), per model.
+    agent-codex -c allow_login_shell=false -c model_reasoning_effort=medium --dangerously-bypass-approvals-and-sandbox "$p" </dev/null | grep -v '^{'
     exit "${PIPESTATUS[0]}" )
   rc=$?
   codex_result_json /tmp/codex-run.jsonl "$rc" "${MODEL:-}" > /tmp/result.json
   return "$rc"
 }
+# <<<REPLAY:reviewer-codex-invoke<<<
 # Go-served review: capture the input state snapshot BEFORE the review runs (homelab#424).
 [ "${GO_SERVED:-0}" = "1" ] && record_review_state
 if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
