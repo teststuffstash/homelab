@@ -548,6 +548,9 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/superseded-cancel-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/two-lanes-two-picks` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `reviewer-codex-result/log-missing` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-result/turn-completed` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-result/turn-failed` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-create-refusal/already-exists` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-create-refusal/forbidden` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-currency/behind-proceeds` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
@@ -567,6 +570,7 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-mcp-prep/absent` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/present` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-optout/reviewer-optout` | suite | - | `-` | - |
+| `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-fallback` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-go` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/go` | actions | - | `agents/reviewer-session.sh` | - |

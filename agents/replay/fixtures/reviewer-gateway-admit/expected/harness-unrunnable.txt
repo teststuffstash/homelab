@@ -1,9 +1,9 @@
 CALL kubectl -n platform-agents get pod reviewer-homelab-42-0a1b2c3d --ignore-not-found -o jsonpath={.status.phase}
 CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions?task=review-homelab-42 [auth: Bearer fake-caller-token-projected]
-CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"reviewer","task":"review-homelab-42","round":1,"harness":"claude","bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"reviewer-homelab-42-0a1b2c3d"}}
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"reviewer","task":"review-homelab-42","round":1,"bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"reviewer-homelab-42-0a1b2c3d"}}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/89abcdef [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): released 89abcdef
-OUT GW_SESSIONS='' MODEL='sonnet' MODEL_RAIL='' GO_SERVED=0
+OUT GW_SESSIONS='' MODEL='sonnet' MODEL_RAIL='' GO_SERVED=0 REVIEW_HARNESS='claude'
 OUT AGENT_ROUTER='' _router_adopted='' GW_PULL_PRELUDE set: no
 OUT LABEL:
 OUT POD LLM ENV:
@@ -12,6 +12,6 @@ OUT           value: "http://openrouter-proxy.agent-egress.svc.cluster.local:808
 OUT         - name: ANTHROPIC_AUTH_TOKEN
 OUT           value: "ref:agent-coordinator/coordinator-claude"
 OUT MOUNT:none VOLUME:none
-ERR → gateway(sessions): defer — [dispatch-unusable: harness 'codex' (this launcher runs claude)] retry_after=?s — FAIL CLOSED, releasing and not dispatching.
+ERR → gateway(sessions): defer — [dispatch-unusable: harness 'opencode' (this launcher runs claude|codex)] retry_after=?s — FAIL CLOSED, releasing and not dispatching.
 ERR WARN gateway admission refused rc=3 — old-proxy fallback
 RC 0
