@@ -62,6 +62,13 @@ def build(pull_request, author, labels, review_decision, comments, fault) -> Wor
     elif comments == "a ruling, then five rides":
         _ruling(w, "2026-11-09T00:30:00Z")
         _rides(w)
+    elif comments.startswith("five rides, then a `blocked-on: "):
+        _rides(w)
+        w.add(COMMENTS, (), copy_of=0, changes={("created_at",): "2026-11-09T06:00:00Z", ("body",): ticks(comments)[0]})
+    elif comments.startswith("a `blocked-on: "):
+        w.set(COMMENTS, (0, "body"), ticks(comments)[0])
+        if comments.endswith(", then an answer"):
+            w.add(COMMENTS, (), copy_of=0, changes={("created_at",): "2026-11-08T11:00:00Z", ("body",): "An answer."})
     else:
         assert comments in ("as recorded", "—"), comments
     if fault in FAULTS:

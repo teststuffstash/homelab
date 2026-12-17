@@ -116,7 +116,7 @@ def old_decision(case: Case, stream: bytes) -> str | None:
         if any(ln.startswith(pre + start.format(n=n)) for ln in lines):
             return decision
     for ln in lines:
-        if ln.startswith(("OUT UNIT ", "OUT ORPHAN ")) and (f"pr-{n}" in ln or re.search(rf"PR #{n}(?!\d)", ln)):
+        if ln.startswith(("OUT UNIT ", "OUT ORPHAN ")) and (re.search(rf"pr-{n}(?!\d)", ln) or re.search(rf"PR #{n}(?!\d)", ln)):
             return None
     return "no line"
 
@@ -179,6 +179,8 @@ def new_decision(case: Case, run) -> str | None:
         return "unit"
     if out == f"report unarmed-major-rides-exhausted {REPO}#{n}\n":
         return "rides exhausted"
+    if re.fullmatch(rf"report unarmed-major-blocked-on {re.escape(REPO)}#{n} (human|issue=\d+|pr=\d+)\n", out):
+        return "blocked-on"
     return None
 
 
