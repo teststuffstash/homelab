@@ -1789,7 +1789,10 @@ if [ -n "${RECIPE:-}" ]; then
     # the pod IS the sandbox, as for claude's --dangerously-skip-permissions. MCP (#1041): the stack knob
     # rides as CODEX_MCP_URL in the seam's env — agent-codex appends `[mcp_servers.stack-mcp] url` to the
     # provider block it renders (agent-runtime#180); no knob = no env = no block.
-    codex) RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${MCP_CODEX_ENV}agent-codex --dangerously-bypass-approvals-and-sandbox 'Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: '${ISSUE_N}'.'";;
+    # </dev/null: the opencode class above — `codex exec` reads a non-tty stdin as extra prompt input
+    # ("Reading additional input from stdin...") and waits for an EOF the pod's open pipe never sends
+    # (homelab#4657: two 4h timeouts on #4642).
+    codex) RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${MCP_CODEX_ENV}agent-codex --dangerously-bypass-approvals-and-sandbox 'Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: '${ISSUE_N}'.' </dev/null";;
   esac
   # <<<REPLAY:harness-run-cmd<<<
 fi
