@@ -1,0 +1,228 @@
+"""The scan's `unarmed-major` replay family as a ruled comparison against the `unarmed-major` entry (`SCAN-CLAUSE-PR`).
+
+Old: each fixture directory (`mode: actions`) replayed through the adapter (`replay.run_actions_case`).
+New: `python -m scan_island.scan.prs.unarmed_major teststuffstash/homelab --facts <file>` run by `World.run` on the
+recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`: the list entry is
+a copy of #3147's — recorded un-armed, base `master` — with the case entry's number, review decision, author login and
+labels (each a copy of #3557's recorded label with the case's name), and the comments read carries the comments of the
+case's PR view (`lift_comments`). The facts file names no live worker and no item session.
+The cases are the directories whose one pull request is an un-armed `major` (the entry's scope); the family's
+`deps-review` and `automerge` directories are the unit's classes the entry does not build yet (SCAN-CLAUSE-PR's `Not
+built` list), and `lane-item` is a dispatch case.
+The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import sys
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from .compare import _provenance_text
+from .compare import parse_rulings as _parse_rulings
+from .compare_scan_pr_changes_requested import DIFFERS, NO_ONE, NotLifted, Result, lift_comments
+from .replay import FIXTURES, ReplayRed, run_actions_case
+from .world import WORLDS, UnrecordedCall, World, parse_provenance
+
+REPO = "teststuffstash/homelab"
+RULINGS_DIR = Path(__file__).resolve().parent / "comparison"
+FAMILY = FIXTURES / "unarmed-major"
+DIRECTORIES = (
+    "blocked-on-human",
+    "content-push-rearms",
+    "cr-emits",
+    "debounced",
+    "files-unreadable",
+    "heartbeat-debounced",
+    "noop-ride-arbitrates",
+    "rebase-debounced",
+    "rejudge-rearms",
+    "settling-held",
+    "settling-unreadable-age",
+)
+FLOOR = 11
+NEW = [sys.executable, "-m", "scan_island.scan.prs.unarmed_major", REPO]
+RULINGS_NAME = "unarmed-major.rulings"
+
+
+@dataclass(frozen=True)
+class Case:
+    directory: str
+    number: int
+
+    @property
+    def name(self) -> str:
+        return f"{self.directory}/{self.number}"
+
+    @property
+    def dir(self) -> Path:
+        return FAMILY / self.directory
+
+
+def _pr_list(directory: str) -> list[dict]:
+    return json.loads((FAMILY / directory / "world" / "gh" / "pr-list.json").read_text("utf-8"))
+
+
+def family_cases() -> list[Case]:
+    return [Case(d, e["number"]) for d in DIRECTORIES for e in _pr_list(d)]
+
+
+CASES = family_cases()
+
+
+def rulings_file() -> Path:
+    return RULINGS_DIR / RULINGS_NAME
+
+
+def load_rulings() -> dict[str, tuple[str, str]]:
+    f = rulings_file()
+    return _parse_rulings(f.read_text("utf-8"), {c.name for c in CASES}, f.name)
+
+
+def family_entry(case: Case) -> dict:
+    [e] = [x for x in _pr_list(case.directory) if x["number"] == case.number]
+    return e
+
+
+def family_view(case: Case) -> dict | None:
+    f = case.dir / "world" / "gh" / f"pr-view-{case.number}.json"
+    return json.loads(f.read_text("utf-8")) if f.is_file() else None
+
+
+# ── the old side ─────────────────────────────────────────────────────────────────────────────────────
+
+
+OLD_LINES = (
+    ("⏳ unarmed-major held — PR #{n} is blocked-on: ", "blocked-on"),
+    ("⏳ unarmed-major DEBOUNCED — PR #{n}:", "debounced"),
+    ("⏳ unarmed-major SETTLING — PR #{n}:", "settling"),
+    ("⚠ unarmed-major RIDES EXHAUSTED → agent/arbitrate: PR #{n} ", "rides exhausted"),
+    ("⚠ unarmed-major RIDE CHANGED NOTHING → agent/arbitrate: PR #{n} ", "ride changed nothing"),
+)
+
+
+def old_decision(case: Case, stream: bytes) -> str | None:
+    lines = stream.decode().splitlines()
+    n = case.number
+    pre = "OUT ORPHAN [homelab] "
+    if f"OUT UNIT unarmed-major|homelab|pr-{n}" in lines:
+        return "unit"
+    for start, decision in OLD_LINES:
+        if any(ln.startswith(pre + start.format(n=n)) for ln in lines):
+            return decision
+    for ln in lines:
+        if ln.startswith(("OUT UNIT ", "OUT ORPHAN ")) and (f"pr-{n}" in ln or re.search(rf"PR #{n}(?!\d)", ln)):
+            return None
+    return "no line"
+
+
+# ── the lift ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def lift(case: Case, tmp: Path) -> World:
+    rec = WORLDS / "pr-board"
+    prov = parse_provenance((rec / "provenance.yaml").read_text("utf-8"))
+    assert prov["repo"] == REPO
+    list_read = next((r for r in prov["reads"] if r["argv"][:2] == ["pr", "list"]), None)
+    comments_read = next((r for r in prov["reads"] if r["argv"] == ["api", f"repos/{REPO}/issues/3147/comments?per_page=100"]), None)
+    if list_read is None or comments_read is None:
+        raise NotLifted("the recorded world pr-board holds no `pr list` read or no comments read of #3147")
+    rec_list = json.loads((rec / list_read["file"]).read_text("utf-8"))
+    [rec_entry] = [e for e in rec_list if e["number"] == 3147]
+    [label] = next(e for e in rec_list if e["number"] == 3557)["labels"]
+    rec_comment = json.loads((rec / comments_read["file"]).read_text("utf-8"))[0]
+
+    out = tmp / "lifted" / "pr-board"
+    out.mkdir(parents=True)
+    e = family_entry(case)
+    element = copy.deepcopy(rec_entry)
+    for k in ("number", "reviewDecision"):
+        element[k] = copy.deepcopy(e[k])
+    element["author"] = None if e["author"] is None else {**element["author"], "login": e["author"]["login"]}
+    element["labels"] = [{**copy.deepcopy(label), "name": lb["name"]} for lb in e["labels"]]
+    if e.get("autoMergeRequest") is not None:
+        raise NotLifted("the case's pull request is armed; #3147, the copy, is recorded un-armed")
+    (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
+    view = family_view(case)
+    listed = [] if view is None else view.get("comments", [])
+    (out / "lifted.comments.json").write_text(json.dumps(lift_comments(rec_comment, listed), ensure_ascii=False) + "\n", "utf-8")
+    reads = [
+        {"argv": list(list_read["argv"]), "file": "lifted.list.json", "auth": "token"},
+        {"argv": ["api", f"repos/{REPO}/issues/{case.number}/comments?per_page=100"], "file": "lifted.comments.json", "auth": "token"},
+    ]
+    (out / "provenance.yaml").write_text(_provenance_text({"world": "pr-board", "repo": REPO, "reads": reads, "writes": []}), "utf-8")
+    return World("pr-board", root=out.parent)
+
+
+# ── the new side ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def new_run(case: Case, tmp: Path, subject: Sequence[str] | None = None):
+    facts = tmp / "facts.json"
+    facts.write_text(json.dumps(NO_ONE))
+    return lift(case, tmp).run([*(subject or NEW), "--facts", str(facts)])
+
+
+def new_decision(case: Case, run) -> str | None:
+    if run.rc != 0:
+        return None
+    n = case.number
+    out = run.stdout
+    if out == "":
+        return "no line"
+    if re.fullmatch(rf"unit unarmed-major\|homelab\|pr-{n} \S+\n", out):
+        return "unit"
+    if out == f"report unarmed-major-rides-exhausted {REPO}#{n}\n":
+        return "rides exhausted"
+    return None
+
+
+# ── the result ───────────────────────────────────────────────────────────────────────────────────────
+
+
+def old_stream(case: Case) -> tuple[bytes, bytes]:
+    return run_actions_case(case.dir)
+
+
+def compare(case: Case, subject: Sequence[str] | None = None) -> Result:
+    try:
+        stream, expected = old_stream(case)
+    except ReplayRed as e:
+        return Result(case, None, None, f"the old member did not replay: {e}")
+    if stream != expected:
+        return Result(case, None, None, "the old member's stream is not its expected/actions.txt")
+    old = old_decision(case, stream)
+    if old is None:
+        return Result(case, None, None, "the old stream holds no decision")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        try:
+            run = new_run(case, tmp, subject)
+        except (NotLifted, UnrecordedCall) as e:
+            return Result(case, old, None, f"not lifted or unrecorded: {e}")
+    new = new_decision(case, run)
+    if new is None:
+        return Result(case, old, None, f"the new side exited {run.rc} or printed a line no decision reads: {run.stderr.strip()[:200]}")
+    return Result(case, old, new)
+
+
+def verdict(result: Result, ruling: tuple[str, str] | None) -> str | None:
+    """None when the case passes. A failed comparison never passes; a differing case needs a ruling whose reason starts
+    `decision differs:` and states both decisions as computed; a ruling for an equal case fails."""
+    if not result.decided:
+        return f"failed comparison (no ruling passes it): {result.failure}"
+    if not result.differs:
+        return None if ruling is None else f"ruling `{ruling[0]}` for a case that does not differ — remove it"
+    if ruling is None:
+        return f"unruled difference — rule it spec/old/new in {RULINGS_NAME}: {result.decision_text()}"
+    _, reason = ruling
+    if not reason.startswith(DIFFERS):
+        return f"the decisions differ ({result.decision_text()}) and the ruling's reason does not start `{DIFFERS}`"
+    if result.decision_text() not in reason:
+        return f"the ruling's reason does not state both decisions as computed: `{result.decision_text()}`"
+    return None
