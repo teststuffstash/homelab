@@ -1286,7 +1286,12 @@ $p"
   # the pod log. stdin is /dev/null: codex exec appends a piped stdin to the prompt.
   ( export WORKDIR="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)" RUN_LOG=/tmp/codex-run.jsonl
     [ -z "$mcp" ] || export CODEX_MCP_URL="$mcp"
-    agent-codex --dangerously-bypass-approvals-and-sandbox "$p" </dev/null | grep -v '^{'
+    # allow_login_shell=false: codex runs the model's commands in a LOGIN shell by default
+    # (codex-rs config `allow_login_shell`, default true @ rust-v0.175.0), and Debian's /etc/profile
+    # re-assigns PATH for uid 1000 — which would drop /tmp/verdict-pin from the front and let
+    # `gh pr review` file on whatever head exists at submit time (the homelab#3444 class). A non-login
+    # shell inherits this process's PATH, shim first.
+    agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox "$p" </dev/null | grep -v '^{'
     exit "${PIPESTATUS[0]}" )
   rc=$?
   codex_result_json /tmp/codex-run.jsonl "$rc" "${MODEL:-}" > /tmp/result.json
