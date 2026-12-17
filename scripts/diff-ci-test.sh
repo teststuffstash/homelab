@@ -13,10 +13,14 @@ unset GITHUB_BASE_REF GITHUB_REPOSITORY
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail=0; n=0
 
-# tree_with <path> <file>: a tree object holding only <path> = <file>'s content.
+# tree_with <path> <file> [<path> <file>…]: a tree object holding only each <path> = <file>'s content.
 tree_with() {
-  local blob; blob=$(git hash-object -w "$2")
-  GIT_INDEX_FILE="$T/idx" git update-index --add --cacheinfo "100644,$blob,$1"
+  local blob
+  while [ $# -ge 2 ]; do
+    blob=$(git hash-object -w "$2")
+    GIT_INDEX_FILE="$T/idx" git update-index --add --cacheinfo "100644,$blob,$1"
+    shift 2
+  done
   local tree; tree=$(GIT_INDEX_FILE="$T/idx" git write-tree); rm -f "$T/idx"
   printf '%s\n' "$tree"
 }
@@ -87,6 +91,58 @@ rc=0; out=$(PATH="$T/bin:$PATH" DIFF_CI_EGRESS_PROBE=false bash "$R/scripts/diff
 n=$((n+1)); [ "$rc" = 0 ] || { echo "diff-ci-test: FAIL [egress-loop] expected exit 0, got $rc: $out" >&2; fail=1; }
 n=$((n+1)); [ "$(printf '%s\n' "$out" | grep -c '^   SKIP (')" = 2 ] || { echo "diff-ci-test: FAIL [egress-loop] expected 2 loop SKIP lines, got: $out" >&2; fail=1; }
 n=$((n+1)); grep -q '^diff-ci: NOT RUN — egress: argocd-validate-pins component-check (' <<< "$out" || { echo "diff-ci-test: FAIL [egress-loop] no NOT RUN summary line, got: $out" >&2; fail=1; }
+
+# 9. agent-image deploy-pin PRs (homelab#4661's shape): the base copies are the working tree's pin
+#    files with today's coordinator tag rolled back to #4661's old one, on the same lines — so the
+#    head↔base diff is #4661's, whatever tag master carries when this runs.
+E=argocd/components/agent-images/images.env; K=argocd/components/agent-images/kustomization.yaml
+C=argocd/resources/agentstack/composition.yaml; G=argocd/resources/registry-cache/gc-mirrors.yaml
+cur=$(grep -m1 '^AGENT_COORDINATOR_IMAGE=' "$E" | sed 's/.*://')
+old='2026.12.14-gbefda72bb36c.54'
+[ -n "$cur" ] && [ "$cur" != "$old" ] || { echo "diff-ci-test: FAIL [pin-swap] cannot read a coordinator tag other than $old from $E" >&2; exit 1; }
+rollback() { sed "s#agent-coordinator:$cur\$#agent-coordinator:$old#; s#agent-coordinator, newTag: $cur }#agent-coordinator, newTag: $old }#" "$1"; }
+for f in "$E" "$K" "$C" "$G"; do
+  rollback "$f" >"$T/$(basename "$f").base"
+  cmp -s "$f" "$T/$(basename "$f").base" && { echo "diff-ci-test: FAIL [pin-swap] fixture rollback changed nothing in $f — re-aim it" >&2; exit 1; }
+done
+pinbase() { tree_with "$E" "$T/images.env.base" "$K" "$T/kustomization.yaml.base" "$C" "$T/${1:-composition.yaml.base}" "$G" "$T/gc-mirrors.yaml.base"; }
+# 9a. the exact four-file tag swap → the replays skip; the rows that do read the pins still run
+sel "$(pinbase)" "$E" "$K" "$C" "$G"
+is pin-swap clause-replay false
+is pin-swap manifest-lint true
+is pin-swap xr-render true
+# 9b. the same plus one non-pin line in composition.yaml → the replays run
+sed '0,/command: \["bash", "-lc"\]/s//command: ["bash", "-c"]/' "$T/composition.yaml.base" >"$T/c-extra"
+cmp -s "$T/c-extra" "$T/composition.yaml.base" && { echo "diff-ci-test: FAIL [pin-swap+line] fixture sed matched nothing" >&2; exit 1; }
+sel "$(pinbase c-extra)" "$E" "$K" "$C" "$G"
+is pin-swap+line clause-replay true
+# 9c. a pin line whose registry host changes (base on ghcr) → the replays run
+sed "s#^AGENT_COORDINATOR_IMAGE=registry\.teststuff\.net/#AGENT_COORDINATOR_IMAGE=ghcr.io/teststuffstash/#" "$T/images.env.base" >"$T/e-host"
+cmp -s "$T/e-host" "$T/images.env.base" && { echo "diff-ci-test: FAIL [pin-host] fixture sed matched nothing" >&2; exit 1; }
+sel "$(tree_with "$E" "$T/e-host")" "$E"
+is pin-host clause-replay true
+# 9d. a pin line added rather than swapped in place (the base lacks one) → the replays run
+awk -v o="agent-coordinator:$old" 'index($0,o) && !d {d=1; next} 1' "$T/composition.yaml.base" >"$T/c-less"
+sel "$(tree_with "$C" "$T/c-less")" "$C"
+is pin-added clause-replay true
+# 9e. a pin line moved: the base holds the two Component pins in the other order (separator kept,
+#     so the FU-328 layout fixture would still pass — but a move is not a swap) → the replays run
+python3 - "$T/kustomization.yaml.base" "$T/k-moved" <<'PY'
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+ci = next(i for i, l in enumerate(lines) if "name: registry.teststuff.net/agent-coordinator," in l)
+bi = next(i for i, l in enumerate(lines) if "name: registry.teststuff.net/agent-base," in l)
+lines[ci], lines[bi] = lines[bi], lines[ci]
+open(sys.argv[2], "w").write("\n".join(lines))
+PY
+sel "$(tree_with "$K" "$T/k-moved")" "$K"
+is pin-moved clause-replay true
+# 9f. base side unreadable (no copy in the base tree, no API fallback) → the replays run
+sel nope "$E" "$K" "$C" "$G"
+is pin-unreadable clause-replay true
+# 9g. a non-pin file under CLAUSE_PATHS beside the swap keeps the replays
+sel "$(pinbase)" "$E" "$K" "$C" "$G" agents/agent-session.sh
+is pin-swap+agents clause-replay true
 
 [ "$fail" -eq 0 ] || exit 1
 echo "diff-ci-test: ok ($n assertions over the --ci-outputs selection)"
