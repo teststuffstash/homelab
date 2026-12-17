@@ -425,7 +425,7 @@ Legend: `docker_flag` = `--docker` (`passed`; `not passed`); `claim_read` = the 
 | a footprint that reaches a Docker path | launcher-vars | not passed | answers | `false` | `["gateway/**", "docker/arc-runner"]` | issue-4300 | on | `gateway/src/gateway/app.py` | reaches | yes | x-line-yes |
 | a footprint that reaches no Docker path | launcher-vars | not passed | answers | (not declared) | `["gateway/**", "docker/arc-runner"]` | issue-4300 | on | `docs/runbook.md` | reaches none | no | `x-line-not-reached: gateway/**, docker/arc-runner` |
 | an issue that declares no Touches ⚖ | launcher-vars | not passed | answers | (not declared) | `["gateway/**"]` | issue-4300 | on | (not declared) | — | yes | x-line-yes |
-| a Docker path outside the grammar | launcher-vars | not passed | answers | (not declared) | `["gateway/**", "../etc"]` | issue-4300 | on | `gateway/src/gateway/app.py` | reaches | no | x-line-no |
+| a Docker path outside the grammar ⚖ | launcher-vars | not passed | answers | (not declared) | `["gateway/**", "../etc"]` | issue-4300 | on | `gateway/src/gateway/app.py` | reaches | no | x-line-no |
 | a Docker path that is not a string | launcher-vars | not passed | answers | (not declared) | `["gateway/**", 7]` | issue-4300 | on | `docs/runbook.md` | reaches none | no | `x-line-not-reached: gateway/**` |
 | Docker paths that are not a list | launcher-vars | not passed | answers | (not declared) | `"gateway/**"` | issue-4300 | on | `gateway/src/gateway/app.py` | — | no | x-line-no |
 | a research task on a claim with Docker paths ⚖ | launcher-vars | not passed | answers | (not declared) | `["gateway/**"]` | research-4300-fanout | on | — | — | no | x-line-no |
