@@ -423,7 +423,7 @@ MUTATIONS = {
     "callers absent": lambda d: d.pop("callers"),
 }
 DEPLOYED = "argocd/resources/agent-gateway/policy.json"
-DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the oracle workbench prober, the specs-review tick, "
+DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the oracle workbench prober, the specs-review tick, "
                  "the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge")
 SHAPE_ROWS = [
     pytest.param("policy-default", "callers key system:serviceaccount:platform-agents:*", "PolicyError", id="a caller key that is not a ServiceAccount username refuses the load"),

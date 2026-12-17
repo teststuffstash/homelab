@@ -1311,9 +1311,11 @@ same strip `agents/agent-session.sh` performs today. `context_tokens` is the har
 launcher hands the CLI: on the Go rail it is the Go catalog's `context` for the wire model (models.dev's
 `limit.context` under the console's overlay — [GW-CATALOG-GO](catalog.md#gw-catalog-go) ruling 5: the
 vendor's fact lives in the snapshot, and a policy `context_tokens` entry for an `opencode-go/*` model
-refuses the load, so a stale hand copy can never shadow the catalog); on every other rail it is the
+refuses the load, naming `context_tokens`, so a stale hand copy can never shadow the catalog); on every other rail it is the
 policy's declared per-model window (the openrouter rail has no catalog context yet). `null` is "no
 catalog row" / "not declared", never a guess.
+
+In `policy-default` the worker's rails are `[opencode, openrouter]` at tier `standard`, the reviewer's `[anthropic, opencode]` at tier `heavy`; a tier that names a list takes its head. The tiers read here: anthropic heavy `[claude/sonnet, claude/opus]`; opencode standard `opencode-go/deepseek-v4.1-flash`, heavy `opencode-go/claude-haiku-5-5`; openrouter standard `deepseek/deepseek-v4-flash`, heavy `deepseek/deepseek-v4.1-flash`. opencode names the model `gateway/<bare id>` (its provider key is `gateway`).
 
 **`codex`** ([world](../glossary.md#world) `policy-codex`; the deployed rail lit 2026-10-22, every role lists it since 2026-10-23): the pinned CLI reads its provider from
 config, not from env — observed with codex-cli 0.161.0 (`experiments/codex-rail/compat.py`):
@@ -1326,7 +1328,7 @@ only var the CLI itself reads is the `env_key` one, the token. The compat harnes
 that block from a real dispatch answer; its run is recorded under [§Evidence outside CI](#evidence-outside-ci).
 
 Legend, every env table: `value?` = the var's value in the dispatch's `env` (`the session token` = equal
-to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway.
+to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway; its anthropic-dialect path is `/anthropic`, its openai-dialect path `/openai/v1`.
 
 #### The claude env
 
@@ -1377,6 +1379,8 @@ A prober with `harness: codex`, on fresh headroom.
 
 Legend: `present?` = the env's keys, in order; `absent?` = names and prefixes (`X_*`) no key matches.
 
+The env's keys are written in this order: claude `ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL`; goose `OPENAI_BASE_URL, OPENAI_API_KEY, GOOSE_PROVIDER, GOOSE_MODEL`; codex `OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL`.
+
 | description | world | harness | present? | absent? |
 |---|---|---|---|---|
 | claude's env is exactly three vars | policy-default | claude | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL | ANTHROPIC_API_KEY, OPENAI_*, OPENROUTER_* |
@@ -1396,6 +1400,8 @@ patterns would catch. Legend: `credential_shaped_values?` = how many values are 
 | no env value is a real key | policy-default | claude, claude on Go, opencode, goose | 0 |
 
 #### context_tokens
+
+`policy-default` declares `context_tokens` for `deepseek/deepseek-v4.1-flash` (163840) and for no other model; its Go catalog gives `deepseek-v4.1-flash` a `context` of 1000000. An opencode-rail admission whose wire model has no Go catalog row defers with reason `not-in-catalog`.
 
 Legend: `world` `policy-default · catalog-retired` = the Go catalog refreshed against the fake vendor
 without `deepseek-v4.1-flash`; `context_tokens?` = the dispatch's, or the catalog read for the wire
@@ -1478,13 +1484,13 @@ one data-plane request that the `upstream-ok` fake answers 200 with a usage of 7
 *The pod pulls its own env through `POST /sessions/{id}/env`; the launcher never holds the session token* (operator ruling
 2026-10-17, FU-270). A `POST /sessions` body may carry **[`bind`](../glossary.md#bind)`: {namespace, serviceaccount, pod?}`**
 — the identity of the pod the launcher is about to create. A bound `dispatch` carries **no
-credential**: `session.id`, `session.expires_at`, `rail`, `harness`, `model`, `context_tokens`,
+credential**: `decision`, `session.id`, `session.expires_at`, `rail`, `harness`, `model`, `context_tokens`, `rail_choice`,
 plus `env_keys` (the NAMES of the env [GW-SESSIONS-ENV](#gw-sessions-env) would have handed over,
 in its order) and `pull_url` (`<this gateway>/sessions/{id}/env`) — no `session.token`, no `env`.
 ⚖ `context_tokens` and `session.expires_at` stay in the bound answer: neither is a credential, and
 the launcher reads both (the harness's context window, the TTL it reports); the env's model
 *values* do not — the launcher has `model`, the pod gets the wire names in its pulled env.
-The token does not exist yet: the row holds an unminted placeholder no token hashes to. **Without
+The token does not exist yet: the row holds the placeholder `unminted:<id>`, which no token hashes to. **Without
 `bind` the answer is byte-for-byte GW-SESSIONS-ENV's** — the specs reviewer's launcher depends on it.
 Which namespaces a caller may bind is the policy's `callers` entry for it ([GW-SESSIONS-AUTH](#gw-sessions-auth)):
 the bind is no longer the caller's word alone.
@@ -1496,6 +1502,7 @@ that audience, names the user `system:serviceaccount:<bind.namespace>:<bind.serv
 and — when the bind names a pod — carries the extra `authentication.kubernetes.io/pod-name`
 equal to exactly that pod. Then it **mints the token** (GW-SESSIONS-TOKEN's shape; only the
 sha256 is stored) and answers `{id, expires_at, env}`, the `env` exactly GW-SESSIONS-ENV's.
+The minted token rides the data plane as any session token: each request is counted on the row's `requests`.
 The checks run in a fixed order — the id (404 `session-not-found`), the identity (403
 `pull-identity-refused`; a review the API cannot answer is 503 `tokenreview-transient`,
 retriable — also when the API refuses the GATEWAY's review with 401/403 ⚖: that is the gateway's own
@@ -1521,6 +1528,7 @@ so a codex harness can point that command at this endpoint after its initial ful
 
 Legend, this rule: `platform-agents/agentstack-worker/fixer-1` = `bind: {namespace: platform-agents,
 serviceaccount: agentstack-worker, pod: fixer-1}`; `«id»` = the session's id.
+`http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway (`…` in a cell). In `policy-default` the env GW-SESSIONS-ENV hands over is, in order: worker · opencode (rail opencode) `OPENCODE_CONFIG_CONTENT` (`baseURL` `…/openai/v1`, `model` `gateway/deepseek-v4.1-flash`); reviewer · claude (rail anthropic) `ANTHROPIC_BASE_URL` `…/anthropic`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` `sonnet`; worker · goose · openrouter `OPENAI_BASE_URL` `…/openai/v1`, `OPENAI_API_KEY`, `GOOSE_PROVIDER` `openai`, `GOOSE_MODEL` `deepseek/deepseek-v4-flash`.
 
 #### The bound answer
 
@@ -1546,7 +1554,7 @@ Legend: `role` / `harness` / `rail` = the body's, bound to fixer-1; `env_keys?` 
 
 #### A malformed bind
 
-A bind without a `serviceaccount`, or whose `namespace` is not a DNS label, is the body's 400.
+A bind without a `serviceaccount`, or whose `namespace` is not a DNS label, is the body's 400 `malformed-body`.
 
 | description | world | bind | status? | code? |
 |---|---|---|---|---|
@@ -1634,7 +1642,7 @@ answering the bound identity for the pod's token and `pod-name fixer-2` for a se
 
 | description | world | sequence | status? | code? |
 |---|---|---|---|---|
-| a second pull by the same pod is refused ⚖ | policy-default · upstream-ok | pull, pull again (the same identity) | 409 | env-already-delivered |
+| a second pull by the same pod is refused ⚖ | policy-default | pull, pull again (the same identity) | 409 | env-already-delivered |
 | a second pull by another pod is refused by identity first ⚖ | policy-default | pull, then a pull whose token reviews as pod-name fixer-2 | 403 | pull-identity-refused |
 | a released session is refused as the data plane refuses it | policy-default | DELETE, then pull | 401 | session-released |
 | an expired session is refused as the data plane refuses it | policy-default | the clock past expires_at, then pull | 401 | session-expired |
@@ -1663,7 +1671,7 @@ rail slot, and from that moment the token is refused on the data plane with 401
 `session-released`. An expired session is refused with 401 `session-expired` without any
 DELETE, and its slot counts as free. Release is idempotent — a second DELETE answers 200 with the
 same `released_at`. ⚖ A DELETE of an already expired session stamps `released_at` too, but the data
-plane keeps saying `session-expired`: expiry is the older fact.
+plane keeps saying `session-expired`: expiry is the older fact. A `DELETE` whose id names no session is 404 `session-not-found`.
 
 #### Release and expiry
 
@@ -1730,7 +1738,7 @@ row says otherwise); the pass is the reaper's, the app's background loop in prod
 #### The reaper pass
 
 Legend: `session` = how it was admitted (`bound, pulled by fixer-1` = bound to `platform-agents/agentstack-worker/fixer-1`
-and pulled by a token the TokenReview names pod `fixer-1`, uid `uid-1`; `unbound, the caller's token
+and pulled by a token the TokenReview names pod `fixer-1`, uid `uid-1`; `bound, never pulled` = bound to `platform-agents/agentstack-worker/fixer-1`, no pull made; `unbound, the caller's token
 pod-bound to specs-review-tick` = admitted by the specs reviewer with a token naming that pod, uid
 `uid-c`; `minted` = a caller token with no pod extra); `pods_api` = the pods API's answer for that pod
 (`—` = no pod to ask for); `calls?` = the pods API calls the pass made.
@@ -1802,7 +1810,7 @@ flowchart LR
 `GET /sessions/{id}`, `DELETE /sessions/{id}` and `GET /sessions?task=` carries **`Authorization:
 Bearer <the caller's projected ServiceAccount token>`**, audience **`agent-gateway`**. The gateway reviews it through the
 **same** TokenReview path as [the env pull](#gw-sessions-pull) (`TokenReviewer`, `spec.audiences:
-[agent-gateway]`, one implementation) and reads the reviewed username,
+[agent-gateway]`, one implementation, one review per call, sent with the gateway's own ServiceAccount token) and reads the reviewed username,
 `system:serviceaccount:<ns>:<sa>`, as the caller. The policy's **`callers`** map, keyed by that
 username, says what the caller may ask for: its admissions' `stacks` and `roles`, and the
 `bind_namespaces` a [`bind`](../glossary.md#bind) may name. Exact values only, every key required, a
@@ -1811,10 +1819,10 @@ or role the policy does not hold. So a wildcard can never be
 written. The caller is stored on the session row (`caller`, returned by `GET`), and `GET` / `DELETE`
 belong to that caller. ⚖ A row stored with no caller (admitted with no bearer under `observe`) has no
 owner to check against: any listed caller may read it and may release it. The env pull is NOT caller-checked here: its caller is the bound pod, which
-GW-SESSIONS-PULL checks against the bind.
+GW-SESSIONS-PULL checks against the bind, and a served pull answers `{id, expires_at, env}`.
 
 **`GET /sessions?task=<exact task key>`** (route `list`, FU-270 (b)) is the [judge](../glossary.md#judge)'s
-lookup: `{"sessions": [<the GET /sessions/{id} row, `outcome` included>…]}`, ordered by
+lookup: `{"sessions": [<the GET /sessions/{id} row — `caller`, `state` (`active` | `released` | `expired`), `bind` and `outcome` included>…]}`, ordered by
 `created_at`, released and expired sessions INCLUDED — a judge reads a verdict's fate after
 release ([GW-SESSIONS-OUTCOME](#gw-sessions-outcome)). A missing or empty `task` is 400
 `malformed-body`. ⚖ Visibility is GET's owner rule, never a refusal: a caller whose entry says
@@ -1826,16 +1834,15 @@ never a 403, since a list reveals nothing. The caller check is every control-pla
 403 / 503 under `enforce`; counted under `observe`, `{route="list"}`).
 
 ⚖ The checks run in a fixed order (an alternative would read the body first, or answer 404 before the caller check): the caller's token (401 / 503), its `callers` entry (403
-`caller-unknown`), the body (400, as [GW-SESSIONS-ADMIT](#gw-sessions-admit)), then the body against
-the entry: stack, role, bind namespace (403, one code each). For `GET` / `DELETE` the order is the
-token, the entry, the id (404), the owner (403 `caller-not-owner`). A caller without a valid token
+`caller-unknown`), the body (400 `malformed-body`, as [GW-SESSIONS-ADMIT](#gw-sessions-admit)), then the body against
+the entry: stack, role, bind namespace (403 `caller-stack-denied`, `caller-role-denied`, `caller-bind-denied`). For `GET` / `DELETE` the order is the
+token, the entry, the id (404 `session-not-found`), the owner (403 `caller-not-owner`). A caller without a valid token
 therefore learns nothing about a body or an id.
 
 **`control_plane_auth`** is the rollout knob. ⚖ It and `callers` are REQUIRED in the policy: a policy silent about its callers must not default to "anyone" (or to `observe`). **`enforce`**: a call with no
 bearer, or one the review does not authenticate for audience `agent-gateway`, is 401
 `caller-unauthenticated`; a review the API cannot answer is 503 `tokenreview-transient` with
-`retry-after: 5`, as on the pull. **`observe`**: that same call is **admitted**. The gateway writes one log line naming the
-route and the reason, and counts it on
+`retry-after: 5`, as on the pull. **`observe`**: that same call is **admitted**. The gateway writes one log line, `control-plane: <route> unauthenticated (<reason>) — ADMITTED under control_plane_auth=observe`, and counts it on
 **`gateway_control_plane_unauthenticated_total{route,reason}`** ([GW-METRICS](metrics.md#gw-metrics)).
 It counts in both modes. The deployed policy ran in `observe` until every caller sent its token
 and the series stayed flat, then flipped to `enforce` (2026-10-17); `observe` stays the rollback knob. ⚖ **A VALID token is checked against `callers`
@@ -1974,7 +1981,7 @@ Legend: `policy` = the one change to `policy-default`'s control-plane keys, or t
 | a caller entry missing a key refuses the load | policy-default | the platform loop without bind_namespaces | PolicyError |
 | a policy without control_plane_auth refuses the load ⚖ | policy-default | control_plane_auth absent | PolicyError |
 | a policy without callers refuses the load ⚖ | policy-default | callers absent | PolicyError |
-| the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
+| the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
 
 The deployed entries are today's in-cluster callers, named by the SA they run as, and the deployed
 row holds exactly: `system:serviceaccount:platform-agents:agentstack-loop` (stacks `[platform]`, roles
@@ -2045,6 +2052,8 @@ deploy-revert chain's judge step (`agents/coordinator/deploy-revert-argo.yaml`, 
 
 #### What the log says
 
+A dispatch's log line names its caller as `caller=<username>`, never the presented token.
+
 Legend: `lines?` = how many log lines of the call name the route (`—` = not counted); `holds?` = a
 fragment some log line of the call holds; `never_holds?` = a value no line holds.
 
@@ -2090,12 +2099,12 @@ class again is a replay (200, `replay: true`, nothing new stored); a different c
 reporter is 409 `outcome-conflict`; a judge's outcome is another reporter's and supersedes on
 `GET` (`outcome` = the latest). The checks run in a fixed order: the caller (401 `caller-unauthenticated` / 403 / 503), the
 id (404 `session-not-found`), owner or judge (403 `caller-not-owner`), the body (400), a judge-only class (403 `outcome-judge-only`), the
-window (409 `outcome-window-closed`), the reporter's earlier class (409 `outcome-conflict`). A body that is not `{class, subclass?, evidence?}` — no `class`, or a key outside the three — is 400 `malformed-body`. `evidence` is any JSON of at most 4096 bytes — a larger one is 400 `malformed-body` — and an `evidence` or `subclass` value a [GW-REDACT](#gw-redact) pattern matches is 400 `outcome-evidence-refused`, never stored.
+window (409 `outcome-window-closed`), the reporter's earlier class (409 `outcome-conflict`). A body that is not `{class, subclass?, evidence?}` — no `class`, or a key outside the three — is 400 `malformed-body`. `evidence` is any JSON of at most 4096 bytes — a larger one is 400 `malformed-body` — and an `evidence` or `subclass` value a [GW-REDACT](#gw-redact) pattern matches (a bearer value, `gws_…`, `sk-ant-oat…`, `sk-or-v1-…`, a JWT) is 400 `outcome-evidence-refused`, never stored.
 
 **Rounds ≠ strikes** ([model-routing.md §The design's three rules](../../../docs/agents/model-routing.md#the-designs-three-rules)):
 a logic failure, a reviewer's `CHANGES_REQUESTED` or CI red on the change, is a ROUND, owned by
 the consumer's round counter. It is **no class here**, and saying one is 400
-`outcome-class-unknown`. An infra or serving failure is a [STRIKE](../glossary.md#strike).
+`outcome-class-unknown`. An infra or serving failure is a [STRIKE](../glossary.md#strike). A `class` outside the vocabulary — a round's name included — is 400 `outcome-class-unknown`.
 
 #### The vocabulary — one home
 
@@ -2300,7 +2309,7 @@ unreachable — nothing is known about the ref). Resolved values are cached 300 
 Per rail: `anthropic` → `stacks.<stack>.anthropic_ref`, key `AUTH_TOKEN`; `openrouter` →
 `stacks.<stack>.openrouter_ref`, key `OPENROUTER_API_KEY`; `opencode` → the gateway's **own**
 mounted Secret (`agent-egress/opencode-go-key`, key `api-key`, env `OPENCODE_GO_API_KEY`) — no
-kube read, no per-stack ref. The precedent is the old proxy's `_resolve_ref` (homelab#1004
+kube read, no per-stack ref; an empty mount (`OPENCODE_GO_API_KEY` unset) is a definitive miss. The precedent is the old proxy's `_resolve_ref` (homelab#1004
 negative TTL, homelab#1620 transient class); RBAC is a Role per loop namespace granting `get`
 on secrets to the gateway SA. A definitive miss skips the rail on admission (`defer
 credential-unresolved` when it was the last) and refuses the data plane 401 `credential-unresolved`;
@@ -2366,6 +2375,8 @@ the line is written, whatever the call site passed — the precedent is the old 
 `_looks_like_credential`. A ref or a model id is not a credential and is logged verbatim
 (unverified — expected to be logged verbatim).
 
+The lines this rule reads: an upstream refusal logs `<code> <rail> <status>` (`upstream-auth openrouter 401`) and never the upstream body's text; a data-plane bearer that names no session logs `session-unknown`, never its value; a dispatch logs `id=<session id>`; a pull logs `env pulled id=<session id> by <the reviewed username>`; a refused pull logs its code (`pull-identity-refused`).
+
 #### What the log holds, and never holds
 
 Legend: `path` = the request path that writes the lines; `log_line_contains?` = a fragment some log
@@ -2377,7 +2388,7 @@ returned); `never_logged?` = fragments separated by `, `, none of which appears 
 | an upstream 401 body is summarised, not copied | policy-default · upstream-401 | upstream-401 on openrouter | upstream-auth openrouter 401 | LEAK, sk-ant-oat, invalid x-api-key |
 | a bad inbound header is logged by shape | policy-default | Authorization: Bearer notatoken | session-unknown | notatoken |
 | a dispatch line names the session id, never the token | policy-default | POST /sessions | id=… | gws_ |
-| a pull line names the session and the identity, never either token | policy-default | a bound dispatch, then its pull | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
+| a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
 | a refused pull never logs the presented token | policy-default | a pull whose token reviews as another ServiceAccount | pull-identity-refused | eyJ |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
