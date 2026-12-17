@@ -16585,3 +16585,21 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   devbox-search caches (bot r1: nix Deployment name in the description, fixed; live 21:2xZ, probe rate 0.15/s per
   cache, alerts clear after the rollout pending); #4629 the nginx-cache dashboard row. FU-332 parked (SERVICES.md
   `Watched by`, next week — token budget).
+
+- **2026-12-17 (primary seat) — anthropic latched; codex onto the reviewer (#4659).** Read at 17–18Z: anthropic
+  7d 0.96 (latch 0.95 from ~08Z); Go weekly 0.87 > its 0.80 headroom ceiling; codex 7d 1 %. 72 coordinator/reviewer
+  defers in 24 h — both launchers pinned `--harness claude`, so the gateway walk never reached codex; anthropic still
+  crept 0.95→0.96 through stale-reading admits (`reading_stale_s` 900 admits by design). #4656's worker went to
+  openrouter (`xiaomi/mimo-v2.6-flash`) because the one codex slot was held by #4642's worker. Landed: #4658
+  (codex `max_sessions` 1→3; candidates gpt-6.3-astra / 6.2-sol / 6.1-terra, each with a live `store:false` turn;
+  `codex-models` probe `client_version` 0.155.0→0.175.0 — at 0.155.0 the account hid every 6.1/6.2/6.3 id);
+  agent-coordinator#38 (codex 0.175.0 from agent-base's lock + `agent-codex`, operator-ordered admin merge) → pin #4661;
+  #4660 reviewer codex arm (seat-review r1 REQUEST_CHANGES: codex login shell could drop the verdict-pin PATH shim →
+  `-c allow_login_shell=false`; r2 APPROVE; admin-merged on the operator's word); #4663 diff-ci: an in-place
+  agent-image tag swap no longer selects the clause-replay suite (#4661: 622 s of a 644 s job; typical 1140–1270 s);
+  #4664 codex reviewer `model_reasoning_effort=medium` (armed at wind-down). FIRST CODEX REVIEW: #4656 20:00Z,
+  `rail=codex harness=codex model=codex/gpt-6.1-sol`, 76 s, APPROVE filed on the pinned head, transcripts uploaded;
+  76 reasoning tokens on 363k input, static (no tests run). An independent seat review (sonnet) also approved, and
+  additionally ran the 3 touched test files + checked the PR's ordering claim against the old member. Seen, open:
+  the codex tier lists still serve the 18:24Z derivation (a policy change re-derives only at the next catalog
+  refresh), so gpt-6.3-astra is not yet walked.
