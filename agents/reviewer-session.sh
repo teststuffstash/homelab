@@ -358,11 +358,13 @@ fi
 # Sensor in review-argo.yaml), and this launcher guards on the same stack name. Under it the /route
 # consult, the FU-188 shadow pin, the FU-088 latch and the Go failover ladder are all SKIPPED — the
 # gateway's admission walk IS the capacity answer and owns the model (GW-SESSIONS-ADMIT).
-#   • The FU-188 pin's CONSTRAINT is the gateway's to hold: the reviewer pod runs `claude` only, so
-#     the request names `harness: claude` (the walk keeps only anthropic-dialect cells — never an
-#     openrouter-rail model this pod cannot ride, the 2026-08-26 class) and policy roles.reviewer.rails
-#     lists no openrouter. Lost: a codex-first reviewer rail order (the operator's weekly knob) is
-#     not followed by this claude-only pod — the gateway defers instead.
+#   • The FU-188 pin's CONSTRAINT is the gateway's to hold: the request names NO harness, so the
+#     walk follows the role's rail order and the harness follows the picked cell (gateway/specs/
+#     endpoints/sessions.md §The harness follows the cell): an anthropic or Go cell → `claude`, a
+#     codex cell → `codex`. `--harnesses claude,codex` is what this pod runs — any other answer (an
+#     openai-only cell → opencode) fails closed in the helper. Policy roles.reviewer.rails lists no
+#     openrouter (never an openrouter-rail model this pod cannot ride, the 2026-08-26 class).
+#     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs `claude -p` or `agent-codex`.
 #   • Decorrelation from the author: the gateway has no family-exclusion input. Nothing regresses —
 #     the pin held /route at shadow, so decorrelate_from was computed and discarded (Goal #1769) —
 #     and the evidence stays: the author's served model is logged beside the admitted one.
@@ -375,6 +377,9 @@ fi
 # >>>REPLAY:reviewer-gateway-admit>>>
 . "${HERE}/gateway-admit.sh"
 GW_SESSIONS=""; REVIEW_GW_LABEL=""; GW_TOKEN_MOUNT=""; GW_TOKEN_VOLUME=""
+# The pod's harness: claude everywhere but a gateway dispatch that names codex (never read off a
+# refused admission — gw_admit sets GW_HARNESS before its usability check).
+REVIEW_HARNESS="claude"
 REVIEW_LLM_ENV='        - name: ANTHROPIC_BASE_URL
           value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
         - name: ANTHROPIC_AUTH_TOKEN
@@ -437,13 +442,15 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
       # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
       # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
       gw_admit --stack platform --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
-        --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness claude --harnesses claude --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
+        --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
     fi
     case "$_gw_rc" in
       0)
         GW_SESSIONS=1; trap 'gw_release' EXIT
+        REVIEW_HARNESS="$GW_HARNESS"
         echo "→ gateway(sessions): reviewer served ${GW_MODEL}; author's served model ${DECORRELATE_FROM:-unknown} (evidence only — no family exclusion at the gateway; FU-188)"
-        # The pod's claude invocation model is the gateway's, rail prefix stripped (GW-MODEL-RESOLVE).
+        # The pod's harness invocation model is the gateway's, rail prefix stripped (GW-MODEL-RESOLVE);
+        # a codex ride reads CODEX_MODEL from its pulled env (agent-codex) — MODEL is then a label.
         MODEL="$GW_WIRE_MODEL"; MODEL_RAIL="$GW_RAIL"; GO_SERVED=0
         [ "$GW_RAIL" = "opencode" ] && GO_SERVED=1
         # The skipped region: no /route consult (AGENT_ROUTER=off) and no FU-088 latch / Go ladder
@@ -1169,13 +1176,23 @@ upload_transcripts() {
   jq -n --arg role reviewer --arg project "$PROJECT" --arg task "$TASK_KEY" --arg issue "${ISSUE:-}" \
         --arg pr "$PR_NUMBER" --arg round "$REVIEW_ROUND" \
         --arg model "${MODEL:-}" --arg key coordinator-claude --arg pod "${HOSTNAME:-}" --arg rc "${RC_VAL}" \
+        --arg harness "${REVIEW_HARNESS:-claude}" \
         '{role:$role, project:$project, issue:$issue, pr:$pr, task:$task, round:($round|tonumber), model:$model,
           session_key:$key, pod:$pod, exit_status:($rc|tonumber? // $rc),
-          files:["result.json"], grafana_query:("{pod=\""+$pod+"\"}")}' > /tmp/manifest.json
+          files:["result.json"], grafana_query:("{pod=\""+$pod+"\"}")}
+         + (if $harness == "codex" then {harness:$harness} else {} end)' > /tmp/manifest.json
   [ -s /tmp/result.json ] && { s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/result.json "$P/result.json" || echo "transcripts: result.json upload FAILED (non-fatal)"; }
   find "$HOME/.claude/projects" -name '*.jsonl' 2>/dev/null | while read -r f; do
     s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "$P/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
   done
+  # A codex ride's transcript: the `exec --json` event stream (agent-codex's RUN_LOG) and the CLI's
+  # own rollout files ($CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl).
+  if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
+    { [ -s /tmp/codex-run.jsonl ] && echo /tmp/codex-run.jsonl
+      find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl*' 2>/dev/null; } | while read -r f; do
+      s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "$P/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
+    done
+  fi
   s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/manifest.json "$P/manifest.json" || echo "transcripts: manifest upload FAILED (non-fatal)"
   echo "transcripts: uploaded → $P"
 }
@@ -1193,15 +1210,97 @@ if ! printf '%s\n' "$UPLOADER" | bash -n /dev/stdin 2>/dev/null; then
   exit 1
 fi
 
-# The run tail: claude's result JSON goes to a file (not the live stream), the upload runs (its log
-# lines join the "preamble" the launcher passes through), and the result is cat'ed LAST so the
-# launcher's "JSON = from the first ^{ line" parse stays intact. Exit code stays claude's.
+# The run tail: the harness's result JSON goes to a file (not the live stream), the upload runs (its
+# log lines join the "preamble" the launcher passes through), and the result is cat'ed LAST so the
+# launcher's "JSON = from the first ^{ line" parse stays intact. Exit code stays the harness's.
+# REVIEW_HARNESS (the gateway's answer, claude everywhere else) picks the arm: claude writes its own
+# result object; the codex arm (review_codex) keeps codex's JSONL event stream OFF the pod log (a
+# `{` line there would end the launcher's preamble) and synthesizes a claude-shaped result object
+# from it (codex_result_json), so every reader below and in the launcher stays harness-blind.
 RUNPART=$(cat <<'SNIP'
 set +e
+# >>>REPLAY:reviewer-codex-result>>>
+# codex_result_json <codex exec --json log> <codex rc> <model> → ONE line: the fields the readers of
+# claude's `--output-format json` object take (subtype, is_error, result, num_turns, usage,
+# total_cost_usd), from codex's event stream (codex-rs exec_events.rs: thread.started, turn.completed
+# {usage}, turn.failed {error}, error, item.completed {item: {type: agent_message, text}}). The log
+# also carries agent-codex's stderr lines — anything not a JSON object is skipped. usage maps to
+# claude's split: codex's input_tokens INCLUDES cached_input_tokens, claude's excludes cache reads.
+# num_turns counts completed items (messages, commands, tool calls) — codex exec runs ONE turn.
+# total_cost_usd is null: codex computes no cost (a subscription rail). The raw sums ride codex_usage.
+codex_result_json() {
+  [ -r "${1:-}" ] && jq -cRn --argjson rc "${2:-1}" --arg model "${3:-}" '
+    [inputs | fromjson? | objects | select(.type | type == "string")] as $ev
+    | [$ev[] | select(.type == "turn.completed") | .usage // {}] as $u
+    | ($u | map(.input_tokens // 0) | add // 0) as $in
+    | ($u | map(.cached_input_tokens // 0) | add // 0) as $cached
+    | ($u | map(.output_tokens // 0) | add // 0) as $out
+    | ($u | map(.reasoning_output_tokens // 0) | add // 0) as $reason
+    | [$ev[] | if .type == "turn.failed" then (.error.message // "turn failed")
+               elif .type == "error" then (.message // "error") else empty end] as $fail
+    | ([$ev[] | select(.type == "item.completed" and .item.type == "agent_message") | .item.text // ""] | last // "") as $msg
+    | (($rc != 0) or ($fail | length > 0)) as $err
+    | {type: "result", subtype: (if $err then "error_during_execution" else "success" end), is_error: $err,
+       harness: "codex", model: $model,
+       session_id: ([$ev[] | select(.type == "thread.started") | .thread_id] | first // null),
+       result: (if $msg != "" then $msg else ($fail | join("; ")) end),
+       num_turns: ([$ev[] | select(.type == "item.completed")] | length),
+       total_cost_usd: null,
+       usage: {input_tokens: ([$in - $cached, 0] | max), output_tokens: $out, cache_read_input_tokens: $cached},
+       codex_usage: {input_tokens: $in, cached_input_tokens: $cached, output_tokens: $out, reasoning_output_tokens: $reason}}' \
+    "$1" 2>/dev/null \
+    || jq -cn --arg model "${3:-}" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "codex",
+       model: $model, result: "codex run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
+}
+# <<<REPLAY:reviewer-codex-result<<<
+# review_codex — the codex arm. agent-codex (the image's seam, agent-runtime agent-base/agent-codex)
+# renders $CODEX_HOME/config.toml from the pulled OPENAI_BASE_URL/CODEX_MODEL (+ CODEX_MCP_URL),
+# runs `codex exec --json` in $WORKDIR and tees the stream to $RUN_LOG. codex has no
+# --append-system-prompt-file: the rubric ($SYSFILE — the project rubric + lenses) is PREPENDED to
+# the prompt. /code-review is a claude skill codex lacks: that one instruction is rewritten to the
+# gh-API equivalent for this arm only (the claude prompt is untouched).
+review_codex() {
+  if ! command -v agent-codex >/dev/null 2>&1; then
+    echo "FATAL: the gateway admitted this review on the codex rail, but agent-codex is not on PATH in this image — no review runs (bump AGENT_COORDINATOR_IMAGE)" >&2
+    jq -cn --arg model "${MODEL:-}" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "codex",
+       model: $model, result: "agent-codex not on PATH", num_turns: 0, total_cost_usd: null, usage: {}}' > /tmp/result.json
+    return 127
+  fi
+  local p="$PROMPT" mcp="" pat rep rc
+  pat='run /code-review to find correctness bugs and post them as inline PR comments'
+  rep="read the whole diff (gh pr diff ${PR_NUMBER}) and the code around each change to find correctness bugs, and post each one as an inline PR comment (gh api repos/${REPO_SLUG}/pulls/${PR_NUMBER}/comments -f commit_id=\"\$(cat /tmp/reviewed-head)\" -f path=<file> -F line=<line> -f side=RIGHT -f body=<finding>)"
+  case "$p" in *"$pat"*) p="${p//"$pat"/"$rep"}";; *) echo "WARN: codex arm — the /code-review instruction was not found in the prompt; it rides unrewritten" >&2;; esac
+  if [ -s "${SYSFILE:-}" ]; then
+    p="SYSTEM INSTRUCTIONS — the project review rubric and the attached lenses. Follow them as system-level rules for this whole session.
+
+$(cat "$SYSFILE")
+
+---
+
+$p"
+  fi
+  [ -n "${MCP_FLAG:-}" ] && mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' /tmp/mcp-config.json 2>/dev/null)"
+  rm -f /tmp/codex-run.jsonl
+  echo "→ codex arm: agent-codex in $(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo) (model ${MODEL:-?}${mcp:+; mcp $mcp})"
+  # The JSONL stays in RUN_LOG; only agent-codex's non-JSON lines (its banner, codex's stderr) reach
+  # the pod log. stdin is /dev/null: codex exec appends a piped stdin to the prompt.
+  ( export WORKDIR="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)" RUN_LOG=/tmp/codex-run.jsonl
+    [ -z "$mcp" ] || export CODEX_MCP_URL="$mcp"
+    agent-codex --dangerously-bypass-approvals-and-sandbox "$p" </dev/null | grep -v '^{'
+    exit "${PIPESTATUS[0]}" )
+  rc=$?
+  codex_result_json /tmp/codex-run.jsonl "$rc" "${MODEL:-}" > /tmp/result.json
+  return "$rc"
+}
 # Go-served review: capture the input state snapshot BEFORE the review runs (homelab#424).
 [ "${GO_SERVED:-0}" = "1" ] && record_review_state
-claude -p "$PROMPT" --model "$MODEL" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
-RC=$?
+if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
+  review_codex
+  RC=$?
+else
+  claude -p "$PROMPT" --model "$MODEL" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
+  RC=$?
+fi
 # >>>REPLAY:reviewer-exit-contract>>>
 # EXIT CONTRACT (homelab#560): a session that ends with NO verdict, NO standing-aside comment, and
 # NO agent/error label is a FAILURE — the 2026-08-18 outage class was a pod that died on a PREP
@@ -1411,6 +1510,9 @@ esac
 _label_model="${MODEL:-}"; [ -z "${GW_SESSIONS:-}" ] || _label_model="${GW_MODEL:-}"
 case "$_label_model" in
   opencode-go/*) REVIEW_RAIL_LABEL=', "homelab.teststuff.net/rail": opencode-go';;
+  # A codex-rail ride draws the ChatGPT subscription, never the Anthropic one: no FU-088 semaphore
+  # label, the rail label instead (the gateway holds the codex rail's own slot count).
+  codex/*)       REVIEW_RAIL_LABEL=', "homelab.teststuff.net/rail": codex';;
   *)             REVIEW_RAIL_LABEL=', "homelab.teststuff.net/subscription-session": claude';;
 esac
 # <<<REPLAY:reviewer-rail-label<<<
@@ -1463,6 +1565,8 @@ spec:
           value: "${RUBRIC}"
         - name: GO_SERVED
           value: "${GO_SERVED:-0}"
+        - name: REVIEW_HARNESS
+          value: "${REVIEW_HARNESS:-claude}"
         - name: PERM_MODE
           value: "${PERM_MODE}"
         # homelab#560: the pod's exit contract asserts on its OWN review-bot identity — re-reading

@@ -10,15 +10,17 @@
 # (a hand-run model pin, which the gateway cannot take — no dispatcher passes one) → one loud line,
 # no request, the old-proxy path. Otherwise ONE request: `{stack: platform, role: reviewer, task: review-<repo>-<pr>,
 # round, attempt (sent only above 1: the strike re-entry's AGENT_GATEWAY_ATTEMPT, reviewer-gateway-outcome),
-# harness: claude, bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — `harness: claude`
-# because the reviewer pod runs claude only (the FU-188 pin's constraint, expressed as the request's
-# dialect narrowing). `dispatch` → MODEL = the gateway's wire model (rail prefix stripped), GO_SERVED
+# bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — NO harness: the walk follows the role's rail
+# order and the harness follows the picked cell; the pod runs claude AND codex (`--harnesses
+# claude,codex`), so a codex answer dispatches with REVIEW_HARNESS=codex (the RUNPART's agent-codex
+# arm) and any other harness fails closed. REVIEW_HARNESS is set from a DISPATCH only — a refused
+# codex answer (codex-unusable) falls back with claude. `dispatch` → MODEL = the gateway's wire model (rail prefix stripped), GO_SERVED
 # from the rail, the /route consult and the FU-088/Go ladder skipped (AGENT_ROUTER=off,
 # _router_adopted=gateway), the pod env = the pull URL + key names (no ref, no token), the
 # gateway-token mount + volume and the gateway-session label set, the author's served model logged
 # beside the admitted one, and the session RELEASED on exit. `defer` → the review defers as the
 # FU-088 latch does (one line, exit 0). Refused before any request (no caller token) or fail closed
-# (unreachable, a harness this pod cannot run) → `gateway admission refused rc=N — old-proxy
+# (unreachable, a harness this pod cannot run, a codex answer lacking CODEX_MODEL) → `gateway admission refused rc=N — old-proxy
 # fallback`, and everything stays on the old-proxy path (the seat's transition rule, FU-270).
 #
 # THE SAME-KEY GATE (homelab#4541). Before that request, a holder of this (pr, head) key is refused:
