@@ -1253,6 +1253,7 @@ codex_result_json() {
        model: $model, result: "codex run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
 }
 # <<<REPLAY:reviewer-codex-result<<<
+# >>>REPLAY:reviewer-codex-invoke>>>
 # review_codex — the codex arm. agent-codex (the image's seam, agent-runtime agent-base/agent-codex)
 # renders $CODEX_HOME/config.toml from the pulled OPENAI_BASE_URL/CODEX_MODEL (+ CODEX_MCP_URL),
 # runs `codex exec --json` in $WORKDIR and tees the stream to $RUN_LOG. codex has no
@@ -1300,6 +1301,7 @@ $p"
   codex_result_json /tmp/codex-run.jsonl "$rc" "${MODEL:-}" > /tmp/result.json
   return "$rc"
 }
+# <<<REPLAY:reviewer-codex-invoke<<<
 # Go-served review: capture the input state snapshot BEFORE the review runs (homelab#424).
 [ "${GO_SERVED:-0}" = "1" ] && record_review_state
 if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
