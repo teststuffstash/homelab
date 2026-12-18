@@ -1,0 +1,11 @@
+# reviewer-own-verdict/other-identity-dispatches — verdicts at head by OTHER identities (the specs
+# reviewer, a human) are not this reviewer's own verdict: STEP 0 matches author.login against the
+# literal REVIEWER_LOGIN only, and so does the gate. Must dispatch.
+name: reviewer-own-verdict-other-identity-dispatches
+mode: actions
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

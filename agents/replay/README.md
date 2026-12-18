@@ -573,6 +573,12 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-mcp-prep/absent` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/present` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-optout/reviewer-optout` | suite | - | `-` | - |
+| `reviewer-own-verdict/dismissed-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/merge-after-verdict-skips` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/other-identity-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/own-cr-at-head-skips` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/read-error-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/verdict-before-new-commit-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-fallback` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-go` | actions | - | `agents/reviewer-session.sh` | - |

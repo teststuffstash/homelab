@@ -1,0 +1,12 @@
+# reviewer-own-verdict/read-error-dispatches — FAIL-OPEN: a probe that returns garbage (exit 0,
+# non-JSON) must not block the review. The currency gate degrades loudly (its existing WARN), the
+# own-verdict gate's jq yields nothing, and execution continues to admission; STEP 0 stays the
+# backstop.
+name: reviewer-own-verdict-read-error-dispatches
+mode: actions
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

@@ -1,0 +1,3 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+OUT → review of teststuffstash/test-project#42 skipped — own live CHANGES_REQUESTED (homelab-reviewer, 2026-12-18T06:47:34Z) at content commit dc5a7f70 (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit or a dismissal re-opens it)
+RC 0
