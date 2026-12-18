@@ -1792,7 +1792,11 @@ if [ -n "${RECIPE:-}" ]; then
     # </dev/null: the opencode class above — `codex exec` reads a non-tty stdin as extra prompt input
     # ("Reading additional input from stdin...") and waits for an EOF the pod's open pipe never sends
     # (homelab#4657: two 4h timeouts on #4642).
-    codex) RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${MCP_CODEX_ENV}agent-codex --dangerously-bypass-approvals-and-sandbox 'Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: '${ISSUE_N}'.' </dev/null";;
+    # -c allow_login_shell=false: codex runs the model's commands in a LOGIN shell by default
+    # (`/bin/bash -lc`), and Debian's /etc/profile re-assigns PATH for uid 1000 — dropping the
+    # /work/bin the pr-open block below puts first, so `pr-open: not found` (homelab#4669). The
+    # reviewer's and the coordinator's codex arms pass the same flag for the same reason.
+    codex) RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${MCP_CODEX_ENV}agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox 'Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: '${ISSUE_N}'.' </dev/null";;
   esac
   # <<<REPLAY:harness-run-cmd<<<
 fi
