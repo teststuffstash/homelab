@@ -3,6 +3,8 @@
 # refuse the re-review forever (homelab#556). The gate must dispatch.
 name: reviewer-own-verdict-dismissed-dispatches
 mode: actions
+pins:
+  - MP-T03
 source: agents/reviewer-session.sh
 parts:
   - file:../own-cr-at-head-skips/bridge.sh

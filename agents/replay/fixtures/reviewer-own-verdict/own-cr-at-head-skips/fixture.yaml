@@ -13,6 +13,8 @@
 #   3. post.sh is NOT a part: the absence of anything after the skip line is the assertion.
 name: reviewer-own-verdict-own-cr-at-head-skips
 mode: actions
+pins:
+  - MP-T03
 source: agents/reviewer-session.sh
 parts:
   - file:bridge.sh

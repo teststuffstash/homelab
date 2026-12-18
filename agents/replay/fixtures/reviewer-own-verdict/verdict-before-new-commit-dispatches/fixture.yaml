@@ -3,6 +3,8 @@
 # verdict at head and the gate must let the dispatch through (REACHED line, no skip line).
 name: reviewer-own-verdict-verdict-before-new-commit-dispatches
 mode: actions
+pins:
+  - MP-T03
 source: agents/reviewer-session.sh
 parts:
   - file:../own-cr-at-head-skips/bridge.sh

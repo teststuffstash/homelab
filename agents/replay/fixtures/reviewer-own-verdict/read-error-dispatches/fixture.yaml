@@ -4,6 +4,8 @@
 # backstop.
 name: reviewer-own-verdict-read-error-dispatches
 mode: actions
+pins:
+  - MP-T03
 source: agents/reviewer-session.sh
 parts:
   - file:../own-cr-at-head-skips/bridge.sh

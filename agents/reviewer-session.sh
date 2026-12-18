@@ -366,6 +366,10 @@ fi
 # or after the committedDate of the newest NON-MERGE commit (an update-branch merge re-points a
 # review and is not new content, homelab#1422; the merge grammar is the verdict pin's). If STEP 0
 # ever learns the body-edit leg, this gate learns it in the same change.
+# EXACTLY ONE such verdict, never "at least one": TWO OR MORE live own verdicts at head is STEP 0(b)'s
+# GENUINE ANOMALY (agent/error + one AGENT_ERROR: comment — the oracle-fleet#57 loop breaker), so
+# that case dispatches and the session trips the breaker; a skip here would hide it and leave the PR
+# re-pickable forever. The gate keeps STEP 0's terminal, not just its refusal.
 # #2182 (a verdict filed during a push lands on the NEW head): the timestamp rule is STEP 0's, so
 # this gate skips only what STEP 0 already refused there — it cannot widen the wedge; the verdict
 # pin (homelab#3444) is what stops new verdicts from landing on an unread head.
@@ -382,8 +386,7 @@ OWN_VERDICT="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" '
           | select(((.author.login // "") | sub("\\[bot\\]$"; "")) == $me)
           | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")
           | select((.submittedAt // "") >= $c.committedDate) ]
-        | last
-        | if . == null then empty else "\(.state) \(.submittedAt) \(($c.oid // "")[0:8])" end
+        | if length == 1 then (.[0] | "\(.state) \(.submittedAt) \(($c.oid // "")[0:8])") else empty end
       end
   end' 2>/dev/null)" || OWN_VERDICT=""
 if [ -n "$OWN_VERDICT" ]; then

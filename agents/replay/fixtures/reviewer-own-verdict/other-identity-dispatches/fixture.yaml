@@ -3,6 +3,8 @@
 # literal REVIEWER_LOGIN only, and so does the gate. Must dispatch.
 name: reviewer-own-verdict-other-identity-dispatches
 mode: actions
+pins:
+  - MP-T03
 source: agents/reviewer-session.sh
 parts:
   - file:../own-cr-at-head-skips/bridge.sh
