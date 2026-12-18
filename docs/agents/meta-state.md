@@ -17,6 +17,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-18 — codex fallover read + fixes; TICK-LOG 12-18).** Merged #4678 (single-harness admit),
+  #4676 (codex worker PATH), #4675 (reviewer own-verdict gate). QUEUED for next week: #4677 (rule SCAN-REFLEX-PICK
+  body-edit leg vs STEP 0); the island-rules digest PR head can't take a fix round (rides push `fix/` only); the
+  launch island's Python `gateway_admit.py` does not yet send the single harness (#4678 body). CHECK after the
+  12-19 22:00Z reset: #4668 re-dispatches and a codex worker ride opens its PR.
 - **⚑ PICKUP (2026-12-17 — codex for the claude-only callers, #4659; TICK-LOG 12-17).** Steps 1–3 DONE: reviewer
   codex arm (#4660, reasoning medium #4664), coordinator codex arm (#4665 — prompt via a FILE: the 161 KB brief
   exceeds MAX_ARG_STRLEN as argv). #4657 (codex worker rides hung on stdin) fixed by #4666. NEXT: watch the first
