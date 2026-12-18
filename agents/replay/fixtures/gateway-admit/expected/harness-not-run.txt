@@ -1,4 +1,4 @@
-CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"t","round":0,"bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"p1"}}
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"t","round":0,"harness":"claude","bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"p1"}}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-oc-1 [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): released s-oc-1
 OUT rc=3
