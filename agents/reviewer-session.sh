@@ -331,7 +331,8 @@ rm -f "$SILENT_DEDUP_RECORD"
 # still cost is a STEP-0 checks-pending aside when the updater's merge lands mid-flight — an
 # ordinary, self-healing outcome on a level-triggered path, and the price of ending the
 # starvation.
-PR_JSON="$(gh pr view "$PR" --repo "$REPO_SLUG" --json headRefOid,state,mergeStateStatus 2>/dev/null)" || PR_JSON=""
+# The probe also carries reviews+commits for the OWN-VERDICT GATE below (same call, no extra read).
+PR_JSON="$(gh pr view "$PR" --repo "$REPO_SLUG" --json headRefOid,state,mergeStateStatus,reviews,commits 2>/dev/null)" || PR_JSON=""
 PR_STATE="$(printf '%s' "$PR_JSON" | jq -r '.state // empty' 2>/dev/null)" || PR_STATE=""
 PR_MERGE_STATE="$(printf '%s' "$PR_JSON" | jq -r '.mergeStateStatus // empty' 2>/dev/null)" || PR_MERGE_STATE=""
 HEADSHA8="$(printf '%s' "$PR_JSON" | jq -r '.headRefOid // empty' 2>/dev/null | cut -c1-8)" || HEADSHA8=""
@@ -350,6 +351,50 @@ else
   POD="reviewer-${PROJECT}-${PR}-$(date -u +%H%M%S)"
 fi
 # <<<REPLAY:reviewer-currency-gate<<<
+
+# ── THE OWN-VERDICT GATE (2026-12-18, PR#4673) ──────────────────────────────────────────────────
+# STEP 0(a)'s `own-verdict-at-head` precondition, executed HERE in the shell instead of only inside
+# the paid session. On 2026-12-18 #4673 carried this identity's CHANGES_REQUESTED at its content
+# head, and the review reflex re-dispatched it every 15 minutes (07:15→09:00Z, 8 sessions, ~40–90k
+# input tokens each): each was admitted at the gateway, booted a pod, and stood aside in STEP 0.
+# The reflex picked it through its body-edit leg (homelab#2168: a PR body edit newer than the
+# newest verdict is "reviewable again"), a leg STEP 0 does not honour — so every such pick is a
+# burn, level-triggered forever. This gate is the single choke point every dispatch site passes.
+# THE SAME RULE AS STEP 0(a), by construction — the gate refuses exactly what STEP 0 would refuse,
+# never more: a review whose author is ${REVIEWER_LOGIN} ([bot] suffix tolerated), state APPROVED or
+# CHANGES_REQUESTED only (DISMISSED is an ended round, never a verdict — homelab#556), submittedAt at
+# or after the committedDate of the newest NON-MERGE commit (an update-branch merge re-points a
+# review and is not new content, homelab#1422; the merge grammar is the verdict pin's). If STEP 0
+# ever learns the body-edit leg, this gate learns it in the same change.
+# EXACTLY ONE such verdict, never "at least one": TWO OR MORE live own verdicts at head is STEP 0(b)'s
+# GENUINE ANOMALY (agent/error + one AGENT_ERROR: comment — the oracle-fleet#57 loop breaker), so
+# that case dispatches and the session trips the breaker; a skip here would hide it and leave the PR
+# re-pickable forever. The gate keeps STEP 0's terminal, not just its refusal.
+# #2182 (a verdict filed during a push lands on the NEW head): the timestamp rule is STEP 0's, so
+# this gate skips only what STEP 0 already refused there — it cannot widen the wedge; the verdict
+# pin (homelab#3444) is what stops new verdicts from landing on an unread head.
+# Placement: after the currency gate (it reads that probe's JSON — zero extra API calls), BEFORE
+# gateway admission, the latch and the pod. FAIL-OPEN: an unreadable/odd probe (no reviews or
+# commits array, no non-merge commit) dispatches as before; STEP 0 stays the backstop.
+# >>>REPLAY:reviewer-own-verdict-gate>>>
+OWN_VERDICT="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" '
+  def is_merge: (.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "));
+  if ((.reviews | type) != "array") or ((.commits | type) != "array") then empty else
+    ([ .commits[] | select(is_merge | not) | select((.committedDate // "") != "") ] | sort_by(.committedDate) | last) as $c
+    | if $c == null then empty else
+        [ .reviews[]
+          | select(((.author.login // "") | sub("\\[bot\\]$"; "")) == $me)
+          | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")
+          | select((.submittedAt // "") >= $c.committedDate) ]
+        | if length == 1 then (.[0] | "\(.state) \(.submittedAt) \(($c.oid // "")[0:8])") else empty end
+      end
+  end' 2>/dev/null)" || OWN_VERDICT=""
+if [ -n "$OWN_VERDICT" ]; then
+  read -r _ov_state _ov_at _ov_sha <<<"$OWN_VERDICT"
+  echo "→ review of ${REPO_SLUG}#${PR} skipped — own live ${_ov_state} (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha} (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit or a dismissal re-opens it)"
+  exit 0
+fi
+# <<<REPLAY:reviewer-own-verdict-gate<<<
 
 # ── FU-270: admission through the agent-gateway's POST /sessions (PLATFORM stack only) ──────────
 # The worker's shape (agents/agent-session.sh, the gateway-sessions block) through the ONE shared

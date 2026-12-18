@@ -154,6 +154,13 @@ transitions:
       - agents/replay/fixtures/review-pick/blocked-cr-rebased-held
       - agents/replay/fixtures/reviewer-currency/behind-proceeds
       - agents/replay/fixtures/reviewer-currency/dirty-skips
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-at-head-skips
+      - agents/replay/fixtures/reviewer-own-verdict/merge-after-verdict-skips
+      - agents/replay/fixtures/reviewer-own-verdict/verdict-before-new-commit-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/dismissed-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/other-identity-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/two-live-own-verdicts-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/read-error-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane
@@ -192,6 +199,15 @@ transitions:
           shipped scripts, no cluster): with reviewer.enabled=false NEITHER the tick NOR the perstack
           path dispatches, and a PROBE-FAILed claims read skips rather than proceeds"
         anchor: { file: agents/reviewer-optout-replay.sh, pattern: "NEITHER PATH DISPATCHES" }
+      - desc: "OWN-VERDICT GATE (PR#4673, 2026-12-18): STEP-0's own-verdict-at-head precondition
+          run in SHELL after the currency gate and before gateway admission, the latch and the pod —
+          EXACTLY ONE live (APPROVED/CHANGES_REQUESTED, never DISMISSED) verdict of the reviewer's
+          own identity submitted at or after the newest non-merge commit skips the dispatch (one
+          line, exit 0). Two or more fall through so STEP-0's ANOMALY arm still trips the breaker;
+          an unreadable probe fails OPEN (STEP-0 stays the belt). It reads the currency probe's
+          JSON (widened to reviews,commits — no extra call). Born of PR#4673: a body-edit re-pick
+          (MP-T04) dispatched 8 sessions in 07:15→09:00Z that all stood aside at STEP-0"
+        anchor: { file: agents/reviewer-session.sh, pattern: "THE OWN-VERDICT GATE" }
     belts:
       - desc: "reviewer STEP-0 self-guard, PRECONDITION arm (homelab#122 / PR #123, master 11c2045,
           2026-08-08): a premise true when the reviewer was QUEUED and false when it EXECUTED —
@@ -270,7 +286,11 @@ transitions:
           agents/pr-last-edited.sh (≤1 one-point query per repo per tick, none without a
           CHANGES_REQUESTED PR) and merged by number; a failed read WARNs and degrades to the
           commit leg, never aborts. The exporter edge does NOT carry this leg — the backstop
-          CronWorkflow owns body-edit re-reviews (≤15 min)"
+          CronWorkflow owns body-edit re-reviews (≤15 min). ⚠ REFUSED DOWNSTREAM since 2026-12-18:
+          STEP-0 never honoured this leg (own-verdict-at-head counts no body edit), so every
+          body-edit-only pick stood aside; the launcher's OWN-VERDICT GATE (MP-T03) now refuses it
+          before admission, so the leg re-reviews nothing end to end. Which side changes is the open
+          ruling homelab#4677"
         anchor: { file: agents/review-reflex.sh, pattern: "REPLAY:last-edited-merge" }
       - desc: "the exporter edge carries the SAME arm — the edge must not re-POST a just-verdicted
           head at all. Until homelab#122 / PR #123 (master 11c2045, 2026-08-08) delegating the check
