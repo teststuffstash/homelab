@@ -14,7 +14,7 @@
  },
  "teststuffstash/allure-behavior-snippets": {
   "mcr.microsoft.com/playwright/python": [
-   "v1.65.3-noble"
+   "v1.66.0-noble"
   ],
   "nginx": [
    "1.31-alpine"
@@ -43,7 +43,7 @@
    "2026.12.0"
   ],
   "code.forgejo.org/forgejo-helm/forgejo": [
-   "17.3.3"
+   "17.3.4"
   ],
   "code.forgejo.org/forgejo/runner": [
    "13.3.0"
