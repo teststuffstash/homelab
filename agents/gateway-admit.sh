@@ -52,7 +52,8 @@
 #            (one line: the flip is platform-only), or the TRANSITION FALLBACK (FU-270): a refusal
 #            before any request (2) or a fail-closed (3), logged as one loud line.
 #
-# The model is the GATEWAY's: no argument names one. --harness only narrows the walk to a dialect.
+# The model is the GATEWAY's: no argument names one. --harness only narrows the walk to a dialect;
+# without it, a --harnesses list of exactly one entry is sent as the request's harness.
 # A bound answer that carries a credential (a token or an env map) is refused: the launcher never
 # holds a session token (operator ruling 2026-10-17, GW-SESSIONS-PULL). No helper variable ever
 # holds a session token either; the unbound env lands only in the caller's file.
@@ -160,6 +161,10 @@ gw_admit() {
       || { echo "gw_admit: --bind '$bind' is not <namespace>/<serviceaccount>/<pod>" >&2; return 2; }
   fi
   gw_preflight_request "$round" "$attempt" || return 2
+  # A caller that runs exactly ONE harness asks for it: `harness` narrows the gateway's walk to that
+  # dialect, so a rail it cannot run comes back as the gateway's defer (rc 1), never as an admitted
+  # session refused below (rc 3, which gw_admit_lane reads as an outage). The check below stays.
+  [ -n "$harness" ] || [ -z "$harnesses" ] || [[ "$harnesses" == *,* ]] || harness="$harnesses"
 
   # sessions.schema.json post.input — optional fields only when given.
   local req resp http decision
