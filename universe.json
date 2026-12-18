@@ -100,7 +100,7 @@
    "1.12.8"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.13"
+   "0.13.14"
   ],
   "ghcr.io/lablabs/cloudflare_exporter": [
    "0.2.3"
@@ -154,7 +154,7 @@
    "v2.6.0"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.13"
+   "0.13.14"
   ],
   "grafana/grafana": [
    "13.4.0"
