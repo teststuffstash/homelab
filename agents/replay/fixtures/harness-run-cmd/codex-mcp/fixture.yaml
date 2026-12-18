@@ -12,6 +12,9 @@
 #   2. NO /tmp/mcp-config.json prelude on this arm — the seam renders from the env.
 #   3. The rest of the pod command is unmoved: context prelude, recipe decode, the bypass flag,
 #      the recipe prompt with the issue number.
+#   4. `-c allow_login_shell=false` sits between `agent-codex` and the bypass flag: codex runs the
+#      model's commands in a non-login shell, which keeps the PATH carrying /work/bin/pr-open
+#      (homelab#4669).
 name: harness-run-cmd-codex-mcp
 mode: actions
 source: agents/agent-session.sh
