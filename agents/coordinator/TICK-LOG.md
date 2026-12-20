@@ -16603,3 +16603,23 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   additionally ran the 3 touched test files + checked the PR's ordering claim against the old member. Seen, open:
   the codex tier lists still serve the 18:24Z derivation (a policy change re-derives only at the next catalog
   refresh), so gpt-6.3-astra is not yet walked.
+
+- **2026-12-20 (primary seat) — #4700 codeowner read; the 12-17 latch read from data; dashboards and tier axis.**
+  No 12-18 entry exists (b7540391 carried meta-state only). #4700 (body-edit re-review, #4679) read without the corpus,
+  approved and merged on the operator's word (e9f0235c, 20:09Z); missing rows → comment on #4680 (the copied STEP 0(b)
+  carve-out can never be true at the breaker: a pick's edit is newer than every earlier verdict) and #4703 (reviewer side:
+  aside under the floor, fail-open read, the APPROVED-order row, the laundering pair). `GatewayDispatchShareBelowTarget`
+  (0.85): two bursts — 12-17 08Z→12-18 04Z, ~78 defers, launchers pinned the claude harness so the walk never reached
+  codex; 12-19 05Z→12Z, ~26, island intake only (walk = anthropic + opencode, #4659 step 5). Codex from 12-18 02Z: 34
+  sessions, 400 requests all 200, 7d peak 0.25. Anthropic 7d reset 12-19 22:00Z. Three opus subagents on the dashboards:
+  `agent-model-health` / `agent-cost` read `router_*` + the end-of-ride push only (`agent_run_cost_usd` last pushed 10-26);
+  gateway counters lose each series' first sample under `increase()` (7d: 709 shown, 816 raw); the $0.48 OpenRouter spend
+  = the prober's four runs (policy: openrouter first, `xiaomi/mimo-v2.6-flash`), in no series. Filed #4705 (Goal #4571's
+  next slice). Harness telemetry since the reset: intake (lane) $39.9 on Fable of ~$59 Fable total, list-price equivalent.
+  Reviewer + specs reviewer moved Opus → Fable at the 12-19 03:38Z derivation (feed: fable 62, opus 55 = 0.887 < 0.90):
+  stopgap #4704 heavy band 0.87 (r1 REQUEST_CHANGES: worlds README said the worlds carry the deployed block; r2 APPROVE;
+  merged 21:15Z; applied at the 21:38Z catalog refresh, not at the roll — `/catalog/tiers` anthropic heavy = opus, fable;
+  codex heavy = sol, astra; opencode heavy unchanged); operator direction (a role names its
+  score axis; subscription models carry a cost) → comment on #2977. Prober 18:46Z report (S3 only, no reader): `agent_board`
+  pushes dead for circles (27 d) and sleep (4.5 d); `responder_budget` push frozen since 12-11 and its alert cannot fire.
+  Jail PAT expired mid-session (401), rotated by the operator.

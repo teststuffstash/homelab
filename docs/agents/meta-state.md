@@ -17,9 +17,19 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-20 — tier band, dashboards, unread prober; TICK-LOG 12-20).** #4704 VERIFIED at the 21:38Z derivation:
+  anthropic heavy = opus, fable; codex heavy = gpt-6.2-sol, gpt-6.3-astra; opencode heavy unchanged. CHECK: the next
+  platform review's telemetry shows `claude-opus-5-5`; the band has ~1 point of margin either way (a feed revision flips it).
+  Waiting on gateway intake:
+  #4705 (dashboards read the gateway, Goal #4571's next slice), #2977 (role names its score axis; subscription cost —
+  operator direction in the 12-20 comment). Waiting on intake: #4680 (unblocked by #4679's close; breaker rows in the
+  comment), #4703. UNFILED second-jail handoffs in `/workspace/.handoff/seat/`: `20261214-2135-dropstorm-and-coord-revert.md`,
+  `20261214-2214-intake-spend-and-finding-accuracy.md` (/handoff). Prober findings of 12-20 18:46Z with no reader
+  (`s3://agent-transcripts/platform/probe/20261220T184709Z/report.md`), prior art not checked: `agent_board` pushes dead
+  for circles + sleep; `responder_budget` frozen since 12-11. `GatewayDispatchShareBelowTarget` clears ~12-24/25 as the
+  12-17 burst ages out. #4659 steps 4–5 open (intake has no codex arm).
 - **⚑ PICKUP (2026-12-18 — codex fallover read + fixes; TICK-LOG 12-18).** Merged #4678 (single-harness admit),
-  #4676 (codex worker PATH), #4675 (reviewer own-verdict gate). QUEUED for next week: #4677 (rule SCAN-REFLEX-PICK
-  body-edit leg vs STEP 0); the island-rules digest PR head can't take a fix round (rides push `fix/` only); the
+  #4676 (codex worker PATH), #4675 (reviewer own-verdict gate). #4677's reviewer half landed 12-20 (#4679 / #4700); the island-rules digest PR head can't take a fix round (rides push `fix/` only); the
   launch island's Python `gateway_admit.py` does not yet send the single harness (#4678 body). CHECK after the
   12-19 22:00Z reset: #4668 re-dispatches and a codex worker ride opens its PR.
 - **⚑ PICKUP (2026-12-17 — codex for the claude-only callers, #4659; TICK-LOG 12-17).** Steps 1–3 DONE: reviewer
@@ -136,7 +146,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   cost is attributable per island / role / stack so each optimizes itself and weighs cost in its decisions (not for
   billing; oracle-fleet's MCP-description token tax is the model). What exists: the gateway logs every request with its
   session and four token classes, and each dispatch with stack/role/task/model (Loki, tenant `agent-egress`);
-  `gateway_tokens_total` has no role or stack label; the cost ledger is a `⚑ gap` in `gateway/specs/endpoints/metrics.md`.
+  `gateway_tokens_total` carries role and stack since #4575 (12-15), no model; the cost ledger is a `⚑ gap` in `gateway/specs/endpoints/metrics.md`.
   First numbers: TICK-LOG 12-13 wind-down. WATCH meanwhile: `gateway_subscription_utilization{rail="anthropic",window="7d"}`
   (0.24 at 21:13Z, latch at 0.95, reset 12-19 22:00Z) — if it runs ahead of ~0.13/day, lower `INTAKE_DAILY_MAX` (6) first.
   No design was done in the wind-down session; do not build attribution before that session.
