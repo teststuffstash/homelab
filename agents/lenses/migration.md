@@ -71,6 +71,11 @@ handoff gate matches them literally):
 4. **`## Evidence`** — what you ran and what it showed: the CI run at head, the grep results, the
    upstream URLs, the issue numbers. A claim without a line here is an inference, and you say so.
 
+**An upstream issue or PR is written `owner/repo#N` or as its full URL, everywhere in the body,
+every time** — never a bare `#N`. GitHub resolves a bare `#N` against the repo the review is
+posted on: the link opens an unrelated issue here and leaves a cross-reference on it. A bare `#N`
+is reserved for an issue or PR of this repo.
+
 ## Charts: chart semver is not app semver — state the appVersion delta first
 
 A Helm chart's version and the application it ships move independently, and Renovate labels on the
