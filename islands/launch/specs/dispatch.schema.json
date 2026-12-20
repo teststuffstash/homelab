@@ -62,7 +62,11 @@
             "number": { "type": "integer" },
             "hops": { "type": "integer", "minimum": 0 },
             "verdict": { "enum": ["within", "exhausted", "terminal", "no-budget"] },
-            "ledger_degraded": { "type": "boolean" }
+            "ledger_degraded": { "type": "boolean" },
+            "settled": { "type": "number", "minimum": 0, "description": "the sum's first term: the recorded spend of the settled children the gate counts" },
+            "live_caps": { "type": "number", "minimum": 0, "description": "the sum's second term: the caps of the live children, or of every counted child on a degraded path" },
+            "this_dispatch": { "type": "number", "minimum": 0, "description": "the sum's third term: the dispatch's own reservation" },
+            "sigma": { "type": "number", "minimum": 0, "description": "the sum of the three terms, which the gate compares against the goal's Budget:" }
           },
           "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"]
         },
