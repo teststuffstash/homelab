@@ -358,42 +358,80 @@ fi
 # head, and the review reflex re-dispatched it every 15 minutes (07:15→09:00Z, 8 sessions, ~40–90k
 # input tokens each): each was admitted at the gateway, booted a pod, and stood aside in STEP 0.
 # The reflex picked it through its body-edit leg (homelab#2168: a PR body edit newer than the
-# newest verdict is "reviewable again"), a leg STEP 0 does not honour — so every such pick is a
-# burn, level-triggered forever. This gate is the single choke point every dispatch site passes.
+# newest verdict is "reviewable again"), a leg STEP 0 did not honour then — so every such pick was
+# a burn, level-triggered forever (since homelab#4679 both honour it: THE BODY-EDIT LEG, below).
+# This gate is the single choke point every dispatch site passes.
 # THE SAME RULE AS STEP 0(a), by construction — the gate refuses exactly what STEP 0 would refuse,
 # never more: a review whose author is ${REVIEWER_LOGIN} ([bot] suffix tolerated), state APPROVED or
 # CHANGES_REQUESTED only (DISMISSED is an ended round, never a verdict — homelab#556), submittedAt at
 # or after the committedDate of the newest NON-MERGE commit (an update-branch merge re-points a
-# review and is not new content, homelab#1422; the merge grammar is the verdict pin's). If STEP 0
-# ever learns the body-edit leg, this gate learns it in the same change.
-# EXACTLY ONE such verdict, never "at least one": TWO OR MORE live own verdicts at head is STEP 0(b)'s
-# GENUINE ANOMALY (agent/error + one AGENT_ERROR: comment — the oracle-fleet#57 loop breaker), so
-# that case dispatches and the session trips the breaker; a skip here would hide it and leave the PR
-# re-pickable forever. The gate keeps STEP 0's terminal, not just its refusal.
+# review and is not new content, homelab#1422; the merge grammar is the verdict pin's).
+# THE BODY-EDIT LEG (homelab#2168, learned here and in STEP 0 together — homelab#4679; the shape is
+# the specs reviewer's own_reopened/own_unanswered, agents/specs-reviewer-session.sh): when the
+# NEWEST such verdict is CHANGES_REQUESTED and the PR body was edited after it, the dispatch goes
+# through and the session re-reviews. lastEditedAt is read by agents/pr-last-edited.sh — ONE
+# one-point GraphQL query, made only when an own CHANGES_REQUESTED is live at the content commit —
+# and handed to STEP 0 as PR_BODY_EDITED_AT (a timestamp, "never", or "unread" when the read failed
+# or was not made: then nothing re-opens and the commit-time rule stands alone).
+# THE ANOMALY still dispatches: an EARLIER live own verdict at the content commit left unanswered —
+# an earlier APPROVED, or an earlier CHANGES_REQUESTED the body was not edited after (judged only
+# when lastEditedAt was read) — is STEP 0(b)'s GENUINE ANOMALY (agent/error + one AGENT_ERROR:
+# comment — the oracle-fleet#57 loop breaker), so that case reaches the session and trips the
+# breaker; a skip here would hide it and leave the PR re-pickable forever. An earlier
+# CHANGES_REQUESTED answered by a body edit is the ordinary body-edit round, never the anomaly.
 # #2182 (a verdict filed during a push lands on the NEW head): the timestamp rule is STEP 0's, so
 # this gate skips only what STEP 0 already refused there — it cannot widen the wedge; the verdict
 # pin (homelab#3444) is what stops new verdicts from landing on an unread head.
-# Placement: after the currency gate (it reads that probe's JSON — zero extra API calls), BEFORE
+# Placement: after the currency gate (it reads that probe's JSON — no extra API call unless an own
+# CHANGES_REQUESTED is live at the content commit, then the one lastEditedAt read), BEFORE
 # gateway admission, the latch and the pod. FAIL-OPEN: an unreadable/odd probe (no reviews or
 # commits array, no non-merge commit) dispatches as before; STEP 0 stays the backstop.
+. "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of the own-verdict gate
 # >>>REPLAY:reviewer-own-verdict-gate>>>
-OWN_VERDICT="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" '
+OWN_LIVE_JQ='
   def is_merge: (.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "));
-  if ((.reviews | type) != "array") or ((.commits | type) != "array") then empty else
-    ([ .commits[] | select(is_merge | not) | select((.committedDate // "") != "") ] | sort_by(.committedDate) | last) as $c
-    | if $c == null then empty else
-        [ .reviews[]
-          | select(((.author.login // "") | sub("\\[bot\\]$"; "")) == $me)
-          | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")
-          | select((.submittedAt // "") >= $c.committedDate) ]
-        | if length == 1 then (.[0] | "\(.state) \(.submittedAt) \(($c.oid // "")[0:8])") else empty end
-      end
-  end' 2>/dev/null)" || OWN_VERDICT=""
-if [ -n "$OWN_VERDICT" ]; then
-  read -r _ov_state _ov_at _ov_sha <<<"$OWN_VERDICT"
-  echo "→ review of ${REPO_SLUG}#${PR} skipped — own live ${_ov_state} (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha} (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit or a dismissal re-opens it)"
-  exit 0
+  def own_live($me):
+    if ((.reviews | type) != "array") or ((.commits | type) != "array") then null else
+      ([ .commits[] | select(is_merge | not) | select((.committedDate // "") != "") ] | sort_by(.committedDate) | last) as $c
+      | if $c == null then null else
+          { sha: (($c.oid // "")[0:8]),
+            live: ([ .reviews[]
+                     | select(((.author.login // "") | sub("\\[bot\\]$"; "")) == $me)
+                     | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")
+                     | select((.submittedAt // "") >= $c.committedDate) ] | sort_by(.submittedAt)) }
+        end
+    end;'
+PR_BODY_EDITED_AT="unread"
+REVIEW_VERDICT_FLOOR=""
+OWN_HAS_CR="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" "$OWN_LIVE_JQ"'
+  own_live($me) | if . == null then "no" elif ([ .live[] | select(.state == "CHANGES_REQUESTED") ] | length) > 0 then "yes" else "no" end' 2>/dev/null)" || OWN_HAS_CR="no"
+if [ "$OWN_HAS_CR" = "yes" ]; then
+  PR_BODY_EDITED_AT="$(pr_last_edited_merge "$REPO_SLUG" "[{\"number\":${PR}}]" "$PR" | jq -r '.[0] | if has("lastEditedAt") then (if .lastEditedAt == "" then "never" else .lastEditedAt end) else "unread" end' 2>/dev/null)" || PR_BODY_EDITED_AT="unread"
+  [ -n "$PR_BODY_EDITED_AT" ] || PR_BODY_EDITED_AT="unread"
 fi
+OWN_VERDICT="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" --arg le "$PR_BODY_EDITED_AT" "$OWN_LIVE_JQ"'
+  own_live($me) as $o
+  | if $o == null or ($o.live | length) == 0 then empty else
+      ($le != "unread") as $known
+      | (if $le == "never" or $le == "unread" then "" else $le end) as $e
+      | ($o.live | last) as $n
+      | if ([ $o.live[0:-1][] | select(.state == "APPROVED" or ($known and $e <= .submittedAt)) ] | length) > 0 then empty
+        elif $n.state == "CHANGES_REQUESTED" and $known and $e > $n.submittedAt then "REOPENED \($n.submittedAt) \($o.sha)"
+        else "\($n.state) \($n.submittedAt) \($o.sha)" end
+    end' 2>/dev/null)" || OWN_VERDICT=""
+case "$OWN_VERDICT" in
+  "") : ;;
+  "REOPENED "*)
+    read -r _ _ov_at _ov_sha <<<"$OWN_VERDICT"
+    echo "→ review of ${REPO_SLUG}#${PR}: PR body edited ${PR_BODY_EDITED_AT} after own CHANGES_REQUESTED (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha} — re-review (own-verdict gate, the body-edit leg, homelab#2168)"
+    REVIEW_VERDICT_FLOOR="$PR_BODY_EDITED_AT"
+    ;;
+  *)
+    read -r _ov_state _ov_at _ov_sha <<<"$OWN_VERDICT"
+    echo "→ review of ${REPO_SLUG}#${PR} skipped — own live ${_ov_state} (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha} (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit, a dismissal, or a PR-body edit after an own CHANGES_REQUESTED re-opens it)"
+    exit 0
+    ;;
+esac
 # <<<REPLAY:reviewer-own-verdict-gate<<<
 
 # ── FU-270: admission through the agent-gateway's POST /sessions (PLATFORM stack only) ──────────
@@ -1001,19 +1039,19 @@ ${CAPABILITY_CARD}
 
 Review pull request #${PR} on the checked-out branch.
 
-STEP 0 — SELF-GUARD (you are the LAST line of defense against automation loops): run  gh pr view ${PR} --json reviews,comments,commits,labels,mergeStateStatus,statusCheckRollup,headRefOid,autoMergeRequest  and check the review history against your OWN bot identity, which is the literal login  ${REVIEWER_LOGIN}  — use that string, do NOT look it up at runtime (you authenticate with an App INSTALLATION token, for which  gh api user  returns 403, and note the login carries no [bot] suffix here). Your own verdicts, and your own asides below, are exactly the entries whose author.login is  ${REVIEWER_LOGIN} . The guard REFUSES in every case it refused before — what changed (homelab#122, 2026-08-08) is only WHICH terminal a refusal picks. Sort what you see into one of two classes; you submit NO review in either.
+STEP 0 — SELF-GUARD (you are the LAST line of defense against automation loops): run  gh pr view ${PR} --json reviews,comments,commits,labels,mergeStateStatus,statusCheckRollup,headRefOid,autoMergeRequest  and check the review history against your OWN bot identity, which is the literal login  ${REVIEWER_LOGIN}  — use that string, do NOT look it up at runtime (you authenticate with an App INSTALLATION token, for which  gh api user  returns 403, and note the login carries no [bot] suffix here). Your own verdicts, and your own asides below, are exactly the entries whose author.login is  ${REVIEWER_LOGIN} . The guard REFUSES in every case it refused before, bar the ONE exception named in (a), the body-edit re-review (homelab#4679) — what changed (homelab#122, 2026-08-08) is only WHICH terminal a refusal picks. Sort what you see into one of two classes; you submit NO review in either (the body-edit re-review is in neither class: there you review).
   (a) PRECONDITION FAILURE — the dispatch premise was true when you were QUEUED and stopped being true before you EXECUTED. Under semaphore queueing that gap routinely reaches ~10 minutes, so this is ordinary contention, not a malfunction, and the machinery resolves it without a human: the review path is LEVEL-TRIGGERED (an Argo Events edge plus a */15 CronWorkflow backstop), so the state settling IS the re-dispatch. Post ONE short standing-aside comment (gh pr comment ${PR} --body ...) naming the precondition and the head sha, add NO label, submit NO review, do not re-litigate the diff, and stop. Exactly these states are preconditions:
     • mergeStateStatus is DIRTY or UNKNOWN. DIRTY belongs to the merge-conflict lane (the coordinator dispatches a worker to rebase); UNKNOWN means GitHub is still computing mergeability and clears in seconds. Latching agent/error here would wedge the PR out of the very lane that owns its state, because agent/error excludes it from EVERY clause.
     • the checks on the CURRENT head have not concluded — some check is QUEUED/PENDING/IN_PROGRESS, or nothing has reported yet (gh pr checks ${PR}). Your dispatch premise was green-at-head; a push or a re-run since then belongs to the next pass, not to you. (A check that concluded FAILURE is not this case and is not yours either — the coordinator ci-red clause owns it. Stand aside the same way and name what you saw.)
       EXCEPTION — UN-ARMED MAJOR (label  major  present AND  autoMergeRequest  is null): the coordinator dispatched you, not the reflex, and a concluded FAILURE is the SUBJECT, not a precondition (coordinator README §Dependency major bumps; the 2026-09-28 #2046/#2047 drill). Run the migration lens on the red head. Explain the red under  ## Evidence  from the record the check itself left (the  management-sentinel  comment names the plan error and, since 2026-09-28, its  on <file> line N  position; the  ci  log names the failing step). If the red is an adaptation THIS repo needs (a provider block that became an attribute, a removed flag, a lockfile pin), --request-changes naming the exact edit — the coordinator dispatches a worker on the PR branch. If the red is environmental (an init failure on the box, a runner outage) or the record is unreadable, say so in the review body and stand aside with pre=checks-red-unattributed instead. Checks still RUNNING remain a precondition in both lanes.
-    • a LIVE verdict of YOUR OWN identity already exists for THIS EXACT COMMIT, i.e. submitted at or after the newest non-merge commit. Count ONLY reviews whose state field is APPROVED or CHANGES_REQUESTED in the reviews JSON — exactly the filter the reflex breaker count uses. A review shown DISMISSED is an ENDED round (someone dismissed it — a coordinator arbitration ruling or a human), NOT a verdict: never count it and never reconstruct its original state, because the dismissal is the point — the PR is reviewable again and the level-triggered path re-dispatches it. Counting a dismissed review as your own verdict refuses that re-review forever (homelab#556). A live verdict at head means another pass got there first; the work is done and its record is already on the PR.
+    • a LIVE verdict of YOUR OWN identity already exists for THIS EXACT COMMIT, i.e. submitted at or after the newest non-merge commit. Count ONLY reviews whose state field is APPROVED or CHANGES_REQUESTED in the reviews JSON — exactly the filter the reflex breaker count uses. A review shown DISMISSED is an ENDED round (someone dismissed it — a coordinator arbitration ruling or a human), NOT a verdict: never count it and never reconstruct its original state, because the dismissal is the point — the PR is reviewable again and the level-triggered path re-dispatches it. Counting a dismissed review as your own verdict refuses that re-review forever (homelab#556). A live verdict at head means another pass got there first; the work is done and its record is already on the PR. EXCEPTION — THE BODY-EDIT RE-REVIEW (homelab#2168, homelab#4679): the launcher read the time of the last edit of the PR body for you:  ${PR_BODY_EDITED_AT}  (a timestamp,  never , or  unread ). When your NEWEST live verdict at this commit is CHANGES_REQUESTED and that value is a timestamp LATER than the submittedAt of that verdict, the author answered your verdict in the PR body: this is NOT a precondition failure — go on and review, and the verdict you submit is the next round (your earlier verdict stays on the PR). An APPROVED never re-opens on a body edit, and  never  or  unread  re-opens nothing. ORDER: test (b) FIRST — when an EARLIER live verdict of yours at this commit is left unanswered as (b) defines it, the state is the anomaly of (b) and this exception does not apply.
     • the linked issue could not be read (403/NOT_FOUND) — ISSUE_UNREADABLE. When the OWN credential of the reviewer cannot read the issue this PR claims to fix, the session must NOT emit a content verdict from that premise. The Touches: footprint, sprout depth, and issue body are all unavailable; a verdict built without them is unreliable (homelab#1038: four false CHANGES_REQUESTED on sleep-tracking#137). Post a standing-aside comment with pre=issue-unreadable, emit a TOOL_GAP line naming the issue read failure, and stop. On reproduction (a second session hitting the same unreadable issue), escalate via the platform-intake filing contract (coordinator README, "Cross-boundary filing") — do NOT keep standing aside.
   IDEMPOTENT ASIDE — the aside is keyed by (content commit, precondition), NOT by pass and NOT by the branch tip. Before posting, read the existing comments — the  comments  field of the STEP 0 call above already have them, no second call needed: if one of YOUR asides (author.login  ${REVIEWER_LOGIN} ) already carries a marker naming the newest NON-MERGE commit AND this same precondition, post NOTHING, emit a SILENT_DEDUP_ASIDE record to a marker file, and exit silently. Several passes can hit one precondition while the queue drains, and a pile of near-identical bot comments is itself an anomaly signal — never manufacture the thing this guard watches for. The dedup key is a MACHINE MARKER (ADR-103 channel-separation precedent: match on the marker, never on prose — two asides for the same precondition whose only difference is the prose tail never match; the PR#547 asides landed at efc90c5a and at fd2efc80 for one content commit), first line exactly:
     STANDING ASIDE: <precondition> at <content-commit-sha8> — no verdict; the level-triggered review path re-dispatches when this settles. <!-- standing-aside head=<content-commit-sha8> pre=<precondition-slug> -->
   When silently exiting due to idempotent dedup, emit a record with  echo "SILENT_DEDUP_ASIDE: <precondition> at <content-commit-sha8>" > ${SILENT_DEDUP_RECORD}  so the exit contract can count the dispatches that reused an existing aside rather than posting a new one (homelab#1438).
   The marker  head  field is the newest NON-MERGE commit — the content the review is about — NOT the branch tip, which moves on every  Merge branch master  no-op (an update-branch push is not new content). The  pre  slug is exactly one of  merge-state | checks-pending | own-verdict-at-head | issue-unreadable | checks-red-unattributed  (the last one only on an un-armed major whose red the record cannot attribute). A later pass must produce the SAME marker for the same content commit + same precondition, or the dedup never matches and the guard manufactures the pile it watches for.
-  (b) GENUINE ANOMALY — a state the machinery CANNOT resolve by dispatching again later. Trip the breaker: run  gh api -X POST repos/{owner}/{repo}/issues/${PR}/labels -f "labels[]=agent/error"  (REST on purpose — the porcelain label edit is a GraphQL mutation that fails when the App installation GraphQL pool drains, FU-290; your token has issues:write since 2026-07-16 — homelab FU-069 b) and post exactly ONE comment starting with AGENT_ERROR: stating what you saw, then stop. This terminal keeps every state it already owned: MORE THAN ONE LIVE (non-DISMISSED) verdict from your identity at the current head, or a pile of near-identical bot reviews or comments (that is the dispatcher loop this breaker was built for — oracle-fleet#57 burned nine sessions before it tripped); a review naming a commit that is NOT an ancestor of the head, or contradictory labels; a PR that plainly should not have reached you. Unchanged too: an agent/error label ALREADY present means someone tripped it before you — add nothing, touch nothing, stop silently (no aside either). NOTE on update-branch re-points: GitHub re-points the commit_id of a review to the new head when the branch is updated via update-branch (merging master into the PR). This re-pointed review will show a commit_id resolving to a 2-parent merge commit, and the committer_date of that commit will post-date the submitted_at of the review — this is NOT anomalous, it is the ordinary signature of a parked PR kept current. When checking review history against commit history, use the newest NON-MERGE commit as the anchor for "submitted at or after the content" filtering; a review whose commit_id resolves to a merge commit or whose timestamp pattern matches an update-branch re-point is never anomalous. NOTE on inline comments: a review comment posted on its own (the pulls/<n>/comments API, which is how /code-review posts a finding) is wrapped by GitHub in its OWN review — state COMMENTED, empty body, carrying exactly that one inline comment. A run of those followed by one verdict is a single pass posting its findings one by one (PR#2130: six, PR#2147: four, both in under a minute), not a loop, and is never the pile. The pile is a REPEATED VERDICT or a repeated aside/AGENT_ERROR comment across passes; count only APPROVED / CHANGES_REQUESTED reviews and your own top-level comments, never the empty COMMENTED carriers (PR#2147 2026-09-30 tripped on exactly them).
-  THE TEST, when you cannot tell which class you are in: will this state look different if the reflex dispatches me again in fifteen minutes? Yes → precondition: aside, no label, stop. No → anomaly: label, one AGENT_ERROR: comment, stop. A burned session that stands aside is a GOOD outcome, and so is one that files a single anomaly report; a duplicate verdict is neither.
+  (b) GENUINE ANOMALY — a state the machinery CANNOT resolve by dispatching again later. Trip the breaker: run  gh api -X POST repos/{owner}/{repo}/issues/${PR}/labels -f "labels[]=agent/error"  (REST on purpose — the porcelain label edit is a GraphQL mutation that fails when the App installation GraphQL pool drains, FU-290; your token has issues:write since 2026-07-16 — homelab FU-069 b) and post exactly ONE comment starting with AGENT_ERROR: stating what you saw, then stop. This terminal keeps every state it already owned: MORE THAN ONE LIVE (non-DISMISSED) verdict from your identity at the current head with an EARLIER one left unanswered — an earlier APPROVED, or an earlier CHANGES_REQUESTED that the PR body was not edited after (the body-edit time named in (a) is  never , or a timestamp not later than the submittedAt of that verdict; when it reads  unread  an earlier CHANGES_REQUESTED is not judged) — whereas an earlier CHANGES_REQUESTED, then a body edit, then your re-review is the ordinary body-edit round and is never this state; or a pile of near-identical bot reviews or comments (that is the dispatcher loop this breaker was built for — oracle-fleet#57 burned nine sessions before it tripped); a review naming a commit that is NOT an ancestor of the head, or contradictory labels; a PR that plainly should not have reached you. Unchanged too: an agent/error label ALREADY present means someone tripped it before you — add nothing, touch nothing, stop silently (no aside either). NOTE on update-branch re-points: GitHub re-points the commit_id of a review to the new head when the branch is updated via update-branch (merging master into the PR). This re-pointed review will show a commit_id resolving to a 2-parent merge commit, and the committer_date of that commit will post-date the submitted_at of the review — this is NOT anomalous, it is the ordinary signature of a parked PR kept current. When checking review history against commit history, use the newest NON-MERGE commit as the anchor for "submitted at or after the content" filtering; a review whose commit_id resolves to a merge commit or whose timestamp pattern matches an update-branch re-point is never anomalous. NOTE on inline comments: a review comment posted on its own (the pulls/<n>/comments API, which is how /code-review posts a finding) is wrapped by GitHub in its OWN review — state COMMENTED, empty body, carrying exactly that one inline comment. A run of those followed by one verdict is a single pass posting its findings one by one (PR#2130: six, PR#2147: four, both in under a minute), not a loop, and is never the pile. The pile is a REPEATED VERDICT that no PR-body edit separates from the one before it, or a repeated aside/AGENT_ERROR comment across passes; count only APPROVED / CHANGES_REQUESTED reviews and your own top-level comments, never the empty COMMENTED carriers (PR#2147 2026-09-30 tripped on exactly them).
+  THE TEST, when you cannot tell which class you are in: will this state look different if the reflex dispatches me again in fifteen minutes? Yes → precondition: aside, no label, stop. No → anomaly: label, one AGENT_ERROR: comment, stop. A burned session that stands aside is a GOOD outcome, and so is one that files a single anomaly report; a duplicate verdict is neither (the body-edit re-review of (a) is the next round, not a duplicate).
 
 STEP 1 — classify the PR: run  gh pr view ${PR} --json labels,title,files  and decide which kind it is.
 
@@ -1383,6 +1421,12 @@ assert_review_terminal() {
   newest_commit="$(printf '%s' "$state" | jq -r '[.commits[]? | select(((.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "))) | not) | .committedDate] | max // ""' 2>/dev/null)" || newest_commit=""
   newest_sha8="$(printf '%s' "$state" | jq -r '[.commits[]? | select(((.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "))) | not)] | sort_by(.committedDate) | last | .oid // ""' 2>/dev/null | cut -c1-8)" || newest_sha8=""
   head_ts="${newest_commit:-0000-00-00T00:00:00Z}"
+  # A BODY-EDIT RE-REVIEW (homelab#4679): the launcher's own-verdict gate re-opened this dispatch
+  # on a PR body edited after our own CHANGES_REQUESTED, and that earlier verdict is still live at
+  # this head. It is not this session's terminal: REVIEW_VERDICT_FLOOR (pod env, the body-edit
+  # time; empty on every other dispatch) raises the floor, so only a verdict submitted after the
+  # edit counts. A re-review that posts nothing is NO TERMINAL, never a green.
+  if [ -n "${REVIEW_VERDICT_FLOOR:-}" ] && [ "${REVIEW_VERDICT_FLOOR}" \> "$head_ts" ]; then head_ts="$REVIEW_VERDICT_FLOOR"; fi
   # TERMINAL 1 — a LIVE (non-DISMISSED, APPROVED/CHANGES_REQUESTED) verdict from our identity
   # submitted at or after the newest non-merge commit (the STEP-0 self-guard's own filter).
   verdict="$(printf '%s' "$state" | jq -r --arg bot "$REVIEWER_LOGIN" --arg h "$head_ts" '
@@ -1535,8 +1579,9 @@ fi
 # <<<REPLAY:reviewer-go-failover-gate<<<
 
 # FU-092 atomic gate (the worker pattern): a TERMINAL same-key holder is reaped — the dispatch
-# predicate (reflex/Sensor: bot_review_at_head=none) already guarantees this head has no verdict,
-# so the dead pod is a failed/refused attempt whose record lives in GitHub. A LIVE holder refuses
+# predicate (reflex/Sensor: bot_review_at_head=none) already guarantees this head has no verdict
+# — or only an own CHANGES_REQUESTED the PR body was edited after (the body-edit re-review,
+# homelab#4679) — so the dead pod is a failed/refused attempt whose record lives in GitHub. A LIVE holder refuses
 # — that IS the double-dispatch this key exists to kill. `create` (never `apply` — apply silently
 # ADOPTS an existing pod and the idempotency story dies) is the test-and-set.
 EXISTING_PHASE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
@@ -1629,6 +1674,11 @@ spec:
         # against this literal (same value the prompt's STEP-0 is injected with; no [bot] suffix).
         - name: REVIEWER_LOGIN
           value: "${REVIEWER_LOGIN}"
+        # homelab#4679: set only on a body-edit re-review (the own-verdict gate printed its
+        # re-review line) — the time of the PR-body edit that re-opened the round. The exit
+        # contract counts a verdict as this session's terminal only when submitted at or after it.
+        - name: REVIEW_VERDICT_FLOOR
+          value: "${REVIEW_VERDICT_FLOOR:-}"
         # A0 standard rail: OTLP metrics+logs → the in-cluster collector (Loki/Prometheus).
         - name: CLAUDE_CODE_ENABLE_TELEMETRY
           value: "1"

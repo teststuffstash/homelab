@@ -8,6 +8,7 @@ PROJECT=test-project
 PR=42
 REPO_SLUG=teststuffstash/test-project
 REVIEWER_LOGIN=homelab-reviewer
+. "${REPLAY_ROOT}/agents/pr-last-edited.sh"
 
 gh() {
   {
@@ -17,6 +18,14 @@ gh() {
     done
     printf '\n'
   } >> "$REPLAY_ACTIONS"
+  if [ "${1-}" = api ] && [ "${2-}" = graphql ]; then
+    if [ -f "$REPLAY_WORLD/gh/graphql-last-edited.json" ]; then
+      cat "$REPLAY_WORLD/gh/graphql-last-edited.json"
+      return 0
+    fi
+    echo "gh: graphql read failed (the world holds no gh/graphql-last-edited.json)"
+    return 1
+  fi
   if [ -f "$REPLAY_WORLD/gh/pr-view-42.json" ]; then
     cat "$REPLAY_WORLD/gh/pr-view-42.json"
     return 0

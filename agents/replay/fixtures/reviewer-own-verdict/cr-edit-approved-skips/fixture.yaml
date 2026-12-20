@@ -1,0 +1,10 @@
+# reviewer-own-verdict/cr-edit-approved-skips — CHANGES_REQUESTED, a body edit, then the re-review APPROVED at the same content commit: two live own verdicts, the earlier one answered by the edit, so this is own-verdict-at-head (a skip on the APPROVED), not the STEP 0(b) anomaly.
+name: reviewer-own-verdict-cr-edit-approved-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
