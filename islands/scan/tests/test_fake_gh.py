@@ -238,7 +238,7 @@ def _graphql_reads() -> list[dict]:
 def test_a_graphql_query_is_a_read_answered_with_its_recorded_file():
     w = World("pr-board")
     reads = _graphql_reads()
-    assert len(reads) == 2 and len({r["file"] for r in reads}) == 2
+    assert len(reads) == 4 and len({r["file"] for r in reads}) == 4  # per recorded item: the last-edited read and the body-edits read
     for read in reads:
         run = w.run(["gh", *read["argv"]])
         assert run.rc == 0, run.stderr

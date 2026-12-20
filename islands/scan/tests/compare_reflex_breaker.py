@@ -16,7 +16,8 @@ which `IN_V_HEAD` (default 0) at the head commit, `IN_V_HEAD_APPROVED` (default 
 CHANGES_REQUESTED; every verdict not at head is CHANGES_REQUESTED on an older commit. `IN_ROUNDS_TOTAL` other than the
 verdict total is that many CHANGES_REQUESTED verdicts, none at head (the bridge's count is issue-keyed; the component's is
 the pull request's own: the page's `⚑ gap`). `STUB_GH_..._issues_500_labels=fail` is the fault "the `add-labels` call
-fails"; `STUB_GH_GRAPHQL=drained` has no counterpart (the component issues no GraphQL write).
+fails"; `STUB_GH_GRAPHQL=drained` has no counterpart (the component issues no GraphQL write). The family's rows know no body
+edit: `#101`'s body-edits read answers the creation entry alone, earlier than every verdict.
 """
 
 from __future__ import annotations
@@ -31,7 +32,19 @@ from .compare import RulingError, call_lines
 from .compare import parse_rulings as _parse_rulings
 from .old_subjects_reflex import old_rearm
 from .replay import FIXTURES, ReplayRed, Row, build_stream, env_entries, load_family, load_rows, run_row
-from .test_review_reflex import COMPONENT, REPO, REVIEW, Board, T, _iso, _recorded, probe
+from .test_review_reflex import (
+    COMPONENT,
+    EDIT,
+    EDIT_NODES,
+    REPO,
+    REVIEW,
+    Board,
+    T,
+    _iso,
+    _recorded,
+    edits_read,
+    probe,
+)
 from .world import UnrecordedCall
 
 FAMILY_DIR = FIXTURES / "reflex-breaker"
@@ -93,6 +106,7 @@ def lift(row: Row) -> tuple[Board, int]:
         for i, (s, h) in enumerate(zip(states, heads, strict=True))
     ]
     b.w.set(probe(n), ("reviews",), reviews)
+    b.w.set(edits_read(n), EDIT_NODES, [{**EDIT, "editedAt": _iso(T - MINUTE)}])
     if fault:
         b.w.fault("add-labels", "fail")
     return b, n

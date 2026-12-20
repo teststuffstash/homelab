@@ -28,9 +28,9 @@ argv and the breaker actions.
 | Requirement | Governs (schema) | Status |
 |---|---|---|
 | [SCAN-REFLEX-GATE](#scan-reflex-gate) | `tick` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `reflex-tick`, `slo-teeth`, `reviewer-optout`) · ⚑ gap (2026-11-15, PR #3418 → work #3448): the rail probe is self-routing |
-| [SCAN-REFLEX-PICK](#scan-reflex-pick) | `pick`, `dispatch` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `review-pick`, `assembly-review-dispatch`) · ⚑ gap (2026-11-23, PR #3698 → work #3448): the old reflex (`agents/review-reflex.sh`) and its review-pick fixtures tell a merge commit by its headline, not its parents |
-| [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) | `breaker` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `reflex-breaker`) · appending the `arbitrate` event to an `agent-summary` comment the PR already has → #3448 · ⚑ gap (2026-11-30, PR #3897 → work #3878): the sum of verdicts across every PR of one issue is not read |
-| [SCAN-REFLEX-REARM](#scan-reflex-rearm) | `rearm` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `c9-rearm`) |
+| [SCAN-REFLEX-PICK](#scan-reflex-pick) | `pick`, `dispatch` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_review_reflex.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `review-pick`, `assembly-review-dispatch`) · ⚑ gap (2026-11-23, PR #3698 → work #3448): the old reflex (`agents/review-reflex.sh`) and its review-pick fixtures tell a merge commit by its headline, not its parents |
+| [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) | `breaker`, `reads.body_edits` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `reflex-breaker`) · appending the `arbitrate` event to an `agent-summary` comment the PR already has → #3448 · ⚑ gap (2026-11-30, PR #3897 → work #4709): the sum of verdicts across every PR of one issue is not read |
+| [SCAN-REFLEX-REARM](#scan-reflex-rearm) | `rearm` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_review_reflex_writes.py` over recorded world `pr-board`; no evidence publisher for this root (comparison: `c9-rearm`) |
 | [SCAN-REFLEX-DECORRELATE](#scan-reflex-decorrelate) | `dispatch.decorrelate_from` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `decorrelate-resolution`) · ⚑ gap (2026-11-15, PR #3418 → work #3448): reads the old proxy's `/report/latest` |
 | [SCAN-REFLEX-RUN](#scan-reflex-run) | `run` | 🚧 WIP → #4140 — rule-labelled tests in `islands/scan/tests/test_review_tick.py` over recorded worlds `pr-board` and `kube-reviewers`; no evidence publisher for this root |
 
@@ -46,7 +46,7 @@ reviewer session already admits through the gateway where it can (the review isl
 in the redrawn contract the reflex asks nothing about rails and a reviewer the gateway defers is
 the review island's `defer`.
 
-**World:** stubbed latch answers.
+**World:** the replay family `reflex-tick`: each row's world is its case, `reflex-tick/<case>` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)), a stub of `subscription-latch.sh` that answers `--pick-rail` as the row's `latch` cell states.
 
 #### Does the tick proceed?
 
@@ -143,7 +143,7 @@ cell, `—` is "none" (in `body edit`: not read). In `body edit`, `after` = `las
 ### SCAN-REFLEX-BREAKER
 
 Two breakers stand before a dispatch. **(1) Impossible state:** a picked PR that already carries a
-reviewer-bot APPROVED at head, or two bot verdicts at head, cannot legitimately be reviewable — the
+reviewer-bot APPROVED at head, or a bot verdict at head that no edit of the PR's body answers before the next one (below), cannot legitimately be reviewable — the
 reflex adds `agent/error` with an `AGENT_ERROR:` comment and does not dispatch; a human removes the
 label (`review-reflex.sh:442-456`, after the oracle-fleet#13 loop). **(2) Rounds exhausted:** when
 the bot verdicts summed across every PR referencing the same issue reach `REVIEW_ROUNDS_MAX` (12),
@@ -155,7 +155,7 @@ The verdicts counted are the reviewer bot's reviews (a login starting `homelab-r
 CHANGES_REQUESTED; a verdict is at head when its `commit.oid` is the PR's `headRefOid`. The breakers are an entry of their
 own, `python -m scan_island.review_reflex breaker <owner/repo> <pr>`, applied to one PR without the pick; the tick applies
 them to each pick. A PR with the bot's APPROVED at head is one the pick never returns, so the first breaker guards against
-a pick that is wrong. ⚑ gap (2026-11-30, PR #3897 → work #3878): the sum across every PR of one issue is not read;
+a pick that is wrong. ⚑ gap (2026-11-30, PR #3897 → work #4709): the sum across every PR of one issue is not read;
 the count is the PR's own. ⚖ `agent/arbitrate` is created with the colour `d93f0b` before it is added, every time (a 422
 answer means the label exists and is not a fault); `agent/error` is added with no create (the old member:
 `agents/review-reflex.sh:500`). The `arbitrate` event is one `<!-- agent-event kind=arbitrate ts=<iso> -->` line, written as
@@ -164,7 +164,17 @@ to an `agent-summary` comment the PR already has is not built; no row. The break
 whose `agent/error` was removed and whose verdicts are unchanged trips again on the next pass (unverified — expected to hold;
 no row). `REVIEW_ROUNDS_MAX` is read from the environment, default 12 (unverified — no row runs another value). Unverified, no row: a review by another login, or a bot review in another state, left uncounted; the tick applying the breakers to its picks (every row runs the entry); a `create-label` call answered 422.
 
-**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here). Every row runs the `breaker` entry on `#101`, whose comments read holds no `agent-summary` comment.
+A body-edit re-review leaves two bot verdicts on one head commit: the reviewer reviews again a pull request whose body was edited after its own CHANGES_REQUESTED, and its earlier verdict stays on the pull request (homelab#4679; the body-edit leg of the pick is [SCAN-REFLEX-PICK](#scan-reflex-pick)'s). So two or more bot verdicts at head, none of them APPROVED, are an impossible state only when one of them is unanswered. The verdicts at head are taken in the order of their `submittedAt`, and each one but the newest is answered by an edit of the pull request's body later than it and earlier than the next verdict at head. The newest needs no answer here: whether the pull request is reviewable again is the pick's question. One unanswered verdict trips the first breaker. The edit times are the `editedAt` values of the body-edits read: `gh api graphql`, one query naming `number` and `userContentEdits(first:100){nodes{editedAt}}`, the number passed as a variable. The read is made only when two or more bot verdicts are at head and none of them is APPROVED; an APPROVED at head trips the first breaker with no body-edits read.
+
+⚖ The edits are read one by one, so two verdicts at head with no edit between them trip even when the body was edited after both. The alternative is the reviewer's own rule (`agents/reviewer-session.sh`, STEP 0 (b)): it reads the one `lastEditedAt` and takes an edit later than the earlier verdict as that verdict's answer. On a picked pull request that edit is later than every verdict, so no two CHANGES_REQUESTED at head would trip.
+
+⚖ No number of verdicts at one head trips by itself: three verdicts at head, each but the newest answered, dispatch, and the round cap bounds them. The alternative is a cap on the bot verdicts at one head commit.
+
+⚖ An unreadable body-edits read is no decision: no write, no `dispatch` line, one warning on stderr, and the `breaker` entry exits 4. The alternative dispatches, as the reviewer's own gate goes on when its edit time is unread. The read is unreadable when the call exits non-zero, or its answer is not JSON, carries a non-empty `errors`, or lacks the pull request's `number`, its `userContentEdits.nodes` or an entry's `editedAt` (the three answer shapes: unverified — expected to hold; no row). Unverified, no row: an edit at the very `submittedAt` of a verdict (later and earlier are strict, so it answers nothing); two verdicts at head with one `submittedAt`; a pull request with more than 100 body edits (the read lists the 100 newest).
+
+> **External:** MUST — [GitHub GraphQL · PullRequest § userContentEdits](https://docs.github.com/en/graphql/reference/objects#pullrequest) (page and anchor not read this session — verify during implementation) — read off the wire: the answer lists the pull request's creation as an entry whose `editedAt` is its `createdAt`, the newest entry's `editedAt` is its `lastEditedAt`, entries come newest first, and the query costs 1 point (#3557 and #4673 of teststuffstash/homelab, three entries each, 2026-12-20).
+
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here). Every row runs the `breaker` entry on `#101`, a recorded pull request whose bot reviews are the row's (each a copy of a recorded review with its state, its `submittedAt` and its commit overridden) and whose comments read holds no `agent-summary` comment. In every row `#101`'s body-edits read answers the entry of the pull request's creation, earlier than every verdict of the row, and besides it the edits the row's `body edits` cell lists and no other; each entry is a copy of a recorded entry with its `editedAt` overridden.
 
 #### Does a picked PR trip a breaker?
 
@@ -177,16 +187,26 @@ Legend — `outcome?`, the writes in the order issued:
 | error-refused | `add-labels` `agent/error`, which fails; no comment | one warning; no `dispatch` line; exit 0 |
 | arbitrate-trip | `create-label` `agent/arbitrate` (colour `d93f0b`); then `add-labels` `agent/arbitrate`; then `create-comment`, the `arbitrate` event | no `dispatch` line |
 | arbitrate-refused | `create-label` `agent/arbitrate`; then `add-labels`, which fails; no comment | one warning; no `dispatch` line; exit 0 |
+| no-decision | none | one warning; no `dispatch` line; exit 4 |
 
-| description | world | bot verdicts on the PR | of them at head | fault | outcome? |
-|---|---|---|---|---|---|
-| clean | pr-board | 1, CHANGES_REQUESTED | 0 | — | dispatch |
-| below-cap-dispatches | pr-board | 11, CHANGES_REQUESTED | 0 | — | dispatch |
-| error-approved-at-head | pr-board | 1, APPROVED | 1 | — | error-trip |
-| error-two-at-head | pr-board | 2, CHANGES_REQUESTED | 2 | — | error-trip |
-| error-label-refused | pr-board | 1, APPROVED | 1 | the `add-labels` call fails | error-refused |
-| arbitrate-at-cap ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | — | arbitrate-trip |
-| arbitrate-label-refused ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | the `add-labels` call fails | arbitrate-refused |
+| description | world | bot verdicts on the PR | of them at head | body edits | fault | outcome? |
+|---|---|---|---|---|---|---|
+| clean | pr-board | 1, CHANGES_REQUESTED | 0 | — | — | dispatch |
+| below-cap-dispatches | pr-board | 11, CHANGES_REQUESTED | 0 | — | — | dispatch |
+| error-approved-at-head | pr-board | 1, APPROVED | 1 | — | — | error-trip |
+| error-two-at-head | pr-board | 2, CHANGES_REQUESTED | 2 | none | — | error-trip |
+| error-label-refused | pr-board | 1, APPROVED | 1 | — | the `add-labels` call fails | error-refused |
+| arbitrate-at-cap ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | — | — | arbitrate-trip |
+| arbitrate-label-refused ⚖ | pr-board | 12, CHANGES_REQUESTED | 0 | — | the `add-labels` call fails | arbitrate-refused |
+| two-at-head-answered-dispatches | pr-board | 2, CHANGES_REQUESTED | 2 | between 1 and 2 | — | dispatch |
+| cr-edit-cr-edit-dispatches | pr-board | 2, CHANGES_REQUESTED | 2 | between 1 and 2; after 2 | — | dispatch |
+| approved-then-cr-edit-trips | pr-board | 2, APPROVED then CHANGES_REQUESTED | 2 | after 2 (not read) | — | error-trip |
+| cr-cr-then-edit-trips ⚖ | pr-board | 2, CHANGES_REQUESTED | 2 | after 2 | — | error-trip |
+| three-at-head-answered-dispatches ⚖ | pr-board | 3, CHANGES_REQUESTED | 3 | between 1 and 2; between 2 and 3; after 3 | — | dispatch |
+| three-at-head-one-unanswered-trips | pr-board | 3, CHANGES_REQUESTED | 3 | between 2 and 3; after 3 | — | error-trip |
+| body-edits-unreadable-no-decision ⚖ | pr-board | 2, CHANGES_REQUESTED | 2 | between 1 and 2 | the body-edits call exits 1 | no-decision |
+
+Legend — `bot verdicts on the PR`: `<n>, <state>` = n verdicts of the reviewer bot, all in that state, each submitted later than the one before; `2, APPROVED then CHANGES_REQUESTED` = two, submitted in that order. `of them at head`: how many of them are at head, none or all of them. `body edits`: the verdicts at head are numbered in the order of their `submittedAt`, 1 the oldest; `between <i> and <j>` = one edit of the body later than verdict i and earlier than verdict j; `after <k>` = one edit later than verdict k, the newest; `none` = no edit besides the creation entry; a list joined by `;` holds each edit it names and no other; `—` = the body-edits read is not made (fewer than two verdicts at head, or an APPROVED at head); `(not read)` after a list = the body holds the edits listed and the read is not made. In `fault`, `—` is none.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -207,7 +227,7 @@ started with (the old member: `agents/review-reflex.sh:209-210`).
 the worker App's login as `gh pr list` prints it. The recorded pull requests a row does not name are not armed in any row: three are un-armed and of another author than the worker, and the fourth is armed. The default branch is `master`.
 
 Legend — `arm?`: `armed` = exactly one `gh pr merge 101 --auto --squash`; `not armed` = none; `arm-failed` = that one call,
-one warning, exit 0.
+one warning, exit 0. In `#101` labels, `—` = the pull request carries no label; in `fault`, `—` = no fault is injected.
 
 #### Is an un-armed worker PR armed?
 
@@ -240,7 +260,7 @@ fix ride's session is the gateway's and the reviewer's admission names no model;
 no exclusion input today (the assembly-review comment, `review-reflex.sh:540-545`) — unverified —
 expected to become the gateway's `GET /sessions?task=` read or to retire with the decorrelation.
 
-**World:** constructed proxy answers.
+**World:** the replay family `decorrelate-resolution`: each row's world is its case, `decorrelate-resolution/<case>` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)), the old proxy's answer to `GET /report/latest`, as the row's `/report/latest` answer cell states it.
 
 #### What does the reviewer receive?
 
@@ -269,7 +289,7 @@ The reap: then, before any GitHub read (the order against GitHub reads: unverifi
 
 The live reviewers: then one read, `kubectl -n <ns> get pods -l app=agent-reviewer --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json`; each item's labels `project` and `pr` name a pull request under review. ⚖ An unreadable answer — a non-zero exit, an answer that is not JSON, or one without an `items` list — counts as no pull request under review, with one warning on stderr (the warning: unverified — expected to hold; no row reads stderr), and the run goes on: the launcher itself refuses a live pod of the same pull request and head with exit 3 (`agents/reviewer-session.sh:1342-1350`). The alternative, no launch this pass, stops every lane on a kube fault.
 
-Per repo, in the order above: the review reflex's decision for `<ORG>/<repo>` — [SCAN-REFLEX-REARM](#scan-reflex-rearm), [SCAN-REFLEX-PICK](#scan-reflex-pick), [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) — with the `pr` labels of the live items whose `project` is the repo as `--reviewing`. ⚖ A repo whose open list is unreadable (its `gh pr list` call exits non-zero, or the answer is unreadable as SCAN-REFLEX-PICK states) launches nothing, one warning on stderr names it (the warning: unverified — expected to hold; no row reads stderr; the next repo: no world records a second repo), and the run goes on to the next repo and exits 4 at the end; the alternative, the old member's abort of the whole tick (`:181-185`), leaves every later repo unreviewed.
+Per repo, in the order above: the review reflex's decision for `<ORG>/<repo>` — [SCAN-REFLEX-REARM](#scan-reflex-rearm), [SCAN-REFLEX-PICK](#scan-reflex-pick), [SCAN-REFLEX-BREAKER](#scan-reflex-breaker) — with the `pr` labels of the live items whose `project` is the repo as `--reviewing`. A pull request named in `--reviewing` has a live reviewer, and a lane whose oldest candidate has one gets no `dispatch` line this pass ([SCAN-REFLEX-PICK](#scan-reflex-pick)), so nothing is launched for that lane. ⚖ A repo whose open list is unreadable (its `gh pr list` call exits non-zero, or the answer is unreadable as SCAN-REFLEX-PICK states) launches nothing, one warning on stderr names it (the warning: unverified — expected to hold; no row reads stderr; the next repo: no world records a second repo), and the run goes on to the next repo and exits 4 at the end; the alternative, the old member's abort of the whole tick (`:181-185`), leaves every later repo unreviewed.
 
 The launches: each pick that SCAN-REFLEX-PICK prints a `dispatch` line for starts `bash agents/reviewer-session.sh <repo> <n>` of the module's own checkout — `<repo>` the name without the owner — followed by `--rubric .agents/review-goal.md` for a `goal/**` head, then `--loop-ns <SCAN_STACK>-agents` when `SCAN_STACK` is set and non-empty (a launch with `SCAN_STACK` unset, in namespace `agent-coordinator`: unverified — expected to hold; no row, since `kube-reviewers` is recorded in `platform-agents`); in the order of the decisions (repos as above, lanes by base name), with at most `REVIEW_CONCURRENCY` started and not yet exited at once. A launcher's stdout and stderr reach the run's; its exit code does not change the run's; and the run exits only after every launcher it started has exited (the old member: `:527-559`, `:561` `wait`; the last: unverified — expected to hold; no row has a launcher outlive the decisions).
 

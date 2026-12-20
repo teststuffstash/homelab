@@ -65,7 +65,11 @@ def pull(n: int) -> str:
 
 
 def last_edited(n: int) -> str:
-    return next(f for argv, f in _READS.items() if argv[:2] == ("api", "graphql") and f"number={n}" in argv)
+    return next(f for argv, f in _READS.items() if argv[:2] == ("api", "graphql") and "lastEditedAt" in argv[3] and f"number={n}" in argv)
+
+
+def edits_read(n: int) -> str:
+    return next(f for argv, f in _READS.items() if argv[:2] == ("api", "graphql") and "userContentEdits" in argv[3] and f"number={n}" in argv)
 
 
 def check_runs(n: int) -> str:
@@ -79,6 +83,8 @@ COMMIT = _recorded(probe(ITEMS[0]))["commits"][0]  # type: ignore[index]
 PARENT = _recorded(parents_read(ITEMS[0]))[0]["parents"][0]  # type: ignore[index]
 REVIEW = next(r for r in _recorded(probe(ITEMS[0]))["reviews"] if r["author"]["login"] == BOT)  # type: ignore[index]
 CHECK_RUN = _recorded(check_runs(ITEMS[0]))["check_runs"][0]  # type: ignore[index]
+EDIT_NODES = ("data", "repository", "pullRequest", "userContentEdits", "nodes")
+EDIT = _recorded(edits_read(ITEMS[0]))["data"]["repository"]["pullRequest"]["userContentEdits"]["nodes"][0]  # type: ignore[index]
 T = dt.datetime.fromisoformat(COMMIT["committedDate"])
 CREATED = dt.datetime.fromisoformat(min(e["createdAt"] for e in SNAP))
 HOUR = dt.timedelta(hours=1)
