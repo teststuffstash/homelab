@@ -32,8 +32,9 @@ distinguishable ⚖ — except `policy-codex`'s `standard`, which names both in 
 (`[deepseek-v4.1-flash, claude-haiku-5-5]`, the mixed-dialect tier §The harness follows the cell
 skips and takes).
 
-Every policy world also carries the `tiers` block of the deployed policy (`score: intelligence`,
-bands 0.9 / 0.75 / 0.5, cap 3 — [GW-MODEL-TIERS](../endpoints/catalog.md#gw-model-tiers)) so one
+Every policy world also carries a `tiers` block of its own in the deployed policy's shape (`score: intelligence`,
+bands 0.9 / 0.75 / 0.5, cap 3 — [GW-MODEL-TIERS](../endpoints/catalog.md#gw-model-tiers); the deployed
+heavy band is 0.87, a stopgap until #2977) so one
 loader shape holds everywhere, but its LISTS stay the fixture ids above and order nothing on the priced
 rails: each policy world's store starts with the derivation the fixture seeds — the fixture ids above, stood in
 for the gateway's derivation on every rail (`opencode`, `openrouter`, and the declared `anthropic` / `codex`
