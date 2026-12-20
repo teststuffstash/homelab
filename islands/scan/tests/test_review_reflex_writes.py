@@ -5,6 +5,8 @@ description cell is the case id verbatim, every other header cell a parameter (t
 overrides on the recorded world. The breaker rows run the `breaker` entry on `#101`; the arming rows run the tick. The
 component runs as a process against the island's fake `gh`; the case asserts the writes in its call log, in order, and
 the printed lines, against the legends. `#101` is the recorded item the board hands out first (tests/test_review_reflex.py).
+A breaker row's verdicts are one minute apart; its `body edits` cell becomes the entries of `#101`'s body-edits read: the
+creation entry, earlier than every verdict, and one entry half a minute after the verdict each listed edit follows.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ from .page import params, tables
 from .rules import SPECS, rule
 from .test_review_reflex import (
     COMPONENT,
+    EDIT,
+    EDIT_NODES,
     INDEX,
     LIST,
     REPO,
@@ -29,6 +33,7 @@ from .test_review_reflex import (
     T,
     _iso,
     _recorded,
+    edits_read,
     probe,
     run_component,
 )
@@ -42,6 +47,7 @@ REARM_NAMES, REARM_PARAMS = params(TABLES, REARM_Q)
 WORKER = "app/homelab-agents-1234"
 MARKER = "<!-- agent-summary -->"
 MINUTE = dt.timedelta(minutes=1)
+HALF = dt.timedelta(seconds=30)
 LABEL_ELEMENT = next(label for e in SNAP for label in e["labels"])  # a recorded label element, name overridden
 
 
@@ -66,42 +72,80 @@ def _rest_only(run: Run) -> None:
             assert argv[1] == "merge", argv
 
 
-def _count_cell(cell: str) -> tuple[int, str]:
+def _verdict_states(cell: str) -> list[str]:
+    """The states of the row's bot verdicts, in the order they were submitted."""
     m = re.fullmatch(r"(\d+), (APPROVED|CHANGES_REQUESTED)", cell)
-    if not m:
-        raise ValueError(f"verdicts cell {cell!r}: no decoder")
-    return int(m[1]), m[2]
+    if m:
+        return [m[2]] * int(m[1])
+    if cell == "2, APPROVED then CHANGES_REQUESTED":
+        return ["APPROVED", "CHANGES_REQUESTED"]
+    raise ValueError(f"verdicts cell {cell!r}: no decoder")
+
+
+def _edit_times(cell: str, submitted: list[dt.datetime]) -> tuple[list[dt.datetime], bool]:
+    """The edits a `body edits` cell lists (the creation entry is not one of them), and whether the row makes the read.
+    `submitted` holds the `submittedAt` of the verdicts at head, oldest first."""
+    if cell == "—":
+        return [], False
+    made = not cell.endswith(" (not read)")
+    listed = cell.removesuffix(" (not read)")
+    if listed == "none":
+        return [], made
+    times = []
+    for part in listed.split("; "):
+        between, after = re.fullmatch(r"between (\d+) and (\d+)", part), re.fullmatch(r"after (\d+)", part)
+        if between and int(between[2]) == int(between[1]) + 1 <= len(submitted):
+            times.append(submitted[int(between[1]) - 1] + HALF)
+        elif after and int(after[1]) == len(submitted):
+            times.append(submitted[-1] + HALF)
+        else:
+            raise ValueError(f"body edits cell {cell!r}: no decoder for {part!r}")
+    return times, made
 
 
 @rule("SCAN-REFLEX-BREAKER")
 @allure.feature("review reflex")
 @pytest.mark.parametrize(BREAKER_NAMES, BREAKER_PARAMS)
-def test_does_a_picked_pr_trip_a_breaker(world, bot_verdicts_on_the_pr, of_them_at_head, fault, expected_outcome) -> None:
-    with allure.step(f"given {WORLD} with `#101` carrying {bot_verdicts_on_the_pr} bot verdict(s), {of_them_at_head} at head; fault {fault}"):
+def test_does_a_picked_pr_trip_a_breaker(world, bot_verdicts_on_the_pr, of_them_at_head, body_edits, fault, expected_outcome) -> None:
+    with allure.step(
+        f"given {WORLD} with `#101` carrying {bot_verdicts_on_the_pr} bot verdict(s), {of_them_at_head} at head; body edits {body_edits}; fault {fault}"
+    ):
         assert world == WORLD
         b = Board()
         pr = b.add("#101")
         n = b.n(pr)
-        count, state = _count_cell(bot_verdicts_on_the_pr)
+        states = _verdict_states(bot_verdicts_on_the_pr)
         head = _recorded(probe(n))["commits"][-1]["oid"]  # type: ignore[index]
         at_head = int(of_them_at_head)
+        assert at_head in (0, len(states)), of_them_at_head
+        submitted = [T + (i + 1) * MINUTE for i in range(len(states))]
         verdicts = [
-            {**REVIEW, "state": state, "submittedAt": _iso(T + (i + 1) * MINUTE),
+            {**REVIEW, "state": state, "submittedAt": _iso(submitted[i]),
              "commit": {"oid": head if i < at_head else f"{i:040x}"}}
-            for i in range(count)
+            for i, state in enumerate(states)
         ]
         b.w.set(probe(n), ("reviews",), verdicts)
+        edits, read_made = _edit_times(body_edits, submitted[:at_head])
+        if body_edits != "—":  # the creation entry, then the listed edits; newest first, as the read answers
+            b.w.set(edits_read(n), EDIT_NODES, [{**EDIT, "editedAt": _iso(t)} for t in sorted([T - MINUTE, *edits], reverse=True)])
         if fault == "the `add-labels` call fails":
             b.w.fault("add-labels", "fail")
+        elif fault == "the body-edits call exits 1":
+            b.w.fault(edits_read(n), "fail")
         else:
             assert fault == "—", fault
     with allure.step("when the breaker entry runs on `#101`"):
         run = b.w.run([*COMPONENT, "breaker", REPO, str(n)])
     with allure.step(f"then the outcome is {expected_outcome}"):
-        assert run.rc == 0, run.stderr
         dispatches = [line for line in run.stdout.splitlines() if line.startswith("dispatch")]
         _rest_only(run)
         writes = _writes(run)
+        assert len([a for a in run.argvs if a[:2] == ["api", "graphql"]]) == (1 if read_made else 0), run.argvs
+        if expected_outcome == "no-decision":
+            assert (run.rc, _ops(run), dispatches) == (4, [], []), run.stdout
+            assert len(run.stderr.strip().splitlines()) == 1, run.stderr
+            return
+        assert run.rc == 0, run.stderr
         if expected_outcome == "dispatch":
             assert (_ops(run), dispatches) == ([], [f"dispatch {REPO} {n}"]), run.stdout
             return
