@@ -1,0 +1,5 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+CALL gh api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { p42: pullRequest(number: 42) { number lastEditedAt } } } -f owner=teststuffstash -f name=test-project
+OUT → review of teststuffstash/test-project#42: PR body edited 2026-12-18T07:07:53Z after own CHANGES_REQUESTED (homelab-reviewer, 2026-12-18T06:47:34Z) at content commit dc5a7f70 — re-review (own-verdict gate, the body-edit leg, homelab#2168)
+OUT REACHED: past-own-verdict-gate
+RC 0

@@ -1,0 +1,11 @@
+# reviewer-own-verdict/own-cr-body-edited-dispatches — the body-edit leg (homelab#2168, #4679): the PR body was edited after this identity's live CHANGES_REQUESTED at the content commit, so the gate logs the re-review and lets the dispatch through (the #4673 shape: verdict 06:47:34Z, body edit 07:07:53Z).
+name: reviewer-own-verdict-own-cr-body-edited-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

@@ -1,0 +1,10 @@
+# reviewer-own-verdict/cr-edit-cr-skips — CHANGES_REQUESTED, a body edit, then a second CHANGES_REQUESTED the body was not edited after: the earlier round is answered, the newest verdict stands, the gate skips (not the STEP 0(b) anomaly).
+name: reviewer-own-verdict-cr-edit-cr-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
