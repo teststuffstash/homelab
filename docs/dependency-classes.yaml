@@ -318,6 +318,8 @@ overrides:
     proposer: {status: gap, text: "DISABLED for this root (renovate-global.json, #2026): the box does not plan `tofu/infisical` — moved by hand with a jail plan"}
   "5:cloudflare/cloudflare@tofu/cloudflare-token":
     proposer: {status: gap, text: "DISABLED for this root (renovate-global.json, #2026): `tofu/cloudflare-token` is the one-shot admin-token root the box never plans — moved by hand with a jail plan"}
+  argo-events:
+    proposer: {status: gap, text: "HELD — `allowedVersions <2.4.29` (renovate-global.json, #4687): Renovate proposes no argo-events chart while argoproj/argo-events#4313 is open (the TLS-status race, fix PR argoproj/argo-events#4314, and the consumer stores that fail to load after the v1.9.12 store-key change); remove this override with the rule, when a chart ships the fix or the upgrade is taken as an attended window"}
   Cilium:
     deploy_edge: {status: human, text: "NOT box-applied — a merge is not the deploy edge for Cilium: the seat runs the bump in a declared window through `helm-evidence` (docs/runbook.md §\"Class-6 bump: Cilium\", FU-319); last done 2026-10-31 (#3061 1.19.10, then #3054 1.20.4)"}
   cchv-server:
