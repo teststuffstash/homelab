@@ -40,7 +40,7 @@ resources:
 # tier lists are the output of `devbox run tiers -- apply` over benchmarks.json beside this file
 # (the committed tier evidence: every candidate per rail with its Artificial Analysis row, its
 # price, its clean-ride evidence and its Go limit; the `tiers` block in policy.json holds the
-# rules — intelligence bands 0.9/0.75/0.5 of the rail's best, cheapest per CLEAN ride first
+# rules — intelligence bands 0.87/0.75/0.5 of the rail's best, cheapest per CLEAN ride first
 # (`tiers.cost`), cap 3, the subscription rail by score ascending) and a test row
 # (gateway/tests/test_model_tiers.py) fails on a hand edit. Refresh = `gateway/scripts/
 # benchmarks-snapshot.sh`, then `apply`, commit both; the snapshot ships in this ConfigMap too
