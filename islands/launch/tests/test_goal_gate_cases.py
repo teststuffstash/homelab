@@ -99,9 +99,9 @@ def test_goal_gate(case_id: str) -> None:
             assert (result.settled, result.live_caps, result.this_dispatch, result.total) == terms
 
 
-# The dispatch child's reservation, charged once (goal-budget.sh: spent + cap). Not rows of the
-# page's table — the Legend states #509 is never a counted child, so these states no row names.
-# They pin the arbitration's rule: one cap for a dispatch child that is itself counted.
+# The dispatch child's reservation, charged once (goal-budget.sh: spent + cap). The page's rows
+# for a counted dispatch child are "The dispatch's own reservation", the labelled cases of
+# test_goal_gate_dispatch_cases.py; these three tests stay beside them, unlabelled.
 
 
 def test_a_live_dispatch_child_is_charged_one_cap() -> None:
