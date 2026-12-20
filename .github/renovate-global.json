@@ -367,6 +367,13 @@
       "matchUpdateTypes": ["patch", "minor"],
       "addLabels": ["automerge"],
       "automerge": true
+    },
+    {
+      "description": "HOLD — argo-events chart stays below 2.4.29 (operator, 2026-12-20, homelab#4687). A STOPGAP: REMOVE THIS RULE when argoproj/argo-events#4313 is fixed in a released app version AND a chart ships it — both halves of that issue: the EventBus TLS-status race (fix PR argoproj/argo-events#4314) and the JetStream consumer stores that fail to load after the v1.9.12 store-key change (`cipher: message authentication failed`, the 2026-12-13 comment — the exact 2.4.28 → 2.4.29 upgrade on a persistent 3-replica bus, which is our shape: agents/coordinator/review-argo.yaml). Chart 2.4.29 moves the app v1.9.11 → v1.9.13 inside a chart patch; 2.4.30 still ships v1.9.13, so closing the PR would only hold one version (docs/renovate.md §Closing a Renovate PR is not done) and the next chart would re-open the same question. The merge is the deploy (ArgoCD auto-sync) and that bus carries the review trigger itself. The other way out is an attended upgrade window with the bus volumes backed up — then this rule goes in the same change. While it stands Renovate proposes NO argo-events chart at all.",
+      "matchManagers": ["argocd"],
+      "matchDatasources": ["helm"],
+      "matchPackageNames": ["argo-events"],
+      "allowedVersions": "<2.4.29"
     }
   ],
 
