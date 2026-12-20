@@ -91,6 +91,16 @@ reads:
     auth: "token"
     recorded_at: "2026-12-16T04:46:12Z"
     recorder_commit: "5da9569f8427b9c43ddeab02642d15597aa3062a"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3557"]
+    file: "api.graphql.d449f2071c4f.json"
+    auth: "token"
+    recorded_at: "2026-12-20T21:54:56Z"
+    recorder_commit: "4ea4cbbbacb9009639904ffb51c8211485875468"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3147"]
+    file: "api.graphql.eda0d59de14e.json"
+    auth: "token"
+    recorded_at: "2026-12-20T21:54:57Z"
+    recorder_commit: "4ea4cbbbacb9009639904ffb51c8211485875468"
 writes:
   - op: "update-branch"
     method: "PUT"
