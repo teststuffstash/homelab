@@ -55,8 +55,23 @@ END-RETRO-REPORT
 Before `END-RETRO-REPORT`, emit exactly one fenced `retro-findings-json` block between the
 following markers — the platform's findings ledger reads it (`agents/retro_findings.py`). An
 empty `findings` array is valid and is the usual case for a series whose output is its own PR;
-use a finding only for a PLATFORM defect you hit (reach, credentials, the ride itself), with the
-evidence URL of where it shows.
+use a finding only for a PLATFORM defect you hit (reach, credentials, the ride itself). A finding
+is an object with exactly the five fields below and no others: any other field name, or a value
+that breaks a rule below, makes the harvest refuse the whole report, and the run then lands
+nothing.
+
+- `mechanism` — a short stable slug for the defect (a string, not empty);
+- `surface` — the path or component it shows on (a string, not empty);
+- `summary` — the concrete failure and the change you propose (a string, not empty);
+- `evidence` — a list of at least one `https://` URL where the defect shows;
+- `related_work` — a list of GitHub issue or PR URLs of the form
+  `https://github.com/<owner>/<repo>/issues/<n>` or `.../pull/<n>` (nothing after the number);
+  `[]` when there is none.
+
+A block with one finding reads as follows (replace every value); with no finding, emit the empty
+array shown between the markers below.
+
+`{"schema_version":1,"findings":[{"mechanism":"stable-mechanism-slug","surface":"path-or-component","summary":"Concrete failure and proposed change","evidence":["https://github.com/owner/repo/issues/123"],"related_work":[]}]}`
 
 BEGIN-RETRO-FINDINGS
 ```retro-findings-json
