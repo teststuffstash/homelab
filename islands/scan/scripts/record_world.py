@@ -45,6 +45,11 @@ naming `number` and `lastEditedAt`); added as `--add base-ci` is. A graphql answ
 `api.graphql.<key>.json`, `<key>` the first twelve hex characters of the SHA-1 of the arguments after `graphql`
 joined by newlines; the recorder refuses to write one file name twice in a run.
 
+    uv run --frozen python scripts/record_world.py <world> --add body-edits
+
+`--add body-edits` adds, for each recorded item, the times of the pull request's body edits (`gh api graphql`, one query
+naming `number` and `userContentEdits(first:100){nodes{editedAt}}`); added as `--add last-edited` is.
+
     uv run --frozen python scripts/record_world.py pr-board --add writes
 
 `--add writes` performs no read. It appends to `provenance.yaml`'s `writes` the declarations the world lacks
@@ -258,6 +263,18 @@ def last_edited_read(n: str) -> list[str]:
     """The read of one pull request's body edit time (`lastEditedAt`; `null` for a body never edited)."""
     owner, name = REPO.split("/")
     return ["api", "graphql", "-f", f"query={LAST_EDITED_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={n}"]
+
+
+BODY_EDITS_QUERY = (
+    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)"
+    "{pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}"
+)
+
+
+def body_edits_read(n: str) -> list[str]:
+    """The read of the times of one pull request's body edits (`userContentEdits`, the 100 newest; its creation is an entry)."""
+    owner, name = REPO.split("/")
+    return ["api", "graphql", "-f", f"query={BODY_EDITS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={n}"]
 
 
 def issue_comments_read(n: str) -> list[str]:
@@ -583,6 +600,13 @@ def add_last_edited(args: argparse.Namespace) -> int:
     return _add_reads(args, "last-edited", lambda items: [last_edited_read(str(n)) for n in items])
 
 
+def add_body_edits(args: argparse.Namespace) -> int:
+    """`--add body-edits`: the body-edit-times read (`gh api graphql`) for each recorded item."""
+    if args.prs:
+        raise SystemExit("record_world: --add body-edits takes no pull request: it reads the world's recorded items")
+    return _add_reads(args, "body-edits", lambda items: [body_edits_read(str(n)) for n in items])
+
+
 def add_writes(args: argparse.Namespace) -> int:
     """`--add writes`: no read; declare the writes the world lacks and extract their schemas at the named description commit."""
     if args.prs:
@@ -683,12 +707,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "writes", "issue-reads", "source-issue", "source-comments"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:

@@ -518,6 +518,53 @@ def test_a_graphql_read_is_named_by_a_key_of_its_arguments():
     ]
 
 
+def test_the_body_edits_read_is_one_query_per_item_with_its_own_file_name():
+    rw = _recorder_module()
+    a = rw.body_edits_read("1")
+    assert a == [
+        "api", "graphql", "-f",
+        "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}",
+        "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=1",
+    ]
+    names = {rw.file_for(r) for r in (a, rw.body_edits_read("2"), rw.last_edited_read("1"), rw.last_edited_read("2"))}
+    assert len(names) == 4  # the same pull request's last-edited read and body-edits read are two files
+
+
+def test_add_body_edits_reads_each_item_once(tmp_path):
+    rw = _recorder_module()
+    out = tmp_path / "out"
+    recorded = out / "pr-board"
+    recorded.mkdir(parents=True)
+    head = (
+        '# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).\n'
+        'world: "pr-board"\nitems: [7, 8]\nrecorded_at: "2026-11-19T22:18:15Z"\nrecorder_commit: "' + "d" * 40 + '"\nreads:\n'
+        f'  - argv: ["pr", "list", "--repo", "{REPO}"]\n    file: "pr-list.json"\n    auth: "token"\nwrites:\n'
+    )
+    (recorded / "pr-list.json").write_text("[]")
+    (recorded / "provenance.yaml").write_text(head)
+    src = tmp_path / "add-src"
+    src.mkdir()
+    (src / "r0.json").write_text(json.dumps({"private": False, "visibility": "public"}))
+    reads = [
+        {"argv": ["api", f"repos/{REPO}"], "file": "r0.json"},
+        *({"argv": rw.body_edits_read(n), "file": f"r{n}.json"} for n in (7, 8)),
+    ]
+    for n in (7, 8):
+        answer = {"data": {"repository": {"pullRequest": {"number": n, "userContentEdits": {"nodes": [{"editedAt": "2026-11-19T22:16:27Z"}]}}}}}
+        (src / f"r{n}.json").write_text(json.dumps(answer))
+    (src / "provenance.yaml").write_text(
+        "\n".join(["reads:", *(f"  - argv: {json.dumps(r['argv'])}\n    file: {json.dumps(r['file'])}" for r in reads), "writes:"]) + "\n"
+    )
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "body-edits", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], rw.body_edits_read("7"), rw.body_edits_read("8")]
+    added = parse_provenance((recorded / "provenance.yaml").read_text())["reads"][1:]
+    assert [r["file"] for r in added] == [rw.file_for(rw.body_edits_read(n)) for n in ("7", "8")]
+    assert all("recorded_at" in r and re.fullmatch(r"[0-9a-f]{40}(-dirty)?", r["recorder_commit"]) for r in added)
+    again = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "body-edits", "--out", str(out)])
+    assert again.rc != 0 and "already holds" in again.stderr  # nothing recorded is read again
+
+
 def test_add_last_edited_reads_each_item_once_and_refuses_one_name_twice(tmp_path):
     rw = _recorder_module()
     out = tmp_path / "out"
