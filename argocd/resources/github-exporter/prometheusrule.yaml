@@ -951,7 +951,7 @@ spec:
     - name: agent-model-drift
       rules:
         # The claude-harness arm. REQUESTED family: the launcher's run-stats model label, which
-        # for claude rides is the bare alias (haiku/sonnet/opus) — normalised by label_replace to
+        # for claude rides is the bare alias (haiku/sonnet/opus) or the same alias with a claude/ prefix (claude/sonnet) — normalised by label_replace to
         # the family it serves as (claude-haiku). SERVED family: the OTLP claude_code_* model
         # label (claude-opus-5[1m] → claude-opus, claude-haiku-4-5 → claude-haiku,
         # claude-3-5-sonnet → claude-sonnet — the (haiku|sonnet|opus) alternation is what makes
@@ -966,10 +966,10 @@ spec:
           expr: |-
             count by (project, role, family) (
               label_replace(
-                agent_run_total{harness="claude", model=~"(haiku|sonnet|opus)"}
+                agent_run_total{harness="claude", model=~"(?:claude/)?(haiku|sonnet|opus)"}
                   and on (project, issue, round, role)
                     (time() - push_time_seconds{job="agent_run"}) < 3600,
-                "family", "claude-$1", "model", "(haiku|sonnet|opus)")
+                "family", "claude-$1", "model", "(?:claude/)?(haiku|sonnet|opus)")
             )
             unless on (project, role, family) (
               label_replace(
@@ -987,10 +987,10 @@ spec:
           expr: |-
             count by (project, role, family) (
               label_replace(
-                agent_run_total{harness="claude", model=~"(haiku|sonnet|opus)"}
+                agent_run_total{harness="claude", model=~"(?:claude/)?(haiku|sonnet|opus)"}
                   and on (project, issue, round, role)
                     (time() - push_time_seconds{job="agent_run"}) < 3600,
-                "family", "claude-$1", "model", "(haiku|sonnet|opus)")
+                "family", "claude-$1", "model", "(?:claude/)?(haiku|sonnet|opus)")
             )
             unless on (project, role) (
               count by (project, role) (increase(claude_code_token_usage_tokens_total[1h]) > 0)
