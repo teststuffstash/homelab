@@ -14,7 +14,7 @@
 #
 # A SECOND identity serves only the `forgejo.admin` provider alias (users.tf: creating a user needs
 # an instance admin; keys.tf: the provider registers a named user's SSH key through the admin API): the chart admin `forgejo_admin`, password read from the k8s Secret
-# forgejo/forgejo-admin-creds with the jail kubeconfig; same per-run token, scopes write:admin read:user.
+# forgejo/forgejo-admin-creds with the jail kubeconfig; same per-run token, scopes write:admin read:organization write:repository read:user.
 #
 # Private input: the repo names this public repo does not publish live in the private Forgejo repo
 # teststuff/homelab-private, file forgejo/repos.yaml (tofu/forgejo/private.tf reads it). Each run
@@ -127,11 +127,14 @@ if [ -z "${FORGEJO_API_TOKEN:-}" ] && [ "$_verb" = tofu ]; then
 fi
 [ "$_verb" != tofu ] || export FORGEJO_API_TOKEN
 
-# ── the instance admin: ONLY the `forgejo.admin` provider alias (users.tf, keys.tf's SSH key) and the bot-token mint ──
+# ── the instance admin: ONLY the `forgejo.admin` provider alias (users.tf, keys.tf's SSH key, repos.tf's user_repo) and the bot-token mint ──
 # Creating a user needs an instance admin and `rasmus` is not one. The admin is the chart's
 # `forgejo_admin`, whose password is the main root's random_password, delivered as the k8s Secret
 # forgejo/forgejo-admin-creds (tofu/forgejo.tf); the jail reads it with its kubeconfig. Same
-# per-run token pattern, scopes `write:admin read:user`.
+# per-run token pattern, scopes `write:admin read:organization write:repository read:user`. The
+# last three serve repos.tf's user_repo: the provider asks GET /orgs/<owner> first and takes any
+# answer but 404 for an org (without an organization scope it is 403, and the create goes to the org
+# route); then it creates through /admin/users/<owner>/repos and reads and edits the repo.
 _ab=""
 if [ -z "${TF_VAR_forgejo_admin_token:-}" ] || [ "$_verb" = rotate ]; then
   _ab="$_tmp/admin-basic"
@@ -139,7 +142,7 @@ if [ -z "${TF_VAR_forgejo_admin_token:-}" ] || [ "$_verb" = rotate ]; then
   _au=$FJ_ADMIN_USER
 fi
 if [ -z "${TF_VAR_forgejo_admin_token:-}" ] && [ "$_verb" = tofu ]; then
-  fj_mint_run_token "$_ab" "$_au" forgejo-tf- '["write:admin","read:user"]' || exit 1
+  fj_mint_run_token "$_ab" "$_au" forgejo-tf- '["write:admin","read:organization","write:repository","read:user"]' || exit 1
   TF_VAR_forgejo_admin_token=$FJ_TOKEN
 fi
 export TF_VAR_forgejo_admin_token
