@@ -56,14 +56,7 @@ wait_version() { # <host> <want> <deadline-s> — until the API answers with <wa
   done
   echo "$v"; return 1
 }
-wait_carp() { # <want map> <deadline-s> — until the pair's CARP map reads <want> again; prints the last read
-  local end=$(( $(date +%s) + $2 )) m=""
-  while [ "$(date +%s)" -lt "$end" ]; do
-    m="$(ans_carp_map "$VIP" 2>/dev/null)" && [ "$m" = "$1" ] && { printf '%s' "$m"; return 0; }
-    sleep 10
-  done
-  printf '%s' "$m"; return 1
-}
+wait_carp() { ans_wait_carp "$VIP" "$@"; }   # <want map> <deadline-s> — mgmt-ansible.sh's, one home
 
 # fwr_worktree <dir> — master's scripts from a detached worktree (never the head of anything); REPO points
 # at it, so the mgmt-ansible.sh seams (_ans_node_check, ans_carp_map's inventory) read master. Sets CLONE +
@@ -76,17 +69,9 @@ fwr_worktree() {
   CLONE="$REPO"; REPO="$WT"
   trap 'git -C "$CLONE" worktree remove --force "$WT" >/dev/null 2>&1; metrics' EXIT
 }
-# fwr_lease_state <lease> → rc 0 absent | 1 present (prints "by …, expected-end …") | 2 unreadable
-fwr_lease_state() {
-  local lj
-  lj="$(_ak -n "$ANS_LEASE_NS" get cm "$1" -o json 2>&1)"
-  if [ $? = 0 ]; then printf '%s, expected-end %s' "$(jq -r '.data.by // "?"' <<<"$lj")" "$(jq -r '.data["expected-end"] // "?"' <<<"$lj")"; return 1; fi
-  grep -q NotFound <<<"$lj" && return 0
-  return 2
-}
 # fwr_begin <lease> <subject> <window reason> <window note> <lease reason> — a declared window + the ⚓ lease
 # (cap_min = $cap); `@WID@` in <lease reason> becomes the window id. Sets wid + end. rc 1 + outcome=error on any failure (a lease that does not create closes
-# the window again). The caller logs "begun".
+# the window again); rc 1 + outcome=refused when the router config converge started meanwhile. The caller logs "begun".
 fwr_begin() {
   local lease="$1" subj="$2" wo
   wo="$(_awin open --reason "$3" --alerts none --minutes "$(( cap + 30 ))" --note "$4" 2>&1)" ||
@@ -102,6 +87,16 @@ fwr_begin() {
             by:"mgmt-router-firmware", reason:$reason}}' |
     _ak create -f - >/dev/null 2>&1 ||
     { outcome=error; log "PROBE-FAIL: lease not created — closing the window, nothing done"; _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1; return 1; }
+  # the router config converge, read AGAIN now that our lease stands (mgmt-ansible.sh reads ours the same
+  # way): two passes that start together cannot both miss each other
+  local cg crc
+  cg="$(ans_router_cfg_gate)"; crc=$?
+  if [ "$crc" != 0 ]; then
+    if [ "$crc" = 2 ]; then outcome=error; log "PROBE-FAIL: $cg — lease deleted, window closed, nothing done"
+    else outcome=refused; log "$cg — appeared while this pass read; lease deleted, window closed, nothing done"; fi
+    _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || true
+    _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true; return 1
+  fi
 }
 # fwr_finish <lease> <outcome> — lease + window ended (updated / reverted / …); `stopped` keeps both
 fwr_finish() {

@@ -32,7 +32,8 @@
 # Never the MASTER (its own leg, mgmt-router-firmware-master.sh, runs after this one). Never a version the
 # test VM's baseline does not hold: a head that moved between the check and the update reads as a wrong
 # version at the confirm and reverts. Refuses while the MASTER leg's lease or STOP marker stands (during a
-# MASTER pass the old MASTER IS the live BACKUP — this leg must not take it).
+# MASTER pass the old MASTER IS the live BACKUP — this leg must not take it), and while the router config
+# converge's lease or its STOP on the router row stands (mgmt-ansible.sh ans_router_cfg_gate).
 #
 # Usage: mgmt/scripts/mgmt-router-firmware-backup.sh      one pass (the unit)
 # Env: mgmt-lib.sh's; OPN_FIRMWARE_API_KEY/_SECRET (the `firmware` user — check, update, reboot);
@@ -105,7 +106,7 @@ done
 
 fwr_worktree "$RDIR/firmware-backup-wt" || { log "PROBE-FAIL: worktree"; outcome=error; exit 1; }
 # the MASTER leg in flight (or one that died): its old MASTER is the live BACKUP — never take it
-li="$(fwr_lease_state upgrade-lease-router-firmware-master)"; case $? in
+li="$(ans_lease_state upgrade-lease-router-firmware-master)"; case $? in
   0) ;;
   1) outcome=refused; log "the MASTER leg's lease upgrade-lease-router-firmware-master stands ($li) — nothing done"; exit 0 ;;
   *) outcome=error; log "PROBE-FAIL: lease upgrade-lease-router-firmware-master unreadable"; exit 1 ;;
@@ -142,17 +143,23 @@ case "$rc" in
   *) outcome=held; log "the window registry is unreadable — deferring (\"could not look\" is not \"nothing is open\")"; exit 0 ;;
 esac
 lease=upgrade-lease-router-firmware-backup
-li="$(fwr_lease_state "$lease")"; case $? in
+li="$(ans_lease_state "$lease")"; case $? in
   0) ;;
   1) outcome=refused; log "lease $lease already exists ($li) — a pass in flight or one that died; nothing done"; exit 0 ;;
   *) outcome=error; log "PROBE-FAIL: lease $lease unreadable"; exit 1 ;;
+esac
+# the router config converge in flight, or STOPPED on the router row (mgmt-ansible.sh): never both on the pair
+cg="$(ans_router_cfg_gate)"; case $? in
+  0) ;;
+  1) outcome=refused; log "$cg — nothing done"; exit 0 ;;
+  *) outcome=error; log "PROBE-FAIL: $cg"; exit 1 ;;
 esac
 pool="$(rnode vm-pool "$vnode" 2>&1 | tail -1)"
 awk -v p="$pool" -v m="$pmax" 'BEGIN { exit !(p ~ /^[0-9.]+$/ && p + 0 < m + 0) }' ||
   { outcome=refused; log "$node's hypervisor pool at '${pool}'% (max ${pmax}%) — no snapshot written; nothing done"; exit 0; }
 chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
 [ "$crc" = 0 ] || { outcome=refused; log "$node fails the serving-rules check BEFORE any change — nothing done:"; sed 's/^/    /' <<<"$chk"; exit 0; }
-log "preflight: no window, no lease, pool ${pool}% < ${pmax}%, check ok"
+log "preflight: no window, no lease, no router config converge, pool ${pool}% < ${pmax}%, check ok"
 if [ "$act" = shadow ]; then
   outcome=shadow
   log "[shadow] would update $node $from → $to: window + lease $lease (${cap}m), clean shutdown → snapshot $SNAPN → update → confirm (version, check, CARP map) | rollback"
@@ -163,7 +170,7 @@ fi
 fwr_begin "$lease" router-firmware/backup \
   "box router firmware, BACKUP leg: $node $from → $to — mgmt/scripts/mgmt-router-firmware-backup.sh (ADR-152 step 4)" \
   "a bad confirm rolls the BACKUP back to snapshot $SNAPN; a revert that does not confirm STOPS (lease + window kept)" \
-  "box router firmware BACKUP leg under window @WID@ — its revert is the snapshot rollback; an expired lease here is a STOP, never a revert PR" || exit 1
+  "box router firmware BACKUP leg under window @WID@ — its revert is the snapshot rollback; an expired lease here is a STOP, never a revert PR" || { [ "$outcome" = refused ] && exit 0; exit 1; }
 log "begun — window $wid, lease $ANS_LEASE_NS/$lease (expected-end $end)"
 finish() { fwr_finish "$lease" "$1"; }   # <outcome> — lease + window ended (updated / reverted); `stopped` keeps both
 
