@@ -244,6 +244,14 @@ expect firmware-stopped-counter '^1$' "$(metric mgmt_lease_revert_total 'outcome
 expect firmware-stopped-not-expired '^0$' "$(metric mgmt_lease_expired .)"
 expect firmware-stopped-origin-untouched "^$BEFORE\$" "$(git -C "$ORIGIN" show-ref | sha256sum)"
 expect_empty firmware-stopped-no-pr "$(grep -v 'GET branches/master' "$GH_LOG" || true)"
+# 15c. the MASTER leg's lease (subject router-firmware/master) — the same outcome, never a PR
+GH_MODE=none; BEFORE="$(git -C "$ORIGIN" show-ref | sha256sum)"
+LEASES="$(jq -nc --argjson l "$(lease upgrade-lease-router-firmware-master router-firmware/master "$A" "$A" "$A" "$PAST")" '{items:[$l]}')"
+run firmware-master-stopped 0
+expect firmware-master-stopped-outcome "lease upgrade-lease-router-firmware-master: firmware_stopped — router-firmware/master on" "$OUT"
+expect firmware-master-stopped-not-expired '^0$' "$(metric mgmt_lease_expired .)"
+expect firmware-master-stopped-origin-untouched "^$BEFORE\$" "$(git -C "$ORIGIN" show-ref | sha256sum)"
+expect_empty firmware-master-stopped-no-pr "$(grep -v 'GET branches/master' "$GH_LOG" || true)"
 
 # 16. (b) the lease's sha is a LATER unrelated commit (a delayed sync ran at C, which touched only
 #     ROADMAP.md): the pin commit resolves from the subject's history to A — the newest commit whose

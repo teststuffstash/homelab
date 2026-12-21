@@ -63,8 +63,8 @@
 #                 (mgmt/scripts/mgmt-ansible.sh, ADR-152 step 2): forward only like forward_only — NEVER a
 #                 revert PR; its own outcome so MgmtAnsibleApplyStopped (not the helm alert) names it.
 #   firmware_stopped  the lease's subject is `router-firmware/<leg>` (mgmt/scripts/mgmt-router-firmware-backup.sh,
-#                 ADR-152 step 4): the leg's revert is its own snapshot rollback, never a PR; a lease left past
-#                 its deadline is a STOPPED pass, whose marker MgmtRouterFirmwareBackupStopped names.
+#                 -master.sh, ADR-152 step 4): the leg's revert is its own snapshot rollback, never a PR; a lease
+#                 left past its deadline is a STOPPED pass, whose marker MgmtRouterFirmware{Backup,Master}Stopped names.
 #   error         push / PR / label / arm failed, or a read failed mid-revert — the pre-click 403
 #                 lands here; the lease stays and the next tick RESUMES where it stopped (a branch
 #                 on origin → the PR step; an open un-armed PR → labels + arm) — never a rebuild,

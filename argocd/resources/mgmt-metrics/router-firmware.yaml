@@ -114,3 +114,34 @@ spec:
               mgmt-router-firmware` on the box. Every pass refuses until a human removes the marker
               (and, for `stopped`, deletes the lease). docs/management-box.md §MB3 "Router firmware —
               the BACKUP leg".
+        # The MASTER leg (ADR-152 step 4, mgmt/scripts/mgmt-router-firmware-master.sh) STOPPED: maintenance
+        # did not enter or the pair did not swap (`maint-failed`), the snapshot failed (`snapshot-failed`), the
+        # canary failed before any update (`canary-failed`), an update on the MASTER did not confirm and was rolled back to its snapshot
+        # (`reverted`), or the rollback did not confirm either (`stopped` — the node is LEFT in CARP
+        # maintenance, the peer serves `.1`, lease + window kept). Both firmware legs refuse until a human
+        # reads why and removes the marker. `for` 5m: the marker is a latch, not a flap.
+        - alert: MgmtRouterFirmwareMasterStopped
+          expr: |
+            mgmt_router_firmware_master_stopped == 1
+          for: 5m
+          # triage none: the cause is the leg's STOP marker + journal on the box, not cluster state
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The router firmware MASTER leg stopped (outcome in mgmt_router_firmware_master_outcome)"
+            description: >-
+              The box's MASTER leg put the CARP MASTER into maintenance to take the version the BACKUP
+              already runs, and something did not confirm. mgmt_router_firmware_master_outcome:
+              `maint-failed` = the MASTER did not enter CARP maintenance or the pair did not swap — no update
+              ran, nothing was tested (check `carp-maintenance status <node>` on both nodes and the
+              demotion); `snapshot-failed` = the clean-shutdown snapshot failed — no update ran, the node
+              is MASTER again (check the hypervisor's qm/storage); `canary-failed` = the peer, holding
+              MASTER on the version the BACKUP leg installed, failed its serving-rules check or a live
+              read (DNS/HTTPS through .1, BGP sessions) — no update ran, the MASTER is back (compare the
+              peer's check and BGP with its state before the pass); `reverted` = rolled back to the
+              pre-update snapshot and confirmed MASTER on the old version; `stopped` = the node is left IN
+              CARP maintenance with the peer serving — read it now (`scripts/opnsense-router-node.sh
+              carp-maintenance status <node>`, `check <node>`); the window and lease
+              upgrade-lease-router-firmware-master are kept. Why: the marker
+              `/var/lib/mgmt-router/firmware/master-stopped` and `journalctl -u mgmt-router-firmware` on
+              the box. Both firmware legs refuse until a human removes the marker (and, for `stopped`,
+              deletes the lease). docs/management-box.md §MB3 "Router firmware — the MASTER leg".

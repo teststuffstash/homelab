@@ -38,3 +38,10 @@ groups:
         labels:
           severity: warning
           triage: none
+      - alert: MgmtRouterFirmwareMasterStopped
+        expr: |
+          mgmt_router_firmware_master_stopped == 1
+        for: 5m
+        labels:
+          severity: warning
+          triage: none

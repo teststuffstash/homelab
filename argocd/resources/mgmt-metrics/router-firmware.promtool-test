@@ -188,3 +188,20 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100" }
       - { eval_time: 35m, alertname: MgmtRouterFirmwareBackupStopped, exp_alerts: [] }
+
+  # The MASTER leg's STOP marker: the same latch shape; the BACKUP leg's marker does not fire it.
+  - interval: 1m
+    name: "the MASTER leg's STOP marker fires MasterStopped; 0 is silent"
+    input_series:
+      - series: 'mgmt_router_firmware_master_stopped{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x10 1x20 0x10"
+      - series: 'mgmt_router_firmware_backup_stopped{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "1x40"
+    alert_rule_test:
+      - { eval_time: 10m, alertname: MgmtRouterFirmwareMasterStopped, exp_alerts: [] }
+      - { eval_time: 14m, alertname: MgmtRouterFirmwareMasterStopped, exp_alerts: [] }
+      - eval_time: 17m
+        alertname: MgmtRouterFirmwareMasterStopped
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100" }
+      - { eval_time: 35m, alertname: MgmtRouterFirmwareMasterStopped, exp_alerts: [] }
