@@ -169,9 +169,11 @@ for a hand-made token whose consumer has moved to a bot.
 
 ## Safety
 
-- `forgejo_repository.repo` carries `prevent_destroy`: dropping an entry fails the plan. Retire a
-  repo with `devbox run forgejo-tofu state rm 'forgejo_repository.repo["<owner>/<repo>"]'` in the
-  same change that drops its entry, then archive or delete it on Forgejo by hand.
+- Both repo blocks carry `prevent_destroy`: dropping an entry fails the plan. A user-owned repo
+  created here lives at `forgejo_repository.user_repo["<owner>/<repo>"]`, every other one at
+  `forgejo_repository.repo["<owner>/<repo>"]`. Retire a repo with
+  `devbox run forgejo-tofu state rm '<that address>'` in the same change that drops its entry, then
+  archive or delete it on Forgejo by hand.
 - Every repo CREATED here has `archive_on_destroy = true` (a destroy archives). The eleven adopted
   repos still hold the import value `false`: flipping it changes only tofu state, but it plans as an
   in-place update of each live repo, which the adoption apply was not cleared to carry.
