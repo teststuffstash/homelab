@@ -4,8 +4,16 @@ Old: each fixture directory (`mode: actions`) replayed through the adapter (`rep
 New: `python -m scan_island.scan.prs.unarmed_major teststuffstash/homelab --facts <file>` run by `World.run` on the
 recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`: the list entry is
 a copy of #3147's — recorded un-armed, base `master` — with the case entry's number, review decision, author login and
-labels (each a copy of #3557's recorded label with the case's name), and the comments read carries the comments of the
-case's PR view (`lift_comments`). The facts file names no live worker and no item session.
+labels (each a copy of #3557's recorded label with the case's name) and the case view's `headRefOid` and `reviews` (each
+its `state` and `submittedAt`), and the comments read carries the comments of the case's PR view (`lift_comments`).
+For that head the lifted world serves the check runs read and the status read built from the view's `statusCheckRollup`
+(an entry with a `name` is a check run `{name, status, conclusion, started_at}` — `completed` and the `conclusion` in
+lower case, or `in_progress` and a null `conclusion` when the entry's `conclusion` is empty or absent — an entry with a
+`context` a status `{context, state, created_at}` with the `state` in lower case; the time is the entry's `startedAt`),
+and page 1 of the files read from the case's `world/gh/api-repos-teststuffstash-homelab-pulls-<n>-files.json`, or, where
+the case holds no such file (`files-unreadable`), page 1 with a `fail` fault. `new_decision` reads the line
+`report unarmed-major-debounced <owner/repo>#<n> <12 hex characters>` as `debounced`. The facts file names no live worker
+and no item session.
 The cases are the directories whose one pull request is an un-armed `major` (the entry's scope); the family's
 `deps-review` and `automerge` directories are the unit's classes the entry does not build yet (SCAN-CLAUSE-PR's `Not
 built` list), and `lane-item` is a dispatch case.
@@ -124,6 +132,18 @@ def old_decision(case: Case, stream: bytes) -> str | None:
 # ── the lift ─────────────────────────────────────────────────────────────────────────────────────────
 
 
+def check_run(entry: dict) -> dict:
+    """A rollup entry with a `name` as the check run the REST read answers."""
+    conclusion = entry.get("conclusion") or ""
+    done = conclusion != ""
+    return {
+        "name": entry["name"],
+        "status": "completed" if done else "in_progress",
+        "conclusion": conclusion.lower() if done else None,
+        "started_at": entry.get("startedAt"),
+    }
+
+
 def lift(case: Case, tmp: Path) -> World:
     rec = WORLDS / "pr-board"
     prov = parse_provenance((rec / "provenance.yaml").read_text("utf-8"))
@@ -147,16 +167,33 @@ def lift(case: Case, tmp: Path) -> World:
     element["labels"] = [{**copy.deepcopy(label), "name": lb["name"]} for lb in e["labels"]]
     if e.get("autoMergeRequest") is not None:
         raise NotLifted("the case's pull request is armed; #3147, the copy, is recorded un-armed")
-    (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
     view = family_view(case)
+    if view is not None:
+        element["headRefOid"] = view["headRefOid"]
+        element["reviews"] = [{"state": r["state"], "submittedAt": r["submittedAt"]} for r in view.get("reviews", [])]
     listed = [] if view is None else view.get("comments", [])
+    (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
     (out / "lifted.comments.json").write_text(json.dumps(lift_comments(rec_comment, listed), ensure_ascii=False) + "\n", "utf-8")
+    oid = element["headRefOid"]
+    rollup = [] if view is None else view.get("statusCheckRollup", [])
+    runs = [check_run(x) for x in rollup if "name" in x]
+    statuses = [{"context": x["context"], "state": x["state"].lower(), "created_at": x.get("startedAt")} for x in rollup if "context" in x]
+    files = case.dir / "world" / "gh" / f"api-repos-teststuffstash-homelab-pulls-{case.number}-files.json"
+    (out / "lifted.runs.json").write_text(json.dumps({"check_runs": runs}) + "\n", "utf-8")
+    (out / "lifted.status.json").write_text(json.dumps({"statuses": statuses}) + "\n", "utf-8")
+    (out / "lifted.files.json").write_text(files.read_text("utf-8") if files.is_file() else "[]\n", "utf-8")
     reads = [
         {"argv": list(list_read["argv"]), "file": "lifted.list.json", "auth": "token"},
         {"argv": ["api", f"repos/{REPO}/issues/{case.number}/comments?per_page=100"], "file": "lifted.comments.json", "auth": "token"},
+        {"argv": ["api", f"repos/{REPO}/commits/{oid}/check-runs?per_page=100"], "file": "lifted.runs.json", "auth": "token"},
+        {"argv": ["api", f"repos/{REPO}/commits/{oid}/status"], "file": "lifted.status.json", "auth": "token"},
+        {"argv": ["api", f"repos/{REPO}/pulls/{case.number}/files?per_page=100&page=1"], "file": "lifted.files.json", "auth": "token"},
     ]
     (out / "provenance.yaml").write_text(_provenance_text({"world": "pr-board", "repo": REPO, "reads": reads, "writes": []}), "utf-8")
-    return World("pr-board", root=out.parent)
+    world = World("pr-board", root=out.parent)
+    if not files.is_file():
+        world.fault("lifted.files.json", "fail")
+    return world
 
 
 # ── the new side ─────────────────────────────────────────────────────────────────────────────────────
@@ -175,6 +212,8 @@ def new_decision(case: Case, run) -> str | None:
     out = run.stdout
     if out == "":
         return "no line"
+    if re.fullmatch(rf"report unarmed-major-debounced {re.escape(REPO)}#{n} [0-9a-f]{{12}}\n", out):
+        return "debounced"
     if re.fullmatch(rf"unit unarmed-major\|homelab\|pr-{n} \S+\n", out):
         return "unit"
     if out == f"report unarmed-major-rides-exhausted {REPO}#{n}\n":
