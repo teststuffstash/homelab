@@ -1,0 +1,11 @@
+# reviewer-own-verdict/approved-then-cr-body-edited-dispatches — THE ORDER (homelab#4703): an earlier own APPROVED, then a newest own CHANGES_REQUESTED at the same content commit, then a body edit after it. The jq tests the anomaly FIRST: an earlier APPROVED is never answered by a body edit, so this is STEP 0(b), not the body-edit re-review — the gate dispatches with NO re-review line (and no REVIEW_VERDICT_FLOOR) so the session reaches the breaker.
+name: reviewer-own-verdict-approved-then-cr-body-edited-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
