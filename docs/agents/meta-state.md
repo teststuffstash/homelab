@@ -203,21 +203,23 @@ dig for days by being listed). Write the marker only when the cause is known; th
   ss_stamp_jq (+ its stamp-and-label fixture) once openrouter-operator#110/#111 — the last open PRs with a hosted
   stamp — are closed. Also queued for agent-loop intake from r14: #4109, #4110.
 
-- **⚑ PICKUP (2026-12-04 — the router build, ADR-152 step 4).** Test-VM leg `on` (#4086). MIRROR: every router
-  fetches from the box's cache (#4096, `router_firmware.mirror`); the seat set both CARP nodes by hand 12-04 10:01Z
-  (attended first write) — both read 26.7.5 → 26.7.10p2 offered, 87 pkgs, through it. BACKUP LEG: #4097 MERGED 10:30Z (landed
-  `shadow`, cap_min 120; live shadow smoke from the jail clean: wait on baseline p1, preflight + `shadow` on a forced p2). NEXT:
-  FIRST LIVE BACKUP UPDATE 2026-12-13 16:31–16:37Z (attended, #4458 flipped `on`): opnsense-pve 26.7.5 → 26.7.11p1 CONFIRMED
-  (check ok, CARP map unchanged, snapshot dropped, outcome `updated`; .70 MASTER / .71 BACKUP after). NEXT: the MASTER leg (not built);
-  the drill score's rise is firmware SKEW (drill builds newest, compares the 26.7.5 MASTER — ~21 of 25 rows are drill-only new fields):
-  operator pick — build the drill at prod's version, or a version bucket. Earlier: shadow passes clean 12-12 + 12-13 04:46Z ("would update opnsense-pve 26.7.5 → 26.7.11p1", test-VM
-  baseline promoted to 26.7.11p1 12-12 05:11Z). (1) [done] read the 04:40Z 2026-12-05 pass (`journalctl -u mgmt-router-firmware`): `mirror: … already on`, test VM offer
-  `firmware.mirror →`, candidate 26.7.10p2 → harness → promote, then the BACKUP leg's line (expect `shadow` on the
-  promoted p2 — `mgmt_router_firmware_backup_outcome`; the box closure needs mgmt-pull first); pve `MgmtRouterFirmwareUnread` should clear for good. (2) Ask the
-  operator to flip `router_firmware.backup.mode: on` after a clean shadow pass — the first box-run BACKUP update
-  (26.7.5 → 26.7.10p2, reboot) is the `on` path's first live run (snapshot/rollback unproven live). (3) MASTER leg
-  (carp-maintenance + dead-man) not built. Prod: nx02 + pve 26.7.5, os-frr 1.55 (FU-298 meets 2.x there).
-  Read set: `docs/management-box.md` §MB3 "Router firmware — the test-VM leg" / "— the BACKUP leg", ROADMAP §Deploy paths step 4.
+- **⚑ PICKUP (2026-12-22 — router MASTER legs; TICK-LOG 12-21 night; supersedes the 12-04 router-build bullet).**
+  LIVE: test-VM leg `on`; BACKUP leg `on` — first UNATTENDED update 12-19 05:13Z (opnsense-pve → 26.7.11p3,
+  os-frr 2.1_1). nx02 still 26.7.5 / os-frr 1.55, `MgmtRouterFirmwareBehind` firing. MERGED 12-21 21:55Z: #4790 —
+  the firmware MASTER leg (`router_firmware.master.mode: shadow`; maintenance over root ssh, canary = check + live
+  reads on the peer as MASTER, never a rollback of the node holding `.1`, `maint-failed`/`snapshot-failed`/
+  `canary-failed` STOP + `MgmtRouterFirmwareMasterStopped`). #4792 — the class-9 MASTER converge
+  (`apply_ansible.opnsense.master: shadow`, `master_cap_min` 75, own lease `ansible/opnsense-master`, shared
+  `ans_carp_maint`/`ans_live` in mgmt-ansible.sh, cross-lease exclusion with the firmware legs) — armed, in review.
+  NEXT, in order (operator: no other router edits until done): (1) after #4792 merges, read one shadow pass of each
+  (`journalctl -u mgmt-router-firmware`; the mgmt-apply journal on a router-path span or re-read) — seed
+  `ansible-confirmed-opnsense-master` after a hand `converge nx02` if the converge shadow says live-drift;
+  (2) operator flips `router_firmware.master.mode: on` → the first box-run nx02 update ATTENDED (first unattended
+  swap of `.1`); (3) flip the converge `master: on`, first pass attended; (4) both nodes on 26.7.11p3 → FU-298 (a)
+  pin `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours; (5) a few days of stall/`state-mismatch` reads on the
+  new pf → then decide router fix (a) `no-sync`. Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`);
+  one CARP vhid, nx02 advskew 0 / pve 100, preempt 1; both nodes 11/11 BGP. Still open from the 12-04 bullet: the
+  27.1 MAJOR trial on the drill VM (report-only) when offered; FU-297 (3)/(4).
 
 - **⚑ PICKUP (2026-12-08 ~21:50Z — scan island, after the verdict sweep; TICK-LOG 12-08).** No drive ran; the loop was
   left to cook overnight (operator: read in the morning where it still needs a seat, then `/island-drive scan` in a
