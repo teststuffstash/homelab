@@ -545,6 +545,8 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/behind-first-review-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/blocked-cr-rebased-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/only-cancelled-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/rebased-changed-patch-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/rebased-same-patch-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/required-context-absent-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/required-contexts-present-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
@@ -588,6 +590,9 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-own-verdict/own-cr-edited-before-verdict-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/probe-unreadable-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/read-error-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/rebased-changed-patch-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/rebased-same-patch-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/rebased-same-patch-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/two-live-own-verdicts-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/verdict-before-new-commit-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |

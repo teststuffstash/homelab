@@ -1,0 +1,16 @@
+# reviewer-own-verdict/rebased-same-patch-body-edited-dispatches (2026-12-21) — the same-patch
+# case rides the EXISTING predicate, body-edit leg included: the world of rebased-same-patch-skips
+# plus a PR body edited (12-19 12:00Z) after the own CHANGES_REQUESTED. The verdict filed on the
+# same-patch commit is live, the body edit re-opens it ⇒ re-review line, dispatch, and STEP 0 is
+# handed the match ("<content sha8> <verdict-commit sha8>") so it counts that verdict too.
+name: reviewer-own-verdict-rebased-same-patch-body-edited-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
+  - file:handed.sh

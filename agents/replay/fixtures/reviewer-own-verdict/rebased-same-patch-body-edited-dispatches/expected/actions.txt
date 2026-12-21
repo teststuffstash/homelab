@@ -1,0 +1,11 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+CALL gh api repos/teststuffstash/test-project/pulls/42
+CALL gh api -H Accept: application/vnd.github.diff repos/teststuffstash/test-project/compare/master...fd3da0d0f70ecfb37f47735c3a41c02f8671f4ff
+CALL gh api -H Accept: application/vnd.github.diff repos/teststuffstash/test-project/compare/master...1d860ca4c2f49ccf3c55ba55e4634556c9507333
+CALL gh api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { p42: pullRequest(number: 42) { number lastEditedAt } } } -f owner=teststuffstash -f name=test-project
+OUT → review of teststuffstash/test-project#42: PR body edited 2026-12-19T12:00:00Z after own CHANGES_REQUESTED (homelab-reviewer, 2026-12-19T11:27:53Z) at content commit 1d860ca4 — re-review (own-verdict gate, the body-edit leg, homelab#2168)
+OUT REACHED: past-own-verdict-gate
+OUT REVIEW_SAME_PATCH: 1d860ca4 fd3da0d0
+OUT PR_BODY_EDITED_AT: 2026-12-19T12:00:00Z
+OUT REVIEW_VERDICT_FLOOR: 2026-12-19T12:00:00Z
+RC 0

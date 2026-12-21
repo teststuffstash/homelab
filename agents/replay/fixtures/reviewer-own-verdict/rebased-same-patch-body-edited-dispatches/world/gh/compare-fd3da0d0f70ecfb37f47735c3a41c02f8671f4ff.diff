@@ -1,0 +1,13 @@
+diff --git a/argocd/platform/argo-events.yaml b/argocd/platform/argo-events.yaml
+index 634c5f7e8..2cddae2f4 100644
+--- a/argocd/platform/argo-events.yaml
++++ b/argocd/platform/argo-events.yaml
+@@ -16,7 +16,7 @@ spec:
+   source:
+     repoURL: https://argoproj.github.io/argo-helm
+     chart: argo-events
+-    targetRevision: 2.4.28 # app v1.9.11
++    targetRevision: 2.4.29 # app v1.9.11
+     helm:
+       valuesObject:
+         crds:

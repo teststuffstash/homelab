@@ -9,6 +9,7 @@ PR=42
 REPO_SLUG=teststuffstash/test-project
 REVIEWER_LOGIN=homelab-reviewer
 . "${REPLAY_ROOT}/agents/pr-last-edited.sh"
+. "${REPLAY_ROOT}/agents/pr-same-patch.sh"
 
 gh() {
   {
@@ -25,6 +26,21 @@ gh() {
     fi
     echo "gh: graphql read failed (the world holds no gh/graphql-last-edited.json)"
     return 1
+  fi
+  # The same-patch case's REST reads: the PR's base ref, then one diff per commit
+  # (compare/<base>...<oid>, served from gh/compare-<oid>.diff). A world without the file fails
+  # the read, as an unreachable API would.
+  if [ "${1-}" = api ]; then
+    for _a in "$@"; do
+      case "$_a" in
+        repos/*/pulls/42)
+          [ -f "$REPLAY_WORLD/gh/pulls-42.json" ] && { cat "$REPLAY_WORLD/gh/pulls-42.json"; return 0; }
+          echo "gh: HTTP 404"; return 1 ;;
+        repos/*/compare/*...*)
+          [ -f "$REPLAY_WORLD/gh/compare-${_a##*...}.diff" ] && { cat "$REPLAY_WORLD/gh/compare-${_a##*...}.diff"; return 0; }
+          echo "gh: HTTP 404"; return 1 ;;
+      esac
+    done
   fi
   if [ -f "$REPLAY_WORLD/gh/pr-view-42.json" ]; then
     cat "$REPLAY_WORLD/gh/pr-view-42.json"
