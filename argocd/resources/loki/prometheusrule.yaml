@@ -193,19 +193,19 @@ spec:
             summary: "{{ $value | printf \"%.0f\" }} agent-loop git fetches from GitHub stalled at the tail in the last 3 h"
             description: >-
               At least 6 in-cluster git clones/fetches from GitHub froze near the end of the
-              transfer in 3 h (the worst window before 2026-12-21 had 5). Each one fails its
-              workflow ~10 minutes later, so this usually arrives beside AgentLoopWorkflowsFailing:
-              those failures are this network fault, NOT a bad deploy, and reverting a chart does
-              not help. Mechanism (the known one): pf on the router's CARP MASTER drops the NAT'd
-              WAN flow as `BAD state` (`state-mismatch`) during the :00 cron bursts, the pfsync
-              class documented in docs/router-move.md (the **pfsync** and "HAProxy's own connections
-              are NOT synced" paragraphs: a stale pfsync echo rewrites the live state's sequence
-              window). Confirm it, read-only, on the CARP MASTER during a :00 burst: `pfctl -si`
-              (the `state-mismatch` counter climbs) and `pfctl -ss -vv` for the GitHub
-              140.82.112.0/20 :443 states. The lines, per tenant (= namespace) in Grafana Explore:
+              transfer in 3 h (the worst window before 2026-12-21 had 5): git printed `bytes of body
+              are still expected`. That is a SYMPTOM, not a diagnosis. Each stalled fetch fails its
+              workflow ~10 minutes later, so this usually arrives beside AgentLoopWorkflowsFailing;
+              before concluding anything about those failures, check whether a deploy also landed in
+              the window. The lines, per tenant (= namespace) in Grafana Explore:
               {namespace=~"agent-coordinator|.*-agents"} |= "bytes of body are still expected".
-              Stopgap: none is wired yet; the failed runs are re-run by their cron's next tick. The
-              HAProxy legs of the same class were fixed with `nopfsync` rules (router-move.md).
+              Leading hypothesis, unconfirmed: pf on the router's CARP MASTER drops the NAT'd WAN
+              flow as `state-mismatch` during the :00 cron bursts (background: the pfsync
+              paragraphs in docs/router-move.md, which document the class for the HAProxy legs
+              only). Test it read-only on the CARP MASTER during a :00 burst: `pfctl -si` (does
+              `state-mismatch` climb?) and `pfctl -ss -vv` for the GitHub 140.82.112.0/20 :443
+              states; settle the cause from that read, not by assuming this one. Stopgap: none is
+              wired yet; the failed runs are re-run by their cron's next tick.
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own
