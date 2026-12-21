@@ -16714,3 +16714,11 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
     - **DropStorm** solved: #4779 merged (`rate[10m] > 1000 for: 90m`). 16 benign firings → 0 over 11-25..12-21; the 10-13 storm still fires at ~08:05Z.
     - **Operator rulings:** build the chart-revert onset + same-source predicate; build the reviewer same-patch (patch-id) own-verdict case.
     - **Subagent PRs in flight:** chart-revert predicate and stall detector (unarmed: the merges roll the receiver and Alloy, so the seat arms them inside one window); reviewer same-patch (codeowner); uv lock retry.
+  - **Evening execution (subagents):**
+    - #4779 DropStorm merged.
+    - Window seat-1797877887-2763 merged #4783 (chart-revert: onset + same-source predicate, reads Argo; 18:37Z) and #4782 (`GitFetchStalls`; 18:45Z, after one bot round softened the cause to a hypothesis). Alloy and receiver rolled and verified. No stall since the roll (Loki positive control 3,053 lines), so the series is absent and the router fix waits for the detector to see live stalls.
+    - Window seat-1797879552-2526 redeployed agent-coordinator `g32a74e77f0b7.57`: #4762 reopened, merged 19:05Z, 13/13 workflows green. `AgentLoopWorkflowsFailing` did not fire, so #4783's skip path is still unproven live.
+    - #4784 merged 19:24Z: `scripts/uv-sync-retry.sh` across 5 suites, a 6-case self-test, wired in diff-ci only (a `ci.yaml` step is operator-lane).
+    - Window seat-1797881246-1871, the flock drill, FAILED: the kernel drops `local_lock=flock` on Longhorn NFSv4.1 mounts (`/proc/mounts` still `local_lock=none`), and two same-second `uv sync`s on different nodes collide EVERY round (25/25, the same on the control). Nothing shipped; scratch objects deleted.
+    - Operator: "lets try with only retry for a while and measure how often this bites. Other filesystems or the uv workarounds come then".
+    - #4786 (reviewer same-patch) in review.
