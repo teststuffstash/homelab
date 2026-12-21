@@ -101,6 +101,21 @@ reads:
     auth: "token"
     recorded_at: "2026-12-20T21:54:57Z"
     recorder_commit: "4ea4cbbbacb9009639904ffb51c8211485875468"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/files?per_page=100&page=1"]
+    file: "api.pulls.3147.files@per_page=100&page=1.json"
+    auth: "token"
+    recorded_at: "2026-12-21T13:21:56Z"
+    recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/files?per_page=100&page=2"]
+    file: "api.pulls.3147.files@per_page=100&page=2.json"
+    auth: "token"
+    recorded_at: "2026-12-21T13:21:57Z"
+    recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/files?per_page=100&page=3"]
+    file: "api.pulls.3147.files@per_page=100&page=3.json"
+    auth: "token"
+    recorded_at: "2026-12-21T13:21:58Z"
+    recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
 writes:
   - op: "update-branch"
     method: "PUT"
