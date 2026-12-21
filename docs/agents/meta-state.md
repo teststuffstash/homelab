@@ -17,6 +17,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
+  Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
+  twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
+  gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
+  one-off reset by 12-24 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch, and any
+  tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
+  vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
+  exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
 - **⚑ PICKUP (2026-12-21 afternoon — every stack onto the gateway; TICK-LOG 12-21 second entry).** Ruling #4746 (oracle
   first). NEXT: the agent-loop island's sitting rules #4749 (the launchers' three platform-only gates) — until it is built
   no oracle role but the prober rides `/sessions`; then read the first oracle coordinator/worker dispatch
