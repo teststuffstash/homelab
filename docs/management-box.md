@@ -1286,9 +1286,14 @@ the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What di
   goal (`mgmt_fwm_toggle`; the 2026-10-08 trap, [`router-move.md`](router-move.md)), then waits for the
   CARP map to read swapped. Maintenance is written to `config.xml`: it survives the snapshot shutdown
   and the update's reboot, so the target comes back BACKUP every time.
-- **The canary** (ADR-152 (3)): after a settle, the peer's serving-rules `check` as MASTER, on the new
-  version, under real load. A failure leaves maintenance before anything is updated: `canary-failed` +
-  STOP marker — the BACKUP leg's version is suspect.
+- **The canary** (ADR-152 (3)): after a settle, on the peer as MASTER on the new version: its serving-rules
+  `check` (config reads) plus live reads from the box, which rides `.1` — a DNS answer and an HTTPS reply
+  through the VIP, and BGP Established ≥ the peer's preflight count. The as-MASTER confirm after the
+  update repeats the live reads on the target. Maintenance that does not enter or swap is `maint-failed`
+  (nothing tested); a snapshot fault is `snapshot-failed` (STOP — it would repeat the failover daily); a
+  failed as-MASTER confirm re-enters maintenance and hands `.1` over BEFORE any rollback (never a
+  rollback of the serving node). A canary failure leaves maintenance before anything is updated: `canary-failed` +
+  STOP marker.
 - **Confirm twice**: in maintenance (version, `check`, map still swapped), then after leaving (map back
   to the original, `check` on the target as MASTER) → `updated`.
 - **Revert**: the snapshot `fw-pre-master` is taken in maintenance, so a rollback boots BACKUP on the old
@@ -1301,7 +1306,7 @@ the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What di
   worst case in the header (maintenance + canary + the BACKUP leg's ≈95 + leave ≈ 120 min; policy 150).
   The unit's `TimeoutStartSec` holds all three legs.
 - **Metrics + belt**: `mgmt_router_firmware_master_*` in `mgmt_router_firmware_master.prom` (the BACKUP
-  leg's shape; outcomes add `canary-failed`). ONE alert, `MgmtRouterFirmwareMasterStopped`
+  leg's shape; outcomes add `maint-failed`, `snapshot-failed`, `canary-failed`). ONE alert, `MgmtRouterFirmwareMasterStopped`
   ([`router-firmware.yaml`](../argocd/resources/mgmt-metrics/router-firmware.yaml)). Fixtures:
   `mgmt_fwm_action` / `mgmt_fwm_swap` / `mgmt_fwm_toggle` in `mgmt-router-firmware-test.sh`; the lease
   outcome in `mgmt-lease-test.sh`.

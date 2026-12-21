@@ -21,8 +21,10 @@
 #   enter     CARP maintenance ON the MASTER over ssh (mgmt_fwm_toggle: read the demotion AND the config
 #             flag first, toggle only when they agree and differ from the goal — the php verb is a TOGGLE,
 #             the 2026-10-08 incident) → the map reads SWAPPED (peer MASTER, target BACKUP)
-#   canary    ADR-152 (3): after a settle, the serving-rules `check` on the PEER — now MASTER, on the new
-#             version, under real load. Fail → leave, map == original, STOP marker: `canary-failed`
+#   canary    ADR-152 (3): after a settle, on the PEER — now MASTER, on the new version: its serving-rules
+#             `check` (config reads) AND the live reads (mgmt_fwm_live: DNS + HTTPS through `.1` from the box,
+#             BGP Established ≥ its preflight count). Fail → leave, map == original, STOP: `canary-failed`.
+#             Maintenance enter / swap failing = `maint-failed` (nothing tested); a snapshot fault = `snapshot-failed`
 #   snapshot  clean shutdown → `fw-pre-master` → started (maintenance is in config.xml: it comes back BACKUP)
 #   update    firmware/update (+ its reboot); confirm WHILE IN MAINTENANCE: version == target, `check` on
 #             the target ok, map still swapped
@@ -73,10 +75,25 @@ mgmt_fwm_preferred() {
   [[ "$1" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[0-9]+$ ]] || { echo unread; return; }
   [ "$1" -lt "$2" ] && echo ok || echo not-preferred
 }
+# mgmt_fwm_live <dns answer> <http code> <bgp established> <bgp baseline> → ok | why
+#   The LIVE half of the canary and of the as-MASTER confirm (the serving-rules `check` reads config only):
+#   the box rides `.1`, so a DNS answer through the VIP and an HTTPS reply through it prove the node now
+#   holding MASTER resolves, forwards and NATs; BGP on that node must hold at least the sessions it held
+#   at preflight.
+mgmt_fwm_live() {
+  local why=""
+  [ -n "$1" ] || why="no DNS answer through the VIP"
+  [ "$2" = 200 ] || why="${why:+$why; }HTTPS through the VIP answered '${2:-nothing}'"
+  if [[ "$3" =~ ^[0-9]+$ ]] && [[ "$4" =~ ^[0-9]+$ ]]; then
+    [ "$3" -ge "$4" ] || why="${why:+$why; }BGP established $3 < $4 at preflight"
+  else why="${why:+$why; }BGP sessions unread ('${3:-}' vs '${4:-}')"; fi
+  echo "${why:-ok}"
+}
 # mgmt_fwm_swap <map> → the same map with MASTER/BACKUP exchanged (what maintenance on the MASTER reads as)
 mgmt_fwm_swap() { awk -F'\t' -v OFS='\t' '{ if ($3 == "MASTER") $3 = "BACKUP"; else if ($3 == "BACKUP") $3 = "MASTER"; print }' <<<"$1"; }
 # mgmt_fwm_toggle <enter|leave> <demotion> <config flag count> → noop | toggle | inconsistent | unread
-#   In maintenance = demotion ≥ 240 (other demotions — a link down — add less). The config flag
+#   In maintenance = demotion ≥ 240. FreeBSD's other demotion factors (ifdown, senderr, pfsync bulk) are
+#   240 too, so a demoted-for-another-reason node reads ≥ 240 with no flag → `inconsistent` → no toggle. The config flag
 #   (virtualip_carp_maintenancemode in config.xml) is what the php toggle reads; when the two disagree
 #   the toggle's direction is unknowable, so nothing is toggled.
 mgmt_fwm_toggle() {
@@ -87,7 +104,7 @@ mgmt_fwm_toggle() {
   [ "$in" = "$cfg" ] || { echo inconsistent; return; }
   case "$1:$in" in enter:1|leave:0) echo noop ;; enter:0|leave:1) echo toggle ;; *) echo unread ;; esac
 }
-MGMT_FWM_OUTCOMES='off current major unknown wait shadow held refused canary-failed updated reverted stopped error'
+MGMT_FWM_OUTCOMES='off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error'
 
 [ "${MGMT_ROUTER_FIRMWARE_LIB_ONLY:-0}" = 1 ] && return 0 2>/dev/null
 
@@ -163,6 +180,16 @@ fwm_maint() {
   FWM_WHY="maintenance $goal on $ip did not settle (demotion '${dem:-?}', config flag '${flg:-?}')"; return 1
 }
 
+# fwm_bgp <ip> → the node's Established BGP session count (empty = unread)
+fwm_bgp() { _ans_node "$1" 'vtysh -c "show bgp summary json" 2>/dev/null' 2>/dev/null | jq -r '[.ipv4Unicast.peers[]? | select(.state == "Established")] | length' 2>/dev/null; }
+# fwm_live <node ip> <bgp baseline> → ok | why (mgmt_fwm_live on the box's own reads through `.1`)
+fwm_live() {
+  local d h
+  d="$(dig +short +time=3 +tries=2 "@$VIP" github.com A 2>/dev/null | head -1)"
+  h="$(curl -sS -o /dev/null -w '%{http_code}' -m 15 https://api.github.com/zen 2>/dev/null)"
+  mgmt_fwm_live "$d" "$h" "$(fwm_bgp "$1")" "$2"
+}
+
 # ── target + offer ───────────────────────────────────────────────────────────────────────────────
 if ! carp0="$(ans_carp_map "$VIP")" || ! b="$(ans_carp_backup "$carp0")"; then
   outcome=refused; log "the pair is not one MASTER + one BACKUP — ${b:-$carp0}"; exit 0
@@ -216,7 +243,11 @@ skew() { _ans_node "$1" 'ifconfig' 2>/dev/null | sed -n 's/.*carp: [A-Z]* vhid [
 ts="$(skew "$ip")"; ps="$(skew "$bip")"
 pf="$(mgmt_fwm_preferred "$ts" "$ps")"
 [ "$pf" = ok ] || { outcome=refused; log "$node is not the skew-preferred MASTER ($pf: advskew '${ts:-?}' vs the peer's '${ps:-?}') — the pair is failed over; a human reads why, nothing done"; exit 0; }
-log "preflight: no window, no firmware lease, pool ${pool}% < ${pmax}%, check ok on both nodes, $node preferred by advskew ($ts < $ps)"
+bgp_t="$(fwm_bgp "$ip")"; bgp_p="$(fwm_bgp "$bip")"
+lv="BGP unread on $node ('${bgp_t:-}')"
+[[ "$bgp_t" =~ ^[0-9]+$ ]] && lv="$(fwm_live "$ip" "$bgp_t")"
+[ "$lv" = ok ] && [[ "$bgp_p" =~ ^[0-9]+$ ]] || { outcome=refused; log "the live reads fail BEFORE any change (${lv}; peer BGP '${bgp_p:-unread}') — nothing done"; exit 0; }
+log "preflight: no window, no firmware lease, pool ${pool}% < ${pmax}%, check ok on both nodes, $node preferred by advskew ($ts < $ps), live ok (BGP $node $bgp_t, $bnode $bgp_p)"
 if [ "$act" = shadow ]; then
   outcome=shadow
   log "[shadow] would update $node $from → $to: window + lease $lease (${cap}m), maintenance enter → canary check on $bnode as MASTER → snapshot $SNAPN → update → confirm in maintenance → leave → check as MASTER | rollback"
@@ -248,9 +279,9 @@ back_out() {
 }
 
 # ── enter maintenance → canary on the peer ───────────────────────────────────────────────────────
-if ! fwm_maint "$ip" enter; then log "$FWM_WHY"; back_out "no update run — maintenance enter failed ($FWM_WHY)" canary-failed; exit 1; fi
+if ! fwm_maint "$ip" enter; then log "$FWM_WHY"; back_out "no update run — maintenance enter failed ($FWM_WHY)" maint-failed; exit 1; fi
 c="$(wait_carp "$carp1" 300)"
-[ "$c" = "$carp1" ] || { back_out "no update run — the pair did not swap in maintenance (read $(cut -f1,3 <<<"$c" | tr '\t\n' '= '))" canary-failed; exit 1; }
+[ "$c" = "$carp1" ] || { back_out "no update run — the pair did not swap in maintenance (read $(cut -f1,3 <<<"$c" | tr '\t\n' '= '))" maint-failed; exit 1; }
 log "$node in maintenance, $bnode MASTER — canary settle ${SETTLE}s"
 sleep "$SETTLE"
 chk="$(_ans_node_check "$vbnode" 2>&1)"; crc=$?
@@ -258,7 +289,12 @@ if [ "$crc" != 0 ]; then
   log "CANARY FAILED: $bnode as MASTER on ${bv} fails the serving-rules check:"; sed 's/^/    /' <<<"$chk"
   back_out "no update run — the canary $bnode (on $bv) failed its serving-rules check as MASTER (rc $crc)" canary-failed; exit 1
 fi
-log "canary ok: $bnode serves as MASTER on $bv"
+lv="$(fwm_live "$bip" "$bgp_p")"
+if [ "$lv" != ok ]; then
+  log "CANARY FAILED: $bnode as MASTER on ${bv} — live: $lv"
+  back_out "no update run — the canary $bnode (on $bv) failed live as MASTER ($lv)" canary-failed; exit 1
+fi
+log "canary ok: $bnode as MASTER on $bv — check ok, DNS + HTTPS through .1, BGP $bgp_p established"
 
 # ── snapshot (in maintenance: it comes back BACKUP) ─────────────────────────────────────────────
 if ! so="$(rnode vm-snapshot "$vnode" "$SNAPN" 2>&1)"; then
@@ -267,7 +303,10 @@ if ! so="$(rnode vm-snapshot "$vnode" "$SNAPN" 2>&1)"; then
   if [ "$v" = "$from" ] && [ "$c" = "$carp1" ]; then
     fwm_maint "$ip" leave || log "$FWM_WHY"
     c="$(wait_carp "$carp0" 300)"
-    if [ "$c" = "$carp0" ]; then finish refused; log "snapshot failed; $node is MASTER again on $from — nothing changed"; exit 0; fi
+    if [ "$c" = "$carp0" ]; then
+      stop snapshot-failed '%s: snapshot %s failed; MASTER again on %s, nothing changed — a qm/storage fault would repeat the failover daily: read the journal, then rm this file' "$node" "$SNAPN" "$from"
+      finish snapshot-failed; exit 1
+    fi
     fwm_maint "$ip" enter || log "$FWM_WHY"
   fi
   stop stopped '%s: snapshot failed and the pair did not come back as before (version %s, carp %s) — no update run; window %s, lease %s kept' \
@@ -282,6 +321,7 @@ if [ "$v" != "$from" ] || [ "$c" != "$carp1" ]; then
   exit 1
 fi
 
+left=0
 # ── update → confirm in maintenance → leave → confirm as MASTER | rollback ──────────────────────
 log "update $node $from → $to (firmware/update, the official path), in maintenance"
 fwapi "$ip" POST core/firmware/update >/dev/null || log "WARN firmware/update POST refused — the confirm decides"
@@ -295,10 +335,12 @@ why="$(mgmt_fwr_confirm "$to" "$v" "$crc" "$carp1" "$c")"   # by OUTCOME only �
 if [ "$why" = ok ]; then
   log "confirmed in maintenance: $node runs $to, check ok, still BACKUP — leaving maintenance"
   if fwm_maint "$ip" leave; then
+    left=1
     c="$(wait_carp "$carp0" 300)"
     sleep 60
     chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
     why="$(mgmt_fwr_confirm "$to" "$(version "$ip")" "$crc" "$carp0" "$c")"
+    [ "$why" = ok ] && { lv="$(fwm_live "$ip" "$bgp_t")"; [ "$lv" = ok ] || why="live: $lv"; }
     [ "$why" = ok ] || why="as MASTER again: $why"
   else
     why="maintenance leave failed: $FWM_WHY"
@@ -311,6 +353,16 @@ if [ "$why" = ok ]; then
   fi
 fi
 log "confirm FAILED on $node: $why"; sed 's/^/    /' <<<"$chk"
+if [ "$left" = 1 ]; then   # never roll back the node holding `.1`: hand it over first
+  fwm_maint "$ip" enter || log "$FWM_WHY"
+  c="$(wait_carp "$carp1" 300)"
+  if [ "$c" != "$carp1" ]; then
+    stop stopped '%s %s → %s failed as MASTER (%s), and re-entering maintenance did not hand .1 over (carp %s) — NO rollback of the serving node; window %s, lease %s kept; a human now' \
+      "$node" "$from" "$to" "$why" "$(cut -f1,3 <<<"$c" | tr '\t\n' '= ')" "$wid" "$lease"
+    exit 1
+  fi
+  log "$node back in maintenance, $bnode MASTER — safe to roll back"
+fi
 log "rolling $node back to $SNAPN (taken in maintenance: it boots BACKUP on $from)"
 rok=1; rnode vm-rollback "$vnode" "$SNAPN" >/dev/null 2>&1 || rok=0
 v="$(wait_version "$ip" "$from" 900)"

@@ -91,7 +91,7 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
     pool_max: 80
   master:                   # the MASTER leg (mgmt/scripts/mgmt-router-firmware-master.sh, §MB3 "Router firmware — the
     # MASTER leg"): once the live BACKUP runs the judged version, the live CARP MASTER takes the same one —
-    # window + ⚓ lease, CARP maintenance (the peer serves; the canary = its check as MASTER, ADR-152 (3)),
+    # window + ⚓ lease, CARP maintenance (the peer serves; the canary = its check + live reads as MASTER, ADR-152 (3)),
     # snapshot, firmware/update, confirm in maintenance, leave, confirm as MASTER, or roll back and STOP.
     #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
     #   cap_min   the lease: maintenance + canary + the BACKUP leg's worst case + leave (≈120, the leg header)

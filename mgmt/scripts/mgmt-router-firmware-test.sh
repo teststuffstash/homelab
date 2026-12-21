@@ -144,6 +144,16 @@ for c in "0 100 ok" "100 0 not-preferred" "0 0 not-preferred" " 100 unread" "x 0
   t="${c% *}"; t="${t% *}"; w="${c##* }"; pa="${c#* }"; pa="${pa% *}"
   [ "$(mgmt_fwm_preferred "$t" "$pa")" = "$w" ] && ok "preferred ($t vs $pa) = $w" || no "preferred ($t vs $pa)" "$(mgmt_fwm_preferred "$t" "$pa")"
 done
+# the live half of the canary / the as-MASTER confirm
+# shellcheck disable=SC2254  # $5 is a glob on purpose (the why carries the value read)
+lvt() { local got; got="$(mgmt_fwm_live "$1" "$2" "$3" "$4")"; case "$got" in $5) ok "live dns='$1' http=$2 bgp=$3/$4 → $5" ;; *) no "live dns='$1' http=$2 bgp=$3/$4" "want $5, got $got" ;; esac; }
+lvt 140.82.121.3 200 11 11 ok
+lvt 140.82.121.3 200 12 11 ok
+lvt "" 200 11 11 "no DNS answer*"
+lvt 140.82.121.3 000 11 11 "HTTPS through the VIP answered '000'"
+lvt 140.82.121.3 200 10 11 "BGP established 10 < 11*"
+lvt 140.82.121.3 200 "" 11 "BGP sessions unread*"
+lvt "" "" "" "" "no DNS answer*BGP sessions unread*"
 tog() { local got; got="$(mgmt_fwm_toggle "$1" "$2" "$3")"; [ "$got" = "$4" ] && ok "toggle $1 dem=${2:--} flag=${3:--} → $4" || no "toggle $1 dem=${2:--} flag=${3:--}" "want $4, got $got"; }
 tog enter 0   0 toggle
 tog enter 240 1 noop          # already in: entering again would LEAVE (the toggle trap, 2026-10-08)
@@ -157,7 +167,7 @@ tog enter ""  0 unread
 tog leave 0   "" unread
 tog enter x   0 unread
 tog bogus 0   0 unread
-for o in off current major unknown wait shadow held refused canary-failed updated reverted stopped error; do
+for o in off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error; do
   case " $MGMT_FWM_OUTCOMES " in *" $o "*) ok "master label $o declared" ;; *) no "master label $o" "not in MGMT_FWM_OUTCOMES" ;; esac
 done
 mm="$(mgmt_policy_get "$POL" '.router_firmware.master.mode // ""')"
