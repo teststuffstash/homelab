@@ -37,7 +37,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   flat, no frozen GitHub states) — operator-ruled; (b) MEASURE the uv lock collisions: count `uv-sync-retry:` lines in
   ARC CI logs (#4784) after ~2 weeks; flock on Longhorn NFSv4.1 is impossible (drill), the next options are another
   filesystem or a uv workaround (`--no-install-project` / `--no-editable`, per-slot checkout path) — operator: retry
-  first, then measure; (c) #4786 reviewer same-patch = codeowner merge; (d) `.github/workflows/ci.yaml` steps for the
+  first, then measure; (c) #4786 MERGED 20:17Z — the scan island's own pick (`review_reflex`) lacks the same-patch hold,
+  ruled `new` in `islands/scan/tests/comparison/review-pick.rulings` → the scan island's lane (an island-intake text input); (d) `.github/workflows/ci.yaml` steps for the
   chart-revert self-test and `uv-sync-retry-test.sh` (operator-lane; both run in diff-ci/pre-push only); (e) #4783's
   skip path unproven live — read the receiver log the next time `AgentLoopWorkflowsFailing` fires.
   Handoffs FILED 12-21 (TICK-LOG 12-21 takeover entry). Open from them: #4765 operator ruling (A/B/C, the latch's

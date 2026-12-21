@@ -16721,4 +16721,4 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
     - #4784 merged 19:24Z: `scripts/uv-sync-retry.sh` across 5 suites, a 6-case self-test, wired in diff-ci only (a `ci.yaml` step is operator-lane).
     - Window seat-1797881246-1871, the flock drill, FAILED: the kernel drops `local_lock=flock` on Longhorn NFSv4.1 mounts (`/proc/mounts` still `local_lock=none`), and two same-second `uv sync`s on different nodes collide EVERY round (25/25, the same on the control). Nothing shipped; scratch objects deleted.
     - Operator: "lets try with only retry for a while and measure how often this bites. Other filesystems or the uv workarounds come then".
-    - #4786 (reviewer same-patch) in review.
+    - #4786 (reviewer same-patch: patch-id of the whole PR diff, gate + STEP 0 + the reflex pick via `agents/pr-same-patch.sh`) merged 20:17Z after one bot round (the pick would have held its lane).
