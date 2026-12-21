@@ -106,7 +106,19 @@ turned the dig's failed-read risk into an opt-in flag. One process gap surfaced:
 rows under Acceptance, not `## Spec changes`, so the rows lens's mask keyed nothing, and a scheduled
 run would have skipped its masked pass.
 
-Next for this ledger: what the rides of #4766 and #4767 build, and whether it is what the report needed.
+**The rides (same day):**
+- #4766 → #4773 (worker), the body's acceptance verbatim. Queued to merged in ~25 min (14:54Z).
+  Live check: both drift recordings healthy with the `claude/` matcher; the requested side
+  now counts 7 homelab rides in 2 h (none before); both recordings empty, as the body predicted
+  (served = requested).
+- #4767 → #4775 (worker): `board --reads-ok`, spec rows and tests, as decided. One CI red was a
+  runner-side `EIO` on the shared `arc-uv-cache` RWX lock file (volume healthy, the only one in the
+  last 12 failed runs); one re-run, merged. Not active live until #4768 passes the flag.
+
+**Read 0 in one line:** the probe's input was weak (3 of 4 brief premises, 0 of 4 causes right);
+the verify step, intake and review turned one real finding plus one found beside a false one
+into two merged fixes in hours. The value sits downstream of the probe, which is why the reader
+stays a seat read until the brief fix (#4754) shows better causes over full reads.
 
 ## What would settle it
 
