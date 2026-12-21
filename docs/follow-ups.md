@@ -134,9 +134,9 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       `register/<uuid>`); prod hides it (account already registered); the test-VM harness
       pre-registers as a workaround (#2105). **2026-10-26:** `os-frr` 2.0 (26.7.7, the test VM since its
       rebaseline) dropped the neighbour `multiprotocol` field and 26.1.11's `frr_bgp_neighbor` fails on
-      every existing row — the bgp role writes neighbours via `raw` since; a collection that knows 2.0
-      retires that too (upstream #487, the os-frr 2.0 port, closed unmerged 2026-10-24; no release since 26.1.11). (The second defect — `bgpd` never started on first
-      enable — fixed 2026-09-29 by #2115, drill green.) **Next:** an upstream issue at O-X-L
+      every existing row — the bgp role writes neighbours via `raw` since (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55);
+      a collection that knows 2.0 retires that too (upstream #487, closed unmerged 2026-10-24; no release since 26.1.11).
+      (`bgpd` never starting on first enable: fixed 2026-09-29, #2115.) **Next:** an upstream issue at O-X-L
       (operator's call), then a pin bump + drop the harness workaround.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
@@ -144,8 +144,8 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
       [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg `on` since 12-13 (#4458;
       first live update opnsense-pve 26.7.5 → 26.7.11p1 confirmed). Drill builds at prod's MASTER release since 12-13 (#4497).
-      **Next:** (1) the MASTER leg (not built; nx02 on 26.7.5); (2) the next weekly drill scores ~4 and reads
-      `version_match` 1; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      BACKUP leg's first UNATTENDED update 12-19 05:13Z (opnsense-pve 26.7.11p1 → 26.7.11p3); drill read 12-21: realism 1, `version_match` 1.
+      **Next:** (1) the MASTER leg (building 12-21, lands `shadow`; nx02 on 26.7.5, `MgmtRouterFirmwareBehind` firing); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM

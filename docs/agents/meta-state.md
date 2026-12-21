@@ -359,7 +359,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   of 11-06), or admin-merge whichever head lock-intake-lint passes. Scan routing armed non-major #111 to unarmed-major:
   unchecked, a loop component → stop-and-ask.
 - **Router residue (from the 2026-11-17 session; the package-route ruling is moot — the mirror #4096 serves both nodes).**
-  `MgmtOpnsenseDrillScoreRegressed` still firing 2026-12-13 (read the last drill's score vs prod). Unproven live from #3539/#3528:
+  Drill score CLEARED (read 2026-12-21: realism 1, was 25; `version_match` 1, built = prod 26.7.5). Unproven live from #3539/#3528:
   "PASS carried from" on a bot update, the hourly re-read of a drifted group, the 7-day re-post.
 
 - **⚑ PICKUP (2026-11-20 — scan island Goal #3490 on master, built overnight by seat subagents; TICK-LOG 11-19/20).**
