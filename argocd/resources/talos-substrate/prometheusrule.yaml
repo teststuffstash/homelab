@@ -181,7 +181,7 @@ spec:
     # `rate[30m] > 1000 for: 15m` fired 14 times there and twice on wk-metal-04 — all benign. Size,
     # transmit and drops-per-byte do not separate them from the storm: those bursts ran at 3-17 MB/s
     # transmit (30 m) and 37-343 drops/MB, around the storm's ~12 MB/s and ~217/MB. What does
-    # separate them is that a wedged port never lets go: m70s held 2,450-2,650/s in EVERY 5-minute
+    # separate them is that a wedged port never lets go: m70s held 2,450-2,670/s in EVERY 5-minute
     # step for 12 h, while the longest load run of `rate[10m] > 1000` was 45 min (wk-metal-01,
     # 2026-12-04; every other node ≤19 min). So: every 10-minute window above 1,000/s for 90 min
     # (twice the worst burst). The 10-13 shape crosses at 06:35Z and fires at ~08:05Z — hours, not
@@ -202,11 +202,12 @@ spec:
             summary: "{{ $labels.instance }} {{ $labels.device }} is dropping {{ $value | printf \"%.0f\" }} received frames/s"
             description: >-
               A wired NIC has dropped over 1,000 received frames per second in every 10-minute
-              window for 90 minutes — longer than any load-driven flow-control burst lasts.
-              This is rx_dropped (frames the kernel had no handler for), not rx_errs, so the stock
+              window for 90 minutes (the longest load-driven flow-control run in the
+              2026-11-25..12-21 replay was 45 minutes). This is rx_dropped (frames the kernel had no handler for), not rx_errs, so the stock
               NodeNetworkReceiveErrs does not see it. On 2026-10-13 it was a switch port sending
               802.3x PAUSE frames non-stop, which throttles the host's transmit while the link
-              still reads 1000 Mbit — check the host's transmit rate for a flat ceiling. Confirm
+              still reads 1000 Mbit — check the host's transmit rate: a flat ceiling points to a
+              PAUSE storm, transmit rising and falling with the drops points to load. Confirm
               with `talosctl -n <node> pcap -i {{ $labels.device }} --duration 5s -o x.pcap` and
               count ethertype 0x8808 (PAUSE); compare `rx_dropped` against neighbours on the same
               switch (docs/network-physical.md). The fix is physical: move the cable to another
