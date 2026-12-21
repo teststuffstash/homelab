@@ -111,13 +111,18 @@ def model_matches(rail: str, policy_id: str, asked: str, side_models: tuple[str,
     (policy, never code) are admitted the same way on every session of that rail — a harness's
     small side-calls (claude-code's `ANTHROPIC_SMALL_FAST_MODEL`) ride the session's token under
     another family (⚖ GW-MODEL-RESOLVE)."""
+    return matched_model(rail, policy_id, asked, side_models) is not None
+
+
+def matched_model(rail: str, policy_id: str, asked: str, side_models: tuple[str, ...] = ()) -> str | None:
+    """The policy model (the session's, else the first side model) a body's `model` names — None if none."""
     for candidate in (policy_id, *side_models):
         wire = wire_model(rail, candidate)
         if asked == wire:
-            return True
+            return candidate
         if rail == "anthropic" and wire in asked.split("-"):
-            return True
-    return False
+            return candidate
+    return None
 
 
 @dataclass(frozen=True)
@@ -879,6 +884,8 @@ class Settings:
     # GW-WIRE-PROBE: the declarations file (probes + the account class's key allowlist). Unset or empty = no
     # probe goes out and no account string is kept. Its own file, never the policy.
     wire_path: str = ""
+    # GW-WIRE-RECORD: the span (seconds) within which a relayed answer's header is not recorded again, per source and process.
+    wire_relay_min_s: float = 300.0
     # GW-CATALOG-CODEX-CANARY: the codex rail's entry-canary declaration. Unset, absent or empty = none loaded:
     # every codex canary defers `canary-budget`. Its own file, never the policy.
     codex_canary_path: str = ""
@@ -920,6 +927,7 @@ class Settings:
             release=release_of(e.get("GATEWAY_RELEASE")),
             wire_max_bytes=int(e.get("GATEWAY_WIRE_MAX_BYTES", "1048576")),
             wire_path=e.get("GATEWAY_WIRE", "").strip(),
+            wire_relay_min_s=float(e.get("GATEWAY_WIRE_RELAY_MIN_S", "300")),
             codex_canary_path=e.get("GATEWAY_CODEX_CANARY", "").strip(),
             leader_retry_s=float(e.get("GATEWAY_LEADER_RETRY_S", "10")),
         )

@@ -23,10 +23,10 @@ groups:
         expr: |-
           count by (project, role, family) (
             label_replace(
-              agent_run_total{harness="claude", model=~"(haiku|sonnet|opus)"}
+              agent_run_total{harness="claude", model=~"(?:claude/)?(haiku|sonnet|opus)"}
                 and on (project, issue, round, role)
                   (time() - push_time_seconds{job="agent_run"}) < 3600,
-              "family", "claude-$1", "model", "(haiku|sonnet|opus)")
+              "family", "claude-$1", "model", "(?:claude/)?(haiku|sonnet|opus)")
           )
           unless on (project, role, family) (
             label_replace(
@@ -40,10 +40,10 @@ groups:
         expr: |-
           count by (project, role, family) (
             label_replace(
-              agent_run_total{harness="claude", model=~"(haiku|sonnet|opus)"}
+              agent_run_total{harness="claude", model=~"(?:claude/)?(haiku|sonnet|opus)"}
                 and on (project, issue, round, role)
                   (time() - push_time_seconds{job="agent_run"}) < 3600,
-              "family", "claude-$1", "model", "(haiku|sonnet|opus)")
+              "family", "claude-$1", "model", "(?:claude/)?(haiku|sonnet|opus)")
           )
           unless on (project, role) (
             count by (project, role) (increase(claude_code_token_usage_tokens_total[1h]) > 0)

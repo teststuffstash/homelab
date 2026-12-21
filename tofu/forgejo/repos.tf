@@ -19,6 +19,16 @@ locals {
     "teststuff/homelab-private" = { description = "The private part of the homelab: data the public homelab repo's code reads but does not publish (read by tofu/forgejo)", default_branch = "main" }
   }
   forgejo_repos = merge(local.private_forgejo_repos, local.forgejo_repos_bootstrap)
+
+  # The org owners, by data source so a vanished org fails the plan by name.
+  forgejo_repo_orgs = { teststuff = data.forgejo_organization.teststuff.name, idp = data.forgejo_organization.idp.name }
+  # A NEW repo owned by a user (not an org) goes to forgejo_repository.user_repo below: the provider
+  # creates every named-user repo through the admin API (AdminCreateRepo, `write:admin`), even when
+  # the user is the token's own, so the owner token cannot (2026-12-21). Adopted
+  # user-owned repos stay in `repo`: they are never created, and editing needs only the owner.
+  forgejo_user_repos_new = { for k, r in local.forgejo_repos : k => r if !try(r.adopt, false) && !contains(keys(local.forgejo_repo_orgs), split("/", k)[0]) }
+  # Both blocks' repos by "<owner>/<repo>", for the grants (jails.tf) and the output.
+  forgejo_repo_resources = merge(forgejo_repository.repo, forgejo_repository.user_repo)
 }
 
 import {
@@ -28,10 +38,9 @@ import {
 }
 
 resource "forgejo_repository" "repo" {
-  for_each = local.forgejo_repos
+  for_each = { for k, r in local.forgejo_repos : k => r if !contains(keys(local.forgejo_user_repos_new), k) }
 
-  # owner via the org data sources where one exists, so a vanished org fails the plan by name.
-  owner          = lookup({ teststuff = data.forgejo_organization.teststuff.name, idp = data.forgejo_organization.idp.name }, split("/", each.key)[0], split("/", each.key)[0])
+  owner          = lookup(local.forgejo_repo_orgs, split("/", each.key)[0], split("/", each.key)[0])
   name           = split("/", each.key)[1]
   description    = each.value.description
   website        = ""
@@ -56,5 +65,39 @@ resource "forgejo_repository" "repo" {
 
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+# New user-owned repos (see forgejo_user_repos_new above): the same settings as `repo`, written as
+# the instance admin. All of them are created here, so archive_on_destroy and auto_init are fixed.
+resource "forgejo_repository" "user_repo" {
+  provider = forgejo.admin
+  for_each = local.forgejo_user_repos_new
+
+  owner          = split("/", each.key)[0]
+  name           = split("/", each.key)[1]
+  description    = each.value.description
+  website        = ""
+  default_branch = each.value.default_branch
+  private        = true
+  archived       = false
+  template       = false
+
+  has_actions       = true
+  has_issues        = true
+  has_wiki          = true
+  has_pull_requests = true
+  has_projects      = true
+  has_releases      = true
+  has_packages      = true
+
+  archive_on_destroy = true
+  auto_init          = false
+
+  lifecycle {
+    prevent_destroy = true
+    # auto_init only matters at create and forces replacement. An import reads it as true (the
+    # provider default), so a repo re-adopted after a failed apply would otherwise plan a destroy.
+    ignore_changes = [auto_init]
   }
 }

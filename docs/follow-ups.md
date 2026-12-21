@@ -549,7 +549,7 @@ the block needs pruning, not more headings.
       sandbox pods; hostAliases delete the upstream fallback) live in
       [`patterns/python-stack.md`](patterns/python-stack.md) §caches. **Next:** measure what the
       bypass costs (wheel bytes/ride × rides/week) before spending anything — operator decision. Also decides jail-cluster
-      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413.
+      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413. CI leg done 12-21 (#4758, same doc).
 
 - [ ] **FU-197** — **manifest-lint fetches every kubeconform schema from raw.githubusercontent.com
       on each CI run — uncached, so a GitHub-raw hiccup reds the required check.** Bit PR#1099
@@ -698,7 +698,7 @@ the block needs pruning, not more headings.
       work. Build = the dated role×harness×rail×model table in git; router filters on it, launcher derives from it.
       (b) router half SHIPPED (PR#1929); (d) failure half SHIPPED (`ArgoWorkflowsFailing`), verdict-throughput half
       open. Reviewer pin: on the gateway for the platform (#3116, policy rails + `harness: claude`), old-proxy path for other stacks; Goal #1769 closed superseded 2026-11-01. **Next:** the table IS the gateway's
-      role policy (`roles.<role>.rails`, access.md); what remains is moving other stacks off the old proxy (FU-270).
+      role policy (`roles.<role>.rails`, access.md); what remains is moving other stacks off the old proxy (FU-270; ruled 2026-12-21: every stack, oracle first — #4746).
 
 - [ ] **FU-164** — **doc-heat — POINTER.** Doctrine, v0 (`devbox run doc-heat`), settle runs 1–3, serving plan:
       [`docs/spikes/doc-heat.md`](spikes/doc-heat.md). PROMOTED 08-30 (docs-cleanup input); post-S5 read 09-05

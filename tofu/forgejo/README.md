@@ -23,12 +23,13 @@ left alone (the shared library
 [`scripts/forgejo-run-token.sh`](../../scripts/forgejo-run-token.sh),
 [`docs/secrets.md`](../../docs/secrets.md) §Forgejo access). One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
-A second identity serves only the `forgejo.admin` provider alias (`users.tf` and the SSH key in
-`keys.tf`, which the provider registers through the admin API — creating a user
+A second identity serves only the `forgejo.admin` provider alias (`users.tf`, `repos.tf`'s
+`user_repo`, and the SSH key in `keys.tf`, which the provider registers through the admin API — creating a user
 needs an instance admin, and `rasmus` is not one): the chart admin `forgejo_admin`, whose password
 the script reads from the k8s Secret `forgejo/forgejo-admin-creds` (the main root's
 `random_password`, `tofu/forgejo.tf`) with the jail kubeconfig. Same per-run token pattern, scopes
-`write:admin read:user`. It reaches tofu as the **ephemeral** variable `forgejo_admin_token`, so it
+`write:admin read:organization write:repository read:user`; the middle two are for `user_repo` (the
+provider takes a 403 on `GET /orgs/<owner>` for an org, then reads and edits the repo). It reaches tofu as the **ephemeral** variable `forgejo_admin_token`, so it
 is in neither a saved plan nor the state.
 
 ## What it manages
@@ -59,7 +60,9 @@ family devices' MAC addresses and guest-network data). Business documents and de
 `teststuff/teststuff`; secrets stay in the wallet and Infisical ([`docs/secrets.md`](../../docs/secrets.md)).
 
 **Add a Forgejo-only repo:** a new entry under `forgejo_repos` in the private list (no `adopt`),
-push, plan, apply. It is created EMPTY (`auto_init = false`) and ready for a push.
+push, plan, apply. It is created EMPTY (`auto_init = false`) and ready for a push. A new repo owned
+by a user (not an org) is the `user_repo` block, created through the admin API: the provider takes
+that path for every named user, the token's own included.
 
 **The mirror-target list derives from git.** Every `github_repository` that `tofu/github` declares
 (its `repos.tf`, plus `.github` in `security.tf`) is parsed out of that root's `*.tf`, so a repo
@@ -167,9 +170,11 @@ for a hand-made token whose consumer has moved to a bot.
 
 ## Safety
 
-- `forgejo_repository.repo` carries `prevent_destroy`: dropping an entry fails the plan. Retire a
-  repo with `devbox run forgejo-tofu state rm 'forgejo_repository.repo["<owner>/<repo>"]'` in the
-  same change that drops its entry, then archive or delete it on Forgejo by hand.
+- Both repo blocks carry `prevent_destroy`: dropping an entry fails the plan. A user-owned repo
+  created here lives at `forgejo_repository.user_repo["<owner>/<repo>"]`, every other one at
+  `forgejo_repository.repo["<owner>/<repo>"]`. Retire a repo with
+  `devbox run forgejo-tofu state rm '<that address>'` in the same change that drops its entry, then
+  archive or delete it on Forgejo by hand.
 - Every repo CREATED here has `archive_on_destroy = true` (a destroy archives). The eleven adopted
   repos still hold the import value `false`: flipping it changes only tofu state, but it plans as an
   in-place update of each live repo, which the adoption apply was not cleared to carry.

@@ -68,7 +68,7 @@ brief's own premises (a cadence it assumed, a counter it misread, a contract it 
 brief, not the model, is the first thing to fix. The sittings matched the digs on all three they
 decided: intake is a better filter than the probe is a detector. One finding was found next to the
 four, not by the probe: the model-drift belt matches `model=~"(haiku|sonnet|opus)"` while homelab rides
-push `claude/<alias>` since ~2026-10-23, so it has not seen a homelab ride for two months (REAL, NEW, untracked).
+push `claude/<alias>` since ~2026-10-23, so it has not seen a homelab ride for two months (REAL, NEW — filed as #4766, below).
 
 #### Read 0 rerun — the fixed brief (#4754), run once from the seat
 
@@ -88,6 +88,37 @@ The three premises did not recur (no scan-phase, `agent_run_total` or weekly-job
 emitter rule did not take on the one finding it was written for, and the run invented two
 coverage/absence claims it never queried. Actionable and new: 2 of 5 (the janitor model pin,
 read 0's `agent_board`). Brief fix → fewer false shapes, not yet better causes.
+
+#### Read 0 filed — island intake, `mode: apply` (operator: "file them, lets see what happens")
+
+The three REAL ∧ NEW bugs went to island intake as `text:` inputs. The seat ran each queue's
+review lenses and repair pass.
+
+| finding | sitting | outcome | review | where it stands |
+|---|---|---|---|---|
+| `agent_board` stale rows | scan | split: #4767 (the island member's `board --reads-ok`, an empty `PUT` only when every read succeeded) `queue`; #4768 (the old scan computes a per-pass all-reads-ok fact) `file` to agent-loop, blockedBy #4767 | rows: CHANGES_REQUESTED (1 blocking); unit: APPROVED (4 advisory) → 8 changed, 1 declined | #4767 queued; #4768 waits for agent-loop's scheduled sitting |
+| janitor's retired Go model | agent-loop | #4765 `seat` (c): the latch's `--pick-rail` Go rung is a rail ruling; options A/B/C, D/E excluded by standing rulings | not reviewed (seat) | waits for the operator |
+| model-drift belt misses `claude/` | agent-loop | #4766 `queue`; fail-before/pass-after promtool proven in scratch | unit: APPROVED (1 advisory, declined: this ledger links it) | queued |
+
+What intake added beyond the reports: the scan sitting replaced the dry run's Goal. Its second
+child would have edited old-member logic, which the islands' switch-over rule forbids. It also
+turned the dig's failed-read risk into an opt-in flag. One process gap surfaced: the sitting put its new
+rows under Acceptance, not `## Spec changes`, so the rows lens's mask keyed nothing, and a scheduled
+run would have skipped its masked pass.
+
+**The rides (same day):**
+- #4766 → #4773 (worker), the body's acceptance verbatim. Queued to merged in ~25 min (14:54Z).
+  Live check: both drift recordings healthy with the `claude/` matcher; the requested side
+  now counts 7 homelab rides in 2 h (none before); both recordings empty, as the body predicted
+  (served = requested).
+- #4767 → #4775 (worker): `board --reads-ok`, spec rows and tests, as decided. One CI red was a
+  runner-side `EIO` on the shared `arc-uv-cache` RWX lock file (volume healthy, the only one in the
+  last 12 failed runs); one re-run, merged. Not active live until #4768 passes the flag.
+
+**Read 0 in one line:** the probe's input was weak (3 of 4 brief premises, 0 of 4 causes right);
+the verify step, intake and review turned one real finding plus one found beside a false one
+into two merged fixes in hours. The value sits downstream of the probe, which is why the reader
+stays a seat read until the brief fix (#4754) shows better causes over full reads.
 
 ## What would settle it
 

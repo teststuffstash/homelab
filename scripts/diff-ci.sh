@@ -87,6 +87,9 @@ MAP=(
   "mgmt-policy-test:$MGMT_PATHS"
   "prometheus-rules-lint:$PROM_PATHS"
   "exporter-self-test:^argocd/resources/github-exporter/"
+  # the chart-revert receiver's unittest suite (fu-1990 design Parts 4 + 7). Until 2026-12-21 no gate
+  # ran it at all. No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
+  "chart-revert-self-test:^argocd/resources/chart-revert/"
   # live pages renderer (ADR-171): stdlib unittest over pages/ templates + a fake Prometheus
   "-- python3 argocd/resources/live-pages/render_test.py:^argocd/resources/live-pages/"
   "edge-probe-self-test:^argocd/resources/cloudflare-exporter/"

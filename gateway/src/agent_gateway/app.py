@@ -188,7 +188,8 @@ def create_app(
     # GW-WIRE-RECORD: every vendor read's latest answer, kept before its parser reads it.
     # GW-WIRE-PROBE: the declarations file (its own file, never the policy) — a malformed one refuses to start.
     declarations = load_declarations(settings.wire_path, policy.rails)
-    wire = WireRecorder(store, clock, settings.wire_max_bytes, secrets=(settings.opencode_go_api_key or "",), declarations=declarations)
+    wire = WireRecorder(store, clock, settings.wire_max_bytes, secrets=(settings.opencode_go_api_key or "",), declarations=declarations,
+                         relay_min_s=settings.wire_relay_min_s)
     catalog = GoCatalog(policy, store, client, settings.go_catalog_urls, settings.opencode_go_api_key, clock,
                         settings.go_catalog_refresh_s, wire)
     # GW-SESSIONS-PULL's identity check: the kube TokenReview API (tests hand a StaticTokenReviews in).
@@ -249,7 +250,7 @@ def create_app(
     m.bind_routing_state(outage_safe(lambda: sessions.capacity.cooled_cells(clock()), sessions.ride, store, []),
                          outage_safe(tier_derivation.cells, sessions.ride, store, []),
                          lambda: policy_ids)
-    proxy = Proxy(sessions, m, settings.upstreams, client)
+    proxy = Proxy(sessions, m, settings.upstreams, client, wire)
     # The codex rail exists only when the policy declares it; it has a credential backend only when
     # one is handed in (tests: the FAKE store; production: __main__'s SqliteStore or PostgresStore + NativeRefresh).
     codex = (CodexRail(policy.rails["codex"], clock, codex_backend, settings.upstreams.get("codex", ""), store)

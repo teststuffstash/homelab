@@ -185,6 +185,45 @@ def test_board(
     assert run.rc == int(expected_exit)
 
 
+EMPTY_ARGS, EMPTY_ROWS = params(TABLES, "What does a pass with no row push?")
+
+
+@rule("SCAN-SIGNAL-CLASS")
+@pytest.mark.parametrize(EMPTY_ARGS, EMPTY_ROWS)
+def test_board_no_row(
+    world,
+    class_rows,
+    argument,
+    gateway,
+    expected_requests,
+    expected_put_body,
+    expected_stderr_lines,
+    expected_exit,
+):
+    assert world == "push-scan"
+    w, env = gateway_world(gateway)
+    env |= {"SCAN_PHASE_NS": NS, "SCAN_PHASE_POD": POD}
+    if "`SCAN_PHASE_POD` and `HOSTNAME` empty" in gateway:
+        env |= {"SCAN_PHASE_POD": "", "HOSTNAME": ""}
+    lines = decode_lines(class_rows)
+    text = "".join(ln + "\n" for ln in lines)
+    args = [] if argument == "none" else ticks(argument)
+    run = w.run([*BOARD, *args], env=env, input=text)
+    expected_calls = [
+        ("GET", "/metrics") if t == "GET" else (t, BOARD_PATH) for t in re.findall(r"GET|POST|PUT", expected_requests)
+    ]
+    assert [(c["method"], c["path"]) for c in run.calls] == expected_calls
+    puts = [c for c in run.calls if c["method"] == "PUT"]
+    if expected_put_body == "no PUT":
+        assert puts == []
+    else:
+        assert expected_put_body == "empty"
+        [put] = puts
+        assert put["body"] == ""
+    assert stderr_lines(run) == int(expected_stderr_lines)
+    assert run.rc == int(expected_exit)
+
+
 def test_every_metric_name_is_preceded_by_its_type_and_the_help_text_of_the_world():
     """Unlabelled: the page states it, marked unverified."""
     world_help = dict(re.findall(r"^# HELP (\S+) (.*)$", METRICS.read_text(), re.MULTILINE))
