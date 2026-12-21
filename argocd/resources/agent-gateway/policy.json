@@ -28,7 +28,7 @@
     "responder":   {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"},
     "retro":       {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
     "researcher":  {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
-    "prober":      {"rails": ["openrouter", "opencode", "codex", "anthropic"],  "tier": "light",    "harness": "opencode"}
+    "prober":      {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"}
   },
   "rails": {
     "anthropic": {
@@ -141,8 +141,8 @@
     },
     "system:serviceaccount:oracle-agents:agentstack-loop": {
       "stacks": ["oracle"],
-      "roles": ["prober"],
-      "bind_namespaces": []
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["oracle-agents", "oracle-fleet", "oracle-iac"]
     },
     "system:serviceaccount:oracle-agents:agentstack-workbench-run": {
       "stacks": ["oracle"],
@@ -150,22 +150,22 @@
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:specs-review": {
-      "stacks": ["platform"],
+      "stacks": ["platform", "oracle"],
       "roles": ["reviewer", "worker"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:agent-coordinator": {
-      "stacks": ["platform"],
+      "stacks": ["platform", "oracle"],
       "roles": ["coordinator", "responder", "retro"],
       "bind_namespaces": ["openrouter-operator"]
     },
     "system:serviceaccount:agent-coordinator:responder": {
-      "stacks": ["platform"],
+      "stacks": ["platform", "oracle"],
       "roles": ["responder"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:island-intake": {
-      "stacks": ["platform"],
+      "stacks": ["platform", "oracle"],
       "roles": ["coordinator"],
       "bind_namespaces": []
     },
