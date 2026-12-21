@@ -96,5 +96,8 @@ resource "forgejo_repository" "user_repo" {
 
   lifecycle {
     prevent_destroy = true
+    # auto_init only matters at create and forces replacement. An import reads it as true (the
+    # provider default), so a repo re-adopted after a failed apply would otherwise plan a destroy.
+    ignore_changes = [auto_init]
   }
 }
