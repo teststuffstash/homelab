@@ -23,12 +23,13 @@ left alone (the shared library
 [`scripts/forgejo-run-token.sh`](../../scripts/forgejo-run-token.sh),
 [`docs/secrets.md`](../../docs/secrets.md) §Forgejo access). One writer at a time (`use_lockfile = false`, the Garage locking ruling).
 
-A second identity serves only the `forgejo.admin` provider alias (`users.tf` and the SSH key in
-`keys.tf`, which the provider registers through the admin API — creating a user
+A second identity serves only the `forgejo.admin` provider alias (`users.tf`, `repos.tf`'s
+`user_repo`, and the SSH key in `keys.tf`, which the provider registers through the admin API — creating a user
 needs an instance admin, and `rasmus` is not one): the chart admin `forgejo_admin`, whose password
 the script reads from the k8s Secret `forgejo/forgejo-admin-creds` (the main root's
 `random_password`, `tofu/forgejo.tf`) with the jail kubeconfig. Same per-run token pattern, scopes
-`write:admin read:user`. It reaches tofu as the **ephemeral** variable `forgejo_admin_token`, so it
+`write:admin read:organization write:repository read:user`; the middle two are for `user_repo` (the
+provider takes a 403 on `GET /orgs/<owner>` for an org, then reads and edits the repo). It reaches tofu as the **ephemeral** variable `forgejo_admin_token`, so it
 is in neither a saved plan nor the state.
 
 ## What it manages
