@@ -188,7 +188,7 @@ configMapGenerator:
 # consumes :latest (none is pushed).
 images:
   - name: ghcr.io/teststuffstash/agent-gateway
-    newTag: 2026.12.21-gd749ab443d9a
+    newTag: 2026.12.21-g57e0337da5ea
 
 # GW-HEALTH / GW-METRICS: the running release is the pinned tag, derived at render so `newTag` stays the
 # only line a pin PR edits. Source = the gateway container's image (after the `images:` transformer, so
