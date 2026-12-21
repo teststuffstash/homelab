@@ -16699,3 +16699,18 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
       - GAPS intake-G3 (rows outside `## Spec changes` defeat the mask).
       - Memory prober-reader-direction.
   - Investigations started: the `arc-uv-cache` EIO (conditions, frequency, retry vs stabilise); the #4744 coordinator revert (cause and verdict).
+  - **Investigation results (primary, 12-21 evening):**
+    - **#4744 was a FALSE POSITIVE.** The chart-revert receiver reverted #4742, merged 10:50:13Z, for an `AgentLoopWorkflowsFailing` condition already met at 10:41Z on the old image. Both tags came from source `32a74e77`; ~10 pods ran the new image and every workflow succeeded. The lock had closed the claude-code bump #4762.
+      - Operator: release + redeploy. The `reverted-coordinator:` line was removed from #4744's body, with an evidence comment.
+      - The redeploy waits for the receiver fix.
+    - **Clone stalls (the real cause):** router pf on the CARP master (opnsense-nx02) drops pod→GitHub NAT flows as BAD state (`state-mismatch`) during the :00/:30 cron bursts. It is the pfsync class of 10-13 (`docs/router-move.md` §pfsync, which fixed HAProxy only).
+      - Read-only router evidence: `state-mismatch` +1,815 in 20 s at 16:00:19Z; a stalled clone caught as a frozen pf state; 34 more frozen GitHub states on the master.
+      - Rate: ~1/day through 12-20, 17 on 12-21 (2–2.6× the GitHub traffic).
+      - Operator: detector first, then `no-sync` on the outbound NAT for WAN TCP 443 via opnsense-as-code in a window.
+    - **`arc-uv-cache` EIO:** two runners on different nodes take the same uv `sdists-v9/editable/<hash>/.lock` (the editable entry is named by the checkout path, identical on all ARC runners) over NFS with `local_lock=none`; the server's lock reply maps to EIO. Seen 3× in 30 d (always the loser on nx-01, the share-manager's node); uv 0.12.22 has no retry.
+      - Operator: in-step retry now, then a `local_lock=flock` race drill → StorageClass + PVC recreate in a window.
+      - The CI runner VMs (local uv cache each) can't hit it; the Playwright → PyPI cache path is still untested since #4758.
+      - Side finding: the volume has shown `LocalReplicaSchedulingFailure` since 11-16 (its share-manager node nx-01 has no `std` disk); the PVC comment's "two ephemeral nodes" is now three.
+    - **DropStorm** solved: #4779 merged (`rate[10m] > 1000 for: 90m`). 16 benign firings → 0 over 11-25..12-21; the 10-13 storm still fires at ~08:05Z.
+    - **Operator rulings:** build the chart-revert onset + same-source predicate; build the reviewer same-patch (patch-id) own-verdict case.
+    - **Subagent PRs in flight:** chart-revert predicate and stall detector (unarmed: the merges roll the receiver and Alloy, so the seat arms them inside one window); reviewer same-patch (codeowner); uv lock retry.

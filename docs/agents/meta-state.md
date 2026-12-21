@@ -31,6 +31,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
   comment's F5 has the numbers). PR #4731 (intake step 4: branched cuts, closed #4560) MERGED 12-21 06:54Z on the bot's approval — first
   branched cut not yet observed (the scan island's next cut on #3448). #4704 check DONE: reviewer + specs reviewer admitted `claude/opus` on #4711 (12-20 22:13Z / 22:15Z). Fable scope
   at 39 % of its cap on 12-21 06:30Z, two days into the week — this sitting ran on Fable with five research subagents.
+  12-21 EVENING (TICK-LOG same entry): (1) chart-revert predicate PR + `GitFetchStalls` detector PR → arm both inside ONE
+  window; (2) after the detector is seen firing live → router `no-sync` on the outbound NAT WAN TCP 443 (opnsense-as-code,
+  window; read-only pfctl baseline, then observe one :00 burst: state-mismatch flat, no frozen GitHub states); (3) after the
+  receiver fix → redeploy agent-coordinator `g32a74e77f0b7` (lock released on #4744; #4762 closed); (4) uv lock-retry PR →
+  then a `local_lock=flock` race drill on a scratch RWX volume → StorageClass + `arc-uv-cache` recreate in a window;
+  (5) reviewer same-patch PR = codeowner merge.
   Handoffs FILED 12-21 (TICK-LOG 12-21 takeover entry). Open from them: #4765 operator ruling (A/B/C, the latch's
   dead Go id); #4768 → a ride touching `agents/**` = codeowner read (until then #4775 is inert, circles/sleep boards
   stale); two loop-component forks held for the operator (chart-revert candidate predicate — weigh against the #4744
