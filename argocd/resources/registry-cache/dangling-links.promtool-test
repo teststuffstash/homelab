@@ -1,4 +1,5 @@
-# Behaviour fixture for RegistryMirrorDanglingLinks (the 2026-10-11 miscount: 15 links = 7 blobs).
+# Behaviour fixture for RegistryMirrorDanglingLinks (the 2026-10-11 miscount: 15 links = 7 blobs;
+# the 2026-12-20 readings: 13 and 11 blobs).
 #
 #   devbox run -- promtool test rules argocd/resources/registry-cache/dangling-links.promtool-test
 #
@@ -7,8 +8,10 @@
 # WHAT IS BEING PINNED:
 #   1. LINKS DO NOT PAGE — the 2026-10-11 reading itself: 15 links repaired over 7 distinct blobs
 #      stays silent (the link gauge is not in the expr at all).
-#   2. BLOBS DO — 10 distinct missing blobs fires after `for: 5m`; 9 (the #479 routine max) does not.
+#   2. BLOBS DO — 30 distinct missing blobs fires after `for: 5m`; 29 does not.
 #   3. LATCHED — the gauge holds its value between restarts, so the alert keeps firing on it.
+#   4. THE 2026-12-20 READINGS STAY SILENT — the gauges the 04:00 UTC gc-mirrors restart pushed
+#      (mirror-docker-io 33 links / 13 blobs, mirror-ghcr 17 links / 11 blobs) fire nothing.
 rule_files:
   - dangling-links.promtool-rules
 
@@ -22,13 +25,13 @@ tests:
       - series: 'registry_mirror_dangling_blobs_missing{mirror="mirror-ghcr"}'
         values: '7x30'
       - series: 'registry_mirror_dangling_links_repaired{mirror="mirror-docker-io"}'
-        values: '9x30'
+        values: '29x30'
       - series: 'registry_mirror_dangling_blobs_missing{mirror="mirror-docker-io"}'
-        values: '9x30'
+        values: '29x30'
       - series: 'registry_mirror_dangling_links_repaired{mirror="mirror-mcr"}'
-        values: '20x30'
+        values: '60x30'
       - series: 'registry_mirror_dangling_blobs_missing{mirror="mirror-mcr"}'
-        values: '10x30'
+        values: '30x30'
     alert_rule_test:
       - eval_time: 3m
         alertname: RegistryMirrorDanglingLinks
@@ -40,3 +43,21 @@ tests:
               mirror: mirror-mcr
               severity: warning
               triage: dig
+  # The 2026-12-20T04:00Z readings, held for a day.
+  - interval: 1m
+    input_series:
+      - series: 'registry_mirror_dangling_links_repaired{mirror="mirror-docker-io"}'
+        values: '33x1440'
+      - series: 'registry_mirror_dangling_blobs_missing{mirror="mirror-docker-io"}'
+        values: '13x1440'
+      - series: 'registry_mirror_dangling_links_repaired{mirror="mirror-ghcr"}'
+        values: '17x1440'
+      - series: 'registry_mirror_dangling_blobs_missing{mirror="mirror-ghcr"}'
+        values: '11x1440'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: RegistryMirrorDanglingLinks
+        exp_alerts: []
+      - eval_time: 24h
+        alertname: RegistryMirrorDanglingLinks
+        exp_alerts: []

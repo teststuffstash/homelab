@@ -264,9 +264,16 @@ systems; they say nothing about this pod.
    Goal's children within the ceiling, or queue-shaped items on the default branch, each
    `blockedBy` the part it follows (the scan holds a queued issue while its blocker is open), so
    the loop runs them back to back without a sitting between. Leave a part for a later sitting
-   only when a fact its body needs exists only once an earlier part merges; the parent's
-   `blocked-on` comment names that fact. "Its shape is clearer after" is not such a fact: pin ⚖
-   (step 3). Depth never turns one ride's part into a Goal.
+   only when a fact its body needs exists only once an earlier part merges AND you cannot name
+   the values it can take; the parent's `blocked-on` comment names that fact. When you can name
+   them (the earlier part took means A or means B; its probe passed or failed), cut the part now,
+   `blockedBy` the earlier one, with one branch per value — `if #<n> did A: …` / `if #<n> did
+   B: …` — each branch a decision you pinned ⚖ with its own Acceptance lines. The ride reads the
+   merged part and takes the branch that fact selects: it selects, it never decides (step 3),
+   and a value you did not name is its stop and report, never its choice. That the next part
+   edits the same file as the one before is a reason to chain it, never to leave it. "Its shape
+   is clearer after" is not such a fact: pin ⚖ (step 3). Depth never turns one ride's part into
+   a Goal.
 5. **Is it worth a ride now?** A gap row that is honest, read by nobody live, and whose fix would
    buy the contract nothing it uses this month is `standing`, not `queue`. Say why in one line.
    "Worth it" is the island's contract gaining a row it relies on or losing a gap a consumer hits;
