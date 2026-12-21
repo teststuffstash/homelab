@@ -50,7 +50,7 @@ Prometheus at ~07:40Z; NOT classified for shape/input, NOT routed, NOT fed — t
 
 Partial precision (verified clusters only): 4 REAL ∧ NEW of 7 verified.
 
-### Read 0, dry run — 2026-12-21 (second jail; operator: "dry run first, track the 4 into how far they would go")
+#### Read 0 dry run — 2026-12-21 (second jail; operator: "dry run first, track the 4 into how far they would go")
 
 The four `REAL ∧ NEW` rows above were classified, routed and given to island intake in
 `mode: dry-run` (nothing written to GitHub). Separately, one ground-truth dig per finding read the code, specs, Loki
@@ -63,7 +63,7 @@ and Prometheus; the sittings never saw the digs.
 | `agent_scan_phase_start_timestamp` stale | REAL, routed scan | `file` → agent-loop (brief check 4); the marker moves only on a dispatch | same: SCAN-SIGNAL-PHASE pushes around dispatches; quiet stacks, no queued work; the "~2 h contract" was born in the brief (`d394a86e1`) | BY-DESIGN | WRONG-CAUSE | a brief edit only |
 | `agent_tool_usage` pushed once | stopped at the seat read: the CronWorkflow is weekly (`0 2 * * 0`) | — | — | BY-DESIGN | WRONG-CAUSE | nothing |
 
-**Precision: 1 of 4** actionable; **0 of 4** named the cause the fix needed. Three of four are the
+**Actionable among the fed `REAL ∧ NEW`: 1 of 4** (ledger precision, over Read 0's 14 clusters: 1 of 14, the other ten unclassified); **0 of 4** named the cause the fix needed. Three of four are the
 brief's own premises (a cadence it assumed, a counter it misread, a contract it invented) — the
 brief, not the model, is the first thing to fix. The sittings matched the digs on all three they
 decided: intake is a better filter than the probe is a detector. One finding was found next to the
