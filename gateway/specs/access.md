@@ -89,8 +89,7 @@ unbound session (the fix-debounce set-pass's `dispatch-unit` class maps to `coor
 `retro`, bound into `openrouter-operator`, for the retro cron's cells (worker-launcher rides in the
 platform retro's ride namespace) and, unbound, the island rules digest; the island intake sitting's own SA (`agent-coordinator:island-intake`)
 `coordinator` only, no bind — it admits its sessions one at a time; the responder's own SA
-(`agent-coordinator:responder`) `responder` only, no bind — one unbound triage session per alert; the oracle loop's SA (`oracle-agents:agentstack-loop`) `prober` only, no bind —
-the `probe-oracle` tick's nested mission child on the codex rail (operator ruling 2026-10-24); the oracle workbench prober's SA (`oracle-agents:agentstack-workbench-run`) `prober` only, no bind — the oracle jail's hand-driven prober sessions, never as `agentstack-loop` ([GW-SESSIONS-AUTH](endpoints/sessions.md#gw-sessions-auth)); the specs reviewer's SA (`agent-coordinator:specs-review`) `reviewer` +
+(`agent-coordinator:responder`) `responder` only, no bind — one unbound triage session per alert; the oracle loop's SA (`oracle-agents:agentstack-loop`) the platform loop's five roles for stack `oracle`, bound into `oracle-agents`, `oracle-fleet` and `oracle-iac` (operator ruling 2026-12-21, homelab#4746; the `probe-oracle` tick's nested mission child on the codex rail since 2026-10-24) — granted ahead of the oracle launchers; the four coordinator-namespace dispatchers hold stack `oracle` beside `platform`; the oracle workbench prober's SA (`oracle-agents:agentstack-workbench-run`) `prober` only, no bind — the oracle jail's hand-driven prober sessions, never as `agentstack-loop` ([GW-SESSIONS-AUTH](endpoints/sessions.md#gw-sessions-auth)); the specs reviewer's SA (`agent-coordinator:specs-review`) `reviewer` +
 `worker` — the tick and its shadow cell; the [judge](glossary.md#judge)'s SA
 (`agent-coordinator:outcome-judge`, the deploy-revert chain's judge step, FU-270 (b)) no role at
 all — `outcome: any`, so it lists a task's sessions and reports `wrong-verdict` on them
@@ -129,7 +128,7 @@ no row drives these columns, they are documented in the inventory only).
 
 **World: [policy-default](worlds/README.md#policy-worlds)** — every row is one `POST /sessions`
 for stack `platform` naming the `rail` explicitly, no caller token (`control_plane_auth: observe`),
-the role's default harness and tier. Legend: `decision?` = the answer's `decision`; `reason?` = its
+the role's default harness and tier. `policy-default`'s `roles.<role>.rails`: worker `[opencode, openrouter]`, reviewer `[anthropic, opencode]`, coordinator `[anthropic, opencode]`, responder `[anthropic, opencode]`, retro `[anthropic, openrouter]`, prober `[anthropic]`, researcher `[openrouter, anthropic]`. Legend: `decision?` = the answer's `decision`; `reason?` = its
 `reason` (`none` on a dispatch).
 
 #### Who may ride the subscription rail
