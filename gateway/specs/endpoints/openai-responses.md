@@ -1155,12 +1155,15 @@ Legend: `policy_file` = the committed policy read; `declared?` = what it declare
 
 | description | policy_file | declared? |
 |---|---|---|
-| the deployed policy lists the subscription rails for every role ⚖ | `argocd/resources/agent-gateway/policy.json` | `rails.codex with its headroom and oauth blocks; every role lists anthropic, opencode and codex; openrouter walks last where listed, the prober excepted` |
+| the deployed policy lists the subscription rails for every role ⚖ | `argocd/resources/agent-gateway/policy.json` | `rails.codex with its headroom and oauth blocks; every role lists anthropic, opencode and codex; openrouter walks last where listed; the prober walks the responder's rails` |
 
 The deployed `rails.codex` carries its `headroom` and `oauth` blocks, and every role lists `anthropic`, `opencode` and `codex`. The rail was lit 2026-10-22 (FU-270: the seed minted in #2826, the poll in #2828); the per-role
 order is the weekly knob (operator ruling 2026-10-23 —
 [GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harness-follows-the-cell)); the
-metered `openrouter` rail walks LAST except for the `prober`, whose probes are that rail's.
+metered `openrouter` rail walks LAST wherever a role lists it. The `prober` walks the responder's rails and lists
+no openrouter (operator ruling 2026-12-21: the contract probe sits at the responder's level); the entry canaries
+ride role `prober` but name their own cell (unverified — expected to: a `canary` admission never walk
+`roles.prober.rails`, sessions.py's canary branch running before the role's list is read).
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
