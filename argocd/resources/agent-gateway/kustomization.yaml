@@ -71,7 +71,10 @@ resources:
 # roles.*.rails ORDER (2026-10-23) is the operator's weekly knob — re-order to move a role between
 # subscriptions; a week's tokens drained on purpose fall through to the next rail: the claude-harness roles
 # anthropic → opencode → codex; the opencode-harness roles opencode → codex → anthropic → openrouter (the
-# metered rail last); the prober keeps openrouter FIRST (its probes are that rail's cells).
+# metered rail last). The prober sits at the responder's level (operator ruling 2026-12-21): the contract
+# probe (`probe-<stack>`) is a claude-harness triage, so the claude-harness rails, no openrouter. The entry
+# canaries ride role `prober` too but never walk this list — a `canary` body pins its own cell (GW-CATALOG-OR,
+# GW-CATALOG-CODEX-CANARY), so they lost nothing when openrouter left it.
 # max_sessions: anthropic 15 (operator ruling 2026-11-29 — the plan has no 5-hour cap any more; deliberately no longer equal to the retiring proxy's SUBSCRIPTION_MAX_RUNNING, which stays 5); opencode 3 =
 # model-classes.json `rails.opencode-go.concurrency` (the declared Go bound); openrouter 20
 # (per-token, bounded by key budgets not slots).
