@@ -5,6 +5,7 @@ decided; any other new side is a failed comparison no ruling passes. A differing
 `comparison/unarmed-major.rulings`. Mechanism: tests/compare_scan_pr_unarmed_major.py.
 """
 
+import re
 import sys
 
 import allure
@@ -119,11 +120,11 @@ def test_the_decisions_are_the_predicted_ones():
         "blocked-on-human/30": ("blocked-on", "blocked-on"),
         "content-push-rearms/31": ("unit", "unit"),
         "cr-emits/30": ("unit", "unit"),
-        "debounced/30": ("debounced", "unit"),
+        "debounced/30": ("debounced", "debounced"),
         "files-unreadable/31": ("unit", "unit"),
-        "heartbeat-debounced/30": ("debounced", "unit"),
-        "noop-ride-arbitrates/30": ("ride changed nothing", "unit"),
-        "rebase-debounced/31": ("debounced", "unit"),
+        "heartbeat-debounced/30": ("debounced", "debounced"),
+        "noop-ride-arbitrates/30": ("ride changed nothing", "debounced"),
+        "rebase-debounced/31": ("debounced", "debounced"),
         "rejudge-rearms/30": ("unit", "unit"),
         "settling-held/31": ("settling", "unit"),
         "settling-unreadable-age/31": ("settling", "unit"),
@@ -164,7 +165,8 @@ def test_control_a_ruling_for_an_equal_case_fails():
     assert "does not differ" in verdict(res, ("old", f"{DIFFERS} x"))
 
 
-def test_the_new_side_reads_the_list_and_the_comments_of_the_one_pull_request(tmp_path):
+def test_the_new_side_reads_the_list_the_comments_and_the_gate_s_three_reads_of_the_one_pull_request(tmp_path):
     run = new_run(_case("debounced/30"), tmp_path)
-    assert run.stdout == "unit unarmed-major|homelab|pr-30 master\n" and run.rc == 0
-    assert [a[:2] for a in run.argvs] == [["pr", "list"], ["api", "repos/teststuffstash/homelab/issues/30/comments?per_page=100"]]
+    assert re.fullmatch(r"report unarmed-major-debounced teststuffstash/homelab#30 33966ccac27f\n", run.stdout) and run.rc == 0
+    assert [a[:2] for a in run.argvs[:2]] == [["pr", "list"], ["api", "repos/teststuffstash/homelab/issues/30/comments?per_page=100"]]
+    assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status", "files"]

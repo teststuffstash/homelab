@@ -505,6 +505,42 @@ def test_add_source_comments_names_an_issue_and_refuses_one_already_recorded(tmp
     assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
 
 
+def _with_files_pages(rw, src, sizes):
+    """The fake gh of `_issue_reads_world` also answers the files read of #7, one page per size (`p<k>.json`)."""
+    text = (src / "provenance.yaml").read_text()
+    for k, size in enumerate(sizes, 1):
+        (src / f"p{k}.json").write_text(json.dumps([{"filename": f"f{k}-{i}", "sha": "a" * 40, "status": "modified"} for i in range(size)]))
+        text = text.replace("writes:", f"  - argv: {json.dumps(rw.pull_files_read('7', k))}\n    file: \"p{k}.json\"\nwrites:")
+    (src / "provenance.yaml").write_text(text)
+
+
+def test_add_pull_files_reads_page_by_page_until_a_page_holds_fewer_than_100_entries(tmp_path):
+    rw, src, out, recorded, head = _issue_reads_world(tmp_path, [])
+    _with_files_pages(rw, src, [100, 100, 86])
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "7", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], *[rw.pull_files_read("7", k) for k in (1, 2, 3)]]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")  # no existing line changes or moves
+    added = parse_provenance(text)["reads"][1:]
+    assert [a["file"] for a in added] == [f"api.pulls.7.files@per_page=100&page={k}.json" for k in (1, 2, 3)]
+    assert all(re.fullmatch(r"[0-9a-f]{40}(-dirty)?", a["recorder_commit"]) and "recorded_at" in a and a["auth"] == "token" for a in added)
+    assert [len(json.loads((recorded / a["file"]).read_text())) for a in added] == [100, 100, 86]
+
+
+def test_add_pull_files_names_a_pull_request_and_refuses_one_already_recorded(tmp_path):
+    rw, src, out, recorded, _head = _issue_reads_world(tmp_path, [])
+    _with_files_pages(rw, src, [3])
+    world = World("add-src", root=tmp_path)
+    none = world.run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "--out", str(out)])
+    assert none.rc != 0 and "names the pull requests" in none.stderr and none.argvs == []
+    assert world.run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "7", "--out", str(out)]).rc == 0
+    before = {p.name: p.read_bytes() for p in recorded.iterdir()}
+    again = world.run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "7", "--out", str(out)])
+    assert again.rc != 0 and "already holds api.pulls.7.files@per_page=100&page=1.json" in again.stderr
+    assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
+
+
 def test_a_graphql_read_is_named_by_a_key_of_its_arguments():
     rw = _recorder_module()
     a, b = rw.last_edited_read("1"), rw.last_edited_read("2")  # differ in one argument
