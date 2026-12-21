@@ -137,7 +137,7 @@ A deciding fact that is the result of running something (does this input validat
 schema, does the test pass on that revision, does the package install) is made here, by you or
 by a subagent of this sitting. Stop as soon as the deciding question is answered. Neither
 of you builds the deliverable in scratch to prepare the issue or predict the passing test count
-(ADR-172). "Read-only" and "GET" in this brief bound your writes to shared
+(ADR-176). "Read-only" and "GET" in this brief bound your writes to shared
 systems; they say nothing about this pod.
 
 - **Allowed, because the pod allows it:** a scratch copy of the tree outside the clones
@@ -226,7 +226,7 @@ systems; they say nothing about this pod.
    evidence.** When the fix is a choice between means (raise a limit, shrink what consumes it,
    clean up sooner), read what each costs and whether it fits (§What you read — a fact the
    decision stands on) before you pin; the body carries the choice and the numbers it stood on.
-   The worker chooses how to implement and test the pinned behaviour (ADR-164). A scope you cannot pin
+   The worker chooses how to implement and test the pinned behaviour (ADR-176). A scope you cannot pin
    is a `goal`, a `split`, or the smaller scope pinned ⚖. An option that blinds its own detector
    (a read pinned to an old upstream revision so a staleness alert goes quiet) is excluded
    without asking.
@@ -427,7 +427,7 @@ prose to avoid being wrong — a row the reviewer bounces costs one round, a vag
 
 ````markdown
 <machine block — written by issue_body.py set, never by hand:
- Touches=<the spec page, the test file, the src module — exact paths>
+ Touches=<the spec page, the test file, the src module — see Both shapes>
  Origin=<kept verbatim when the input already has one; else owner/repo#<the input, or the survivor>>
  Class=fix|build  (mirrored by the task/* label)>
 
@@ -464,7 +464,7 @@ Written at intake, before the result. Not the ride's to change: no PR and no com
 
 ````markdown
 <machine block — written by issue_body.py set, never by hand:
- Touches=<the files the work needs — exact paths>
+ Touches=<the files the work needs — see Both shapes>
  Origin=<as in the `spec` shape>
  Class=fix|build  (mirrored by the task/* label)>
 
@@ -510,6 +510,8 @@ sitting share its requirement (the bullet "Read every row the body touches").
   gate `python3 agents/issue_body.py json < final` (exit 2 ⇒ fix, never post) — README §Authoring
   an issue body. Keep the prose free of machine lines; a hand-typed `Touches:` survives beside the
   block and misleads every human reader.
+- Give exact paths in `Touches`. For new tests whose filenames are up to the worker, include
+  the narrowest test directory prefix that covers them (ADR-176).
 - `Touches` names the test file that will carry the `rule("<RULE-ID>")` label, so the footprint hold
   serialises two issues on the same requirement instead of letting their PRs collide.
 - You state the rows, never the process: the worker's recipe (`.agents/fix.yaml`) carries the
@@ -522,10 +524,12 @@ sitting share its requirement (the bullet "Read every row the body touches").
   operator. An `edit` body whose file is a spec page still lists, in `Touches`, the test file that
   carries the requirement's `rule("<RULE-ID>")` label, so the round that fixes such a finding is
   inside the footprint.
-- **Give the worker the problem and the reviewer a way to judge the result** (ADR-164).
+- **Give the worker the problem and the reviewer a way to judge the result** (ADR-176).
   In Deliverable say what problem the change solves for whom and what they should observe.
   In Acceptance pin behaviour, constraints and checks that any correct implementation can pass.
-  The worker writes the code and tests and runs the acceptance checks. Never supply a patch, source or test
+  Never ask the worker to measure, look up or “stop and report” on a fact needed to know
+  what to build. Resolve it first (§What you read). The worker writes the code and tests
+  and runs the acceptance checks. Never supply a patch, source or test
   files, or a sequence of implementation edits. Keep required spec rows and literal contract
   values. Use earlier issues as evidence, never as templates. Use the shapes here.
 - Before writing the body, check the ride can do it
