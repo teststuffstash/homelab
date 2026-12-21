@@ -282,7 +282,7 @@ ruling plus a drift belt:
 
 - **OPNsense** — `ansible/opnsense-*.yml`, applied by hand via `scripts/opnsense-playbook.sh`;
   merged `group_vars` changes just sit (since 2026-10-27 the box converges the CARP BACKUP — step 3
-  below; the MASTER is still by hand). Candidate shape = the snore precedent (in-cluster ansible
+  below; the MASTER step is built, `shadow` — by hand until it is `on`). Candidate shape = the snore precedent (in-cluster ansible
   Job, PostSync or CronJob) with creds via ESO; a nightly `--check` diff → alert is the minimum belt.
 - **Proxmox host (pve)** — host config beyond what `tofu/provisioning/` owns; pure hands-on SSH.
 - **Home Assistant** — `homeassistant/` applied imperatively.
@@ -318,8 +318,11 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    sentinel's `deny_paths` shape, per `apply_ansible` row in the policy file** (not a role-level list).
    ✅ **shadow + BACKUP-only 2026-10-27** — built #2949 (the `opnsense` row: live CARP BACKUP,
    node-local restore armed first, `deny_paths`), shadow tick on #2951, the first unattended BACKUP
-   converge CONFIRMED on #2955 (docs/management-box.md §Router config converge — BACKUP-only). Next:
-   the full rolling path (the MASTER).
+   converge CONFIRMED on #2955 (docs/management-box.md §Router config converge — the rolling path).
+   **The full rolling path built 2026-12-21**: the MASTER step in the same bracket (after the BACKUP
+   confirmed; CARP maintenance, the canary `check` on the converged peer, the node-local restore armed in
+   maintenance), policy `master:` landed `shadow`. Next: clean shadow reads, the operator flips `on`, the
+   first box-run MASTER converge attended.
 4. **Firmware along the same rolling path** — test VM (roll back to baseline, update, harness, move
    the baseline) → BACKUP (snapshot, update, `check`) → MASTER (maintenance, update, `check`, leave),
    one lease renewed per node. Majors: box-run after ONE attended drill along this path (the ADR-149

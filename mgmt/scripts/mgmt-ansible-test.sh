@@ -123,15 +123,19 @@ export REPO="$R"
 # seams: the playbook answers per PHASE — base (a tree other than the clone), target (the first --check
 # on the clone), apply (no --check), confirm (a --check after the apply) — from P_<phase> =
 # clean|changed|failed|unreach; every call is recorded
+# The router MASTER step's phases (ANS_LIMIT = the MASTER, opnsense-nx02) are the same four, prefixed `m`
+# (mtarget, mbase, mapply, mconfirm — P_m<phase>, default clean), with their own applied flag.
 _ans_playbook() {
-  local tree="$1" play="$2" ph; shift 2
+  local tree="$1" play="$2" ph m=""; shift 2
+  [ "${ANS_LIMIT:-}" = opnsense-nx02 ] && m=m
   if [ "$tree" != "$REPO" ]; then ph=base
-  elif ! grep -qx -- --check <<<"$(printf "%s\n" "$@")"; then ph=apply; : >"$T/applied"
-  elif [ -e "$T/applied" ]; then ph=confirm
+  elif ! grep -qx -- --check <<<"$(printf "%s\n" "$@")"; then ph=apply; : >"$T/${m}applied"
+  elif [ -e "$T/${m}applied" ]; then ph=confirm
   else ph=target; fi
+  ph="$m$ph"
   echo "$ph $(basename "$play") $(cd "$tree" && cat ansible/matchbox.yml)" >>"$T/calls"
   local v="P_$ph" r
-  r="${!v}"
+  r="${!v:-}"; [ -n "$m" ] && r="${r:-clean}"
   # P_TARGET_ONLY=<play basename>: the target --check measures a change in that play alone
   [ "$ph" = target ] && [ -n "${P_TARGET_ONLY:-}" ] && [ "$(basename "$play")" != "$P_TARGET_ONLY" ] && r=clean
   case "$r" in
@@ -142,7 +146,13 @@ _ans_playbook() {
   esac
 }
 _ak() { echo "kubectl $*" >>"$T/calls"
-  case "$*" in *" get cm "*) [ -n "${LEASE_JSON:-}" ] && { printf '%s' "$LEASE_JSON"; return 0; }; echo 'Error from server (NotFound)' >&2; return 1 ;; esac; }
+  case "$*" in
+    "create "*) : >"$T/created" ;;
+    # FW_LEASE_AFTER=1: a firmware lease appears only once ours is created (the two-sided race)
+    *" get cm upgrade-lease-router-firmware-"*)
+      [ "${FW_LEASE_AFTER:-0}" = 1 ] && [ -e "$T/created" ] && FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T13:00:00Z"}}'
+      [ -n "${FW_LEASE_JSON:-}" ] && { printf '%s' "$FW_LEASE_JSON"; return 0; }; echo 'Error from server (NotFound)' >&2; return 1 ;;
+    *" get cm "*) [ -n "${LEASE_JSON:-}" ] && { printf '%s' "$LEASE_JSON"; return 0; }; echo 'Error from server (NotFound)' >&2; return 1 ;; esac; }
 _awin() { echo "window $1" >>"$T/calls"; [ "$1" = open ] && echo "✓ window w-1 open until x"; return 0; }
 _ans_http() { [ "${HTTP_OK:-1}" = 1 ]; }
 _ans_units() { [ "${UNITS_OK:-1}" = 1 ]; }
@@ -274,19 +284,44 @@ eq live-lease-rc 1 "$RC"; eq live-lease-no-window "0" "$(grep -c '^window' <<<"$
 # pair map (MAP_MODE), the script env, the runner, the node check (NODE_OK), the revert arm/cancel.
 _ans_runner_opnsense() { ANS_PY=python3; }
 _ans_script_env() { echo "script-env $1" >>"$T/calls"; printf 'OPN_HOST=192.168.2.71\n'; }
-_ans_node_check() { echo "node-check $1" >>"$T/calls"; [ "${NODE_OK:-1}" = 1 ] || { echo '  FAIL  CARP 192.168.2.1 lan/INIT'; return 1; }; }
+_ans_node_check() { echo "node-check $1" >>"$T/calls"
+  local bad="${NODE_OK:-1}"
+  # the MASTER step's reads: CANARY_BAD = pve as MASTER (nx02 in maintenance); MCONFIRM_BAD = nx02 in
+  # maintenance after its apply; MASTER_BAD = nx02 as MASTER again after the leave
+  [ "${CANARY_BAD:-0}" = 1 ] && [ "$1" = pve ] && [ -e "$T/maint" ] && bad=0
+  [ "${MCONFIRM_BAD:-0}" = 1 ] && [ "$1" = nx02 ] && [ -e "$T/maint" ] && [ -e "$T/mapplied" ] && bad=0
+  [ "${MASTER_BAD:-0}" = 1 ] && [ "$1" = nx02 ] && [ ! -e "$T/maint" ] && [ -e "$T/mapplied" ] && bad=0
+  [ "$bad" = 1 ] || { echo '  FAIL  CARP 192.168.2.1 lan/INIT'; return 1; }; }
+# the map is stateful for the MASTER step: $T/maint (set by the ans_carp_maint stub) = nx02 in maintenance
+# → swapped; MAP_MODE=noswap never swaps, MAP_MODE=stuck stays swapped once it has (leave restores nothing)
 ans_carp_map() {
-  case "${MAP_MODE:-ok}:$(cat "$T/applied" 2>/dev/null && echo after)" in
+  local sw=0
+  [ -e "$T/maint" ] && sw=1
+  [ "${MAP_MODE:-ok}" = noswap ] && sw=0
+  [ "${MAP_MODE:-ok}" = stuck ] && [ -e "$T/was-maint" ] && sw=1
+  case "${MAP_MODE:-ok}:$(cat "$T/applied" 2>/dev/null && echo after):$sw" in
     two-masters:*) printf 'opnsense-nx02\t192.168.2.70\tMASTER\nopnsense-pve\t192.168.2.71\tMASTER\n' ;;
-    moved:after)   printf 'opnsense-nx02\t192.168.2.70\tBACKUP\nopnsense-pve\t192.168.2.71\tMASTER\n' ;;
+    moved:after:*|*:1) printf 'opnsense-nx02\t192.168.2.70\tBACKUP\nopnsense-pve\t192.168.2.71\tMASTER\n' ;;
     *)             printf 'opnsense-nx02\t192.168.2.70\tMASTER\nopnsense-pve\t192.168.2.71\tBACKUP\n' ;;
   esac; }
+# shellcheck disable=SC2034  # ANS_MAINT_WHY is read by the bracket (the real function's contract)
+ans_carp_maint() {
+  echo "maint $2 $1" >>"$T/calls"
+  [ "${MAINT_FAIL:-}" = "$2" ] && { ANS_MAINT_WHY="stub: $2 failed"; return 1; }
+  case "$2" in enter) : >"$T/maint"; : >"$T/was-maint" ;; leave) rm -f "$T/maint" ;; esac; return 0; }
+# the live reads: LIVE_BAD=<ip> fails ans_live for that node (the canary = .71, the as-MASTER confirm = .70)
+ans_bgp() { echo 11; }
+# (LIVE_LATE=1: only once the node has been through maintenance — the preflight read passes)
+ans_live() { echo "live $2" >>"$T/calls"
+  if [ "${LIVE_BAD:-}" = "$2" ] && { [ -z "${LIVE_LATE:-}" ] || [ -e "$T/was-maint" ]; }; then echo "stub: live failed on $2"; else echo ok; fi; }
+ans_skew() { case "$1" in 192.168.2.70) echo "${SKEW_M-0}" ;; *) echo "${SKEW_B-100}" ;; esac; }
 ans_revert_arm() { echo "revert-arm $1 $2" >>"$T/calls"; [ "${ARM_OK:-1}" = 1 ] && echo "armed; history head config-1.xml" || { echo "sleeper did not start"; return 1; }; }
 ans_revert_cancel() { echo "revert-cancel $1" >>"$T/calls"; echo cancelled; }
 _ans_sleep() { :; }
-rmode() { _yq ".apply_ansible.opnsense.mode = \"$1\"" "$POL" >"$T/pol.yaml"; }
+# MASTER=<off|shadow|on> overrides the row's committed `master:` (MCAP its master_cap_min)
+rmode() { _yq ".apply_ansible.opnsense.mode = \"$1\" | .apply_ansible.opnsense.master = \"${MASTER:-shadow}\" | .apply_ansible.opnsense.master_cap_min = ${MCAP:-75}" "$POL" >"$T/pol.yaml"; }
 rrun() {  # <name> <mode> <target> <base> <apply> <confirm>
-  rm -f "$T/calls" "$T/applied" "$ADIR/refused-rev" "$ADIR/ansible-stopped" "$ADIR/ansible-confirmed-opnsense"; rmode "$2"
+  rm -f "$T/calls" "$T/applied" "$T/mapplied" "$T/maint" "$T/was-maint" "$T/created" "$ADIR/refused-rev" "$ADIR/ansible-stopped" "$ADIR/ansible-confirmed-opnsense" "$ADIR/ansible-confirmed-opnsense-master"; rmode "$2"
   P_target="$3" P_base="$4" P_apply="$5" P_confirm="$6"
   ans_bracket "$T/pol.yaml" opnsense "$SHA" "$LAST" >"$T/out.$1" 2>&1; RC=$?
   C="$(cat "$T/calls" 2>/dev/null)"; OUT="$(cat "$T/out.$1")"
@@ -297,12 +332,12 @@ rrun r-shadow shadow changed clean - -
 eq r-shadow-rc 0 "$RC"
 has r-shadow-target 'target = the CARP BACKUP opnsense-pve \(192.168.2.71\); MASTER opnsense-nx02 untouched' "$OUT"
 has r-shadow-would '\[shadow\] ansible opnsense: would apply' "$OUT"
-eq r-shadow-no-arm-lease "0" "$(grep -cE '^(revert-arm|kubectl|window)' <<<"$C")"
+eq r-shadow-no-arm-lease "0" "$(grep -cE '^(revert-arm|window)|^kubectl.* (create|delete) ' <<<"$C")"
 eq r-shadow-limit "opnsense-pve" "$ANS_LIMIT"
 # r2 backup-only, confirm good: arm BEFORE the apply, node check, CARP unchanged → cancel, lease deleted
 rrun r-good backup-only changed clean changed clean
 eq r-good-rc 0 "$RC"
-eq r-good-order "get|window open|create|revert-arm|apply|confirm|node-check|revert-cancel|delete|window close" \
+eq r-good-order "get|window open|create|get|revert-arm|apply|confirm|node-check|revert-cancel|delete|window close" \
   "$(sed -n 's/^kubectl.* \(get\|create\|delete\) .*/\1/p; s/^\(window [a-z]*\)$/\1/p; s/^\(apply\|confirm\) .*/\1/p; s/^\(revert-arm\|revert-cancel\|node-check\) .*/\1/p' <<<"$C" | uniq | paste -sd'|')"
 has r-good-arm-deadline '^revert-arm 192.168.2.71 1800$' "$C"   # revert_min 30 → 1800 s, on the BACKUP's address
 has r-good-node-check '^node-check pve$' "$C"
@@ -337,6 +372,184 @@ eq r-deny-no-reread-arm "absent" "$( [ -e "$ADIR/ansible-reread-opnsense" ] && e
 # (target carp-backup + mode on is not a combination the bracket admits)
 rm -f "$T/calls"; _yq '.apply_ansible.opnsense.mode = "on"' "$POL" >"$T/pol.yaml"
 ans_bracket "$T/pol.yaml" opnsense "$SHA" "$LAST" >/dev/null 2>&1; eq r-on-refused-rc 3 "$?"
+
+# ── 4b. the router row's MASTER step (ans_master_step — ADR-152 step 3's rolling part) ──────────────
+# Contract (mgmt-ansible.sh, the MASTER step's header): only after the BACKUP part confirmed; the MASTER's
+# own --check of master (clean → nothing), its own drift read, the preflight (no firmware lease/STOP, the
+# skew-preferred MASTER, `check` on both); on: lease + window → maintenance enter → swapped → canary on the
+# peer → restore armed on the old MASTER → apply → confirm in maintenance → cancel → leave → original →
+# `check` as MASTER. STOP before the cancel leaves the restore armed + the node in maintenance.
+# pure: the mode the step runs in — never ahead of its row
+mm() { eq "master-mode $1/$2" "$3" "$(ans_master_mode "$1" "$2")"; }
+mm on off off; mm on "" off; mm on shadow shadow; mm on on on
+mm shadow on shadow           # a shadow row (or MGMT_SHADOW) shadows the step
+mm shadow shadow shadow; mm on bogus invalid
+# pure: the outcome table — check of master × drift read × preflight
+ma() { eq "master-action $1/$2/$3/$4" "$5" "$(ans_master_action "$1" "$2" "$3" "$4" | tr '\t' ' ')"; }
+ma off    changed clean ok                         off
+ma on     clean   -     -                          converged
+ma shadow clean   -     -                          converged
+ma on     failed  -     -                          "refused ansible-check-failed"
+ma on     unreachable - -                          "refused ansible-unreachable"
+ma on     changed changed ok                       "refused ansible-live-drift"   # the MASTER left its last declaration
+ma on     changed failed  ok                       "refused ansible-check-failed"
+ma on     changed unreachable ok                   "refused ansible-unreachable"
+ma on     changed -       ok                       "refused ansible-check-failed"   # "could not look" is never clean
+ma on     changed clean   router-firmware-stopped  "refused router-firmware-stopped"
+ma on     changed clean   ""                       "refused ansible-master-preflight"
+ma shadow changed clean   ok                       shadow
+ma on     changed clean   ok                       run
+# pure: the CARP maintenance helpers (moved from the firmware MASTER leg — one home)
+C0=$'opnsense-nx02\t192.168.2.70\tMASTER\nopnsense-pve\t192.168.2.71\tBACKUP'
+C1=$'opnsense-nx02\t192.168.2.70\tBACKUP\nopnsense-pve\t192.168.2.71\tMASTER'
+eq swap "$C1" "$(ans_carp_swap "$C0")"
+eq swap-twice "$C0" "$(ans_carp_swap "$(ans_carp_swap "$C0")")"
+eq swap-init "INIT BACKUP " "$(ans_carp_swap $'a\t1\tINIT\nb\t2\tMASTER' | cut -f3 | tr '\n' ' ')"   # a non-CARP-role state is left alone
+for c in "0 100 ok" "100 0 not-preferred" "0 0 not-preferred" " 100 unread" "x 0 unread"; do
+  t="${c% *}"; t="${t% *}"; w="${c##* }"; pa="${c#* }"; pa="${pa% *}"
+  eq "skew-preferred ${t:--}/$pa" "$w" "$(ans_skew_preferred "$t" "$pa")"
+done
+tg() { eq "maint-toggle $1 dem=${2:--} flag=${3:--}" "$4" "$(ans_maint_toggle "$1" "$2" "$3")"; }
+tg enter 0 0 toggle; tg enter 240 1 noop; tg enter 241 1 noop   # already in: entering again would LEAVE (the toggle trap, 2026-10-08)
+tg leave 240 1 toggle; tg leave 0 0 noop; tg leave 1 0 noop      # already out: leaving again would ENTER; a link demotion is not maintenance
+tg enter 240 0 inconsistent; tg leave 0 1 inconsistent           # demotion and flag disagree: never guess the toggle's direction
+tg enter "" 0 unread; tg leave 0 "" unread; tg enter x 0 unread; tg bogus 0 0 unread
+# the policy as committed: `master:` is a mode, its lease covers its restore
+eq policy-master-mode "ok" "$(case "$(jq -r '.master // "off"' <<<"$RROW")" in off|shadow|on) echo ok ;; *) echo bad ;; esac)"
+eq policy-master-cap "ok" "$(jq -r 'if (.master_cap_min // 75) >= ((.revert_min // 0) + 25) and (.revert_min // 0) > 0 then "ok" else "bad" end' <<<"$RROW")"
+
+# mutual exclusion, the firmware side's read (ans_router_cfg_gate) and the bracket's (ans_router_fw_stopped)
+rm -f "$T/calls"; ans_router_cfg_gate >/dev/null; eq cfg-gate-idle-rc 0 "$?"
+printf 'x\tansible/matchbox\t-\tstop\n' >"$ADIR/ansible-stopped"; ans_router_cfg_gate >/dev/null; eq cfg-gate-other-stop-rc 0 "$?"
+printf 'x\tansible/opnsense-master\t-\tcanary\n' >"$ADIR/ansible-stopped"; ans_router_cfg_gate >"$T/cg"; eq cfg-gate-router-stop-rc 1 "$?"
+has cfg-gate-router-stop-why 'router config converge STOPPED .*canary' "$(cat "$T/cg")"; rm -f "$ADIR/ansible-stopped"
+LEASE_JSON='{"data":{"by":"mgmt-apply","expected-end":"2026-10-26T13:00:00Z"}}' ans_router_cfg_gate >"$T/cg"; eq cfg-gate-lease-rc 1 "$?"
+has cfg-gate-lease-name 'upgrade-lease-ansible-opnsense ' "$(cat "$T/cg")"
+export MGMT_ROUTER_DIR="$T/router"; mkdir -p "$T/router/firmware"
+ans_router_fw_stopped >/dev/null; eq fw-stopped-none-rc 1 "$?"
+echo 'nx02 26.7.11 canary-failed' >"$T/router/firmware/master-stopped"; eq fw-stopped-why "master-stopped: nx02 26.7.11 canary-failed" "$(ans_router_fw_stopped)"
+rm -f "$T/router/firmware/master-stopped"
+
+mlines() { sed -n 's/^kubectl.* create .*/create/p; s/^kubectl.* \(get\|delete\) cm \([^ ]*\).*/\1 \2/p; s/^\(window [a-z]*\)$/\1/p; s/^\(mapply\|mconfirm\|apply\|confirm\) .*/\1/p; s/^\(revert-arm\|revert-cancel\|node-check\|maint\) \([^ ]*\) *\([^ ]*\).*/\1 \2/p; s/^\(status [a-z]*\) .*/\1/p' <<<"$C" | grep -v '^get upgrade-lease-router-firmware' | uniq | paste -sd'|'; }
+# m1 off: no MASTER read at all (exactly today's backup-only)
+MASTER=off rrun m-off backup-only clean - - -
+eq m-off-rc 0 "$RC"; eq m-off-no-master-read "0" "$(grep -c '^m[a-z]* ' <<<"$C")"
+# m2 shadow, the BACKUP already clean: the MASTER's read + drift + preflight, then only the would-be
+P_mtarget=changed MASTER=shadow rrun m-shadow backup-only clean - - -
+eq m-shadow-rc 0 "$RC"
+has m-shadow-would '\[shadow\] ansible opnsense: MASTER step would converge opnsense-nx02' "$OUT"
+eq m-shadow-no-touch "0" "$(grep -cE '^(maint|revert-arm|window)|^kubectl.* create ' <<<"$C")"
+has m-shadow-limit '^mtarget .*' "$C"; has m-shadow-drift '^mbase opnsense-bgp.yml a$' "$C"   # the drift read: the previous master
+has m-shadow-preflight-both '^node-check nx02$' "$C"; has m-shadow-preflight-pve '^node-check pve$' "$C"
+has m-shadow-mark '	shadow	shadow	' "$(cat "$ADIR/ansible-last-opnsense-master")"
+eq m-shadow-observed "$LAST" "$(cat "$ADIR/ansible-confirmed-opnsense-master")"   # the clean drift read is recorded
+has m-shadow-backup-success '^status success ansible opnsense: live matches master' "$C"
+# m3 the MASTER already matches master: nothing, its confirmed sha recorded, said in the success
+MASTER=on rrun m-clean backup-only clean - - -
+eq m-clean-rc 0 "$RC"; eq m-clean-confirmed "$SHA" "$(cat "$ADIR/ansible-confirmed-opnsense-master")"
+has m-clean-status 'status success ansible opnsense: live matches master .*; MASTER opnsense-nx02 matches master' "$C"
+eq m-clean-no-maint "0" "$(grep -c '^maint' <<<"$C")"
+# m4 on, the whole rolling step, the BACKUP already clean
+P_mtarget=changed MASTER=on rrun m-good backup-only clean - - -
+eq m-good-rc 0 "$RC"
+eq m-good-order "get upgrade-lease-ansible-opnsense-master|window open|create|maint enter|node-check pve|revert-arm 192.168.2.70|mapply|mconfirm|node-check nx02|revert-cancel 192.168.2.70|maint leave|node-check nx02|delete upgrade-lease-ansible-opnsense-master|window close|status success" \
+  "$(mlines | sed 's/^node-check nx02|node-check pve|//')"   # (the preflight's two checks first)
+has m-good-arm-deadline '^revert-arm 192.168.2.70 1800$' "$C"   # revert_min 30, on the old MASTER's address
+eq m-good-confirmed "$SHA" "$(cat "$ADIR/ansible-confirmed-opnsense-master")"
+has m-good-mark '	on	applied	' "$(cat "$ADIR/ansible-last-opnsense-master")"
+has m-good-status 'status success ansible opnsense: live matches master .*; MASTER opnsense-nx02 converged through maintenance' "$C"
+eq m-good-no-marker "" "$(cat "$ADIR/ansible-stopped" 2>/dev/null)"
+L="$(ls -t "$MGMT_ANSIBLE_DIR"/*-opnsense-"${SHA:0:8}"/mlease.json | head -1)"
+eq m-good-lease "ansible/opnsense-master $LAST $SHA 2026-10-26T12:30:00Z" "$(jq -r '.data | "\(.subject) \(.from) \(.to) \(.["expected-end"])"' "$L")"
+# m5 BACKUP applied + confirmed, THEN the MASTER: two restores, the BACKUP's first
+P_mtarget=changed MASTER=on rrun m-both backup-only changed clean changed clean
+eq m-both-rc 0 "$RC"; eq m-both-arms "revert-arm 192.168.2.71|revert-arm 192.168.2.70" "$(grep '^revert-arm' <<<"$C" | cut -d' ' -f1,2 | paste -sd'|')"
+has m-both-status 'status success ansible opnsense: applied by the management box .*; MASTER opnsense-nx02 converged' "$C"
+# m-live-pre: the MASTER's preflight LIVE read fails → refused, nothing touched
+P_mtarget=changed MASTER=on LIVE_BAD=192.168.2.70 rrun m-pre-live backup-only clean - - -
+eq m-pre-live-no-maint "0" "$(grep -c '^maint' <<<"$C")"
+has m-pre-live-why 'live reads fail before any change' "$OUT$C"
+# m-live: the canary's LIVE read fails (config check ok) → back out before any arm/apply, STOP
+P_mtarget=changed MASTER=on LIVE_BAD=192.168.2.71 rrun m-canary-live backup-only clean - - -
+eq m-canary-live-rc 2 "$RC"; eq m-canary-live-no-arm-apply "0" "$(grep -cE '^(revert-arm 192.168.2.70|mapply)' <<<"$C")"
+has m-canary-live-marker 'CANARY: opnsense-pve as MASTER failed live' "$(cat "$ADIR/ansible-stopped")"
+# m-live-master: the as-MASTER LIVE read fails after leave → re-entered maintenance, STOP
+P_mtarget=changed MASTER=on LIVE_BAD=192.168.2.70 LIVE_LATE=1 rrun m-master-live backup-only clean - - -
+eq m-master-live-rc 2 "$RC"; eq m-master-live-reentered "maint enter|maint leave|maint enter" "$(grep '^maint' <<<"$C" | cut -d' ' -f1,2 | paste -sd'|')"
+has m-master-live-marker 'as MASTER again opnsense-nx02 failed \(stub: live failed' "$(cat "$ADIR/ansible-stopped")"
+# m6 the BACKUP part refused or stopped → the MASTER step never runs
+P_mtarget=changed MASTER=on NODE_OK=0 rrun m-backup-stop backup-only changed clean changed clean
+eq m-backup-stop-rc 2 "$RC"; eq m-backup-stop-no-master "0" "$(grep -cE '^(mtarget|maint) ' <<<"$C")"
+# m7 CANARY fails: leave, map original, STOP — nothing armed, nothing applied, lease + window kept
+P_mtarget=changed MASTER=on CANARY_BAD=1 rrun m-canary backup-only clean - - -
+eq m-canary-rc 2 "$RC"; eq m-canary-no-arm-apply "0" "$(grep -cE '^(revert-arm 192.168.2.70|mapply)' <<<"$C")"
+eq m-canary-maint "maint enter|maint leave" "$(grep '^maint' <<<"$C" | cut -d' ' -f1,2 | paste -sd'|')"
+has m-canary-marker '^'"$SHA"'	ansible/opnsense-master	.*CANARY: opnsense-pve as MASTER failed.*MASTER again — nothing applied' "$(cat "$ADIR/ansible-stopped")"
+eq m-canary-lease-kept "0" "$(grep -c 'delete cm upgrade-lease-ansible-opnsense-master' <<<"$C")"
+has m-canary-status '^status failure ansible opnsense: MASTER step STOPPED' "$C"
+eq m-canary-reread "ansible-stopped" "$(cut -f2 "$ADIR/ansible-reread-opnsense")"; rm -f "$ADIR"/ansible-reread-*
+# m8 the pair does not swap: back out, STOP
+P_mtarget=changed MASTER=on MAP_MODE=noswap rrun m-noswap backup-only clean - - -
+eq m-noswap-rc 2 "$RC"; has m-noswap-why 'did not swap in maintenance' "$(cat "$ADIR/ansible-stopped")"
+# m9 the confirm in maintenance fails: the restore stays ARMED, the node stays IN maintenance
+P_mtarget=changed P_mconfirm=changed MASTER=on rrun m-confirm-bad backup-only clean - - -
+eq m-confirm-bad-rc 2 "$RC"; eq m-confirm-bad-no-cancel-leave "0" "$(grep -cE '^(revert-cancel|maint leave)' <<<"$C")"
+has m-confirm-bad-why 'confirm --check changed.*stays IN maintenance.*restore stays ARMED' "$(cat "$ADIR/ansible-stopped")"
+MCONFIRM_BAD=1 P_mtarget=changed MASTER=on rrun m-mcheck-bad backup-only clean - - -
+eq m-mcheck-bad-rc 2 "$RC"; has m-mcheck-bad-why 'router node check on opnsense-nx02' "$(cat "$ADIR/ansible-stopped")"; eq m-mcheck-bad-no-cancel "0" "$(grep -c '^revert-cancel' <<<"$C")"
+# m10 as MASTER again the check fails: re-enter maintenance (the restore was cancelled), STOP
+MASTER_BAD=1 P_mtarget=changed MASTER=on rrun m-after-leave backup-only clean - - -
+eq m-after-leave-rc 2 "$RC"; eq m-after-leave-maint "maint enter|maint leave|maint enter" "$(grep '^maint' <<<"$C" | cut -d' ' -f1,2 | paste -sd'|')"
+has m-after-leave-why 're-entered maintenance' "$(cat "$ADIR/ansible-stopped")"
+# m11 the restore does not arm: leave, map original → PROBE-FAIL, lease deleted, window closed, nothing applied
+ARM_OK=0 P_mtarget=changed MASTER=on rrun m-noarm backup-only clean - - -
+eq m-noarm-rc 1 "$RC"; eq m-noarm-no-apply "0" "$(grep -c '^mapply' <<<"$C")"; has m-noarm-lease-deleted 'delete cm upgrade-lease-ansible-opnsense-master' "$C"
+has m-noarm-left '^maint leave' "$C"; eq m-noarm-no-marker "" "$(cat "$ADIR/ansible-stopped" 2>/dev/null)"
+# m12 refusals before anything is touched: the MASTER's drift, a failed-over pair, a firmware STOP marker
+P_mtarget=changed P_mbase=changed MASTER=on rrun m-drift backup-only clean - - -
+eq m-drift-rc 3 "$RC"; has m-drift-refused '^REFUSE ansible opnsense: MASTER step: ansible-live-drift — opnsense-nx02 differs from' "$C"
+eq m-drift-no-maint "0" "$(grep -c '^maint' <<<"$C")"; eq m-drift-reread "ansible-live-drift" "$(cut -f2 "$ADIR/ansible-reread-opnsense")"
+SKEW_M=100 SKEW_B=0 P_mtarget=changed MASTER=on rrun m-skew backup-only clean - - -
+eq m-skew-rc 3 "$RC"; has m-skew-refused 'MASTER step: ansible-master-not-preferred' "$C"
+echo 'pve 26.7.11 reverted' >"$T/router/firmware/backup-stopped"
+P_mtarget=changed MASTER=on rrun m-fwstop backup-only clean - - -
+eq m-fwstop-rc 3 "$RC"; has m-fwstop-refused 'MASTER step: router-firmware-stopped — backup-stopped: pve' "$C"; rm -f "$T/router/firmware/backup-stopped"
+P_mtarget=changed MASTER=shadow SKEW_M=100 SKEW_B=0 rrun m-skew-shadow backup-only clean - - -
+eq m-skew-shadow-rc 0 "$RC"; has m-skew-shadow-line 'would REFUSE — ansible-master-not-preferred' "$OUT"; eq m-skew-shadow-no-refuse "" "$(grep REFUSE <<<"$C")"
+rm -f "$ADIR"/ansible-reread-*
+# m13 a router firmware lease: in flight → PROBE-FAIL before any play; past its end → refused; shadow → said
+FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T13:00:00Z"}}' rrun m-fw-live backup-only changed clean changed clean
+eq m-fw-live-rc 1 "$RC"; eq m-fw-live-no-play "0" "$(grep -cE '^(target|apply) ' <<<"$C")"
+FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T11:00:00Z"}}' rrun m-fw-stale backup-only changed clean changed clean
+eq m-fw-stale-rc 3 "$RC"; has m-fw-stale-refused '^REFUSE ansible opnsense: router-firmware-busy' "$C"
+FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T13:00:00Z"}}' rrun m-fw-shadow shadow changed clean - -
+eq m-fw-shadow-rc 0 "$RC"; has m-fw-shadow-line 'would wait' "$OUT"
+rm -f "$ADIR"/ansible-reread-*
+# …and one that appears while the bracket read (after ours is created): our lease deleted, nothing applied
+FW_LEASE_AFTER=1 rrun m-fw-race backup-only changed clean changed clean
+eq m-fw-race-rc 1 "$RC"; eq m-fw-race-no-apply "0" "$(grep -c '^apply ' <<<"$C")"; has m-fw-race-deleted 'delete cm upgrade-lease-ansible-opnsense$' "$C"
+FW_LEASE_AFTER=1 P_mtarget=changed MASTER=on rrun m-fw-race-master backup-only clean - - -
+eq m-fw-race-master-rc 1 "$RC"; eq m-fw-race-master-no-maint "0" "$(grep -c '^maint' <<<"$C")"; has m-fw-race-master-deleted 'delete cm upgrade-lease-ansible-opnsense-master' "$C"
+# m14 a shadow ROW shadows an `on` MASTER step; the loop's MGMT_SHADOW too
+P_mtarget=changed MASTER=on rrun m-row-shadow shadow clean - - -
+eq m-row-shadow-rc 0 "$RC"; has m-row-shadow-line '\[shadow\] ansible opnsense: MASTER step would converge' "$OUT"; eq m-row-shadow-no-maint "0" "$(grep -c '^maint' <<<"$C")"
+# m15 the policy: master_cap_min below revert_min + 25, or a bogus master mode → refused (subject policy)
+MCAP=40 MASTER=on rrun m-cap backup-only clean - - -
+eq m-cap-rc 3 "$RC"; has m-cap-refused "^REFUSE policy: ansible opnsense master_cap_min \(40\)" "$C"
+MASTER=sometimes rrun m-bogus backup-only clean - - -
+eq m-bogus-rc 3 "$RC"; has m-bogus-refused "^REFUSE policy: ansible opnsense master 'sometimes'" "$C"
+# m16 the re-read of a MASTER refusal: still differs → nothing posted, still armed; clean → success, disarmed
+P_mtarget=changed P_mbase=changed MASTER=on rrun m-rr-arm backup-only clean - - -
+eq m-rr-arm-rc 3 "$RC"
+rm -f "$T/calls" "$ADIR/refused-rev"; MASTER=on rmode backup-only; touch -d '2 hours ago' "$ADIR/ansible-reread-opnsense"
+P_target=clean P_mtarget=changed ans_reread "$T/pol.yaml" "$SHA" >"$T/out.m-rr-dirty" 2>&1; C="$(cat "$T/calls")"
+eq m-rr-dirty-nothing-posted "0" "$(grep -cE '^(status|REFUSE)' <<<"$C")"; eq m-rr-dirty-no-maint "0" "$(grep -c '^maint' <<<"$C")"
+eq m-rr-dirty-armed "present" "$( [ -e "$ADIR/ansible-reread-opnsense" ] && echo present || echo absent)"
+rm -f "$T/calls"; touch -d '2 hours ago' "$ADIR/ansible-reread-opnsense"
+P_target=clean P_mtarget=clean ans_reread "$T/pol.yaml" "$SHA" >"$T/out.m-rr-clean" 2>&1; C="$(cat "$T/calls")"
+has m-rr-clean-status '^status success ansible opnsense: live matches master .*MASTER opnsense-nx02 matches master' "$C"
+eq m-rr-clean-disarmed "absent" "$( [ -e "$ADIR/ansible-reread-opnsense" ] && echo present || echo absent)"
+rm -f "$ADIR"/ansible-reread-* "$ADIR/ansible-stopped"
 
 # ── 5. the standing-refusal re-read (ans_reread) + the human stamp's status (mgmt_post_human_stamp) ──
 # Contract (mgmt-ansible.sh ans_reread header): an armed re-verifiable refusal, last read ≥ reread_min

@@ -15,7 +15,7 @@ Body shape: edit
   `scripts/opnsense-*`, `argocd/resources/opnsense-config-backup/`.
 - **Owning docs to read** (the section the item names): [`router-move.md`](../router-move.md)
   (§Status is the live state), [`opnsense-test-vm.md`](../opnsense-test-vm.md),
-  [`management-box.md`](../management-box.md) §Router config converge — BACKUP-only.
+  [`management-box.md`](../management-box.md) §Router config converge — the rolling path.
 - **Membership** — `island_members router-pair` in
   [`intake-select.sh`](../../islands/intake/scripts/intake-select.sh): title `opnsense` / `carp` /
   `router pair` / `router-move` / `haproxy` / `unbound` / `wireguard` / `dnsmasq`, or every `Touches`

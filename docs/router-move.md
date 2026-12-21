@@ -458,7 +458,7 @@ the hypervisor's flooding, not the node's config.
   (still carries wk-metal-04's old dnsmasq MAC + lacks the descrs until its rolling path / a seat
   `converge nx02`).
 - 2026-10-26 night: **the management box converges the BACKUP — built, in shadow** (ADR-152 step 3;
-  [`management-box.md`](management-box.md) §Router config converge — BACKUP-only): the node is read
+  [`management-box.md`](management-box.md) §Router config converge — the rolling path): the node is read
   live from the pair's CARP state, a node-local config restore (copy + reboot unless confirmed) is
   armed on it before the apply, the security boundary is the policy row's `deny_paths`. hasync's
   XMLRPC config sync is OFF on both nodes (read 2026-10-26) — each node holds its own config, so the

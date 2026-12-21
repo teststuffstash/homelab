@@ -30,6 +30,9 @@
 #                 closed, $ADIR/ansible-confirmed-<g> = master, status success. Anything else → STOP:
 #                 lease + window KEPT, $ADIR/ansible-stopped (→ mgmt_apply_ansible_stopped →
 #                 MgmtAnsibleApplyStopped) refuses every later ansible apply until a human removes it.
+#   7 MASTER      a `target: carp-backup` row (the router) with `master: shadow|on`: once the BACKUP part
+#                 confirmed (6, or 2's clean), the MASTER through CARP maintenance — ans_master_step below
+#                 (docs/management-box.md §"Router config converge — the rolling path")
 # Never: a revert, a retry, a second apply. The lease loop reads an `ansible/` lease past its deadline as
 # outcome `ansible_stopped` (mgmt-lease.sh) — no revert PR, the second arm of the same alert.
 #
@@ -322,6 +325,188 @@ ans_carp_backup() {
     || { echo "the pair is not one MASTER + one BACKUP: $(cut -f1,3 <<<"$1" | tr '\t\n' '= ')"; return 1; }
   awk -F'\t' '$3 == "BACKUP" {print $1 "\t" $2}' <<<"$1"
 }
+
+# ── CARP maintenance — the ONE home (the router-config MASTER step below and the firmware MASTER leg,
+# mgmt-router-firmware-master.sh). `carp_set_status.php maintenance` over the node's root ssh is a TOGGLE
+# that writes `virtualip_carp_maintenancemode` into config.xml; the boot hook rc.syshook.d/early/90-carp
+# re-applies demotion 240 at boot, so a node in maintenance comes back from any reboot still in it.
+# ans_carp_swap <map> → the same map with MASTER/BACKUP exchanged (what maintenance on the MASTER reads as)
+ans_carp_swap() { awk -F'\t' -v OFS='\t' '{ if ($3 == "MASTER") $3 = "BACKUP"; else if ($3 == "BACKUP") $3 = "MASTER"; print }' <<<"$1"; }
+# ans_maint_toggle <enter|leave> <demotion> <config flag count> → noop | toggle | inconsistent | unread
+#   In maintenance = demotion ≥ 240 (other demotions — a link down — add less). The config flag is what the
+#   php toggle reads; when the two disagree the toggle's direction is unknowable, so nothing is toggled.
+ans_maint_toggle() {
+  [[ "$2" =~ ^[0-9]+$ ]] && [[ "$3" =~ ^[0-9]+$ ]] || { echo unread; return; }
+  local in=0 cfg=0
+  [ "$2" -ge 240 ] && in=1
+  [ "$3" -gt 0 ] && cfg=1
+  [ "$in" = "$cfg" ] || { echo inconsistent; return; }
+  case "$1:$in" in enter:1|leave:0) echo noop ;; enter:0|leave:1) echo toggle ;; *) echo unread ;; esac
+}
+# ans_skew_preferred <target advskew> <peer advskew> → ok | not-preferred | unread
+#   "leave → map == original" relies on the target taking `.1` back by its LOWER advskew (preempt on). A
+#   MASTER that is not the skew-preferred node means the pair is failed over (a demoted peer, a link
+#   down): a human reads why — nothing enters maintenance on it.
+ans_skew_preferred() {
+  [[ "$1" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[0-9]+$ ]] || { echo unread; return; }
+  [ "$1" -lt "$2" ] && echo ok || echo not-preferred
+}
+# ans_skew <ip> → the node's CARP advskew (its ifconfig, root ssh); empty = unread
+ans_skew() { _ans_node "$1" 'ifconfig' 2>/dev/null | sed -n 's/.*carp: [A-Z]* vhid [0-9]* advbase [0-9]* advskew \([0-9]*\).*/\1/p' | head -1; }
+# ans_carp_maint <ip> <enter|leave> — CARP maintenance over the node's root ssh, state read first,
+# demotion verified after. rc 0 = the node is in the goal state; rc 1 + why in ANS_MAINT_WHY. Called
+# directly, never in $(…) — its log lines are stdout.
+ans_carp_maint() {
+  local ip="$1" goal="$2" r dem flg a i
+  ANS_MAINT_WHY=""
+  r="$(_ans_node "$ip" 'sysctl -n net.inet.carp.demotion; grep -c "<virtualip_carp_maintenancemode" /conf/config.xml' 2>/dev/null)"
+  dem="$(sed -n 1p <<<"$r")"; flg="$(sed -n 2p <<<"$r")"
+  a="$(ans_maint_toggle "$goal" "$dem" "$flg")"
+  case "$a" in
+    noop) log "$ip: already $( [ "$goal" = enter ] && echo in || echo out of) maintenance (demotion $dem) — not toggling"; return 0 ;;
+    toggle) ;;
+    *) ANS_MAINT_WHY="maintenance state on $ip $a (demotion '${dem:-?}', config flag '${flg:-?}') — not toggling"; return 1 ;;
+  esac
+  _ans_node "$ip" '/usr/local/bin/php /usr/local/opnsense/scripts/interfaces/carp_set_status.php maintenance' >/dev/null 2>&1 ||
+    log "WARN the maintenance toggle on $ip returned non-zero — the demotion read decides"
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    _ans_sleep 1
+    r="$(_ans_node "$ip" 'sysctl -n net.inet.carp.demotion; grep -c "<virtualip_carp_maintenancemode" /conf/config.xml' 2>/dev/null)"
+    dem="$(sed -n 1p <<<"$r")"; flg="$(sed -n 2p <<<"$r")"
+    [ "$(ans_maint_toggle "$goal" "$dem" "$flg")" = noop ] && { log "maintenance $goal on $ip: demotion $dem (after ${i}s)"; return 0; }
+  done
+  ANS_MAINT_WHY="maintenance $goal on $ip did not settle (demotion '${dem:-?}', config flag '${flg:-?}')"; return 1
+}
+# ans_live_judge <dns answer> <http code> <bgp established> <bgp baseline> → ok | why — the LIVE half of a
+#   router canary / as-MASTER confirm (the serving-rules `check` reads config only). The box rides `.1`: a DNS
+#   answer through the VIP and ANY HTTP status over HTTPS through it (never a rate-limited endpoint's 200 —
+#   the LAN shares one NAT address) prove the node holding MASTER resolves, forwards and NATs; its BGP must
+#   hold at least the sessions it held at preflight.
+ans_live_judge() {
+  local why=""
+  [ -n "$1" ] || why="no DNS answer through the VIP"
+  [[ "$2" =~ ^[1-5][0-9][0-9]$ ]] || why="${why:+$why; }HTTPS through the VIP got no HTTP reply ('${2:-nothing}')"
+  if [[ "$3" =~ ^[0-9]+$ ]] && [[ "$4" =~ ^[0-9]+$ ]]; then
+    [ "$3" -ge "$4" ] || why="${why:+$why; }BGP established $3 < $4 at preflight"
+  else why="${why:+$why; }BGP sessions unread ('${3:-}' vs '${4:-}')"; fi
+  echo "${why:-ok}"
+}
+# ans_bgp <node ip> → the node's Established BGP session count (empty = unread)
+ans_bgp() { _ans_node "$1" 'vtysh -c "show bgp summary json" 2>/dev/null' 2>/dev/null | jq -r '[.ipv4Unicast.peers[]? | select(.state == "Established")] | length' 2>/dev/null; }
+# ans_live <vip> <node ip> <bgp baseline> → ok | why (one retry: the read lands right after a failover)
+ans_live() {
+  local d h r i
+  for i in 1 2; do
+    d="$(dig +short +time=3 +tries=2 "@$1" github.com A 2>/dev/null | head -1)"
+    h="$(curl -sS -o /dev/null -w '%{http_code}' -m 15 https://github.com/ 2>/dev/null)"
+    r="$(ans_live_judge "$d" "$h" "$(ans_bgp "$2")" "$3")"
+    [ "$r" = ok ] || [ "$i" = 2 ] && break
+    _ans_sleep 15
+  done
+  echo "$r"
+}
+# ans_wait_carp <vip> <want map> <deadline-s> — until the pair's CARP map reads <want>; prints the last read.
+# Counted in 10 s reads (never a wall-clock loop: the fixtures stub the sleep).
+ans_wait_carp() {
+  local m="" i=0 n=$(( ($3 + 9) / 10 ))
+  while [ "$i" -lt "$n" ]; do
+    m="$(ans_carp_map "$1" 2>/dev/null)" && [ "$m" = "$2" ] && { printf '%s' "$m"; return 0; }
+    i=$((i + 1)); _ans_sleep 10
+  done
+  printf '%s' "$m"; return 1
+}
+
+# ── router mutual exclusion: the config converge (this file) vs the firmware legs ──────────────────
+# Both sides apply to the same two nodes, so neither starts while the other's lease or STOP stands. The
+# ansible records live in $ADIR (MGMT_APPLY_DIR, the apply unit's), the firmware ones in
+# $MGMT_ROUTER_DIR/firmware (the firmware unit's) — both units run as root on the box, so each reads the
+# other's by its default path.
+ANS_FW_LEASES="upgrade-lease-router-firmware-backup upgrade-lease-router-firmware-master"
+ans_fw_dir() { printf '%s/firmware' "${MGMT_ROUTER_DIR:-/var/lib/mgmt-router}"; }
+ans_apply_dir() { printf '%s' "${ADIR:-${MGMT_APPLY_DIR:-/var/lib/mgmt/apply}}"; }
+# ans_lease_state <lease> → rc 0 absent | 1 present (prints "by …, expected-end …") | 2 unreadable
+ans_lease_state() {
+  local lj
+  lj="$(_ak -n "$ANS_LEASE_NS" get cm "$1" -o json 2>&1)"
+  if [ $? = 0 ]; then printf '%s, expected-end %s' "$(jq -r '.data.by // "?"' <<<"$lj")" "$(jq -r '.data["expected-end"] // "?"' <<<"$lj")"; return 1; fi
+  grep -q NotFound <<<"$lj" && return 0
+  return 2
+}
+# ans_router_fw_gate → for the router config converge: rc 0 no firmware lease; 1 a firmware leg in
+# flight (expected-end ahead); 3 one past its expected-end (a leg that died or STOPPED — it keeps its
+# lease); 2 unreadable. The why on stdout.
+ans_router_fw_gate() {
+  local l li e
+  for l in $ANS_FW_LEASES; do
+    li="$(ans_lease_state "$l")"; case $? in
+      0) ;;
+      1) printf 'router firmware lease %s stands (%s)' "$l" "$li"
+         e="${li##*expected-end }"; [ "$e" \> "$(_ans_date now)" ] && return 1; return 3 ;;
+      *) printf 'router firmware lease %s unreadable' "$l"; return 2 ;;
+    esac
+  done
+}
+# ans_router_fw_stopped → rc 0 + the marker's head when a firmware leg's STOP marker stands; rc 1 none
+ans_router_fw_stopped() {
+  local f
+  for f in "$(ans_fw_dir)/backup-stopped" "$(ans_fw_dir)/master-stopped"; do
+    [ -s "$f" ] && { printf '%s: %s' "${f##*/}" "$(head -c 200 "$f")"; return 0; }
+  done
+  return 1
+}
+# ans_router_cfg_gate [<group>] → for the firmware legs: rc 0 the router config converge is idle; 1 busy
+# (why on stdout: its lease — the row's or its MASTER step's — or an ansible STOP naming the router
+# row); 2 a lease unreadable
+ans_router_cfg_gate() {
+  local g="${1:-opnsense}" l li st
+  for l in "$(ans_lease_name "$g")" "$(ans_lease_name "$g-master")"; do
+    li="$(ans_lease_state "$l")"; case $? in
+      0) ;;
+      1) printf 'router config lease %s stands (%s)' "$l" "$li"; return 1 ;;
+      *) printf 'router config lease %s unreadable' "$l"; return 2 ;;
+    esac
+  done
+  st="$(ans_apply_dir)/ansible-stopped"
+  if [ -s "$st" ] && case "$(cut -f2 "$st" | head -1)" in "ansible/$g"|"ansible/$g-master") true ;; *) false ;; esac; then
+    printf 'router config converge STOPPED (%s): %s' "$st" "$(cut -f4 "$st" | head -c 200)"; return 1
+  fi
+  return 0
+}
+
+# ── the MASTER step's pure decisions (fixture-tested) ──────────────────────────────────────────────
+# ans_master_mode <row mode, after backup-only→on and MGMT_SHADOW> <the row's `master:`> → off | shadow | on
+#   The MASTER never runs ahead of its row: a shadow row (or the loop's own shadow) shadows the step too.
+ans_master_mode() {
+  case "${2:-off}" in
+    off) echo off ;;
+    shadow) echo shadow ;;
+    on) [ "$1" = on ] && echo on || echo shadow ;;
+    *) echo invalid ;;
+  esac
+}
+# ans_master_action <mode> <MASTER --check of master> <drift read at its confirmed sha> <preflight>
+#   → off | converged | refused\t<rule> | shadow | run
+#   check/drift are ans_judge's first word (clean|changed|failed|unreachable; `-` = not read); preflight is
+#   `ok` or the refusal's rule. Only a MASTER that differs from master AND held its last declaration
+#   AND passes the preflight is converged through maintenance — the BACKUP bracket's rules, per node.
+ans_master_action() {
+  local mode="$1" ck="$2" dr="$3" pf="$4"
+  [ "$mode" = off ] && { echo off; return; }
+  case "$ck" in
+    clean) echo converged; return ;;
+    changed) ;;
+    unreachable) printf 'refused\tansible-unreachable\n'; return ;;
+    *) printf 'refused\tansible-check-failed\n'; return ;;
+  esac
+  case "$dr" in
+    clean) ;;
+    changed) printf 'refused\tansible-live-drift\n'; return ;;
+    unreachable) printf 'refused\tansible-unreachable\n'; return ;;
+    *) printf 'refused\tansible-check-failed\n'; return ;;
+  esac
+  [ "$pf" = ok ] || { printf 'refused\t%s\n' "${pf:-ansible-master-preflight}"; return; }
+  case "$mode" in shadow) echo shadow ;; on) echo run ;; *) echo off ;; esac
+}
 # The node-local restore (ADR-152 (2)): armed BEFORE the converge, ON the node, so it fires whether or
 # not the box (whose own path rides the router) is still there. Arm = copy the live config.xml aside
 # and start a sleeper that, unless cancelled, restores it and reboots the node at its deadline — a
@@ -399,12 +584,266 @@ ans_reread() {
   return 0
 }
 
+# _ans_lease_json <lease> <subject> <chart> <sha> <from> <end> <window> <node> — the ⚓ lease ConfigMap
+_ans_lease_json() {
+  jq -n --arg n "$1" --arg ns "$ANS_LEASE_NS" --arg l "$ANS_LEASE_LABEL" --arg subj "$2" --arg chart "$3" \
+        --arg sha "$4" --arg from "$5" --arg to "$4" --arg end "$6" --arg w "$7" --arg node "$8" \
+    '{apiVersion:"v1", kind:"ConfigMap", metadata:{name:$n, namespace:$ns, labels:{($l):"true"}},
+      data:{subject:$subj, chart:$chart, sha:$sha, from:$from, to:$to, "expected-end":$end, "max-end":$end,
+            by:"mgmt-apply", reason:("box ansible bracket under window " + $w + " — forward only (ADR-152): an expired lease here is a STOP, never a revert PR" + (if $node != "" then "; target " + $node + " (its node-local restore is the revert)" else "" end))}}'
+}
+
+# ── the MASTER step (ADR-152 step 3's rolling part; docs/management-box.md §"Router config converge —
+# the rolling path") ───────────────────────────────────────────────────────────────────────────────
+# Runs inside ans_bracket for a `target: carp-backup` row whose `master:` is shadow|on, ONLY after the
+# BACKUP part confirmed (applied + confirmed, or already clean): the converged BACKUP is the canary.
+#   read      the MASTER's own `--check` of master (`--limit <master>`, its script-env): clean → nothing
+#   drift     the plays at $ADIR/ansible-confirmed-<g>-master (else the previous master) clean on it —
+#             the MASTER's own record: it was hand-converged, so the BACKUP's says nothing about it
+#   preflight no firmware lease / STOP marker, the MASTER is the skew-preferred node, `check` ok on both
+#   shadow    the would-be in the journal + ans_mark <g>-master; nothing touched
+#   begin     a stale <g>-master lease = STOP; window + ⚓ lease upgrade-lease-ansible-<g>-master (master_cap_min)
+#   enter     CARP maintenance on the MASTER → the map reads SWAPPED → settle → CANARY: `check` on the
+#             peer, now MASTER under real load. Fail → leave, map == original, STOP (nothing applied)
+#   arm       the node-local restore on the old MASTER — now BACKUP, IN maintenance, so the copy carries
+#             the flag: if it fires it reboots into maintenance = BACKUP (the safe state). No arm → leave, PROBE-FAIL
+#   apply     the plays its read measured changed, settle, confirm: --check clean + `check` + map still
+#             swapped → cancel the restore → LEAVE → map == original → `check` as MASTER → confirmed
+#   STOP      before the cancel: the restore stays ARMED, the node stays in maintenance, the peer serves.
+#             After the leave: re-enter maintenance. Lease + window kept, $ADIR/ansible-stopped (subject
+#             ansible/<g>-master) — MgmtAnsibleApplyStopped, the router firmware legs refuse too.
+# Returns ans_bracket's codes. The helpers below read its locals (bash's dynamic scope).
+_ans_mrefuse() {  # <rule> <why> → 0 (shadow: said only) | 3 (refused)
+  ans_mark "$mg" "$mode" refused "${n:-0}"
+  [ "$mode" = shadow ] && { log "[shadow] ansible $g MASTER step: would REFUSE — $1: $2"; return 0; }
+  ans_reread_arm "$g" "$sha" "$1"
+  refuse "$sha" "ansible $g: MASTER step: $1 — $2 — human"; return 3
+}
+_ans_mstop() {  # <why> → 2: lease + window kept, the marker, the status
+  printf '%s\t%s\t%s\t%s\n' "$sha" "ansible/$mg" "$d" "$1" >"$ADIR/ansible-stopped"
+  ans_mark "$mg" "$mode" stopped "${n:-0}"
+  log "ansible $g: MASTER step STOPPED — $1 — lease $lease KEPT, window $wid LEFT OPEN, $ADIR/ansible-stopped written"
+  ans_reread_arm "$g" "$sha" ansible-stopped
+  mgmt_post_status "$sha" "$CTX" failure "ansible $g: MASTER step STOPPED: $1"
+  return 2
+}
+_ans_mback_out() {  # <why> — nothing applied yet: leave maintenance; the map back → STOP; not back → re-enter, STOP
+  local c
+  ans_carp_maint "$mip" leave || log "$ANS_MAINT_WHY"
+  if c="$(ans_wait_carp "$vip" "$carp0" 300)"; then
+    _ans_mstop "$1; out of maintenance, $mnode MASTER again — nothing applied"
+  else
+    ans_carp_maint "$mip" enter || log "$ANS_MAINT_WHY"
+    _ans_mstop "$1; leaving maintenance did not restore the map ($(cut -f1,3 <<<"$c" | tr '\t\n' '= ')) — re-entered maintenance, $bnode serves"
+  fi
+}
+ans_master_step() {
+  local row="$1" g="$2" sha="$3" last="$4" rmode="$5" d="$6"
+  local mode mg="$2-master" vip plays revmin mcap walerts settle carp0 carp1 c b mnode mip bnode bip
+  local j n=0 ck dr="-" pf="-" pfwhy="" jb conf base act lease="" wid="" end rvline ja jc hf aplays cl ts ps
+  ANS_MASTER_NOTE=""
+  mode="$(ans_master_mode "$rmode" "$(jq -r '.master // "off"' <<<"$row")")"
+  [ "$mode" = off ] && return 0
+  vip="$(jq -r '.vip // "192.168.2.1"' <<<"$row")"; plays="$(jq -c '.plays // []' <<<"$row")"
+  revmin="$(jq -r '.revert_min // 0' <<<"$row")"; mcap="$(jq -r '.master_cap_min // 75' <<<"$row")"
+  walerts="$(jq -r '(.window_alerts // ["none"]) | join(",")' <<<"$row")"; settle="$(jq -r '.settle_s // 0' <<<"$row")"
+  # the pair, read again (the BACKUP part's apply took minutes)
+  if ! carp0="$(ans_carp_map "$vip")" || ! b="$(ans_carp_backup "$carp0")"; then
+    _ans_mrefuse ansible-pair-unhealthy "${b:-$carp0}"; return $?
+  fi
+  bnode="${b%%$'\t'*}"; bip="${b#*$'\t'}"
+  mnode="$(awk -F'\t' '$3 == "MASTER" {print $1}' <<<"$carp0")"; mip="$(awk -F'\t' '$3 == "MASTER" {print $2}' <<<"$carp0")"
+  printf '%s\n' "$carp0" >"$d/master-carp-before.tsv"
+  ANS_LIMIT="$mnode"; ANS_NODE="$mnode"; ANS_SCRIPT_ENV="$d/script-master.env"
+  _ans_script_env "${mnode#opnsense-}" >"$ANS_SCRIPT_ENV" 2>"$d/script-master-env.err" \
+    || { log "PROBE-FAIL: ansible $g: MASTER step: script-env for $mnode unreadable ($(tail -1 "$d/script-master-env.err"))"; return 1; }
+  log "ansible $g: MASTER step ($mode) — target the CARP MASTER $mnode ($mip); $bnode (converged) serves while it is in maintenance"
+  j="$(ans_run "$d" mtarget "$REPO" "$plays" --check --diff)"; n="$(_ans_count "$j")"; ck="${j%%$'\t'*}"
+  log "ansible $g: MASTER --check at ${sha:0:8} → ${j//$'\t'/ — }"
+  if [ "$ck" = clean ]; then
+    ans_mark "$mg" "$mode" converged 0
+    printf '%s' "$sha" >"$ADIR/ansible-confirmed-$mg"   # an observation, in any mode (the drift read's next baseline)
+    ANS_MASTER_NOTE="; MASTER $mnode matches master"
+    log "ansible $g: the MASTER $mnode already matches master — nothing to apply"; return 0
+  fi
+  # the re-read stops at the read, as the BACKUP's does: shadow is only a record, `on` keeps the refusal
+  if [ "${ANS_REREAD:-0}" = 1 ]; then
+    ans_mark "$mg" "$mode" "$( [ "$mode" = shadow ] && echo shadow || echo refused)" "$n"
+    [ "$mode" = shadow ] && return 0
+    log "ansible $g: re-read: the MASTER $mnode still differs from master — the refusal stands, nothing posted"; return 3
+  fi
+  if [ "$ck" = changed ]; then
+    grep -hE '^(changed|---|\+\+\+|[-+@])' "$d"/mtarget-*.log 2>/dev/null | head -60 | sed 's/^/    /'
+    conf="$(cat "$ADIR/ansible-confirmed-$mg" 2>/dev/null)"; conf="${conf:-$last}"
+    base="$d/mbase"
+    if ! git -C "$REPO" worktree add --quiet --detach "$base" "$conf" 2>"$d/mbase.err"; then
+      log "PROBE-FAIL: ansible $g: MASTER step: worktree at ${conf:0:8} failed ($(tail -1 "$d/mbase.err"))"; return 1
+    fi
+    jb="$(ans_run "$d" mbase "$base" "$plays" --check)"
+    git -C "$REPO" worktree remove --force "$base" 2>/dev/null || true
+    dr="${jb%%$'\t'*}"
+    log "ansible $g: MASTER --check at ${conf:0:8} (the declaration it should hold) → ${jb//$'\t'/ — }"
+    [ "$dr" = clean ] && printf '%s' "$conf" >"$ADIR/ansible-confirmed-$mg"
+  fi
+  if [ "$ck" = changed ] && [ "$dr" = clean ]; then   # the preflight — read-only, in shadow too
+    pf=ok
+    if pfwhy="$(ans_router_fw_gate)"; then
+      if pfwhy="$(ans_router_fw_stopped)"; then pf=router-firmware-stopped
+      else
+        ts="$(ans_skew "$mip")"; ps="$(ans_skew "$bip")"
+        case "$(ans_skew_preferred "$ts" "$ps")" in
+          ok) local x lv
+              for x in "$mnode" "$bnode"; do
+                _ans_node_check "${x#opnsense-}" >"$d/mpre-check-${x#opnsense-}.log" 2>&1 \
+                  || { pf=ansible-pair-check-failed; pfwhy="$x fails the serving-rules check before any change: $(grep FAIL "$d/mpre-check-${x#opnsense-}.log" | head -2 | sed 's/^ *FAIL *//' | tr '\n' ';')"; break; }
+              done
+              if [ "$pf" = ok ]; then
+                ANS_BGP_M="$(ans_bgp "$mip")"; ANS_BGP_B="$(ans_bgp "$bip")"
+                lv="BGP unread on $mnode ('${ANS_BGP_M:-}')"
+                [[ "$ANS_BGP_M" =~ ^[0-9]+$ ]] && lv="$(ans_live "$vip" "$mip" "$ANS_BGP_M")"
+                [ "$lv" = ok ] && [[ "$ANS_BGP_B" =~ ^[0-9]+$ ]] \
+                  || { pf=ansible-pair-check-failed; pfwhy="the live reads fail before any change (${lv}; $bnode BGP '${ANS_BGP_B:-unread}')"; }
+              fi ;;
+          *)  pf=ansible-master-not-preferred
+              pfwhy="$mnode is not the skew-preferred MASTER (advskew '${ts:-?}' vs the peer's '${ps:-?}') — the pair is failed over" ;;
+        esac
+      fi
+    else pf=router-firmware-busy
+    fi
+  fi
+  act="$(ans_master_action "$mode" "$ck" "$dr" "$pf")"
+  case "$act" in
+    refused*)
+      local rule="${act#*$'\t'}" why
+      case "$rule" in
+        ansible-live-drift) why="$mnode differs from ${conf:0:8} before this span (${jb#*$'\t'})" ;;
+        ansible-check-failed|ansible-unreachable)
+          if [ "$ck" != changed ]; then why="--check of master on $mnode: ${j#*$'\t'}"; else why="the plays at ${conf:0:8} on $mnode: ${jb#*$'\t'}"; fi ;;
+        *) why="$pfwhy" ;;
+      esac
+      _ans_mrefuse "$rule" "$why"; return $? ;;
+    shadow)
+      ans_mark "$mg" "$mode" shadow "$n"
+      log "[shadow] ansible $g: MASTER step would converge $mnode ${conf:0:8} → ${sha:0:8} — ${j#*$'\t'}: window + lease $(ans_lease_name "$mg") (${mcap}m), maintenance enter → canary check on $bnode as MASTER → restore armed (${revmin}m) → apply → confirm → cancel → leave → check as MASTER"
+      return 0 ;;
+    run) ;;
+    *) log "ansible $g: MASTER step: no action ($act)"; return 0 ;;
+  esac
+
+  # begin: a stale lease of the step is a STOP; then the window and the lease
+  ans_lease_check "$mg"; case $? in
+    1) log "PROBE-FAIL: ansible $g: lease $(ans_lease_name "$mg") still in flight — MASTER step not begun"; return 1 ;;
+    2) ans_reread_arm "$g" "$sha" ansible-stopped
+       refuse "$sha" "ansible $g: MASTER step STOPPED — a stale lease $(ans_lease_name "$mg") (see $ADIR/ansible-stopped)"; return 3 ;;
+    3) log "PROBE-FAIL: ansible $g: lease $(ans_lease_name "$mg") unreadable — MASTER step not begun"; return 1 ;;
+  esac
+  _awin open --reason "box ansible apply: $g on the MASTER $mnode ${conf:0:8} → ${sha:0:8} through CARP maintenance — mgmt/scripts/mgmt-ansible.sh (ADR-152 step 3)" \
+    --alerts "$walerts" --minutes "$(( mcap + 30 ))" \
+    --note "$bnode serves .1 while $mnode is in maintenance; a bad confirm STOPS with $mnode left in maintenance and its node-local restore armed (lease + window kept, MgmtAnsibleApplyStopped)" \
+    >"$d/mwindow-open.log" 2>&1 || { log "PROBE-FAIL: ansible $g: MASTER step window did not open ($(tail -1 "$d/mwindow-open.log"))"; return 1; }
+  wid="$(sed -n 's/^✓ window \([^ ]*\) open .*/\1/p' "$d/mwindow-open.log" | head -1)"
+  [ -n "$wid" ] || { log "PROBE-FAIL: ansible $g: MASTER step window id unreadable"; return 1; }
+  lease="$(ans_lease_name "$mg")"; end="$(_ans_date "+${mcap} minutes")"
+  _ans_lease_json "$lease" "ansible/$mg" "$mg" "$sha" "$conf" "$end" "$wid" "$mnode" >"$d/mlease.json"
+  if ! _ak create -f "$d/mlease.json" >/dev/null 2>"$d/mlease.err"; then
+    log "PROBE-FAIL: ansible $g: MASTER step lease not created ($(tail -c 200 "$d/mlease.err")) — closing the window, not applying"
+    _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true; return 1
+  fi
+  log "ansible $g: MASTER step begun — window $wid, lease $ANS_LEASE_NS/$lease (expected-end $end)"
+  if ! pfwhy="$(ans_router_fw_gate)"; then   # read again now that ours stands (as the BACKUP part does)
+    log "PROBE-FAIL: ansible $g: $pfwhy — appeared while the MASTER step read; lease deleted, window closed, not begun"
+    _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || true
+    _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true; return 1
+  fi
+
+  # enter maintenance → the map swaps → canary on the peer, now MASTER
+  if ! ans_carp_maint "$mip" enter; then _ans_mback_out "maintenance enter failed ($ANS_MAINT_WHY)"; return 2; fi
+  carp1="$(ans_carp_swap "$carp0")"
+  if ! c="$(ans_wait_carp "$vip" "$carp1" 300)"; then
+    _ans_mback_out "the pair did not swap in maintenance (read $(cut -f1,3 <<<"$c" | tr '\t\n' '= '))"; return 2
+  fi
+  log "ansible $g: $mnode in maintenance, $bnode MASTER — canary settle ${settle}s"
+  _ans_sleep "$settle"
+  if ! _ans_node_check "${bnode#opnsense-}" >"$d/canary-check.log" 2>&1; then
+    sed 's/^/    /' "$d/canary-check.log"
+    _ans_mback_out "CANARY: $bnode as MASTER failed its serving-rules check ($(grep -c FAIL "$d/canary-check.log") FAIL line(s))"; return 2
+  fi
+  local lv; lv="$(ans_live "$vip" "$bip" "$ANS_BGP_B")"
+  [ "$lv" = ok ] || { _ans_mback_out "CANARY: $bnode as MASTER failed live ($lv)"; return 2; }
+  log "ansible $g: canary ok — $bnode serves as MASTER on the converged config (check, DNS + HTTPS through .1, BGP $ANS_BGP_B)"
+  # the node-local restore, armed IN maintenance (the copy carries the flag) — no arm, no apply
+  if ! rvline="$(ans_revert_arm "$mip" "$(( revmin * 60 ))" "$sha" 2>&1)"; then
+    log "ansible $g: node-local restore did not arm on $mnode ($rvline) — leaving maintenance, not applying"
+    ans_carp_maint "$mip" leave || log "$ANS_MAINT_WHY"
+    if c="$(ans_wait_carp "$vip" "$carp0" 300)"; then
+      _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || true
+      _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true
+      log "PROBE-FAIL: ansible $g: MASTER step not applied (no restore armed) — $mnode MASTER again, lease deleted, window closed"; return 1
+    fi
+    ans_carp_maint "$mip" enter || log "$ANS_MAINT_WHY"
+    _ans_mstop "the node-local restore did not arm ($rvline) and leaving maintenance did not restore the map — re-entered maintenance, nothing applied"; return 2
+  fi
+  log "ansible $g: node-local restore ARMED on $mnode — fires in ${revmin}m unless confirmed ($rvline)"
+
+  # apply (only the plays its read measured changed) → confirm in maintenance
+  aplays="$(jq -c --argjson ch "$(awk -F'\t' '$3 > 0 {print $1}' "$d/mtarget.recap" | jq -Rn '[inputs]')" \
+    '[.[] | select(. as $p | $ch | index($p))]' <<<"$plays")"
+  log "ansible $g: applying $(jq -r 'join(" ")' <<<"$aplays") to $mnode (the rest read changed=0)"
+  ja="$(ans_run "$d" mapply "$REPO" "$aplays")"
+  log "ansible $g: MASTER APPLY → ${ja//$'\t'/ — }"
+  _ans_sleep "$settle"
+  jc="$(ans_run "$d" mconfirm "$REPO" "$plays" --check)"
+  log "ansible $g: MASTER confirm --check → ${jc//$'\t'/ — }"
+  hf=""
+  _ans_node_check "${mnode#opnsense-}" >"$d/mconfirm-check.log" 2>&1 \
+    || hf="router node check on $mnode: $(grep -c FAIL "$d/mconfirm-check.log") FAIL line(s)"
+  c="$(ans_carp_map "$vip" 2>&1)" || true
+  [ "$c" = "$carp1" ] || hf="${hf:+$hf; }carp: the pair moved in maintenance — want $(cut -f1,3 <<<"$carp1" | tr '\t\n' '= ') read $(cut -f1,3 <<<"$c" | tr '\t\n' '= ')"
+  { echo "box ansible MASTER step $g on $mnode ${conf:0:8} → ${sha:0:8}  window $wid  lease $lease"
+    echo "== target --check: $j"; echo "== apply: $ja"; echo "== confirm --check: $jc"; echo "== health: ${hf:-ok}"; } >"$d/master-summary.txt"
+  if [ "${ja%%$'\t'*}" = failed ] || [ "${ja%%$'\t'*}" = unreachable ] || [ "$jc" != clean ] || [ -n "$hf" ]; then
+    _ans_mstop "apply ${ja%%$'\t'*}; confirm --check ${jc%%$'\t'*}${hf:+; $hf}; $mnode stays IN maintenance ($bnode serves) and its node-local restore stays ARMED — it restores the pre-apply config (copied in maintenance) and reboots into maintenance = BACKUP"
+    return 2
+  fi
+  cl="$(ans_revert_cancel "$mip" 2>&1)" || cl="FAILED: $cl"
+  log "ansible $g: node-local restore on $mnode: $cl"
+  case "$cl" in *cancelled*) ;; *)
+    _ans_mstop "confirmed in maintenance, but the node-local restore could not be cancelled ($cl) — it will restore the pre-apply config; $mnode stays in maintenance"
+    return 2 ;;
+  esac
+  # leave → the map is the original again → the check as MASTER
+  if ! ans_carp_maint "$mip" leave; then
+    _ans_mstop "converged + confirmed, but leaving maintenance failed ($ANS_MAINT_WHY) — $bnode serves"; return 2
+  fi
+  if ! c="$(ans_wait_carp "$vip" "$carp0" 300)"; then
+    ans_carp_maint "$mip" enter || log "$ANS_MAINT_WHY"
+    _ans_mstop "converged + confirmed, but after leaving maintenance the map read $(cut -f1,3 <<<"$c" | tr '\t\n' '= ') — re-entered maintenance, $bnode serves"; return 2
+  fi
+  _ans_sleep "$settle"
+  lv=ok
+  _ans_node_check "${mnode#opnsense-}" >"$d/mmaster-check.log" 2>&1 \
+    || lv="serving-rules check: $(grep -c FAIL "$d/mmaster-check.log") FAIL line(s)"
+  [ "$lv" = ok ] && lv="$(ans_live "$vip" "$mip" "$ANS_BGP_M")"
+  if [ "$lv" != ok ]; then
+    ans_carp_maint "$mip" enter || log "$ANS_MAINT_WHY"
+    ans_wait_carp "$vip" "$carp1" 300 >/dev/null || true
+    _ans_mstop "as MASTER again $mnode failed ($lv) — re-entered maintenance, $bnode serves; the converged config stays (the restore was cancelled)"; return 2
+  fi
+  _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || log "ansible $g: WARN lease $lease not deleted — the lease loop reads it as ansible_stopped at expiry"
+  _awin close --id "$wid" >/dev/null 2>&1 || log "ansible $g: WARN window $wid not closed — it lapses at its until"
+  printf '%s' "$sha" >"$ADIR/ansible-confirmed-$mg"
+  ans_mark "$mg" "$mode" applied "$n"
+  ANS_MASTER_NOTE="; MASTER $mnode converged through maintenance ($n change(s))"
+  log "ansible $g: MASTER step CONFIRMED ${sha:0:8} on $mnode — MASTER again, check ok; lease deleted, window closed"
+  return 0
+}
+
 # ans_bracket <policy> <group> <sha> <last> → see the header's return codes. Uses refuse() + mgmt_post_status
 # from the caller (mgmt-apply.sh) and REPO (its clone, reset to <sha>).
 ans_bracket() {
   local pol="$1" g="$2" sha="$3" last="$4" row mode plays cap hosts walerts d base j jb n conf wid lease end
   local target revmin node="" nodeip="" carp0="" rvline=""
-  ANS_LIMIT=""; ANS_PY=""; ANS_SCRIPT_ENV=""; ANS_NODE=""; ANS_D=""
+  ANS_LIMIT=""; ANS_PY=""; ANS_SCRIPT_ENV=""; ANS_NODE=""; ANS_D=""; ANS_MASTER_NOTE=""
   row="$(ans_row "$pol" "$g")" && [ -n "$row" ] && [ "$row" != '""' ] \
     || { refuse "$sha" "policy: ansible $g row unreadable — human apply"; return 3; }
   mode="$(jq -r '.mode // "shadow"' <<<"$row")"; plays="$(jq -c '.plays // []' <<<"$row")"
@@ -412,13 +851,24 @@ ans_bracket() {
   walerts="$(jq -r '(.window_alerts // ["none"]) | join(",")' <<<"$row")"
   [ "$(jq 'length' <<<"$plays")" -gt 0 ] || { refuse "$sha" "policy: ansible $g row names no plays — human"; return 3; }
   target="$(jq -r '.target // ""' <<<"$row")"; revmin="$(jq -r '.revert_min // 0' <<<"$row")"
-  # backup-only = on, for a row whose target is the CARP BACKUP (ROADMAP §Deploy paths step 3): the
-  # MASTER's rolling path is a later step and no mode here can reach it
+  # backup-only = on, for a row whose target is the CARP BACKUP (ROADMAP §Deploy paths step 3); the
+  # MASTER is reached ONLY by the row's `master:` key (off | shadow | on — ans_master_step), after the
+  # BACKUP part confirmed
   case "$mode:$target" in
     on:|shadow:*|backup-only:carp-backup) ;;
     *) refuse "$sha" "policy: ansible $g mode '$mode' with target '${target:-none}' is not on|shadow|backup-only(carp-backup) — human"; return 3 ;;
   esac
   [ "$target" = carp-backup ] && [ "$revmin" -ge "$cap" ] && { refuse "$sha" "policy: ansible $g revert_min ($revmin) must be below cap_min ($cap) — the lease is the OUTER timer"; return 3; }
+  local mkey mcap; mkey="$(jq -r '.master // "off"' <<<"$row")"; mcap="$(jq -r '.master_cap_min // 75' <<<"$row")"
+  if [ "$mkey" != off ]; then
+    case "$target:$mkey" in carp-backup:shadow|carp-backup:on) ;;
+      *) refuse "$sha" "policy: ansible $g master '$mkey' with target '${target:-none}' is not off|shadow|on on a carp-backup row — human"; return 3 ;;
+    esac
+    # the MASTER step's lease is the OUTER timer of its restore too: before the arm, maintenance enter +
+    # swap + the canary (≤ ~13 min); after the cancel, leave + swap back + the check as MASTER (≤ ~11)
+    [ "$revmin" -gt 0 ] && [ "$mcap" -ge $(( revmin + 25 )) ] \
+      || { refuse "$sha" "policy: ansible $g master_cap_min ($mcap) must be ≥ revert_min ($revmin) + 25, revert_min > 0 — the lease is the OUTER timer"; return 3; }
+  fi
   [ "$mode" = backup-only ] && mode=on
   # the loop's own SHADOW (no App token, or MGMT_SHADOW=1) shadows every row: nothing is applied
   [ "${MGMT_SHADOW:-0}" = 1 ] && mode=shadow
@@ -455,7 +905,18 @@ ans_bracket() {
   fi
   # the TARGET: the CARP BACKUP, read live from the pair (never a static name)
   if [ "$target" = carp-backup ]; then
-    local vip; vip="$(jq -r '.vip // "192.168.2.1"' <<<"$row")"
+    local vip fwg fwrc; vip="$(jq -r '.vip // "192.168.2.1"' <<<"$row")"
+    # never while a router firmware leg holds the pair (during its MASTER leg the old MASTER IS the BACKUP)
+    fwg="$(ans_router_fw_gate)"; fwrc=$?
+    if [ "$fwrc" != 0 ]; then
+      log "ansible $g: $fwg"
+      [ "$mode" = shadow ] && { ans_mark "$g" "$mode" refused 0; log "[shadow] ansible $g: would wait — a router firmware leg holds the pair"; return 0; }
+      case "$fwrc" in
+        3) ans_mark "$g" "$mode" refused 0; ans_reread_arm "$g" "$sha" router-firmware-busy
+           refuse "$sha" "ansible $g: router-firmware-busy — $fwg, past its expected-end (a firmware leg died or STOPPED) — human"; return 3 ;;
+        *) log "PROBE-FAIL: ansible $g: a router firmware leg holds the pair (or its lease is unreadable) — not begun; the next tick retries"; return 1 ;;
+      esac
+    fi
     if ! carp0="$(ans_carp_map "$vip")" || ! node="$(ans_carp_backup "$carp0")"; then
       local why="${node:-$carp0}"
       log "ansible $g: no BACKUP to converge — $why"
@@ -482,9 +943,14 @@ ans_bracket() {
       ans_mark "$g" "$mode" converged 0
       # an OBSERVATION, in any mode: live holds master's declaration (the drift read's next baseline)
       printf '%s' "$sha" >"$ADIR/ansible-confirmed-$g"
+      # the MASTER step (a carp-backup row with `master:` shadow|on): the BACKUP is converged, so it runs now
+      if [ "$target" = carp-backup ]; then
+        ans_master_step "$row" "$g" "$sha" "$last" "$mode" "$d"; local mrc=$?
+        [ "$mrc" = 0 ] || return "$mrc"
+      fi
       # `backup-only` was mapped to `on` above, so the router row posts it too; this success is what ENDS
       # the group's standing refusal on the wire (github-exporter, per `ansible <group>:` subject)
-      if [ "$mode" = on ]; then ans_post_success "$g" "$sha" "ansible $g: live matches master (--check changed=0) — nothing to apply" || true
+      if [ "$mode" = on ]; then ans_post_success "$g" "$sha" "ansible $g: live matches master (--check changed=0) — nothing to apply${ANS_MASTER_NOTE:-}" || true
       else rm -f "$ADIR/ansible-reread-$g"; fi   # shadow posts nothing: no record to retry
       return 0 ;;
     failed|unreachable)
@@ -547,16 +1013,19 @@ ans_bracket() {
   wid="$(sed -n 's/^✓ window \([^ ]*\) open .*/\1/p' "$d/window-open.log" | head -1)"
   [ -n "$wid" ] || { log "PROBE-FAIL: ansible $g: window id unreadable"; return 1; }
   lease="$(ans_lease_name "$g")"; end="$(_ans_date "+${cap} minutes")"
-  jq -n --arg n "$lease" --arg ns "$ANS_LEASE_NS" --arg l "$ANS_LEASE_LABEL" --arg subj "ansible/$g" --arg chart "$g" \
-        --arg sha "$sha" --arg from "$conf" --arg to "$sha" --arg end "$end" --arg w "$wid" --arg node "$node" \
-    '{apiVersion:"v1", kind:"ConfigMap", metadata:{name:$n, namespace:$ns, labels:{($l):"true"}},
-      data:{subject:$subj, chart:$chart, sha:$sha, from:$from, to:$to, "expected-end":$end, "max-end":$end,
-            by:"mgmt-apply", reason:("box ansible bracket under window " + $w + " — forward only (ADR-152): an expired lease here is a STOP, never a revert PR" + (if $node != "" then "; target " + $node + " (its node-local restore is the revert)" else "" end))}}' >"$d/lease.json"
+  _ans_lease_json "$lease" "ansible/$g" "$g" "$sha" "$conf" "$end" "$wid" "$node" >"$d/lease.json"
   if ! _ak create -f "$d/lease.json" >/dev/null 2>"$d/lease.err"; then
     log "PROBE-FAIL: ansible $g: lease not created ($(tail -c 200 "$d/lease.err")) — closing the window, not applying"
     _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true; return 1
   fi
   log "ansible $g: begun — window $wid, lease $ANS_LEASE_NS/$lease (expected-end $end), record $d"
+  # the router: read the firmware leases AGAIN now that ours stands — each side writes its lease before its
+  # last read of the other's, so two that start together cannot both miss each other
+  if [ "$target" = carp-backup ] && ! fwg="$(ans_router_fw_gate)"; then
+    log "PROBE-FAIL: ansible $g: $fwg — appeared while this bracket read; lease deleted, window closed, not applying"
+    _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || true
+    _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true; return 1
+  fi
   # the LOCAL revert, armed BEFORE the apply (ADR-152 (2)) — no arm, no apply
   if [ "$target" = carp-backup ] && [ "$revmin" -gt 0 ]; then
     if ! rvline="$(ans_revert_arm "$nodeip" "$(( revmin * 60 ))" "$sha" 2>&1)"; then
@@ -609,7 +1078,11 @@ ans_bracket() {
     printf '%s' "$sha" >"$ADIR/ansible-confirmed-$g"
     ans_mark "$g" "$mode" applied "$n"
     log "ansible $g: CONFIRMED ${sha:0:8} — lease deleted, window closed"
-    ans_post_success "$g" "$sha" "ansible $g: applied by the management box ($n change(s)) · confirm clean" || true
+    if [ "$target" = carp-backup ]; then   # the BACKUP is converged + confirmed: the MASTER step may run
+      ans_master_step "$row" "$g" "$sha" "$last" "$mode" "$d"; local mrc=$?
+      [ "$mrc" = 0 ] || return "$mrc"
+    fi
+    ans_post_success "$g" "$sha" "ansible $g: applied by the management box ($n change(s)) · confirm clean${ANS_MASTER_NOTE:-}" || true
     return 0
   fi
   local why

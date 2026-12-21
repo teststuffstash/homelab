@@ -134,19 +134,9 @@ mact on     update  $B        $B        ""        wait      # no baseline record
 mact on     update  ""        $B        $B        unknown
 mact on     error   $B        $B        $B        unknown
 mact on     ""      ""        ""        ""        unknown
-sw="$(mgmt_fwm_swap "$C0")"
-[ "$sw" = "$C1" ] && ok "swap: MASTER/BACKUP exchanged" || no "swap" "got $(tr '\t\n' '= ' <<<"$sw")"
-[ "$(mgmt_fwm_swap "$(mgmt_fwm_swap "$C0")")" = "$C0" ] && ok "swap twice = the original" || no "swap twice" "not the original"
-C2=$'opnsense-nx02\t192.168.2.70\tINIT\nopnsense-pve\t192.168.2.71\tMASTER'
-[ "$(mgmt_fwm_swap "$C2" | cut -f3 | tr '\n' ' ')" = "INIT BACKUP " ] && ok "swap leaves a non-CARP-role state alone" || no "swap INIT" "$(mgmt_fwm_swap "$C2" | cut -f3 | tr '\n' ' ')"
-# the skew guard: the leg runs only on the MASTER the pair prefers (leave must hand `.1` back to it)
-for c in "0 100 ok" "100 0 not-preferred" "0 0 not-preferred" " 100 unread" "x 0 unread"; do
-  t="${c% *}"; t="${t% *}"; w="${c##* }"; pa="${c#* }"; pa="${pa% *}"
-  [ "$(mgmt_fwm_preferred "$t" "$pa")" = "$w" ] && ok "preferred ($t vs $pa) = $w" || no "preferred ($t vs $pa)" "$(mgmt_fwm_preferred "$t" "$pa")"
-done
 # the live half of the canary / the as-MASTER confirm
 # shellcheck disable=SC2254  # $5 is a glob on purpose (the why carries the value read)
-lvt() { local got; got="$(mgmt_fwm_live "$1" "$2" "$3" "$4")"; case "$got" in $5) ok "live dns='$1' http=$2 bgp=$3/$4 → $5" ;; *) no "live dns='$1' http=$2 bgp=$3/$4" "want $5, got $got" ;; esac; }
+lvt() { local got; got="$(ans_live_judge "$1" "$2" "$3" "$4")"; case "$got" in $5) ok "live dns='$1' http=$2 bgp=$3/$4 → $5" ;; *) no "live dns='$1' http=$2 bgp=$3/$4" "want $5, got $got" ;; esac; }
 lvt 140.82.121.3 200 11 11 ok
 lvt 140.82.121.3 200 12 11 ok
 lvt "" 200 11 11 "no DNS answer*"
@@ -157,19 +147,7 @@ lvt 140.82.121.3 "" 11 11 "HTTPS through the VIP got no HTTP reply*"
 lvt 140.82.121.3 200 10 11 "BGP established 10 < 11*"
 lvt 140.82.121.3 200 "" 11 "BGP sessions unread*"
 lvt "" "" "" "" "no DNS answer*BGP sessions unread*"
-tog() { local got; got="$(mgmt_fwm_toggle "$1" "$2" "$3")"; [ "$got" = "$4" ] && ok "toggle $1 dem=${2:--} flag=${3:--} → $4" || no "toggle $1 dem=${2:--} flag=${3:--}" "want $4, got $got"; }
-tog enter 0   0 toggle
-tog enter 240 1 noop          # already in: entering again would LEAVE (the toggle trap, 2026-10-08)
-tog enter 241 1 noop          # maintenance + a link demotion
-tog leave 240 1 toggle
-tog leave 0   0 noop          # already out: leaving again would ENTER
-tog leave 1   0 noop          # a link demotion alone is not maintenance
-tog enter 240 0 inconsistent  # demoted without the config flag: the toggle's direction is unknowable
-tog leave 0   1 inconsistent  # the flag set (a boot that did not re-apply it): never guess
-tog enter ""  0 unread
-tog leave 0   "" unread
-tog enter x   0 unread
-tog bogus 0   0 unread
+# the CARP maintenance helpers (swap / toggle / skew guard) are mgmt-ansible.sh's: fixtures in mgmt-ansible-test.sh
 for o in off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error; do
   case " $MGMT_FWM_OUTCOMES " in *" $o "*) ok "master label $o declared" ;; *) no "master label $o" "not in MGMT_FWM_OUTCOMES" ;; esac
 done
