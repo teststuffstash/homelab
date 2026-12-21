@@ -111,6 +111,7 @@ class Metrics:
         self.sessions_total: dict[tuple[str, str, str, str], int] = {}
         self.requests_total: dict[tuple[str, str, str, str, str, str], int] = {}
         self.tokens_total: dict[tuple[str, str, str, str, str], int] = {}
+        self._zero_roles: dict[str, tuple[str, ...]] = {}  # bind_policy_sets
         self.cred_total: dict[tuple[str, str], int] = {}
         self.upstream_auth_total: dict[str, int] = {}
         self.poll_total: dict[str, int] = {}  # GW-CODEX-HEADROOM §Poll
@@ -152,6 +153,29 @@ class Metrics:
         self._tier_evidence_age: Callable[[], float | None] = lambda: None
         self._release = "unknown"  # GW-METRICS §gateway_build_info
         self._db_mode: Callable[[], str] = lambda: ""  # GW-METRICS §gateway_db_mode: the store mode the process opened at start
+
+    def bind_policy_sets(self, roles: Mapping[str, Iterable[str]], rails: Iterable[str]) -> None:
+        """GW-METRICS §The session and token counters render from 0: the policy's label sets for `gateway_sessions_total`
+        and `gateway_tokens_total` — per role, the rails it lists that the policy declares (never `other`, never a token
+        series with rail `none`)."""
+        declared = set(rails)
+        self._zero_roles = {r: tuple(x for x in rl if x in declared) for r, rl in roles.items()}
+
+    def _zero_sessions(self) -> set[tuple[str, str, str, str]]:
+        out = set()
+        for role, rails in self._zero_roles.items():
+            for stack in self.stacks:
+                out.add(("none", role, stack, "defer"))
+                out.update((rail, role, stack, "dispatch") for rail in rails)
+        return out
+
+    def _zero_tokens(self) -> set[tuple[str, str, str, str, str]]:
+        out = set()
+        for role, rails in self._zero_roles.items():
+            for stack in self.stacks:
+                for rail in rails:
+                    out.update((rail, cls, traffic_of(rail, role), role, stack) for cls in TOKEN_CLASSES)
+        return out
 
     def bind_leader(self, leader: Callable[[], bool]) -> None:
         """GW-LEADER: whether this process holds the leadership now — `gateway_leader`, and whether the
@@ -374,7 +398,7 @@ class Metrics:
                 lines.append(f"gateway_sessions_active{_fmt_labels({'rail': rail})} {active.get(rail, 0)}")
         with self._lock:
             lines += ["# HELP gateway_sessions_total POST /sessions decisions.", "# TYPE gateway_sessions_total counter"]
-            for (rail, role, stack, decision), n in sorted(self.sessions_total.items()):
+            for (rail, role, stack, decision), n in sorted({k: self.sessions_total.get(k, 0) for k in self._zero_sessions() | set(self.sessions_total)}.items()):
                 lines.append(f"gateway_sessions_total{_fmt_labels({'rail': rail, 'role': role, 'stack': stack, 'decision': decision})} {n}")
             lines += ["# HELP gateway_requests_total Data-plane requests by rail, dialect, response status, traffic class, role and stack.", "# TYPE gateway_requests_total counter"]
             for (rail, dialect, status, traffic, role, stack), n in sorted(self.requests_total.items()):
@@ -389,7 +413,7 @@ class Metrics:
                 lines.append(f"gateway_upstream_seconds_sum{_fmt_labels({'rail': rail, 'traffic': traffic})} {self.upstream_sum[rt]:.6f}")
                 lines.append(f"gateway_upstream_seconds_count{_fmt_labels({'rail': rail, 'traffic': traffic})} {self.upstream_count[rt]}")
             lines += ["# HELP gateway_tokens_total Tokens reported by upstream usage, by rail, class, traffic, role and stack (in = uncached input).", "# TYPE gateway_tokens_total counter"]
-            for (rail, cls, traffic, role, stack), n in sorted(self.tokens_total.items()):
+            for (rail, cls, traffic, role, stack), n in sorted({k: self.tokens_total.get(k, 0) for k in self._zero_tokens() | set(self.tokens_total)}.items()):
                 lines.append(f"gateway_tokens_total{_fmt_labels({'rail': rail, 'class': cls, 'traffic': traffic, 'role': role, 'stack': stack})} {n}")
             if leader:
                 lines += ["# HELP gateway_subscription_utilization Last-seen subscription window utilization (0-1) per rail and window.", "# TYPE gateway_subscription_utilization gauge"]
