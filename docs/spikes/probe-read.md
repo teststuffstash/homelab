@@ -70,6 +70,25 @@ decided: intake is a better filter than the probe is a detector. One finding was
 four, not by the probe: the model-drift belt matches `model=~"(haiku|sonnet|opus)"` while homelab rides
 push `claude/<alias>` since ~2026-10-23, so it has not seen a homelab ride for two months (REAL, NEW, untracked).
 
+#### Read 0 rerun — the fixed brief (#4754), run once from the seat
+
+The brief fixed for the three premises above, run as a sonnet seat subagent (the prober's tier
+after #4748), reads only, the jail's kubeconfig in place of the pod's SA. Five findings, verified
+the same hour:
+
+| finding | verdict | known | shape | input |
+|---|---|---|---|---|
+| `coordinate-sleep` tick Failed, "`AgentLoopWorkflowsFailing` covers agent-coordinator only" | REAL (one tick); the coverage claim FALSE — the rule matches `.*-agents`, at ≥ 3/h | — | BY-DESIGN (one failure is under the belt's threshold) | WRONG-CAUSE |
+| "no probe run since the 42 h-old failure" | FALSE — three later runs Succeeded | — | — | — |
+| oracle janitor pod Error 7 h | REAL — `API Error: 400 Model deepseek-v4-flash isn't included in OpenCode Go` (the seat read the log; the probe did not) | NEW | BUG (a retired model pinned) | SYMPTOM |
+| circles `agent_board` "27.7 h" old | REAL, but 27.7 **days**; the no-rows skip still not found | NEW (read 0's bug) | BUG | WRONG-CAUSE |
+| two `garage_meta_rotation` groups 103 d / 85 d | REAL — dead pods' groups | TRACKED FU-182 | — | CAUSE |
+
+The three premises did not recur (no scan-phase, `agent_run_total` or weekly-job findings). But the
+emitter rule did not take on the one finding it was written for, and the run invented two
+coverage/absence claims it never queried. Actionable and new: 2 of 5 (the janitor model pin,
+read 0's `agent_board`). Brief fix → fewer false shapes, not yet better causes.
+
 ## What would settle it
 
 - **Build the machine reader** (a `probe` intake source beside `dig`, the role doc's 🌱 issue filing)
