@@ -150,7 +150,10 @@ lvt() { local got; got="$(mgmt_fwm_live "$1" "$2" "$3" "$4")"; case "$got" in $5
 lvt 140.82.121.3 200 11 11 ok
 lvt 140.82.121.3 200 12 11 ok
 lvt "" 200 11 11 "no DNS answer*"
-lvt 140.82.121.3 000 11 11 "HTTPS through the VIP answered '000'"
+lvt 140.82.121.3 000 11 11 "HTTPS through the VIP got no HTTP reply ('000')"
+lvt 140.82.121.3 429 11 11 ok
+lvt 140.82.121.3 403 11 11 ok
+lvt 140.82.121.3 "" 11 11 "HTTPS through the VIP got no HTTP reply*"
 lvt 140.82.121.3 200 10 11 "BGP established 10 < 11*"
 lvt 140.82.121.3 200 "" 11 "BGP sessions unread*"
 lvt "" "" "" "" "no DNS answer*BGP sessions unread*"

@@ -77,13 +77,14 @@ mgmt_fwm_preferred() {
 }
 # mgmt_fwm_live <dns answer> <http code> <bgp established> <bgp baseline> → ok | why
 #   The LIVE half of the canary and of the as-MASTER confirm (the serving-rules `check` reads config only):
-#   the box rides `.1`, so a DNS answer through the VIP and an HTTPS reply through it prove the node now
+#   the box rides `.1`, so a DNS answer through the VIP and ANY HTTP status over HTTPS through it (never a
+#   rate-limited endpoint's 200: the LAN shares one NAT address) prove the node now
 #   holding MASTER resolves, forwards and NATs; BGP on that node must hold at least the sessions it held
 #   at preflight.
 mgmt_fwm_live() {
   local why=""
   [ -n "$1" ] || why="no DNS answer through the VIP"
-  [ "$2" = 200 ] || why="${why:+$why; }HTTPS through the VIP answered '${2:-nothing}'"
+  [[ "$2" =~ ^[1-5][0-9][0-9]$ ]] || why="${why:+$why; }HTTPS through the VIP got no HTTP reply ('${2:-nothing}')"
   if [[ "$3" =~ ^[0-9]+$ ]] && [[ "$4" =~ ^[0-9]+$ ]]; then
     [ "$3" -ge "$4" ] || why="${why:+$why; }BGP established $3 < $4 at preflight"
   else why="${why:+$why; }BGP sessions unread ('${3:-}' vs '${4:-}')"; fi
@@ -124,7 +125,7 @@ exec 9>"$FDIR/.master-lock"; flock -n 9 || { log "another MASTER-leg pass holds 
 mode=off; outcome=""; node=""; from=""; to=""; T0=$(date +%s)
 metrics() {
   fwr_metrics master MASTER "$MGMT_FWM_OUTCOMES" "$STOPF" "$FDIR/master-last-update" \
-    "1 = the STOP marker stands: the canary failed, an update reverted or did not confirm; every pass refuses until a human removes it."
+    "1 = the STOP marker stands: maintenance did not enter/swap, the snapshot failed, the canary failed, or an update reverted or did not confirm; every pass refuses until a human removes it."
 }
 trap metrics EXIT
 stop() { # <outcome> <printf fmt> <args…> — write the STOP marker, log it
@@ -183,11 +184,16 @@ fwm_maint() {
 # fwm_bgp <ip> → the node's Established BGP session count (empty = unread)
 fwm_bgp() { _ans_node "$1" 'vtysh -c "show bgp summary json" 2>/dev/null' 2>/dev/null | jq -r '[.ipv4Unicast.peers[]? | select(.state == "Established")] | length' 2>/dev/null; }
 # fwm_live <node ip> <bgp baseline> → ok | why (mgmt_fwm_live on the box's own reads through `.1`)
-fwm_live() {
-  local d h
-  d="$(dig +short +time=3 +tries=2 "@$VIP" github.com A 2>/dev/null | head -1)"
-  h="$(curl -sS -o /dev/null -w '%{http_code}' -m 15 https://api.github.com/zen 2>/dev/null)"
-  mgmt_fwm_live "$d" "$h" "$(fwm_bgp "$1")" "$2"
+fwm_live() {   # one retry: the read lands right after a failover
+  local d h r i
+  for i in 1 2; do
+    d="$(dig +short +time=3 +tries=2 "@$VIP" github.com A 2>/dev/null | head -1)"
+    h="$(curl -sS -o /dev/null -w '%{http_code}' -m 15 https://github.com/ 2>/dev/null)"
+    r="$(mgmt_fwm_live "$d" "$h" "$(fwm_bgp "$1")" "$2")"
+    [ "$r" = ok ] || [ "$i" = 2 ] && break
+    sleep 15
+  done
+  echo "$r"
 }
 
 # ── target + offer ───────────────────────────────────────────────────────────────────────────────
@@ -321,7 +327,6 @@ if [ "$v" != "$from" ] || [ "$c" != "$carp1" ]; then
   exit 1
 fi
 
-left=0
 # ── update → confirm in maintenance → leave → confirm as MASTER | rollback ──────────────────────
 log "update $node $from → $to (firmware/update, the official path), in maintenance"
 fwapi "$ip" POST core/firmware/update >/dev/null || log "WARN firmware/update POST refused — the confirm decides"
@@ -335,7 +340,6 @@ why="$(mgmt_fwr_confirm "$to" "$v" "$crc" "$carp1" "$c")"   # by OUTCOME only �
 if [ "$why" = ok ]; then
   log "confirmed in maintenance: $node runs $to, check ok, still BACKUP — leaving maintenance"
   if fwm_maint "$ip" leave; then
-    left=1
     c="$(wait_carp "$carp0" 300)"
     sleep 60
     chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
@@ -353,7 +357,10 @@ if [ "$why" = ok ]; then
   fi
 fi
 log "confirm FAILED on $node: $why"; sed 's/^/    /' <<<"$chk"
-if [ "$left" = 1 ]; then   # never roll back the node holding `.1`: hand it over first
+# never roll back the node holding `.1`: key on the LIVE map, not on how we got here (a reboot that lost
+# the demotion, a leave that toggled but did not settle) — anything but the swapped map hands over first
+c="$(ans_carp_map "$VIP" 2>/dev/null)"
+if [ "$c" != "$carp1" ]; then
   fwm_maint "$ip" enter || log "$FWM_WHY"
   c="$(wait_carp "$carp1" 300)"
   if [ "$c" != "$carp1" ]; then
@@ -361,7 +368,7 @@ if [ "$left" = 1 ]; then   # never roll back the node holding `.1`: hand it over
       "$node" "$from" "$to" "$why" "$(cut -f1,3 <<<"$c" | tr '\t\n' '= ')" "$wid" "$lease"
     exit 1
   fi
-  log "$node back in maintenance, $bnode MASTER — safe to roll back"
+    log "$node back in maintenance, $bnode MASTER — safe to roll back"
 fi
 log "rolling $node back to $SNAPN (taken in maintenance: it boots BACKUP on $from)"
 rok=1; rnode vm-rollback "$vnode" "$SNAPN" >/dev/null 2>&1 || rok=0

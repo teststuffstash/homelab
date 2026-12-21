@@ -1287,11 +1287,11 @@ the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What di
   CARP map to read swapped. Maintenance is written to `config.xml`: it survives the snapshot shutdown
   and the update's reboot, so the target comes back BACKUP every time.
 - **The canary** (ADR-152 (3)): after a settle, on the peer as MASTER on the new version: its serving-rules
-  `check` (config reads) plus live reads from the box, which rides `.1` — a DNS answer and an HTTPS reply
-  through the VIP, and BGP Established ≥ the peer's preflight count. The as-MASTER confirm after the
+  `check` (config reads) plus live reads from the box, which rides `.1` — a DNS answer and any HTTP reply over HTTPS
+  through the VIP (one retry), and BGP Established ≥ the peer's preflight count. The as-MASTER confirm after the
   update repeats the live reads on the target. Maintenance that does not enter or swap is `maint-failed`
   (nothing tested); a snapshot fault is `snapshot-failed` (STOP — it would repeat the failover daily); a
-  failed as-MASTER confirm re-enters maintenance and hands `.1` over BEFORE any rollback (never a
+  failed as-MASTER confirm re-enters maintenance and hands `.1` over BEFORE any rollback, keyed on the live CARP map (never a
   rollback of the serving node). A canary failure leaves maintenance before anything is updated: `canary-failed` +
   STOP marker.
 - **Confirm twice**: in maintenance (version, `check`, map still swapped), then after leaving (map back
