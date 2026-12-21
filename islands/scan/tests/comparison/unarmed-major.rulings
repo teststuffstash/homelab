@@ -5,5 +5,3 @@
 # A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
 # a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
 noop-ride-arbitrates/30 | new | decision differs: old: ride changed nothing; new: debounced — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … its `agent/arbitrate` for a ride that changed nothing"
-settling-held/31 | new | decision differs: old: settling; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … its hold of a head whose checks are still pending (`SETTLING`)"
-settling-unreadable-age/31 | new | decision differs: old: settling; new: unit — SCAN-CLAUSE-PR, the unarmed-major entry's paragraph: "Not built (🚧 WIP → #3448): … its hold of a head whose checks are still pending (`SETTLING`)"
