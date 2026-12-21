@@ -6,9 +6,11 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in 
 no auto-merge request, none of `LEFT_OUT`; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
 unit's place, while the pull request carries an unresolved `blocked-on:` marker — `report unarmed-major-blocked-on
 <owner/repo>#<n> <marker>` (`marker.hold`, tested first), or, once five rides are recorded since the newest `arbitrate`
-event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — last, in the unit's place, while the pull request's state
-fingerprint (`currency.unarmed_fingerprint`) is the one its newest `state-fp:unarmed-major:` marker records —
-`report unarmed-major-debounced <owner/repo>#<n> <hash>`. A ride is a comment of the pull request's comments read that has a line starting with an
+event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — in the unit's place, while `<k>` checks of the head are in
+flight and younger than 30 minutes at the time of the run (`currency.settling`, on the check runs read and the status read the
+entry makes for every pull request that reaches this test) — `report unarmed-major-settling <owner/repo>#<n> pending=<k>`, or — last,
+in the unit's place, while the pull request's state fingerprint (`currency.unarmed_fingerprint`) is the one its newest
+`state-fp:unarmed-major:` marker records — `report unarmed-major-debounced <owner/repo>#<n> <hash>`. A ride is a comment of the pull request's comments read that has a line starting with an
 `unarmed-major` dispatch marker, `state-fp:unarmed-major:<hash>` (the island's one marker grammar, `grammar.state_fps`). A read that fails prints
 `UNREADABLE: …` on standard error and the exit is 4 (an unreadable facts file or open list stops the entry before any
 line). Writes nothing to GitHub.
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
 from ... import gh, review_reflex
 from ...grammar import events, state_fps
@@ -44,7 +47,7 @@ def rides(comments: list) -> int:
 
 
 def decide(repo: str, pr: dict) -> str:
-    """The one line for a pull request in scope; raises `LookupError(<what>)` when the comments read is unreadable."""
+    """The one line for a pull request in scope; raises `LookupError(<what>)` when the comments read, the check runs read or the status read is unreadable."""
     n = pr["number"]
     comments = marker.read(repo, n)
     held = marker.hold(repo, n, NAME, comments)
@@ -52,7 +55,11 @@ def decide(repo: str, pr: dict) -> str:
         return held
     if rides(comments) >= RIDES:
         return f"report {NAME}-rides-exhausted {repo}#{n}"
-    gate = currency.hold(repo, pr, NAME, comments, currency.unarmed_fingerprint)
+    checks = currency.checks_read(repo, pr["headRefOid"])
+    pending = currency.settling(checks, time.time())
+    if pending:
+        return f"report {NAME}-settling {repo}#{n} pending={pending}"
+    gate = currency.hold(repo, pr, NAME, comments, lambda r, p: currency.unarmed_fingerprint(r, p, checks))
     if gate:
         return gate
     return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
