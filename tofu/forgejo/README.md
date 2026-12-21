@@ -59,7 +59,9 @@ family devices' MAC addresses and guest-network data). Business documents and de
 `teststuff/teststuff`; secrets stay in the wallet and Infisical ([`docs/secrets.md`](../../docs/secrets.md)).
 
 **Add a Forgejo-only repo:** a new entry under `forgejo_repos` in the private list (no `adopt`),
-push, plan, apply. It is created EMPTY (`auto_init = false`) and ready for a push.
+push, plan, apply. It is created EMPTY (`auto_init = false`) and ready for a push. A new repo owned
+by a user (not an org) is the `user_repo` block, created through the admin API: the provider takes
+that path for every named user, the token's own included.
 
 **The mirror-target list derives from git.** Every `github_repository` that `tofu/github` declares
 (its `repos.tf`, plus `.github` in `security.tf`) is parsed out of that root's `*.tf`, so a repo

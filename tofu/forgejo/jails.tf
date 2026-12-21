@@ -94,11 +94,11 @@ resource "forgejo_user" "bot" {
 }
 
 # The grant itself, written as the repo's owner (default provider). The repo id comes from the
-# repo resource, so a grant on a repo this root does not declare fails the plan.
+# repo resources (repos.tf), so a grant on a repo this root does not declare fails the plan.
 resource "forgejo_collaborator" "bot" {
   for_each = local.bot_grants
 
-  repository_id = forgejo_repository.repo[each.value.repo].id
+  repository_id = local.forgejo_repo_resources[each.value.repo].id
   user          = forgejo_user.bot[each.value.login].login
   permission    = each.value.permission
 }
