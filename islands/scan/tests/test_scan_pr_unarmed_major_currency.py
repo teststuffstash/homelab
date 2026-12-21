@@ -31,7 +31,7 @@ FAULTS = {
     "page 1 of the files read": PAGE.format(k=1),
     "page 3 of the files read": PAGE.format(k=3),
 }
-LATER = "2026-11-17T23:00:00Z"
+LATER = "2026-11-18T00:00:00Z"
 
 
 def _body(quoted: str) -> str:
@@ -55,13 +55,16 @@ def build(ci_check_run, management_sentinel_status, comments, fault) -> World:
         if "posted later" in management_sentinel_status:
             w.set(STATUS, ("statuses", s, "created_at"), LATER)
     if comments.startswith("five rides, the last "):
-        _rides(w, count=4)
-        w.add(COMMENTS, (), copy_of=0, changes={("created_at",): "2026-11-09T05:00:00Z", ("body",): _body(f"unarmed-major:{ticks(comments)[0].split(':')[-1]}")})
+        _rides(w)
+        last = ticks(comments)[0]
+        five = w.get(COMMENTS, (5, "body")).replace("000000000005", last)
+        w.set(COMMENTS, (5, "body"), five)
     elif comments != "as recorded":
-        said = [(ticks(part)[0] if "`" in part else part) for part in comments.split(", then ")]
-        for n, quoted in enumerate(said, 1):
-            body = quoted if quoted.startswith("blocked-on: ") else _body(quoted)
-            w.add(COMMENTS, (), copy_of=0, changes={("created_at",): f"2026-11-08T1{n}:00:00Z", ("body",): body})
+        first, *more = comments.split(", then ")
+        w.set(COMMENTS, (0, "body"), _body(ticks(first)[0]))
+        for part in more:
+            body = part if part.startswith("blocked-on: ") else _body(ticks(part)[0])
+            w.add(COMMENTS, (), copy_of=0, changes={("created_at",): "2026-11-08T11:00:00Z", ("body",): body})
     if fault != "none":
         w.fault(FAULTS[fault], "fail")
     return w
