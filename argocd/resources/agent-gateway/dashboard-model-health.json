@@ -36,7 +36,7 @@
     "to": "now"
   },
   "refresh": "5m",
-  "description": "The FU-057 model-health pivot, v2 (2026-08-26): the TIME PICKER drives the pushgateway-joined panels (pushgateway groups are joined on their push_time_seconds, so 'last 24h' means rides pushed in the last 24h); the gateway panels use fixed windows (7d ratios, [1h] increases) or are instant snapshots. Sources: pushgateway agent_run_* (the dispatched/requested view, per ride) + the agent-gateway gateway_* series (sessions, tokens, 7d ratios, tier cells, cooldowns) + ALERTS. Known blind spots, by design of the sources: a ride that dies before agent-finalize pushes nothing (FU-131); subscription rides carry no USD cost (homelab#348 \u2014 absent, never zero).",
+  "description": "The FU-057 model-health pivot, v2 (2026-08-26): the TIME PICKER drives the pushgateway-joined panels (pushgateway groups are joined on their push_time_seconds, so 'last 24h' means rides pushed in the last 24h) and the '(window)' gateway panels ($__range); the other gateway panels use fixed windows (7d ratios, [1h] increases) or are instant snapshots. Sources: pushgateway agent_run_* (the dispatched/requested view, per ride) + the agent-gateway gateway_* series (sessions, tokens, 7d ratios, tier cells, cooldowns) + ALERTS. Known blind spots, by design of the sources: a ride that dies before agent-finalize pushes nothing (FU-131); subscription rides carry no USD cost (homelab#348 \u2014 absent, never zero).",
   "templating": {
     "list": [
       {
