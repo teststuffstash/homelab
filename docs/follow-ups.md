@@ -128,16 +128,15 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       UniFi schedule as code (init container) + `UnifiAutobackupStale` belt = PR#2197, live 2026-10-03.
       **Next:** off-site copy — PARKED by the operator (2026-10-03: AWS-class target needs IAM + billing
       limits first; no cluster write access to an unbounded store yet) → a periodic restore drill.
-- [ ] **FU-298** — **The OPNsense plays do not converge a FRESH router — one defect left.**
-      Upstream `oxlorg.opnsense` `acme_account` `register()` POSTs `acmeclient/accounts/register`
-      without the uuid → 404 (identical in 25.7.8 and 26.1.11; the controller wants
-      `register/<uuid>`); prod hides it (account already registered); the test-VM harness
-      pre-registers as a workaround (#2105). **2026-10-26:** `os-frr` 2.0 (26.7.7, the test VM since its
-      rebaseline) dropped the neighbour `multiprotocol` field and 26.1.11's `frr_bgp_neighbor` fails on
-      every existing row — the bgp role writes neighbours via `raw` since (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55);
-      a collection that knows 2.0 retires that too (upstream #487, closed unmerged 2026-10-24; no release since 26.1.11).
-      (`bgpd` never starting on first enable: fixed 2026-09-29, #2115.) **Next:** an upstream issue at O-X-L
-      (operator's call), then a pin bump + drop the harness workaround.
+- [ ] **FU-298** — **`oxlorg.opnsense` 26.1.11 vs a fresh router + os-frr 2.x (two defects).**
+      (1) `acme_account` `register()` POSTs `acmeclient/accounts/register` without the uuid → 404 (the controller
+      wants `register/<uuid>`; unchanged in 26.7.11); prod hides it, the test-VM harness pre-registers (#2105).
+      (2) os-frr 2.0 dropped the neighbour `multiprotocol` field, so 26.1.11's `frr_bgp_neighbor` fails — the bgp
+      role writes neighbours via `raw` since 10-26 (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55). Upstream
+      #487 MERGED 12-15, released in 26.7.11 (12-16: 26.7-only, modules not backward-compatible, needs `httpx[http2]`).
+      **Next:** (a) once nx02 leaves os-frr 1.55 (the firmware MASTER leg), bump the pin to 26.7.11 through the
+      test-VM harness and drop the `raw` neighbour tasks; (b) the operator files (1) upstream — unreported there,
+      jail tokens cannot reach O-X-L; draft issue in TICK-LOG 2026-12-21.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
