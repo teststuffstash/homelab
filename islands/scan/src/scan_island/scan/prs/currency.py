@@ -7,12 +7,15 @@ makes the check runs read and the status read of the pull request's head, comput
 the `report` line that replaces the unit when the two are equal, or None. Writes nothing. The `merge-conflict` entry's
 fingerprint is `fingerprint` (the head commit and every check); the `unarmed-major` entry's is `unarmed_fingerprint`
 (the old member's text: the content id, the settled checks that did not pass, the verdict), which also reads the
-pull request's files page by page.
+pull request's files page by page. That entry makes the two reads of the head's checks itself (`checks_read`), once, for
+its settle hold — `settling`, the checks in flight that are younger than `SETTLE_S` — and hands them to its fingerprint.
 """
 
 from __future__ import annotations
 
+import calendar
 import hashlib
+import time
 from collections.abc import Callable
 
 from ... import renovate
@@ -27,6 +30,7 @@ TIMED_STATUS = {"statuses": [{"context": str, "state": str, "created_at": str}]}
 FILES_PAGE = 100
 UNCOUNTED = {"PENDING", "SUCCESS", "SKIPPED", "NEUTRAL"}
 SENTINEL = "management-sentinel"
+SETTLE_S = 1800  # a check in flight holds an `unarmed-major` unit while it is younger than this, in seconds
 
 
 def fingerprint(repo: str, pr: dict) -> str:
@@ -62,15 +66,41 @@ def content_id(repo: str, n: int) -> str | None:
     return ",".join(sorted(f"{f['filename']}@{f['sha']}@{f.get('status') or ''}" for f in files))
 
 
-def unarmed_fingerprint(repo: str, pr: dict) -> str:
-    """The `unarmed-major` entry's state fingerprint, 12 hex characters (the old member's text, `STATE_FP_JQ_UNARMED`); raises `LookupError(<what>)` when the check runs read or the status read is unreadable."""
-    oid = pr["headRefOid"]
+def checks_read(repo: str, oid: str) -> tuple[dict, dict]:
+    """The check runs read and the status read of the head `oid`, with their times; raises `LookupError(<what>)` when one is unreadable."""
     runs = renovate.read("api", f"repos/{repo}/commits/{oid}/check-runs?per_page=100", shape=TIMED_RUNS)
     if runs is None:
         raise LookupError("the check runs read")
     statuses = renovate.read("api", f"repos/{repo}/commits/{oid}/status", shape=TIMED_STATUS)
     if statuses is None:
         raise LookupError("the status read")
+    return runs, statuses
+
+
+def _seconds(ts: str | None) -> int | None:
+    """The time `YYYY-MM-DDThh:mm:ssZ` in seconds; None for a null and for any other text."""
+    try:
+        return calendar.timegm(time.strptime(ts or "", "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return None
+
+
+def settling(checks: tuple[dict, dict], now: float) -> int:
+    """How many checks of `checks` (the answer of `checks_read`) are in flight and hold at the time `now`, in seconds: a check run whose
+    `conclusion` is null, by its `started_at`, and a status whose `state` is `pending`, by its `created_at` — each when that time is
+    less than `SETTLE_S` before `now`, or cannot be read."""
+    runs, statuses = checks
+    times = [r["started_at"] for r in runs["check_runs"] if r["conclusion"] is None]
+    times += [s["created_at"] for s in statuses["statuses"] if s["state"].upper() == "PENDING"]
+    began = [_seconds(ts) for ts in times]
+    return sum(1 for at in began if at is None or now - at < SETTLE_S)
+
+
+def unarmed_fingerprint(repo: str, pr: dict, checks: tuple[dict, dict] | None = None) -> str:
+    """The `unarmed-major` entry's state fingerprint, 12 hex characters (the old member's text, `STATE_FP_JQ_UNARMED`); `checks` is the answer of
+    `checks_read` for the head, read here when the caller gives none; raises `LookupError(<what>)` when the check runs read or the status read is unreadable."""
+    oid = pr["headRefOid"]
+    runs, statuses = checks or checks_read(repo, oid)
     settled = [(r["name"], r["conclusion"].upper(), r["started_at"] or "") for r in runs["check_runs"] if r["conclusion"] is not None]
     settled += [(s["context"], s["state"].upper(), s["created_at"]) for s in statuses["statuses"]]
     checks = [f"{name}={state}" + (f"@{at}" if name == SENTINEL else "") for name, state, at in settled if state not in UNCOUNTED]

@@ -101,12 +101,14 @@ def test_unarmed_major_entry(world, pull_request, author, labels, review_decisio
 UNIT = ("#3147", "`app/homelab-renovate-1234`", "`major`", "as recorded", "as recorded", "none")
 
 
-def test_a_pull_request_in_scope_makes_the_list_read_then_its_comments_read():
+def test_a_pull_request_in_scope_makes_the_list_read_its_comments_read_and_the_two_reads_of_its_head_s_checks():
     r = run(build(*UNIT))
     calls = _heads(r)
-    assert len(calls) == 2
+    assert len(calls) == 4
     assert calls[0].startswith(f"pr list --repo {REPO} --state open --limit 100 --json ")
     assert calls[1] == f"api repos/{REPO}/issues/3147/comments?per_page=100"
+    oid = "dd452d85dc02f12d0fbfd5c794eeec51bbe96770"
+    assert calls[2:] == [f"api repos/{REPO}/commits/{oid}/check-runs?per_page=100", f"api repos/{REPO}/commits/{oid}/status"]
 
 
 def test_no_pull_request_in_scope_makes_the_list_read_only():

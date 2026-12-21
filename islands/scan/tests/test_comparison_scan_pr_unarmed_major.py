@@ -20,6 +20,7 @@ from .compare_scan_pr_unarmed_major import (
     Case,
     Result,
     _pr_list,
+    case_clock,
     compare,
     family_entry,
     family_view,
@@ -126,9 +127,20 @@ def test_the_decisions_are_the_predicted_ones():
         "noop-ride-arbitrates/30": ("ride changed nothing", "debounced"),
         "rebase-debounced/31": ("debounced", "debounced"),
         "rejudge-rearms/30": ("unit", "unit"),
-        "settling-held/31": ("settling", "unit"),
-        "settling-unreadable-age/31": ("settling", "unit"),
+        "settling-held/31": ("settling", "settling"),
+        "settling-unreadable-age/31": ("settling", "settling"),
     }
+
+
+def test_the_two_settling_cases_run_the_entry_on_a_check_as_old_as_the_old_member_saw_it(tmp_path):
+    """`settling-held`: `ci` in flight, started 158 seconds before the case's clock; `settling-unreadable-age`: `ci` in flight with no time."""
+    held, unreadable = _case("settling-held/31"), _case("settling-unreadable-age/31")
+    assert case_clock(held) == case_clock(unreadable) == 1790789400  # 2026-09-30T17:30:00Z
+    for case, sub in ((held, "a"), (unreadable, "b")):
+        (tmp_path / sub).mkdir()
+        run = new_run(case, tmp_path / sub)
+        assert run.stdout == "report unarmed-major-settling teststuffstash/homelab#31 pending=1\n" and run.rc == 0
+        assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status"]
 
 
 def test_every_difference_is_ruled_new():
