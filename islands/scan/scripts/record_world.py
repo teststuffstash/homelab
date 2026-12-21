@@ -87,6 +87,12 @@ and one `reads` entry per issue, as `--add issue-reads` writes them; no dependen
 the read a pull request entry makes of a pull request's source issue for a no-op round (specs/scan-decision.md §SCAN-CLAUSE-PR):
 one file and one `reads` entry per issue, written through the same path as `--add source-issue`.
 
+    uv run --frozen python scripts/record_world.py pr-board --add pull-files <pr> [<pr> …]
+
+`--add pull-files` adds, for each named pull request, the files read (`gh api repos/<repo>/pulls/<n>/files?per_page=100&page=<k>`)
+from `<k>` 1 until a page holds fewer than 100 entries: one answer file and one `reads` entry per page, written through the
+same path as `--add source-comments` (`_add_reads`).
+
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
 github/rest-api-description repo, at a named commit) into `schemas/`. The answers in `writes/` are
@@ -540,8 +546,10 @@ def add_pull_commits(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_reads(args: argparse.Namespace, label: str, make: Callable) -> int:
-    """Add reads to a recorded world: the visibility read first, then each new read once; nothing recorded is read again."""
+def _add_reads(args: argparse.Namespace, label: str, make: Callable, follow: Callable | None = None) -> int:
+    """Add reads to a recorded world: the visibility read first, then each new read once; nothing recorded is read again.
+
+    `follow(read, answer)`, when given, returns the argvs of the reads that answer calls for next (a paged read's next page)."""
     world = Path(args.out) / args.world
     prov_path = world / "provenance.yaml"
     if not prov_path.is_file():
@@ -549,20 +557,28 @@ def _add_reads(args: argparse.Namespace, label: str, make: Callable) -> int:
     text = prov_path.read_text("utf-8")
     refuse_private(REPO)  # before any other read
     commit = recorder_commit()
-    reads = [Read(argv, "") for argv in make(_recorded_items(text))]
     names: set[str] = set()
-    for r in reads:
+
+    def prepare(argv: list[str]) -> Read:
+        r = Read(argv, "")
         r.file = file_for(r.argv)
         if (world / r.file).exists() or f"file: {_y(r.file)}" in text:
             raise SystemExit(f"record_world: {args.world} already holds {r.file}")
         if r.file in names:
             raise SystemExit(f"record_world: this run would write {r.file} twice")
         names.add(r.file)
+        return r
+
+    reads = [prepare(argv) for argv in make(_recorded_items(text))]
     answers: list[bytes] = []  # every read first: a failing read leaves the world untouched
-    for r in reads:
-        answers.append(perform(r))
+    while len(answers) < len(reads):
+        r = reads[len(answers)]
+        body = perform(r)
+        answers.append(body)
         r.recorded_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         r.recorder_commit = commit
+        if follow:
+            reads.extend(prepare(argv) for argv in follow(r, body))
     for r, body in zip(reads, answers, strict=True):
         (world / r.file).write_bytes(body)
     lines = text.split("\n")
@@ -696,6 +712,26 @@ def add_source_comments(args: argparse.Namespace) -> int:
     return _add_reads(args, "source-comments", lambda _items: [issue_comments_read(n) for n in args.prs])
 
 
+PAGE = 100
+
+
+def pull_files_read(n: str, page: int) -> list[str]:
+    return ["api", f"repos/{REPO}/pulls/{n}/files?per_page={PAGE}&page={page}"]
+
+
+def add_pull_files(args: argparse.Namespace) -> int:
+    """`--add pull-files <pr> …`: the files read of each named pull request, page by page until a page holds fewer than 100 entries."""
+    if not args.prs:
+        raise SystemExit("record_world: --add pull-files names the pull requests whose files read to record")
+
+    def follow(read: Read, body: bytes) -> list[list[str]]:
+        n, page = re.fullmatch(rf"api repos/.*?/pulls/(\d+)/files\?per_page={PAGE}&page=(\d+)", " ".join(read.argv)).groups()
+        entries = json.loads(body)
+        return [pull_files_read(n, int(page) + 1)] if len(entries) >= PAGE else []
+
+    return _add_reads(args, "pull-files", lambda _items: [pull_files_read(str(n), 1) for n in args.prs], follow)
+
+
 def _recorded_items(text: str) -> list[int]:
     m = re.search(r"^items: (\[.*\])$", text, re.M)
     if not m:
@@ -707,12 +743,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:

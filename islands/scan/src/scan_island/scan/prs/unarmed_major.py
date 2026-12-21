@@ -6,7 +6,9 @@ The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in 
 no auto-merge request, none of `LEFT_OUT`; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
 unit's place, while the pull request carries an unresolved `blocked-on:` marker — `report unarmed-major-blocked-on
 <owner/repo>#<n> <marker>` (`marker.hold`, tested first), or, once five rides are recorded since the newest `arbitrate`
-event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`. A ride is a comment of the pull request's comments read that has a line starting with an
+event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — last, in the unit's place, while the pull request's state
+fingerprint (`currency.unarmed_fingerprint`) is the one its newest `state-fp:unarmed-major:` marker records —
+`report unarmed-major-debounced <owner/repo>#<n> <hash>`. A ride is a comment of the pull request's comments read that has a line starting with an
 `unarmed-major` dispatch marker, `state-fp:unarmed-major:<hash>` (the island's one marker grammar, `grammar.state_fps`). A read that fails prints
 `UNREADABLE: …` on standard error and the exit is 4 (an unreadable facts file or open list stops the entry before any
 line). Writes nothing to GitHub.
@@ -23,7 +25,7 @@ from ...grammar import events, state_fps
 from ...strict import lacking
 from ...updater import LIST_FIELDS
 from ..__main__ import read_facts
-from . import marker, source
+from . import currency, marker, source
 
 NAME = "unarmed-major"
 RIDES = 5
@@ -50,6 +52,9 @@ def decide(repo: str, pr: dict) -> str:
         return held
     if rides(comments) >= RIDES:
         return f"report {NAME}-rides-exhausted {repo}#{n}"
+    gate = currency.hold(repo, pr, NAME, comments, currency.unarmed_fingerprint)
+    if gate:
+        return gate
     return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
 
@@ -69,7 +74,7 @@ def main(argv: list[str]) -> int:
         except ValueError:
             what = "answered no parseable JSON"
         else:
-            missing = lacking(prs, [review_reflex.OPEN_LIST_ENTRY])
+            missing = lacking(prs, [{**review_reflex.OPEN_LIST_ENTRY, "reviews": currency.REVIEWS}])
             what = f"answered {missing}" if missing else ""
     if what:
         print(f"UNREADABLE: {repo} the open pull request list {what}", file=sys.stderr)
