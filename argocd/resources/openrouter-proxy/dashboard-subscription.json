@@ -16,7 +16,7 @@
     "to": "now"
   },
   "timezone": "browser",
-  "title": "Agent subscriptions \u2014 headroom",
+  "title": "Agent subscriptions — headroom",
   "uid": "claude-subscription",
   "panels": [
     {
@@ -36,7 +36,6 @@
       "id": 1,
       "type": "stat",
       "title": "5h utilization",
-      "description": "Last-seen anthropic-ratelimit-unified-5h-utilization (fraction of the 5-hour window). Dispatch defers at the threshold line.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -54,7 +53,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(anthropic_subscription_utilization{window=\"5h\"})",
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"anthropic\",window=\"5h\"})",
           "instant": true
         }
       ],
@@ -97,7 +96,6 @@
       "id": 2,
       "type": "stat",
       "title": "7d utilization",
-      "description": "Last-seen anthropic-ratelimit-unified-7d-utilization \u2014 the scarce weekly pool.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -115,7 +113,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(anthropic_subscription_utilization{window=\"7d\"})",
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"anthropic\",window=\"7d\"})",
           "instant": true
         }
       ],
@@ -155,69 +153,9 @@
       }
     },
     {
-      "id": 3,
-      "type": "stat",
-      "title": "Header data age",
-      "description": "Age of the rate-limit header snapshot the anthropic gauges derive from \u2014 stale headers mean the utilization stats are lying.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 6,
-        "y": 1
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "min(anthropic_subscription_headers_age_seconds)",
-          "instant": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 3600
-              },
-              {
-                "color": "red",
-                "value": 21600
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
       "id": 4,
       "type": "stat",
-      "title": "Dispatch",
-      "description": "The composite /anthropic-limit verdict the launchers defer on (429 latch OR utilization \u2265 threshold).",
+      "title": "Cooled cells",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -235,27 +173,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(anthropic_subscription_dispatch_limited)",
+          "expr": "max(gateway_cells_cooled{job=\"agent-gateway\",rail=\"anthropic\"})",
           "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "OK",
-                  "color": "green"
-                },
-                "1": {
-                  "text": "DEFERRING",
-                  "color": "red"
-                }
-              }
-            }
-          ],
+          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -264,12 +188,13 @@
                 "value": null
               }
             ]
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "options": {
-        "colorMode": "background",
+        "colorMode": "none",
         "graphMode": "none",
         "reduceOptions": {
           "calcs": [
@@ -281,8 +206,7 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Semaphore (run / max)",
-      "description": "Running subscription-session pods cluster-wide vs SUBSCRIPTION_MAX_RUNNING \u2014 the server-side FU-088 semaphore (ADR-096 P2). No value = pod count unavailable (fail-open).",
+      "title": "Active sessions",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -300,17 +224,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(anthropic_subscription_semaphore_running)",
-          "instant": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(anthropic_subscription_semaphore_max)",
-          "instant": true
+          "expr": "max(gateway_sessions_active{job=\"agent-gateway\",rail=\"anthropic\"})",
+          "instant": true,
+          "legendFormat": "active"
         }
       ],
       "fieldConfig": {
@@ -322,10 +238,6 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 3
               }
             ]
           }
@@ -347,7 +259,6 @@
       "id": 6,
       "type": "stat",
       "title": "429s (24h)",
-      "description": "Upstream 429s the proxy latched on. Counter resets with the proxy pod \u2014 treat as a lower bound.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -365,7 +276,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(anthropic_subscription_429_total[24h]))",
+          "expr": "sum(increase(gateway_requests_total{job=\"agent-gateway\",rail=\"anthropic\",status=\"429\"}[24h])) or vector(0)",
           "instant": true
         }
       ],
@@ -402,7 +313,6 @@
       "id": 7,
       "type": "stat",
       "title": "5h window resets in",
-      "description": "Time until the current 5-hour window resets (utilization drops back to a fresh window).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -420,7 +330,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "clamp_min(max(anthropic_subscription_reset_timestamp_seconds{window=\"5h\"}) - time(), 0)",
+          "expr": "clamp_min(max(gateway_subscription_reset_seconds{job=\"agent-gateway\",rail=\"anthropic\",window=\"5h\"}) - time(), 0)",
           "instant": true
         }
       ],
@@ -452,7 +362,7 @@
     {
       "id": 110,
       "type": "row",
-      "title": "OpenCode Go subscription (cluster + jail metered)",
+      "title": "OpenCode Go subscription",
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -465,8 +375,7 @@
     {
       "id": 122,
       "type": "stat",
-      "title": "Observed Go 429/402s (24h)",
-      "description": "GO_UPSTREAM 429/402 responses the proxy observed on the Go leg (by code) \u2014 the observed-capacity latch's counter (FU-170 leg d). In-memory; resets with the proxy pod \u2014 treat as a lower bound.",
+      "title": "429s (24h)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -484,7 +393,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(router_go_observed_429_total[24h]))",
+          "expr": "sum(increase(gateway_requests_total{job=\"agent-gateway\",rail=\"opencode\",status=\"429\"}[24h])) or vector(0)",
           "instant": true
         }
       ],
@@ -518,75 +427,10 @@
       }
     },
     {
-      "id": 121,
-      "type": "stat",
-      "title": "Observed capacity latch",
-      "description": "1 while the Go rail is latched on an upstream 429/402 from GO_UPSTREAM \u2014 the blind-ledger correction (FU-170 leg d). The self-metered windows read LOW at the real wall; this is the observed ground truth.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 3,
-        "y": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(router_go_capacity_latched)",
-          "instant": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "OK",
-                  "color": "green"
-                },
-                "1": {
-                  "text": "DEFERRING",
-                  "color": "red"
-                }
-              }
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
       "id": 8,
       "type": "stat",
       "title": "Rolling utilization",
-      "description": "The vendor's own reading of the Go account (the gateway's usage poll, gateway_subscription_utilization{rail=\"opencode\"}); the window is the vendor's name, not a span. Not the old proxy's draw estimate \u2014 that is the panels 7d spend (draw) and 30d spend (draw) in this row.",
+      "description": "The vendor's own reading of the Go account (the gateway's usage poll); the window is the vendor's name, not a span.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -647,7 +491,7 @@
       "id": 9,
       "type": "stat",
       "title": "Weekly utilization",
-      "description": "The vendor's own reading of the Go account (the gateway's usage poll, gateway_subscription_utilization{rail=\"opencode\"}); the window is the vendor's name, not a span. Not the old proxy's draw estimate \u2014 that is the panels 7d spend (draw) and 30d spend (draw) in this row.",
+      "description": "The vendor's own reading of the Go account (the gateway's usage poll); the window is the vendor's name, not a span.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -708,7 +552,7 @@
       "id": 10,
       "type": "stat",
       "title": "Monthly utilization",
-      "description": "The vendor's own reading of the Go account (the gateway's usage poll, gateway_subscription_utilization{rail=\"opencode\"}); the window is the vendor's name, not a span. Not the old proxy's draw estimate \u2014 that is the panels 7d spend (draw) and 30d spend (draw) in this row.",
+      "description": "The vendor's own reading of the Go account (the gateway's usage poll); the window is the vendor's name, not a span.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -768,8 +612,7 @@
     {
       "id": 11,
       "type": "stat",
-      "title": "Dispatch",
-      "description": "The composite /anthropic-limit verdict the launchers defer on (429 latch OR utilization \u2265 threshold).",
+      "title": "Cooled cells",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -787,27 +630,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(opencode_subscription_dispatch_limited)",
+          "expr": "max(gateway_cells_cooled{job=\"agent-gateway\",rail=\"opencode\"})",
           "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "OK",
-                  "color": "green"
-                },
-                "1": {
-                  "text": "DEFERRING",
-                  "color": "red"
-                }
-              }
-            }
-          ],
+          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -816,117 +645,14 @@
                 "value": null
               }
             ]
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "options": {
-        "colorMode": "background",
+        "colorMode": "none",
         "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 12,
-      "type": "stat",
-      "title": "7d spend (draw)",
-      "description": "Window draw at list price on raw tokens (badge-halved) \u2014 the number the console meters, not the cache-discounted billed estimate.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 12,
-        "y": 6
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(opencode_subscription_usage_usd{window=\"7d\"})",
-          "instant": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "min": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "blue",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 13,
-      "type": "stat",
-      "title": "30d spend (draw)",
-      "description": "Window draw at list price on raw tokens (badge-halved) \u2014 the number the console meters, not the cache-discounted billed estimate.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 15,
-        "y": 6
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(opencode_subscription_usage_usd{window=\"30d\"})",
-          "instant": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "min": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "blue",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -937,8 +663,7 @@
     {
       "id": 14,
       "type": "stat",
-      "title": "5h window resets in",
-      "description": "From opencode_subscription_reset_timestamp_seconds (gometer's anchored grid \u2014 the same bounds the latch uses).",
+      "title": "Rolling window resets in",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -956,7 +681,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "clamp_min(max(opencode_subscription_reset_timestamp_seconds{window=\"5h\"}) - time(), 0)",
+          "expr": "clamp_min(max(gateway_subscription_reset_seconds{job=\"agent-gateway\",rail=\"opencode\",window=\"rolling\"}) - time(), 0)",
           "instant": true
         }
       ],
@@ -993,7 +718,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 14
+        "y": 19
       },
       "collapsed": false,
       "panels": []
@@ -1001,17 +726,16 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Anthropic utilization by window (dispatch defers at threshold)",
-      "description": "anthropic_subscription_utilization per window vs the per-window deferral threshold the proxy enforces (anthropic_subscription_utilization_threshold; 5h=finish-in-progress guard, 7d=operator weekly headroom). Gaps = no subscription traffic through the proxy (data only refreshes when sessions run).",
+      "title": "Utilization by rail and window (admission defers at the rail's threshold)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 9,
-        "w": 24,
         "x": 0,
-        "y": 15
+        "y": 20,
+        "w": 24,
+        "h": 9
       },
       "targets": [
         {
@@ -1020,17 +744,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (window) (anthropic_subscription_utilization)",
-          "legendFormat": "{{window}}"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max by (window) (anthropic_subscription_utilization_threshold)",
-          "legendFormat": "{{window}} threshold"
+          "expr": "max by (rail, window) (gateway_subscription_utilization{job=\"agent-gateway\"})",
+          "legendFormat": "{{rail}} {{window}}"
         }
       ],
       "fieldConfig": {
@@ -1046,37 +761,7 @@
             "showPoints": "auto"
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "deferral threshold"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "dash": [
-                    8,
-                    8
-                  ],
-                  "fill": "dash"
-                }
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -1091,17 +776,16 @@
     {
       "id": 16,
       "type": "timeseries",
-      "title": "Anthropic dispatch state (1 = deferring) & 429 latch",
-      "description": "When and why batch dispatch was parked.",
+      "title": "Cooled cells by rail",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 6,
-        "w": 24,
         "x": 0,
-        "y": 24
+        "y": 29,
+        "w": 24,
+        "h": 6
       },
       "targets": [
         {
@@ -1110,30 +794,21 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(anthropic_subscription_dispatch_limited)",
-          "legendFormat": "dispatch limited"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(anthropic_subscription_latched)",
-          "legendFormat": "429 latch"
+          "expr": "max by (rail) (gateway_cells_cooled{job=\"agent-gateway\"})",
+          "legendFormat": "{{rail}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "min": 0,
-          "max": 1,
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
             "fillOpacity": 30,
             "lineInterpolation": "stepAfter",
             "spanNulls": false
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
@@ -1148,70 +823,18 @@
       }
     },
     {
-      "id": 17,
-      "type": "timeseries",
-      "title": "Go spend by window (draw USD)",
-      "description": "opencode_subscription_usage_usd per binding window (5h/7d/30d). Metered = cluster-dispatched + jail-pushed (after #438); operator console = spot-check only. No data = no Go spend (honest).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 30
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max by (window) (opencode_subscription_usage_usd)",
-          "legendFormat": "{{window}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": 3600000,
-            "showPoints": "auto"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "noValue": "no data"
-    },
-    {
       "id": 18,
       "type": "timeseries",
-      "title": "Subscription requests by consumer (FU-109 attribution)",
-      "description": "anthropic_requests_total rate per ref-derived consumer (the session secret name) \u2014 a stalled window is attributable at a glance: who was burning the pool. In-memory counter; a proxy roll restarts it (rate() copes).",
+      "title": "Anthropic requests per second by role (real traffic)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 7,
-        "w": 24,
         "x": 0,
-        "y": 37
+        "y": 35,
+        "w": 24,
+        "h": 7
       },
       "targets": [
         {
@@ -1220,8 +843,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (consumer) (rate(anthropic_requests_total[10m]))",
-          "legendFormat": "{{consumer}}"
+          "expr": "sum by (role) (rate(gateway_requests_total{job=\"agent-gateway\",rail=\"anthropic\",traffic=\"real\"}[10m]))",
+          "legendFormat": "{{role}}"
         }
       ],
       "fieldConfig": {
@@ -1253,8 +876,7 @@
     {
       "id": 19,
       "type": "stat",
-      "title": "Semaphore (run / max)",
-      "description": "FU-170(a): running Go-rail rides (pods labeled rail=opencode-go) vs OPENCODE_MAX_RUNNING; composed into /opencode-limit limited server-side.",
+      "title": "Active sessions",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1272,17 +894,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(opencode_subscription_semaphore_running)",
-          "instant": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(opencode_subscription_semaphore_max)",
-          "instant": true
+          "expr": "max(gateway_sessions_active{job=\"agent-gateway\",rail=\"opencode\"})",
+          "instant": true,
+          "legendFormat": "active"
         }
       ],
       "fieldConfig": {
@@ -1294,10 +908,6 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 3
               }
             ]
           }
@@ -1313,6 +923,251 @@
           ]
         },
         "textMode": "value_and_name"
+      }
+    },
+    {
+      "id": 130,
+      "type": "row",
+      "title": "Codex subscription",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 131,
+      "type": "stat",
+      "title": "5h utilization",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"codex\",window=\"5h\"})",
+          "legendFormat": "5h",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 132,
+      "type": "stat",
+      "title": "7d utilization",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 3,
+        "y": 15,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(gateway_subscription_utilization{job=\"agent-gateway\",rail=\"codex\",window=\"7d\"})",
+          "legendFormat": "7d",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 133,
+      "type": "stat",
+      "title": "Cooled cells",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 15,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(gateway_cells_cooled{job=\"agent-gateway\",rail=\"codex\"})",
+          "legendFormat": "cooled",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 134,
+      "type": "stat",
+      "title": "429s (24h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(gateway_requests_total{job=\"agent-gateway\",rail=\"codex\",status=\"429\"}[24h])) or vector(0)",
+          "legendFormat": "429s",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 135,
+      "type": "stat",
+      "title": "5h window resets in",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 15,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "clamp_min(max(gateway_subscription_reset_seconds{job=\"agent-gateway\",rail=\"codex\",window=\"5h\"}) - time(), 0)",
+          "legendFormat": "resets in",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 136,
+      "type": "stat",
+      "title": "Active sessions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 21,
+        "y": 15,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(gateway_sessions_active{job=\"agent-gateway\",rail=\"codex\"})",
+          "legendFormat": "active",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 190,
+      "type": "table",
+      "title": "Firing alerts — the gateway and the agent loop",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (alertname, severity) (ALERTS{alertstate=\"firing\",alertname=~\"Gateway.*|GoRailCredentialRejected|GoCatalog.*|GoUsagePoll.*|TierEvidenceStale|OpenRouterCatalog.*|CodexUsagePoll.*|Agent.*|DispatchClauseStorm|Intake.*|IslandIntake.*|RetroReportOverdue|ScanIsland.*|CiDispatchStalled|WorkerPrNoActorStalled|ResponderTriageBudgetExhausted|SubscriptionDispatchLimited|RouterRun.*\"})",
+          "legendFormat": "",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
       }
     }
   ],
