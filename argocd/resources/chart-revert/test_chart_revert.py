@@ -393,8 +393,24 @@ class ImageRunner(FakeRunner):
                 f"  # agent-base\n  - {{ name: {BASE_REF}, newTag: 2026.12.7-g8adf6c117731.145 }}\n")
 
 
+def wf(name, phase, started, finished=None):
+    return {"metadata": {"name": name}, "status": {"phase": phase, "startedAt": started, "finishedAt": finished}}
+
+
+def argo_list(*items):
+    """The Argo server's list answer under the receiver's `fields=` filter (shape read live
+    2026-12-21: `metadata` always present, `items` null when the namespace has none)."""
+    return ok_json({"metadata": {"resourceVersion": "1"}, "items": list(items) or None})
+
+
+ARGO = "curl -sSf"
 IMG_HAPPY = {
     "gh pr list": ok_json([pr_img(), pr(3041, "2026-10-30T19:00:00Z", files=("docs/x.md",))]),
+    # Failures that ran the NEW tag: both started after #3040 merged (18:37:21Z) and the second after
+    # the agent-base pin in test_agent_base_pin… (19:10Z); both finished inside the alert's 1 h
+    # range ending NOW_IMG (19:40Z) → counted.
+    ARGO: argo_list(wf("switchboard-a", "Failed", "2026-10-30T18:50:00Z", "2026-10-30T19:00:00Z"),
+                    wf("update-pr-branch-cron-b", "Error", "2026-10-30T19:15:00Z", "2026-10-30T19:25:00Z")),
     "git -c http.extraHeader=Authorization: Basic": (2, "", ""),
     "gh api repos/teststuffstash/homelab/commits/" + ISHA: ok_json({"files": COMMIT_3040}),
     "gh pr create": (0, "https://github.com/teststuffstash/homelab/pull/3060\n", ""),
@@ -430,6 +446,7 @@ class ImageHandleAlert(unittest.TestCase):
         now = datetime(2026, 10, 17, 17, 31, tzinfo=timezone.utc)
         self.assertEqual(cr.handle_alert(alert_img(), r, now=now, workdir="/tmp/x")[0], "no_candidate")
         self.assertFalse(any(c[:2] == ["git", "clone"] for c in r.calls))
+        self.assertFalse(any(c[0] == "curl" for c in r.calls))  # no pin in the window → no Argo read
 
     def test_non_pin_merge_to_the_pin_file_stays_human(self):
         # #3004 (island intake) edited the kustomization's resources: list — not a pin
@@ -466,6 +483,159 @@ class ImageHandleAlert(unittest.TestCase):
         with self.assertRaises(cr.Outcome) as cm:
             cr.classify_image_commit(old, IMG)
         self.assertEqual(cm.exception.outcome, "not_pin_only")
+
+
+# ── the onset legs (operator ruling 2026-12-21; Part 7 §Onset) ───────────────────────────────
+# Two REAL false positives. Expected outcomes come from the ruling, not from running the code:
+# (1) a pin is a candidate only if a counted Failed/Error workflow in the alert's namespace STARTED
+# after its merge; (2) a pin whose removed and added tags share the `-g<hex>` source is no candidate.
+# Each real case fails BOTH legs; the leg-alone cases below swap one input to show each leg alone
+# refuses, and the positive case flips both to show the predicate still reverts.
+def coord_commit(old, new):
+    """A coordinator deploy-pin squash commit in #4742/#4553's real file set (gh api
+    repos/teststuffstash/homelab/commits/{f38bdfb0,d5b27497}: the Component's pin line, images.env,
+    composition.yaml ×4, gc-mirrors.yaml) with `old` → `new`."""
+    def hunk(fmt):
+        return f"@@ -1,3 +1,3 @@\n context\n-{fmt.format(old)}\n+{fmt.format(new)}\n context"
+    return [
+        {"filename": KUST, "patch": hunk("  - {{ name: " + REF + ", newTag: {} }}")},
+        {"filename": ENVF, "patch": hunk("AGENT_COORDINATOR_IMAGE=" + REF + ":{}")},
+        {"filename": "argocd/resources/agentstack/composition.yaml",
+         "patch": "\n".join([hunk("                      image: " + REF + ":{}")] * 4)},
+        {"filename": "argocd/resources/registry-cache/gc-mirrors.yaml", "patch": hunk("              image: " + REF + ":{}")},
+    ]
+
+
+# #4744 (2026-12-21) reverted #4742. #4742 merged 10:50:13Z, tags 2026.12.17 → 2026.12.21, both
+# built from g32a74e77f0b7; the alert fired 10:51:02Z. Its counted failures, from the Argo server's
+# list read 2026-12-21: switchboard-9khqr 09:58:34Z→10:09:01Z, automerge-stamp-cron-1797849000
+# 10:30:03Z→10:40:12Z, and one more that ended 10:41Z (gone by the read; its start is set to the
+# latest it can be, 10:41:00Z — still before the merge). A Running workflow started after the merge
+# is not a counted failure.
+SHA_4742 = "f38bdfb0b7e7817a87d8ccdace0f3c4a93992b0a"
+TAGS_4742 = ("2026.12.17-g32a74e77f0b7", "2026.12.21-g32a74e77f0b7")
+FAILS_4744 = [wf("switchboard-9khqr", "Failed", "2026-12-21T09:58:34Z", "2026-12-21T10:09:01Z"),
+              wf("automerge-stamp-cron-1797849000", "Failed", "2026-12-21T10:30:03Z", "2026-12-21T10:40:12Z"),
+              wf("third-1041", "Error", "2026-12-21T10:41:00Z", "2026-12-21T10:41:30Z"),
+              wf("update-pr-edge-run", "Running", "2026-12-21T10:51:00Z")]
+NOW_4744 = datetime(2026, 12, 21, 10, 51, 30, tzinfo=timezone.utc)
+
+# #4558 (2026-12-14) reverted #4553. #4553 merged 21:11:16Z, tags 2026.12.10 → 2026.12.14, both from
+# gbefda72bb36c; the alert fired 21:21:02Z. Counted failures finished 21:01–21:10Z: the cron runs'
+# start is their schedule (1797282000 = 21:00:00Z, the controller starts within seconds), the edge
+# run's start is set to 20:54Z (any start ≤ its 21:04Z finish is before the merge).
+SHA_4553 = "d5b27497c6e978ec98220c44766b50e6b86590e3"
+TAGS_4553 = ("2026.12.10-gbefda72bb36c", "2026.12.14-gbefda72bb36c")
+FAILS_4558 = [wf("specs-review-1797282000", "Failed", "2026-12-14T21:00:00Z", "2026-12-14T21:01:00Z"),
+              wf("automerge-stamp-edge-fpc7p", "Failed", "2026-12-14T20:54:00Z", "2026-12-14T21:04:00Z"),
+              wf("retro-activity-collect-1797282000", "Failed", "2026-12-14T21:00:03Z", "2026-12-14T21:10:00Z"),
+              wf("ledger-reflex-1797282000", "Error", "2026-12-14T21:00:00Z", "2026-12-14T21:10:00Z")]
+NOW_4558 = datetime(2026, 12, 14, 21, 21, 30, tzinfo=timezone.utc)
+
+
+def onset_script(number, merged, sha, tags, fails):
+    return {
+        "gh pr list": ok_json([pr_img(number, merged, oid=sha)]),
+        "git -c http.extraHeader=Authorization: Basic": (2, "", ""),
+        "gh api repos/teststuffstash/homelab/commits/" + sha: ok_json({"files": coord_commit(*tags)}),
+        ARGO: argo_list(*fails),
+        "gh pr create": (0, "https://github.com/teststuffstash/homelab/pull/4999\n", ""),
+    }
+
+
+class OnsetUnits(unittest.TestCase):
+    def test_tag_source_is_pin_only_lints(self):
+        # scripts/pin-only-lint.sh coord_source: the last -g<7+ hex>, else the tag itself
+        self.assertEqual(cr.tag_source("2026.12.21-g32a74e77f0b7"), "g32a74e77f0b7")
+        self.assertEqual(cr.tag_source("2026.12.7-g8adf6c117731.145"), "g8adf6c117731")
+        self.assertEqual(cr.tag_source("2026.9.25"), "2026.9.25")
+
+    def test_same_source_rebuild(self):
+        self.assertTrue(cr.same_source_rebuild(coord_commit(*TAGS_4742), IMG))
+        self.assertTrue(cr.same_source_rebuild(coord_commit(*TAGS_4553), IMG))
+        self.assertFalse(cr.same_source_rebuild(COMMIT_3040, IMG))  # g950b7f0b8201 → g4944d7039514
+        self.assertFalse(cr.same_source_rebuild([{"filename": KUST, "patch": "@@ -1 +1 @@\n-a\n+b"}], IMG))
+
+    def test_counted_failure_starts(self):
+        # range = the rule's [1h] ending now: switchboard-9khqr (10:09) and the two later ones count;
+        # Running is not a failure; one that ended 09:50 is outside the range; Succeeded never counts.
+        wfs = FAILS_4744 + [wf("old", "Failed", "2026-12-21T09:40:00Z", "2026-12-21T09:50:00Z"),
+                            wf("ok", "Succeeded", "2026-12-21T10:51:00Z", "2026-12-21T10:51:20Z"), "junk"]
+        self.assertEqual(sorted(cr.counted_failure_starts(wfs, NOW_4744)),
+                         ["2026-12-21T09:58:34Z", "2026-12-21T10:30:03Z", "2026-12-21T10:41:00Z"])
+
+    def test_argo_read_fails_closed(self):
+        ns = "agent-coordinator"
+        self.assertEqual(cr.argo_workflows(FakeRunner({ARGO: argo_list()}), ns), [])
+        for bad in [(7, "", "connection refused"), (0, "not json", ""), (0, '{"items": []}', "")]:
+            with self.assertRaises(cr.RunError):
+                cr.argo_workflows(FakeRunner({ARGO: bad}), ns)
+        for bad_ns in (None, "", "a/b", "../x"):
+            with self.assertRaises(cr.RunError):
+                cr.argo_workflows(FakeRunner({ARGO: argo_list()}), bad_ns)
+        r = FakeRunner({ARGO: argo_list()})
+        cr.argo_workflows(r, ns, "http://argo:2746")
+        self.assertTrue(r.calls[0][-1].startswith("http://argo:2746/api/v1/workflows/agent-coordinator?fields="))
+
+
+class OnsetHandleAlert(unittest.TestCase):
+    def run_case(self, script, master_pin, now):
+        r = ImageRunner(script, master_pin=master_pin)
+        return cr.handle_alert(alert_img(), r, now=now, workdir="/tmp/x"), r
+
+    def test_4744_is_no_longer_reverted(self):
+        (outcome, reason), r = self.run_case(onset_script(4742, "2026-12-21T10:50:13Z", SHA_4742, TAGS_4742, FAILS_4744),
+                                             TAGS_4742[1], NOW_4744)
+        self.assertEqual(outcome, "no_candidate", reason)
+        self.assertFalse(any(c[:2] == ["git", "clone"] for c in r.calls))
+        self.assertFalse(any(c[:3] == ["gh", "pr", "create"] for c in r.calls))
+
+    def test_4558_is_no_longer_reverted(self):
+        (outcome, reason), r = self.run_case(onset_script(4553, "2026-12-14T21:11:16Z", SHA_4553, TAGS_4553, FAILS_4558),
+                                             TAGS_4553[1], NOW_4558)
+        self.assertEqual(outcome, "no_candidate", reason)
+        self.assertFalse(any(c[:2] == ["git", "clone"] for c in r.calls))
+
+    def test_onset_leg_alone(self):
+        # #4744's timestamps, tags from DIFFERENT sources: every counted failure still started
+        # before the merge → no candidate (leg 1 refuses on its own)
+        tags = ("2026.12.17-gaaaaaaaaaaaa", "2026.12.21-g32a74e77f0b7")
+        (outcome, reason), _ = self.run_case(onset_script(4742, "2026-12-21T10:50:13Z", SHA_4742, tags, FAILS_4744),
+                                             tags[1], NOW_4744)
+        self.assertEqual(outcome, "no_candidate", reason)
+
+    def test_source_leg_alone(self):
+        # #4742's same-source tags, plus a counted failure that STARTED after the merge (10:50:30Z →
+        # 10:51:10Z): leg 1 passes, the same-source rebuild still refuses (leg 2 on its own)
+        fails = FAILS_4744 + [wf("switchboard-late", "Failed", "2026-12-21T10:50:30Z", "2026-12-21T10:51:10Z")]
+        (outcome, reason), _ = self.run_case(onset_script(4742, "2026-12-21T10:50:13Z", SHA_4742, TAGS_4742, fails),
+                                             TAGS_4742[1], NOW_4744)
+        self.assertEqual(outcome, "no_candidate", reason)
+
+    def test_pin_before_new_image_failures_from_a_new_source_still_reverts(self):
+        # The positive case: same clock as #4744, a pin from a NEW source, and a counted failure that
+        # started after the merge (it ran the new image) → reverted to the removed tag.
+        tags = ("2026.12.17-gaaaaaaaaaaaa", "2026.12.21-g32a74e77f0b7")
+        fails = FAILS_4744 + [wf("switchboard-late", "Failed", "2026-12-21T10:50:30Z", "2026-12-21T10:51:10Z")]
+        (outcome, reason), r = self.run_case(onset_script(4742, "2026-12-21T10:50:13Z", SHA_4742, tags, fails),
+                                             tags[1], NOW_4744)
+        self.assertEqual(outcome, "reverted", reason)
+        joined = [" ".join(c) for c in r.calls]
+        self.assertIn(f"git revert --no-edit {SHA_4742}", joined)
+        create = next(c for c in r.calls if c[:3] == ["gh", "pr", "create"])
+        self.assertEqual(create[create.index("--title") + 1],
+                         f"revert: agent-coordinator image {tags[1]} → {tags[0]} (AgentLoopWorkflowsFailing)")
+        self.assertEqual(sum(c[0] == "curl" for c in r.calls), 1)  # one Argo read per alert
+
+    def test_unreadable_argo_or_no_namespace_is_error(self):
+        s = onset_script(4742, "2026-12-21T10:50:13Z", SHA_4742, TAGS_4742, FAILS_4744)
+        s[ARGO] = (7, "", "Failed to connect")
+        (outcome, _), r = self.run_case(s, TAGS_4742[1], NOW_4744)
+        self.assertEqual(outcome, "error")
+        self.assertFalse(any(c[:2] == ["git", "clone"] for c in r.calls))
+        r = ImageRunner(onset_script(4742, "2026-12-21T10:50:13Z", SHA_4742, TAGS_4742, FAILS_4744), master_pin=TAGS_4742[1])
+        a = alert(name="AgentLoopWorkflowsFailing")  # no exported_namespace label
+        self.assertEqual(cr.handle_alert(a, r, now=NOW_4744, workdir="/tmp/x")[0], "error")
 
 
 if __name__ == "__main__":

@@ -47,6 +47,10 @@ spec:
             # Only bumps merged within this window are revert candidates — the same window as the
             # chain's workflow-pin-revert; a controller silent a day after a merge is an incident.
             - { name: REVERT_WINDOW_MIN, value: "120" }
+            # The image target's onset read (Part 7, 2026-12-21): the alert namespace's workflow list
+            # from the Argo server's API — `server` auth mode (argocd/platform/argo-workflows.yaml),
+            # so no credential and no kubectl; an unreadable list fails closed (no revert).
+            - { name: ARGO_SERVER, value: "http://argo-workflows-server.argo.svc:2746" }
             - { name: GH_TOKEN_FILE, value: "/var/run/coordinator-git/GH_TOKEN" }
             - { name: WORKDIR, value: "/work" }
             - { name: HOME, value: "/work/home" }
