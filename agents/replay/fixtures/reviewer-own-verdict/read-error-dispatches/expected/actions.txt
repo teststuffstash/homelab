@@ -1,4 +1,6 @@
 CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+CALL gh api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { p42: pullRequest(number: 42) { number lastEditedAt } } } -f owner=teststuffstash -f name=test-project
 OUT REACHED: past-own-verdict-gate
 ERR WARN: head-sha probe failed — timestamp pod name (idempotency belts: pod-label check + STEP-0 only)
+ERR WARN [teststuffstash/test-project] lastEditedAt GraphQL read failed — body-edit re-review leg degraded to the commit-time rule this tick: gh: graphql read failed (the world holds no gh/graphql-last-edited.json)
 RC 0

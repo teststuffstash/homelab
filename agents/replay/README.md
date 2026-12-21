@@ -575,6 +575,8 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-mcp-prep/absent` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/present` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-optout/reviewer-optout` | suite | - | `-` | - |
+| `reviewer-own-verdict/approved-then-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/cr-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/cr-edit-approved-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/cr-edit-cr-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/dismissed-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
@@ -584,6 +586,7 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-own-verdict/own-cr-at-head-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/own-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/own-cr-edited-before-verdict-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/probe-unreadable-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/read-error-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/two-live-own-verdicts-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/verdict-before-new-commit-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
