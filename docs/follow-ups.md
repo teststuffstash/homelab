@@ -549,9 +549,7 @@ the block needs pruning, not more headings.
       sandbox pods; hostAliases delete the upstream fallback) live in
       [`patterns/python-stack.md`](patterns/python-stack.md) §caches. **Next:** measure what the
       bypass costs (wheel bytes/ride × rides/week) before spending anything — operator decision. Also decides jail-cluster
-      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413.
-      CI leg DONE 2026-12-21 (#4758): ARC runners set the npm + pip caches; locked wheels there come from `arc-uv-cache`,
-      so what a transparent cache would still save on CI is the first fetch after a lock bump.
+      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413. CI leg done 12-21 (#4758, same doc).
 
 - [ ] **FU-197** — **manifest-lint fetches every kubeconform schema from raw.githubusercontent.com
       on each CI run — uncached, so a GitHub-raw hiccup reds the required check.** Bit PR#1099
