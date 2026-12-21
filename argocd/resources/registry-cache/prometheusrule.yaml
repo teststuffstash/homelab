@@ -123,23 +123,31 @@ spec:
         # meta ruling that closed #241 named the ONLY trigger worth paging on, quoted here as the
         # evidence: "If the repair COUNT ever jumps by an order of magnitude, that is a new
         # investigation, not this one." Baseline 1, observed routine max 9 → an order-of-magnitude
-        # jump is the ≥10 region, so this fires only at `> 9`.
+        # jump is the ≥10 region, so this fired at `> 9` from #479 until 2026-12-21 (now `> 29`, below).
         # COUNT DISTINCT BLOBS, NOT LINKS (2026-10-11): mirror-ghcr repaired 15 links and fired, but
         # 14 of them were the same 7 base layers linked from two repositories (cloudnative-pg +
         # gha-runner-scale-set-controller) — one vacuum of shared layers, every blob re-served 200
         # with full bytes on the next read, no wipe, no pull failures. The link count grows with how
         # many cached images share a layer, which is not what #241's "order of magnitude" meant; the
-        # #479 baseline still holds on blobs (08-16's 9 were all in one repo, so 9 links = 9 blobs).
+        # #479 baseline held on blobs then (08-16's 9 were all in one repo, so 9 links = 9 blobs).
         # store-maintenance.yaml pushes both; the links gauge stays for the repair-work view.
         # Until a mirror's next restart pushes the blob gauge (weekly via gc-mirrors) its series is
         # absent and this alert is silent for it — the old link reading is not carried over.
+        # THRESHOLD `> 29` (2026-12-21, island intake on dig finding
+        # dig-2026-12-21/dig-r1-20261221T033005Z/finding-1): the `> 9` line sat inside the weekly
+        # readings. Distinct blobs per weekly restart, mirror-docker-io: 10-18=14, 10-25=5, 11-01=0,
+        # 11-08=11, 11-22=4, 11-29=8, 12-06=1, 12-13=0, 12-20=13 (11-15 was not read); mirror-ghcr:
+        # 10-18=0, 11-01=0, 11-08=2, 11-22=0, 11-29=8, 12-06=7, 12-13=0, 12-20=11 (10-25 and 11-15
+        # were not read). The four readings over 9 (14, 11, 13, 11) each got a dig, and each dig
+        # found shared layers, no wipe and no burst of pull failures. 30 is twice the largest
+        # reading on record (14), rounded up.
         # ⚠ THE GAUGE IS LATCHED, NOT A RATE: store-maintenance.yaml pushes
         # registry_mirror_dangling_blobs_missing once per mirror restart and it only resets at the
-        # next rollout, so the threshold is a comparison on the latched value (`> 9`), never
+        # next rollout, so the threshold is a comparison on the latched value (`> 29`), never
         # increase()/rate() over a window — a rate would be a different alert. Behaviour pinned in
         # dangling-links.promtool-test.
         - alert: RegistryMirrorDanglingLinks
-          expr: registry_mirror_dangling_blobs_missing > 9
+          expr: registry_mirror_dangling_blobs_missing > 29
           for: 5m
           labels:
             severity: warning
@@ -147,7 +155,7 @@ spec:
             triage: dig
           annotations:
             summary: "{{ $labels.mirror }} had {{ $value }} distinct missing layer blob(s) behind dangling links repaired at last restart"
-            description: "A repository layer link pointed at a blob that was missing or zero-length — the homelab#116 failure, where the mirror answers HTTP 200 with 0 bytes for a live layer and BuildKit reports 'short read: expected N bytes but got 0'. The links were unlinked so the next pull re-fetches from upstream. The producer is IDENTIFIED as of homelab#240: the REGISTRY_PROXY_TTL scheduler vacuums an expiring blob out of the global content-addressed store without a cross-repo refcount, so any OTHER repository sharing that blob is left holding a link to nothing. Since #240 disabled the in-memory blob-descriptor cache, such a link is self-healing (the Stat misses on disk and the proxy re-fetches), so counts of 1–9 distinct blobs here are now EXPECTED HOUSEKEEPING rather than an outage and stay silent — this alert fires only at ≥10 (the order-of-magnitude jump #241 reserved for a new investigation), and even then check first whether it is paired with actual pull failures (registry_http_requests_total{code=~\"5..\",handler=\"blob\"} — a WAN outage produces those without any dangling link). The init log's DANGLING lines name repository + digest; registry_mirror_dangling_links_repaired is the per-repository repair count. Still check the store-maintenance init log for a wipe, which produces no dangling links at all and would mean a different cause."
+            description: "At its last restart the store-maintenance init of {{ $labels.mirror }} found {{ $value }} distinct layer blobs missing or zero-length behind repository links, and unlinked those links so the next pull re-fetches from upstream. The gauge is pushed once per restart and keeps its value until the next one (the weekly gc-mirrors run, Sunday 04:00 UTC), so this alert stays firing until then. The weekly readings on record from 2026-10-18 to 2026-12-20 run 0–14 (the 2026-11-15 restart was not read), with no wipe and no burst of pull failures beside them; this alert fires at 30 or more. Check: (1) blob pull failures on the mirror, registry_http_requests_total{code=~\"5..\",handler=\"blob\"}; (2) the store-maintenance init log (Loki tenant registry-cache, container store-maintenance): its DANGLING lines name repository and digest, and a WIPE line is a different event; (3) registry_mirror_dangling_links_repaired for the link count. History: homelab#116, homelab#240, homelab#241, homelab#479."
         # The store now reclaims by WIPING when full rather than by selective deletion. A wipe is
         # correct but not free — it forces a cold re-pull herd, which is what left the abandoned
         # _uploads debris in #80. Frequent wipes therefore mean the PVC is undersized, not that
