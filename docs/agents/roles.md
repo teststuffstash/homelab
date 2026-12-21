@@ -207,7 +207,8 @@ never harder posture on quiet ones.
   prober session, harness claude, the gateway's model); a refusal falls the tick back to the pod's
   old-proxy env until the old proxy retires. The
   brief's artifacts (`PROBE_ARTIFACTS`) upload beside the report. no git/cluster writes by construction (operator ruling 2026-08-30). A feedback row filed through a stack's own MCP is a report into that stack's product sink — not a write to git or the cluster. Still
-  missing: the post-deploy sync-succeeded edge, 🌱 issue filing, (endpoint, digest) keying —
+  missing: the post-deploy sync-succeeded edge, 🌱 issue filing (interim reader: the seat's
+  [`/probe-read`](../../.claude/skills/probe-read/SKILL.md), scored in [`spikes/probe-read.md`](../spikes/probe-read.md)), (endpoint, digest) keying —
   and every stack brief but the platform's (`homelab/.agents/probe.md`, #835 — belt-gap
   framing: report what is broken AND unalerted; content shape still awaits the ≥2-projects
   rule). Detection belts stack: FU-099 blackbox (seconds, dumb) → prober (minutes,

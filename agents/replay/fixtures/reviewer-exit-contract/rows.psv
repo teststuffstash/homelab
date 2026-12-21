@@ -33,3 +33,9 @@ verdict-dropped-recorded                    | clean |                           
 # a verdict submitted after the edit is the terminal and rings the doorbell.
 reopened-no-new-verdict                     | clean | gh/pr-view-42.json @ patches/reopened-earlier-verdict.jq | RC=0 REVIEW_VERDICT_FLOOR=2026-08-18T18:30:00Z | no-terminal-green |
 reopened-new-verdict                        | clean | gh/pr-view-42.json @ patches/reopened-new-verdict.jq     | RC=0 REVIEW_VERDICT_FLOOR=2026-08-18T18:30:00Z | live-verdict      |
+# homelab#4703, the aside under a floor: on a body-edit re-review (REVIEW_VERDICT_FLOOR set) an own
+# standing-aside at the content commit is the terminal only when created at or after the floor. An
+# aside from before the body edit (18:10Z < 18:30Z) is an earlier session's — no terminal, FINAL=10;
+# the mirror row's aside (18:40Z) is this session's and greens. No floor = unchanged (the rows above).
+reopened-aside-before-floor                 | clean | gh/pr-view-42.json @ patches/reopened-aside-before-floor.jq | RC=0 REVIEW_VERDICT_FLOOR=2026-08-18T18:30:00Z | no-terminal-green |
+reopened-aside-after-floor                  | clean | gh/pr-view-42.json @ patches/reopened-aside-after-floor.jq  | RC=0 REVIEW_VERDICT_FLOOR=2026-08-18T18:30:00Z | standing-aside    |

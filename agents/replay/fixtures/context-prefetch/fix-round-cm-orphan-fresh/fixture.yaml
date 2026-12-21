@@ -1,0 +1,14 @@
+# homelab#4712 — fix round, ConfigMap create refused AlreadyExists, same-key pod absent, the existing ConfigMap
+# carries NO Pod ownerReference and its creationTimestamp is YOUNGER than PF_CM_ORPHAN_AGE_S (the world answers
+# 2099-01-01T00:00:00Z, so its age is negative on any run date): a CONCURRENT launcher's fresh bundle (the owner
+# is patched on only after pod-create). The launcher must delete nothing and retry nothing; the run takes the
+# argv fallback and its fallback line names AlreadyExists. Context = ../fix-round.
+name: context-prefetch/fix-round-cm-orphan-fresh
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:context-prefetch
+  - file:post.sh
+env:
+  - STUB_KUBECTL_create=alreadyexists

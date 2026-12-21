@@ -166,6 +166,9 @@ transitions:
       - agents/replay/fixtures/reviewer-own-verdict/last-edited-unread-skips
       - agents/replay/fixtures/reviewer-own-verdict/cr-edit-approved-skips
       - agents/replay/fixtures/reviewer-own-verdict/cr-edit-cr-skips
+      - agents/replay/fixtures/reviewer-own-verdict/probe-unreadable-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/approved-then-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/cr-cr-body-edited-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane
@@ -211,10 +214,11 @@ transitions:
           exit 0), UNLESS the newest one is CHANGES_REQUESTED and the PR body was edited after it
           (homelab#4679: the body-edit leg of MP-T04 — then one log line and the dispatch goes
           through; lastEditedAt is one GraphQL read by agents/pr-last-edited.sh, made only under a
-          live own CHANGES_REQUESTED; unread re-opens nothing). An EARLIER live own verdict left
+          live own CHANGES_REQUESTED or an unreadable probe; unread re-opens nothing). An EARLIER live own verdict left
           unanswered (an APPROVED, or a CHANGES_REQUESTED the body was not edited after) falls
           through so STEP-0's ANOMALY arm still trips the breaker; an unreadable probe fails OPEN
-          (STEP-0 stays the belt). It reads the currency probe's JSON (widened to reviews,commits).
+          (STEP-0 stays the belt; the one lastEditedAt read is still attempted and handed to STEP-0 —
+          homelab#4703). It reads the currency probe's JSON (widened to reviews,commits).
           Born of PR#4673: a body-edit re-pick (MP-T04) dispatched 8 sessions in 07:15→09:00Z that
           all stood aside at STEP-0"
         anchor: { file: agents/reviewer-session.sh, pattern: "THE OWN-VERDICT GATE" }
