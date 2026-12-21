@@ -29,12 +29,13 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
 from . import rails
-from .config import model_matches, wire_model
+from .config import matched_model, wire_model
 from .credentials import CredentialTransient, CredentialUnresolved
 from .metrics import Metrics
 from .providers import UNATTRIBUTED, Endpoint, attribute, limit_source, pin, provider_error
 from .sessions import STORE_RETRY_AFTER, SessionService, error
 from .store import Session, Usage
+from .wire import RELAY_HEADER, WireRecorder
 
 log = logging.getLogger("gateway.proxy")
 
@@ -193,7 +194,8 @@ def parse_usage(body: bytes, streaming: bool) -> Usage:
 
 class Proxy:
     def __init__(self, sessions: SessionService, metrics: Metrics, upstreams: dict[str, str],
-                 client: httpx.AsyncClient):
+                 client: httpx.AsyncClient, wire: WireRecorder | None = None):
+        self.wire = wire
         self.sessions = sessions
         self.metrics = metrics
         self.upstreams = upstreams
@@ -218,6 +220,7 @@ class Proxy:
             return error(501, "dialect-unsupported-on-rail", f"rail {row.rail} does not serve the {dialect} dialect")
         body: bytes | None = None
         streaming = False
+        relayed_as = row.model  # the policy model this call rides as (a side model when the body names one)
         if request.method == "POST":
             raw = await request.body()
             try:
@@ -233,9 +236,9 @@ class Proxy:
             if asked is None:
                 doc["model"] = wire
                 body = json.dumps(doc, separators=(",", ":")).encode()
-            elif not isinstance(asked, str) or not model_matches(
+            elif not isinstance(asked, str) or (relayed_as := matched_model(
                 row.rail, row.model, asked, self.sessions.policy.rails[row.rail].side_models
-            ):
+            )) is None:
                 log.warning("model-not-session: session=%s asked=%s session_model=%s", row.id, asked, row.model)
                 self.metrics.request(row.rail, dialect, 403, role=row.role, stack=row.stack)
                 return error(403, "model-not-session", f"this session rides {row.model}")
@@ -379,6 +382,8 @@ class Proxy:
             return error(424, "upstream-auth", f"rail {row.rail} rejected the gateway's credential (upstream {status}) — not retryable")
         note += self._side("a capacity observation", "", self.sessions.capacity.observe, row.rail, status, resp.headers,
                            self.sessions.clock(), model=row.model, credential=credential, provider=provider)
+        if row.rail == "anthropic" and status == 200 and self.wire is not None:
+            self.wire.record_relayed(wire_model(row.rail, relayed_as), url, status, resp.headers.get(RELAY_HEADER))
         out_headers = rails.response_headers(resp.headers.multi_items())
         if status == 429 and "retry-after" not in {k.lower() for k in out_headers}:
             out_headers["retry-after"] = DEFAULT_RETRY_AFTER

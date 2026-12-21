@@ -56,7 +56,11 @@ SOURCES: dict[str, str] = {
 CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization", "x-api-key", "api-key", "cookie",
                                 "chatgpt-account-id", "openai-organization"})
 DEFAULT_MAX_BYTES = 1_048_576
+DEFAULT_RELAY_MIN_S = 300.0
 MAX_DEPTH = 64
+# GW-WIRE-RECORD §a relayed answer's header: the recorder's own source family, `anthropic-usage-scopes-<model>`.
+RELAY_PREFIX = "anthropic-usage-scopes-"
+RELAY_HEADER = "anthropic-ratelimit-unified-usage-scopes"
 
 
 def sanitise(value, depth: int = 0, keep: frozenset[str] = frozenset(), key: str | None = None,
@@ -85,8 +89,10 @@ def _json(value) -> bytes:
 
 class WireRecorder:
     def __init__(self, store: Store, clock, max_bytes: int = DEFAULT_MAX_BYTES, secrets: Iterable[str] = (),
-                 declarations: Declarations | None = None):
+                 declarations: Declarations | None = None, relay_min_s: float = DEFAULT_RELAY_MIN_S):
         self.store, self.clock, self.max_bytes = store, clock, max_bytes
+        self.relay_min_s = relay_min_s
+        self._relay_last: dict[str, float] = {}  # this process's own span: each source's last write, in memory
         self.secrets = [s for s in secrets if s]
         self.declarations = declarations or Declarations()
         # A declared probe is an account source by construction; the registry is per recorder, never the module's.
@@ -105,6 +111,34 @@ class WireRecorder:
             self._record(source, url, status, body, sent_headers, content_type, truncated, secrets, account_id)
         except Exception:  # noqa: BLE001 — the recorder never takes a read down
             log.exception("wire: recording %s failed", source)
+
+    def record_relayed(self, model: str, url: str, status: int, header_value: str | None) -> None:
+        """A relayed anthropic answer's usage-scopes header (GW-WIRE-RECORD): `model` is the policy model the call was
+        relayed as, `claude/` prefix already removed. Never raises."""
+        try:
+            self._record_relayed(model, url, status, header_value)
+        except Exception:  # noqa: BLE001 — the recorder never changes a relayed answer
+            log.exception("wire: recording the relayed header of %s failed", model)
+
+    def _record_relayed(self, model: str, url: str, status: int, header_value: str | None) -> None:
+        if status != 200 or header_value is None:
+            return
+        source = RELAY_PREFIX + model
+        now = self.clock()
+        last = self._relay_last.get(source)
+        if last is not None and now - last < self.relay_min_s:
+            return
+        self._relay_last[source] = now
+        url = url.split("@", 1)[-1] if "@" in url.split("?", 1)[0] else url
+        try:
+            doc = json.loads(header_value)
+        except ValueError:
+            doc = None
+        if not isinstance(doc, dict):
+            self.store.wire_fail(source, ACCOUNT, url, "unparsable", now)
+            return
+        sha = hashlib.sha256(header_value.encode("utf-8")).hexdigest()
+        self.store.wire_ok(source, ACCOUNT, url, 200, "application/json", _json(sanitise(doc)), sha, now, True)
 
     def _record(self, source, url, status, body, sent_headers, content_type, truncated, secrets, account_id="") -> None:
         cls = self.class_of(source, sent_headers)
@@ -201,6 +235,8 @@ def parse_declarations(doc, rails: Iterable[str]) -> Declarations:
     for name, p in raw_probes.items():
         if name.startswith("_"):
             continue
+        if name.startswith(RELAY_PREFIX):
+            raise WireDeclarationError(f"wire: probe name {name!r} is a source the recorder owns ({RELAY_PREFIX}*) — a probe may not take it")
         if not NAME.match(name) or name in SOURCES:
             raise WireDeclarationError(f"wire: probe name {name!r} must be a new lower-case source name (not one the gateway already reads)")
         if not isinstance(p, dict):
@@ -229,6 +265,8 @@ def parse_declarations(doc, rails: Iterable[str]) -> Declarations:
     for source, keys in raw_keep.items():
         if source.startswith("_"):
             continue
+        if source.startswith(RELAY_PREFIX):
+            raise WireDeclarationError(f"wire: keep_keys names source {source!r}, which the recorder owns ({RELAY_PREFIX}*) — no string of it is ever kept")
         if known.get(source) != ACCOUNT:
             raise WireDeclarationError(f"wire: keep_keys names source {source!r}, which is not an account source (a public source keeps its bytes whole)")
         if not isinstance(keys, list) or not all(isinstance(k, str) and k for k in keys):
