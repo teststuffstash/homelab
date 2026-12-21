@@ -188,7 +188,7 @@ async def test_who_may_call_under_observe(gws, reviews, store, world, presented,
 
 # -- what a caller may ask for ------------------------------------------------------------------------------
 BODIES = {
-    "stack oracle, worker, bind platform-agents/agentstack-worker": {**WORKER, "stack": "oracle", "bind": {"namespace": "platform-agents", "serviceaccount": "agentstack-worker"}},
+    "oracle worker, bind platform-agents/agentstack-worker": {**WORKER, "stack": "oracle", "bind": {"namespace": "platform-agents", "serviceaccount": "agentstack-worker"}},
     "platform reviewer, bind platform-agents/agentstack-worker/fixer-1": {**WORKER, "role": "reviewer"},
     "platform prober, no bind": {"stack": "platform", "role": "prober", "task": "canary-deepseek-v4-1-flash-atlas-cloud-fp8", "round": 0},
     "platform worker, bind oracle-agents/agentstack-worker": {**WORKER, "bind": {"namespace": "oracle-agents", "serviceaccount": "agentstack-worker"}},
@@ -197,7 +197,7 @@ BODIES = {
     "platform worker, bind platform-agents/agentstack-worker/fixer-1, no task": {k: v for k, v in WORKER.items() if k != "task"},
 }
 ASK_ROWS = [
-    pytest.param("policy-default", "the platform loop", "stack oracle, worker, bind platform-agents/agentstack-worker", 403, "caller-stack-denied",
+    pytest.param("policy-default", "the platform loop", "oracle worker, bind platform-agents/agentstack-worker", 403, "caller-stack-denied",
                  id="a stack outside the caller's entry"),
     pytest.param("policy-default", "the platform loop", "platform reviewer, bind platform-agents/agentstack-worker/fixer-1", 403, "caller-role-denied",
                  id="a role outside the caller's entry"),
@@ -423,7 +423,7 @@ MUTATIONS = {
     "callers absent": lambda d: d.pop("callers"),
 }
 DEPLOYED = "argocd/resources/agent-gateway/policy.json"
-DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle prober, the oracle workbench prober, the specs-review tick, "
+DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the oracle workbench prober, the specs-review tick, "
                  "the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge")
 SHAPE_ROWS = [
     pytest.param("policy-default", "callers key system:serviceaccount:platform-agents:*", "PolicyError", id="a caller key that is not a ServiceAccount username refuses the load"),
@@ -436,12 +436,13 @@ SHAPE_ROWS = [
 DEPLOYED_CALLERS = {
     LOOP: {"stacks": ["platform"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
            "bind_namespaces": ["agent-runtime", "homelab", "openrouter-operator", "platform-agents"], "outcome": "own"},
-    ORACLE_LOOP: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
+    ORACLE_LOOP: {"stacks": ["oracle"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
+                  "bind_namespaces": ["oracle-agents", "oracle-fleet", "oracle-iac"], "outcome": "own"},
     ORACLE_WORKBENCH: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
-    DEPLOYED_SPECS: {"stacks": ["platform"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
-    COORDINATOR_NS: {"stacks": ["platform"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator"], "outcome": "own"},
-    INTAKE: {"stacks": ["platform"], "roles": ["coordinator"], "bind_namespaces": [], "outcome": "own"},
-    RESPONDER: {"stacks": ["platform"], "roles": ["responder"], "bind_namespaces": [], "outcome": "own"},
+    DEPLOYED_SPECS: {"stacks": ["oracle", "platform"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
+    COORDINATOR_NS: {"stacks": ["oracle", "platform"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator"], "outcome": "own"},
+    INTAKE: {"stacks": ["oracle", "platform"], "roles": ["coordinator"], "bind_namespaces": [], "outcome": "own"},
+    RESPONDER: {"stacks": ["oracle", "platform"], "roles": ["responder"], "bind_namespaces": [], "outcome": "own"},
     JUDGE: {"stacks": ["platform"], "roles": [], "bind_namespaces": [], "outcome": "any"},
 }
 
