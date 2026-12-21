@@ -1234,7 +1234,8 @@ flips it). The header is the step list; the shape:
   and the update reverts rather than lands unjudged.
 - **Which node**: the CARP BACKUP, read live with the converge's resolver (`ans_carp_map` +
   `ans_carp_backup`: one MASTER + one BACKUP, hasync config sync off), never a name. The MASTER is never
-  touched here; its leg (through `carp-maintenance`) is not built.
+  touched here — it is [the MASTER leg](#router-firmware--the-master-leg)'s, which runs next; this leg
+  refuses while that leg's lease or STOP marker stands (mid-pass, the old MASTER is the live BACKUP).
 - **Preflight, read-only and in `shadow` too**: a declared window holds the pass (`held`); a lease of
   this leg already standing, the BACKUP failing its serving-rules `check`
   (`scripts/opnsense-router-node.sh check`), or its hypervisor's VM storage at or above `pool_max`
@@ -1265,6 +1266,45 @@ flips it). The header is the step list; the shape:
   hand: `systemctl start mgmt-router-firmware` runs both legs. Fixtures: `mgmt_fwb_action` and
   `mgmt_fwb_confirm` in `mgmt/scripts/mgmt-router-firmware-test.sh`; the lease outcome in
   `mgmt-lease-test.sh`.
+
+### Router firmware — the MASTER leg
+
+ADR-152 program step 4, its third leg: the live CARP MASTER takes the version the BACKUP already runs,
+through CARP maintenance. [`mgmt/scripts/mgmt-router-firmware-master.sh`](../mgmt/scripts/mgmt-router-firmware-master.sh),
+run by the `mgmt-router-firmware` unit after the BACKUP leg; mode from master's policy
+(`router_firmware.master.mode`, landed `shadow` — the operator flips it). The header is the step list;
+the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What differs from
+[the BACKUP leg](#router-firmware--the-backup-leg):
+
+- **Order**: the live BACKUP must ALREADY run exactly the test VM's baseline and the MASTER be offered
+  exactly that version (`mgmt_fwm_action`), else `wait`. So the BACKUP leg goes first — in the same pass
+  or an earlier one; a STOP marker of either leg refuses both.
+- **Preflight** adds: no lease of EITHER firmware leg, and the serving-rules `check` on BOTH nodes.
+- **Maintenance, not a failover by reboot**: the leg enters CARP maintenance on the MASTER over its root
+  ssh (the pve key; the box holds no root API pair) with `carp_set_status.php maintenance` — a TOGGLE, so
+  it reads the demotion AND the config flag first and toggles only when they agree and differ from the
+  goal (`mgmt_fwm_toggle`; the 2026-10-08 trap, [`router-move.md`](router-move.md)), then waits for the
+  CARP map to read swapped. Maintenance is written to `config.xml`: it survives the snapshot shutdown
+  and the update's reboot, so the target comes back BACKUP every time.
+- **The canary** (ADR-152 (3)): after a settle, the peer's serving-rules `check` as MASTER, on the new
+  version, under real load. A failure leaves maintenance before anything is updated: `canary-failed` +
+  STOP marker — the BACKUP leg's version is suspect.
+- **Confirm twice**: in maintenance (version, `check`, map still swapped), then after leaving (map back
+  to the original, `check` on the target as MASTER) → `updated`.
+- **Revert**: the snapshot `fw-pre-master` is taken in maintenance, so a rollback boots BACKUP on the old
+  version; confirmed → leave → `reverted` + STOP marker. Not confirmed → `stopped`: lease + window kept
+  and the node LEFT in maintenance — the peer serving `.1` is the safe state (its WAN leg proven
+  2026-10-09; `RouterMasterWanDark` guards a dark WAN).
+- **No FU-308 dead-man**: it is a `/tmp` sleeper that dies with the update's reboot, and alive it would
+  leave maintenance mid-update. The lease (`firmware_stopped` at expiry) and the alert are the outer timer.
+- **Lease**: `upgrade-lease-router-firmware-master` (subject `router-firmware/master`); `cap_min` ≥ the
+  worst case in the header (maintenance + canary + the BACKUP leg's ≈95 + leave ≈ 120 min; policy 150).
+  The unit's `TimeoutStartSec` holds all three legs.
+- **Metrics + belt**: `mgmt_router_firmware_master_*` in `mgmt_router_firmware_master.prom` (the BACKUP
+  leg's shape; outcomes add `canary-failed`). ONE alert, `MgmtRouterFirmwareMasterStopped`
+  ([`router-firmware.yaml`](../argocd/resources/mgmt-metrics/router-firmware.yaml)). Fixtures:
+  `mgmt_fwm_action` / `mgmt_fwm_swap` / `mgmt_fwm_toggle` in `mgmt-router-firmware-test.sh`; the lease
+  outcome in `mgmt-lease-test.sh`.
 
 ### The router package mirror
 
@@ -1350,7 +1390,7 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
 | CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | 2026-12-04 (attended: the seat set both CARP nodes, FU-297 (1); the set + read-back by hand on 9110 first) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
 | Router firmware, CARP BACKUP (`mgmt-router-firmware-backup`, after the test-VM leg — §Router firmware — the BACKUP leg) | unattended by policy (`router_firmware.backup.mode: on` since 2026-12-13) | — | fixtures `mgmt_fwb_action` / `mgmt_fwb_confirm`; belt `MgmtRouterFirmwareBackupStopped` | `on` 2026-12-13 after clean shadow passes 12-12 + 12-13; next: the first box-run update, attended |
-| Router firmware, CARP MASTER (`core/firmware/check` → `update` → `upgrade`) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's MASTER leg (through `carp-maintenance`) — ROADMAP §Deploy paths; not built |
+| Router firmware, CARP MASTER (`mgmt-router-firmware-master`, after the BACKUP leg — §Router firmware — the MASTER leg) | shadow by policy (`router_firmware.master.mode: shadow`); a major stays manual (seat API calls, test VM 9110 first — [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | fixtures `mgmt_fwm_action` / `mgmt_fwm_toggle`; belt `MgmtRouterFirmwareMasterStopped` | clean shadow passes, then the operator flips `on`; the first box-run update attended |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |
 | ci-runner VM replace (`runner-maintenance`; `apply_vm_recreate.main`, §Non-Talos VMs) | attended: `devbox run runner-maint -- run <plan-id> <vm>`; the box wiring is **on** since 2026-11-14 (`mode: "on"`; shadow homelab#3366 → on after a clean shadow tick on be5f7fcf) | 2026-10-08 (attended) | both runners recreated by the verb; §Non-Talos VMs below. 2026-11-14: the box recreated both runners unattended twice — each VM replaced cleanly, each gate failed on signals not about the VM, closed by the seat (→ #3370, #3372) | the first unattended run that closes clean (no runner template change since #3372) |
@@ -2102,7 +2142,7 @@ still a human" is §The capability ledger.
 | The `install_disk` axis of the node diff | not built | FU-235 |
 | PXE flags set and cleared inside one reconciler sync (the reinstall class) | the interim shape is live (`flags.local.tf`); the reconciler half is not built | FU-244 |
 | BMC credentials rotated into the wallet; a BMC path in `node-maintenance` | half landed | FU-288 |
-| Router MASTER converge and router firmware on the CARP nodes as box runs | not built — ADR-152 program step 3 (the rolling part) and step 4's MASTER leg; its BACKUP leg is built and `on` since 2026-12-13 (first live pass attended; §Router firmware — the BACKUP leg) | ROADMAP §Deploy paths |
+| Router MASTER converge and router firmware on the CARP nodes as box runs | converge: not built — ADR-152 program step 3 (the rolling part). Firmware: the BACKUP leg `on` since 2026-12-13, the MASTER leg built, `shadow` (§Router firmware — the BACKUP leg / the MASTER leg) | ROADMAP §Deploy paths |
 | ci-runner VM replace as a box-run verb | `on` since 2026-11-14; no unattended run has closed clean yet (§The capability ledger) | no tracking item 2026-11-23 |
 | Proxmox host maintenance as a box-run verb | attended today (§Hypervisor), box wiring not designed | no tracking item 2026-11-12 |
 | The pilot's replacement (a Tiny; UEFI + vPro) — and with it a PXE install path and an automatic boot-failure rollback | waits on hardware | the private hardware register's R12 row |
