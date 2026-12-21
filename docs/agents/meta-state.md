@@ -17,6 +17,13 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-21 afternoon — every stack onto the gateway; TICK-LOG 12-21 second entry).** Ruling #4746 (oracle
+  first). NEXT: the agent-loop island's sitting rules #4749 (the launchers' three platform-only gates) — until it is built
+  no oracle role but the prober rides `/sessions`; then read the first oracle coordinator/worker dispatch
+  (`gateway_sessions_total{stack="oracle"}`), which releases #4751. NOT confirmed: #4761's callers are in the DEPLOYED
+  policy. #2977 now waits on #4752 (PR #4760). OPEN, unread: why `AgentLoopWorkflowsFailing` fired 10:51Z and reverted
+  the agent-coordinator deploy (#4744; the pin is still 2026.12.17). #4758 follow-ups, none filed: the ci-runner VMs
+  carry no cache env (attended rebuild); the nested playwright container's reach to the PyPI cache is untested.
 - **⚑ PICKUP (2026-12-21 — #2977 design sitting: subscription meters, per-role rulings; TICK-LOG 12-21).** READ IN A WEEK
   (~12-28): what the gateway island built from the #2977 comment of 12-21 (parts A–D: the `usage-scopes` header read, the
   scope gate, list price with cache reads free, the role's axis), then refit the Fable multiplier from the scope
@@ -47,7 +54,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Open thresholds: the Cache* alerts are a coarse floor — re-size from ~2 weeks of data (bot comment on #4628:
   devbox-search `none` 503s sit in the CacheServingErrors denominator). Discussed, not filed: ci-cause class
   definitions in README §ci-cause + review rulings writing no `ci-cause:` line; runner-loss series ("failed, no failed
-  step") in the github-exporter; arc-uv-cache I/O probe; CI runners through the PyPI cache (FU-220). Next week: FU-332.
+  step") in the github-exporter; arc-uv-cache I/O probe. Next week: FU-332. (CI runners through the npm + PyPI caches: done 12-21, #4758.)
 - **⚑ PICKUP (2026-12-14 late — scan island #3448 split; TICK-LOG 12-14).** #3448 body trimmed 62k → 25k (archive comment
   7714419167); FLEET/REFLEX-GATE/-DECORRELATE proxy reads split to #4559. Lane idle 10:35Z → day end = the
   `INTAKE_DAILY_MAX=6` cap (operator-confirmed). TEST: the first sitting on #3448 after 00:00Z 12-15 — does it cut

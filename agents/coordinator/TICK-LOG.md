@@ -16647,3 +16647,19 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   fact has nameable values is cut now with one pinned branch per value; closes #4560), armed, verdict not seen at
   wind-down. 30-day reviewer count from the gateway store: 986 code reviews on 610 PRs, 45 PRs with four or more
   (218 sessions). Not done: the three handoffs, the prober findings' prior art.
+
+- **2026-12-21 12:00–14:45Z (seat, second sitting — gateway to every stack; CI runners through the caches).**
+  #2977 unmoved at 12:07Z because the 05:13Z sitting ran before the 06:28Z answer → hand sitting
+  `island-intake-zdl99` (12:20Z): #2977 re-pointed to `blocked-on: issue=4752` (part A, the usage-scopes wire
+  record; PR #4760 in review). Operator ruling: EVERY stack rides `/sessions`, oracle first, then circles + sleep,
+  the old proxy retires after (lifts the 11-01 platform-only ruling) → #4746; the sitting split it: #4750 oracle
+  callers (PR #4761 merged), #4749 the launchers' three platform-only gates + the proxy's retirement (agent-loop
+  island, unruled at wind-down), #4751 circles + sleep callers (waits on #4749). State read: 7 d gateway dispatches
+  platform 552, oracle 8 (prober only), circles/sleep 0; old proxy 1495 decisions. Codeowner approvals on the
+  operator's word (no corpus loaded): #4738, #4739 — both merged. Master run 50784963332 exit 146: not a kill
+  (pod survived, 1.96 GB of 3 GiB, no OOM), inferred `npm pack mermaid` ETIMEDOUT over the WAN hidden by `--silent`
+  (Opus subagent). Fix #4758 (Opus subagent; ARC runner sets get `NPM_CONFIG_REGISTRY` + `PIP_INDEX_URL`, the two
+  gateway scripts fall back to the canonical registry and show npm's error): red by `pin-only-lint` by design →
+  dispatched CI 50811334550 green, seat review (sonnet) APPROVE, admin-merged on the operator's word 14:31Z; new
+  runner pods carry the env from 14:31:54Z, running pods were not killed. Chart-revert #4744 rolled
+  agent-coordinator back on `AgentLoopWorkflowsFailing` 10:51Z (both tags carry g32a74e77f0b7) — cause not read.
