@@ -42,9 +42,12 @@ the seat verifies every finding before anything is routed, and nothing here runs
 
 ## The read
 
-1. **Fetch since the watermark** — the last ledger row's `to` timestamp:
-   `devbox run garage-s3 s3 cp --recursive 's3://agent-transcripts/platform/probe/*' <scratchpad>/probe/`
-   then keep the folders after the watermark. Count the runs too: a folder whose `report.md` has
+1. **Fetch since the watermark** — the `to:` line of the last read in the spike ledger
+   (folder names are `YYYYMMDDTHHMMSSZ`, so a prefix filter selects by day):
+   `devbox run garage-s3 s3 cp --recursive s3://agent-transcripts/platform/probe/ <scratchpad>/probe/ --exclude '*' --include '<YYYYMMDD>*'`
+   (one `--include` per day since the watermark; the AWS CLI takes the source as a key PREFIX and
+   never expands a `*` in it — an empty download is a failed fetch, never "no new reports"), then
+   drop the folders at or before the watermark. Count the runs too: a folder whose `report.md` has
    no `PROBE REPORT` block (CLI noise only), and `kubectl -n platform-agents get workflows -l
    workflows.argoproj.io/cron-workflow=probe-platform` Failed rows, are the prober's own health.
 2. **Cluster** the FINDINGS and PROBE-FAILS lines by subject (a subagent may do the extraction over
@@ -68,7 +71,8 @@ the seat verifies every finding before anything is routed, and nothing here runs
    = subject, the live verification, the report paths and run count, the classification. A
    `MISSING-PIECE` is expected to come back `seat` — that outcome is the datum, not a failure.
    `platform (no island)` findings go to the operator's report, not to a sitting.
-7. **Score** — append the read to the spike ledger: per cluster its verdict, class, input grade,
+7. **Score** — append the read to the spike ledger as a `### Read N` block whose first line is
+   `from: <first folder> · to: <last folder>` (the next read's watermark); per cluster its verdict, class, input grade,
    route and the sitting's outcome; per read the counts and `precision = REAL ∧ NEW ∧ ¬BY-DESIGN /
    clusters`. Re-read earlier rows' fed items: did the queued fix land, and did it need what the
    report said (`CAUSE`) or something else? That second column is the input-vs-solution measure.

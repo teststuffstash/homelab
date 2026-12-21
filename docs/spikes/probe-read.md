@@ -22,7 +22,9 @@ responder's report-only hit rate ([`responder-week-audit.md`](responder-week-aud
 
 ## Ledger
 
-### Read 0 — 2026-12-21, partial (second jail; reports 2026-12-10 → 2026-12-21 06:43Z)
+### Read 0 — 2026-12-21, partial (second jail)
+
+from: 20261210T004905Z · to: 20261221T064350Z
 
 Runs: 38 report folders; 35 with a summary block, 3 CLI-noise only (no report), 1 Failed workflow
 (12-19 18:41Z, 7 s). Rail: the gateway walked `roles.prober` openrouter-first →
