@@ -16,15 +16,15 @@ echo "== retro island ci: $(pwd)"
 export UV_PYTHON_PREFERENCE="${UV_PYTHON_PREFERENCE:-only-system}"
 
 echo "== uv sync --frozen"
-uv sync --frozen --quiet
+bash ../../scripts/uv-sync-retry.sh --frozen --quiet   # one retry on the shared-cache lock race
 
 echo "== ruff check"
-uv run --frozen ruff check tests
+uv run --frozen --no-sync ruff check tests
 
 # The pack is written even on a red suite (the gateway does the same); the pytest exit code decides.
 echo "== pytest"
 rc=0
-uv run --frozen pytest -q || rc=$?
+uv run --frozen --no-sync pytest -q || rc=$?
 
 echo "== evidence pack"
 bash scripts/evidence.sh allure-results allure-evidence || { [ "$rc" -ne 0 ] || rc=$?; }
