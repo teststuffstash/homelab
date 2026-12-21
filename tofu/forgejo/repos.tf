@@ -24,7 +24,7 @@ locals {
   forgejo_repo_orgs = { teststuff = data.forgejo_organization.teststuff.name, idp = data.forgejo_organization.idp.name }
   # A NEW repo owned by a user (not an org) goes to forgejo_repository.user_repo below: the provider
   # creates every named-user repo through the admin API (AdminCreateRepo, `write:admin`), even when
-  # the user is the token's own, so the owner token cannot (rasmus/cad, 2026-12-21). Adopted
+  # the user is the token's own, so the owner token cannot (2026-12-21). Adopted
   # user-owned repos stay in `repo`: they are never created, and editing needs only the owner.
   forgejo_user_repos_new = { for k, r in local.forgejo_repos : k => r if !try(r.adopt, false) && !contains(keys(local.forgejo_repo_orgs), split("/", k)[0]) }
   # Both blocks' repos by "<owner>/<repo>", for the grants (jails.tf) and the output.
