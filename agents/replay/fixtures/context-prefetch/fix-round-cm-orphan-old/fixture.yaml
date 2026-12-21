@@ -1,0 +1,15 @@
+# homelab#4712 — fix round, ConfigMap create refused AlreadyExists by an ORPHAN bundle: no same-key pod exists
+# (the kubectl read answers empty), the existing ConfigMap carries NO Pod ownerReference, and its
+# creationTimestamp (2026-09-01T07:20:00Z) is older than PF_CM_ORPHAN_AGE_S (900 s). That is not a concurrent
+# launcher's fresh bundle (see ../fix-round-cm-orphan-fresh): it is a bundle whose owner patch never landed.
+# The launcher must delete it and recreate it ONCE, so the run takes the ConfigMap channel and never the argv
+# fallback. The first create is refused (alreadyexists-once), the retry lands. Context = ../fix-round.
+name: context-prefetch/fix-round-cm-orphan-old
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:context-prefetch
+  - file:post.sh
+env:
+  - STUB_KUBECTL_create=alreadyexists-once
