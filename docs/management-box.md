@@ -1279,7 +1279,7 @@ the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What di
 - **Order**: the live BACKUP must ALREADY run exactly the test VM's baseline and the MASTER be offered
   exactly that version (`mgmt_fwm_action`), else `wait`. So the BACKUP leg goes first — in the same pass
   or an earlier one; a STOP marker of either leg refuses both.
-- **Preflight** adds: no lease of EITHER firmware leg, and the serving-rules `check` on BOTH nodes.
+- **Preflight** adds: no lease of EITHER firmware leg, and the serving-rules `check` on BOTH nodes, and the MASTER is the skew-preferred node (lower `advskew` than its peer — leave hands `.1` back only to it; a failed-over pair refuses). Maintenance survives the update's reboot: config.xml carries the flag and the boot hook `rc.syshook.d/early/90-carp` re-applies demotion 240 (read on 26.7.11p3, 2026-12-21).
 - **Maintenance, not a failover by reboot**: the leg enters CARP maintenance on the MASTER over its root
   ssh (the pve key; the box holds no root API pair) with `carp_set_status.php maintenance` — a TOGGLE, so
   it reads the demotion AND the config flag first and toggles only when they agree and differ from the

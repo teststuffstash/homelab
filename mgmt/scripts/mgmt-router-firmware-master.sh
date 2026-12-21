@@ -65,6 +65,14 @@ mgmt_fwm_action() {
   [ -n "$base" ] && [ "$to" = "$base" ] && [ "$bv" = "$base" ] || { echo wait; return; }
   [ "$mode" = on ] && echo run || echo shadow
 }
+# mgmt_fwm_preferred <target advskew> <peer advskew> → ok | not-preferred | unread
+#   The leg's "leave → map == original" relies on the target taking `.1` back by its LOWER advskew
+#   (preempt on). A MASTER that is not the skew-preferred node means the pair is failed over (a demoted
+#   peer, a link down): a human reads why — the leg never runs on it.
+mgmt_fwm_preferred() {
+  [[ "$1" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[0-9]+$ ]] || { echo unread; return; }
+  [ "$1" -lt "$2" ] && echo ok || echo not-preferred
+}
 # mgmt_fwm_swap <map> → the same map with MASTER/BACKUP exchanged (what maintenance on the MASTER reads as)
 mgmt_fwm_swap() { awk -F'\t' -v OFS='\t' '{ if ($3 == "MASTER") $3 = "BACKUP"; else if ($3 == "BACKUP") $3 = "MASTER"; print }' <<<"$1"; }
 # mgmt_fwm_toggle <enter|leave> <demotion> <config flag count> → noop | toggle | inconsistent | unread
@@ -204,7 +212,11 @@ for n in "$vnode" "$vbnode"; do
   chk="$(_ans_node_check "$n" 2>&1)"; crc=$?
   [ "$crc" = 0 ] || { outcome=refused; log "opnsense-$n fails the serving-rules check BEFORE any change — nothing done:"; sed 's/^/    /' <<<"$chk"; exit 0; }
 done
-log "preflight: no window, no firmware lease, pool ${pool}% < ${pmax}%, check ok on both nodes"
+skew() { _ans_node "$1" 'ifconfig' 2>/dev/null | sed -n 's/.*carp: [A-Z]* vhid [0-9]* advbase [0-9]* advskew \([0-9]*\).*/\1/p' | head -1; }
+ts="$(skew "$ip")"; ps="$(skew "$bip")"
+pf="$(mgmt_fwm_preferred "$ts" "$ps")"
+[ "$pf" = ok ] || { outcome=refused; log "$node is not the skew-preferred MASTER ($pf: advskew '${ts:-?}' vs the peer's '${ps:-?}') — the pair is failed over; a human reads why, nothing done"; exit 0; }
+log "preflight: no window, no firmware lease, pool ${pool}% < ${pmax}%, check ok on both nodes, $node preferred by advskew ($ts < $ps)"
 if [ "$act" = shadow ]; then
   outcome=shadow
   log "[shadow] would update $node $from → $to: window + lease $lease (${cap}m), maintenance enter → canary check on $bnode as MASTER → snapshot $SNAPN → update → confirm in maintenance → leave → check as MASTER | rollback"

@@ -139,6 +139,11 @@ sw="$(mgmt_fwm_swap "$C0")"
 [ "$(mgmt_fwm_swap "$(mgmt_fwm_swap "$C0")")" = "$C0" ] && ok "swap twice = the original" || no "swap twice" "not the original"
 C2=$'opnsense-nx02\t192.168.2.70\tINIT\nopnsense-pve\t192.168.2.71\tMASTER'
 [ "$(mgmt_fwm_swap "$C2" | cut -f3 | tr '\n' ' ')" = "INIT BACKUP " ] && ok "swap leaves a non-CARP-role state alone" || no "swap INIT" "$(mgmt_fwm_swap "$C2" | cut -f3 | tr '\n' ' ')"
+# the skew guard: the leg runs only on the MASTER the pair prefers (leave must hand `.1` back to it)
+for c in "0 100 ok" "100 0 not-preferred" "0 0 not-preferred" " 100 unread" "x 0 unread"; do
+  t="${c% *}"; t="${t% *}"; w="${c##* }"; pa="${c#* }"; pa="${pa% *}"
+  [ "$(mgmt_fwm_preferred "$t" "$pa")" = "$w" ] && ok "preferred ($t vs $pa) = $w" || no "preferred ($t vs $pa)" "$(mgmt_fwm_preferred "$t" "$pa")"
+done
 tog() { local got; got="$(mgmt_fwm_toggle "$1" "$2" "$3")"; [ "$got" = "$4" ] && ok "toggle $1 dem=${2:--} flag=${3:--} → $4" || no "toggle $1 dem=${2:--} flag=${3:--}" "want $4, got $got"; }
 tog enter 0   0 toggle
 tog enter 240 1 noop          # already in: entering again would LEAVE (the toggle trap, 2026-10-08)
