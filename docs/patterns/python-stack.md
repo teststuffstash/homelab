@@ -75,7 +75,7 @@ interpreter, always. (Three fixes to learn this: fleet#314 → #315 → #316 fou
 | Runner class | Venv | Wheel cache |
 |---|---|---|
 | **Long-lived** (proxmox VM) | **two valid shapes, and the choice is not cosmetic** — see below | local, persists naturally |
-| **Ephemeral** (ARC `homelab-ephemeral`) | rebuilt EVERY job — **persist wheels, never venvs** (a persisted venv on ephemeral pods reimports exactly the staleness class #314 keyed away) | `UV_CACHE_DIR=/uv-cache`, a shared Longhorn RWX PVC (`arc-uv-cache`, 20Gi, `argocd/resources/github-runner/uv-cache-pvc.yaml`) mounted by every runner pod (homelab#1299, LIVE); uv's cache is lock-guarded + content-addressed, concurrent pods are supported |
+| **Ephemeral** (ARC `homelab-ephemeral`) | rebuilt EVERY job — **persist wheels, never venvs** (a persisted venv on ephemeral pods reimports exactly the staleness class #314 keyed away) | `UV_CACHE_DIR=/uv-cache`, a shared Longhorn RWX PVC (`arc-uv-cache`, 20Gi, `argocd/resources/github-runner/uv-cache-pvc.yaml`) mounted by every runner pod (homelab#1299, LIVE); uv's cache is lock-guarded + content-addressed, concurrent pods are supported; pip (unlocked) goes through the PyPI cache via `PIP_INDEX_URL` on the runner pod — uv gets no index there, see the note below the table |
 
 **The long-lived row, spelled out (corrected 2026-09-07 — the fleet sweep found the short
 version misleading).** Each VM runner (ci-runner-01, ci-runner-02) has **two slots**, so two of a repo's PR jobs can run at once on one VM.
@@ -96,6 +96,14 @@ What matters is whether they can reach the same venv directory:
 
 The trap is the unkeyed middle: a `$HOME/.cache` venv with no suffix, which looks like the warm
 option and behaves like a shared mutable global.
+
+**CI runners and the PyPI cache (2026-12-21).** The ARC runner pods set `PIP_INDEX_URL` +
+`PIP_TRUSTED_HOST` (pip has no lock to poison) but NOT `UV_DEFAULT_INDEX`/`UV_FROZEN`: that pair is
+one decision (§The proxy is NOT client-config-free, below) and would buy nothing on the locked path,
+which `--frozen` fetches from the lock's own URLs anyway. That path is already LAN-local through
+`arc-uv-cache`: on 2026-12-21 every registry package in the gateway + islands locks (32) was present
+in the PVC (some in an older uv's bucket), so a warm CI run fetches no locked wheel from the WAN —
+only a lock bump's new versions do, once. What remains for FU-220 on CI is that first fetch.
 
 Placement note (#1299): the ephemeral pool's nodes are the same kata laptops whose bulk/scratch
 partition already shares with the image store (the PR#1193 disk-floor class), so the cache PVC is
