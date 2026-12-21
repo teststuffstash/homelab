@@ -17,17 +17,20 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-20 — tier band, dashboards, unread prober; TICK-LOG 12-20).** #4704 VERIFIED at the 21:38Z derivation:
-  anthropic heavy = opus, fable; codex heavy = gpt-6.2-sol, gpt-6.3-astra; opencode heavy unchanged. CHECK: the next
-  platform review's telemetry shows `claude-opus-5-5`; the band has ~1 point of margin either way (a feed revision flips it).
-  Waiting on gateway intake:
-  #4705 (dashboards read the gateway, Goal #4571's next slice), #2977 (role names its score axis; subscription cost —
-  operator direction in the 12-20 comment). Waiting on intake: #4680 (unblocked by #4679's close; breaker rows in the
-  comment), #4703. UNFILED second-jail handoffs in `/workspace/.handoff/seat/`: `20261214-2135-dropstorm-and-coord-revert.md`,
-  `20261214-2214-intake-spend-and-finding-accuracy.md` (/handoff). Prober findings of 12-20 18:46Z with no reader
-  (`s3://agent-transcripts/platform/probe/20261220T184709Z/report.md`), prior art not checked: `agent_board` pushes dead
-  for circles + sleep; `responder_budget` frozen since 12-11. `GatewayDispatchShareBelowTarget` clears ~12-24/25 as the
-  12-17 burst ages out. #4659 steps 4–5 open (intake has no codex arm).
+- **⚑ PICKUP (2026-12-21 — #2977 design sitting: subscription meters, per-role rulings; TICK-LOG 12-21).** READ IN A WEEK
+  (~12-28): what the gateway island built from the #2977 comment of 12-21 (parts A–D: the `usage-scopes` header read, the
+  scope gate, list price with cache reads free, the role's axis), then refit the Fable multiplier from the scope
+  readings against `claude_code_token_usage_tokens_total` (seat = `stack="jail"`; method and scripts are NOT kept — the
+  comment's F5 has the numbers). PR #4731 (intake step 4: branched cuts, closed #4560) MERGED 12-21 06:54Z on the bot's approval — first
+  branched cut not yet observed (the scan island's next cut on #3448). #4704 check DONE: reviewer + specs reviewer admitted `claude/opus` on #4711 (12-20 22:13Z / 22:15Z). Fable scope
+  at 39 % of its cap on 12-21 06:30Z, two days into the week — this sitting ran on Fable with five research subagents.
+  Carried, untouched: three UNFILED handoffs in `/workspace/.handoff/seat/` (`20261214-2135-…`, `20261214-2214-…`,
+  `20261220-2145-argo-events-hold-and-lens-refs.md` — two fu-new drafts: remove the argo-events hold; a Renovate rebase
+  re-opens review) (/handoff); prober findings of 12-20 18:46Z (`agent_board` dead for circles + sleep,
+  `responder_budget` frozen since 12-11) — no FU matches, issue search not confirmed; `GatewayDispatchShareBelowTarget`
+  still firing, ratio 0.84 and FALLING at 12-21 00Z with no defers in the 8 h before (cause not read); #4705 and #4703
+  open with no ruling; #4659 steps 4–5. Later design sittings the operator named: effort per role; levelling load
+  across subscriptions in the gateway — both wait on a week of baseline numbers.
 - **⚑ PICKUP (2026-12-18 — codex fallover read + fixes; TICK-LOG 12-18).** Merged #4678 (single-harness admit),
   #4676 (codex worker PATH), #4675 (reviewer own-verdict gate). #4677's reviewer half landed 12-20 (#4679 / #4700); the island-rules digest PR head can't take a fix round (rides push `fix/` only); the
   launch island's Python `gateway_admit.py` does not yet send the single harness (#4678 body). CHECK after the
