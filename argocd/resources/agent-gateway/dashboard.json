@@ -1789,6 +1789,40 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 190,
+      "type": "table",
+      "title": "Firing alerts — the gateway and the agent loop",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 180,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (alertname, severity) (ALERTS{alertstate=\"firing\",alertname=~\"Gateway.*|GoRailCredentialRejected|GoCatalog.*|GoUsagePoll.*|TierEvidenceStale|OpenRouterCatalog.*|CodexUsagePoll.*|Agent.*|DispatchClauseStorm|Intake.*|IslandIntake.*|RetroReportOverdue|ScanIsland.*|CiDispatchStalled|WorkerPrNoActorStalled|ResponderTriageBudgetExhausted|SubscriptionDispatchLimited|RouterRun.*\"})",
+          "legendFormat": "",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
     }
   ]
 }

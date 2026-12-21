@@ -49,7 +49,7 @@ tests:
               triage: dig
             exp_annotations:
               summary: 'The gateway answered less than 99 % of its real requests without a 5xx over the last 7 days — below its KPI target'
-              description: 'gateway:real_requests_success:ratio_7d is 90.91% (target: at least 99 %; at least 200 real requests in the 7 d). Check: (1) sum by (rail, status) (increase(gateway_requests_total{job="agent-gateway",traffic="real",status=~"5.."}[7d])) names the rail and the status — 502 is an unreachable upstream, 503 the gateway''s own refusal; (2) whether GatewayErrorShare fired in the window (the same share over 30 m, above 20 %); (3) gateway_build_info names the release that was serving. The KPI and its target are named in gateway/README.md §KPIs.'
+              description: 'gateway:real_requests_success:ratio_7d is 90.91% (target: at least 99 %; at least 200 real requests in the 7 d). Check: (1) sum by (rail, status) (increase(gateway_requests_total{job="agent-gateway",traffic="real",status=~"5.."}[7d])) names the rail and the status — 502 is an unreachable upstream, 503 the gateway''s own refusal; (2) whether GatewayErrorShare fired in the window (the same share over 30 m, above 20 %); (3) gateway_build_info names the release that was serving. The KPI and its target are named in gateway/README.md §KPIs. Panel: Agents — model health → Real requests answered without a 5xx (7 d) — the alert fires below 0.99.'
   - interval: 1h
     name: K3 synthetic or thin — a prober's failures, and failures under the floor, stay silent
     input_series:
@@ -100,7 +100,7 @@ tests:
               triage: dig
             exp_annotations:
               summary: 'The gateway dispatched less than 90 % of the sessions it was asked for over the last 7 days — below its KPI target'
-              description: 'gateway:sessions_dispatched:ratio_7d is 80% (target: at least 90 %; at least 50 session requests in the 7 d, the prober''s left out). Check: (1) sum by (role, stack) (increase(gateway_sessions_total{job="agent-gateway",decision="defer"}[7d])) names who was deferred; (2) gateway_subscription_utilization and gateway_cells_cooled name the rail that was full or cooled; (3) the policy''s rails for that role in argocd/resources/agent-gateway/policy.json. A defer is the gateway''s designed answer when every listed rail is held; this alert is about the share, not one defer. The KPI and its target are named in gateway/README.md §KPIs.'
+              description: 'gateway:sessions_dispatched:ratio_7d is 80% (target: at least 90 %; at least 50 session requests in the 7 d, the prober''s left out). Check: (1) sum by (role, stack) (increase(gateway_sessions_total{job="agent-gateway",decision="defer"}[7d])) names who was deferred; (2) gateway_subscription_utilization and gateway_cells_cooled name the rail that was full or cooled; (3) the policy''s rails for that role in argocd/resources/agent-gateway/policy.json. A defer is the gateway''s designed answer when every listed rail is held; this alert is about the share, not one defer. The KPI and its target are named in gateway/README.md §KPIs. Panel: Agents — model health → Sessions dispatched, share of those asked for (7 d) — the alert fires below 0.90.'
   - interval: 1h
     name: D3 prober — a prober's defers are not counted
     input_series:

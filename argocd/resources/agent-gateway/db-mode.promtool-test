@@ -35,7 +35,7 @@ tests:
               triage: now
             exp_annotations:
               summary: 'The gateway runs on its fail-open memory store — sessions, caps and rotated credentials do not survive its next restart'
-              description: 'gateway_db_mode{mode="memory"} is 1: the gateway did not open its PVC store at start, so it admits rides from memory and forgets them at the next restart. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "db: memory" names the path and the error (missing, read-only or corrupt); (2) GET /healthz on the gateway answers db: memory; (3) the agent-gateway Deployment mounts its /data PVC. The contract is gateway/specs/endpoints/health.md (GW-HEALTH) and gateway/specs/endpoints/metrics.md (GW-METRICS).'
+              description: 'gateway_db_mode{mode="memory"} is 1: the gateway did not open its PVC store at start, so it admits rides from memory and forgets them at the next restart. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "db: memory" names the path and the error (missing, read-only or corrupt); (2) GET /healthz on the gateway answers db: memory; (3) the agent-gateway Deployment mounts its /data PVC. The contract is gateway/specs/endpoints/health.md (GW-HEALTH) and gateway/specs/endpoints/metrics.md (GW-METRICS). Panel: Agent gateway → Store mode.'
 
   # ══ S2 — PVC: the gateway opened on its PVC; memory renders at 0 and the alert stays silent ═════
   - interval: 1m
@@ -102,7 +102,7 @@ tests:
               triage: now
             exp_annotations:
               summary: 'A gateway pod cannot reach its store — it serves the rides it admitted, and defers every new admission'
-              description: 'gateway_store_outage is 1 on pod agent-gateway-6d484cdd96-bb87m: its store (Postgres) has not answered for 2 m. The pod stays ready and serves the rides it already admitted from its session cache, buffering their request rows; every POST /sessions it receives answers defer store-unavailable. Check: (1) the CNPG cluster agent-gateway-pg in agent-egress — kubectl -n agent-egress get cluster agent-gateway-pg and its pods (a primary, ready instances); (2) the pod''s connectivity to it — kubectl -n agent-egress logs agent-gateway-6d484cdd96-bb87m | grep "store outage" names the first failed call and its error; (3) GET /healthz on the pod answers store: unavailable while it lasts. The contract is gateway/specs/endpoints/anthropic-messages.md (GW-STORE-OUTAGE).'
+              description: 'gateway_store_outage is 1 on pod agent-gateway-6d484cdd96-bb87m: its store (Postgres) has not answered for 2 m. The pod stays ready and serves the rides it already admitted from its session cache, buffering their request rows; every POST /sessions it receives answers defer store-unavailable. Check: (1) the CNPG cluster agent-gateway-pg in agent-egress — kubectl -n agent-egress get cluster agent-gateway-pg and its pods (a primary, ready instances); (2) the pod''s connectivity to it — kubectl -n agent-egress logs agent-gateway-6d484cdd96-bb87m | grep "store outage" names the first failed call and its error; (3) GET /healthz on the pod answers store: unavailable while it lasts. The contract is gateway/specs/endpoints/anthropic-messages.md (GW-STORE-OUTAGE). Panel: Agent gateway → Store outage by pod (1 = the store does not answer).'
 
   # ══ S6 — SWITCHOVER: the flag is 1 for one sample (a CNPG switchover's ~17 s write gap), 0 after — silent ═
   - interval: 1m
