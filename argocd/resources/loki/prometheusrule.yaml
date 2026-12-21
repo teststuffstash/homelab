@@ -146,6 +146,66 @@ spec:
               ship it, only a console can. The known instance of this class was the upstream
               PAGE_TABLE_CHECK bug on Talos < v1.13.10 (docs/incidents/2026-09-16-page-table-check-reboots.md);
               a new one starts by reading the RIP/Comm lines, not by assuming that one.
+    # ── Git fetch tail stalls in the agent loop ───────────────────────────────────────────────────
+    # WHY THIS EXISTS: in-cluster `git clone`/fetch from GitHub froze near the end of the transfer,
+    # ~1/day through 2026-12-20 and 21 times on 12-21, and nothing named it: it reached the board only
+    # as AgentLoopWorkflowsFailing, which the chart-revert receiver read as a bad deploy. Detection
+    # before fix (the operator's rule): this alert names the fault from our own logs.
+    # THE SIGNATURE, in order: `error: N bytes of body are still expected`, then `fetch-pack:
+    # unexpected disconnect while reading sideband packet`, then `curl 56 Recv failure: Connection
+    # timed out` (~600 s after the freeze, curl's keepalive giving up). The counter matches the first
+    # line only, in agent-coordinator and every <stack>-agents namespace (the git-fetch stage in
+    # argocd/resources/loki/alloy-config.yaml; the kernel-oops shape, no Loki ruler for the same
+    # reason).
+    # WHY NOT increase(): each stalled clone runs in its own pod and prints the line ONCE before the
+    # pod exits, and the counter's labels are the stream's (exported_pod included). Every series is
+    # therefore BORN at 1 and never moves, and increase() of a one-value series is 0: a plain
+    # `sum(increase(…[3h]))` would never fire. The first disjunct counts the series born inside the
+    # window at their full value (`unless … offset 3h`); increase() keeps the rare series that
+    # existed before the window and grew in it (two stalls in one pod), bridging an Alloy reset.
+    # A series pruned by the stage's 24 h idle expiry simply leaves the sum, so yesterday's burst never
+    # subtracts from today's (the trap a `sum(x) - sum(x offset 3h)` shape would have).
+    # THRESHOLD, from the LogQL replay of the same filter (count_over_time [3h], 15-min steps,
+    # 2026-12-14 18:00Z → 2026-12-21 18:15Z, PR body): the highest 3 h count before 12-21 was 5
+    # (12-14 21:15–23:45Z); 12-21 crossed 6 at 12:15Z and peaked at 13. `>= 6` sits one above the
+    # worst background window. Behaviour pinned in git-fetch-stalls.promtool-test.
+    # NO `for:`: the 3 h window is already the debounce (a firing value persists until the stalls
+    # age out of it), and each counted line is a separate ~10-minute freeze, so a hold would only
+    # delay the name.
+    # RESIDUAL, not measured: an Alloy roll empties the counter, and if the new pod re-reads the logs
+    # of completed workflow pods still on the node, their old lines are counted again as new series.
+    # A firing right after an Alloy roll is checked against the Loki query in the annotation.
+    - name: git-fetch-stalls
+      rules:
+        - alert: GitFetchStalls
+          expr: |
+            sum(
+              (loki_process_custom_git_fetch_tail_stall_lines_total
+                 unless loki_process_custom_git_fetch_tail_stall_lines_total offset 3h)
+              or increase(loki_process_custom_git_fetch_tail_stall_lines_total[3h])
+            ) >= 6
+          for: 0m
+          labels:
+            severity: warning
+            # triage: the stalls are in Loki and the router's pf counters are one read-only ssh away
+            triage: dig
+          annotations:
+            summary: "{{ $value | printf \"%.0f\" }} agent-loop git fetches from GitHub stalled at the tail in the last 3 h"
+            description: >-
+              At least 6 in-cluster git clones/fetches from GitHub froze near the end of the
+              transfer in 3 h (the worst window before 2026-12-21 had 5). Each one fails its
+              workflow ~10 minutes later, so this usually arrives beside AgentLoopWorkflowsFailing:
+              those failures are this network fault, NOT a bad deploy, and reverting a chart does
+              not help. Mechanism (the known one): pf on the router's CARP MASTER drops the NAT'd
+              WAN flow as `BAD state` (`state-mismatch`) during the :00 cron bursts, the pfsync
+              class documented in docs/router-move.md (the **pfsync** and "HAProxy's own connections
+              are NOT synced" paragraphs: a stale pfsync echo rewrites the live state's sequence
+              window). Confirm it, read-only, on the CARP MASTER during a :00 burst: `pfctl -si`
+              (the `state-mismatch` counter climbs) and `pfctl -ss -vv` for the GitHub
+              140.82.112.0/20 :443 states. The lines, per tenant (= namespace) in Grafana Explore:
+              {namespace=~"agent-coordinator|.*-agents"} |= "bytes of body are still expected".
+              Stopgap: none is wired yet; the failed runs are re-run by their cron's next tick. The
+              HAProxy legs of the same class were fixed with `nopfsync` rules (router-move.md).
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own

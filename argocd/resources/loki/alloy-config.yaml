@@ -169,6 +169,38 @@ data:
         }
       }
 
+      // GIT-FETCH TAIL STALLS: count git's `error: N bytes of body are still expected` line in the
+      // agent-loop pods, so GitFetchStalls (prometheusrule.yaml) can name the fault the workflow
+      // alerts only see as failures. The line is git's report that the HTTP body ended early: a
+      // clone/fetch from GitHub froze near the end of the transfer and curl gave up (~600 s later,
+      // `curl 56 Recv failure: Connection timed out`). Mechanism and stopgap: the alert's comment.
+      //
+      // Shape of the kernel-oops stage above: a stage.match before stage.tenant, so the entry and
+      // ADR-118's tenant stamp are untouched (the match drops nothing; the selector's line filter
+      // only decides which entries reach the counter). The literal is git's own message
+      // (the same text the LogQL replay in the PR counted), and the namespaces are the loop's: agent-coordinator plus every <stack>-agents.
+      // `match_all` counts every entry that reached the stage (the cache-proxies precedent below).
+      //
+      // ⚠ ONE LINE PER POD, so every series is BORN at 1 and never moves: the labels are the
+      // stream's (pod included) and a stalled clone prints the line once before its pod exits
+      // (21 pods, 21 lines on 2026-12-21). A plain increase() reads such a series as 0, which is
+      // why the rule counts series born in its window; see the comment there.
+      // max_idle_duration 24h: the kernel stage's reason (the 5-minute default prune would delete
+      // each born-at-1 series long before the 3 h window is over).
+      stage.match {
+        selector = "{namespace=~\"agent-coordinator|.*-agents\"} |= \"bytes of body are still expected\""
+
+        stage.metrics {
+          metric.counter {
+            name              = "git_fetch_tail_stall_lines_total"
+            description       = "git `bytes of body are still expected` lines (a GitHub clone/fetch that stalled at the tail) in agent-loop pods"
+            match_all         = true
+            action            = "inc"
+            max_idle_duration = "24h"
+          }
+        }
+      }
+
       // CACHE-PROXIES: the four nginx pull-through caches (pypi-cache, npm-cache, nix-cache,
       // devbox-search) log ONE JSON LINE PER REQUEST to stdout (their configmap.yaml, `cachejson`
       // log_format). This stage turns each line into the `loki_process_custom_cache_*` metrics and
