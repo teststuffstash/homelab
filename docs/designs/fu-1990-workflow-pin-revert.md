@@ -399,21 +399,33 @@ or route receiver: one more `TARGETS` row (`kind: image`) and one more Alertmana
 | leg | chart target (Part 4) | image target (this part) |
 |---|---|---|
 | detector | `ArgoControllerSilent` | `AgentLoopWorkflowsFailing` — ≥3 loop workflows Failed/Error in 1 h per loop namespace (`agent-coordinator`, `<stack>-agents`), `for: 10m` (`argocd/resources/argo-workflows-alerts/`); the per-loop-namespace sibling of the fleet `ArgoWorkflowsFailing` (40/6 h, too slow and stack-DAG-polluted). Its labels name a namespace, never an image — the image comes from the CORRELATION, the provider chain's stance |
-| candidate | newest merge ≤120 m touching `argo-workflows.yaml` | newest merge ≤120 m touching `argocd/components/agent-images/kustomization.yaml` (the FU-152 pin file — the agent-images Component since FU-328; it holds the agent-base pin too, so a merge that moved ONLY another image's pin line there is passed over for the next older one); `revert-*` heads never |
+| candidate | newest merge ≤120 m touching `argo-workflows.yaml` | newest merge ≤120 m touching `argocd/components/agent-images/kustomization.yaml` (the FU-152 pin file — the agent-images Component since FU-328; it holds the agent-base pin too, so a merge that moved ONLY another image's pin line there is passed over for the next older one); `revert-*` heads never; and the two onset legs below — a counted failure STARTED after the merge, and the tag's `-g<hex>` source changed — else passed over the same way |
 | predicate | only `targetRevision:` in that file | every changed non-comment line, in every file, is an agent-coordinator pin — the `- { name: …agent-coordinator, newTag: <tag> }` line (the pin file only), `AGENT_COORDINATOR_IMAGE=…`, `image: …agent-coordinator:<tag>` — and exactly one tag moved (#3040 touched four files). An agent-base pin, another app's `newTag`, a `resources:` edit → `not_pin_only` |
 | previous tag | the removed `targetRevision` | the removed tag: `git revert` of the deploy-pin restores exactly what the bump replaced, in every file it swept |
 | stale guard / ledger | master's `targetRevision`; `revert-chart-<sha8>` | master's agent-coordinator `newTag` line; `revert-coord-<sha8>` |
 | memory | `reverted-charts:` → check (h) | `reverted-coordinator: <tag>` → `pin-only-lint` check (k), keyed on the tag's `-g<hex>` SOURCE: a weekly rebuild of the same agent-coordinator commit is the same version under a new date; a new commit passes. Lever out early: edit the line out of the merged revert's body |
 
-**A correlation, by design.** A loop failing within 120 m of an unrelated pin reverts a good pin and
-holds that source for 30 d. Replayed over Prometheus retention (2026-10-12 → 10-31): one
-`AgentLoopWorkflowsFailing` episode (2026-10-17 17:31–19:16Z, `agent-coordinator`), nine coordinator
-pins, none in the 120 m before it → `no_candidate`. No control leg yet (Part 6's exoneration covers
+**A correlation, by design — bounded by onset (operator ruling 2026-12-21).** A loop failing within
+120 m of an unrelated pin reverted a good pin and held that source for 30 d: twice, both times on
+failures that had all run the PREVIOUS tag — #4558 reverted #4553 (merged 2026-12-14 21:11:16Z;
+every counted failure finished 21:01–21:10Z) and #4744 reverted #4742 (merged 2026-12-21 10:50:13Z;
+the alert's condition held from 10:41Z, it fired at 10:51:02Z), and in both the removed and added
+tags were rebuilds of ONE source (`gbefda72bb36c`, `g32a74e77f0b7`). So the candidate predicate
+(`pick_image_candidate`) carries two more legs, no separate guard: **(1) onset** — at least one
+Failed/Error workflow the alert counted (its `exported_namespace`, finished inside the rule's 1 h
+range) STARTED after the pin merged; the receiver reads the namespace's workflow list from the Argo
+server's API (`server` auth mode — no credential, no kubectl; `ARGO_SERVER`), read once per alert and
+only when a pin is in the window, fail closed. **(2) source** — the removed and added tags differ in
+`-g<hex>` source (pin-only-lint's `coord_source`): a same-source rebuild cannot be the cause. A pin
+that fails either leg is passed over for the next older one, so the usual end is `no_candidate`
+(an older pin that passes meets the stale guard → `already`). Drills name their PR and skip the
+predicate, as before. Still no control leg after the revert (Part 6's exoneration covers
 `revert-wf-*` only): a revert whose loop stays red on the previous tag says the image was not the
-cause, and the release is a human edit of the memory line.
+cause, and the release is a human edit of the memory line. Replayed over Prometheus retention
+(2026-10-12 → 10-31): one episode (2026-10-17 17:31–19:16Z), no pin in the 120 m before it.
 
 **Drill.** Unit tests on #3040's real squash commit (`devbox run chart-revert-self-test`, the image
-classes) + `pin-only-lint-test` `coord-*` (both red on the pre-change code). Dry run 2026-10-31: the
+classes; the onset legs on #4744's and #4558's timestamps and tags, each leg also alone) + `pin-only-lint-test` `coord-*` (both red on the pre-change code). Dry run 2026-10-31: the
 receiver's `handle_alert` with a drill alert naming #3040, every GitHub/git READ live and every
 write (`push`, `pr create/edit/merge`) intercepted — `revert-coord-df99ff4a`, the clone's
 `git revert` restoring `2026.10.28-g950b7f0b8201` in all four files, the body ending
