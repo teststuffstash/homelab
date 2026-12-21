@@ -124,7 +124,7 @@ def test_the_decisions_are_the_predicted_ones():
         "debounced/30": ("debounced", "debounced"),
         "files-unreadable/31": ("unit", "unit"),
         "heartbeat-debounced/30": ("debounced", "debounced"),
-        "noop-ride-arbitrates/30": ("ride changed nothing", "debounced"),
+        "noop-ride-arbitrates/30": ("ride changed nothing", "ride changed nothing"),
         "rebase-debounced/31": ("debounced", "debounced"),
         "rejudge-rearms/30": ("unit", "unit"),
         "settling-held/31": ("settling", "settling"),
@@ -143,10 +143,24 @@ def test_the_two_settling_cases_run_the_entry_on_a_check_as_old_as_the_old_membe
         assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status"]
 
 
-def test_every_difference_is_ruled_new():
-    rulings = load_rulings()
-    assert sorted(rulings) == sorted(c.name for c in CASES if result(c).differs)
-    assert {word for word, _ in rulings.values()} == {"new"}
+def test_the_two_cases_of_one_marker_run_the_entry_on_a_comment_as_old_as_the_old_member_saw_it(tmp_path):
+    """`debounced` and `noop-ride-arbitrates` hold the same pull request, whose one comment, the marker's, was created at
+    2026-09-28T09:10:00Z: 2 h 50 min before the clock of the first case and 25 h before the clock of the second."""
+    young, old = _case("debounced/30"), _case("noop-ride-arbitrates/30")
+    assert case_clock(young) == 1790596800  # 2026-09-28T12:00:00Z, the family's clock
+    assert case_clock(old) == 1790676600  # 2026-09-29T10:10:00Z
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    run = new_run(young, tmp_path / "a")
+    assert run.stdout == "report unarmed-major-debounced teststuffstash/homelab#30 33966ccac27f\n" and run.rc == 0
+    run = new_run(old, tmp_path / "b")
+    assert run.stdout == "report unarmed-major-noop-ride teststuffstash/homelab#30\n" and run.rc == 0
+    assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status", "files"]
+
+
+def test_no_case_differs_and_the_rulings_file_holds_no_ruling():
+    assert load_rulings() == {}
+    assert [c.name for c in CASES if result(c).differs] == []
 
 
 # ── controls: the reds ───────────────────────────────────────────────────────────────────────────────

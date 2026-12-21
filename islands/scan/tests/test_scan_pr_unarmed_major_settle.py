@@ -108,8 +108,9 @@ def test_a_head_that_settles_makes_no_files_read_though_its_marker_is_the_finger
 
 
 def test_a_head_out_of_the_bound_goes_on_to_the_currency_gate_with_the_two_reads_made_once():
+    """The marker's comment keeps its recorded time, 2026-11-08, more than a day before the run: the gate holds and the ride changed nothing."""
     r = settle_run("in flight, 31 minutes before", "as recorded", "a marker `unarmed-major:a9e8997aeb25`", "none")
-    assert r.stdout == f"report unarmed-major-debounced {REPO}#3147 a9e8997aeb25\n" and r.rc == 0
+    assert r.stdout == f"report unarmed-major-noop-ride {REPO}#3147\n" and r.rc == 0
     assert _heads(r)[1:] == [COMMENTS_READ, RUNS_READ, STATUS_READ, *(FILES_READ.format(k=k) for k in (1, 2, 3))]
 
 

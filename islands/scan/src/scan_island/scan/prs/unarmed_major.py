@@ -10,7 +10,9 @@ event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — in the un
 flight and younger than 30 minutes at the time of the run (`currency.settling`, on the check runs read and the status read the
 entry makes for every pull request that reaches this test) — `report unarmed-major-settling <owner/repo>#<n> pending=<k>`, or — last,
 in the unit's place, while the pull request's state fingerprint (`currency.unarmed_fingerprint`) is the one its newest
-`state-fp:unarmed-major:` marker records — `report unarmed-major-debounced <owner/repo>#<n> <hash>`. A ride is a comment of the pull request's comments read that has a line starting with an
+`state-fp:unarmed-major:` marker records — `report unarmed-major-debounced <owner/repo>#<n> <hash>`, or, in that line's place, once
+the newest comment that holds that marker is a day old at the time of the run (`currency.marker_age`, `currency.NOOP_S`) —
+`report unarmed-major-noop-ride <owner/repo>#<n>`: the ride changed nothing. A ride is a comment of the pull request's comments read that has a line starting with an
 `unarmed-major` dispatch marker, `state-fp:unarmed-major:<hash>` (the island's one marker grammar, `grammar.state_fps`). A read that fails prints
 `UNREADABLE: …` on standard error and the exit is 4 (an unreadable facts file or open list stops the entry before any
 line). Writes nothing to GitHub.
@@ -61,6 +63,9 @@ def decide(repo: str, pr: dict) -> str:
         return f"report {NAME}-settling {repo}#{n} pending={pending}"
     gate = currency.hold(repo, pr, NAME, comments, lambda r, p: currency.unarmed_fingerprint(r, p, checks))
     if gate:
+        age = currency.marker_age(comments, NAME, gate.rsplit(" ", 1)[1], time.time())
+        if age is not None and age >= currency.NOOP_S:
+            return f"report {NAME}-noop-ride {repo}#{n}"
         return gate
     return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
