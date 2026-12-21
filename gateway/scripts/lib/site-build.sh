@@ -33,14 +33,20 @@ site_join_pages() {
 # site_stage_mermaid
 # The pinned flowchart renderer into .site-src/javascripts/ (javascripts/mermaid-init.js loads it;
 # the oracle-fleet scripts/specs-build.sh shape, oracle-fleet#955). Fetched through npm (a pod's
-# $NPM_CONFIG_REGISTRY cache applies automatically), then sha256-checked so a republished tarball
-# cannot change the site silently. Bump version + sha together.
+# $NPM_CONFIG_REGISTRY cache applies automatically — ride pods and the ARC runners both set it),
+# then sha256-checked so a republished tarball cannot change the site silently. Bump version + sha
+# together. npm's stdout (the tarball name) is dropped but its errors are not: `--silent` hid the
+# reason of master run 50784963332's exit 146. A failed fetch through the cache is retried once
+# against canonical registry.npmjs.org — the sha check holds the bytes whichever registry served them.
 SITE_MERMAID_VERSION=11.12.0
 SITE_MERMAID_SHA256=07e37dfa97b337ccc85365d57eddf99b9706f09db3b59b260d0333b23b343c4b
 site_stage_mermaid() {
   local mm
   mm=$(mktemp -d)
-  (cd "$mm" && npm pack "mermaid@$SITE_MERMAID_VERSION" --silent >/dev/null && tar -xzf ./*.tgz package/dist/mermaid.min.js)
+  (cd "$mm" && { npm pack "mermaid@$SITE_MERMAID_VERSION" --loglevel=error --no-update-notifier >/dev/null || {
+      [ -n "${NPM_CONFIG_REGISTRY:-}" ] && echo "specs-build: npm pack via $NPM_CONFIG_REGISTRY failed — retrying on registry.npmjs.org" >&2 &&
+      npm pack "mermaid@$SITE_MERMAID_VERSION" --loglevel=error --no-update-notifier --registry https://registry.npmjs.org/ >/dev/null; }; } &&
+    tar -xzf ./*.tgz package/dist/mermaid.min.js)
   echo "$SITE_MERMAID_SHA256  $mm/package/dist/mermaid.min.js" | sha256sum -c --quiet - \
     || { echo "specs-build: mermaid@$SITE_MERMAID_VERSION sha256 mismatch" >&2; return 1; }
   mkdir -p .site-src/javascripts
