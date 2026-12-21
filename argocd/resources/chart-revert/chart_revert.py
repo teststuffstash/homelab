@@ -30,6 +30,12 @@ deploy-pin also touches it: a candidate that moved only ANOTHER image's pin line
 over for the next older one (pick_image_candidate). Memory: `reverted-coordinator: <tag>` →
 pin-only-lint check (k), keyed on the tag's `-g<sha>` source commit (a weekly rebuild of the same
 source is the same version).
+The ONSET legs of the same candidate predicate (operator ruling 2026-12-21, after #4744 reverted
+#4742 and #4558 reverted #4553 — every failure the alert counted had run the PREVIOUS tag): a
+coordinator pin is a candidate only if (1) at least one Failed/Error workflow the alert counted (the
+alert's `exported_namespace`, finished inside the rule's 1 h range) STARTED after the pin merged —
+read from the Argo server's workflow list (ARGO_SERVER, `server` auth mode: no credential) — and
+(2) its removed and added tags differ in `-g<hex>` source: a same-source rebuild cannot be the cause.
 Design: docs/designs/fu-1990-workflow-pin-revert.md Part 7.
 
 Runs from a ConfigMap (the repo's DIY pattern — github-exporter, openrouter-proxy; kustomize's
@@ -59,15 +65,18 @@ Outcomes (the `outcome` label):
                 owns it), or master's pin is no longer the bumped version (already reverted or
                 bumped again — stale alert)
   no_candidate  no merged PR in the window touched the target's pin file (not a rollback case —
-                responder/operator lane owns it), or the alert has no target
+                responder/operator lane owns it), or the alert has no target; image target: no pin in
+                the window has a counted failure that started after its merge, or each is a
+                same-source rebuild
   not_pin_only  chart: the squash commit changed something besides `targetRevision:` (+ comments)
                 in that one file; image: a changed line that is not an agent-coordinator pin, or
                 not exactly one tag moved — outside the revert class, a human reads it
   conflict      `git revert` conflicted — never forced, nothing pushed
-  error         a read failed (gh/git unreadable, no token, a drill without a merged PR): no revert
-                on bad data, fail closed
+  error         a read failed (gh/git/Argo server unreadable, no token, a drill without a merged PR,
+                an image alert without exported_namespace): no revert on bad data, fail closed
 
-Config (env): REPO_SLUG (teststuffstash/homelab), REVERT_WINDOW_MIN (120), GH_TOKEN_FILE
+Config (env): REPO_SLUG (teststuffstash/homelab), REVERT_WINDOW_MIN (120), ARGO_SERVER
+(http://argo-workflows-server.argo.svc:2746 — the image target's workflow read), GH_TOKEN_FILE
 (/var/run/coordinator-git/GH_TOKEN; GH_TOKEN env is the fallback), WORKDIR (/work — an emptyDir;
 the clone, HOME and TMPDIR live under it because the root filesystem is read-only), PORT (8080).
 """
@@ -103,9 +112,17 @@ BRANCH_PREFIXES = {"chart": BRANCH_PREFIX, "image": "revert-coord-"}
 PIN_LINE_RE = re.compile(r"^targetRevision:\s*(\S+)\s*(#.*)?$")
 TAG = r"([A-Za-z0-9._-]+)"
 PR_URL_RE = re.compile(r"/pull/(\d+)\s*$")
+# A tag's SOURCE commit — pin-only-lint's coord_source (check (k)): the last `-g<hex>` (7+ hex) not
+# followed by more hex; a tag without one is its own source.
+SOURCE_RE = re.compile(r".*-(g[0-9a-f]{7,})(?![0-9a-f])")
+NAMESPACE_RE = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+# The AgentLoopWorkflowsFailing rule's range (argocd/resources/argo-workflows-alerts/prometheusrule.yaml,
+# `increase(...[1h])`): a failure the alert counted finished inside it.
+COUNTED_RANGE_MIN = 60
 
 REPO_SLUG = os.environ.get("REPO_SLUG", "teststuffstash/homelab")
 REVERT_WINDOW_MIN = int(os.environ.get("REVERT_WINDOW_MIN", "120"))
+ARGO_SERVER = os.environ.get("ARGO_SERVER", "http://argo-workflows-server.argo.svc:2746").rstrip("/")
 GH_TOKEN_FILE = os.environ.get("GH_TOKEN_FILE", "/var/run/coordinator-git/GH_TOKEN")
 WORKDIR = os.environ.get("WORKDIR", "/work")
 PORT = int(os.environ.get("PORT", "8080"))
@@ -281,12 +298,11 @@ def classify_image_commit(files, target):
     return "pin_only", old, new
 
 
-def other_image_pin(files, target):
-    """True when the commit moved ANOTHER image's pin through the shared pin file (an agent-base
-    deploy-pin: a `- { name: <other>, newTag: … }` line changed in the target's file) and names no
-    tag of the target image anywhere — not this target's candidate at all. A mixed commit, or any
-    other edit of the pin file, stays a candidate and classifies as not_pin_only (a human reads it)."""
-    other = mine = False
+def pin_moves(files, target):
+    """Read a commit's pin lines leniently (a missing patch is skipped — classify_image_commit is the
+    fail-closed reader): (removed target tags, added target tags, whether ANOTHER image's pin line
+    in the target's pin file changed)."""
+    removed, added, other = set(), set(), False
     for f in files if isinstance(files, list) else []:
         if not isinstance(f, dict) or not isinstance(f.get("patch"), str):
             continue
@@ -294,26 +310,68 @@ def other_image_pin(files, target):
             if not line or line[0] not in "+-" or line[1:].strip().startswith("#"):
                 continue
             content = line[1:].strip()
-            if image_line_tag(content, f.get("filename"), target) is not None:
-                mine = True
+            tag = image_line_tag(content, f.get("filename"), target)
+            if tag is not None:
+                (removed if line[0] == "-" else added).add(tag)
             elif f.get("filename") == target["file"] and ANY_FLOW_PIN_RE.match(content):
                 other = True
-    return other and not mine
+    return removed, added, other
 
 
-def pick_image_candidate(prs, target, cutoff, commit_files):
+def other_image_pin(files, target):
+    """True when the commit moved ANOTHER image's pin through the shared pin file (an agent-base
+    deploy-pin: a `- { name: <other>, newTag: … }` line changed in the target's file) and names no
+    tag of the target image anywhere — not this target's candidate at all. A mixed commit, or any
+    other edit of the pin file, stays a candidate and classifies as not_pin_only (a human reads it)."""
+    removed, added, other = pin_moves(files, target)
+    return other and not (removed or added)
+
+
+def tag_source(tag):
+    m = SOURCE_RE.match(tag)
+    return m.group(1) if m else tag
+
+
+def same_source_rebuild(files, target):
+    """True when the commit moved the target's tag from one build to another of the SAME `-g<hex>`
+    source (a weekly rebuild): the code did not change, so it cannot be the cause (#4744/#4558)."""
+    removed, added, _ = pin_moves(files, target)
+    if len(removed) != 1 or len(added) != 1:
+        return False
+    old, new = next(iter(removed)), next(iter(added))
+    return old != new and tag_source(old) == tag_source(new)
+
+
+def counted_failure_starts(workflows, now, range_min=COUNTED_RANGE_MIN):
+    """The startedAt of every Failed/Error workflow the alert counted: finished inside the rule's
+    range ending `now` (ISO-8601 Z strings, compared as strings like mergedAt/cutoff)."""
+    since = (now - timedelta(minutes=range_min)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    starts = []
+    for w in workflows if isinstance(workflows, list) else []:
+        st = (w.get("status") or {}) if isinstance(w, dict) else {}
+        if st.get("phase") in ("Failed", "Error") and (st.get("finishedAt") or "") > since and st.get("startedAt"):
+            starts.append(st["startedAt"])
+    return starts
+
+
+def pick_image_candidate(prs, target, cutoff, commit_files, failure_starts):
     """The image-target pick_candidate: walk the merged PRs touching the pin file newest-first and
-    return (pr, files) for the first that is not another image's pin (other_image_pin) —
-    `commit_files(sha)` reads the squash commit's files[]. (None, None) = no candidate."""
+    return (pr, files) for the first that could have caused the counted failures — at least one of
+    `failure_starts()` (the counted Failed/Error workflows' startedAt) is AFTER its merge, it is not
+    another image's pin (other_image_pin) and not a same-source rebuild (same_source_rebuild).
+    `commit_files(sha)` reads the squash commit's files[]; both readers are called only once a PR in
+    the window touches the pin file. (None, None) = no candidate."""
     rest = list(prs)
     while True:
         pr = pick_candidate(rest, target["file"], cutoff)
         if pr is None:
             return None, None
-        files = commit_files(pr["mergeCommit"]["oid"])
-        if not other_image_pin(files, target):
-            return pr, files
         rest = [p for p in rest if p is not pr]
+        if not any(s > pr["mergedAt"] for s in failure_starts()):
+            continue  # every counted failure started before this merge — it ran the previous image
+        files = commit_files(pr["mergeCommit"]["oid"])
+        if not other_image_pin(files, target) and not same_source_rebuild(files, target):
+            return pr, files
 
 
 def revert_branch(sha, kind="chart"):
@@ -449,12 +507,33 @@ def gh_json(runner, args):
         raise RunError(f"gh {' '.join(args[:3])} returned non-JSON: {exc}")
 
 
+def argo_workflows(runner, namespace, server=ARGO_SERVER):
+    """The namespace's workflows from the Argo server's list API (gh_json's shape: curl through the
+    runner, fail closed). A good answer always carries `metadata` (`items` is null when empty) — its
+    absence is a read failure, never 'no failures'."""
+    if not isinstance(namespace, str) or not NAMESPACE_RE.fullmatch(namespace):
+        raise RunError(f"alert carries no usable exported_namespace (got {namespace!r}) — cannot read its workflows")
+    url = (f"{server}/api/v1/workflows/{namespace}?fields=metadata.resourceVersion,items.metadata.name,"
+           "items.status.phase,items.status.startedAt,items.status.finishedAt")
+    rc, out, err = runner.run(["curl", "-sSf", "--max-time", "30", url])
+    if rc != 0:
+        raise RunError(f"argo workflow list {namespace} failed rc={rc}: {err.strip()[:300]}")
+    try:
+        body = json.loads(out)
+    except ValueError as exc:
+        raise RunError(f"argo workflow list {namespace} returned non-JSON: {exc}")
+    if not isinstance(body, dict) or not isinstance(body.get("metadata"), dict):
+        raise RunError(f"argo workflow list {namespace} has no metadata — not a list response")
+    return body.get("items") or []
+
+
 def auth_header(token):
     b64 = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     return f"Authorization: Basic {b64}"
 
 
-def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WINDOW_MIN, workdir=WORKDIR):
+def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WINDOW_MIN, workdir=WORKDIR,
+                 argo_server=ARGO_SERVER):
     """One decision for one firing alert. Returns (outcome, reason)."""
     now = now or datetime.now(timezone.utc)
     labels = alert.get("labels") or {}
@@ -480,12 +559,23 @@ def handle_alert(alert, runner, now=None, slug=REPO_SLUG, window_min=REVERT_WIND
             cutoff = (now - timedelta(minutes=window_min)).strftime("%Y-%m-%dT%H:%M:%SZ")
             prs = gh_json(runner, ["pr", "list", "--repo", slug, "--state", "merged", "--limit", "30", "--json", fields])
             if target.get("kind") == "image":
+                starts = []
+
+                def failure_starts():  # one Argo read per alert, only once a pin is in the window
+                    if not starts:
+                        wfs = argo_workflows(runner, labels.get("exported_namespace"), argo_server)
+                        starts.append(counted_failure_starts(wfs, now))
+                    return starts[0]
+
                 cand, cand_files = pick_image_candidate(
-                    prs, target, cutoff, lambda oid: gh_json(runner, ["api", f"repos/{slug}/commits/{oid}"]).get("files"))
+                    prs, target, cutoff, lambda oid: gh_json(runner, ["api", f"repos/{slug}/commits/{oid}"]).get("files"),
+                    failure_starts)
             else:
                 cand = pick_candidate(prs, target["file"], cutoff)
             if cand is None:
-                raise Outcome("no_candidate", f"no merged PR since {cutoff} touched {target['file']} — not a rollback case")
+                raise Outcome("no_candidate", f"no merged PR since {cutoff} touched {target['file']}"
+                              + (" with a counted failure started after it, from a new source" if target.get("kind") == "image" else "")
+                              + " — not a rollback case")
         sha = cand["mergeCommit"]["oid"]
         number, title = cand["number"], cand.get("title", "")
         kind = target.get("kind", "chart")
@@ -647,7 +737,8 @@ def main():
     os.environ.setdefault("GH_NO_UPDATE_NOTIFIER", "1")
     os.environ.setdefault("GH_PROMPT_DISABLED", "1")
     threading.Thread(target=worker, args=(Runner(),), daemon=True, name="revert-worker").start()
-    log(event="start", port=PORT, repo=REPO_SLUG, window_min=REVERT_WINDOW_MIN, targets=sorted(TARGETS))
+    log(event="start", port=PORT, repo=REPO_SLUG, window_min=REVERT_WINDOW_MIN, argo_server=ARGO_SERVER,
+        targets=sorted(TARGETS))
     ThreadingHTTPServer(("", PORT), Handler).serve_forever()
 
 
