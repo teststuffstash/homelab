@@ -210,7 +210,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   reads on the peer as MASTER, never a rollback of the node holding `.1`, `maint-failed`/`snapshot-failed`/
   `canary-failed` STOP + `MgmtRouterFirmwareMasterStopped`). #4792 — the class-9 MASTER converge
   (`apply_ansible.opnsense.master: shadow`, `master_cap_min` 75, own lease `ansible/opnsense-master`, shared
-  `ans_carp_maint`/`ans_live` in mgmt-ansible.sh, cross-lease exclusion with the firmware legs) — armed, in review.
+  `ans_carp_maint`/`ans_live` in mgmt-ansible.sh, cross-lease exclusion with the firmware legs) — MERGED 12-22 (bf3f4050, one review round).
   NEXT, in order (operator: no other router edits until done): (1) after #4792 merges, read one shadow pass of each
   (`journalctl -u mgmt-router-firmware`; the mgmt-apply journal on a router-path span or re-read) — seed
   `ansible-confirmed-opnsense-master` after a hand `converge nx02` if the converge shadow says live-drift;
