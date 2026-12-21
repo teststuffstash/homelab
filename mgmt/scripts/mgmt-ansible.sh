@@ -333,8 +333,9 @@ ans_carp_backup() {
 # ans_carp_swap <map> → the same map with MASTER/BACKUP exchanged (what maintenance on the MASTER reads as)
 ans_carp_swap() { awk -F'\t' -v OFS='\t' '{ if ($3 == "MASTER") $3 = "BACKUP"; else if ($3 == "BACKUP") $3 = "MASTER"; print }' <<<"$1"; }
 # ans_maint_toggle <enter|leave> <demotion> <config flag count> → noop | toggle | inconsistent | unread
-#   In maintenance = demotion ≥ 240 (other demotions — a link down — add less). The config flag is what the
-#   php toggle reads; when the two disagree the toggle's direction is unknowable, so nothing is toggled.
+#   In maintenance = demotion ≥ 240. FreeBSD's other demotion factors (ifdown, senderr, pfsync bulk —
+#   net.inet.carp.*_demotion_factor) are 240 too, so a node demoted for another reason reads ≥ 240 with no
+#   flag → `inconsistent` → no toggle (fail closed). The config flag is what the php toggle reads; when the two disagree the toggle's direction is unknowable, so nothing is toggled.
 ans_maint_toggle() {
   [[ "$2" =~ ^[0-9]+$ ]] && [[ "$3" =~ ^[0-9]+$ ]] || { echo unread; return; }
   local in=0 cfg=0
@@ -407,9 +408,9 @@ ans_live() {
 }
 # ans_wait_carp <vip> <want map> <deadline-s> — until the pair's CARP map reads <want>; prints the last read.
 # Counted in 10 s reads (never a wall-clock loop: the fixtures stub the sleep).
-ans_wait_carp() {
-  local m="" i=0 n=$(( ($3 + 9) / 10 ))
-  while [ "$i" -lt "$n" ]; do
+ans_wait_carp() {   # also bounded by the WALL CLOCK: a slow API read must not stretch "300 s" past the lease
+  local m="" i=0 n=$(( ($3 + 9) / 10 )) end=$(( $(_ans_now) + $3 ))
+  while [ "$i" -lt "$n" ] && [ "$(_ans_now)" -le "$end" ]; do
     m="$(ans_carp_map "$1" 2>/dev/null)" && [ "$m" = "$2" ] && { printf '%s' "$m"; return 0; }
     i=$((i + 1)); _ans_sleep 10
   done
@@ -428,9 +429,18 @@ ans_apply_dir() { printf '%s' "${ADIR:-${MGMT_APPLY_DIR:-/var/lib/mgmt/apply}}";
 ans_lease_state() {
   local lj
   lj="$(_ak -n "$ANS_LEASE_NS" get cm "$1" -o json 2>&1)"
-  if [ $? = 0 ]; then printf '%s, expected-end %s' "$(jq -r '.data.by // "?"' <<<"$lj")" "$(jq -r '.data["expected-end"] // "?"' <<<"$lj")"; return 1; fi
+  if [ $? = 0 ]; then printf '%s, expected-end %s, max-end %s' "$(jq -r '.data.by // "?"' <<<"$lj")" "$(jq -r '.data["expected-end"] // "?"' <<<"$lj")" "$(jq -r '.data["max-end"] // "?"' <<<"$lj")"; return 1; fi
   grep -q NotFound <<<"$lj" && return 0
   return 2
+}
+# ans_lease_due <ans_lease_state text> → rc 1 in flight (expected-end a timestamp ahead, max-end not
+#   passed) | 3 past due — a missing / non-timestamp end reads as PAST DUE (never an endless in-flight)
+ans_lease_due() {
+  local e x now ts='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+  e="${1##*expected-end }"; e="${e%%,*}"; x="${1##*max-end }"; now="$(_ans_date now)"
+  [[ "$e" =~ $ts ]] && [ "$e" \> "$now" ] || return 3
+  [[ "$x" =~ $ts ]] && [ "$now" \> "$x" ] && return 3
+  return 1
 }
 # ans_router_fw_gate → for the router config converge: rc 0 no firmware lease; 1 a firmware leg in
 # flight (expected-end ahead); 3 one past its expected-end (a leg that died or STOPPED — it keeps its
@@ -441,7 +451,7 @@ ans_router_fw_gate() {
     li="$(ans_lease_state "$l")"; case $? in
       0) ;;
       1) printf 'router firmware lease %s stands (%s)' "$l" "$li"
-         e="${li##*expected-end }"; [ "$e" \> "$(_ans_date now)" ] && return 1; return 3 ;;
+         ans_lease_due "$li"; return $? ;;
       *) printf 'router firmware lease %s unreadable' "$l"; return 2 ;;
     esac
   done
@@ -668,8 +678,10 @@ ans_master_step() {
   fi
   # the re-read stops at the read, as the BACKUP's does: shadow is only a record, `on` keeps the refusal
   if [ "${ANS_REREAD:-0}" = 1 ]; then
-    ans_mark "$mg" "$mode" "$( [ "$mode" = shadow ] && echo shadow || echo refused)" "$n"
-    [ "$mode" = shadow ] && return 0
+    # a MASTER that is merely behind is not a refusal: only an EXISTING refusal mark is kept
+    if [ "$mode" = shadow ]; then ans_mark "$mg" "$mode" shadow "$n"; return 0; fi
+    [ "$(cut -f3 "$ADIR/ansible-last-$mg" 2>/dev/null)" = refused ] || { log "ansible $g: re-read: the MASTER $mnode is behind master — no refusal stands for it, the next span converges it"; return 0; }
+    ans_mark "$mg" "$mode" refused "$n"
     log "ansible $g: re-read: the MASTER $mnode still differs from master — the refusal stands, nothing posted"; return 3
   fi
   if [ "$ck" = changed ]; then
@@ -687,7 +699,13 @@ ans_master_step() {
   fi
   if [ "$ck" = changed ] && [ "$dr" = clean ]; then   # the preflight — read-only, in shadow too
     pf=ok
-    if pfwhy="$(ans_router_fw_gate)"; then
+    local fwrc; pfwhy="$(ans_router_fw_gate)"; fwrc=$?
+    case "$fwrc" in
+      0) ;;
+      3) pf=router-firmware-busy ;;
+      *) log "PROBE-FAIL: ansible $g: MASTER step: $pfwhy — not begun; the next tick retries"; return 1 ;;
+    esac
+    if [ "$pf" = ok ]; then
       if pfwhy="$(ans_router_fw_stopped)"; then pf=router-firmware-stopped
       else
         ts="$(ans_skew "$mip")"; ps="$(ans_skew "$bip")"
@@ -708,7 +726,6 @@ ans_master_step() {
               pfwhy="$mnode is not the skew-preferred MASTER (advskew '${ts:-?}' vs the peer's '${ps:-?}') — the pair is failed over" ;;
         esac
       fi
-    else pf=router-firmware-busy
     fi
   fi
   act="$(ans_master_action "$mode" "$ck" "$dr" "$pf")"
@@ -772,16 +789,10 @@ ans_master_step() {
   [ "$lv" = ok ] || { _ans_mback_out "CANARY: $bnode as MASTER failed live ($lv)"; return 2; }
   log "ansible $g: canary ok — $bnode serves as MASTER on the converged config (check, DNS + HTTPS through .1, BGP $ANS_BGP_B)"
   # the node-local restore, armed IN maintenance (the copy carries the flag) — no arm, no apply
+  # an arm failure after maintenance was entered is a STOP, never a retry: a retry would swap the pair
+  # every tick (and a leftover armed flag survives a reboot)
   if ! rvline="$(ans_revert_arm "$mip" "$(( revmin * 60 ))" "$sha" 2>&1)"; then
-    log "ansible $g: node-local restore did not arm on $mnode ($rvline) — leaving maintenance, not applying"
-    ans_carp_maint "$mip" leave || log "$ANS_MAINT_WHY"
-    if c="$(ans_wait_carp "$vip" "$carp0" 300)"; then
-      _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || true
-      _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true
-      log "PROBE-FAIL: ansible $g: MASTER step not applied (no restore armed) — $mnode MASTER again, lease deleted, window closed"; return 1
-    fi
-    ans_carp_maint "$mip" enter || log "$ANS_MAINT_WHY"
-    _ans_mstop "the node-local restore did not arm ($rvline) and leaving maintenance did not restore the map — re-entered maintenance, nothing applied"; return 2
+    _ans_mback_out "the node-local restore did not arm on $mnode ($rvline) — nothing applied"; return 2
   fi
   log "ansible $g: node-local restore ARMED on $mnode — fires in ${revmin}m unless confirmed ($rvline)"
 
@@ -825,9 +836,10 @@ ans_master_step() {
     || lv="serving-rules check: $(grep -c FAIL "$d/mmaster-check.log") FAIL line(s)"
   [ "$lv" = ok ] && lv="$(ans_live "$vip" "$mip" "$ANS_BGP_M")"
   if [ "$lv" != ok ]; then
-    ans_carp_maint "$mip" enter || log "$ANS_MAINT_WHY"
-    ans_wait_carp "$vip" "$carp1" 300 >/dev/null || true
-    _ans_mstop "as MASTER again $mnode failed ($lv) — re-entered maintenance, $bnode serves; the converged config stays (the restore was cancelled)"; return 2
+    local ho="re-entered maintenance, $bnode serves"
+    if ! ans_carp_maint "$mip" enter; then ho="re-entering maintenance FAILED ($ANS_MAINT_WHY) — $mnode may still hold .1"
+    elif ! c="$(ans_wait_carp "$vip" "$carp1" 300)"; then ho="re-entered maintenance but the pair did not swap (read $(cut -f1,3 <<<"$c" | tr '\t\n' '= ')) — $mnode may still hold .1"; fi
+    _ans_mstop "as MASTER again $mnode failed ($lv) — $ho; the converged config stays (the restore was cancelled)"; return 2
   fi
   _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || log "ansible $g: WARN lease $lease not deleted — the lease loop reads it as ansible_stopped at expiry"
   _awin close --id "$wid" >/dev/null 2>&1 || log "ansible $g: WARN window $wid not closed — it lapses at its until"

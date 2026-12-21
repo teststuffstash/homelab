@@ -89,9 +89,11 @@ fwr_begin() {
     { outcome=error; log "PROBE-FAIL: lease not created — closing the window, nothing done"; _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1; return 1; }
   # the router config converge, read AGAIN now that our lease stands (mgmt-ansible.sh reads ours the same
   # way): two passes that start together cannot both miss each other
-  local cg
-  if ! cg="$(ans_router_cfg_gate)"; then
-    outcome=refused; log "$cg — appeared while this pass read; lease deleted, window closed, nothing done"
+  local cg crc
+  cg="$(ans_router_cfg_gate)"; crc=$?
+  if [ "$crc" != 0 ]; then
+    if [ "$crc" = 2 ]; then outcome=error; log "PROBE-FAIL: $cg — lease deleted, window closed, nothing done"
+    else outcome=refused; log "$cg — appeared while this pass read; lease deleted, window closed, nothing done"; fi
     _ak -n "$ANS_LEASE_NS" delete cm "$lease" >/dev/null 2>&1 || true
     _awin close --id "$wid" --tail-min 0 >/dev/null 2>&1 || true; return 1
   fi

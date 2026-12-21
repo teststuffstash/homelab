@@ -503,8 +503,16 @@ eq m-after-leave-rc 2 "$RC"; eq m-after-leave-maint "maint enter|maint leave|mai
 has m-after-leave-why 're-entered maintenance' "$(cat "$ADIR/ansible-stopped")"
 # m11 the restore does not arm: leave, map original → PROBE-FAIL, lease deleted, window closed, nothing applied
 ARM_OK=0 P_mtarget=changed MASTER=on rrun m-noarm backup-only clean - - -
-eq m-noarm-rc 1 "$RC"; eq m-noarm-no-apply "0" "$(grep -c '^mapply' <<<"$C")"; has m-noarm-lease-deleted 'delete cm upgrade-lease-ansible-opnsense-master' "$C"
-has m-noarm-left '^maint leave' "$C"; eq m-noarm-no-marker "" "$(cat "$ADIR/ansible-stopped" 2>/dev/null)"
+# an arm failure AFTER maintenance was entered is a STOP (a retry would swap the pair every tick)
+eq m-noarm-rc 2 "$RC"; eq m-noarm-no-apply "0" "$(grep -c '^mapply' <<<"$C")"; eq m-noarm-lease-kept "0" "$(grep -c 'delete cm upgrade-lease-ansible-opnsense-master' <<<"$C")"
+has m-noarm-left '^maint leave' "$C"; has m-noarm-marker 'node-local restore did not arm' "$(cat "$ADIR/ansible-stopped" 2>/dev/null)"
+# ans_lease_due: a missing / non-timestamp end is PAST DUE; a passed max-end is past due
+ans_lease_due "x, expected-end 2026-10-26T13:00:00Z, max-end 2026-10-26T13:00:00Z"; eq due-inflight 1 "$?"
+ans_lease_due "x, expected-end ?, max-end ?"; eq due-missing 3 "$?"
+ans_lease_due "x, expected-end soon, max-end ?"; eq due-garbage 3 "$?"
+ans_lease_due "x, expected-end 2026-10-26T11:00:00Z, max-end ?"; eq due-past 3 "$?"
+ans_lease_due "x, expected-end 2026-10-26T13:00:00Z, max-end 2026-10-26T11:00:00Z"; eq due-max-passed 3 "$?"
+ans_lease_due "x, expected-end 2026-10-26T13:00:00Z, max-end ?"; eq due-no-max 1 "$?"
 # m12 refusals before anything is touched: the MASTER's drift, a failed-over pair, a firmware STOP marker
 P_mtarget=changed P_mbase=changed MASTER=on rrun m-drift backup-only clean - - -
 eq m-drift-rc 3 "$RC"; has m-drift-refused '^REFUSE ansible opnsense: MASTER step: ansible-live-drift — opnsense-nx02 differs from' "$C"
@@ -522,6 +530,9 @@ FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T1
 eq m-fw-live-rc 1 "$RC"; eq m-fw-live-no-play "0" "$(grep -cE '^(target|apply) ' <<<"$C")"
 FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T11:00:00Z"}}' rrun m-fw-stale backup-only changed clean changed clean
 eq m-fw-stale-rc 3 "$RC"; has m-fw-stale-refused '^REFUSE ansible opnsense: router-firmware-busy' "$C"
+# a firmware lease with NO expected-end reads past due (refused), never an endless in-flight
+FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware"}}' rrun m-fw-noend backup-only changed clean changed clean
+eq m-fw-noend-rc 3 "$RC"; has m-fw-noend-why 'router-firmware-busy' "$OUT$C"
 FW_LEASE_JSON='{"data":{"by":"mgmt-router-firmware","expected-end":"2026-10-26T13:00:00Z"}}' rrun m-fw-shadow shadow changed clean - -
 eq m-fw-shadow-rc 0 "$RC"; has m-fw-shadow-line 'would wait' "$OUT"
 rm -f "$ADIR"/ansible-reread-*
@@ -549,6 +560,11 @@ rm -f "$T/calls"; touch -d '2 hours ago' "$ADIR/ansible-reread-opnsense"
 P_target=clean P_mtarget=clean ans_reread "$T/pol.yaml" "$SHA" >"$T/out.m-rr-clean" 2>&1; C="$(cat "$T/calls")"
 has m-rr-clean-status '^status success ansible opnsense: live matches master .*MASTER opnsense-nx02 matches master' "$C"
 eq m-rr-clean-disarmed "absent" "$( [ -e "$ADIR/ansible-reread-opnsense" ] && echo present || echo absent)"
+# m17 a re-read of a MASTER that is merely BEHIND (its last mark is not a refusal) records no refusal
+rm -f "$T/calls"; touch -d '2 hours ago' "$ADIR/ansible-reread-opnsense"
+P_target=clean P_mtarget=changed ans_reread "$T/pol.yaml" "$SHA" >"$T/out.m-rr-behind" 2>&1
+eq m-rr-behind-not-refused "converged" "$(cut -f3 "$ADIR/ansible-last-opnsense-master")"
+has m-rr-behind-said 'is behind master — no refusal stands' "$(cat "$T/out.m-rr-behind")"
 rm -f "$ADIR"/ansible-reread-* "$ADIR/ansible-stopped"
 
 # ── 5. the standing-refusal re-read (ans_reread) + the human stamp's status (mgmt_post_human_stamp) ──
