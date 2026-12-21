@@ -21,8 +21,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (~12-28): what the gateway island built from the #2977 comment of 12-21 (parts A–D: the `usage-scopes` header read, the
   scope gate, list price with cache reads free, the role's axis), then refit the Fable multiplier from the scope
   readings against `claude_code_token_usage_tokens_total` (seat = `stack="jail"`; method and scripts are NOT kept — the
-  comment's F5 has the numbers). PR #4731 (intake step 4: branched cuts, closes #4560) armed at wind-down — verdict not
-  seen. #4704 check DONE: reviewer + specs reviewer admitted `claude/opus` on #4711 (12-20 22:13Z / 22:15Z). Fable scope
+  comment's F5 has the numbers). PR #4731 (intake step 4: branched cuts, closed #4560) MERGED 12-21 06:54Z on the bot's approval — first
+  branched cut not yet observed (the scan island's next cut on #3448). #4704 check DONE: reviewer + specs reviewer admitted `claude/opus` on #4711 (12-20 22:13Z / 22:15Z). Fable scope
   at 39 % of its cap on 12-21 06:30Z, two days into the week — this sitting ran on Fable with five research subagents.
   Carried, untouched: three UNFILED handoffs in `/workspace/.handoff/seat/` (`20261214-2135-…`, `20261214-2214-…`,
   `20261220-2145-argo-events-hold-and-lens-refs.md` — two fu-new drafts: remove the argo-events hold; a Renovate rebase
