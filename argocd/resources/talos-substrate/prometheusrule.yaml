@@ -181,8 +181,8 @@ spec:
     # `rate[30m] > 1000 for: 15m` fired 14 times there and twice on wk-metal-04 — all benign. Size,
     # transmit and drops-per-byte do not separate them from the storm: those bursts ran at 3-17 MB/s
     # transmit (30 m) and 37-343 drops/MB, around the storm's ~12 MB/s and ~217/MB. What does
-    # separate them is that a wedged port never lets go: m70s held 2,450-2,670/s in EVERY 5-minute
-    # step for 12 h, while the longest load run of `rate[10m] > 1000` was 45 min (wk-metal-01,
+    # separate them is that a wedged port never lets go: m70s held 2,450-2,670/s in every 5-minute
+    # step read (06:35-07:30Z) and ~2,600/s for 12 h, while the longest load run of `rate[10m] > 1000` was 45 min (wk-metal-01,
     # 2026-12-04; every other node ≤19 min). So: every 10-minute window above 1,000/s for 90 min
     # (twice the worst burst). The 10-13 shape crosses at 06:35Z and fires at ~08:05Z — hours, not
     # the 11.7 h it went unseen (replayed in node-nic.promtool-test, with the 12-04/12-08/12-14
