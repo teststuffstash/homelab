@@ -162,8 +162,8 @@ configMapGenerator:
   # tofu root's tofu/dashboards/). Same folder as agent-gateway (General: no grafana_folder). The
   # data keys carry a `gateway-` prefix on purpose: the sidecar (UNIQUE_FILENAMES=false) writes a
   # CM's key as the file name, so reusing the old CMs' keys would let the old CM's deletion remove
-  # the new one's file (docs/sleep-iac.md op note). Re-sourcing their queries onto gateway_* is
-  # a later design; these are the old JSON, unchanged.
+  # the new one's file (docs/sleep-iac.md op note). Their queries read the gateway's and the harness's series
+  # since Goal #4714.
   - name: grafana-dashboard-model-health
     namespace: agent-egress
     files:

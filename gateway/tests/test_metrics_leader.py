@@ -68,7 +68,7 @@ SERIES_ROWS = [
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_go_catalog_age_seconds{source="config"}', "0", ABSENT,
                  id="a catalog age comes from the leader alone"),
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}',
-                 ABSENT, "1", id="an admission is counted by the pod that answered it"),
+                 "0", "1", id="an admission is counted by the pod that answered it"),
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}',
                  ABSENT, "1", id="a request is counted by the pod that served it"),
     pytest.param("policy-default · upstream-ok", ARRANGE, 'gateway_go_catalog_refresh_total{source="config",outcome="ok"}', "0", "0",

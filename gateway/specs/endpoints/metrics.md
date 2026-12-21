@@ -124,6 +124,10 @@ token included, whatever role its session had (an expired `prober` token is `non
 `synthetic`). Three values, not `role` itself, on the latency histogram and the incomplete counter: `role` would multiply the buckets by seven ⚖.
 The two plain counters, `gateway_requests_total` and `gateway_tokens_total`, also carry the session's `role` and `stack` ⚖ — spend and traffic by who rode are then a `sum by`, at the cost of at most (8 roles × the policy's stacks + 2) times their series, and no bucket (the alternative, a second pair of families with the identity labels, would count every request twice). Both are read from the session like `traffic`: its role and its stack (a policy key, else `other`), and `none` for both on a request no live session owns.
 
+⚖ `gateway_sessions_total` and `gateway_tokens_total` render from `0` on a fresh process, on every pod, one series for each label set the policy can produce. For every role of the policy and every stack key of the policy: `gateway_sessions_total` with `decision="dispatch"` for each rail of `roles.<role>.rails` that the policy declares, and with `rail="none"`, `decision="defer"`; `gateway_tokens_total` for the same (role, stack, rail) sets in each of the four classes, with the `traffic` the role decides (`synthetic` for `prober`, `real` for every other role). `increase()` never counts a series' first sample, so a series born at its first event loses that event at every process start (read on the live Prometheus 2026-12-20: 709 sessions by `increase()` over 7 d against 816 in the raw samples). The alternative, a correction in each query, is a rule every panel and alert would have to remember. ⚖ No other set is rendered from `0`. Three that a reader could expect are ruled out: the stack `other` (an unknown stack is an error, not a population the policy names), every set of `gateway_requests_total` (its `status` is open-ended, so its sets cannot be listed before the event), and a token series with `rail="none"` (no session, no usage).
+
+Unverified — expected to hold, no row yet: a token series with `rail="none"` has no line on a fresh gateway; `gateway_tokens_total` renders the same sets from `0` on a follower as on the leader; a rail a role lists that the policy does not declare has no series.
+
 **World: [policy-default](../worlds/README.md#policy-worlds)** with the upstream behaviour the
 `world` cell names ([worlds](../worlds/README.md#upstream-behaviours-fake-upstreams)); the provider
 rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot. The two Go-reading rows of [§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader) ride [policy-go](../worlds/README.md#policy-worlds) instead.
@@ -309,6 +313,21 @@ exists and holds this value for each.
 | the active gauge renders every rail from 0, codex included ⚖ | `policy-default` | `gateway_sessions_active` | `0` |
 | the reaped counter renders every rail from 0 | `policy-default` | `gateway_sessions_reaped_total` | `0` |
 
+#### The session and token counters render from 0
+
+Legend: `event` as in the shared legend (`none` = a fresh gateway); in `policy-default`, `roles.worker.rails` = `opencode`, `openrouter`; `roles.reviewer.rails` = `anthropic`, `opencode`; `roles.prober.rails` = `anthropic`; the stack keys are `platform` and `oracle`; `series` = the sample line read from `GET /metrics`; `value?` = its value, `absent` = no such line.
+
+| description | world | event | series | value? |
+|---|---|---|---|---|
+| a role's dispatch on one of its rails renders from 0 ⚖ | `policy-default` | `none` | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | `0` |
+| a defer renders from 0 for a role and a stack ⚖ | `policy-default` | `none` | `gateway_sessions_total{rail="none",role="reviewer",stack="oracle",decision="defer"}` | `0` |
+| a rail outside the role's list has no dispatch series | `policy-default` | `none` | `gateway_sessions_total{rail="anthropic",role="worker",stack="platform",decision="dispatch"}` | `absent` |
+| the stack other is not rendered from 0 ⚖ | `policy-default` | `none` | `gateway_sessions_total{rail="none",role="worker",stack="other",decision="defer"}` | `absent` |
+| a token class renders from 0 on a role's rail | `policy-default` | `none` | `gateway_tokens_total{rail="anthropic",class="out",traffic="real",role="reviewer",stack="platform"}` | `0` |
+| a prober's token series is synthetic from 0 | `policy-default` | `none` | `gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic",role="prober",stack="platform"}` | `0` |
+| a prober has no real token series | `policy-default` | `none` | `gateway_tokens_total{rail="anthropic",class="in",traffic="real",role="prober",stack="platform"}` | `absent` |
+| a request series is not rendered from 0 ⚖ | `policy-default` | `none` | `gateway_requests_total{rail="opencode",dialect="openai",status="200",traffic="real",role="worker",stack="platform"}` | `absent` |
+
 #### The provider families
 
 The [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) world — the snapshot
@@ -479,7 +498,7 @@ pods reading one store would otherwise render one value twice, so `sum()` over p
 (and the alternative, `max()` in every query, is a rule each new panel must remember). A follower
 renders those families not at all — no HELP, no TYPE, no series — never a zero, which `max()` would
 read as a value. Everything a pod counts itself renders on every pod: every counter (the requests and
-admissions it answered, the loops' attempts — a follower's stay at 0) — a counter series whose label set names an event this pod never answered has no line on it (`gateway_sessions_total`, `gateway_requests_total`: the `(rail, role, stack, decision)` and `(rail, dialect, status, traffic, role, stack)` sets are not rendered from 0), the store mode, the build, and
+admissions it answered, the loops' attempts — a follower's stay at 0) — `gateway_sessions_total` and `gateway_tokens_total` render the policy's label sets from 0 on every pod ([§The session and token counters render from 0](#the-session-and-token-counters-render-from-0)), while a `gateway_requests_total` series whose `(rail, dialect, status, traffic, role, stack)` set names a request this pod never answered has no line on it — the store mode, the build, and
 `gateway_leader` itself. The subscription windows are the store's ⚖: an anthropic answer's window headers
 are written as a reading by whichever pod served it, a codex or Go headroom report is stored by whichever
 pod accepted it ([GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas)), and
@@ -509,7 +528,7 @@ line). The Go catalog snapshot was stored at T0, so its age is `0`.
 | a window reading seen on the follower renders on the leader ⚖ | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_subscription_utilization{rail="anthropic",window="5h"}` | 0.13 | absent |
 | a capacity-mark gauge comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_cells_cooled{rail="openrouter"}` | 0 | absent |
 | a catalog age comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_age_seconds{source="config"}` | 0 | absent |
-| an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | absent | 1 |
+| an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | 0 | 1 |
 | a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}` | absent | 1 |
 | a loop's counter renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_refresh_total{source="config",outcome="ok"}` | 0 | 0 |
 | the store mode renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_db_mode{mode="postgres"}` | 1 | 1 |

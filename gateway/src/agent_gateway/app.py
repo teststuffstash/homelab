@@ -175,6 +175,7 @@ def create_app(
     resolver = CredentialResolver(policy, source, settings.opencode_go_api_key, settings.cred_cache_s,
                                   settings.cred_negative_cache_s, clock)
     m = Metrics(policy.stacks)
+    m.bind_policy_sets({n: r.rails for n, r in policy.roles.items()}, policy.rails)
     m.bind_db_mode(lambda: store.mode)
     m.bind_release(settings.release)
     client = client or httpx.AsyncClient(
