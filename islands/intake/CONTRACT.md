@@ -93,7 +93,7 @@ The facts file stays in your repo and is yours to maintain
 
 | Part | Required | What it must say | Read by |
 |---|---|---|---|
-| `Body shape: spec` or `Body shape: edit` | yes — exactly one such line | the default shape of an issue body the sitting writes for a worker: `spec` carries a `## Spec changes` table of requirement rows, `edit` carries exact replacements and check commands | [`scripts/facts-check.sh`](scripts/facts-check.sh); [`rules/intake.md`](rules/intake.md) §A queue-ready body |
+| `Body shape: spec` or `Body shape: edit` | yes — exactly one such line | the default shape of an issue body the sitting writes for a worker: `spec` carries a `## Spec changes` table of requirement rows, `edit` carries checkable outcomes and commands, with exact replacements when the text itself is required | [`scripts/facts-check.sh`](scripts/facts-check.sh); [`rules/intake.md`](rules/intake.md) §A queue-ready body |
 | `## Sources` | yes — a table headed `\| question \| read \| note \|` with at least one row whose question and read are filled | the read set: which read answers which kind of question for your repo, each a command the sitting can run as written. A note of `seat-only` marks a read the sitting's identity cannot make | the same check; [`rules/intake.md`](rules/intake.md) §What you read |
 | `## What a ride can do` | yes — at least one non-blank line | the recipe a worker rides and what it refuses, the write tier of your paths, the gates a PR runs, what the worker's pod reaches and what it does not | the same check; [`rules/intake.md`](rules/intake.md) §What you read |
 | `## Membership` | no | which open issues the sitting must leave alone, one rule per line (below) | [`scripts/intake-select.sh`](scripts/intake-select.sh) |
