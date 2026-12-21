@@ -459,6 +459,33 @@ async def test_every_rail_renders_from_0(fx, world, family, expected_value):
         check("expected_value", got, dict.fromkeys(RAILS, float(expected_value)))
 
 
+# -- The session and token counters render from 0: description | world | event | series | value? ---
+_ZS = 'gateway_sessions_total{rail="%s",role="%s",stack="%s",decision="%s"}'
+_ZT = 'gateway_tokens_total{rail="anthropic",class="%s",traffic="%s",role="%s",stack="platform"}'
+RENDER_FROM_0_ROWS = [
+    pytest.param(BASE, "none", _ZS % ("opencode", "worker", "platform", "dispatch"), 0, id="a role's dispatch on one of its rails renders from 0 ⚖"),
+    pytest.param(BASE, "none", _ZS % ("none", "reviewer", "oracle", "defer"), 0, id="a defer renders from 0 for a role and a stack ⚖"),
+    pytest.param(BASE, "none", _ZS % ("anthropic", "worker", "platform", "dispatch"), "absent", id="a rail outside the role's list has no dispatch series"),
+    pytest.param(BASE, "none", _ZS % ("none", "worker", "other", "defer"), "absent", id="the stack other is not rendered from 0 ⚖"),
+    pytest.param(BASE, "none", _ZT % ("out", "real", "reviewer"), 0, id="a token class renders from 0 on a role's rail"),
+    pytest.param(BASE, "none", _ZT % ("in", "synthetic", "prober"), 0, id="a prober's token series is synthetic from 0"),
+    pytest.param(BASE, "none", _ZT % ("in", "real", "prober"), "absent", id="a prober has no real token series"),
+    pytest.param(BASE, "none", REQUESTS_TOTAL % ("opencode", "openai", "200", "real", "worker", "platform"), "absent",
+                 id="a request series is not rendered from 0 ⚖"),
+]
+
+
+@pytest.mark.parametrize(SERIES_ARGS, RENDER_FROM_0_ROWS)
+async def test_the_session_and_token_counters_render_from_0(fx, world, event, series, expected_value):
+    _world(world, event)
+    family = series.split("{")[0]
+    with when(f"GET /metrics on a fresh gateway: the {family} lines"):
+        text = await _metrics(fx.gw)
+        attach_json(f"sample: {family} lines", _lines(text, family))
+    with then(f"{series} = {expected_value}"):
+        check("expected_value", _value(text, series), None if expected_value == "absent" else float(expected_value))
+
+
 # -- Labels are bounded: description | world | event | family | label | values_within? ------------
 LABEL_ARGS = ("world", "event", "family", "label", "expected_values_within")
 DRIVEN = "every family driven"

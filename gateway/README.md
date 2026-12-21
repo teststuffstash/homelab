@@ -167,10 +167,7 @@ it, and its finding is an input of the island's intake sitting.
 A series has no sample while its floor is not met (200 real requests, 50 session requests, in
 the 7 d). A target moves in the rule and in this table in one PR.
 
-Both shares read slightly high after pod rolls: a counter series is born at its first sample,
-and `increase()` does not count that sample. When named, the 7 d held 23 gateway pods; 4
-deferred and 58 dispatched session requests were uncounted, so the dispatched share was about
-0.961 with them, and no 5xx series existed at all.
+The requests share reads slightly high after pod rolls: a `gateway_requests_total` series is born at its first sample, and `increase()` does not count that sample. The sessions share did too until `gateway_sessions_total` rendered from `0` (`GW-METRICS`): when named, the 7 d held 23 gateway pods; 4 deferred and 58 dispatched session requests were uncounted, so the dispatched share was about 0.961 with them, and no 5xx series existed at all.
 
 ## Implementation notes the specs do not state
 
