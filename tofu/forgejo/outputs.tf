@@ -5,5 +5,5 @@ output "mirror_targets" {
 
 output "forgejo_repos" {
   description = "The Forgejo-only repos this root manages."
-  value       = sort(keys(forgejo_repository.repo))
+  value       = sort(keys(local.forgejo_repo_resources))
 }
