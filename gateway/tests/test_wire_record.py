@@ -27,7 +27,19 @@ from ._catalog_rows import T0, at_offset
 from ._catalog_world import catalog_doc, limits_doc
 from ._codex_rows import row, verdicts
 from ._codex_world import CODEX_BASE, CODEX_POLICY, creds
-from .conftest import GO_KEY, attach_json, given, quiet, rule, when, world
+from ._rows import enter_world
+from .conftest import (
+    GO_KEY,
+    SUBSCRIPTION_HEADERS,
+    attach_json,
+    bearer,
+    given,
+    open_session,
+    quiet,
+    rule,
+    when,
+    world,
+)
 from .test_codex_usage_poll import usage_doc
 
 pytestmark = rule("GW-WIRE-RECORD")
@@ -323,3 +335,81 @@ def test_what_an_allowlist_may_not_name(keep_keys, expected_load):
         except WireDeclarationError as e:
             got = f"refused, naming {key}" if key in str(e) else "refused"
     verdicts(load=(got, expected_load))
+
+
+# ── A relayed answer's header is kept ────────────────────────────────────────────────────────
+H1 = '{"a": {"name": "abcde", "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}'
+H2 = '{"a": {"name": "xyz", "used": 0.41, "full": false}}'
+HEADERS = {"H1": H1, "H2": H2, "not-json": "not-json", "no such header": None}
+S1 = '{"a": {"name": {"len": 5}, "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}'
+S2 = '{"a": {"name": {"len": 3}, "used": 0.41, "full": false}}'
+SONNET, FABLE = "anthropic-usage-scopes-sonnet", "anthropic-usage-scopes-fable"
+RELAY_ROWS = [
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1", SONNET, "account", S1, "none", "T0",
+                 id="a relayed answer's usage-scopes header is kept as structure ⚖"),
+    pytest.param("policy-codex · upstream-ok", "T0: no such header", SONNET, "—", "—", "—", "—",
+                 id="an answer without the header records nothing"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 299 s: H2", SONNET, "account", S1, "none", "T0",
+                 id="a second answer inside the span is not recorded ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 300 s: H2", SONNET, "account", S2, "none", "T0 + 300 s",
+                 id="an answer after the span replaces the record"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 10 s (strongest): H2", FABLE, "account", S2, "none", "T0 + 10 s",
+                 id="each model has its own source ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 300 s: not-json", SONNET, "account", S1, "unparsable at T0 + 300 s", "T0",
+                 id="a header that is no JSON object keeps the last good answer ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 10 s: not-json", SONNET, "account", S1, "none", "T0",
+                 id="a header that is no JSON object, inside the span, is not recorded ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: not-json, T0 + 10 s: H1", SONNET, "account", "—", "unparsable at T0", "—",
+                 id="a recorded failure starts a span too ⚖"),
+]
+
+
+def _calls(cell: str):
+    for part in cell.split(", T0"):
+        part = part if part.startswith("T0") else "T0" + part
+        when_, _, header = part.partition(": ")
+        strongest = when_.endswith(" (strongest)")
+        yield at_offset(when_.removesuffix(" (strongest)")), strongest, header.strip()
+
+
+@pytest.mark.parametrize(("world", "calls", "source", "expected_source_class", "expected_stored", "expected_last_error", "expected_fetched_at"),
+                         RELAY_ROWS, ids=[p.id for p in RELAY_ROWS])
+async def test_a_relayed_answers_header_is_kept(codex_app, codex_gw, upstreams, clock, world, calls, source, expected_source_class,
+                                                expected_stored, expected_last_error, expected_fetched_at):
+    enter_world(world)
+    row(world=world, calls=calls, source=source)
+    fake = upstreams["anthropic"]
+    if world.endswith("upstream-ok-usage"):
+        fake.rate_headers = dict(SUBSCRIPTION_HEADERS)
+    sessions: dict[bool, dict] = {}
+    for n, (offset, strongest, header) in enumerate(_calls(calls)):
+        clock.t = T0 + offset
+        fake.scopes_header = HEADERS[header]
+        if strongest not in sessions:
+            with quiet():
+                sessions[strongest] = await open_session(codex_gw, role="reviewer", task=f"specs-review homelab#27{n}",
+                                                         **({"prefer": "strongest"} if strongest else {}))
+        doc = sessions[strongest]
+        with when(f"the reviewer's call rides {doc['model']} at T0 + {offset:g} s and the fake answers with usage-scopes {header}"), quiet():
+            r = await codex_gw.post("/anthropic/v1/messages", headers=bearer(doc),
+                                    json={"model": doc["model"].removeprefix("claude/"), "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 200, r.text
+    rec = codex_app.state.store.wire_get(source)
+    attach_json("the stored record", {k: v for k, v in (rec or {}).items() if k != "body"})
+    if expected_last_error == "—":
+        got_error, want_error = ("—" if rec is None else "has a record"), "—"
+    elif expected_last_error == "none":
+        got_error, want_error = (rec["last_error"], rec["last_error_at"]), (None, None)
+    else:
+        text, _, at = expected_last_error.partition(" at ")
+        got_error, want_error = (rec["last_error"], rec["last_error_at"]), (text, T0 + at_offset(at))
+    got_stored = "—" if rec is None or rec["fetched_at"] is None else json.loads(rec["body"])
+    want_stored = "—" if expected_stored == "—" else json.loads(expected_stored)
+    got_fetched = "—" if rec is None or rec["fetched_at"] is None else rec["fetched_at"]
+    want_fetched = "—" if expected_fetched_at == "—" else T0 + at_offset(expected_fetched_at)
+    verdicts(source_class=("—" if rec is None else rec["class"], expected_source_class), stored=(got_stored, want_stored),
+             last_error=(got_error, want_error), fetched_at=(got_fetched, want_fetched))
+    if rec is not None and rec["fetched_at"] is not None:
+        header = [h for _, _, h in _calls(calls) if HEADERS[h] and HEADERS[h].startswith("{")]
+        assert rec["url"] == "https://api.anthropic.test/v1/messages" and rec["status"] == 200 and header
+        assert rec["sha256"] in {hashlib.sha256(HEADERS[h].encode()).hexdigest() for h in header}

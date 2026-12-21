@@ -70,20 +70,22 @@ persisted — keys, numbers, booleans and nulls stay, every string not under an 
 payload can carry identity nobody listed, so a scrub of known values is rejected). The class is
 decided by what the read sent, not by the caller's declaration: a read that carried a credential is
 never `public`. Only the latest answer is kept, one row per source; a failed read (a non-200, an
-unreachable vendor) leaves the last good answer in place and records the failure beside it ⚖. An
+unreachable vendor) leaves the last good answer in place and records the failure beside it ⚖ (one source family is excepted: a relayed answer's header, below). An
 answer is bounded (`GATEWAY_WIRE_MAX_BYTES`, default 1048576): a `public` answer over the bound is
 cut and marked `complete: false`; an `account` answer over it keeps no structure (a cut document has
 none) and records `over-bound`. An answer that echoes a credential the gateway holds is withheld whole.
 The record is in the gateway's store (SQLite or Postgres — [GW-STORE](health.md#gw-store)) and survives a restart on the same store. A recorder fault never takes a read down.
 The `sha256` is the answer's digest as the vendor sent it.
 
+⚖ **One header of a relayed answer is a wire source too.** A call the gateway relays on the `anthropic` rail is a vendor read it makes with the rail's credential, so its class is `account`. When the upstream's answer has status 200, carries the header `anthropic-ratelimit-unified-usage-scopes` and the header's value parses as a JSON object, the recorder keeps that object under the source `anthropic-usage-scopes-<m>`, where `<m>` is the policy model the call was relayed as — the session's model, or the side model its body named ([GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve)) — after its `claude/` prefix (`anthropic-usage-scopes-sonnet`) — sanitised as every `account` answer is: keys, numbers, booleans and nulls stay, every string becomes `{"len": n}`. The record's `url` is the upstream URL the call was relayed to, its `status` 200, its `sha256` the header value's digest. The alternative not taken is one source for the rail: the header differs by the model that answered, and the latest answer of one model would replace another's. ⚖ An upstream answer of any other status — a 429 the rail passes through, a 401 it answers as 424 — records nothing and changes nothing on file, with the header or without it: the failed-read rule above (`status <n>` beside the last good answer) does not apply to this source (the alternative, that rule, writes a failure for every throttled call, and a relayed call is no read the recorder asked for). ⚖ A source is written at most once per `GATEWAY_WIRE_RELAY_MIN_S` (default 300), counted by each gateway process in its own memory from its last write to that source, a kept answer or a recorded failure alike: a later answer inside that span is not recorded, whatever its header, so a busy rail costs the store at most one write per model per span per process, not one per call. A process that has just started, or a second replica, has no span yet and writes the first answer it relays, whatever the stored record's age (the alternatives: every answer, which puts a store write on every relayed call; a span counted from the stored record's time, which puts a store read on every relayed call). An answer without the header records nothing, changes nothing on file and starts no span. ⚖ A header value that is not a JSON object keeps no bytes and records the failure `unparsable` beside the last good answer (the alternative, keeping it as one string's length, would replace a mined shape with a number); that write starts a span like any other, so a good header that follows it inside the span is not recorded (the alternative, a span that only a kept answer starts, lets a header that is never a JSON object cost a write per call). ⚖ The names `anthropic-usage-scopes-*` are the recorder's own and count among the registered sources: a declarations file may name none of them — as a probe ([GW-WIRE-PROBE](#gw-wire-probe): a probe may not take a registered source's name) or under `keep_keys` — and the load is refused naming that source, so no string of the header is ever kept (the alternative, an allowlist as a declared probe's source has, could keep an account-bound scope id). The relayed answer itself — status, headers, body — is what it was before; a recorder fault never changes it. No other header and no body of a relayed answer is recorded.
+
 Unverified — expected to hold, no row yet: an `account` answer over the bound records `over-bound`;
 a recorder fault never takes a read down; the parsers, snapshots and views are unchanged; the sources
 `go-docs`, `openrouter-endpoints`, `openrouter-mcp-rankings` and `openrouter-mcp-benchmarks` record as
-described; a failed `go-limits` read records the failure as any source's does; a restart on a Postgres store keeps the record as a restart on the SQLite file does ([GW-STORE](health.md#gw-store)); a restart onto the `memory` [store mode](../glossary.md#store-mode) forgets the record, as that store forgets the sessions ([GW-HEALTH](health.md#gw-health)).
+described; a failed `go-limits` read records the failure as any source's does; a restart on a Postgres store keeps the record as a restart on the SQLite file does ([GW-STORE](health.md#gw-store)); a restart onto the `memory` [store mode](../glossary.md#store-mode) forgets the record, as that store forgets the sessions ([GW-HEALTH](health.md#gw-health)); of the relayed header: an upstream answer whose status is not 200 records nothing, with the header or without it; a process that has just started, and a second replica, write the first answer they relay whatever the stored record's age; a declarations file that names an `anthropic-usage-scopes-*` source, as a probe or under `keep_keys`, is refused naming it.
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)** — every world's gateway starts from the Go
-catalog's fakes; the codex usage fake answers the observed shape (synthetic values, dummy identity — the codex credential's account id is `dummy-account`).
+catalog's fakes; the codex usage fake answers the observed shape (synthetic values, dummy identity — the codex credential's account id is `dummy-account`). The relayed-header rows name their world in a `world` column: `policy-codex` with, after the `·`, the anthropic fake's behaviour ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)) — under `upstream-ok-usage` the fake's `anthropic-ratelimit-unified-*` header set is the row's, under `upstream-ok` it is the 5h / 7d set alone. In `policy-codex` a reviewer's heavy list on `anthropic` is `claude/sonnet`, `claude/opus`, `claude/fable`: its call rides `claude/sonnet`, and with `prefer: strongest` `claude/fable`; every call's body names its session's model.
 
 #### A read's answer is kept
 
@@ -103,7 +105,7 @@ the record's time.
 
 Legend: `max_bytes` = the recorder's bound; `last_ok?` = the kept answer's bytes; `last_error?` = the
 failure recorded beside it; `complete?` = whether the kept answer is whole (a source with no kept
-answer is whole). `restart at <time> on the same store (a SQLite file)` = the gateway is closed and a new one starts at that time on the same `GATEWAY_DB` file — the `pvc` store mode's shape.
+answer is whole). `none` under `last_ok?` = no answer is kept; `none` under `last_error?` = no failure is recorded. `restart at <time> on the same store (a SQLite file)` = the gateway is closed and a new one starts at that time on the same `GATEWAY_DB` file — the `pvc` store mode's shape.
 
 | description | source | read | max_bytes | last_ok? | last_error? | complete? |
 |---|---|---|---|---|---|---|
@@ -117,7 +119,7 @@ answer is whole). `restart at <time> on the same store (a SQLite file)` = the ga
 Legend: `read` = what the console answers the read: `config-401-echo` = a 401 whose body names the Go key;
 `config-200-echo` = a 200 whose body names the Go key; `config-ok` = the 200 console answer, no key in it;
 `credential_sent` = the credential the read carries; `source_class?` = the class the source is
-recorded under; `last_error?` = the failure the recorder notes beside the source (`status <n>` = a non-200
+recorded under; `last_error?` = the failure the recorder notes beside the source (`none` = no failure noted; `status <n>` = a non-200
 answer, of which no byte is kept; `withheld` = a 200 answer that echoed a credential the gateway holds, no part of it kept); `record_fields_with_key?` =
 the number of the stored record's fields (body included) that contain the Go key;
 `log_lines_with_key?` = the log lines that do.
@@ -144,11 +146,26 @@ credential of the world's); `stored?` = the record's bytes; `load?` = whether th
 | an allowlisted value that matches a credential pattern is still withheld ⚖ | `[slug]` | `{"slug": "sk-ant-oat-FAKE0123456789"}` (credential-shaped, held by no rail) | the value as its length | loads |
 | an allowlisted value equal to the account id is kept as its length ⚖ | `[slug]` | `{"slug": "dummy-account"}` | the account id as its length | loads |
 
+#### A relayed answer's header is kept
+
+Legend: `calls` = the reviewer's `POST /anthropic/v1/messages` calls, in order, each as `<time>: <the usage-scopes header the fake answers with>` (`no such header` = the fake's set has none; `H1` = `{"a": {"name": "abcde", "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}`; `H2` = `{"a": {"name": "xyz", "used": 0.41, "full": false}}`; `not-json` = the header's value is the text `not-json`; `(strongest)` = that call's session was admitted with `prefer: strongest`); the values are synthetic — the recorder reads no key of the header; `source` = the source read after the last call; `source_class?` = its class (`—` = the source has no record); `stored?` = the record's bytes (`—` = no answer is kept); `last_error?` = the failure recorded beside it (`none` = no failure; `—` = the source has no record); `fetched_at?` = the record's time (`—` = none).
+
+| description | world | calls | source | source_class? | stored? | last_error? | fetched_at? |
+|---|---|---|---|---|---|---|---|
+| a relayed answer's usage-scopes header is kept as structure ⚖ | policy-codex · upstream-ok-usage | `T0: H1` | `anthropic-usage-scopes-sonnet` | `account` | `{"a": {"name": {"len": 5}, "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}` | none | `T0` |
+| an answer without the header records nothing | policy-codex · upstream-ok | `T0: no such header` | `anthropic-usage-scopes-sonnet` | — | — | — | — |
+| a second answer inside the span is not recorded ⚖ | policy-codex · upstream-ok-usage | `T0: H1`, `T0 + 299 s: H2` | `anthropic-usage-scopes-sonnet` | `account` | `{"a": {"name": {"len": 5}, "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}` | none | `T0` |
+| an answer after the span replaces the record | policy-codex · upstream-ok-usage | `T0: H1`, `T0 + 300 s: H2` | `anthropic-usage-scopes-sonnet` | `account` | `{"a": {"name": {"len": 3}, "used": 0.41, "full": false}}` | none | `T0 + 300 s` |
+| each model has its own source ⚖ | policy-codex · upstream-ok-usage | `T0: H1`, `T0 + 10 s (strongest): H2` | `anthropic-usage-scopes-fable` | `account` | `{"a": {"name": {"len": 3}, "used": 0.41, "full": false}}` | none | `T0 + 10 s` |
+| a header that is no JSON object keeps the last good answer ⚖ | policy-codex · upstream-ok-usage | `T0: H1`, `T0 + 300 s: not-json` | `anthropic-usage-scopes-sonnet` | `account` | `{"a": {"name": {"len": 5}, "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}` | unparsable at `T0 + 300 s` | `T0` |
+| a header that is no JSON object, inside the span, is not recorded ⚖ | policy-codex · upstream-ok-usage | `T0: H1`, `T0 + 10 s: not-json` | `anthropic-usage-scopes-sonnet` | `account` | `{"a": {"name": {"len": 5}, "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}` | none | `T0` |
+| a recorded failure starts a span too ⚖ | policy-codex · upstream-ok-usage | `T0: not-json`, `T0 + 10 s: H1` | `anthropic-usage-scopes-sonnet` | `account` | — | unparsable at `T0` | — |
+
 #### What an allowlist may not name
 
 Legend: `keep_keys` = the allowlist in the declarations file; `load?` = whether the declarations load. The
 floor is the observed identity fields (`email`, `account_id`, `user_id`) and anything token-, cookie-, secret-, password-, credential-,
-authorization- or email-named ⚖.
+authorization- or email-named ⚖. `refused, naming X` = the load is refused and its error names the key `X`.
 
 | description | keep_keys | load? |
 |---|---|---|

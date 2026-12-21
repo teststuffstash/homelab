@@ -453,6 +453,8 @@ class FakeUpstream:
         # subscription rail's `anthropic-ratelimit-unified-*` set; `usage` replaces the anthropic-dialect
         # `usage` object of a 200 (the window-draw rows' token counts).
         self.rate_headers: dict[str, str] | None = None
+        # GW-WIRE-RECORD: the subscription rail's `anthropic-ratelimit-unified-usage-scopes` header value (None = no such header).
+        self.scopes_header: str | None = None
         self.usage: dict[str, int] | None = None
         # `upstream-429-reset` (specs/worlds/): OpenRouter's rate-limit shape — `x-ratelimit-*` with the
         # reset in epoch MILLISECONDS and no `retry-after`; `retry_after` adds one when a row needs both.
@@ -573,7 +575,8 @@ class FakeUpstream:
         """The subscription upstream's `anthropic-ratelimit-unified-*` set (live values, 2026-10-16);
         the pay-per-token fakes send none."""
         rate = (self.rate_headers if self.rate_headers is not None else SUBSCRIPTION_HEADERS) if self.rail == "anthropic" else {}
-        return {"x-fake-rail": self.rail, **rate}
+        scopes = {"anthropic-ratelimit-unified-usage-scopes": self.scopes_header} if self.rail == "anthropic" and self.scopes_header is not None else {}
+        return {"x-fake-rail": self.rail, **rate, **scopes}
 
     async def _messages(self, request: Request) -> Response:
         call = await self._record(request)
