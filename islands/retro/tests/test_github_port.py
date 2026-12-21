@@ -14,20 +14,20 @@ from retro_island.github_port import GitHubReads, Unread
 pytestmark = rule("RETRO-ACCEPT-QUEUE")
 
 REPO = "teststuffstash/homelab"
-HEADERS = "world, read, entry, expected_answer"
+HEADERS = "world, read, entry, status, expected_answer"
 
 ROWS = [
-    ("an open issue answers its state", "github-refs", "read", "issue-open", "open"),
-    ("a merged pull request answers its merge", "github-refs", "read", "pr-merged", "closed, merged `2026-11-15T20:28:47Z`"),
-    ("a read that answers 404 errors", "github-refs", "read", "missing", "error: `status 404`"),
-    ("a read with no answer errors", "github-refs", "read", "down", "error: `no answer`"),
-    ("⚖ the marker look keeps only the issues whose body holds the marker", "github-lookups", "marked", "marked-one", "#4521"),
-    ("no issue holds the marker", "github-lookups", "marked", "marked-none", "none"),
-    ("a marker look with no answer is unread", "github-lookups", "marked", "marked-down", "unread"),
-    ("the sub-issues of a parent", "github-lookups", "children", "children-some", "#3385, #3386, #3387, #3388, #3431"),
-    ("a parent with no sub-issues", "github-lookups", "children", "children-none", "none"),
-    ("⚖ a parent that answers 404 is unread", "github-lookups", "children", "children-missing", "unread"),
-    ("sub-issues with no answer are unread", "github-lookups", "children", "children-down", "unread"),
+    ("an open issue answers its state", "github-refs", "read", "issue-open", "200", "open"),
+    ("a merged pull request answers its merge", "github-refs", "read", "pr-merged", "200", "closed, merged `2026-11-15T20:28:47Z`"),
+    ("a read that answers 404 errors", "github-refs", "read", "missing", "404", "error: `status 404`"),
+    ("a read with no answer errors", "github-refs", "read", "down", "none", "error: `no answer`"),
+    ("⚖ the marker look keeps only the issues whose body holds the marker", "github-lookups", "marked", "marked-one", "200", "#4521"),
+    ("no issue holds the marker", "github-lookups", "marked", "marked-none", "200", "none"),
+    ("a marker look with no answer is unread", "github-lookups", "marked", "marked-down", "none", "unread"),
+    ("the sub-issues of a parent", "github-lookups", "children", "children-some", "200", "#3385, #3386, #3387, #3388, #3431"),
+    ("a parent with no sub-issues", "github-lookups", "children", "children-none", "200", "none"),
+    ("⚖ a parent that answers 404 is unread", "github-lookups", "children", "children-missing", "404", "unread"),
+    ("sub-issues with no answer are unread", "github-lookups", "children", "children-down", "none", "unread"),
 ]
 
 
@@ -48,9 +48,10 @@ def read_cell(answer):
 
 
 @pytest.mark.parametrize(HEADERS, [pytest.param(*row[1:], id=row[0]) for row in ROWS])
-def test_github_port(world, read, entry, expected_answer):
+def test_github_port(world, read, entry, status, expected_answer):
     allure.dynamic.parameter("world", world)
     e = worlds.load(world, entry)
+    assert (str(e.status) if e.status else "none") == status
     calls = []
 
     def get(path, query):
