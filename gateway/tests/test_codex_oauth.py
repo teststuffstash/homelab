@@ -382,7 +382,7 @@ async def test_data_plane(codex_app, codex_gw, codex_store, codex_upstream, exch
 
 DEPLOYED_POLICY = ISLAND.parent / "argocd" / "resources" / "agent-gateway" / "policy.json"
 DECLARED = ("rails.codex with its headroom and oauth blocks; every role lists anthropic, opencode and codex; "
-            "openrouter walks last where listed, the prober excepted")
+            "openrouter walks last where listed")
 
 
 @pytest.mark.skipif(not DEPLOYED_POLICY.exists(), reason="deploy manifests absent (service-only checkout)")
@@ -401,8 +401,7 @@ def test_deployed_policy(policy_file, expected_declared):
         "rails.codex declared": "codex" in policy.rails,
         "headroom and oauth blocks": "codex" in policy.rails and policy.rails["codex"].headroom is not None and policy.rails["codex"].refresh_margin_s is not None,
         "every role lists the three subscription rails": all(subs <= set(r.rails) for r in policy.roles.values()),
-        "openrouter last where listed, the prober excepted": all(r.rails[-1] == "openrouter" for n, r in policy.roles.items()
-                                                                 if n != "prober" and "openrouter" in r.rails),
+        "openrouter last where listed": all(r.rails[-1] == "openrouter" for r in policy.roles.values() if "openrouter" in r.rails),
     }
     failed = [k for k, v in checks.items() if not v]
     expect("declared", DECLARED if not failed else "failed: " + ", ".join(failed), expected_declared)
