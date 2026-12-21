@@ -2,10 +2,13 @@
 
 One case per row of `#### Does an unchanged state hold an unarmed-major unit?`: the description cell is the case id
 verbatim, every other header cell a parameter (tests/page.py). Each row's state is pull request #3147's recorded
-answers with the row's cells and the table's legend applied as value overrides; the cells are decoded here.
+answers with the row's cells and the table's legend applied as value overrides; the cells are decoded here. A comment
+the legend creates hours before the row's world is built takes that time from the machine's clock, the clock the entry reads.
 """
 
 from __future__ import annotations
+
+import time
 
 import pytest
 
@@ -32,6 +35,11 @@ FAULTS = {
     "page 3 of the files read": PAGE.format(k=3),
 }
 LATER = "2026-11-18T00:00:00Z"
+
+
+def hours_before(hours: int) -> str:
+    """The time that many hours before now, written as the legend writes a time."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 * hours))
 
 
 def _body(quoted: str) -> str:
@@ -62,9 +70,10 @@ def build(ci_check_run, management_sentinel_status, comments, fault) -> World:
     elif comments != "as recorded":
         first, *more = comments.split(", then ")
         w.set(COMMENTS, (0, "body"), _body(ticks(first)[0]))
+        w.set(COMMENTS, (0, "created_at"), hours_before(3))
         for part in more:
             body = part if part.startswith("blocked-on: ") else _body(ticks(part)[0])
-            w.add(COMMENTS, (), copy_of=0, changes={("created_at",): "2026-11-08T11:00:00Z", ("body",): body})
+            w.add(COMMENTS, (), copy_of=0, changes={("created_at",): hours_before(2), ("body",): body})
     if fault != "none":
         w.fault(FAULTS[fault], "fail")
     return w

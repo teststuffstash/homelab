@@ -5,7 +5,11 @@ New: `python -m scan_island.scan.prs.unarmed_major teststuffstash/homelab --fact
 recorded world `pr-board` with the case's one pull request lifted onto it by this module's own `lift`: the list entry is
 a copy of #3147's — recorded un-armed, base `master` — with the case entry's number, review decision, author login and
 labels (each a copy of #3557's recorded label with the case's name) and the case view's `headRefOid` and `reviews` (each
-its `state` and `submittedAt`), and the comments read carries the comments of the case's PR view (`lift_comments`).
+its `state` and `submittedAt`), and the comments read carries the comments of the case's PR view (`lift_comments`), each
+with its time moved by the difference between the machine's clock and the case's (`IN_NOW` in its `fixture.yaml`), so that
+a comment is as old at the entry's run as at the old member's (`shifted`). A time written inside a comment's body — the
+`ts` of an `arbitrate` event, which the entry compares with a ride's `created_at` — is not moved: no compared case's
+view holds such an event.
 For that head the lifted world serves the check runs read and the status read built from the view's `statusCheckRollup`
 (an entry with a `name` is a check run `{name, status, conclusion, started_at}` — `completed` and the `conclusion` in
 lower case, or `in_progress` and a null `conclusion` when the entry's `conclusion` is empty or absent — an entry with a
@@ -15,7 +19,8 @@ for a check in flight, that time moved by the difference between the machine's c
 and page 1 of the files read from the case's `world/gh/api-repos-teststuffstash-homelab-pulls-<n>-files.json`, or, where
 the case holds no such file (`files-unreadable`), page 1 with a `fail` fault. `new_decision` reads the line
 `report unarmed-major-debounced <owner/repo>#<n> <12 hex characters>` as `debounced` and the line
-`report unarmed-major-settling <owner/repo>#<n> pending=<k>` as `settling`. The facts file names no live worker
+`report unarmed-major-settling <owner/repo>#<n> pending=<k>` as `settling`, and the line
+`report unarmed-major-noop-ride <owner/repo>#<n>` as `ride changed nothing`. The facts file names no live worker
 and no item session.
 The cases are the directories whose one pull request is an un-armed `major` (the entry's scope); the family's
 `deps-review` and `automerge` directories are the unit's classes the entry does not build yet (SCAN-CLAUSE-PR's `Not
@@ -163,6 +168,14 @@ def moved(entry: dict, by: int) -> str | None:
         return at
 
 
+def shifted(at: str, by: int) -> str:
+    """The time `at` moved by `by` seconds; as it is when it is not a time."""
+    try:
+        return time.strftime(STAMP, time.gmtime(calendar.timegm(time.strptime(at, STAMP)) + by))
+    except ValueError:
+        return at
+
+
 def check_run(entry: dict, by: int = 0) -> dict:
     """A rollup entry with a `name` as the check run the REST read answers; `by` moves the time of one in flight."""
     conclusion = entry.get("conclusion") or ""
@@ -204,10 +217,11 @@ def lift(case: Case, tmp: Path) -> World:
         element["reviews"] = [{"state": r["state"], "submittedAt": r["submittedAt"]} for r in view.get("reviews", [])]
     listed = [] if view is None else view.get("comments", [])
     (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
-    (out / "lifted.comments.json").write_text(json.dumps(lift_comments(rec_comment, listed), ensure_ascii=False) + "\n", "utf-8")
+    by = int(time.time()) - case_clock(case)
+    comments = [{**c, "created_at": shifted(c["created_at"], by)} for c in lift_comments(rec_comment, listed)]
+    (out / "lifted.comments.json").write_text(json.dumps(comments, ensure_ascii=False) + "\n", "utf-8")
     oid = element["headRefOid"]
     rollup = [] if view is None else view.get("statusCheckRollup", [])
-    by = int(time.time()) - case_clock(case)
     runs = [check_run(x, by) for x in rollup if "name" in x]
     statuses = [{"context": x["context"], "state": x["state"].lower(), "created_at": moved(x, by)} for x in rollup if "context" in x]
     files = case.dir / "world" / "gh" / f"api-repos-teststuffstash-homelab-pulls-{case.number}-files.json"
@@ -252,6 +266,8 @@ def new_decision(case: Case, run) -> str | None:
         return "settling"
     if out == f"report unarmed-major-rides-exhausted {REPO}#{n}\n":
         return "rides exhausted"
+    if out == f"report unarmed-major-noop-ride {REPO}#{n}\n":
+        return "ride changed nothing"
     if re.fullmatch(rf"report unarmed-major-blocked-on {re.escape(REPO)}#{n} (human|issue=\d+|pr=\d+)\n", out):
         return "blocked-on"
     return None

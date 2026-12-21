@@ -9,6 +9,8 @@ fingerprint is `fingerprint` (the head commit and every check); the `unarmed-maj
 (the old member's text: the content id, the settled checks that did not pass, the verdict), which also reads the
 pull request's files page by page. That entry makes the two reads of the head's checks itself (`checks_read`), once, for
 its settle hold — `settling`, the checks in flight that are younger than `SETTLE_S` — and hands them to its fingerprint.
+`marker_age` is the age of the newest comment that holds a given marker, which that entry tests against `NOOP_S` for a ride
+that changed nothing.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ FILES_PAGE = 100
 UNCOUNTED = {"PENDING", "SUCCESS", "SKIPPED", "NEUTRAL"}
 SENTINEL = "management-sentinel"
 SETTLE_S = 1800  # a check in flight holds an `unarmed-major` unit while it is younger than this, in seconds
+NOOP_S = 86400  # an `unarmed-major` ride changed nothing once its marker's comment is this old over an equal fingerprint, in seconds
 
 
 def fingerprint(repo: str, pr: dict) -> str:
@@ -94,6 +97,14 @@ def settling(checks: tuple[dict, dict], now: float) -> int:
     times += [s["created_at"] for s in statuses["statuses"] if s["state"].upper() == "PENDING"]
     began = [_seconds(ts) for ts in times]
     return sum(1 for at in began if at is None or now - at < SETTLE_S)
+
+
+def marker_age(comments: list, clause: str, fp: str, now: float) -> float | None:
+    """The age, in seconds at the time `now`, of the newest of `comments` that hold a `state-fp:<clause>:<fp>` marker — by the latest
+    `created_at` of theirs that can be read; None when none of them has a time that can be read."""
+    at = [_seconds(c["created_at"]) for c in comments if any(m["clause"] == clause and m["hash"] == fp for m in state_fps([c["body"] or ""]))]
+    read = [a for a in at if a is not None]
+    return now - max(read) if read else None
 
 
 def unarmed_fingerprint(repo: str, pr: dict, checks: tuple[dict, dict] | None = None) -> str:

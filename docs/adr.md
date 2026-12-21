@@ -3342,3 +3342,16 @@ role; a second, unwritten boundary inferred from silence makes roles stop where 
 **Consequences:** a role may write in its own pod, install through the pod's egress and fetch what
 it reaches; a refused step is reported, not routed around. Briefs keep their explicit prohibitions.
 A boundary that is wider than intended is fixed at the boundary, not by a reader's caution.
+
+### ADR-176 — Intake pins the outcome and the worker owns implementation (2026-12-21)
+**Status:** Accepted.
+**Decision:** [Island intake](../islands/intake/rules/intake.md) (FU-320) states the problem,
+resolves facts and choices that determine what to build (ADR-164), and supplies observable
+acceptance criteria. The worker designs the implementation, writes tests and runs the checks.
+**Considered:** spelling out a patch for the cheapest worker, or leaving behavioural choices open.
+**Why:** intake used the previous issue as a template for #4785. By #4789 it had built the
+change and made copying 29 edits and a test file a condition of acceptance. This duplicates
+work and lets a reviewer reject a correct solution solely because its implementation differs.
+Leaving behaviour open would also deprive the reviewer of an independent standard.
+**Consequences:** earlier issues supply evidence only. Scratch probes (ADR-172) stop when the
+deciding question is answered. Required spec rows and literal text requirements stay exact.
