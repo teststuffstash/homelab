@@ -1,0 +1,24 @@
+# review-pick-rebased-same-patch-held (2026-12-21, #4687) — the PICK mirror of the launcher
+# own-verdict gate same-patch case: a CHANGES_REQUESTED PR whose only new commit is a Renovate
+# behind-base-branch rebase with the SAME patch is held, so the lane pick moves to the next PR.
+#
+# WHY. The gate (reviewer-session.sh) skips such a PR; one pick per (repo, base) lane, oldest
+# first, means a pick the gate always skips starves every younger PR in the lane (#4786 review).
+#
+# WORLD. #4687 (older): recorded commit/review ids and times, own CHANGES_REQUESTED filed on
+# fd3da0d0, content commit 1d860ca4; diffs shared with reviewer-own-verdict/rebased-same-patch-skips
+# (the content diff is patch-id-equal, not byte-equal). #4700 (younger): armed, green, unreviewed.
+#
+# THE CONTRACT (the REAL same-patch-merge + review-pick blocks): two compare reads for #4687 only
+# (#4700 has no verdict ⇒ no read); equal patch-ids ⇒ #4687 held ⇒ the master-lane pick is #4700.
+# Without the hold the pick is #4687 (the sibling row rebased-changed-patch-admitted shows it).
+name: review-pick-rebased-same-patch-held
+mode: actions
+pins:
+  - MP-T03
+source: agents/review-reflex.sh
+parts:
+  - file:bridge.sh
+  - block:same-patch-merge
+  - block:review-pick
+  - file:../two-lanes-two-picks/post.sh

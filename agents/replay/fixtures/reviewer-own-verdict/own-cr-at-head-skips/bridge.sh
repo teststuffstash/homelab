@@ -9,6 +9,7 @@ PR=42
 REPO_SLUG=teststuffstash/test-project
 REVIEWER_LOGIN=homelab-reviewer
 . "${REPLAY_ROOT}/agents/pr-last-edited.sh"
+. "${REPLAY_ROOT}/agents/pr-same-patch.sh"
 
 gh() {
   {

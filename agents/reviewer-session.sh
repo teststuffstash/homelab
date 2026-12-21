@@ -399,10 +399,12 @@ fi
 # multi-commit branch reads an unchanged newest commit as "same" while an earlier one changed, and a
 # squash of an unchanged series as "different". Equal ids ⇒ the verdicts filed on that commit count
 # as live at the content commit, through the SAME predicate (skip, body-edit leg, anomaly) — no new
-# guard. Three REST reads (base ref, two diffs), made only in that case; any failed read, an empty
-# or oversized diff ⇒ no match ⇒ dispatch as today. The match is handed to STEP 0 as
-# REVIEW_SAME_PATCH ("<content sha8> <verdict-commit sha8>", or "none").
+# guard. The read is agents/pr-same-patch.sh (the comparison, candidate rule, budget and fail-open
+# posture live there) — the SAME read the reflex pick uses to leave such a PR out, so this skip never
+# meets a pick that keeps choosing it (one pick per lane: that would starve the lane). The match is
+# handed to STEP 0 as REVIEW_SAME_PATCH ("<content sha8> <verdict-commit sha8>", or "none").
 . "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of the own-verdict gate
+. "${HERE}/pr-same-patch.sh"    # pr_same_patch_merge — the same-patch case of the own-verdict gate
 # >>>REPLAY:reviewer-own-verdict-gate>>>
 OWN_LIVE_JQ='
   def is_merge: (.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "));
@@ -423,37 +425,18 @@ OWN_LIVE_JQ='
                       else [] end)
                    | sort_by(.submittedAt)) }
         end
-    end;
-  def same_patch_candidate($me):
-    own_live($me; ""; "") as $o
-    | if $o == null or ($o.live | length) > 0 then empty else
-        content_commit as $c
-        | (own_verdicts($me) | sort_by(.submittedAt) | last) as $v
-        | if $v == null or (($v.commit.oid // "") == "") or (($c.oid // "") == "") or ($v.commit.oid == $c.oid) then empty
-          else "\($v.commit.oid) \($c.oid)" end
-      end;'
-# The stable patch-id of the PR's whole diff at commit $2 against its merge base with base ref $1
-# (GitHub's three-dot compare); empty on any failure — the caller reads empty as "no match".
-review_patch_id() {
-  local _d
-  _d="$(gh api -H "Accept: application/vnd.github.diff" "repos/${REPO_SLUG}/compare/${1}...${2}" 2>/dev/null)" || return 0
-  printf '%s\n' "$_d" | git patch-id --stable 2>/dev/null | awk 'NR == 1 { print $1 }'
-}
+    end;'
+# the same-patch read (agents/pr-same-patch.sh — one home with the reflex pick)
 PR_BODY_EDITED_AT="unread"
 REVIEW_VERDICT_FLOOR=""
 REVIEW_SAME_PATCH="none"
 SAME_PATCH_V="" SAME_PATCH_C=""
-_sp_cand="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" "$OWN_LIVE_JQ"' same_patch_candidate($me)' 2>/dev/null)" || _sp_cand=""
-if [ -n "$_sp_cand" ]; then
-  read -r _sp_v _sp_c <<<"$_sp_cand"
-  _sp_base="$(gh api "repos/${REPO_SLUG}/pulls/${PR}" 2>/dev/null | jq -r '.base.ref // empty' 2>/dev/null)" || _sp_base=""
-  if [ -n "$_sp_base" ]; then
-    _sp_pv="$(review_patch_id "$_sp_base" "$_sp_v")"
-    _sp_pc="$(review_patch_id "$_sp_base" "$_sp_c")"
-    if [ -n "$_sp_pv" ] && [ "$_sp_pv" = "$_sp_pc" ]; then
-      SAME_PATCH_V="$_sp_v" SAME_PATCH_C="$_sp_c"
-      REVIEW_SAME_PATCH="${_sp_c:0:8} ${_sp_v:0:8}"
-    fi
+_sp="$(printf '%s' "$PR_JSON" | jq -c --argjson n "$PR" '[. + {number: $n}]' 2>/dev/null)" || _sp=""
+if [ -n "$_sp" ]; then
+  _sp="$(pr_same_patch_merge "$REPO_SLUG" "$REVIEWER_LOGIN" "$_sp" | jq -r '.[0].samePatchVerdict // empty | "\(.commit) \(.content)"' 2>/dev/null)" || _sp=""
+  if [ -n "$_sp" ]; then
+    read -r SAME_PATCH_V SAME_PATCH_C <<<"$_sp"
+    REVIEW_SAME_PATCH="${SAME_PATCH_C:0:8} ${SAME_PATCH_V:0:8}"
   fi
 fi
 OWN_HAS_CR="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" --arg sv "$SAME_PATCH_V" --arg sc "$SAME_PATCH_C" "$OWN_LIVE_JQ"'
