@@ -68,7 +68,7 @@ brief's own premises (a cadence it assumed, a counter it misread, a contract it 
 brief, not the model, is the first thing to fix. The sittings matched the digs on all three they
 decided: intake is a better filter than the probe is a detector. One finding was found next to the
 four, not by the probe: the model-drift belt matches `model=~"(haiku|sonnet|opus)"` while homelab rides
-push `claude/<alias>` since ~2026-10-23, so it has not seen a homelab ride for two months (REAL, NEW, untracked).
+push `claude/<alias>` since ~2026-10-23, so it has not seen a homelab ride for two months (REAL, NEW — filed as #4766, below).
 
 #### Read 0 rerun — the fixed brief (#4754), run once from the seat
 
@@ -88,6 +88,25 @@ The three premises did not recur (no scan-phase, `agent_run_total` or weekly-job
 emitter rule did not take on the one finding it was written for, and the run invented two
 coverage/absence claims it never queried. Actionable and new: 2 of 5 (the janitor model pin,
 read 0's `agent_board`). Brief fix → fewer false shapes, not yet better causes.
+
+#### Read 0 filed — island intake, `mode: apply` (operator: "file them, lets see what happens")
+
+The three REAL ∧ NEW bugs went to island intake as `text:` inputs. The seat ran each queue's
+review lenses and repair pass.
+
+| finding | sitting | outcome | review | where it stands |
+|---|---|---|---|---|
+| `agent_board` stale rows | scan | split: #4767 (the island member's `board --reads-ok`, an empty `PUT` only when every read succeeded) `queue`; #4768 (the old scan computes a per-pass all-reads-ok fact) `file` to agent-loop, blockedBy #4767 | rows: CHANGES_REQUESTED (1 blocking); unit: APPROVED (4 advisory) → 8 changed, 1 declined | #4767 queued; #4768 waits for agent-loop's scheduled sitting |
+| janitor's retired Go model | agent-loop | #4765 `seat` (c): the latch's `--pick-rail` Go rung is a rail ruling; options A/B/C, D/E excluded by standing rulings | not reviewed (seat) | waits for the operator |
+| model-drift belt misses `claude/` | agent-loop | #4766 `queue`; fail-before/pass-after promtool proven in scratch | unit: APPROVED (1 advisory, declined: this ledger links it) | queued |
+
+What intake added beyond the reports: the scan sitting replaced the dry run's Goal. Its second
+child would have edited old-member logic, which the islands' switch-over rule forbids. It also
+turned the dig's failed-read risk into an opt-in flag. One process gap surfaced: the sitting put its new
+rows under Acceptance, not `## Spec changes`, so the rows lens's mask keyed nothing, and a scheduled
+run would have skipped its masked pass.
+
+Next for this ledger: what the rides of #4766 and #4767 build, and whether it is what the report needed.
 
 ## What would settle it
 
