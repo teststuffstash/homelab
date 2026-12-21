@@ -169,6 +169,9 @@ transitions:
       - agents/replay/fixtures/reviewer-own-verdict/probe-unreadable-body-edited-dispatches
       - agents/replay/fixtures/reviewer-own-verdict/approved-then-cr-body-edited-dispatches
       - agents/replay/fixtures/reviewer-own-verdict/cr-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-skips
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-changed-patch-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-body-edited-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane

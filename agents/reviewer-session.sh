@@ -389,31 +389,81 @@ fi
 # commits array, no non-merge commit) dispatches as before; STEP 0 stays the backstop. The one
 # lastEditedAt read is still attempted on that dispatch, so STEP 0 is handed the body-edit time and
 # not "unread" (homelab#4703); REVIEW_VERDICT_FLOOR stays empty.
+# THE SAME-PATCH CASE (2026-12-21, #4687): a rebase is not new content, the update-branch merge
+# tolerance's sibling. Renovate (rebaseWhen: behind-base-branch) re-makes its non-merge commit on
+# every run with the SAME patch, so the commit-time rule above re-opened #4687 three times in 29 h
+# (three full reads of one diff; only REVIEW_ROUNDS_MAX stopped it). When no own verdict is live
+# by time, the commit the NEWEST own verdict was filed on (its commit.oid) is compared with the
+# content commit: `git patch-id --stable` over the PR's WHOLE diff at each (compare
+# <base>...<commit>, i.e. against its own merge base) — never a per-commit id, which on a rebased
+# multi-commit branch reads an unchanged newest commit as "same" while an earlier one changed, and a
+# squash of an unchanged series as "different". Equal ids ⇒ the verdicts filed on that commit count
+# as live at the content commit, through the SAME predicate (skip, body-edit leg, anomaly) — no new
+# guard. Three REST reads (base ref, two diffs), made only in that case; any failed read, an empty
+# or oversized diff ⇒ no match ⇒ dispatch as today. The match is handed to STEP 0 as
+# REVIEW_SAME_PATCH ("<content sha8> <verdict-commit sha8>", or "none").
 . "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of the own-verdict gate
 # >>>REPLAY:reviewer-own-verdict-gate>>>
 OWN_LIVE_JQ='
   def is_merge: (.messageHeadline // "") | (startswith("Merge branch ") or startswith("Merge remote-tracking branch ") or startswith("Merge pull request "));
-  def own_live($me):
+  def own_verdicts($me):
+    [ .reviews[]
+      | select(((.author.login // "") | sub("\\[bot\\]$"; "")) == $me)
+      | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED") ];
+  def content_commit:
+    [ .commits[] | select(is_merge | not) | select((.committedDate // "") != "") ] | sort_by(.committedDate) | last;
+  def own_live($me; $sv; $sc):
     if ((.reviews | type) != "array") or ((.commits | type) != "array") then null else
-      ([ .commits[] | select(is_merge | not) | select((.committedDate // "") != "") ] | sort_by(.committedDate) | last) as $c
+      content_commit as $c
       | if $c == null then null else
           { sha: (($c.oid // "")[0:8]),
-            live: ([ .reviews[]
-                     | select(((.author.login // "") | sub("\\[bot\\]$"; "")) == $me)
-                     | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")
-                     | select((.submittedAt // "") >= $c.committedDate) ] | sort_by(.submittedAt)) }
+            live: ((own_verdicts($me) | map(select((.submittedAt // "") >= $c.committedDate)))
+                   + (if $sv != "" and ($c.oid // "") == $sc
+                      then own_verdicts($me) | map(select((.commit.oid // "") == $sv and (.submittedAt // "") < $c.committedDate))
+                      else [] end)
+                   | sort_by(.submittedAt)) }
         end
-    end;'
+    end;
+  def same_patch_candidate($me):
+    own_live($me; ""; "") as $o
+    | if $o == null or ($o.live | length) > 0 then empty else
+        content_commit as $c
+        | (own_verdicts($me) | sort_by(.submittedAt) | last) as $v
+        | if $v == null or (($v.commit.oid // "") == "") or (($c.oid // "") == "") or ($v.commit.oid == $c.oid) then empty
+          else "\($v.commit.oid) \($c.oid)" end
+      end;'
+# The stable patch-id of the PR's whole diff at commit $2 against its merge base with base ref $1
+# (GitHub's three-dot compare); empty on any failure — the caller reads empty as "no match".
+review_patch_id() {
+  local _d
+  _d="$(gh api -H "Accept: application/vnd.github.diff" "repos/${REPO_SLUG}/compare/${1}...${2}" 2>/dev/null)" || return 0
+  printf '%s\n' "$_d" | git patch-id --stable 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
 PR_BODY_EDITED_AT="unread"
 REVIEW_VERDICT_FLOOR=""
-OWN_HAS_CR="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" "$OWN_LIVE_JQ"'
-  own_live($me) | if . == null then "unreadable" elif ([ .live[] | select(.state == "CHANGES_REQUESTED") ] | length) > 0 then "yes" else "no" end' 2>/dev/null)" || OWN_HAS_CR="unreadable"
+REVIEW_SAME_PATCH="none"
+SAME_PATCH_V="" SAME_PATCH_C=""
+_sp_cand="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" "$OWN_LIVE_JQ"' same_patch_candidate($me)' 2>/dev/null)" || _sp_cand=""
+if [ -n "$_sp_cand" ]; then
+  read -r _sp_v _sp_c <<<"$_sp_cand"
+  _sp_base="$(gh api "repos/${REPO_SLUG}/pulls/${PR}" 2>/dev/null | jq -r '.base.ref // empty' 2>/dev/null)" || _sp_base=""
+  if [ -n "$_sp_base" ]; then
+    _sp_pv="$(review_patch_id "$_sp_base" "$_sp_v")"
+    _sp_pc="$(review_patch_id "$_sp_base" "$_sp_c")"
+    if [ -n "$_sp_pv" ] && [ "$_sp_pv" = "$_sp_pc" ]; then
+      SAME_PATCH_V="$_sp_v" SAME_PATCH_C="$_sp_c"
+      REVIEW_SAME_PATCH="${_sp_c:0:8} ${_sp_v:0:8}"
+    fi
+  fi
+fi
+OWN_HAS_CR="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" --arg sv "$SAME_PATCH_V" --arg sc "$SAME_PATCH_C" "$OWN_LIVE_JQ"'
+  own_live($me; $sv; $sc) | if . == null then "unreadable" elif ([ .live[] | select(.state == "CHANGES_REQUESTED") ] | length) > 0 then "yes" else "no" end' 2>/dev/null)" || OWN_HAS_CR="unreadable"
 if [ "$OWN_HAS_CR" != "no" ]; then
   PR_BODY_EDITED_AT="$(pr_last_edited_merge "$REPO_SLUG" "[{\"number\":${PR}}]" "$PR" | jq -r '.[0] | if has("lastEditedAt") then (if .lastEditedAt == "" then "never" else .lastEditedAt end) else "unread" end' 2>/dev/null)" || PR_BODY_EDITED_AT="unread"
   [ -n "$PR_BODY_EDITED_AT" ] || PR_BODY_EDITED_AT="unread"
 fi
-OWN_VERDICT="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" --arg le "$PR_BODY_EDITED_AT" "$OWN_LIVE_JQ"'
-  own_live($me) as $o
+OWN_VERDICT="$(printf '%s' "$PR_JSON" | jq -r --arg me "$REVIEWER_LOGIN" --arg le "$PR_BODY_EDITED_AT" --arg sv "$SAME_PATCH_V" --arg sc "$SAME_PATCH_C" "$OWN_LIVE_JQ"'
+  own_live($me; $sv; $sc) as $o
   | if $o == null or ($o.live | length) == 0 then empty else
       ($le != "unread") as $known
       | (if $le == "never" or $le == "unread" then "" else $le end) as $e
@@ -431,7 +481,9 @@ case "$OWN_VERDICT" in
     ;;
   *)
     read -r _ov_state _ov_at _ov_sha <<<"$OWN_VERDICT"
-    echo "→ review of ${REPO_SLUG}#${PR} skipped — own live ${_ov_state} (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha} (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit, a dismissal, or a PR-body edit after an own CHANGES_REQUESTED re-opens it)"
+    _ov_sp=""
+    [ "$REVIEW_SAME_PATCH" = none ] || _ov_sp=", same patch as ${REVIEW_SAME_PATCH#* } where the verdict was filed (a rebase is not new content)"
+    echo "→ review of ${REPO_SLUG}#${PR} skipped — own live ${_ov_state} (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha}${_ov_sp} (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit, a dismissal, or a PR-body edit after an own CHANGES_REQUESTED re-opens it)"
     exit 0
     ;;
 esac
@@ -1047,7 +1099,7 @@ STEP 0 — SELF-GUARD (you are the LAST line of defense against automation loops
     • mergeStateStatus is DIRTY or UNKNOWN. DIRTY belongs to the merge-conflict lane (the coordinator dispatches a worker to rebase); UNKNOWN means GitHub is still computing mergeability and clears in seconds. Latching agent/error here would wedge the PR out of the very lane that owns its state, because agent/error excludes it from EVERY clause.
     • the checks on the CURRENT head have not concluded — some check is QUEUED/PENDING/IN_PROGRESS, or nothing has reported yet (gh pr checks ${PR}). Your dispatch premise was green-at-head; a push or a re-run since then belongs to the next pass, not to you. (A check that concluded FAILURE is not this case and is not yours either — the coordinator ci-red clause owns it. Stand aside the same way and name what you saw.)
       EXCEPTION — UN-ARMED MAJOR (label  major  present AND  autoMergeRequest  is null): the coordinator dispatched you, not the reflex, and a concluded FAILURE is the SUBJECT, not a precondition (coordinator README §Dependency major bumps; the 2026-09-28 #2046/#2047 drill). Run the migration lens on the red head. Explain the red under  ## Evidence  from the record the check itself left (the  management-sentinel  comment names the plan error and, since 2026-09-28, its  on <file> line N  position; the  ci  log names the failing step). If the red is an adaptation THIS repo needs (a provider block that became an attribute, a removed flag, a lockfile pin), --request-changes naming the exact edit — the coordinator dispatches a worker on the PR branch. If the red is environmental (an init failure on the box, a runner outage) or the record is unreadable, say so in the review body and stand aside with pre=checks-red-unattributed instead. Checks still RUNNING remain a precondition in both lanes.
-    • a LIVE verdict of YOUR OWN identity already exists for THIS EXACT COMMIT, i.e. submitted at or after the newest non-merge commit. Count ONLY reviews whose state field is APPROVED or CHANGES_REQUESTED in the reviews JSON — exactly the filter the reflex breaker count uses. A review shown DISMISSED is an ENDED round (someone dismissed it — a coordinator arbitration ruling or a human), NOT a verdict: never count it and never reconstruct its original state, because the dismissal is the point — the PR is reviewable again and the level-triggered path re-dispatches it. Counting a dismissed review as your own verdict refuses that re-review forever (homelab#556). A live verdict at head means another pass got there first; the work is done and its record is already on the PR. EXCEPTION — THE BODY-EDIT RE-REVIEW: the launcher read the time of the last edit of the PR body for you:  ${PR_BODY_EDITED_AT}  (a timestamp,  never , or  unread ). When your NEWEST live verdict at this commit is CHANGES_REQUESTED and that value is a timestamp LATER than the submittedAt of that verdict, the author answered your verdict in the PR body: this is NOT a precondition failure — go on and review, and the verdict you submit is the next round (your earlier verdict stays on the PR). An APPROVED never re-opens on a body edit, and  never  or  unread  re-opens nothing. ORDER: test (b) FIRST — when an EARLIER live verdict of yours at this commit is left unanswered as (b) defines it, the state is the anomaly of (b) and this exception does not apply.
+    • a LIVE verdict of YOUR OWN identity already exists for THIS EXACT COMMIT, i.e. submitted at or after the newest non-merge commit — OR filed on a commit whose patch equals the patch of this commit: a rebase is not new content (Renovate re-makes its commit with the same patch on every behind-base run). The launcher compared the patches for you (git patch-id --stable over the PR diff against its merge base):  ${REVIEW_SAME_PATCH}  ( none , or two short shas: the content commit, then the commit your newest verdict was filed on). When it is two shas and the first is the newest non-merge commit you see, your verdicts whose commit oid starts with the second count as live verdicts at this commit, in this rule and in (b) alike; otherwise only the time rule applies. Count ONLY reviews whose state field is APPROVED or CHANGES_REQUESTED in the reviews JSON — exactly the filter the reflex breaker count uses. A review shown DISMISSED is an ENDED round (someone dismissed it — a coordinator arbitration ruling or a human), NOT a verdict: never count it and never reconstruct its original state, because the dismissal is the point — the PR is reviewable again and the level-triggered path re-dispatches it. Counting a dismissed review as your own verdict refuses that re-review forever (homelab#556). A live verdict at head means another pass got there first; the work is done and its record is already on the PR. EXCEPTION — THE BODY-EDIT RE-REVIEW: the launcher read the time of the last edit of the PR body for you:  ${PR_BODY_EDITED_AT}  (a timestamp,  never , or  unread ). When your NEWEST live verdict at this commit is CHANGES_REQUESTED and that value is a timestamp LATER than the submittedAt of that verdict, the author answered your verdict in the PR body: this is NOT a precondition failure — go on and review, and the verdict you submit is the next round (your earlier verdict stays on the PR). An APPROVED never re-opens on a body edit, and  never  or  unread  re-opens nothing. ORDER: test (b) FIRST — when an EARLIER live verdict of yours at this commit is left unanswered as (b) defines it, the state is the anomaly of (b) and this exception does not apply.
     • the linked issue could not be read (403/NOT_FOUND) — ISSUE_UNREADABLE. When the OWN credential of the reviewer cannot read the issue this PR claims to fix, the session must NOT emit a content verdict from that premise. The Touches: footprint, sprout depth, and issue body are all unavailable; a verdict built without them is unreliable (homelab#1038: four false CHANGES_REQUESTED on sleep-tracking#137). Post a standing-aside comment with pre=issue-unreadable, emit a TOOL_GAP line naming the issue read failure, and stop. On reproduction (a second session hitting the same unreadable issue), escalate via the platform-intake filing contract (coordinator README, "Cross-boundary filing") — do NOT keep standing aside.
   IDEMPOTENT ASIDE — the aside is keyed by (content commit, precondition), NOT by pass and NOT by the branch tip. Before posting, read the existing comments — the  comments  field of the STEP 0 call above already have them, no second call needed: if one of YOUR asides (author.login  ${REVIEWER_LOGIN} ) already carries a marker naming the newest NON-MERGE commit AND this same precondition, post NOTHING, emit a SILENT_DEDUP_ASIDE record to a marker file, and exit silently. Several passes can hit one precondition while the queue drains, and a pile of near-identical bot comments is itself an anomaly signal — never manufacture the thing this guard watches for. The dedup key is a MACHINE MARKER (ADR-103 channel-separation precedent: match on the marker, never on prose — two asides for the same precondition whose only difference is the prose tail never match; the PR#547 asides landed at efc90c5a and at fd2efc80 for one content commit), first line exactly:
     STANDING ASIDE: <precondition> at <content-commit-sha8> — no verdict; the level-triggered review path re-dispatches when this settles. <!-- standing-aside head=<content-commit-sha8> pre=<precondition-slug> -->
