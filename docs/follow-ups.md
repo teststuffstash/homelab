@@ -135,7 +135,7 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       role writes neighbours via `raw` since 10-26 (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55). Upstream
       #487 MERGED 12-15, released in 26.7.11 (12-16: 26.7-only, modules not backward-compatible, needs `httpx[http2]`).
       **Next:** (a) once nx02 leaves os-frr 1.55 (the firmware MASTER leg), bump the pin to 26.7.11 through the
-      test-VM harness and drop the `raw` neighbour tasks; (b) the operator files (1) upstream — unreported there,
+      test-VM harness and drop the `raw` neighbour tasks; (b) the operator files (1) upstream (operator 12-21: next week, ~12-28) — unreported there,
       jail tokens cannot reach O-X-L; draft issue in TICK-LOG 2026-12-21.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
