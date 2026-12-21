@@ -16623,3 +16623,27 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   score axis; subscription models carry a cost) → comment on #2977. Prober 18:46Z report (S3 only, no reader): `agent_board`
   pushes dead for circles (27 d) and sleep (4.5 d); `responder_budget` push frozen since 12-11 and its alert cannot fire.
   Jail PAT expired mid-session (401), rotated by the operator.
+
+- **2026-12-21 (primary seat) — #2977 design sitting: what a subscription costs per model, and which model a role gets.**
+  Morning read of the 12-20 pickup: reviewer + specs reviewer back on `claude/opus` (#4711, 22:13Z / 22:15Z); #4680 built
+  and merged overnight (#4711); intake ruled #2977 `seat` (e) at 05:13Z. Feed: Artificial Analysis retired the coding and
+  agentic indexes (OpenRouter MCP, authenticated this session); rows now carry `coding_agent_index` + harness name,
+  `engineering_index`, and a `pricing` field that is not list price (Fable 16/80 = fast mode). List prices: Anthropic's
+  page = OpenRouter's model catalog = the Go catalog's Haiku row. Fit of the anthropic `7d` reading: loop ledger alone
+  gave ~$800 a week and unstable per-model weights; the operator pointed at the seat's telemetry
+  (`claude_code_token_usage_tokens_total`, `stack="jail"` ≈ a quarter of the draw) — with it R² 0.90–0.98, the week ≈ $1,000
+  at list or ≈ $760 with cache reads free, Fable ≈ 1.6–1.9× Opus per list dollar. Last week checked against it: Fable
+  stopped 12-16 01:10Z at $337 (cache reads free), cell cooled to the reset, `7d` then ≈ 0.80 — the 50 % Fable cap, hit
+  three days before the latch. Found: `GET /api/oauth/usage` gives both meters at 0.1 % (`weekly_all`, `weekly_scoped`
+  Fable, allowance 50 % of weekly) but needs `user:profile` — the loop's token gets 403; the response header
+  `anthropic-ratelimit-unified-usage-scopes` carries the Fable scope's utilization on every response the gateway relays
+  (two one-token probes on `coordinator-claude`). Web research, five subagents: no vendor serves prices
+  machine-readably (LiteLLM, genai-prices, models.dev, OpenRouter are the maintained transcriptions); no router or
+  benchmark prices flat-fee capacity; Coding Agent Index components (Fable leads the build set only; Opus and Sonnet at
+  or above it on repo Q&A; effort moves cost 2–5× at equal score); one conflicted review board; nothing for intake or
+  spec review. Operator rulings: Fable its own line + tracking; reviewer cheaper, depth by repeats or escalation;
+  specs reviewer Opus; effort and subscription levelling = later sittings; cost weights delegated to the seat. Written:
+  #2977 comment 7903747710 (rulings, facts F1–F6, parts A–D, experiment); PR #4731 (intake step 4 — a later part whose
+  fact has nameable values is cut now with one pinned branch per value; closes #4560), armed, verdict not seen at
+  wind-down. 30-day reviewer count from the gateway store: 986 code reviews on 610 PRs, 45 PRs with four or more
+  (218 sessions). Not done: the three handoffs, the prober findings' prior art.
