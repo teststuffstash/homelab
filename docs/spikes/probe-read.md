@@ -50,6 +50,26 @@ Prometheus at ~07:40Z; NOT classified for shape/input, NOT routed, NOT fed — t
 
 Partial precision (verified clusters only): 4 REAL ∧ NEW of 7 verified.
 
+### Read 0, dry run — 2026-12-21 (second jail; operator: "dry run first, track the 4 into how far they would go")
+
+The four `REAL ∧ NEW` rows above were classified, routed and given to island intake in
+`mode: dry-run` (nothing written to GitHub). Separately, one ground-truth dig per finding read the code, specs, Loki
+and Prometheus; the sittings never saw the digs.
+
+| finding | seat read | sitting (island) | ground truth (dig) | shape | input | the loop would produce |
+|---|---|---|---|---|---|---|
+| `agent_board` dead in circles/sleep | REAL, routed scan | Goal + 2 children: the `signals` member PUTs an empty group on a no-row pass (spec rows + test, machine-merge), then the old scan's empty-accumulator guard goes (`agents/**`, codeowner) | same cause: no-row passes skip the push (SCAN-SIGNAL-CLASS `no-rows`), so stale rows live forever (circles `pr-148` "riding" 26 d after merge) | BUG | WRONG-CAUSE (reported a dead emitter) | the right fix; the body misses the dig's risk (a pass whose GitHub read fails also has no rows → wipes the board, resets `AgentAttentionStanding`'s clock) |
+| `agent_run_total` flat | REAL, routed launch | `file` → agent-loop (brief check 5); launch owns nothing | per-ride gauge `1`, one group per ride (agent-runtime `agent-finalize`) — `increase()` is 0 by construction; rides recorded (18 groups / 24 h) | BY-DESIGN | WRONG-CAUSE | a brief edit only |
+| `agent_scan_phase_start_timestamp` stale | REAL, routed scan | `file` → agent-loop (brief check 4); the marker moves only on a dispatch | same: SCAN-SIGNAL-PHASE pushes around dispatches; quiet stacks, no queued work; the "~2 h contract" was born in the brief (`d394a86e1`) | BY-DESIGN | WRONG-CAUSE | a brief edit only |
+| `agent_tool_usage` pushed once | stopped at the seat read: the CronWorkflow is weekly (`0 2 * * 0`) | — | — | BY-DESIGN | WRONG-CAUSE | nothing |
+
+**Precision: 1 of 4** actionable; **0 of 4** named the cause the fix needed. Three of four are the
+brief's own premises (a cadence it assumed, a counter it misread, a contract it invented) — the
+brief, not the model, is the first thing to fix. The sittings matched the digs on all three they
+decided: intake is a better filter than the probe is a detector. One finding was found next to the
+four, not by the probe: the model-drift belt matches `model=~"(haiku|sonnet|opus)"` while homelab rides
+push `claude/<alias>` since ~2026-10-23, so it has not seen a homelab ride for two months (REAL, NEW, untracked).
+
 ## What would settle it
 
 - **Build the machine reader** (a `probe` intake source beside `dig`, the role doc's 🌱 issue filing)
