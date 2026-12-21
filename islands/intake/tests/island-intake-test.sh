@@ -2032,7 +2032,7 @@ review_run dry-run
 { ! grep -qE 'issue comment|/labels' "$TMP/gh.calls" 2>/dev/null && grep -q 'would carry +agent-fix,task/fix,agent/queued' "$TMP/run.log" && grep -q '^repair ' "$TMP/r.calls"; } \
   && ok "dry-run: lenses and repair run, nothing is written to GitHub" || bad "review dry-run" "$(cat "$TMP/gh.calls" 2>/dev/null)"
 
-# an `edit` body (intake.md §A queue-ready body: exact replacements + check commands, `## Decision`, no rows
+# an `edit` body (intake.md §A queue-ready body: checkable outcomes + commands, `## Decision`, no rows
 # table) goes through the unit lens ONLY. The fixture is homelab#3563's queued body with its `## Key rows`
 # section rewritten as `## Decision` (homelab#3576 acceptance 6). §Review and repair step 1: the author writes
 # a `rows:` line for a `spec` body only — so the units are one `unit:` line, and the launcher, which runs the
