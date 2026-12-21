@@ -31,12 +31,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
   comment's F5 has the numbers). PR #4731 (intake step 4: branched cuts, closed #4560) MERGED 12-21 06:54Z on the bot's approval — first
   branched cut not yet observed (the scan island's next cut on #3448). #4704 check DONE: reviewer + specs reviewer admitted `claude/opus` on #4711 (12-20 22:13Z / 22:15Z). Fable scope
   at 39 % of its cap on 12-21 06:30Z, two days into the week — this sitting ran on Fable with five research subagents.
-  Carried, untouched: three UNFILED handoffs in `/workspace/.handoff/seat/` (`20261214-2135-…`, `20261214-2214-…`,
-  `20261220-2145-argo-events-hold-and-lens-refs.md` — two fu-new drafts: remove the argo-events hold; a Renovate rebase
-  re-opens review) (/handoff); prober findings of 12-20 18:46Z (`agent_board` dead for circles + sleep,
-  `responder_budget` frozen since 12-11) — no FU matches, issue search not confirmed; `GatewayDispatchShareBelowTarget`
-  still firing, ratio 0.84 and FALLING at 12-21 00Z with no defers in the 8 h before (cause not read); #4705 and #4703
-  open with no ruling; #4659 steps 4–5. Later design sittings the operator named: effort per role; levelling load
+  Handoffs FILED 12-21 (TICK-LOG 12-21 takeover entry). Open from them: #4765 operator ruling (A/B/C, the latch's
+  dead Go id); #4768 → a ride touching `agents/**` = codeowner read (until then #4775 is inert, circles/sleep boards
+  stale); two loop-component forks held for the operator (chart-revert candidate predicate — weigh against the #4744
+  read; a Renovate rebase re-opens review — same-patch case in the own-verdict predicate); RBAC Layer-1 rulings
+  (CNPG `clusters` read, `workspaces.tf.upbound.io` check, `ephemeralrunners`; janitor sweep 6 script-or-drop);
+  intake spend levers 2–4 (Sources rows + `touched_rules` in agent-base, specs-reviewer incremental re-push, no
+  in-session wait >5 min). FU-102 Read 1 (`/probe-read`, watermark `20261221T064350Z`). `GatewayDispatchShareBelowTarget`
+  (cause not read), #4705/#4703 open with no ruling, #4659 steps 4–5. Later design sittings the operator named: effort per role; levelling load
   across subscriptions in the gateway — both wait on a week of baseline numbers.
 - **⚑ PICKUP (2026-12-18 — codex fallover read + fixes; TICK-LOG 12-18).** Merged #4678 (single-harness admit),
   #4676 (codex worker PATH), #4675 (reviewer own-verdict gate). #4677's reviewer half landed 12-20 (#4679 / #4700); the island-rules digest PR head can't take a fix round (rides push `fix/` only); the

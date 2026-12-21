@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-333**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-334**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -719,10 +719,11 @@ the block needs pruning, not more headings.
       no supported native OTel emitter. Relates FU-020.
 - [ ] **FU-102** — **Prober role (the contract probe): POINTER.** Brief + machinery checklist +
       build state: [`docs/agents/roles.md`](agents/roles.md) §"Role machinery checklists" →
-      prober (report-only by construction). **LIVE** on platform (`probe-platform` */6, 133 runs) and
-      oracle (`probe-oracle`). 2026-11-23 read: 3 of 30 ticks/7d die at max-turns 30 inside a Succeeded
-      workflow (FU-227(b)'s shape). **Next:** fix the max-turns death (raise or split the brief), then
-      the sync-succeeded edge + 🌱 issue filing. Composes with FU-044.
+      prober (report-only by construction). **LIVE** on platform (`probe-platform` */6) and oracle (`probe-oracle`).
+      2026-12-21: rides the responder's rails (#4748, no OpenRouter); the brief reads each metric's emitter first
+      (#4754); interim reader = the seat's `/probe-read`, scored in [`spikes/probe-read.md`](spikes/probe-read.md) (Read 0:
+      1 of 4 actionable, 0 of 4 causes right; two merged fixes came from verify + intake). **Next:** Read 1 over the
+      fixed brief's cron reports (watermark `20261221T064350Z`); re-measure the max-turns deaths on the new tier.
 
 - [ ] **FU-230** — **The responder cannot see seat-driven change: POINTER.** (a) silences PR#1601, (b) declared
       windows PR#1750, ownership by SILENCE #2418 (10-09). Mechanism: [`agents/roles.md`](agents/roles.md) §responder;
@@ -818,7 +819,7 @@ the block needs pruning, not more headings.
 - [ ] **FU-227** — **Two silent-failure shapes the workflow belts cannot see — POINTER.**
       [`incidents/2026-09-05-updater-node-cap-responder-dead-triage.md`](incidents/2026-09-05-updater-node-cap-responder-dead-triage.md)
       §Residuals; belt home FU-188 (d). **Next:** (b) a triage session dying inside a Succeeded workflow (156 in 7 d;
-      the prober's max-turns deaths are the same shape) — push `responder_triage_sessions_failed` from
+      the prober's max-turns deaths and the 12-21 oracle janitor's Go-400 Error pod, cause #4765, are the same shape) — push `responder_triage_sessions_failed` from
       `responder-budget.sh`, alert ≥3/24 h (no rule yet, 10-14). (a) PARTIAL: `AgentLoopWorkflowsFailing` (PR#1515)
       per namespace; per-TEMPLATE rate is the residue (no template label — a Workflow-CR read or the exporter).
 - [ ] **FU-256** — **Worker rides share a namespace with the stack's prod workloads; should they
@@ -1003,6 +1004,14 @@ the block needs pruning, not more headings.
 
 ## One-time ops
 
+- [ ] **FU-333** — **The argo-events chart is held below 2.4.29; nothing removes the hold.** `.github/renovate-global.json`
+      `allowedVersions: "<2.4.29"` (#4707) after #4687: upstream argoproj/argo-events#4313 (TLS-status race; fix PR
+      argoproj/argo-events#4314 unmerged) and the v1.9.12 store-key change that breaks consumer stores on a persistent
+      3-replica bus (ours, `agents/coordinator/review-argo.yaml`). Class 1 of the dependency register reads incomplete
+      (`proposer` gap, the `argo-events` override in `docs/dependency-classes.yaml`) while it stands. **Next:** when a
+      released chart fixes both halves, or the operator takes it as an attended window (bus volumes backed up, one
+      replica at a time): remove the rule AND the override in one change, then `dependency-coverage`; name this id in
+      the rule's `description` meanwhile (`.github/` is operator-lane).
 - [ ] **FU-157** — **Cloudflare platform tokens are USER tokens; migrate to ACCOUNT tokens
       opportunistically.** All of tofu/cloudflare-token mints `cloudflare_api_token` (tied to the
       operator's user). Account tokens (`cloudflare_account_token`) are org-owned, have a coarser

@@ -265,6 +265,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       daily cap"), and a sitting that rules nothing (scan's 0 of 2) still spends one. Step 4 names the hand submit,
       not the cap. Improvised: waited for 00:00Z, submitted per island. Fix shape: one clause on that line — the
       cap, how to read today's count, "a hand run spends one of today's two".
+- [ ] intake-G3 — sighted 2026-12-21 (second jail, #4767): a sitting wrote a `spec` body's new rows under Acceptance,
+      not `## Spec changes`; the rows lens's mask keys only that section, so the masked pass had nothing to read (a
+      scheduled run records it `skipped: nothing to mask`). Improvised: the seat's repair prompt moved the rows under
+      `## Spec changes`. Fix home is likely the island rules (`islands/intake/rules/intake.md` §A queue-ready body,
+      spec shape: "new rows live under `## Spec changes`"), not this skill's text.
 
 ## maintenance-window
 

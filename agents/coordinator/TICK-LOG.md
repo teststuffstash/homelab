@@ -16663,3 +16663,39 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   dispatched CI 50811334550 green, seat review (sonnet) APPROVE, admin-merged on the operator's word 14:31Z; new
   runner pods carry the env from 14:31:54Z, running pods were not killed. Chart-revert #4744 rolled
   agent-coordinator back on `AgentLoopWorkflowsFailing` 10:51Z (both tags carry g32a74e77f0b7) — cause not read.
+
+- **2026-12-21 (second jail → primary at the operator's word, ~17:45Z) — the prober read, its rails, the four seat handoffs filed.**
+  - Second-jail session (handoff `20261221-1600-prober-read-and-rails.md`):
+    - **The probe:** `probe-platform` had 407 reports in S3 and no reader. It rode OpenRouter (`xiaomi/mimo-v2.6-flash`) because `roles.prober` listed openrouter first "for the canaries". Canaries pin their own cell and never walk the list.
+    - **#4748:** the prober now has the responder's rails. Merged 13:20Z in window seat-1797856321-2663; the gateway was read back. The window was force-closed: `AgentLoopWorkflowsFailing` (13:10:32Z) and `AgentWorkerEgressDropped` (13:15:20Z) both pre-dated the merge.
+    - **#4747 `/probe-read` + `docs/spikes/probe-read.md`.** Read 0, a dry run with independent digs: 1 of 4 actionable, 0 of 4 causes right, 3 of 4 the brief's own premises.
+    - **#4754 brief fix:** a seat rerun found the premises gone but causes still weak.
+    - **Filed through intake (apply):**
+      - #4765 seat: the latch's dead Go id, options A/B/C.
+      - #4766 → #4773 merged; the drift belt now sees 7 homelab rides in 2 h, none before.
+      - #4767 → #4775 merged, inert until #4768 (agent-loop, unlabelled).
+      - #4775's one red: a runner-side `EIO` on the `arc-uv-cache` lock, re-run once.
+    - **Spike PRs:** #4756, #4771, #4778.
+  - Takeover: the tree was clean and level with origin; all second-jail PRs had merged; the clone was removed.
+    - #4761 (oracle callers) was confirmed live in the gateway's mounted policy.
+  - Filed the handoffs, oldest first:
+    - **12-14 `dropstorm-and-coord-revert`:**
+      - wk-metal-01 `NodeNetworkReceiveDropStorm` = PAUSE flow control under Longhorn transmit (benign; the same shape as 12-08).
+      - #4558 chart-revert false positive: every counted failure finished before the merge, on the old tag; both tags were `gbefda72bb36c`. Closed on the operator's word.
+      - fu-new DropStorm → SOLVING (subagent PR, discriminator + must-not-fire fixtures).
+      - fu-new chart-revert predicate → held for the operator: a loop component, and today's #4744 may be the same class.
+    - **12-14 `intake-spend-and-finding-accuracy`:**
+      - Log: hourly scan intake cut 6 slices in ~12 h; cap 6/day; spend audit (sittings $99, specs-reviewer ≈$89); accuracy audit (janitor 79/46, dig 68/23, responder 64/14, command-backed facts 87–100%); #4557 `kube-reads.sh` merged in window seat-1797283596-2538.
+      - Pickups: the cap rule is already in meta-state; lever 1 (lens model) is subsumed by #2977 / tier-axis-per-role; levers 2–4 and the RBAC rulings were carried to meta-state; circles `minio-client` is already gone (`abeeac9`, 12-21).
+      - Memories: machine-finding-accuracy (new), briefs-name-no-permissions (new), the source-fix half folded into process-fix-over-one-time-fix.
+    - **12-20 `argo-events-hold-and-lens-refs`:**
+      - #4706 (qualified upstream refs) and #4707 (argo-events `<2.4.29` hold, window seat-1797801198-6048) merged.
+      - fu-new hold removal → **FU-333** (blocked upstream; the mint gate passed on retry).
+      - fu-new rebase re-review → held for the operator (reviewer gate = loop component).
+      - Pickup "#4687 closed": DONE, CLOSED.
+    - **12-21 mine:**
+      - FU-102 → pointer to the spike + Read 1 next.
+      - FU-227 (b) sighting (oracle janitor).
+      - GAPS intake-G3 (rows outside `## Spec changes` defeat the mask).
+      - Memory prober-reader-direction.
+  - Investigations started: the `arc-uv-cache` EIO (conditions, frequency, retry vs stabilise); the #4744 coordinator revert (cause and verdict).
