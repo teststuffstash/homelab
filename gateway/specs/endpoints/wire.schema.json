@@ -51,7 +51,7 @@
         "fetched_at": { "$ref": "#/$defs/timestamp", "description": "when the kept answer was received" },
         "age_s": { "type": ["integer", "null"], "minimum": 0 },
         "complete": { "type": ["boolean", "null"], "description": "false = the answer was cut at the bound" },
-        "last_error": { "type": ["string", "null"], "description": "the latest failed read beside the kept answer: `status <n>`, `unreachable`, `withheld`, `over-bound`" },
+        "last_error": { "type": ["string", "null"], "description": "the latest failed read beside the kept answer: `status <n>`, `unreachable`, `withheld`, `over-bound`, `unparsable` (a header value that is not a JSON object on an `anthropic-usage-scopes-*` source)" },
         "last_error_at": { "$ref": "#/$defs/timestamp" }
       },
       "x-requirements": ["GW-WIRE-RECORD", "GW-WIRE-VIEW", "GW-WIRE-QUARRY"]
