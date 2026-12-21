@@ -2143,7 +2143,9 @@ spec:
               # is what runs the launcher in every graduated (per-stack) stack.
               - apiGroups: [""]
                 resources: [configmaps]
-                verbs: [create, patch, delete]
+                # `get` (homelab#4712): `kubectl patch` reads the object before it patches, and the launcher
+                # reads an existing bundle's owner and age; without it no owner patch ever landed.
+                verbs: [get, create, patch, delete]
               - apiGroups: [openrouter.teststuff.net]
                 resources: [openrouterkeys, openrouterkeys/status]
                 verbs: [get, list, watch, create, update, patch, delete]
