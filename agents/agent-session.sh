@@ -2235,10 +2235,28 @@ $(printf '%s' "$PF_CI_FAILURE_MD" | sed 's/^/    /')"
           ""|Succeeded|Failed)
             # Pod absent is also what a CONCURRENT same-key launcher's fresh bundle looks like (its pod is
             # created ~1250 lines later). Only a bundle whose pod was created carries the Pod ownerReference
-            # (patched at pod-create), so require it to name ${POD}; unreadable/no owner = delete nothing.
-            PF_CM_OWNER="$("$KUBECTL" $KUBE -n "$NS" get configmap "${PF_CM_NAME}" --ignore-not-found -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Pod")].name}' 2>/dev/null)" || PF_CM_OWNER=""
+            # (patched at pod-create), so a bundle that names ${POD} is stale; unreadable = delete nothing; a
+            # bundle with no owner is deleted only past the age below.
+            # homelab#4712: a bundle with NO Pod owner is also what an orphan looks like — one whose owner patch
+            # never landed (every bundle written while the launcher's Role had no `get` on configmaps: `kubectl
+            # patch` reads the object first). The two are told apart by age: a concurrent launcher creates its
+            # pod within seconds of its bundle (the whole dispatch-gates phase: 76 s at most over 3698 rides,
+            # 30 d to 2026-12-21), so a bundle with no Pod owner older than PF_CM_ORPHAN_AGE_S is nobody's.
+            # One read answers both: `<owner>|<creationTimestamp>`. Unreadable, or no timestamp = delete nothing.
+            PF_CM_META="$("$KUBECTL" $KUBE -n "$NS" get configmap "${PF_CM_NAME}" --ignore-not-found -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Pod")].name}{"|"}{.metadata.creationTimestamp}' 2>/dev/null)" || PF_CM_META=""
+            PF_CM_OWNER="${PF_CM_META%%|*}"; PF_CM_BORN=""
+            [ "${PF_CM_META#*|}" = "$PF_CM_META" ] || PF_CM_BORN="${PF_CM_META#*|}"
+            PF_CM_STALE=""
             if [ "$PF_CM_OWNER" = "$POD" ]; then
-              echo "→ context pre-fetch: ConfigMap ${PF_CM_NAME} already exists (same-key pod ${POD} ${PF_CM_PHASE:-absent}, bundle owned by it) — a stale bundle; deleting it and recreating once"
+              PF_CM_STALE="bundle owned by it"
+            elif [ -z "$PF_CM_OWNER" ] && [ -n "$PF_CM_BORN" ]; then
+              PF_CM_BORN_S="$(date -u -d "$PF_CM_BORN" +%s 2>/dev/null)" || PF_CM_BORN_S=""
+              if [ -n "$PF_CM_BORN_S" ] && [ "$(( $(date -u +%s) - PF_CM_BORN_S ))" -ge "${PF_CM_ORPHAN_AGE_S:-900}" ]; then
+                PF_CM_STALE="bundle has no Pod owner, created ${PF_CM_BORN}, older than ${PF_CM_ORPHAN_AGE_S:-900}s"
+              fi
+            fi
+            if [ -n "$PF_CM_STALE" ]; then
+              echo "→ context pre-fetch: ConfigMap ${PF_CM_NAME} already exists (same-key pod ${POD} ${PF_CM_PHASE:-absent}, ${PF_CM_STALE}) — a stale bundle; deleting it and recreating once"
               "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true
               PF_CM_ERR="$(pf_cm_create)" && PF_CM_OK=1
             fi;;
