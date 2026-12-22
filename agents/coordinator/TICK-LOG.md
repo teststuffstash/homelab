@@ -16768,3 +16768,10 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   ZERO cloud attempts (were ~1/5 min each), all 8886 stopped; gaas keeps hammering 443 at 3 fixed IPs (fallback list,
   faster than before). pve/laptop4 dps still frozen (101.2 W / 9.9 W) — the DNS block does not thaw a running freeze;
   the real test is a fenced cold boot (laptop4's plug: X250 rides its battery). Gaas duty last 10 d = 59.7 %.
+- ~09:44Z window `seat-1797932639-1793` (closed --force on ONE unrelated alert, `LonghornEngineMoveStalled`, handed to
+  the responder — the box's longhorn upgrade, firing since 07:52Z as MgmtHelmApplyStopped): the "frozen" Tuya plug
+  readings are NOT frozen meters — tinytuya status() = the plug's cached dps, updatedps([18,19,20]) = fresh (232–233 V
+  vs stuck 236–238 V) and HA took the push. tuya_local `force: true` on those dps in smartplugv2_energy (live file
+  patched, 4 entries reloaded) → pve/laptop4 update every 30–60 s again, stale alerts cleared. Codified as an overlay
+  in scripts/ha-tuya-local.sh (+ power-measurements.md §Stale readings) — 2nd commit on #4835. Gaas burner not cycled
+  since 09:29Z (room 21.0 > set 20.0) → integral unobserved, meta-state ⚑.

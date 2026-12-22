@@ -146,9 +146,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
   flat since 10-20 (no alert watches it).
 - **Host-side, unreadable from the jail:** pop-os `~/.talos/config` may hold the pre-rotation identity (FU-264
   rotated the CA 09-22); pve's CMOS clear reset "Restore on AC Power Loss" (a monitor/GPU visit or a plug-pull test;
-  the pve x16 NVMe test-fit rides the same visit); HA plugs stale (laptop3 70 d + opnsense 6 d: off the LAN, no lease — unplugged; pve + laptop4 6 d: on the LAN, answer
-  locally, but the plug's OWN dps are frozen since 12-16 01:07Z = the fenced-freeze in `opnsense/tuya-egress.py` ⚠ —
-  recovery = that file's door-open/close or a wall cycle). Gaas healthy locally (12-22 read).
+  the pve x16 NVMe test-fit rides the same visit); laptop3 + opnsense Tuya plugs are unplugged (no lease; their stale alerts cleared only on the 12-22 entry reload and will re-fire).
+- **Tuya / gaas (12-22, PR #4835 armed, awaiting the bot review — fix findings IN the PR; all three legs already LIVE):**
+  (1) fence DNS leg (Unbound DNSBL, source-scoped) — pve/laptop4 stopped all cloud retries; gaas still hammers 443 at
+  3 fixed IPs (firmware fallback list, log noise only); (2) the stale pve/laptop4 readings were the plugs no longer
+  PUSHING dps 18-20 — `force: true` overlay (scripts/ha-tuya-local.sh) fixed it live; (3) gaas package + Home→Gaas view.
+  ⚑ UNOBSERVED: the first burner cycle since 09:29Z — verify `sensor.gaas_burner_hours` moves; the bill reads €0 until
+  the operator sets `input_number.gaas_burner_kw` + `gaas_price_eur_per_kwh` (asked 12-22).
+- Handed to the responder 12-22 ~09:50Z: `LonghornEngineMoveStalled` (+ `MgmtHelmApplyStopped` critical, the box's
+  longhorn helm_release apply 06:18Z, lease past its end) — not seat-caused; read the responder's verdict.
 - **⚑ UNOBSERVED FIRSTS (read when they happen):** first ride with `/corpus` (#1808, ADR-135); first oracle closeout
   under `.agents/closeout.md` (#1806); first `CronJobNotSucceeding` on a weekly job (`filesystem-trim`/`gc-mirrors`,
   21-day threshold); #1942's origin serve-time check (oracle's); first provider MAJOR merged on the lens alone
