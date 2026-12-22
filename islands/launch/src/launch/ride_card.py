@@ -6,10 +6,12 @@
 the ride the card is written for and that ride's card. The Docker state is `docker_daemon.py`'s, the
 image-volume outcomes `image_volumes.py`'s, the base and the arming `arm.py`'s, each line's text
 `card_facts.py`'s and the card `card.py`'s; this module holds no second copy of a rule of theirs.
-The ride's other inputs are taken as `Others` gives them. It makes no read, reads no environment variable,
+The work branch's open PR is taken into the arming through `arm.py`'s `ride_arming`, given the answer of the
+open-PR list read as `read`, called only when it can change the arming. The ride's other inputs are taken as
+`Others` gives them. It makes no read, reads no environment variable,
 prints nothing and ends no process.
 
-Not built (#4024): taking the `Others` from a dispatch, and the arming of a fix round.
+Not built (#4024): taking the `Others` from a dispatch.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from launch.arm import base_and_no_arm
+from launch.arm import ride_arming
 from launch.card import CardParts, card
 from launch.card_facts import (
     base_line,
@@ -50,6 +52,7 @@ class Dispatch:
     declared: str = ""
     recipe: str = "fix"
     no_arm_flag: bool = False
+    work_branch: str = ""  # "" = no --work-branch
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,13 @@ class RideCard:
     card: str
 
 
+HOMELAB = "teststuffstash/homelab"
+
+
+def _no_read(call: str) -> Any:
+    raise AssertionError(f"a dispatch with no open-PR read was asked for {call!r}")
+
+
 def _outcomes_text(outcomes: list[tuple[str, str, str, str]] | None) -> str:
     if outcomes is None:
         return "(unreadable)"
@@ -90,11 +100,14 @@ def ride_card(
     others: Others,
     reaches: Callable[[str, str], bool],
     served: Callable[[str], bool],
+    read: Callable[[str], Any] | None = None,  # the open-PR list's answer; called only for a work branch
 ) -> RideCard:
     docker = docker_daemon(
         dispatch.docker_flag, dispatch.fixer, dispatch.task, dispatch.preflight, dispatch.touches, reaches)
     outcomes = image_volume_outcomes(None if dispatch.fixer is None else dict(dispatch.fixer), served)
-    base, no_arm = base_and_no_arm(dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag)
+    base, no_arm, _ = ride_arming(
+        HOMELAB, dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag, 0,
+        dispatch.work_branch, read if read is not None else _no_read)
     armed = no_arm == ""
 
     ride: dict[str, str] = {"docker": "not reached" if docker.line == "x-line-not-reached" else
