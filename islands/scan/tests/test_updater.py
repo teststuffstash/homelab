@@ -43,7 +43,7 @@ _PROBE = World(WORLD)
 REPO = _PROBE.provenance["repo"]
 ITEMS: list[int] = _PROBE.provenance["items"]  # the recorded items: the snapshot entries whose per-PR reads the world holds
 _READS = {tuple(r["argv"]): r["file"] for r in _PROBE.provenance["reads"]}
-[SNAPSHOT] = [f for argv, f in _READS.items() if argv[:2] == ("pr", "list")]
+[SNAPSHOT] = [f for argv, f in _READS.items() if argv[:2] == ("pr", "list") and "all" not in argv]
 SNAP: list[dict] = json.loads((_PROBE.dir / SNAPSHOT).read_text("utf-8"))
 INDEX = {e["number"]: i for i, e in enumerate(SNAP)}
 SPARE = [e["number"] for e in SNAP if e["number"] not in ITEMS]  # recorded entries the world holds no per-PR read for
