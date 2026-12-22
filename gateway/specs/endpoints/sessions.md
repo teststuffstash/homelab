@@ -1116,7 +1116,7 @@ another task); `asked_on` = the replica the admission is asked of; `role` / `rai
 | a mark cleared through B is gone for A, which set it | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | +10 s | the same session → 200 | A | worker | openrouter | dispatch | openrouter | — | — |
 | a re-probe on B clears the rejection for A | policy-default · upstream-401-key-expired | worker ride on opencode → upstream-401-key-expired | +60 s | the re-probe pass, the upstream answering upstream-ok | A | worker | opencode | dispatch | opencode | — | — |
 | a repeat rejection on B doubles the hold A set | policy-default · upstream-401 | prober ride on anthropic → upstream-401 | +900 s | prober ride on anthropic → upstream-401 | A | prober | (policy) | defer | — | credential-rejected | 1800 |
-| a subscription reading over its threshold seen through A defers B | policy-default · upstream-ok | reviewer ride on anthropic → 5h 0.90 / 7d 0.10 (resets T0 + 3600 / T0 + 259200) | +10 s | — | B | reviewer | anthropic | defer | — | rail-window | 3590 |
+| a subscription reading over its threshold seen through A defers B | policy-default · upstream-ok-usage | reviewer ride on anthropic → 5h 0.90 / 7d 0.10 (resets T0 + 3600 / T0 + 259200) | +10 s | — | B | reviewer | anthropic | defer | — | rail-window | 3590 |
 
 #### The Go account reading across replicas
 
