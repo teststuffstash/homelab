@@ -188,10 +188,10 @@ and picking the **first rail** whose `active_sessions < rails.<rail>.max_session
 capacity-blocked — the rail, or the [cell](../glossary.md#cell) its tier's model makes on it
 ([GW-SESSIONS-CAPACITY](#gw-sessions-capacity)) — AND whose credential for the stack resolves
 ([GW-CRED-RESOLVE](#gw-cred-resolve)) and has not been rejected upstream. None → [`defer`](../glossary.md#defer), whose `reason` and
-`retry_after_s` are those of the blocked rail that frees **first** (a full rail frees after the
+`retry_after_s` are those of the blocked rail that frees **first** (a full rail's reason is `rail-capacity`; it frees after the
 policy's `defer_retry_s`, 60 s; ties go to walk order — ⚖ a gateway choice, the old proxy has no multi-rail answer); a walk blocked only on credentials
 defers `credential-unresolved`, or `credential-rejected` when any of its credentials was rejected
-upstream (⚖ the rejection outranks: it names the operator act, a rotation). An **explicit**
+upstream (⚖ the rejection outranks: it names the operator act, a rotation). A `stack` the policy does not hold is a `defer` `stack-unknown`; no walk runs. An **explicit**
 `harness` filters the walk to the **cells** that serve its dialect: `claude` speaks the anthropic
 dialect; `opencode` / `goose` speak openai; `codex` speaks responses (rail `codex` only — gated by
 account headroom, [GW-CODEX-HEADROOM](openai-responses.md#gw-codex-headroom), whose admission rows
@@ -199,7 +199,7 @@ live there). A cell's dialect is its rail's — except a Go cell, which is its m
 ([GW-CATALOG-GO-PARSE §The model's dialect](catalog.md#the-models-dialect)): a cell the harness cannot speak
 is skipped, a rail none of whose tier cells speak it is passed over, and an explicit `harness` ×
 `rail` pair none of whose tier cells speak it is a 400 `harness-rail-mismatch`, never a silent
-skip. Without one, **the harness follows the cell**
+skip. An explicit `harness` that leaves the role no rail to walk, and an explicit `rail` the role's list does not hold, are each a `defer` `role-rail-denied`; a rail the policy does not declare holds no cell, so it is that defer, never the 400. Without one, **the harness follows the cell**
 ([§The harness follows the cell](#the-harness-follows-the-cell)): every allowed rail is walked in
 the role's order, the first cell its tier list admits is picked, and the dispatch names the harness
 that speaks that cell's dialect. An explicit `rail` the role is allowed is taken even when it is
@@ -236,7 +236,7 @@ defer `store-unavailable`, `retry_after_s` the policy's `defer_retry_s` (60) ⚖
 its rail's cap or minted without the store; the wait is the one knob every gateway-wide defer uses (the
 alternative, the outage loop's 5 s, has every waiting caller ask twelve times a minute for an outage a CNPG
 switchover measures at 16–17 s). The walk that first finds the store gone defers this way; while the gateway's
-outage flag is set no walk runs at all. After the caller and body checks, as the drain: a refusal stays a refusal.
+outage flag is set no walk runs at all. The flag clears once the outage loop's flush finds the store answering and its buffer empty; admissions walk again from then. After the caller and body checks, as the drain: a refusal stays a refusal.
 
 #### The policy walk
 
@@ -298,7 +298,7 @@ once, even on an OpenRouter snapshot younger than `refresh_s` (the leg that carr
 The verdict step and attachment of each row carry the seconds compared: the delay the second gateway returned and the
 bound it is checked against.
 
-A boot refresh that does not come back `ok` still derives from the stored snapshots, and while no derivation exists the loop retries after a short wait (60 s), not `refresh_s` (21600 s).
+A boot refresh that does not come back `ok` still derives from the stored snapshots — only where the stored OpenRouter snapshot holds benched rows; with none no derivation can run — and while no derivation exists the loop retries after a short wait (60 s), not `refresh_s` (21600 s).
 
 | description | world | store_state | boot_refresh | derivation? | next_sleep_s? |
 |---|---|---|---|---|---|
@@ -357,7 +357,7 @@ explicit `rail` without a harness takes the picked cell's.
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)** — roles shaped as the 2026-10-23 ruling (every role lists
 `anthropic`, `opencode` and `codex`; codex `max_sessions` 2; the opencode standard list carries both
-dialect shapes, `deepseek-v4.1-flash` openai first, `claude-haiku-5-5` anthropic second; the `reviewer`'s tier is `heavy` and its harness `claude`, the `worker`'s tier is `standard` and its harness `opencode`) with codex
+dialect shapes, `deepseek-v4.1-flash` openai first, `claude-haiku-5-5` anthropic second; the `reviewer`'s tier is `heavy` and its harness `claude`, the `worker`'s tier is `standard` and its harness `opencode`; the `worker` walks `opencode`, `codex`, `anthropic`, `openrouter` in that order, the `reviewer` `anthropic`, `opencode`, `codex`) with codex
 [headroom](../glossary.md#headroom) fresh at 20 % / 64 %; the task `homelab-2588-r1`. Legend: `active` = the active
 sessions per rail as `anthropic/opencode/codex`.
 
@@ -372,7 +372,7 @@ sessions per rail as `anthropic/opencode/codex`.
 | an explicit rail without a harness takes the rail's harness ⚖ | policy-codex | reviewer | (policy) | (policy) | codex | 0/0/0 | dispatch | codex | codex | codex/fixture-model | — |
 
 The env is the picked harness's, never the role's: a worker whose walk lands on the anthropic rail is
-handed claude's three vars ([GW-SESSIONS-ENV](#gw-sessions-env)), nothing of its policy harness's.
+handed claude's three vars, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` in that order ([GW-SESSIONS-ENV](#gw-sessions-env)), nothing of its policy harness's.
 Legend: `env_keys?` = the dispatch's `env` keys, in order.
 
 | description | world | role | active | harness? | env_keys? |
@@ -816,7 +816,7 @@ blocks lifts. When every rail of the walk is blocked or full, the defer carries 
 
 **Worlds** (the `world` column): `policy-default` with the fake upstream's behaviour after the `·`
 ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)); the [Go account headroom](#go-account-headroom) rows and [§The Go account reading across replicas](#the-go-account-reading-across-replicas) name [policy-go](../worlds/README.md#policy-worlds) instead; in [§Not in the catalog](#not-in-the-catalog) the half after the `·` is the Go catalog fake's behaviour ([worlds/README.md §The Go catalog's fakes](../worlds/README.md#the-go-catalogs-fakes)); `T0` = Fri 2027-01-15 08:00:00Z, the clock every
-row starts at (a Go peak hour); every `then` / `roll` cell is seconds that pass before the ask.
+row starts at (a Go peak hour); every `then` / `roll` cell is seconds that pass before the ask (`—` = none pass).
 
 #### The subscription's windows
 
@@ -825,11 +825,11 @@ The reviewer's body with `rail: anthropic`. Legend: `reading` = the last anthrop
 
 | description | world | reading | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|
-| the 5h window at its threshold defers the subscription until its reset | policy-default · upstream-ok | 0.80 / 0.10 | defer | — | rail-window | 3600 |
-| the 5h window under its threshold admits | policy-default · upstream-ok | 0.79 / 0.10 | dispatch | anthropic | — | — |
-| the 7d window under its own threshold admits | policy-default · upstream-ok | 0.10 / 0.94 | dispatch | anthropic | — | — |
-| the 7d window at its threshold defers until the 7d reset | policy-default · upstream-ok | 0.10 / 0.95 | defer | — | rail-window | 259200 |
-| both windows over: the later reset names the wait | policy-default · upstream-ok | 0.90 / 0.97 | defer | — | rail-window | 259200 |
+| the 5h window at its threshold defers the subscription until its reset | policy-default · upstream-ok-usage | 0.80 / 0.10 | defer | — | rail-window | 3600 |
+| the 5h window under its threshold admits | policy-default · upstream-ok-usage | 0.79 / 0.10 | dispatch | anthropic | — | — |
+| the 7d window under its own threshold admits | policy-default · upstream-ok-usage | 0.10 / 0.94 | dispatch | anthropic | — | — |
+| the 7d window at its threshold defers until the 7d reset | policy-default · upstream-ok-usage | 0.10 / 0.95 | defer | — | rail-window | 259200 |
+| both windows over: the later reset names the wait | policy-default · upstream-ok-usage | 0.90 / 0.97 | defer | — | rail-window | 259200 |
 
 #### A reading that is no reading
 
@@ -839,10 +839,10 @@ the body's rail, `(policy)` = the policy walk (the reviewer's rails: anthropic, 
 
 | description | world | reading | then | rail | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|
-| a window whose reset has passed is no reading | policy-default · upstream-ok | 0.90 (reset T0 − 1) / 0.10 | — | anthropic | dispatch | anthropic | — | — |
-| a reading older than reading_stale_s is no reading ⚖ | policy-default · upstream-ok | 0.90 / 0.10 | +901 s | anthropic | dispatch | anthropic | — | — |
-| a reading just inside reading_stale_s still defers | policy-default · upstream-ok | 0.90 / 0.10 | +900 s | anthropic | defer | — | rail-window | 2700 |
-| the walk continues past a blocked subscription | policy-default · upstream-ok | 0.90 / 0.10 | — | (policy) | dispatch | opencode | — | — |
+| a window whose reset has passed is no reading | policy-default · upstream-ok-usage | 0.90 (reset T0 − 1) / 0.10 | — | anthropic | dispatch | anthropic | — | — |
+| a reading older than reading_stale_s is no reading ⚖ | policy-default · upstream-ok-usage | 0.90 / 0.10 | +901 s | anthropic | dispatch | anthropic | — | — |
+| a reading just inside reading_stale_s still defers | policy-default · upstream-ok-usage | 0.90 / 0.10 | +900 s | anthropic | defer | — | rail-window | 2700 |
+| the walk continues past a blocked subscription | policy-default · upstream-ok-usage | 0.90 / 0.10 | — | (policy) | dispatch | opencode | — | — |
 
 #### The subscription's 429 latch
 
@@ -889,7 +889,7 @@ A worker on openrouter rides the standard tier's `deepseek/deepseek-v4-flash`; i
 | another model on the rail is not cooled | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | — | worker | openrouter | heavy | dispatch | openrouter | — | — |
 | the cell admits again at its reset | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | +42 s | worker | openrouter | (policy) | dispatch | openrouter | — | — |
 | a 2xx on the cell clears it | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s, the same session → 200 | — | worker | openrouter | (policy) | dispatch | openrouter | — | — |
-| a cooled cell is skipped, the walk continues | policy-default · upstream-429-reset | researcher ride on openrouter → 429 (the heavy cell) | — | researcher | (policy) | (policy) | dispatch | anthropic | — | — |
+| a cooled cell is skipped, the walk continues | policy-default · upstream-429-reset | researcher ride on openrouter → 429, reset T0 + 42 s (the heavy cell) | — | researcher | (policy) | (policy) | dispatch | anthropic | — | — |
 | a subscription 429 latches the rail and cools the cell: the latch names the defer ⚖ | policy-default · upstream-429 | reviewer ride on anthropic → 429 (retry-after: 30) | — | reviewer | anthropic | (policy) | defer | — | rail-latched | 30 |
 
 #### A rejected credential
@@ -915,7 +915,7 @@ value; `the Secret then holds a new key` = the platform key is rotated); `then` 
 The probe pass is the app's background loop. `policy-default`'s opencode probe is `POST
 /v1/chat/completions` (1 token, backoff `[60, 3600]`); anthropic declares none (hold 900 s). Legend:
 `arrange` as above (`upstream-403-edge` = the upstream answers 403 `text/plain` `error code: 1010`, an edge's refusal that names no credential reason); `then` = seconds that pass before the probe pass; `probe_answers` = what the
-upstream answers the probe (`—` = no pass runs); `probes_sent?` = the probes the pass sent.
+upstream answers the probe (`—` = no pass runs); `probes_sent?` = the probes the pass sent (`—` = no pass ran).
 
 | description | world | arrange | then | role | rail | probe_answers | probes_sent? | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -946,13 +946,13 @@ the base row would be $0.50); 90K in + 1M out = $0.509 at the base row (the tier
 
 | description | world | ride | at | then | rail | tier | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|---|
-| a 5h draw over threshold defers the Go model until its window resets | policy-default · upstream-ok | worker in 30M, out 3.2M | T0 | — | opencode | (policy) | defer | — | rail-window | 18000 |
-| a 5h draw under threshold admits | policy-default · upstream-ok | worker in 30M, out 3.1M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
-| an off-peak request draws at the base rate | policy-default · upstream-ok | worker in 30M, out 3.2M | T0 + 2 h | — | opencode | (policy) | dispatch | opencode | — | — |
-| cache reads draw at their own rate, not the input rate | policy-default · upstream-ok | worker cache_read 1000M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
-| a cache class with no rate draws nothing ⚖ | policy-default · upstream-ok | worker cache_write 1000M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
-| a prompt past the context tier draws at the tier's rate ⚖ | policy-default · upstream-ok | reviewer in 4M, out 0.2M | T0 | — | opencode | heavy | defer | — | rail-window | 18000 |
-| a prompt within the context tier draws at the base row ⚖ | policy-default · upstream-ok | reviewer in 90K, out 1M | T0 | — | opencode | heavy | dispatch | opencode | — | — |
+| a 5h draw over threshold defers the Go model until its window resets | policy-default · upstream-ok-usage | worker in 30M, out 3.2M | T0 | — | opencode | (policy) | defer | — | rail-window | 18000 |
+| a 5h draw under threshold admits | policy-default · upstream-ok-usage | worker in 30M, out 3.1M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
+| an off-peak request draws at the base rate | policy-default · upstream-ok-usage | worker in 30M, out 3.2M | T0 + 2 h | — | opencode | (policy) | dispatch | opencode | — | — |
+| cache reads draw at their own rate, not the input rate | policy-default · upstream-ok-usage | worker cache_read 1000M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
+| a cache class with no rate draws nothing ⚖ | policy-default · upstream-ok-usage | worker cache_write 1000M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
+| a prompt past the context tier draws at the tier's rate ⚖ | policy-default · upstream-ok-usage | reviewer in 4M, out 0.2M | T0 | — | opencode | heavy | defer | — | rail-window | 18000 |
+| a prompt within the context tier draws at the base row ⚖ | policy-default · upstream-ok-usage | reviewer in 90K, out 1M | T0 | — | opencode | heavy | dispatch | opencode | — | — |
 
 #### The Go windows
 
@@ -963,12 +963,12 @@ T0 + 2518200.
 
 | description | world | ride | at | then | rail | tier | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|---|
-| each model's windows are its own monthly limit's shares | policy-default · upstream-ok | worker in 10M, out 1M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
-| a full window on one Go model never blocks another | policy-default · upstream-ok | worker in 30M, out 3.2M | T0 | — | opencode | heavy | dispatch | opencode | — | — |
-| the walk continues past a full Go window | policy-default · upstream-ok | worker in 30M, out 3.2M | T0 | — | (policy) | (policy) | dispatch | openrouter | — | — |
-| an expired 5h window draws nothing | policy-default · upstream-ok | worker in 30M, out 3.2M | T0 | +18000 s | opencode | (policy) | dispatch | opencode | — | — |
-| the 7d window binds once the 5h one has expired | policy-default · upstream-ok | worker in 110M | T0 | +18000 s | opencode | (policy) | defer | — | rail-window | 212400 |
-| the 30d window binds once the week has reset | policy-default · upstream-ok | worker in 220M | T0 | +230401 s | opencode | (policy) | defer | — | rail-window | 2287799 |
+| each model's windows are its own monthly limit's shares | policy-default · upstream-ok-usage | worker in 10M, out 1M | T0 | — | opencode | (policy) | dispatch | opencode | — | — |
+| a full window on one Go model never blocks another | policy-default · upstream-ok-usage | worker in 30M, out 3.2M | T0 | — | opencode | heavy | dispatch | opencode | — | — |
+| the walk continues past a full Go window | policy-default · upstream-ok-usage | worker in 30M, out 3.2M | T0 | — | (policy) | (policy) | dispatch | openrouter | — | — |
+| an expired 5h window draws nothing | policy-default · upstream-ok-usage | worker in 30M, out 3.2M | T0 | +18000 s | opencode | (policy) | dispatch | opencode | — | — |
+| the 7d window binds once the 5h one has expired | policy-default · upstream-ok-usage | worker in 110M | T0 | +18000 s | opencode | (policy) | defer | — | rail-window | 212400 |
+| the 30d window binds once the week has reset | policy-default · upstream-ok-usage | worker in 220M | T0 | +230401 s | opencode | (policy) | defer | — | rail-window | 2287799 |
 
 #### Not in the catalog
 
@@ -1072,7 +1072,7 @@ A failed poll is counted. Legend: `last_reading` = the snapshot before the poll 
 | a JSON answer that is no reading is refused as a reading, not as a content type ⚖ | policy-go · upstream-ok | none | 200 application/json `[]` / 200 application/json `{"usage": []}` | quota-invalid | quota-unknown |
 | an empty Go key mount is counted, the endpoint never contacted ⚖ | policy-go · upstream-ok | none | (the key) the Go key mount is empty | credential-unresolved | quota-unknown |
 
-The poll counter. Legend: `policies` = the world(s) `GET /metrics` is read under; `usage_url`, `polls` as above (`unset` = `OPENCODE_USAGE_URL` is not set, so no poll ever runs; `—` = none); `series?` = the `gateway_opencode_usage_poll_total` series rendered and their values.
+The poll counter. Legend: `policies` = the world(s) `GET /metrics` is read under; `usage_url`, `polls` as above (`unset` = `OPENCODE_USAGE_URL` is not set, so no poll ever runs; `—` = none); `series?` = the `gateway_opencode_usage_poll_total` series rendered and their values; `the 10 outcomes` = `accepted`, `credential-unresolved`, `upstream-auth`, `upstream-http-error`, `upstream-content-type`, `quota-invalid`, `quota-out-of-order`, `quota-time-invalid`, `upstream-unreachable`, `upstream-timeout`; `the other eight` = those ten less the two the cell names.
 
 | description | policies | usage_url | polls | series? |
 |---|---|---|---|---|
@@ -1213,7 +1213,7 @@ provider remains; the model is **exhausted** for the task (a defer `cells-exhaus
 **`no-eligible-provider`** (a typed defer, `retry_after_s` = `defer_retry_s`) when the snapshot
 covers the model but no endpoint clears the policy floors — the model is not ridden, the walk
 continues. ⚖ A provider-scoped strike on a model the snapshot does NOT cover excludes the model's
-cell: nothing can route around it. The rails that pin no provider keep provider `''`.
+cell (the same `cells-exhausted` defer, no `retry_after_s`): nothing can route around it. The rails that pin no provider keep provider `''`.
 
 Worlds: `policy-default · openrouter-endpoints` (the snapshot of `deepseek/deepseek-v4.1-flash` = M, the
 openrouter heavy tier; `deepseek/deepseek-v4-flash` = the standard tier has no entry);
@@ -1811,7 +1811,7 @@ or role the policy does not hold. So a wildcard can never be
 written. The caller is stored on the session row (`caller`, returned by `GET`, and named on the dispatch log line as `caller=<username>`, never with its token), and `GET` / `DELETE`
 belong to that caller. ⚖ A row stored with no caller (admitted with no bearer under `observe`) has no
 owner to check against: any listed caller may read it and may release it. The env pull is NOT caller-checked here: its caller is the bound pod, which
-GW-SESSIONS-PULL checks against the bind.
+GW-SESSIONS-PULL checks against the bind; a bound pod absent from `callers` pulls 200 `{id, expires_at, env}`.
 
 **`GET /sessions?task=<exact task key>`** (route `list`, FU-270 (b)) is the [judge](../glossary.md#judge)'s
 lookup: `{"sessions": [<the GET /sessions/{id} row, `outcome` included>…]}`, ordered by
@@ -1835,7 +1835,7 @@ therefore learns nothing about a body or an id.
 bearer, or one the review does not authenticate for audience `agent-gateway`, is 401
 `caller-unauthenticated`; a review the API cannot answer is 503 `tokenreview-transient` with
 `retry-after: 5`, as on the pull. **`observe`**: that same call is **admitted**. The gateway writes one log line naming the
-route and the reason, and counts it on
+route and the reason, `control-plane: <route> unauthenticated (<reason>) — ADMITTED under control_plane_auth=observe`, and counts it on
 **`gateway_control_plane_unauthenticated_total{route,reason}`** ([GW-METRICS](metrics.md#gw-metrics)).
 It counts in both modes. The deployed policy ran in `observe` until every caller sent its token
 and the series stayed flat, then flipped to `enforce` (2026-10-17); `observe` stays the rollback knob. ⚖ **A VALID token is checked against `callers`
@@ -1915,6 +1915,8 @@ Legend: `admitter` = who admitted the session (`no bearer` = admitted with no ca
 | a session admitted with no caller is released by any listed caller ⚖ | policy-default | no bearer | DELETE | the specs reviewer | 200 | — | none |
 
 #### An unknown id
+
+Legend: every row is `GET /sessions/nope`, an id no session holds.
 
 | description | world | presented | status? | code? |
 |---|---|---|---|---|
@@ -2152,7 +2154,7 @@ judge's token; every other call presents none). Legend, every table of this rule
 the platform loop admitted `{platform, worker, task homelab-2700, round 1}` on the policy walk
 (opencode, `opencode-go/deepseek-v4.1-flash`, harness opencode); a strike cell reads
 `{rail, model, harness, class, scope, source}`, `none` = no counted strike on the task; `series?` =
-the `gateway_strikes_total` series and its value.
+the `gateway_strikes_total` series and its value (`—` = no strike was written, so no series is read).
 
 #### Who may report
 
@@ -2249,7 +2251,7 @@ afterwards; `refuted?` = the outcome answer's `refuted` count (`—` = no outcom
 
 #### One vocabulary, one view
 
-Legend: `sequence` as in §When; `result?` = the `outcome` object `GET /sessions/{id}` shows — `{class, subclass, reporter}`, `reporter` = the reporting caller's name, `null` for a report that presented no caller token (`policy-default` observes).
+Legend: `sequence` as in §When; `result?` = the `outcome` object `GET /sessions/{id}` shows — `{class, subclass, reporter}`, `reporter` = the reporting caller's name, `null` for a report that presented no caller token (`policy-default` observes); on the vocabulary row, `sequence` = the two sets compared and `result?` = whether they are equal, by class and by scope.
 
 | description | world | sequence | result? |
 |---|---|---|---|
@@ -2299,6 +2301,8 @@ on secrets to the gateway SA. A definitive miss skips the rail on admission (`de
 credential-unresolved` when it was the last) and refuses the data plane 401 `credential-unresolved`;
 a transient is 503 `credential-transient` on both; `gateway_credential_resolve_total{rail,outcome}`
 counts each verdict.
+
+**Worlds** (the `world` column): [`policy-default`](../worlds/README.md#policy-worlds), with the fake upstream's behaviour after the `·` where the row sends a data-plane request; the Secret source is the worlds page's [credential source (`FakeSecrets`)](../worlds/README.md#the-credential-source-fakesecrets).
 
 #### The read's verdict
 

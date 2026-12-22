@@ -164,7 +164,7 @@ each with its own snapshot:
   bare client — and no `x-opencode-session` ⚖: the console answers this key 403
   `{"_tag":"Forbidden"}` when the header is present and 200 without it (the operator's probe of
   2026-11-25, homelab#3538); the catalog read carries no credential. With no Go key (`OPENCODE_GO_API_KEY` unset) the source sends no request at all
-  and its refresh is `fetch-failed`. The two reads are one source: the first that fails ends the refresh with its
+  and its refresh is `fetch-failed`. The key is never written to a `gateway.catalog` log line, raw or formatted, whatever the vendor answers — a body that echoes it included. The two reads are one source: the first that fails ends the refresh with its
   outcome (the log line names the read: unverified — expected, no row), and the merged listing is
   the one snapshot admission reads.
 - **`docs`** — the vendor's Go page source, `go.mdx` on the vendor repo's default branch
@@ -244,7 +244,7 @@ Rows run with no last good snapshot. Legend: `config-disables` = `deepseek-v4-pr
 #### An override's fields win
 
 Legend: `cost?` = the row's cost rows as `in / out / cache_read / cache_write` per 1M tokens (`—` =
-none), `; above N:` the tier above N tokens; `config-reprices` = for `claude-haiku-5-5` two `cost` rows (0.2 / 1 / 0.02 / 0.25, and above 200000 tokens 1 / 5 / 0.1 / 1.25) and `limit.context` 200000; the catalog's row for that model carries `family` `claude-haiku`, `tool_call` true and `limit.output` 128000, which no override replaces.
+none), `; above N:` the tier above N tokens; `config-reprices` = for `claude-haiku-5-5` two `cost` rows (0.2 / 1 / 0.02 / 0.25, and above 200000 tokens 1 / 5 / 0.1 / 1.25) and `limit.context` 200000; the catalog's row for that model carries `family` `claude-haiku`, `tool_call` true and `limit.output` 128000, which no override replaces; `config-adds` = as in §Which rows the merged listing holds.
 
 | description | config | model | family? | tools? | cost? | context? | output? |
 |---|---|---|---|---|---|---|---|
@@ -390,7 +390,7 @@ promtool fixture `go-catalog.promtool-test` beside it. The **drop counter**
 fault (the rest of the source landed) — it is the visible trace of a dialect the parser cannot
 speak, read when a model wanted on a new wire goes missing.
 
-Legend: `refreshes` = the config source's refreshes before the read, in order; `read_at` = when
+Legend: `refreshes` = the config source's refreshes before the read, in order (`none` = no refresh and no stored snapshot: the world's seeded catalog is not loaded); `read_at` = when
 `/metrics` is read; `series` = the series sampled (two, `/`-separated, give two values).
 
 | description | refreshes | read_at | series | value? |
@@ -622,8 +622,7 @@ good snapshot kept on any failure and persisted in the store, shown on `/metrics
   way; ⚖ a `:variant` id joins its family's row, as [GW-MODEL-TIERS](#gw-model-tiers)'s join does.
   Both MCP calls ride the openrouter ACCOUNT key (`catalog.account_ref`, a labelled Secret — the
   old proxy's `ROUTER_ACCOUNT_REF`; the gateway's own namespace gains the one get-secrets Role,
-  `argocd/resources/agent-gateway/rbac.yaml`) over the MCP's JSON-RPC (`initialize`, then
-  `tools/call`; a real User-Agent, `agent-gateway/<version> (openrouter-catalog)` — Cloudflare 403s a bare client).
+  `argocd/resources/agent-gateway/rbac.yaml`) over the MCP's JSON-RPC (`initialize` before each `tools/call`, each answer parsed as it arrives — the first call that fails or cannot be read ends the refresh, no later call is sent; a real User-Agent, `agent-gateway/<version> (openrouter-catalog)` — Cloudflare 403s a bare client).
 - **Candidates** = ranked ∩ benched. Per candidate, `GET <openrouter>/v1/models/<id>/endpoints`
   (public, unauthenticated), parsed by GW-RAIL-OPENROUTER's `parse_endpoints` into the
   [endpoint snapshot](../glossary.md#endpoint-snapshot) (`$defs.openrouter_snapshot`: the rows plus
@@ -691,7 +690,7 @@ snapshot whose `uptime_1d` is null.
 
 #### A dated permaslug joins its id
 
-Legend: `rankings` = the stamps of M the latest week's rows carry; `programming_tokens?` /
+Legend: `rankings` = the stamps of M the latest week's rows carry (their `total_tokens`, programming · tool_calling: M-20260910 8550881819200 · 32832415061947; M-20261017 1354041462400 · 3723484472816); `programming_tokens?` /
 `tool_calling_tokens?` = M's `ranking` tokens per slice in the snapshot.
 
 | description | rankings | models? | programming_tokens? | tool_calling_tokens? |
@@ -727,9 +726,9 @@ Legend: **the `other` row** is the rankings' `other` permaslug in both slices' l
 #### The benched set is kept whole
 
 Legend: `candidates?` = as in §A; `benchmarks?` = the view's `benchmarks` object. The unranked id is
-`xiaomi/mimo-v2.5`, which `ranking-without-one` leaves out of both slices (it has no endpoint
+`xiaomi/mimo-v2.5` (its fixture row: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8), which `ranking-without-one` leaves out of both slices (it has no endpoint
 fixture, so no model row changes). The null row is a recorded one: `deepseek/deepseek-v4.1-flash`
-carries `coding` and `agentic` as null in the fixture.
+carries `intelligence` 24.7 and `coding` and `agentic` as null in the fixture.
 
 | description | mcp_answer | candidates? | benchmarks? |
 |---|---|---|---|
@@ -1529,7 +1528,7 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 
 #### The derivation as series
 
-Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `value?` = the line's value, `absent` = no such line.
+Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `gateway_tier_cell{rail,tier,model,position}` = `1` for each model of the rail's derived list for that tier, `position` from 1 in list order — a model in no list, and a rail with no derivation, has no line; `value?` = the line's value, `absent` = no such line.
 
 | description | store_before | refresh | series | value? |
 |---|---|---|---|---|

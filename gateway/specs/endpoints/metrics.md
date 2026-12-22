@@ -94,9 +94,9 @@ and a gauge reads its source at render time (active sessions, cooled cells, reje
 the subscription windows the store holds). A gauge whose source is the store renders on the
 [leader](../glossary.md#leader) only ([§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader)). Every label value is checked against its family's declared set
 before it becomes a series: a value outside the set renders as `other`, so a task key, a session
-id, a token or a model that neither the policy nor the stored tier derivation names can never create a series.
+id, a token or a model that neither the policy nor the stored tier derivation names can never create a series. No family carries a label named `task`, `session`, `id` or `token`, and `model` is a label on the two provider families, the rail choice and the two routing-state gauges only.
 
-⚖ The routing state is two leader-rendered gauges, read from the store at render time. `gateway_cell_cooled_until_seconds` has one series per cooled (rail, model, provider) cell — the cells [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) cools on a 429, whichever task's ride cooled them — whose value is the unix second the cooldown ends, and no series for a cell that is not cooled (the alternative, a series at 0 per known cell, would render every cell of every rail forever). `gateway_tier_cell` has one series at 1 per model of the stored derivation's list for a (rail, tier) — the list the admission walks ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)) — `position` counting from 1. ⚖ A rail with no stored derivation has no series, as the admission holds that rail (`tiers-underived`); the alternative, a series per model of the policy's `rails.<rail>.models`, would show lists that order nothing. Both families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of either. Neither carries a `state` label ⚖: a label whose value changes makes two series of one cell across the change, so "cooled" is read by joining the two gauges on `(rail, model)` (the alternative, `state` on `gateway_tier_cell`, was not taken). On both, `model` is an id the stored derivation lists or the policy names on that rail, and `provider` is the cooled cell's provider slug.
+⚖ The routing state is two leader-rendered gauges, read from the store at render time. `gateway_cell_cooled_until_seconds` has one series per cooled (rail, model, provider) cell — the cells [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) cools on a 429, whichever task's ride cooled them — whose value is the unix second the cooldown ends, and no series for a cell that is not cooled (the alternative, a series at 0 per known cell, would render every cell of every rail forever). `gateway_tier_cell` has one series at 1 per model of the stored derivation's list for a (rail, tier) — the list the admission walks ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)) — `position` counting from 1. ⚖ A rail with no stored derivation has no series, as the admission holds that rail (`tiers-underived`); the alternative, a series per model of the policy's `rails.<rail>.models`, would show lists that order nothing. Both families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of either. Neither carries a `state` label ⚖: a label whose value changes makes two series of one cell across the change, so "cooled" is read by joining the two gauges on `(rail, model)` (the alternative, `state` on `gateway_tier_cell`, was not taken). On both, `model` is an id the stored derivation lists or the policy names on that rail, and `provider` is the cooled cell's provider slug. On `gateway_rail_choice_total`, `model` is the twin's openrouter spelling, an id of `rails.openrouter.models`.
 
 Unverified — expected to hold, no row yet: a cell a 2xx clears early ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)) has no series at the next render; a model that leaves a derived list at a later refresh leaves no series; a `model` outside both sets renders `other`; a cooled cell that names no provider renders `provider="none"`.
 
@@ -106,13 +106,13 @@ already `unknown` (which itself matches the pattern), so no out-of-pattern `rele
 and `other` never appears on it — `other` on the series and `unknown` on `/healthz` would give one fact
 two values. The families an alert
 reads with `increase()` or `== 0` render every label value from `0` on a fresh process (`rail` on
-the credential and session families, every `(route, reason)` on the control-plane family), so a
+the credential and session families and on `gateway_cells_cooled`, every `(route, reason)` on the control-plane family), so a
 flat series reads as "no such event" and an absent one as "never scraped"; the codex rail's two
 families render only while the policy declares that rail, and the Go usage poll's one only while the policy carries `rails.opencode.headroom`
 ([GW-CODEX-HEADROOM](openai-responses.md#gw-codex-headroom); [GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)). The codex rail's `gateway_sessions_active{rail="codex"}`
 renders `0` even where no policy declares it — the rail ships dark ⚖. Values owned by another
 requirement (the Go and OpenRouter catalogs, the canary, the codex headroom, the rail choice) are
-rows there; this page proves the families' shape and the counters the gateway alone drives.
+rows there; this page proves the families' shape and the counters the gateway alone drives. On a fresh gateway that leads, every family of the schema renders its `# HELP` and `# TYPE` lines, with or without a sample line — except the codex rail's two and the Go usage poll's one, as above.
 
 The four request-grain families (`gateway_requests_total`, `gateway_tokens_total`,
 `gateway_requests_incomplete_total`, `gateway_upstream_seconds` — all three sample kinds) carry
@@ -137,8 +137,8 @@ gateway; `a worker dispatched on opencode` = one `POST /sessions` for stack `pla
 harness `goose`, then one `POST /openai/v1/chat/completions`, `streamed` = with `stream: true`;
 `one call on anthropic` = a reviewer session of stack `platform`, harness `claude`, then one `POST /anthropic/v1/messages`;
 `every family driven` = a dispatch and a served openai call, a reviewer session and a served
-anthropic call, a truncated stream, a `no-verdict` outcome, an unknown stack, an unknown token and a
-transient credential); `series` = the sample line read from `GET /metrics`; `value?` = its value.
+anthropic call, a truncated stream (the Go fake set to `upstream-stream-truncated` for that one call, then back), a `no-verdict` outcome, an unknown stack, an unknown token and a
+transient credential); `series` = the sample line read from `GET /metrics`; `value?` = its value; every table reads one gateway that is the leader, unless its own legend names two.
 
 #### The families — counters
 
@@ -218,7 +218,7 @@ pulled, the pod gone, then the reaper runs once ([GW-SESSIONS-LIVENESS](sessions
 
 Legend (above); `an expired token on /anthropic/v1/messages` = a reviewer session on the
 subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1/messages` with
-its token.
+its token, answered 401.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
@@ -246,7 +246,7 @@ cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 7}
 Legend (above); `one call on anthropic by a prober` = a `prober` session for stack `platform`,
 harness `claude`, then one `POST /anthropic/v1/messages` (the subscription rail is the prober's only
 rail in this world); `an expired prober token on /anthropic/v1/messages` = a `prober` session on the
-subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1/messages` with its token.
+subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1/messages` with its token, answered 401.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
@@ -291,7 +291,7 @@ fake set back to `upstream-ok`, the clock advanced 60 s, then the re-probe pass 
 
 #### The cooled cells are named
 
-Legend (above); T = the gateway's clock when the 429 is answered; deepinfra answers 429, atlas-cloud serves = a worker ride on the heavy tier of the openrouter-endpoints snapshot, pinned to deepinfra first, whose 429 (upstream-429: retry-after: 30) fails over to atlas-cloud; value? = the sample's value, absent = no such line.
+Legend (above); T = the gateway's clock when the 429 is answered; deepinfra answers 429, atlas-cloud serves = a worker ride on the heavy tier of the openrouter-endpoints snapshot, pinned to deepinfra first, whose 429 (upstream-429: retry-after: 30) cools the deepinfra cell until T + 30 and fails over to atlas-cloud; value? = the sample's value, absent = no such line.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
@@ -332,7 +332,7 @@ Legend: `event` as in the shared legend (`none` = a fresh gateway); in `policy-d
 
 The [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) world — the snapshot
 of `deepseek/deepseek-v4.1-flash`, the openrouter heavy tier; `deepseek/deepseek-v4-flash` (the
-standard tier) has no entry and rides unpinned ([GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)).
+standard tier) has no entry and rides unpinned ([GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)). An attempt whose answer names no provider is counted with `provider="unattributed"`; a named provider the snapshot lacks is outside the set and renders `other`.
 Legend: `deepinfra answers 500, atlas-cloud serves` = a worker ride on the heavy tier, pinned to
 `deepinfra` first, whose 500 fails over to `atlas-cloud`; `a ride on deepseek/deepseek-v4-flash, …`
 = a worker ride on the standard tier, the answer naming no provider (`the answer unnamed`) or a
@@ -412,7 +412,7 @@ Legend (above); `absent` = what no series may carry: `the forbidden label names`
 `gateway_provider_requests_total`, `gateway_provider_failovers_total`, `gateway_rail_choice_total`, `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`;
 `the ride's identifiers` = the task key, the session id, the session token, the model and the
 unknown stack name the drive used, as substrings of the exposition; `found?` = the ones found
-(`none`).
+(`none`); `the model` = the `model` of the drive's worker dispatch, in the opencode rail's spelling — no `model` label carries it: the drive stores no tier derivation and cools no cell, so neither routing-state gauge has a sample line, and the provider families and the rail choice spell a model as the openrouter rail does.
 
 | description | world | event | absent | found? |
 |---|---|---|---|---|
