@@ -650,3 +650,9 @@ def test_the_pr_list_all_and_run_reads_have_their_own_file_names():
     assert rw.file_for(rw.run_list_read(["--commit", "abc"])) == "run-list.commit.abc.json"
     assert rw.file_for(rw.run_list_read(["--branch", "master"], "completed", "1")) == "run-list.branch.master.status-completed.json"
     assert rw.file_for(rw.run_view_read(7)) == "run-view-7.jobs.json"
+
+
+def test_the_pull_events_read_is_one_page_of_the_issue_events_with_its_own_file_name():
+    rw = _recorder_module()
+    assert rw.pull_events_read("3147") == ["api", f"repos/{rw.REPO}/issues/3147/events?per_page=100"]
+    assert rw.file_for(rw.pull_events_read("3147")) == "api.issues.3147.events@per_page=100.json"

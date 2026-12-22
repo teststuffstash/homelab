@@ -17,6 +17,7 @@ from scan_island.scan.prs import conflict_marker
 
 from .page import params, tables, ticks
 from .rules import SPECS, rule
+from .test_scan_pr_arbitrate import fingerprint as arbitrate_fingerprint
 from .test_scan_pr_changes_requested import LIST, REPO, run_entry
 from .test_scan_pr_ci_red_gates import fingerprint
 from .test_scan_pr_unarmed_major import ARGV as ENTRY_ARGV
@@ -67,7 +68,7 @@ def test_marker_stage(tmp_path, world, standard_input, fault, expected_writes, e
     writes = [c for c in r.calls if c["kind"] == "write"]
     assert [c["op"] for c in writes] == ([] if expected_writes == "none" else [n for n in ticks(expected_writes)]), r.argvs
     clause = ticks(standard_input)[0].split(" ")[1].split("|")[0]
-    fixed = fingerprint(World("pr-board")) if clause == "ci-red" else "1d20cae7a2ff"  # #3557's `ci-red` fingerprint, as recorded
+    fixed = {"ci-red": fingerprint, "arbitrate": arbitrate_fingerprint}.get(clause, lambda _w: "1d20cae7a2ff")(World("pr-board"))  # #3557's `ci-red`, #3147's `arbitrate` fingerprint, as recorded
     printed = "" if expected_line == "none" else ticks(expected_line)[0].replace("<fp>", fixed)
     assert r.stdout == (printed + "\n" if printed else "")
     for call in writes:
@@ -122,3 +123,20 @@ def test_the_text_after_the_marker_holds_no_time():
 @pytest.mark.parametrize("line", ["spawn unarmed-major|homelab|pr-3147 master ", "spawn unarmed-major|homelab|pr-3147"])
 def test_a_line_not_whole_is_not_acted_on(tmp_path, line):
     assert run(build("none"), tmp_path, line).calls == []
+
+
+def test_the_arbitrate_marker_written_is_read_by_the_arbitrate_entry_as_a_debounce(tmp_path):
+    import sys
+
+    from .test_scan_pr_arbitrate import COMMENTS as ARBITRATE_COMMENTS
+    from .test_scan_pr_arbitrate import add_comment
+
+    r = run(build("none"), tmp_path, "spawn arbitrate|homelab|pr-3147 master")
+    [write] = [c for c in r.calls if c["kind"] == "write"]
+    body = next(a for a in write["argv"] if a.startswith("body=")).removeprefix("body=")
+    w = World("pr-board")
+    w.set(LIST, (_index(3147), "labels"), [{**w.get(LIST, (_index(3557), "labels", 0)), "name": "agent/arbitrate"}])
+    add_comment(w, 0, body, "Bot")
+    assert ARBITRATE_COMMENTS
+    out = w.run([sys.executable, "-m", "scan_island.scan.prs.arbitrate", REPO], scrub=("WORKER_AUTHOR",))
+    assert out.stdout == f"report arbitrate-debounced {REPO}#3147 {arbitrate_fingerprint(World('pr-board'))}\n"
