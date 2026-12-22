@@ -81,6 +81,12 @@ def norm_ref(ref, default_repo="teststuffstash/homelab"):
     return "%s#%s" % (m.group(1), m.group(2)) if m else None
 
 
+def session_of(run_dir):
+    """The run's Claude session uuid: the name of its one *.jsonl (the transcripts viewer's deep-link key)."""
+    names = sorted(os.path.basename(p)[: -len(".jsonl")] for p in glob.glob(os.path.join(run_dir, "*.jsonl")))
+    return names[0] if names else ""
+
+
 def load_json(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -113,7 +119,7 @@ class Harvest:
             self.findings.append({
                 "lane": "now", "id": rel, "ts": iso_epoch(d.get("ts")) or stamp_epoch(rel),
                 "alertname": d.get("alertname") or "", "verdict": d.get("verdict") or "none",
-                "issue": norm_ref(d.get("issue") or ""),
+                "issue": norm_ref(d.get("issue") or ""), "session": session_of(os.path.dirname(f)),
                 "failed": bool(re.search(r"^WARN: triage session failed", log, re.M)),
             })
         for f in glob.glob(os.path.join(r, "homelab/dig-*/dig-*/digest.json")):
@@ -137,7 +143,7 @@ class Harvest:
             self.findings.append({
                 "lane": "dig", "id": rel, "ts": iso_epoch(d.get("ts")) or stamp_epoch(rel),
                 "alertname": ",".join(names)[:120], "verdict": d.get("verdict") or "unknown",
-                "issue": norm_ref(d.get("pr") or ""), "failed": False,
+                "issue": norm_ref(d.get("pr") or ""), "failed": False, "session": session_of(os.path.dirname(f)),
             })
         for f in sorted(glob.glob(os.path.join(r, "homelab/intake-*/intake-*/receipt.json"))):
             d = load_json(f)
@@ -246,7 +252,7 @@ class Harvest:
                     url = "https://github.com/%s/issues/%s" % (repo, num)  # GitHub redirects a PR number
                 put("triage_finding_info", {"lane": f["lane"], "id": f["id"], "alertname": f["alertname"],
                                             "verdict": f["verdict"], "fate": fate, "ref": ref or "",
-                                            "url": url, "island": island}, f["ts"])
+                                            "url": url, "island": island, "session": f["session"]}, f["ts"])
         for (lane, verdict, fate, week), n in weekly.items():
             put("triage_findings", {"lane": lane, "verdict": verdict, "fate": fate, "week": week}, n)
         runs = Counter()
@@ -389,6 +395,18 @@ def cmd_publish(args):
         if rc != 0:
             # s5cmd exits non-zero on a pattern that matches nothing, as well as on a failure
             print("triage-outcomes: no object (or a failed copy) for %s" % pat, file=sys.stderr)
+    # The session uuid is only a NAME: list the transcripts, never download them (an empty placeholder
+    # file per name is all session_of() reads).
+    for pat in ("homelab/alert-*/responder-*/*.jsonl", "homelab/dig-*/dig-*/*.jsonl"):
+        ls = subprocess.run(base + ["ls", "s3://%s/%s" % (bucket, pat)], env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+        literal = pat[: pat.index("*")].rsplit("/", 1)[0]  # s5cmd prints keys relative to this
+        for line in ls.stdout.splitlines():
+            cols = line.split(None, 3)
+            if len(cols) == 4 and cols[3].count("/") == 2 and cols[3].endswith(".jsonl"):
+                dest = os.path.join(root, literal, cols[3])
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                open(dest, "a").close()
     h = Harvest(root)
     h.read()
     if not h.findings and not h.probe_runs:
