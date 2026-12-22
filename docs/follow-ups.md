@@ -148,15 +148,13 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
-      window: wk-04's pods (grafana, unifi, openrouter-proxy, registry, mcr mirror, …) rescheduled onto
-      wk-01/wk-02 and stayed — both at ~99 % of 3900 m CPU requests while wk-04 sat at ~20 % of 15900 m;
-      the pinned fstrim guards failed admission (`OutOfcpu`) until #2404 gave them a PriorityClass, and
-      the preemption victims were single-replica registry services. Priority ranks, it does not rebalance,
-      and every host/node window recreates the pile-up (TICK-LOG 2026-10-09 14:05–15:05Z). Operator:
-      "I will need one eventually, not a priority now." **Next:** evaluate the kubernetes-sigs descheduler
-      (`LowNodeUtilization`, PDB-respecting, as a CronJob or Deployment under `argocd/resources/`) vs
-      topology spread on the displaced Deployments; land it the detector-first way (a node-imbalance
-      alert from kube-state-metrics requests first). Relates FU-289 (the window), FU-285 (co-located replicas).
+      window: wk-04's pods piled onto wk-01/wk-02 (~99 % of 3900 m CPU requests; wk-04 ~20 % of 15900 m) and
+      stayed; fstrim guards failed admission (`OutOfcpu`) until #2404's PriorityClass (TICK-LOG 2026-10-09
+      14:05–15:05Z). 2026-12-22: m70s at 3554/3950 m stalled the box's longhorn engine move ~7 h — the new
+      instance-manager is `nodeName`-bound, so no PriorityClass preempts (TICK-LOG). Priority ranks, it does not
+      rebalance. Operator: "I will need one eventually, not a priority now." **Next:** evaluate the
+      kubernetes-sigs descheduler (`LowNodeUtilization`, PDB-respecting, under `argocd/resources/`) vs topology
+      spread; detector-first (a node-imbalance alert from kube-state-metrics requests). Relates FU-289, FU-285.
 - [ ] **FU-208** — **runner image is oversized for the sentinel (4.9 GiB for a devbox-lint job).**
       Rollout shape SHIPPED 2026-09-04 (PR#1367): two DaemonSets split on `topology.kubernetes.io/zone`
       — metal two-at-a-time, pool VMs one-at-a-time behind an init gate on

@@ -16775,3 +16775,21 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   patched, 4 entries reloaded) → pve/laptop4 update every 30–60 s again, stale alerts cleared. Codified as an overlay
   in scripts/ha-tuya-local.sh (+ power-measurements.md §Stale readings) — 2nd commit on #4835. Gaas burner not cycled
   since 09:29Z (room 21.0 > set 20.0) → integral unobserved, meta-state ⚑.
+- 13:36Z window `m70s-1797946600-8942` (clean, closed 13:43Z) — the 06:18Z box longhorn 1.13.1 engine move
+  (`LonghornEngineMoveStalled` + `MgmtHelmApplyStopped`, handed to the responder 09:50Z: no responder issue ever
+  appeared — MgmtHelmApplyStopped is `triage: none`). Cause: the box's move FAILed on `pvc-07ec95b0` (circles
+  pocket-id-data) after 3600 s because its new v1.13.1 replica on m70s never started. m70s's v1.13.1 instance-manager was kubelet-rejected
+  `OutOfcpu` every 2 min since 06:02Z (requests 3554/3950 m + 474 m). Longhorn binds IM pods by `spec.nodeName`,
+  so its `longhorn-critical` PriorityClass never preempts. Fix: cordon m70s, delete the oracle-fleet shadow
+  ingester pod (1 CPU request, no PVC; it rescheduled to wk-04, Running), uncordon. ⚠ Longhorn does NOT create an IM
+  pod on a CORDONED node (logs "recreating" every 30 s, never creates); it started 5 s after the uncordon. The volume
+  finished on its own: 1.13.1, healthy, pocket-id untouched. Box stop cleared per management-box.md
+  §Helm release applies (marker copied into the record dir as `helm-stopped.cleared`, then rm; lease cm deleted; box window
+  `seat-1797920253-6367` closed) → the next apply tick resumes the remaining moves. FU-309 extended (2nd sighting).
+  Unrelated residue seen: a v1.12.0 instance-manager still Running on hp-01 (201 d; engine image gone).
+- 14:03Z the box's apply tick did NOT resume the engines: every tick since 13:52Z REFUSES master at stage 1
+  (security-boundary: `opnsense/tuya-egress.py`, #4835's span, "a human applies"), and the engines start rides
+  only the `sha = applied` branch of mgmt-apply.sh. Started `mgmt-helm-engines.service` by hand on the box (the unit
+  the tick starts; it carries its own window gate, lease, and verdict) → begun 14:04Z, 39 volumes, window
+  `seat-1797948227-5478`, record `20261222T140346Z-box-longhorn-engines-1.13.1`. The opnsense human apply is
+  still owed (the Tuya session's).

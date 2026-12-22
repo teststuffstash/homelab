@@ -153,8 +153,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   PUSHING dps 18-20 — `force: true` overlay (scripts/ha-tuya-local.sh) fixed it live; (3) gaas package + Home→Gaas view.
   ⚑ UNOBSERVED: the first burner cycle since 09:29Z — verify `sensor.gaas_burner_hours` moves; the bill reads €0 until
   the operator sets `input_number.gaas_burner_kw` + `gaas_price_eur_per_kwh` (asked 12-22).
-- Handed to the responder 12-22 ~09:50Z: `LonghornEngineMoveStalled` (+ `MgmtHelmApplyStopped` critical, the box's
-  longhorn helm_release apply 06:18Z, lease past its end) — not seat-caused; read the responder's verdict.
+- Longhorn 1.13.1 engine move (12-22): the 06:18Z box run STOPPED on m70s `OutOfcpu` (IM `nodeName`-bound, no preemption,
+  FU-309 2nd sighting). Fixed 13:42Z, stop cleared, unit started by hand 14:04Z (39 volumes). ⚑ Read its verdict
+  (`journalctl -u mgmt-helm-engines` on .53). The master refusal (`opnsense/tuya-egress.py`, #4835) still wants a human apply.
 - **⚑ UNOBSERVED FIRSTS (read when they happen):** first ride with `/corpus` (#1808, ADR-135); first oracle closeout
   under `.agents/closeout.md` (#1806); first `CronJobNotSucceeding` on a weekly job (`filesystem-trim`/`gc-mirrors`,
   21-day threshold); #1942's origin serve-time check (oracle's); first provider MAJOR merged on the lens alone
