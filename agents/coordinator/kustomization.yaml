@@ -43,10 +43,10 @@ resources:
   - sentinel-argo.yaml
   - specs-review-argo.yaml
   - responder-budget-alerts.yaml
-  - responder-budget-dashboard.yaml
   - retro-argo.yaml
   - retro-activity-argo.yaml
   - tool-usage-index-argo.yaml
+  - triage-outcomes-argo.yaml
   - retro-git.yaml
   - review-argo.yaml
   - reviewer-git.yaml
@@ -95,6 +95,14 @@ configMapGenerator:
     namespace: agent-coordinator
     files:
       - agent-goals.json=dashboards/agent-goals.json
+    options: *loop-dashboard
+  # The Responder dashboard (uid responder-budget, kept so old links resolve): the budget tiles that
+  # used to be the inline responder-budget-dashboard.yaml in `monitoring`, plus what every triage and
+  # probe finding became (job triage_outcomes, triage-outcomes-argo.yaml).
+  - name: grafana-dashboard-responder
+    namespace: agent-coordinator
+    files:
+      - responder.json=dashboards/responder.json
     options: *loop-dashboard
 
 # ⚠ arc-runner and cchv-server tags are deliberately NOT in the Component — they have their own
