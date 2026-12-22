@@ -87,6 +87,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
+- **⚑ PICKUP (2026-12-22 — scan island drive, wound down 20:5xZ; log `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).**
+  Re-bootstrap with `/island-drive scan`. Scan decision cut by ADR-177 into whole-requirement children on Goals #4883
+  (T-PR), #4884 (T-GOAL), #4885 (T-WAKE) + #4903: DONE #4888, #4886, #4903; review #4887, #4889; riding #4891; queued
+  #4890, #4892 (serial on the `scan-decision.md` footprint — accepted; split the page if the queue passes ~3 h).
+  NOT CUT: T-DEBOUNCE, T-WALK (adopts #4919's rows; its acceptance = the pass's shadow comparison vs the old member);
+  then the shadow leg → flip → watch (SKILL.md §Switch-over coordinator; no member has a shadow mode yet — file it
+  first). Gateway: intake→Fable stopgap #4896 merged, #4899 in review (deploys `stopgap_first_model`; remove when
+  #2977 part D lands). Open seat PR: #4924 (codeowner-park precision, exporter). Operator grant "approve all codeowner
+  PRs of this drive" was SESSION-scoped. Goal children merge on 2 bots (`required-approval-goal`); the codeowner gate is
+  the assembly PR to master.
 - **⚑ PICKUP (2026-12-21 — FU-320: price the whole delivery before setting intake limits; second-jail handoff,
   TICK-LOG 12-21 evening second-jail entry).** Owner: seat with the operator; five proposed rulings there, none
   authorized. NEXT: trace one complete delivery from intake selection through every PR round to closure, retry included,
