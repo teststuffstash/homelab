@@ -1,0 +1,96 @@
+"""The 9 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "The descendants the walk gives".
+
+id = the row's description cell; the `sub_issue_reads` cell states the answer of every read the walk makes.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import allure
+import pytest
+
+from conftest import rule
+from launch.goal_children import Descendant
+from launch.goal_descendants import sub_issues_call, walk_descendants
+from page import table_under
+
+DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
+ROWS = table_under("The descendants the walk gives", page=DISPATCH)
+CASES = {r.id: r for r in ROWS}
+CASE_IDS = [r.id for r in ROWS]
+OWNER = "teststuffstash"
+GOAL = f"{OWNER}/homelab#600"
+
+_ITEM = re.compile(r"([a-z0-9-]+)#([0-9]+) \((open|closed), (.+?)\)(?:, |$)")
+_DESC = re.compile(r"^([a-z0-9-]+)#([0-9]+) (open|closed), (.+)$")
+
+
+def _labels(cell: str):
+    if cell == "labels not a list":
+        return None
+    return [] if cell == "no label" else [{"name": x} for x in cell.split(" + ")]
+
+
+def reads_of(cell: str) -> list[tuple[str, object]]:
+    """(call, answer) in the order the cell states them; the answer is the parsed JSON, or an Exception."""
+    out: list[tuple[str, object]] = []
+    for part in cell.split("; "):
+        m = re.fullmatch(r"([a-z0-9-]+)#([0-9]+) → (.*)", part)
+        assert m, part
+        call = sub_issues_call(f"{OWNER}/{m.group(1)}", int(m.group(2)))
+        body = m.group(3)
+        if body == "the read fails":
+            out.append((call, RuntimeError("the read fails")))
+        elif body == "none":
+            out.append((call, []))
+        else:
+            items = list(_ITEM.finditer(body))
+            assert ", ".join(i.group(0).rstrip(", ") for i in items) == body, body
+            out.append((call, [
+                {"number": int(i.group(2)), "state": i.group(3), "labels": _labels(i.group(4)),
+                 "repository_url": f"https://api.github.com/repos/{OWNER}/{i.group(1)}"}
+                for i in items
+            ]))
+    return out
+
+
+def descendants_of(cell: str) -> tuple[Descendant, ...]:
+    if cell == "—":
+        return ()
+    out = []
+    for entry in cell.split("; "):
+        m = _DESC.match(entry)
+        assert m, entry
+        labels = frozenset() if m.group(4) == "no label" else frozenset(m.group(4).split(" + "))
+        out.append(Descendant(f"{OWNER}/{m.group(1)}#{m.group(2)}", m.group(3) == "closed", labels))
+    return tuple(out)
+
+
+@pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-PREFLIGHT-GOAL-BUDGET"), id=i) for i in CASE_IDS])
+def test_the_descendants_the_walk_gives(case_id: str) -> None:
+    row = CASES[case_id]
+    allure.dynamic.title(case_id)
+    allure.dynamic.parameter("world", row["world"])
+    reads = reads_of(row["sub_issue_reads"])
+    answers = dict(reads)
+    asked: list[str] = []
+
+    def read(call: str):
+        asked.append(call)
+        if call not in answers:
+            pytest.fail(f"the row states no answer for {call}")
+        a = answers[call]
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    with allure.step(f"when the walk reads the sub-issues of {GOAL}"):
+        result = walk_descendants(GOAL, read)
+    with allure.step("then it makes the reads the cell states, no more and no fewer"):
+        assert asked == [c for c, _ in reads]
+    with allure.step(f"then descendants = {row['descendants?']}"):
+        assert result.descendants == descendants_of(row["descendants?"])
+    with allure.step(f"then failed_read = {row['failed_read?']}"):
+        assert result.descendant_failed == (row["failed_read?"] == "a descendant fetch")

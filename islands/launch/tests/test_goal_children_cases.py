@@ -1,4 +1,4 @@
-"""The 13 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "Which descendants the gate counts".
+"""The 21 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "Which descendants the gate counts".
 
 id = the row's description cell; the row's input cells and the table's Legend state the whole
 condition, so every case runs in `launcher-vars` without a GitHub or ledger read.
