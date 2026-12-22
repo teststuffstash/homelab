@@ -48,3 +48,7 @@ holder-session-pod-unreadable  |       |       | AGENT_GATEWAY=sessions         
 holder-list-503                |       |       | AGENT_GATEWAY=sessions                    | holder-list-503 |
 holder-list-unreachable        |       |       | AGENT_GATEWAY=sessions                    | holder-list-unreachable |
 holder-session-other-attempt   |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_RAIL=opencode AGENT_GATEWAY_ATTEMPT=2 | holder-session-other-attempt |
+dispatch-oracle                |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
+oracle-refused-fail-closed     |       |       | AGENT_GATEWAY=sessions | oracle-refused-fail-closed |
+holder-session-oracle          |       |       | AGENT_GATEWAY=sessions | holder-session-oracle |
+holder-session-other-stack     |       |       | AGENT_GATEWAY=sessions | holder-session-other-stack |
