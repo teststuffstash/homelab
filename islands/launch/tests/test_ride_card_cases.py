@@ -1,4 +1,4 @@
-"""The 10 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
+"""The 16 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
 
 A row's `dispatch` cell is the default dispatch plus its changes; the component answers the ride and its card;
 `ride?` is the ride's inputs that differ from the default ride's, and `card?` the card's parts for that ride.
@@ -7,6 +7,7 @@ Both are asserted, the card against the lines `card_facts.py` gives for the row'
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -14,7 +15,10 @@ import allure
 import pytest
 
 from conftest import rule
+from gh_worlds import load_gh_world
+from launch.arm import base_and_no_arm
 from launch.card import HEADING
+from launch.duplicate import open_prs_call
 from launch.ride_card import Dispatch, Others, ride_card
 from page import table_under
 from test_card_cases import DEFAULT_RIDE, DEFAULT_RULES, card_of, ended
@@ -28,7 +32,10 @@ Z = "sha256:" + "0" * 64
 DEFAULT_DISPATCH = inputs_of(
     "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
     "image_volumes: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
-    "ref: —; declared: —; recipe: fix; no_arm_flag: —")
+    "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —")
+REPO = "teststuffstash/homelab"
+MAJOR = "#3056 with its labels replaced by the one label major, not armed (auto_merge null)"
+LISTED = {"#4226, as recorded: no label, auto-merge armed", MAJOR, "the list read fails", "none"}
 # The default ride's list, in its order (the names `ride?` may use).
 ORDER = ["docker", "docker_paths", "context_repos", "task", "preflight", "mcp_endpoint", "harness", "model",
          "base_image", "egress", "profile", "round", "rounds_max", "recipe", "base", "armed", "proxy_vars",
@@ -65,6 +72,7 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
         declared="" if cells["declared"] == "—" else cells["declared"],
         recipe=cells["recipe"],
         no_arm_flag=cells["no_arm_flag"] == "passed",
+        work_branch="" if cells["work_branch"] == "—" else cells["work_branch"],
     )
     return dispatch, not_served, cells["reach"]
 
@@ -76,6 +84,23 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
     cells = {**DEFAULT_DISPATCH, **({} if row["dispatch"] == "—" else inputs_of(row["dispatch"]))}
     dispatch, not_served, reach = _dispatch(cells)
     asked: list[str] = []
+    pr_cell = cells["work_branch_pr"]
+    if row["world"] == "homelab-open-prs":
+        assert pr_cell in LISTED, f"work_branch_pr not in the Legend: {pr_cell!r}"
+    world = load_gh_world(row["world"]) if row["world"] == "homelab-open-prs" else None
+    calls: list[str] = []
+
+    def read(call: str):
+        calls.append(call)
+        assert world is not None and call == open_prs_call(REPO)
+        if pr_cell == "the list read fails":
+            raise RuntimeError("boom")
+        answer = world.answer(call)
+        if pr_cell == MAJOR:
+            answer = copy.deepcopy(answer)
+            (pr,) = [p for p in answer if p["number"] == 3056]
+            pr["labels"] = [{"name": "major"}]
+        return answer
 
     def served(reference: str) -> bool:
         asked.append(reference)
@@ -87,7 +112,7 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
         return reach == "reaches"
 
     with allure.step("when the dispatch's ride and card are derived"):
-        result = ride_card(dispatch, Others(), reaches, served)
+        result = ride_card(dispatch, Others(), reaches, served, read)
 
     want = {} if row["ride?"] == "—" else inputs_of(_digests(row["ride?"]))
     with allure.step("then the ride differs from the default ride in the row's inputs, in the default's order"):
@@ -103,3 +128,9 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
     with allure.step("then the card is the row's parts, each ended by one line break"):
         assert result.card == expected
         assert result.card.endswith("\n") and not result.card.endswith("\n\n")
+
+    # the list is read once for a row whose arming it can change, never otherwise
+    no_read = dispatch.work_branch == "" or base_and_no_arm(
+        dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag)[1] != ""
+    with allure.step("then the open-PR list is read only when it can change the arming"):
+        assert calls == ([] if no_read else [open_prs_call(REPO)])
