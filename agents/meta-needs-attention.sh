@@ -9,9 +9,10 @@
 #      gate (circles#29 kept it after the budget was raised): treat each emission as "re-check
 #      the gate this label recorded", not as noise, and clear it with an audit comment when the
 #      gate is resolved.
-#   4. A STACK-repo PR parked on the codeowner gate: bot APPROVED at head + CI green, yet
-#      reviewDecision still REVIEW_REQUIRED — that combination means require_code_owner_review
-#      matched a CODEOWNERS path (specs/ or .agents/) and only the delegated codeowner read
+#   4. A PR parked on the codeowner gate: every required review bot APPROVED + CI green + a
+#      changed file CODEOWNERS owns, yet reviewDecision still REVIEW_REQUIRED — only then has
+#      require_code_owner_review matched (bot-approved alone also covers the window before the
+#      second bot's approval, ADR-155), and only the delegated codeowner read
 #      unparks it. The review reflex correctly refuses to re-review an approved head, so NO
 #      machinery announces this state: oracle-fleet#217 sat 17h (2026-08-08) with every reviewer
 #      tick logging "nothing to review". ⚠ reviews[], NOT latestReviews[]: a bot that APPROVEs
@@ -105,8 +106,8 @@ while true; do
   # comes from `gh run list --commit`. The park signature alone is strong enough to emit; the
   # run state is an ANNOTATION, and an unreadable one says so instead of suppressing.
   # FU-166(a) 2026-08-12: Prometheus is PRIMARY for the park set — the exporter's
-  # github_pull_request_codeowner_park series bakes the entire predicate (bot-approved +
-  # REVIEW_REQUIRED + green + undrafted; reviews[] not latestReviews[]), so ONE instant query
+  # github_pull_request_codeowner_park series bakes the entire predicate (every required bot
+  # approved + a CODEOWNERS-owned changed file + REVIEW_REQUIRED + green + undrafted; reviews[] not latestReviews[]), so ONE instant query
   # replaces the per-repo gh walks this clause ran every 600s against FU-084's API pool (the
   # one-poller doctrine). The gh loop below is DEMOTED to the probe-fail belt: it runs only
   # when Prometheus is unreachable/unparseable — never both. CodeownerParkWaiting (>30m) is
@@ -121,7 +122,7 @@ while true; do
   pk=$(curl -ksS --max-time 10 'https://prometheus.teststuff.net/api/v1/query' \
         --data-urlencode 'query=github_pull_request_codeowner_park or (count(github_pull_request_open) * 0)' 2>/dev/null)
   if [ -n "$pk" ] && jq -e '.status == "success" and (.data.result | length > 0)' >/dev/null 2>&1 <<<"${pk:-null}"; then
-    pkl=$(jq -r '.data.result[]? | select(.metric.repo != null) | "NEEDS-META codeowner-gate: \(.metric.repo)#\(.metric.number) bot-approved + REVIEW_REQUIRED (workflows green) — a specs/.agents path needs the delegated codeowner read"' <<<"$pk" 2>/dev/null)
+    pkl=$(jq -r '.data.result[]? | select(.metric.repo != null) | "NEEDS-META codeowner-gate: \(.metric.repo)#\(.metric.number) bot-approved + REVIEW_REQUIRED (workflows green) — a CODEOWNERS path needs the delegated codeowner read"' <<<"$pk" 2>/dev/null)
     [ -n "$pkl" ] && out="$out$pkl"$'\n'
   else
     echo "needs-meta: prometheus unreachable — clause 4 falling back to the direct gh walk (belt)" >&2
@@ -151,7 +152,7 @@ while true; do
             fi
           fi
         fi
-        out="$out""NEEDS-META codeowner-gate: ${r}#${n} bot-approved + REVIEW_REQUIRED (${cstate}) — a specs/.agents path needs the delegated codeowner read"$'\n'
+        out="$out""NEEDS-META codeowner-gate: ${r}#${n} bot-approved + REVIEW_REQUIRED (${cstate}) — possibly a CODEOWNERS path (belt: no CODEOWNERS match checked)"$'\n'
       done
     done
   fi
