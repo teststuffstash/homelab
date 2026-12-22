@@ -981,15 +981,14 @@ spec:
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
-                  {{- if eq $stack "platform" }}
                   # FU-270 (GW-SESSIONS-AUTH): the gateway caller token for reviewer-session.sh's
                   # admission (it runs in THIS pod, under review-reflex.sh), audience agent-gateway;
-                  # kubelet rotates it and the helper re-reads it per call. Platform only, with the knob.
+                  # kubelet rotates it and the helper re-reads it per call. Every stack, with the
+                  # knob: the launcher's /sessions set (agents/gateway-admit.sh) decides who rides it.
                   - name: gateway-token
                     projected:
                       sources:
                         - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }
-                  {{- end }}
                 templates:
                   - name: main
                     container:
@@ -1014,21 +1013,20 @@ spec:
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
-                        {{- if eq $stack "platform" }}
-                        # FU-270, the reviewer flip: the PLATFORM stack's reviews admit through the
-                        # agent-gateway's POST /sessions (agents/reviewer-session.sh, the
-                        # reviewer-gateway-admit block, which guards on the same stack name). Env-only
-                        # knob, gated here like the worker's (coordinator-session.sh GW_KNOB_ENV).
+                        # FU-270, the reviewer flip: the reviews of the stacks in the /sessions set
+                        # (agents/gateway-admit.sh) admit through the agent-gateway's POST /sessions
+                        # (agents/reviewer-session.sh, the reviewer-gateway-admit block, which decides
+                        # on that set). Env-only knob, set for every stack here: the launcher's set
+                        # decides, so a later change of the set is one line in one place (#4749).
                         - { name: AGENT_GATEWAY, value: "sessions" }
+                        {{- if eq $stack "platform" }}
                         # The scan island's switch for this member alone (islands/scan/specs/switch-over.md): "" takes
                         # the default line of islands/scan/bin/member.sh; "1" runs agents/review-reflex.sh.
                         - { name: SCAN_ISLAND_FALLBACK, value: "" }
                         {{- end }}
                       volumeMounts:
                         - { name: work, mountPath: /work }
-                        {{- if eq $stack "platform" }}
                         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
-                        {{- end }}
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "512Mi" }
