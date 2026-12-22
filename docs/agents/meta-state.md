@@ -47,9 +47,6 @@ dig for days by being listed). Write the marker only when the cause is known; th
   6. A fix-round ride keeps gating after its PR merges (oracle handoff 12-14, answered in `oracle/done/`):
      `pr-open` step 3/6 cover calls after the merge; a gate already RUNNING is never cancelled — loop component,
      stop-and-ask: cancel live rides at merge (coordinator/merged-closeout) / a PR-state watch in the gate / accept.
-  7. HA PublicRoute `home-assistant/ha` Ready=False, Synced=False since 12-17 21:50Z: the composite `ha-mx2gv` holds
-     `spec.rum: false` (boolean) — git has `"off"` quoted, the stale composite field blocks the claim's apply. Fix =
-     patch the composite's `spec.rum` to `"off"` in a window (the tunnel's resources are untouched meanwhile).
   8. Small closes, rec in brackets: #1280 (close), #1237 (close, superseded by #3714), #3424 (close, children done),
      PR #3147 (close — the pilot is superseded by `islands/scan/`; check its comment-author trust note has an owner),
      #4362 (name an island so intake sees it), allure-behavior-snippets#62/#63 (arm or close — unarmed get no
@@ -149,7 +146,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
   flat since 10-20 (no alert watches it).
 - **Host-side, unreadable from the jail:** pop-os `~/.talos/config` may hold the pre-rotation identity (FU-264
   rotated the CA 09-22); pve's CMOS clear reset "Restore on AC Power Loss" (a monitor/GPU visit or a plug-pull test;
-  the pve x16 NVMe test-fit rides the same visit); HA plugs stale (laptop3 70 d; pve, laptop4, opnsense 6 d — Tuya).
+  the pve x16 NVMe test-fit rides the same visit); laptop3 + opnsense Tuya plugs are unplugged (no lease; their stale alerts cleared only on the 12-22 entry reload and will re-fire).
+- **Tuya / gaas (12-22, PR #4835 armed, awaiting the bot review — fix findings IN the PR; all three legs already LIVE):**
+  (1) fence DNS leg (Unbound DNSBL, source-scoped) — pve/laptop4 stopped all cloud retries; gaas still hammers 443 at
+  3 fixed IPs (firmware fallback list, log noise only); (2) the stale pve/laptop4 readings were the plugs no longer
+  PUSHING dps 18-20 — `force: true` overlay (scripts/ha-tuya-local.sh) fixed it live; (3) gaas package + Home→Gaas view.
+  ⚑ UNOBSERVED: the first burner cycle since 09:29Z — verify `sensor.gaas_burner_hours` moves; the bill reads €0 until
+  the operator sets `input_number.gaas_burner_kw` + `gaas_price_eur_per_kwh` (asked 12-22).
+- Handed to the responder 12-22 ~09:50Z: `LonghornEngineMoveStalled` (+ `MgmtHelmApplyStopped` critical, the box's
+  longhorn helm_release apply 06:18Z, lease past its end) — not seat-caused; read the responder's verdict.
 - **⚑ UNOBSERVED FIRSTS (read when they happen):** first ride with `/corpus` (#1808, ADR-135); first oracle closeout
   under `.agents/closeout.md` (#1806); first `CronJobNotSucceeding` on a weekly job (`filesystem-trim`/`gc-mirrors`,
   21-day threshold); #1942's origin serve-time check (oracle's); first provider MAJOR merged on the lens alone
