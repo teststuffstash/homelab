@@ -48,8 +48,8 @@
 #       the file is read and removed). --harnesses defaults to claude (later options override).
 #       rc 0 dispatch — GW_LLM_ENV + gw_admit's outputs set; the caller owns `trap gw_release EXIT`.
 #       rc 1 defer — the caller defers exactly as it defers today.
-#       rc 4 the old-proxy path — AGENT_GATEWAY is not `sessions` (silent), the stack is not platform
-#            (one line: the flip is platform-only), or the TRANSITION FALLBACK (FU-270): a refusal
+#       rc 4 the old-proxy path — AGENT_GATEWAY is not `sessions` (silent), the stack is not in the /sessions set
+#            (GW_SESSIONS_STACKS below; one line naming the stack), or the TRANSITION FALLBACK (FU-270): a refusal
 #            before any request (2) or a fail-closed (3), logged as one loud line.
 #
 # The model is the GATEWAY's: no argument names one. --harness only narrows the walk to a dialect;
@@ -271,8 +271,22 @@ gw_admit() {
   return 0
 }
 
-# gw_admit_lane — the interface is in the header. The platform-only gate lives HERE, once, for every
-# lane (operator ruling 2026-11-01: other stacks stay on the old proxy), so a lane that serves several
+# GW_SESSIONS_STACKS — THE one home of the stacks whose LLM sessions ride the gateway's /sessions
+# (operator ruling 2026-12-21: every stack moves, oracle first). Every launcher gate and every
+# manifest that decides the gateway path reads this set through gw_stack_in_set; none restates a
+# stack name. Adding a stack to the rollout is a one-word change here.
+GW_SESSIONS_STACKS="platform oracle"
+
+# gw_stack_in_set <stack> — rc 0 when the stack rides /sessions; an empty/unresolved stack is out.
+gw_stack_in_set() {
+  local s="${1-}" x
+  [ -n "$s" ] || return 1
+  for x in $GW_SESSIONS_STACKS; do [ "$x" = "$s" ] && return 0; done
+  return 1
+}
+
+# gw_admit_lane — the interface is in the header. The stack gate lives HERE, once, for every
+# lane (the set above; the stacks outside it stay on the old proxy), so a lane that serves several
 # stacks passes the item's stack and never re-states the rule.
 gw_admit_lane() {
   local envfile="${1-}" stack="" prev="" a rc=0
@@ -280,8 +294,8 @@ gw_admit_lane() {
   GW_LLM_ENV=()
   [ "${AGENT_GATEWAY:-}" = "sessions" ] || return 4
   for a in "$@"; do [ "$prev" = "--stack" ] && stack="$a"; prev="$a"; done
-  if [ "$stack" != "platform" ]; then
-    echo "→ gateway(sessions): stack '${stack:-unresolved}' stays on the old proxy — the /sessions flip is platform-only (FU-270)" >&2
+  if ! gw_stack_in_set "$stack"; then
+    echo "→ gateway(sessions): stack '${stack:-unresolved}' stays on the old proxy — not in the /sessions set (FU-270)" >&2
     return 4
   fi
   [ -n "$envfile" ] || { echo "gw_admit_lane: an env-file path is required" >&2; rc=2; }

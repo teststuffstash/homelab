@@ -15,17 +15,20 @@
 # manifest's env SETS AGENT_GATEWAY=sessions, so the in-pod launcher admits every platform ride
 # through the gateway's POST /sessions — this fixture pins the flip as much as the mount (an env
 # line gone = the loop silently back on /route). Any other STACK renders no such entry (the
-# GW_KNOB_ENV gate in the block), which is the launcher's own platform-only guard made visible.
+# GW_KNOB_ENV gate in the block), which is the launcher's own set guard made visible. The rows
+# (#4749): platform and oracle (both in the /sessions set, agents/gateway-admit.sh) carry the knob;
+# circles (outside it) renders none, so its brief still mints the key its rides need (PR#2788).
 #
 # One per-stack item dispatch (`--loop-ns`: POD_SA=agentstack-loop, CREATE_CMD=create) is the
 # rendered shape; the bridge pins every variable the heredoc expands so the recording is
 # deterministic. A manifest edit that is NOT the dispatch contract moving (a comment, say) still
 # reds this fixture — re-record it, and say in the commit what moved.
 name: coordinator-pod-manifest
-mode: actions
+mode: table
 source: agents/coordinator-session.sh
 parts:
   - file:bridge.sh
   - block:coordinator-pod-manifest
+rows: rows.psv
 env:
   - SCAN_ISLAND_FALLBACK=1

@@ -2,7 +2,8 @@
 # set's repos, the gateway's reply, the caller token) lives in rows/<id>/vars.sh.
 # id                       | world | patch | env                    | expect                   | params
 platform-dispatch          |       |       | AGENT_GATEWAY=sessions | platform-dispatch        |
-mixed-set-old-proxy        |       |       | AGENT_GATEWAY=sessions | mixed-set-old-proxy      |
+mixed-set-oracle-dispatch | | | AGENT_GATEWAY=sessions | mixed-set-oracle-dispatch |
+mixed-set-circles-old-proxy | | | AGENT_GATEWAY=sessions | mixed-set-circles-old-proxy |
 unclaimed-repo-old-proxy   |       |       | AGENT_GATEWAY=sessions | unclaimed-repo-old-proxy |
 knob-off                   |       |       |                        | knob-off                 |
 defer                      |       |       | AGENT_GATEWAY=sessions | defer                    |
