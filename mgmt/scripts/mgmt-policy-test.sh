@@ -731,7 +731,7 @@ awk "/^remote='/{f=1} f{print} f && /^   exit \\\$rc'/{exit}" "$HERE/mgmt-tf.sh"
 [ -s "$TC/remote.sh" ] && ! grep -q "'" "$TC/remote.sh" && bash -n "$TC/remote.sh"
 tc_ok "mgmt-tf.sh: the box-side script parses (no stray quote)" $? "$(bash -n "$TC/remote.sh" 2>&1 | head -3)"
 grep -A3 -F 'if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then' "$TC/remote.sh" \
-  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" /var/lib/mgmt/state/main/terraform.tfstate ) >&2 \'
+  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" "$V/state/main/terraform.tfstate" ) >&2 \'
 tc_ok "mgmt-tf.sh: a successful FULL apply refreshes, in a subshell that cannot change rc" $? "call not found behind the full-apply condition"
 
 # ── mgmt_talosconfig_vs_git: the provisioning refusal's comparison (mgmt-provision-secrets.sh) ──
