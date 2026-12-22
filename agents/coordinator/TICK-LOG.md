@@ -16807,3 +16807,21 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   and infisical-pg-4 HOLDs, all `consumer-ok`), lease deleted, window closed. 48/48 volumes on v1.13.1, ei-2f3240cb (v1.13.0)
   refCount 0. Cleared: LonghornEngineMoveStalled, MgmtHelmApplyStopped. 15:37Z the apply loop posted the human stamp
   and stamped onward (`0e7490c5..22511d8f`). GarageClusterFlapping = the hold serial's 1 h lookback; probes read 1 on all three, clears ~16:25Z.
+
+## 2026-12-22 17:10Z–20:55Z — scan island drive (seat, operator-directed)
+
+- Checked ADR-176 (#4793): 33 post-fix intake bodies carry 0 code blocks (#4789 had ~58), 26 PRs merged, 5 one-round
+  CHANGES_REQUESTED, none from a missing requirement (FU-320 line updated).
+- Operator: bigger pieces, worker subagents, spec-first kept → ADR-177 (#4880 merged: intake size floor + fix.yaml
+  subagents); island-drive gains §Switch-over coordinator + §Loop-fault watch (#4879 merged). #3448 cut into Goals
+  #4883/#4884/#4885 (7 children) + cron-cut #4903; 3 children done by 20:55Z. #3771 re-ruled (split → #4919, #4920),
+  #4559 closed, #4677 closed.
+- Loop faults found + fixed: review-* starved behind island-intake's mutex-waiting leaves (#4838 fan-out; 17/21 reviews
+  >15 min, max 86 min) → #4895 lock order (admin-merged on operator order) + controller restart 19:07Z for the
+  phantom queue head (08-31 shape, 4th instance) → detector #4911 (ArgoLockPlaneWedged on locks_pending/held, replay
+  fires 13:31Z/17:31Z + 12-15/12-16); intake silently on Opus since ~08Z (feed: opus-5.6 65 > fable-5.2 62) vs the
+  12-21 ruling → operator stopgap #4896 (merged) + #4899; false codeowner parks (exporter predicate) → #4924. Counted,
+  not decided: blockquoted spec section skips the rows lens; policy.json cites a nonexistent `devbox run tiers`;
+  egress flaps = #3712/#4167.
+- Cost datum (FU-320): one sitting 0.30M tokens, its 10 lenses 1.37M, repair 0.40M — the intake review is the biggest lever.
+- Full record: `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`.
