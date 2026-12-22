@@ -128,7 +128,7 @@ eq apply-lock-released free "$("$T/lockstate")"
 rm -f "$T/tofu.lock"
 out="$(echo n | client apply "$PID" 2>&1)"; rc=$?
 eq abort-rc 1 "$rc"
-eq abort-said "yes" "$(printf '%s\n' "$out" | grep -q 'mgmt-tf: aborted' && echo yes)"
+eq abort-said "yes" "$(grep -q 'mgmt-tf: aborted' <<<"$out" && echo yes)"
 eq abort-no-tofu "" "$(cat "$T/tofu.lock" 2>/dev/null)"
 
 # 4. the remote script's own exit code crosses the guard: an unknown plan id is rc 2
