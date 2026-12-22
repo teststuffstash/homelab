@@ -42,7 +42,9 @@ spec:
           # (agents/triage_outcomes.py emits it). Two v2 changes this wrapper answers:
           #  - startup scans Claude Code ONLY; another provider loads only once a user saved it as
           #    discovered. ~/.claude-history-viewer is image filesystem (gone every restart), so the
-          #    goose worker sessions are re-declared here at each start, before the server reads it.
+          #    providers are re-declared here at each start, before the server reads it. The saved
+          #    list becomes the ACTIVE provider set (projectSlice.ts initializeApp), so it must name
+          #    claude too — `["goose"]` alone filtered every claude project out of the sidebar.
           #  - v2 can rename/delete/trash sessions from the UI. --read-only refuses every mutating
           #    route: this UI has no auth, and the bucket — not this mirror — is the record.
           # --allow-unsafe-no-auth: cchv refuses --no-auth on a non-loopback bind without it. The
@@ -51,7 +53,7 @@ spec:
           args:
             - |
               mkdir -p "$HOME/.claude-history-viewer"
-              printf '%s\n' '{"settings":{"discoveredProviderIds":["goose"],"providersDiscovered":true}}' \
+              printf '%s\n' '{"settings":{"discoveredProviderIds":["claude","goose"],"providersDiscovered":true}}' \
                 > "$HOME/.claude-history-viewer/user-data.json"
               exec cchv-server --serve --host 0.0.0.0 --port 3727 --no-auth --allow-unsafe-no-auth --read-only
           env:
