@@ -1260,7 +1260,7 @@ Legend: `list_prices` = the config snapshot's (`the world's` = `catalog-ok`'s: a
 | a subscription candidate is priced at its list price ⚖ | anthropic | claude/opus | anthropic/claude-opus-5.6 | the world's | 20 | 4 | list |
 | a dotted version joins the dashed registry id ⚖ | anthropic | claude/fable | anthropic/claude-fable-5.2 | the world's | 40 | 8 | list |
 | a codex candidate is priced at the openai provider's list price | codex | codex/gpt-6.3-astra | openai/gpt-6.3-astra | the world's | 40 | 8 | list |
-| an id the registry does not list is unpriced, and so in no list ⚖ | anthropic | claude/haiku | anthropic/claude-haiku-5.5 | the world's | none | none | none |
+| an id the registry does not list is unpriced ⚖ | anthropic | claude/haiku | anthropic/claude-haiku-5.5 | the world's | none | none | none |
 | no config snapshot: every subscription candidate is unpriced | anthropic | claude/opus | anthropic/claude-opus-5.6 | none | none | none | none |
 
 #### The bands, on a hand-written rail
@@ -1454,6 +1454,8 @@ on; `violations?` = the ids or lists that break the invariant (`none`).
 | the candidates per rail ⚖ | every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; anthropic and codex = the policy's ids; opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin | the sources | none |
 | the join to the AA row is a rule, not a table ⚖ | every evidence row's `aa_id` is what `join_aa_id` returns over the store's benched ids | the rule | none |
 | unbenched never tiers ⚖ | no id in a derived list has a null `aa_id`, nor a null price | derive | none |
+
+Removed (homelab#4843): the rows "the subscription rail has no price: score ascending is its cost proxy ⚖" and "the subscription rail orders by score ascending ⚖", bound on PRICELESS_RAILS / score-ascending order; the proof is retired by the list-price design and carried by "the subscription rail is priced at list: cheapest per clean ride first ⚖" and "the subscription rail is priced at list ⚖".
 
 #### The deployed policy
 

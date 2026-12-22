@@ -235,7 +235,7 @@ LIST_ROWS = [
     pytest.param("codex", "codex/gpt-6.3-astra", "openai/gpt-6.3-astra", "the world's", "40", "8", "list",
                  id="a codex candidate is priced at the openai provider's list price"),
     pytest.param("anthropic", "claude/haiku", "anthropic/claude-haiku-5.5", "the world's", "none", "none", "none",
-                 id="an id the registry does not list is unpriced, and so in no list ⚖"),
+                 id="an id the registry does not list is unpriced ⚖"),
     pytest.param("anthropic", "claude/opus", "anthropic/claude-opus-5.6", "none", "none", "none", "none",
                  id="no config snapshot: every subscription candidate is unpriced"),
 ]
