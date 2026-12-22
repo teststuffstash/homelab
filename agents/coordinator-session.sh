@@ -174,7 +174,7 @@ if [ -n "$LAUNCH" ]; then
   RUN_CMD="launch: agent-session.sh ${LAUNCH}"   # headless marker only — the pod runs the launcher, not this text
 elif [ -n "$ITEM" ]; then
   [ -n "$RUN_CMD" ] && { echo "--item and --run/--run-tick are mutually exclusive" >&2; exit 2; }
-  RUN_CMD="You are running IN the coordinator pod: tools (gh/kubectl/python3/jq) are on PATH and called directly — there is NO devbox and NO tofu/kubeconfig here (kubectl auths via the pod ServiceAccount). Reconcile EXACTLY ONE work unit as the coordinator, per your brief (agents/coordinator/README.md): ${ITEM} (format: repo, item, clause — the clause is WHY the deterministic scan dispatched you — and OPTIONALLY parent=<n>, meaning this item is one child of GOAL issue #<n>. When parent= is present, re-read that goal BEFORE acting and judge this item against the GOAL's acceptance, not only its own: the goal is what the work is finally measured against, and nothing else in the loop will reconnect the two. If finishing this child would leave the goal's acceptance unreachable, say so on the parent — do not silently widen this item. And OPTIONALLY bump-class=<automerge|deps-review> on an unarmed-major unit: the PR's class per the brief's Dependency major bumps play — such a PR is ARMED BY DESIGN and is yours in exactly the state the scan brought it, so being armed, or not wearing \`major\`, is never the reason to exit clean; ADR-162.) FIRST re-read the item's live state (labels, PR/issue state, worker pods): dispatch is at-least-once and level-triggered, so if the unit is no longer actionable — already claimed with a live worker, already armed/approved/merged, labels moved on — say so and EXIT CLEAN having touched nothing. Otherwise CLAIM it (relabel + a one-line plan comment) and take exactly the next action its state calls for per the brief; the judgment calls (triage completeness, budget sizing, arbitration per the meta-4 doctrine) are yours, inside this one item. Do NOT go looking for other work — scheduling (which item, lanes, capacity) is the scan's job, not yours. Keep every bit of state in GitHub labels and comments. Never merge by hand and never touch the review reflex's armed PRs. RAIL RULE (homelab#158, launcher-owned — it overrides any recollection of the brief's dispatch steps): if this repo's claim is claudeTier — its \`workerModel\` is a \`claude/*\` id — the OpenRouter key mint is that ride's FALLBACK rail, not its prerequisite. SKIP the estimate/mint steps entirely and dispatch on the subscription (no \`--openrouter-secret\`; agent-session.sh derives \`--harness claude\` from the model prefix). A failed, rate-limited or deferred key mint must NEVER defer a claude-tier dispatch: on 2026-08-08 four of them deferred on a mint they did not need while the subscription rail sat at 2 of 5 slots. The ONE capacity condition that defers a claude-tier ride is the FU-088 subscription latch, and the launcher probes that itself — so dispatch and let it decide. GATEWAY RULE (FU-270 (c), overrides the RAIL RULE): if AGENT_GATEWAY=sessions is in your env (the platform stack), SKIP the estimate/mint steps for EVERY ride and dispatch with NO \`--model\`, NO \`--harness\`, NO \`--openrouter-secret\` — the gateway admits, owns the model and resolves the credential; the launcher refuses \`--model\` there (brief step 5 §Gateway)."
+  RUN_CMD="You are running IN the coordinator pod: tools (gh/kubectl/python3/jq) are on PATH and called directly — there is NO devbox and NO tofu/kubeconfig here (kubectl auths via the pod ServiceAccount). Reconcile EXACTLY ONE work unit as the coordinator, per your brief (agents/coordinator/README.md): ${ITEM} (format: repo, item, clause — the clause is WHY the deterministic scan dispatched you — and OPTIONALLY parent=<n>, meaning this item is one child of GOAL issue #<n>. When parent= is present, re-read that goal BEFORE acting and judge this item against the GOAL's acceptance, not only its own: the goal is what the work is finally measured against, and nothing else in the loop will reconnect the two. If finishing this child would leave the goal's acceptance unreachable, say so on the parent — do not silently widen this item. And OPTIONALLY bump-class=<automerge|deps-review> on an unarmed-major unit: the PR's class per the brief's Dependency major bumps play — such a PR is ARMED BY DESIGN and is yours in exactly the state the scan brought it, so being armed, or not wearing \`major\`, is never the reason to exit clean; ADR-162.) FIRST re-read the item's live state (labels, PR/issue state, worker pods): dispatch is at-least-once and level-triggered, so if the unit is no longer actionable — already claimed with a live worker, already armed/approved/merged, labels moved on — say so and EXIT CLEAN having touched nothing. Otherwise CLAIM it (relabel + a one-line plan comment) and take exactly the next action its state calls for per the brief; the judgment calls (triage completeness, budget sizing, arbitration per the meta-4 doctrine) are yours, inside this one item. Do NOT go looking for other work — scheduling (which item, lanes, capacity) is the scan's job, not yours. Keep every bit of state in GitHub labels and comments. Never merge by hand and never touch the review reflex's armed PRs. RAIL RULE (homelab#158, launcher-owned — it overrides any recollection of the brief's dispatch steps): if this repo's claim is claudeTier — its \`workerModel\` is a \`claude/*\` id — the OpenRouter key mint is that ride's FALLBACK rail, not its prerequisite. SKIP the estimate/mint steps entirely and dispatch on the subscription (no \`--openrouter-secret\`; agent-session.sh derives \`--harness claude\` from the model prefix). A failed, rate-limited or deferred key mint must NEVER defer a claude-tier dispatch: on 2026-08-08 four of them deferred on a mint they did not need while the subscription rail sat at 2 of 5 slots. The ONE capacity condition that defers a claude-tier ride is the FU-088 subscription latch, and the launcher probes that itself — so dispatch and let it decide. GATEWAY RULE (FU-270 (c), overrides the RAIL RULE): if AGENT_GATEWAY=sessions is in your env (the stacks in the /sessions set, agents/gateway-admit.sh), SKIP the estimate/mint steps for EVERY ride and dispatch with NO \`--model\`, NO \`--harness\`, NO \`--openrouter-secret\` — the gateway admits, owns the model and resolves the credential; the launcher refuses \`--model\` there (brief step 5 §Gateway)."
 fi
 # FU-086(4) janitor mode: the ~daily REPORT-ONLY judgment tick (ADR-094 (4) — board-level
 # breadth the clause code can't have). Its entire write surface is INERT spec-gap drafts
@@ -377,8 +377,8 @@ upload_transcripts() {
 SNIP
 )
 
-# ── FU-270: the coordinator SESSION admits through the agent-gateway (platform stack only) ───────
-# The platform rollout's coordinator row: the claude session this pod runs moves off the old proxy's
+# ── FU-270: the coordinator SESSION admits through the agent-gateway (the stacks in the /sessions set) ───────
+# The rollout's coordinator row (every stack in the /sessions set, agents/gateway-admit.sh): the claude session this pod runs moves off the old proxy's
 # /anthropic ref rail onto POST /sessions, through the ONE shared helper (agents/gateway-admit.sh,
 # whose header is the interface). ADMISSION IS IN-POD AND UNBOUND — the specs-reviewer shape, not
 # the worker's bound pull: the scan Workflow pod that runs this launcher mounts no gateway caller
@@ -394,7 +394,7 @@ SNIP
 # JSONL stays in the run log, the pod log gets the final message. Known gap: the pod's FU-088 label
 # is set launcher-side, before this in-pod admission, so a codex ride still carries
 # `subscription-session: claude` — it over-counts the Anthropic semaphore by one, never under.
-# Gated like the worker's knob (GW_KNOB_ENV below — the same platform-only test): STACK=platform and
+# Gated like the worker's knob (GW_KNOB_ENV below — the same set test, gw_stack_in_set): a STACK in the /sessions set and
 # a HEADLESS claude session (an interactive exec has no pod command to admit in; a --launch pod runs
 # no LLM, unchanged). The model is the gateway's (role coordinator; a goal-decompose / -checkpoint
 # item asks for the heavy tier, the router's reasoning class); the scan's --model is the fallback's.
@@ -404,15 +404,17 @@ SNIP
 # latch (asked in-pod now) and claude on the old proxy (the manifest's ANTHROPIC_* env). Deleted
 # when the old proxy retires; until then a gateway outage never stops the loop.
 # >>>REPLAY:coordinator-gateway-session>>>
+# The set (GW_SESSIONS_STACKS) is the helper's; a replay composition has no $HERE (agent-session.sh's idiom).
+. "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
 GW_COORD=""
-if [ "${STACK:-}" = "platform" ] && [ -n "${RUN_CMD:-}" ] && [ -z "${LAUNCH:-}" ]; then GW_COORD=1; fi
+if gw_stack_in_set "${STACK:-}" && [ -n "${RUN_CMD:-}" ] && [ -z "${LAUNCH:-}" ]; then GW_COORD=1; fi
 COORD_GW_FN=""
 if [ -n "$GW_COORD" ]; then
   _gw_tier=""
   case "${RESOLVE_CLASS:-}" in goal-decompose) _gw_tier="heavy";; esac
   # Launcher-expanded (shell-inert by construction: a DNS-1123 pod name, a tier word, the flags),
   # then the in-pod functions as static text.
-  COORD_GW_FN="CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
+  COORD_GW_FN="CS_GW_STACK='${STACK}'; CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
 coord_old_claude() { ${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\"; }
 $(cat <<'SNIP'
 coord_old_gate() {   # FU-270: transition fallback — the launcher's FU-088 rail gate, asked in-pod
@@ -450,7 +452,7 @@ coord_gw_claude() {
   if ! . "${COORD_HOMELAB:-/work/homelab}/agents/gateway-admit.sh"; then _rc=2
   elif ! gw_preflight_caller; then _rc=2
   else
-    gw_admit --stack platform --role coordinator --task "$CS_GW_TASK" --tier "$CS_GW_TIER" \
+    gw_admit --stack "$CS_GW_STACK" --role coordinator --task "$CS_GW_TASK" --tier "$CS_GW_TIER" \
       --harnesses claude,codex --env-file "$_envf" || _rc=$?
   fi
   case "$_rc" in
@@ -709,15 +711,16 @@ esac
 # The rendered Pod IS the dispatch (agents/replay/fixtures/coordinator-pod-manifest pins it whole,
 # the kubectl stub's STDIN capture): the SA the gateway's TokenReview sees, the mounts the in-pod
 # launchers read, the env the session inherits.
-# FU-270 (c), the loop flip (2026-10-21): the PLATFORM stack's session pod carries
+# FU-270 (c), the loop flip (2026-10-21): a session pod of a stack in the /sessions set carries
 # AGENT_GATEWAY=sessions, so the worker launcher that runs IN it (agents/agent-session.sh) admits
 # every ride through the agent-gateway's POST /sessions (gateway/specs/use-cases/uc-1-worker-ride.md)
-# instead of the old proxy's /route. Gated on STACK here — the same test the launcher's own
-# platform-only guard makes — so no other stack's coordinator brief ever sees the knob (PR#2788
+# instead of the old proxy's /route. Gated on STACK here — the same set test the launcher's own
+# guard makes (gw_stack_in_set) — so no stack outside the set has a coordinator brief ever sees the knob (PR#2788
 # review: an unconditional env line told oracle/circles/sleep to skip the mint their rides still
 # need). The knob is env-only, no claim field, by design.
+. "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
 GW_KNOB_ENV=""
-if [ "${STACK:-}" = "platform" ]; then
+if gw_stack_in_set "${STACK:-}"; then
   GW_KNOB_ENV='        - name: AGENT_GATEWAY
           value: "sessions"'
 fi
@@ -759,8 +762,8 @@ spec:
         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
         - name: AGENT_WIP_LIMIT
           value: "${WIP_LIMIT}"
-        # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the PLATFORM stack only (empty
-        # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same stack name).
+        # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
+        # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
 ${GW_KNOB_ENV}
         # Provenance for the transcript manifest (docs/agents/observability-and-retro.md §A1).
         - name: MODEL
@@ -824,7 +827,7 @@ ${GW_KNOB_ENV}
         - { name: coordinator-git, mountPath: /var/run/coordinator-git, readOnly: true }
         # GW-SESSIONS-AUTH (FU-270): the gateway caller token at the worker launcher's DEFAULT
         # AGENT_GATEWAY_CALLER_TOKEN_FILE path (agents/agent-session.sh, which runs IN this pod —
-        # the scan Workflow pod only spawns this one). LIVE for the platform stack since the loop
+        # the scan Workflow pod only spawns this one). LIVE for a stack in the /sessions set since the loop
         # flip (AGENT_GATEWAY=sessions in the env above, FU-270 (c)); inert in any other stack's pod.
         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
         # Persist Claude Code session transcripts (the interactive session's only "log"). Mounts a
@@ -856,7 +859,7 @@ ${GW_KNOB_ENV}
     # shortest expiry the API allows; kubelet rotates the file and the launcher re-reads it per
     # call. Same shape as the gateway-token volume in agents/coordinator/specs-review-argo.yaml.
     # Pod spec only: the gateway's TokenReview is its own RBAC. Live where the env above carries
-    # AGENT_GATEWAY=sessions (platform, FU-270 (c)). (No backticks in this heredoc: it is UNQUOTED, they execute.)
+    # AGENT_GATEWAY=sessions (the /sessions set, FU-270 (c)). (No backticks in this heredoc: it is UNQUOTED, they execute.)
     - name: gateway-token
       projected:
         sources:

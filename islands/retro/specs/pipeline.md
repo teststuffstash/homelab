@@ -21,7 +21,7 @@ called by the harvest, [harvest.md](harvest.md)), `reconcile` and `accept` (the 
 |---|---|---|---|
 | [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) | `$defs.window`, `$defs.checkpoint.until` | `1` already published | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `prepare` of `agents/retro_pipeline.py`) |
 | [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `ledger_window` of `agents/retro_pipeline.py`) |
 | [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint) | `$defs.publication`, `$defs.checkpoint` | `1` hash / contiguity / backwards / no parseable report | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 | [RETRO-STORE-READ](#retro-store-read) | `$defs.store_keys` | `1` unreadable | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `Store` of `agents/retro_pipeline.py`) |
 
@@ -98,21 +98,38 @@ Legend: every row is one `prepare` with `--now` `2026-09-28T05:00:00Z` for a ser
 ## RETRO-LEDGER-WINDOW
 
 The bundle's `ledger` section is the task ledger (`_ledger.jsonl`, emitted by `agents/ledger.py`)
-**windowed, never ranked all-time**: only rows whose `ts` lies inside the window count; one row per
-task, the latest emit superseding an earlier (mid-flight `snapshot`) one; population counters
-(`rows_emitted`, `task_count`, `snapshot_tasks`, `by_terminal_label`, `by_exit_status`,
-`by_error_class`, `first_touch_by_model`) computed over all of them before the worst-25 sample, which
-is ordered blocked first, then rounds, cost and wall time descending. Each sampled row's `rounds` is
-compacted to `[model, exit_status, error_class, ci]`. A row stamped exactly at the cutoff belongs to
-the next window.
+**windowed, never ranked all-time**: only rows whose `ts` lies inside the [window](glossary.md#window) count — at or after its `since`, before its `until`, so a row stamped exactly at the cutoff belongs to the next window. A task is a row's `key`; one row per task, the emit with the latest `ts` superseding an earlier (mid-flight `snapshot`) one, whatever their order in the ledger. Two emits of one task with the same `ts` are unverified — expected to keep the one later in the ledger; no row runs one. A row with no `ts` counts in no window, and a row with no `key` is the task `<project>#<issue>` of its `project` and `issue` fields (unverified — expected to hold; no row runs either).
 
-**World: [local-store](worlds/README.md)** — four ledger rows: `homelab#913` (2026-08-25, 8 rounds,
-blocked), `oracle-fleet#753` emitted twice inside the window (a blocked snapshot, then `agent/done`),
-`homelab#2000` at the cutoff.
+Population counters are computed over all of the window's tasks before the worst-25 sample: `rows_emitted` = the ledger rows inside the window; `task_count` = the tasks; `snapshot_tasks` = the tasks whose kept row is a `snapshot`; `by_terminal_label` = the tasks per `terminal_label`, `none` for a task whose label is missing or empty; `round_entries` = the rounds of every task; `by_exit_status` = those rounds per `exit_status`, `unknown` for a round whose status is missing or empty; `by_error_class` = those rounds per `error_class`, counting only a round whose class is not missing or empty; `first_touch_by_model` = for each model that ran a task's first round (`unknown` where that round names none), `tasks` (how many tasks it ran first) and `non_clean` (how many of those first rounds did not end `clean`). A task with no rounds counts in no round counter (unverified — expected to hold; no row runs one), and a first round that names no model counts under `unknown` (unverified — expected to hold; no row runs one).
 
-| description | world | rows_in_window | sample_keys? | latest_label? | rows_emitted? |
-|---|---|---|---|---|---|
-| ⚖ an August blocked task never re-ranks | local-store | 2 (`oracle-fleet#753` ×2) | `oracle-fleet#753` | `agent/done` | 2 |
+⚖ Only a round recorded `clean` is clean: a first round whose `exit_status` is missing or empty counts in `non_clean`, and in `by_exit_status` under `unknown`; a task whose `terminal_label` is missing or empty counts under `none` (the option not taken: a round with no recorded status left out of `non_clean`, or counted apart from it — that reads an end nobody recorded as a clean one).
+
+The sample (`rows`) is the first 25 tasks in pain order: blocked (`terminal_label` `agent/blocked`) first, then rounds, cost (`total_cost_usd`) and wall time (`wall_time_s`) descending, a missing cost or wall time counting as `0` (for a missing cost unverified — expected to hold; no row's order turns on one). No row holds more than 25 tasks or a tie on all four, so the cut at 25 and the order of a tie are unverified — expected to keep the first 25, and to put the earlier `ts` first in a tie. A sampled row carries those of the ledger row's `key`, `stack`, `ts`, `terminal_label`, `issue_state`, `snapshot`, `budget_tier`, `budget_cap_usd`, `total_cost_usd`, `wall_time_s` and `pr_url` that it holds and are not empty (unverified for every field but `key` — expected to hold; no column reads them), and its `rounds` compacted to `[model, exit_status, error_class, ci]` per round, `null` for a field the round lacks and for an empty `error_class`; an empty `exit_status` or `model` stays `""` (unverified — expected to hold; no row runs an empty field). The section is `{"population": …, "rows": …, "row_fields": "rounds = [model, exit_status, error_class, ci] per round"}` (unverified for `row_fields` — expected to hold; no column reads it). A ledger row whose `rounds` is missing or not a list (a number, in the ledger's oldest rows) counts in no round counter and is sampled with `rounds` `[]` (unverified — expected to hold; no row runs one). The section is computed from the rows and the window alone; reading `_ledger.jsonl` is [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen)'s.
+
+⚖ **World:** none — every input is a cell of the row or a constant this section names, and `—` in `world` = the row runs in no world (the option not taken: a slice of the bucket's `_ledger.jsonl` recorded by island intake — a recorded week holds the rows it happened to have, not a row at the cutoff or a superseded snapshot). The window of every row is `{"since": "2026-09-21T00:00:00Z", "until": "2026-09-28T00:00:00Z"}`. The ledger rows the `ledger` cells name, each one line of `_ledger.jsonl`:
+
+- `aug` = `{"ts": "2026-08-25T10:00:00Z", "key": "homelab#913", "terminal_label": "agent/blocked", "rounds": [{"model": "m", "exit_status": "clean"}, {"model": "m", "exit_status": "clean"}, {"model": "m", "exit_status": "clean"}]}`
+- `snap` = `{"ts": "2026-09-27T18:30:34Z", "key": "oracle-fleet#753", "terminal_label": "agent/blocked", "snapshot": true, "rounds": [{"model": "m", "exit_status": "ci-failed", "error_class": "ci-red", "ci": false}]}`
+- `done` = `{"ts": "2026-09-27T20:00:00Z", "key": "oracle-fleet#753", "terminal_label": "agent/done", "rounds": [{"model": "haiku", "exit_status": "clean", "ci": true}, {"model": "haiku", "exit_status": "clean", "ci": true}]}`
+- `cutoff` = `{"ts": "2026-09-28T00:00:00Z", "key": "homelab#2000", "terminal_label": "agent/blocked", "rounds": [{"model": "m", "exit_status": "clean"}, {"model": "m", "exit_status": "clean"}, {"model": "m", "exit_status": "clean"}]}`
+- `start` = `{"ts": "2026-09-21T00:00:00Z", "key": "homelab#2001", "terminal_label": "agent/done", "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}], "total_cost_usd": 0.5}`
+- `stuck` = `{"ts": "2026-09-22T09:00:00Z", "key": "homelab#2002", "terminal_label": "agent/blocked", "rounds": [{"model": "sonnet", "exit_status": "max-turns", "error_class": "budget"}], "total_cost_usd": 0.2}`
+- `costly` = `{"ts": "2026-09-23T09:00:00Z", "key": "homelab#2003", "terminal_label": "agent/done", "rounds": [{"model": "opus", "exit_status": "clean", "ci": true}], "total_cost_usd": 3.0}`
+- `slow` = `{"ts": "2026-09-24T09:00:00Z", "key": "homelab#2004", "terminal_label": "agent/done", "rounds": [{"model": "opus", "exit_status": "clean", "ci": true}], "total_cost_usd": 3.0, "wall_time_s": 900}`
+- `bare` = `{"ts": "2026-09-25T09:00:00Z", "key": "homelab#2005", "snapshot": true, "rounds": [{"model": "sonnet"}]}`
+
+| description | world | ledger | rows_emitted? | task_count? | snapshot_tasks? | by_terminal_label? | round_entries? | by_exit_status? | by_error_class? | first_touch_by_model? | sample? | first_rounds? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ⚖ an August blocked task never re-ranks | — | aug, snap, done, cutoff | 2 | 1 | 0 | `{"agent/done": 1}` | 2 | `{"clean": 2}` | `{}` | `{"haiku": {"tasks": 1, "non_clean": 0}}` | oracle-fleet#753 | `[["haiku", "clean", null, true], ["haiku", "clean", null, true]]` |
+| a mid-flight snapshot alone is the task's row | — | snap | 1 | 1 | 1 | `{"agent/blocked": 1}` | 1 | `{"ci-failed": 1}` | `{"ci-red": 1}` | `{"m": {"tasks": 1, "non_clean": 1}}` | oracle-fleet#753 | `[["m", "ci-failed", "ci-red", false]]` |
+| ⚖ the latest emit wins whatever its line | — | done, snap | 2 | 1 | 0 | `{"agent/done": 1}` | 2 | `{"clean": 2}` | `{}` | `{"haiku": {"tasks": 1, "non_clean": 0}}` | oracle-fleet#753 | `[["haiku", "clean", null, true], ["haiku", "clean", null, true]]` |
+| a row stamped at the window's start counts | — | start | 1 | 1 | 0 | `{"agent/done": 1}` | 1 | `{"clean": 1}` | `{}` | `{"sonnet": {"tasks": 1, "non_clean": 0}}` | homelab#2001 | `[["sonnet", "clean", null, true]]` |
+| a row stamped at the cutoff belongs to the next window | — | cutoff | 0 | 0 | 0 | `{}` | 0 | `{}` | `{}` | `{}` | — | — |
+| ⚖ blocked first, then rounds, cost and wall time | — | start, stuck, costly, slow, done | 5 | 5 | 0 | `{"agent/done": 4, "agent/blocked": 1}` | 6 | `{"clean": 5, "max-turns": 1}` | `{"budget": 1}` | `{"sonnet": {"tasks": 2, "non_clean": 1}, "opus": {"tasks": 2, "non_clean": 0}, "haiku": {"tasks": 1, "non_clean": 0}}` | homelab#2002, oracle-fleet#753, homelab#2004, homelab#2003, homelab#2001 | `[["sonnet", "max-turns", "budget", null]]` |
+| ⚖ a task with no label and a round with no exit status | — | bare | 1 | 1 | 1 | `{"none": 1}` | 1 | `{"unknown": 1}` | `{}` | `{"sonnet": {"tasks": 1, "non_clean": 1}}` | homelab#2005 | `[["sonnet", null, null, null]]` |
+| an empty ledger counts nothing | — | — | 0 | 0 | 0 | `{}` | 0 | `{}` | `{}` | `{}` | — | — |
+
+Legend: every row is the `ledger` section of one run whose window is the section's, over a ledger that holds the named ledger rows the `ledger` cell lists, one per line, in the cell's order; `—` in `ledger` = the ledger holds no row. Every expected cell but the last two is the population counter of the same name: a number, or a JSON object compared as JSON (the order of its keys does not count). `sample?` = the `key` of each row of the section's `rows`, in order; `—` = `rows` is empty. `first_rounds?` = the `rounds` of the first row of `rows`, as JSON; `—` = `rows` is empty.
 
 ## RETRO-PUBLISH-CHECKPOINT
 
