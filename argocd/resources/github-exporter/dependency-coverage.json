@@ -29,7 +29,7 @@
       "last_proven_pr": 4849,
       "name": "In-cluster images, GitOps",
       "owner_may_leave": false,
-      "rows": 20
+      "rows": 21
     },
     {
       "complete": false,
@@ -1263,6 +1263,17 @@
       "version": "v0.30.0",
       "where": [
         "argocd/resources/blackbox/blackbox.yaml"
+      ]
+    },
+    {
+      "class": 2,
+      "gap_columns": [],
+      "key": "2:registry.teststuff.net/cad",
+      "last_proven": null,
+      "name": "registry.teststuff.net/cad",
+      "version": "main",
+      "where": [
+        "argocd/resources/cad/cad.yaml"
       ]
     },
     {

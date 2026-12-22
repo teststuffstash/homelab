@@ -7,7 +7,7 @@ import pytest
 import test_goal_children_cases as children
 import test_goal_descendants_cases as mod
 from launch.goal_children import Descendant, count_children
-from launch.goal_descendants import Descendants, deferral_of, sub_issues_call, walk_descendants
+from launch.goal_descendants import Descendants, deferral_of, walk_descendants
 
 
 def test_every_row_has_its_case_and_every_case_its_row() -> None:
@@ -46,7 +46,7 @@ def test_a_read_the_cell_does_not_state_fails_its_case() -> None:
         return answers[call]
 
     assert walk_descendants(mod.GOAL, read) == Descendants((), False)
-    assert asked == [sub_issues_call("teststuffstash/homelab", 600)]
+    assert asked == ["GET /repos/teststuffstash/homelab/issues/600/sub_issues?per_page=100"]
 
 
 def test_the_answer_feeds_the_gate_unchanged() -> None:
@@ -61,12 +61,12 @@ def test_the_answer_feeds_the_gate_unchanged() -> None:
     [{"number": 2, "state": "open", "labels": [], "repository_url": 3}],
 ])
 def test_other_answers_fail_the_read(answer) -> None:
-    goal_call = sub_issues_call("o/r", 1)
+    goal_call = "GET /repos/o/r/issues/1/sub_issues?per_page=100"
     # the goal's own read: a deferral, no descendant
-    assert walk_descendants("o/r#1", lambda c: answer) == Descendants((), False, deferral_of(goal_call))
+    assert walk_descendants("o/r#1", lambda c: (answer, None)) == Descendants((), False, deferral_of(goal_call))
     # below the goal: the other reads' descendants, descendant_failed set
     ok = [{"number": 2, "state": "open", "labels": [], "repository_url": "https://x/repos/o/r"}]
-    got = walk_descendants("o/r#1", lambda c: ok if c == goal_call else answer)
+    got = walk_descendants("o/r#1", lambda c: (ok, None) if c == goal_call else (answer, None))
     assert got == Descendants((Descendant("o/r#2", False, frozenset()),), True)
 
 
@@ -74,13 +74,45 @@ def test_a_call_that_gets_no_answer_fails() -> None:
     def boom(c: str):
         raise OSError("down")
 
-    goal_call = sub_issues_call("o/r", 1)
+    goal_call = "GET /repos/o/r/issues/1/sub_issues?per_page=100"
     assert walk_descendants("o/r#1", boom) == Descendants((), False, deferral_of(goal_call))
     ok = [{"number": 2, "state": "open", "labels": [], "repository_url": "https://x/repos/o/r"}]
 
     def below(c: str):
         if c == goal_call:
-            return ok
+            return ok, None
         raise OSError("down")
 
     assert walk_descendants("o/r#1", below) == Descendants((Descendant("o/r#2", False, frozenset()),), True)
+
+
+def test_every_pages_row_has_its_case_and_every_case_its_row() -> None:
+    import test_goal_pages_cases as pages
+
+    labelled = list(getattr(pages.test_a_sub_issue_answer_s_pages, "pytestmark", []))
+    params = [p for m in labelled if m.name == "parametrize" for p in m.args[1]]
+    assert [p.id for p in params] == [r.id for r in pages.ROWS] == pages.CASE_IDS
+    assert all(any(x.name == "rule" for x in p.marks) for p in params)
+    assert len(set(pages.CASE_IDS)) == 3
+    assert all(r["world"] == "launcher-vars" for r in pages.ROWS)
+
+
+def test_a_call_without_per_page_is_not_a_stated_read() -> None:
+    row = mod.CASES["a goal with no sub-issue"]
+    stated = [c for c, _ in mod.reads_of(row["sub_issue_reads"])]
+    assert stated == ["GET /repos/teststuffstash/homelab/issues/600/sub_issues?per_page=100"]
+
+
+@pytest.mark.parametrize("link", [
+    '<https://x/y?page=2>; rel="next"',
+    '<https://x/y?page=1>; rel="prev", <https://x/y?page=3>; rel="next", <https://x/y?page=9>; rel="last"',
+    '<https://x/y?page=2>; rel=next',
+])
+def test_a_link_header_naming_next_fails_the_read(link) -> None:
+    goal_call = "GET /repos/o/r/issues/1/sub_issues?per_page=100"
+    assert walk_descendants("o/r#1", lambda c: ([], link)) == Descendants((), False, deferral_of(goal_call))
+
+
+@pytest.mark.parametrize("link", [None, '<https://x/y?page=1>; rel="prev", <https://x/y?page=1>; rel="first"'])
+def test_a_link_header_naming_no_next_is_whole(link) -> None:
+    assert walk_descendants("o/r#1", lambda c: ([], link)) == Descendants((), False)
