@@ -103,6 +103,7 @@ def ride_card(
         ride["docker_paths"] = ", ".join(docker.paths)
     ride.update({
         "task": dispatch.task or "(not set)",
+        "preflight": "on" if dispatch.preflight else "off",
         "recipe": dispatch.recipe,
         "base": base,
         "armed": "yes" if armed else "no",
