@@ -9,7 +9,11 @@ image-volume outcomes `image_volumes.py`'s, the base and the arming `arm.py`'s, 
 The work branch's open PR is taken into the arming through `arm.py`'s `ride_arming`, given the answer of the
 open-PR list read as `read`, called only when it can change the arming. The ride's egress state and profile are taken from the same claim read:
 only the JSON value `true` of `fixer.egress.enforce` enforces, a failed read enforces nothing. The claim's `spec.mcp.endpoint` comes from that read too: only a string that is not empty declares an MCP
-endpoint, and a failed read declares none. The ride's other inputs are taken as
+endpoint, and a failed read declares none. The ride's spec-process state is `specs_process.py`'s, given the
+same read's `specs` and `extraSpecs` and the issue's `Touches:`: a failed read, and a dispatch with no issue body
+to read (no `--task`, a task that is not `issue-<N>`, pre-flight off) or with no `Touches:` or an empty one, give
+`""`. The pin file's and a further root's README answers (`read_pin`) and the registry's manifest answer
+(`manifest`) are given to the component; it reads none itself. The ride's other inputs are taken as
 `Others` gives them. It makes no read, reads no environment variable,
 prints nothing and ends no process.
 
@@ -18,6 +22,7 @@ Not built (#4024): taking the rest of the `Others` from a dispatch.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +46,7 @@ from launch.card_facts import (
 from launch.docker_daemon import docker_daemon
 from launch.goal_card import goal_card
 from launch.image_volumes import image_volume_outcomes
+from launch.specs_process import specs_process
 
 
 @dataclass(frozen=True)
@@ -56,6 +62,8 @@ class Dispatch:
     recipe: str = "fix"
     no_arm_flag: bool = False
     work_branch: str = ""  # "" = no --work-branch
+    specs: Mapping[str, str] | None = None  # the same read's repos[].specs; None = absent (ignored when the read failed)
+    extra_specs: Sequence[Mapping[str, str]] = ()  # the same read's repos[].extraSpecs, in its order
 
 
 @dataclass(frozen=True)
@@ -71,7 +79,6 @@ class Others:
     rounds_max: str | None = "3"
     proxy_env: Mapping[str, str] = field(default_factory=dict)
     goal: Mapping[str, Any] | None = None
-    specs_process: str = ""
 
 
 @dataclass(frozen=True)
@@ -110,12 +117,40 @@ def _mcp_declared(dispatch: Dispatch) -> bool:
     return dispatch.fixer is not None and isinstance(endpoint, str) and endpoint != ""
 
 
+_ISSUE_TASK = re.compile(r"issue-[0-9]+")
+
+
+def _no_file(path: str) -> str:
+    raise AssertionError(f"a dispatch with no file read was asked for {path!r}")
+
+
+def _no_manifest(image: str) -> str | None:
+    raise AssertionError(f"a dispatch with no registry read was asked for {image!r}")
+
+
+def _specs_state(
+    dispatch: Dispatch,
+    reaches: Callable[[str, str], bool],
+    read_pin: Callable[[str], str],
+    manifest: Callable[[str], str | None],
+) -> str:
+    """The ride's spec-process state; `""` when the claim read failed or there is no footprint to read."""
+    if dispatch.fixer is None or not dispatch.preflight or _ISSUE_TASK.fullmatch(dispatch.task) is None:
+        return ""
+    if dispatch.touches is None or dispatch.touches == "":
+        return ""
+    return specs_process(
+        dispatch.specs, dispatch.touches, reaches, read_pin, manifest, dispatch.extra_specs).state
+
+
 def ride_card(
     dispatch: Dispatch,
     others: Others,
     reaches: Callable[[str, str], bool],
     served: Callable[[str], bool],
     read: Callable[[str], Any] | None = None,  # the open-PR list's answer; called only for a work branch
+    read_pin: Callable[[str], str] = _no_file,  # the pin file's or a further root's README text; raises OSError
+    manifest: Callable[[str], str | None] = _no_manifest,  # the registry's digest for an image, or None
 ) -> RideCard:
     docker = docker_daemon(
         dispatch.docker_flag, dispatch.fixer, dispatch.task, dispatch.preflight, dispatch.touches, reaches)
@@ -126,6 +161,7 @@ def ride_card(
     armed = no_arm == ""
     enforced, profile = _egress(dispatch.fixer)
     mcp = _mcp_declared(dispatch)
+    specs_state = _specs_state(dispatch, reaches, read_pin, manifest)
 
     ride: dict[str, str] = {"docker": "not reached" if docker.line == "x-line-not-reached" else
                             ("yes" if docker.daemon else "no")}
@@ -143,6 +179,8 @@ def ride_card(
         "armed": "yes" if armed else "no",
         "image_volumes": _outcomes_text(outcomes),
     })
+    if specs_state:
+        ride["specs_process"] = specs_state
 
     docker_text = (docker_not_reached_line(docker.paths) if docker.line == "x-line-not-reached"
                    else docker_line(docker.daemon))
@@ -160,7 +198,7 @@ def ride_card(
         goal=None if others.goal is None else goal_card(others.goal),
         issue_context=issue_context_line(dispatch.task, dispatch.preflight),
         image_volumes=image_volume_lines(outcomes) if outcomes != [] else [],
-        specs_process=others.specs_process,
+        specs_process=specs_state,
         feedback=feedback,
     )
     return RideCard(ride, card(parts))

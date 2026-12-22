@@ -1,4 +1,4 @@
-"""The 25 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
+"""The 33 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
 
 A row's `dispatch` cell is the default dispatch plus its changes; the component answers the ride and its card;
 `ride?` is the ride's inputs that differ from the default ride's, and `card?` the card's parts for that ride.
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import allure
@@ -23,7 +24,8 @@ from launch.ride_card import Dispatch, Others, ride_card
 from page import table_under
 from test_card_cases import DEFAULT_RIDE, DEFAULT_RULES, card_of, ended
 from test_card_facts_cases import inputs_of
-from test_docker_daemon_cases import fp_conflict
+from test_docker_daemon_cases import fp_conflict as _docker_fp
+from test_specs_process_cases import WHEEL, fp_conflict
 
 CONTEXT = Path(__file__).resolve().parent.parent / "specs" / "context.md"
 ROWS = table_under("The ride a dispatch's card is written for", page=CONTEXT)
@@ -31,7 +33,7 @@ D = "sha256:d0e86892e2ded179be6588904a20ed0131ce89669e536f4fddcd6fe990bea3f0"
 Z = "sha256:" + "0" * 64
 DEFAULT_DISPATCH = inputs_of(
     "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
-    "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); mcp_endpoint: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
+    "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); mcp_endpoint: (not declared); specs_field: absent; extra_specs: (not declared); readme: —; pin: —; not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
     "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —")
 REPO = "teststuffstash/homelab"
 MAJOR = "#3056 with its labels replaced by the one label major, not armed (auto_merge null)"
@@ -39,7 +41,35 @@ LISTED = {"#4226, as recorded: no label, auto-merge armed", MAJOR, "the list rea
 # The default ride's list, in its order (the names `ride?` may use).
 ORDER = ["docker", "docker_paths", "context_repos", "task", "preflight", "mcp_endpoint", "harness", "model",
          "base_image", "egress", "profile", "round", "rounds_max", "recipe", "base", "armed", "proxy_vars",
-         "image_volumes"]
+         "image_volumes", "specs_process"]
+PIN_PATH = "gateway/scripts/lib/snippets.sh"
+LINK = ("[RULES.md @ v{v}](https://github.com/teststuffstash/allure-behavior-snippets/blob/v{v}/"
+        "allure_behavior_snippets/process/RULES.md)\n")
+DIGEST = "sha256:" + "a" * 64
+
+
+def _specs_field(cell: str) -> dict[str, str] | None:
+    return None if cell in ("absent", "—") else dict(re.findall(r"(\w+): ([^,{}]+)", cell))
+
+
+def _extra_specs(cell: str) -> list[dict[str, str]]:
+    if cell in ("(not declared)", "—"):
+        return []
+    return [dict(re.findall(r"(\w+): ([^,{}]+)", entry)) for entry in re.findall(r"\{[^{}]*\}", cell)]
+
+
+def _read_file(cells: dict[str, str]):
+    def read(path: str) -> str:
+        if path == PIN_PATH and cells["pin"] != "—":
+            if cells["pin"] == "no readable SNIPPETS_WHEEL=":
+                raise FileNotFoundError(path)
+            assert cells["pin"].startswith("v"), cells["pin"]
+            return WHEEL.format(v=cells["pin"][1:])
+        head, sep, tail = cells["readme"].partition(": ")
+        if sep and head == path:
+            return "# specs\n" if tail == "no link" else LINK.format(v=tail[1:])
+        pytest.fail(f"a file was read that no cell states: {path}")
+    return read
 
 
 def _digests(text: str) -> str:
@@ -68,6 +98,7 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
     else:
         assert cells["claim_read"] == "fails"
         assert cells["egress_enforce"] == "—" and cells["egress_profile"] == "—" and cells["mcp_endpoint"] == "—"
+        assert cells["specs_field"] == "—" and cells["extra_specs"] == "—"
     mcp = None if cells["mcp_endpoint"] in ("(not declared)", "—") else json.loads(cells["mcp_endpoint"])
     not_served = set() if cells["not_served"] == "—" else set(_digests(cells["not_served"]).split(", "))
     dispatch = Dispatch(
@@ -82,6 +113,8 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
         recipe=cells["recipe"],
         no_arm_flag=cells["no_arm_flag"] == "passed",
         work_branch="" if cells["work_branch"] == "—" else cells["work_branch"],
+        specs=_specs_field(cells["specs_field"]),
+        extra_specs=_extra_specs(cells["extra_specs"]),
     )
     base_image = cells.get("base_image", "(not set)")
     assert base_image == "(not set)" or ":" in base_image.rsplit("/", 1)[-1], f"base_image: {base_image!r}"
@@ -117,13 +150,19 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
         asked.append(reference)
         return reference not in not_served
 
+    docker_entries = ", ".join(json.loads(cells["docker_paths"])) if cells["docker_paths"] not in (
+        "(not declared)", "—") else None
+
     def reaches(touches: str, paths: str) -> bool:
-        assert reach != "—"
-        assert fp_conflict(touches, paths) == (reach == "reaches")
-        return reach == "reaches"
+        if paths == docker_entries:  # the Docker reach: the row's `reach` cell is checked against the scan's
+            assert reach != "—"
+            assert _docker_fp(touches, paths) == (reach == "reaches")
+            return reach == "reaches"
+        return fp_conflict(touches, paths)  # a spec-root reach: the scan's own predicate decides, in place
 
     with allure.step("when the dispatch's ride and card are derived"):
-        result = ride_card(dispatch, Others(base_image="" if base_image == "(not set)" else base_image), reaches, served, read)
+        result = ride_card(dispatch, Others(base_image="" if base_image == "(not set)" else base_image), reaches, served, read,
+                           _read_file(cells), lambda image: DIGEST)
 
     want = {} if row["ride?"] == "—" else inputs_of(_digests(row["ride?"]))
     with allure.step("then the ride differs from the default ride in the row's inputs, in the default's order"):
@@ -133,7 +172,7 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
         assert differs == want
 
     ground = DEFAULT_RULES
-    _, texts = card_of({**DEFAULT_RIDE, **want}, ground, False, "")
+    _, texts = card_of({**DEFAULT_RIDE, **want}, ground, False, want.get("specs_process", ""))
     expected = HEADING + "\n\n" + "".join(
         ended(texts[name]) for name in row["card?"].split(" + ") if name != "heading")
     with allure.step("then the card is the row's parts, each ended by one line break"):
