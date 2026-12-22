@@ -23,7 +23,7 @@ OLD = "<!-- agent-budget-refusal -->\nAGENT_BUDGET_REFUSED: goal #278 — $2.0 s
 LISTS = {
     "none": [(1, "Looks good to me.")],
     "an older body, other comments since": [(10, OLD), (11, "Looks good to me.")],
-    "a legacy AGENT_BUDGET_REFUSED: comment without the marker": [
+    "a legacy AGENT_BUDGET_REFUSED: comment without the marker, an older body": [
         (20, "AGENT_BUDGET_REFUSED: goal #278 — $2.0 over Budget: $1")],
     "the same body": [(30, BODY), (31, "Looks good to me.")],
 }
