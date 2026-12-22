@@ -16803,3 +16803,7 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   Killed it 15:30Z and the loops resumed. Window closed --force over ONE alert: `GarageClusterFlapping` (all 3 instances,
   15:21–15:22Z) = the box's engines unit HOLDING garage-2/1/0 in turn (each `consumer-ok`; pods Running),
   inside the box's own window `seat-1797948227-5478` → handed to the responder.
+- 15:35:57Z box: `CONFIRMED helm_release.longhorn 1.13.1` — engines done (resumed run 1 h 32 m, 39 moves incl. the garage-2/1/0
+  and infisical-pg-4 HOLDs, all `consumer-ok`), lease deleted, window closed. 48/48 volumes on v1.13.1, ei-2f3240cb (v1.13.0)
+  refCount 0. Cleared: LonghornEngineMoveStalled, MgmtHelmApplyStopped. 15:37Z the apply loop posted the human stamp
+  and stamped onward (`0e7490c5..22511d8f`). GarageClusterFlapping = the hold serial's 1 h lookback; probes read 1 on all three, clears ~16:25Z.
