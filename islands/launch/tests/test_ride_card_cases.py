@@ -1,4 +1,4 @@
-"""The 33 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
+"""The labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
 
 A row's `dispatch` cell is the default dispatch plus its changes; the component answers the ride and its card;
 `ride?` is the ride's inputs that differ from the default ride's, and `card?` the card's parts for that ride.
@@ -34,7 +34,7 @@ Z = "sha256:" + "0" * 64
 DEFAULT_DISPATCH = inputs_of(
     "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
     "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); mcp_endpoint: (not declared); specs_field: absent; extra_specs: (not declared); readme: —; pin: —; not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
-    "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —")
+    "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —; context_repos: none; round: —; rounds_max: 3; proxy_vars: (not set)")
 REPO = "teststuffstash/homelab"
 MAJOR = "#3056 with its labels replaced by the one label major, not armed (auto_merge null)"
 LISTED = {"#4226, as recorded: no label, auto-merge armed", MAJOR, "the list read fails", "none"}
@@ -76,6 +76,17 @@ def _digests(text: str) -> str:
     return text.replace("sha256:D", D).replace("sha256:Z", Z)
 
 
+def _launcher_vars(cells: dict[str, str]) -> dict[str, str]:
+    """The launcher's variables as one set: `ROUNDS_MAX` beside the proxy variables, in the cell's order."""
+    out = {} if cells["rounds_max"] == "(not set)" else {"ROUNDS_MAX": cells["rounds_max"]}
+    if cells["proxy_vars"] != "(not set)":
+        for item in cells["proxy_vars"].split(", "):
+            name, sep, value = item.partition("=")
+            assert sep and name.startswith("AGENT_"), item
+            out[name] = value
+    return out
+
+
 def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
     def declared(name: str) -> str | None:
         return None if cells[name] in ("(not declared)", "—") else cells[name]
@@ -115,6 +126,9 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
         work_branch="" if cells["work_branch"] == "—" else cells["work_branch"],
         specs=_specs_field(cells["specs_field"]),
         extra_specs=_extra_specs(cells["extra_specs"]),
+        context_repos=[] if cells["context_repos"] == "none" else cells["context_repos"].split(", "),
+        round=1 if cells["round"] == "—" else cells["round"],
+        launcher_vars=_launcher_vars(cells),
     )
     base_image = cells.get("base_image", "(not set)")
     assert base_image == "(not set)" or ":" in base_image.rsplit("/", 1)[-1], f"base_image: {base_image!r}"
