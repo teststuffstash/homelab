@@ -1,0 +1,6 @@
+# coordinator-pod-manifest — the decision table (family contract in fixture.yaml). Row state (the
+# stack and what follows from it) lives in rows/<id>/vars.sh.
+# id       | world | patch | env | expect   | params
+platform   |       |       |     | platform |
+oracle     |       |       |     | oracle   |
+circles    |       |       |     | circles  |
