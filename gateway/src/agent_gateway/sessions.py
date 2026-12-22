@@ -465,6 +465,11 @@ class SessionService:
                 models = self.strongest_first(rail, adm.tier, models)
             if rail in promoted:
                 models = [promoted[rail]] + [m for m in models if m != promoted[rail]]
+            if first := self.policy.stopgap_first_model.get(adm.caller or ""):
+                # ⚖ GW-SESSIONS-ADMIT §A caller's stopgap first model: it reorders, never adds — a list that does not hold
+                # the id is walked as before; the preference orders the rest. Removed with homelab#2977 part D.
+                if first in models:
+                    models = [first] + [m for m in models if m != first]
             if self.store.active_count(rail, now) >= rp.max_sessions:
                 capacity_blocked.append((rail, "rail-capacity", now + self.policy.defer_retry_s, f"{rail} at max_sessions"))
                 continue
