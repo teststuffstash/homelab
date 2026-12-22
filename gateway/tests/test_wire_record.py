@@ -127,11 +127,11 @@ async def _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha2
 
 
 class Cell(str):
-    """A spec cell that carries a backslash: Allure records a parameter by `repr`, which doubles it, so the join would
-    never read the cell back. This one reprs as itself."""
+    """A spec cell that carries a backslash: Allure records a parameter by `repr`, which doubles the backslash and wraps
+    the cell in a quote pair, so the join would never read it back. This one reprs as itself."""
 
     def __repr__(self) -> str:
-        return f"'{self}'"
+        return str(self)
 
 
 # ── A read's answer is kept ──────────────────────────────────────────────────────────────────
