@@ -430,10 +430,7 @@ async def test_counted(gw, app, upstreams, rides, series, expected_value):
 SKIPPED = ("M@alibaba (quantization unknown), M@open-inference (quantization fp4 < fp8), M@parasail (uptime_1d 77.4359 < 95), "
            "G@atlas-cloud (uptime_1d 77.8199 < 95), G@open-inference (quantization fp4 < fp8), G@reka (quantization unknown)")
 LAUNCH_ROWS = [
-    pytest.param(("after a refresh, 15 candidate cells (out · in $/M, the floor if any): M@open-inference 0.08·0.028 fp4; M@deepinfra 0.42·0.14; M@atlas-cloud 0.54·0.135; "
-                 "M@morph 0.60·0.035; M@alibaba 0.66·0.165 quantization unknown; M@inference-net 0.715·0.103; M@baidu 1.20·0.30; M@parasail 1.20·0.30 uptime 77.4359; "
-                 "G@open-inference 0.16·0.048 fp4; G@reka 1.6·0.06 quantization unknown; G@near-ai 0.50·0.08; G@inceptron 0.69·0.10; G@atlas-cloud 0.50·0.15 uptime 77.8199; "
-                 "G@z-ai 0.50·0.15; G@morph 0.65·0.161; 9 of the 15 pinnable for opencode"),
+    pytest.param("after a refresh: 15 candidate cells, 9 pinnable for opencode",
                  "M@deepinfra, G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu", SKIPPED, "none",
                  id="the launcher walks pinnable candidate cells cheapest-first; the skipped cells and their floor are in the banner ⚖"),
     pytest.param("the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock)",
