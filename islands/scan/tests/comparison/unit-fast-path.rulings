@@ -1,0 +1,12 @@
+# Replay comparison rulings for the unit fast path's families (`unit-fast-path-author`, `unit-fast-path-blocked-on`, `fu143-fast-path-goal-head` and the two `fast-path` cases of `session-belt`; agents/replay/fixtures/, read-only) — tests/compare_wake_fast_path.py.
+# One line per case whose old-member decision differs from the new component's:
+#   <case> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+# The decisions: `dispatch`, `held` (the item session in flight), `fall through` (the caller runs the full pass), `settled` (old only: the unit ends, no dispatch, no full scan).
+unit-fast-path-author/396 | old | decision differs: old: settled; new: fall through — SCAN-WAKE-FASTPATH ⚖ every doubt falls through and none settles: a human-authored pull request prints `report fast-path-fallthrough <owner/repo>#<n> author` and the full pass re-applies the worker-author scope; the old member ends the unit with no full scan (homelab#397)
+unit-fast-path-blocked-on/396 | old | decision differs: old: held; new: fall through — SCAN-WAKE-FASTPATH ⚖ an unresolved `blocked-on:` marker is the doubt `blocked-on` and falls through; the old member holds the unit with no full scan
+unit-fast-path-blocked-on/399 | old | decision differs: old: settled; new: fall through — SCAN-WAKE-FASTPATH ⚖ `agent/blocked` on the pull request is the doubt `breaker` and falls through; the old member settles it with no full scan
+unit-fast-path-blocked-on/400 | old | decision differs: old: held; new: fall through — SCAN-WAKE-FASTPATH an `agent/blocked` source issue is the doubt `source-blocked` and falls through (unverified, no row); the old member holds the unit with no full scan
+session-belt/fast-path-probe-fail/396 | old | decision differs: old: dispatch; new: fall through — SCAN-WAKE-FASTPATH ⚖ a failed session-pod probe is the doubt `probe-failed` and falls through (the row fast-path-probe-fail); the old member dispatches on it and leaves the launcher's atomic gate as the backstop
