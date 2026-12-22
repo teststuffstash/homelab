@@ -3,7 +3,7 @@
     python -m scan_island.scan.prs.conflict_marker <owner/repo>
 
 Reads the pass's `spawn` lines on standard input and acts on each line `spawn merge-conflict|<name>|pr-<n> <lane>` or
-`spawn unarmed-major|<name>|pr-<n> <lane>` whose `<name>` is the repository's name; every other line gets no read, no
+`spawn unarmed-major|<name>|pr-<n> <lane>` (the last with or without its last token `bump-class=deps-review|automerge`) whose `<name>` is the repository's name; every other line gets no read, no
 write and no line. Before the first such line it reads the open pull request list (once); for each it takes the pull
 request's entry, makes the check runs read and the status read of its head, computes the clause's state fingerprint
 (`currency.fingerprint` for `merge-conflict`; `currency.unarmed_fingerprint` for `unarmed-major`, which also reads the
@@ -55,7 +55,7 @@ def body(fp: str, clause: str = NAME) -> str:
 
 def numbers(repo: str, lines: list[str]) -> list[tuple[str, int]]:
     """The `(clause, pull request number)` of the `spawn` lines this stage acts on, in order."""
-    want = re.compile(rf"spawn ({'|'.join(CLAUSES)})\|{re.escape(repo.split('/')[-1])}\|pr-([0-9]+) \S+")
+    want = re.compile(rf"spawn ({'|'.join(CLAUSES)})\|{re.escape(repo.split('/')[-1])}\|pr-([0-9]+) \S+(?: bump-class=(?:deps-review|automerge))?")
     return [(m[1], int(m[2])) for m in (want.fullmatch(x) for x in lines) if m]
 
 

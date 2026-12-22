@@ -132,14 +132,14 @@ def test_the_decisions_are_the_predicted_ones():
         "automerge-active-skips/2919": ("no line", "no line"),
         "automerge-green-skips/2919": ("no line", "no line"),
         "automerge-pending-skips/2919": ("no line", "no line"),
-        "automerge-red-emits/2919": ("unit", "unit"),
+        "automerge-red-emits/2919": ("unit automerge", "unit automerge"),
         "automerge-red-settling-held/2919": ("settling", "settling"),
-        "automerge-stale-emits/2919": ("unit", "unit"),
-        "deps-review-cr-emits/191": ("unit", "unit"),
+        "automerge-stale-emits/2919": ("unit automerge", "unit automerge"),
+        "deps-review-cr-emits/191": ("unit deps-review", "unit deps-review"),
         "deps-review-green-reflexs/191": ("no line", "no line"),
-        "deps-review-red-emits/191": ("unit", "unit"),
+        "deps-review-red-emits/191": ("unit deps-review", "unit deps-review"),
         "deps-review-rides-exhausted/191": ("rides exhausted", "rides exhausted"),
-        "deps-review-rides-reset-after-arbitrate/191": ("unit", "unit"),
+        "deps-review-rides-reset-after-arbitrate/191": ("unit deps-review", "unit deps-review"),
     }
 
 
@@ -172,14 +172,14 @@ def test_the_two_cases_of_one_marker_run_the_entry_on_a_comment_as_old_as_the_ol
 def test_no_case_differs_and_no_ruling_is_held():
     assert [c.name for c in CASES if result(c).differs] == []
     assert load_rulings() == {}
-    assert result(_case("automerge-stale-emits/2919")).new == "unit"
+    assert result(_case("automerge-stale-emits/2919")).new == "unit automerge"
 
 
 def test_a_time_inside_a_comment_body_moves_with_the_comment(tmp_path):
     """`deps-review-rides-reset-after-arbitrate`: five rides, then the `arbitrate` event; each ride is older than the ruling on both sides."""
     case = _case("deps-review-rides-reset-after-arbitrate/191")
     run = new_run(case, tmp_path)
-    assert run.stdout == "unit unarmed-major|homelab|pr-191 master\n" and run.rc == 0
+    assert run.stdout == "unit unarmed-major|homelab|pr-191 master bump-class=deps-review\n" and run.rc == 0
 
 
 # ── controls: the reds ───────────────────────────────────────────────────────────────────────────────
@@ -215,3 +215,14 @@ def test_the_new_side_reads_the_list_the_comments_and_the_gate_s_three_reads_of_
     assert re.fullmatch(r"report unarmed-major-debounced teststuffstash/homelab#30 33966ccac27f\n", run.stdout) and run.rc == 0
     assert [a[:2] for a in run.argvs[:2]] == [["pr", "list"], ["api", "repos/teststuffstash/homelab/issues/30/comments?per_page=100"]]
     assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status", "files"]
+
+
+def test_the_five_armed_unit_cases_carry_a_lane_line_and_the_four_un_armed_ones_none():
+    armed = {"automerge-red-emits", "automerge-stale-emits", "deps-review-cr-emits", "deps-review-red-emits", "deps-review-rides-reset-after-arbitrate"}
+    for c in CASES:
+        decision = result(c).old
+        if decision is not None and decision.startswith("unit"):
+            assert (c.directory in armed) == (" " in decision)
+            lanes = [x for x in (c.dir / "expected" / "actions.txt").read_text("utf-8").splitlines() if x.startswith("OUT LANE ")]
+            assert len(lanes) == (c.directory in armed)
+    assert [c.directory for c in CASES if result(c).old == "unit"] == ["content-push-rearms", "cr-emits", "files-unreadable", "rejudge-rearms"]
