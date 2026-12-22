@@ -193,3 +193,19 @@ assert that the brief contains the words it contains. The boundary is not the pr
 `system:serviceaccount:agent-coordinator:responder` in `oracle-fleet` admits the bare
 `prod-step-back` reference and denies `prod-diagnose`, an argument, an extra spec key or inline steps.
 
+
+## `priority: 10` on the review Sensor's submitted Workflow (PR#4895)
+
+No fixture applies. The change adds one field, `spec.priority: 10`, to the Workflow the `review`
+Sensor submits in `agents/coordinator/review-argo.yaml` (a ratchet clause file). The field is read by
+one thing: the Argo controller's ordering of the `subscription-capacity` semaphore queue, so a review
+is admitted before priority-0 waiters. The fault behind it: a mutex-waiting intake leaf headed that
+queue and starved `review-*` (#4838 fan-out). The `review` WorkflowTemplate, the reflex scripts and
+every pod-side block are byte-identical, so every review fixture asserts what it asserted before and
+no action stream changes. The harness stubs `gh`/`kubectl` and replays pod-side blocks; it does not
+model Argo lock queues, so a fixture could only assert that the manifest holds the field it plainly
+holds, which is the tautology this ratchet exists to prevent. The same PR's lock layering in
+`island-intake-argo.yaml` (not a clause file) is pinned by `islands/intake/tests/island-intake-test.sh`.
+What pins the behaviour is a live read: `review-*` Workflows carry `spec.priority: 10`
+(`kubectl -n agent-coordinator get wf -o jsonpath='{.items[*].spec.priority}'`), and their
+"isn't at the front" waits stop while semaphore slots are free.

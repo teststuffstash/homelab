@@ -69,6 +69,7 @@ forgejo:teststuff/teststuff-site | registry | registry-push-token-teststuff-site
 forgejo:rasmus/games             | registry | registry-push-token-games          | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/kindergarten      | registry | registry-push-token-kindergarten   | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/school            | registry | registry-push-token-school         | token | REGISTRY_PUSH_TOKEN
+forgejo:rasmus/cad               | registry | registry-push-token-cad            | token | REGISTRY_PUSH_TOKEN
 "
 # ^ REGISTRY_PUSH_TOKEN: an ADR-121 first-party registry push credential. The agent-runtime and
 #   agent-coordinator rows carry user `releaser` (writes everywhere); every other row its own
@@ -80,7 +81,8 @@ forgejo:rasmus/school            | registry | registry-push-token-school        
 #   (tofu/forgejo declares the repo); its other secret, ROLLOUT_TOKEN, is a ServiceAccount token
 #   minted by hand — argocd/resources/teststuff-site/teststuff-site-rollout.yaml.
 #   forgejo:rasmus/{games,kindergarten,school}: the same ship.yml shape (argocd/resources/<name>/);
-#   their copies were set by hand until 2026-12-11.
+#   their copies were set by hand until 2026-12-11. forgejo:rasmus/cad has the same shape and knows
+#   only its own user: it never held `releaser`.
 #   Each pusher has its own scoped user too (it writes only under /v2/<its name>/,
 #   argocd/resources/registry/registry.yaml; its token in Secret registry/registry-push-token-<name>).
 #   A row moves to that Secret ONLY once the repo's publish step logs in with the user its token

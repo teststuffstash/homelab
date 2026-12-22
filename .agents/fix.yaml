@@ -156,6 +156,12 @@ instructions: |
     case, which the new one still accepts. The sibling-site sweep above is the FORWARD half; this
     is the BACKWARD one — six of one window's blocking verdicts were replacements that silently
     accepted fewer cases than the code they replaced.
+  - Parallel parts (ADR-177): when the issue's deliverable has several independent parts (several
+    tables, entries or holds of one requirement), you MAY split the build across subagents inside
+    this ride (the Claude Code harness's Agent/Task tool; other harnesses work serially), each part
+    against the issue's spec rows. Join them into ONE branch and ONE PR, run the gate once on the
+    joined result, and stay responsible for the whole. Subagents never push, open PRs or write to
+    GitHub; only this ride does.
 
   Anomaly circuit-breaker (FU-069): duplicate bot comments piling up, labels contradicting the
   dispatch, an open PR already covering this issue — do NOT work around it:

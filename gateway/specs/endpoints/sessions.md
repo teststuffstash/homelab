@@ -373,7 +373,7 @@ sessions per rail as `anthropic/opencode/codex`.
 
 The env is the picked harness's, never the role's: a worker whose walk lands on the anthropic rail is
 handed claude's three vars, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` in that order ([GW-SESSIONS-ENV](#gw-sessions-env)), nothing of its policy harness's.
-Legend: `env_keys?` = the dispatch's `env` keys, in order.
+Legend: `env_keys?` = the dispatch's `env` keys, in order; `active` = the active sessions per rail as `anthropic/opencode/codex`, as the table above.
 
 | description | world | role | active | harness? | env_keys? |
 |---|---|---|---|---|---|
@@ -436,12 +436,55 @@ error envelope's code; `decision?` = the 200 answer's.
 | a canary names its own cell: a preference with it is refused ⚖ | policy-default | prober, canary: {deepseek/deepseek-v4.1-flash, deepinfra}, prefer: strongest | 400 | malformed-body | — |
 | the default spelled on a canary is refused too ⚖ | policy-default | prober, canary: {deepseek/deepseek-v4.1-flash, deepinfra}, prefer: cheapest | 400 | malformed-body | — |
 
+#### A caller's stopgap first model
+
+A stopgap, ordered by the operator on 2026-12-22 ("Stopgap: intake on Fable now."), removed when homelab#2977 part D (a role names its score axis) lands: deleting the block restores the walk above. The policy's optional top-level block **`stopgap_first_model`** maps a caller (a key of `callers`, [GW-SESSIONS-AUTH](#gw-sessions-auth)) to one model id. A `_`-prefixed key inside the block is a comment, as everywhere in the policy. On an admission by that caller, each rail's tier list that holds the id is walked with that id first, then the rest of the list in the order the body's `prefer` gives it ([§The preferred end of the list](#the-preferred-end-of-the-list)). ⚖ It reorders, never adds: a tier list that does not hold the id is walked as before, so the dispatched id still comes from the tier's derived list (`sessions.schema.json`'s `model`: "the only place a model id comes from"). The alternative not taken is to put the id on every list, which would admit a model the derivation left out of the tier. A stopgap id the walk cannot take is passed over like any model the walk cannot take: the walk goes on to the list's next model in the preference's order, then to the role's next rail. That covers an id struck for the task, an id held by its usage scope ([GW-SESSIONS-CAPACITY](#gw-sessions-capacity)) and a rail that is full. A cooled stopgap cell and a rail blocked by its window or credential are unverified: they are expected to behave like the struck and full rows. The role's rail order, the slot count, capacity, strikes, credentials and the harness rule stand. ⚖ The first place goes to the stopgap whatever the body's `prefer`, and the preference orders the rest. The alternative not taken, applying it only under `strongest`, would make the policy's order depend on what the caller sends. ⚖ Where the twin rail choice puts a twin at a list's head, the stopgap id still goes first on that list, and the twin rule's rail order stands (unverified: no row drives it). ⚖ It is keyed by caller, never by role or task. The island intake sitting and the platform coordinate lane both admit as role `coordinator`, so a role key would move both. A new role would change every caller entry, rail list and cost attribution that reads the role. A task is a string the caller writes, so a task key would let the caller choose the model. The load refuses a block that has a non-`_` key that is not a key of `callers`, or whose value no `rails.<rail>.models` tier names, with a `PolicyError` naming `stopgap_first_model`.
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 %, except that the walk reads a derivation the row arranges and the policy carries the stopgap block the row adds; the `arrange` row runs on `upstream-ok-usage`, as §A usage scope holds its model. The task is `specs-review homelab#2700`, round 0. The rows read these values of the world:
+- the `reviewer` walks `anthropic`, `opencode`, `codex` at tier `heavy` with harness `claude`;
+- the `worker` walks `opencode`, `codex`, `anthropic`, `openrouter` at tier `standard` with harness `opencode`;
+- `max_sessions` is 5 on `anthropic`, 3 on `opencode` and 2 on `codex`;
+- the anthropic `light` list is `claude/haiku`;
+- the opencode `heavy` list is the one model `opencode-go/claude-haiku-5-5` (anthropic dialect);
+- the codex `heavy` list is `codex/fixture-model`.
+
+Legend:
+- `role` = the body's role.
+- `presented` = the caller whose token the body carries, as GW-SESSIONS-AUTH's legend. `the specs reviewer` = `system:serviceaccount:agent-coordinator:agent-coordinator`, roles `[reviewer, worker]`. `the platform loop` = `system:serviceaccount:platform-agents:agentstack-loop`, roles `[worker]`.
+- `stopgap` = the `stopgap_first_model` block the row adds, as `<caller> → <model>` (`none` = no block).
+- `tier` = the body's tier.
+- `derivation` = the anthropic rail's derived `heavy` list, in its order, each id with its `score`. Every other rail and tier is as the world's policy lists above.
+- `prefer`, `active`, `strikes` are as in §The preferred end of the list. `active` = `anthropic/opencode/codex`. `strikes` = what the task's attempt 1, admitted the same way as the row, reported.
+- `arrange` = rides of the presented caller before the ask, each released before the ask, as `<model>: <what the usage-scopes header of its answer said>` in the grammar of §A usage scope holds its model. `claims a at 0.50, at_limit` = `claimed` names scope `a` with utilization 0.50, `at_limit` true, its reset at T0 + 3600, and every answer's `5h / 7d` reading is 0.10 / 0.10. `—` = none.
+
+| description | world | presented | role | tier | prefer | stopgap | derivation | active | strikes | arrange | decision? | rail? | model? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| the caller's stopgap model is walked first, over the highest score ⚖ | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/fable |
+| no block: the highest score, as before | policy-codex | the specs reviewer | reviewer | heavy | strongest | none | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/opus |
+| the block's caller gets the stopgap model in any role it asks as ⚖ | policy-codex | the specs reviewer | worker | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/3/2 | — | — | dispatch | anthropic | claude/fable |
+| another caller asking as the same role is not moved ⚖ | policy-codex | the platform loop | worker | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/3/2 | — | — | dispatch | anthropic | claude/opus |
+| the stopgap model struck: the next in the preference's order ⚖ | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | — | dispatch | anthropic | claude/opus |
+| the stopgap model held by its usage scope: the next in the preference's order ⚖ | policy-codex · upstream-ok-usage | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | claude/fable: claims a at 0.50, at_limit | dispatch | anthropic | claude/opus |
+| the stopgap's rail is full: the role's next rail, as before | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 5/0/0 | — | — | dispatch | opencode | opencode-go/claude-haiku-5-5 |
+| a stopgap model the tier's list does not hold is not added ⚖ | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/haiku | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/opus |
+| the stopgap leads under cheapest too ⚖ | policy-codex | the specs reviewer | reviewer | heavy | cheapest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/fable |
+| the stopgap struck under cheapest: the list's head | policy-codex | the specs reviewer | reviewer | heavy | cheapest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | — | dispatch | anthropic | claude/sonnet |
+
+Legend: `policy` = the `stopgap_first_model` block added to the world's policy, as `<caller> → <model>` (`an unlisted ServiceAccount` = `system:serviceaccount:platform-agents:default`, as GW-SESSIONS-AUTH's legend; `+ _comment` = the block also holds a `_comment` key with a string value); or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is; `load?` = `PolicyError, naming stopgap_first_model`, or what loads.
+
+| description | world | policy | load? |
+|---|---|---|---|
+| a block keyed by a caller the policy does not list refuses the load ⚖ | policy-codex | an unlisted ServiceAccount → claude/fable | PolicyError, naming stopgap_first_model |
+| a block naming a model no rail's list names refuses the load ⚖ | policy-codex | the specs reviewer → claude/nope | PolicyError, naming stopgap_first_model |
+| a comment key in the block is no caller ⚖ | policy-codex | the specs reviewer → claude/fable + _comment | loads; stopgap_first_model = the specs reviewer → claude/fable |
+| the deployed policy loads the island intake sitting's block, mapped to Fable ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; stopgap_first_model = system:serviceaccount:agent-coordinator:island-intake → claude/fable |
+
 #### A malformed body
 
 A body the schema refuses is the one 400 `malformed-body`: a missing required field, a value outside an
 enum, a negative `round`, a body that is not JSON. **World: [policy-default](../worlds/README.md#policy-worlds)**.
 Legend: `body` = the one change to a well-formed platform worker body (`k: v` sets the key; `no task`
-drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}.
+drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}; the required fields: `stack`, `role`, `task` (non-empty strings).
 
 | description | world | body | status? | code? |
 |---|---|---|---|---|
@@ -476,7 +519,7 @@ resolved is a 503 `credential-transient` with a `retry-after` header — the cre
 (the [GW-CRED-RESOLVE](#gw-cred-resolve) miss TTL, reused rather than a separate transient value) ⚖ — the only transient HTTP error
 of admission ([GW-CRED-RESOLVE](#gw-cred-resolve)). **World: [policy-default](../worlds/README.md#policy-worlds)**.
 Legend: `active`, `credential` as in [§The policy walk](#the-policy-walk) (`anthropic_ref transient fault`
-= the Secret source answers 5xx / unreachable); `retry_after_header?` = the response's `retry-after`.
+= the Secret source answers 5xx / unreachable); `retry_after_header?` = the response's `retry-after`; a `defer` carries its wait in the body's `retry_after_s` only, never a `retry-after` header.
 
 | description | world | role | active | credential | status? | code? | decision? | retry_after_header? |
 |---|---|---|---|---|---|---|---|---|
