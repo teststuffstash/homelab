@@ -45,8 +45,12 @@ def _time(what: str) -> str:
 def _comment(part: str) -> dict:
     """The changes one comment of a `comments` cell asks for: its body and its time."""
     what, _, when = part.rpartition(", ")
-    body = what if what == "blocked-on: human" else _body(ticks(what)[0])
-    return {("body",): body, ("created_at",): _time(when)}
+    when_t = _time(when)
+    if what == "a ruling":
+        body = f"<!-- agent-summary -->\n- `{when_t}` · ruling <!-- agent-event kind=arbitrate ts={when_t} -->"
+    else:
+        body = what if what == "blocked-on: human" else _body(ticks(what)[0])
+    return {("body",): body, ("created_at",): when_t}
 
 
 def build(ci_check_run, comments) -> World:
@@ -89,8 +93,8 @@ def _row(description: str):
     return noop_run(*next(p for p in ROWS if p.id == description).values[1:3])
 
 
-def test_the_table_has_its_nine_rows():
-    assert len(ROWS) == 9 and NAMES[0] == "world"
+def test_the_table_has_its_ten_rows():
+    assert len(ROWS) == 10 and NAMES[0] == "world"
 
 
 @pytest.mark.parametrize("description", ["⚖ day-old-marker-noop-ride", "⚖ young-marker-debounced"])
