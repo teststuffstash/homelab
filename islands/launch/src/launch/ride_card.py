@@ -1,0 +1,132 @@
+"""The ride a dispatch's card is written for — LAUNCH-CARD-FACTS (specs/context.md, "The ride a dispatch's card is written for").
+
+`ride_card(dispatch, others)` takes what the dispatch states — its flags, the answer of ONE claim read
+(`fixer`, `None` when the read fails), the issue's `Touches:` with the scan's `fp_conflict` answer for it
+(`reaches`), the registry's answer for a reference (`served`) and the issue's declared `Base:` — and answers
+the ride the card is written for and that ride's card. The Docker state is `docker_daemon.py`'s, the
+image-volume outcomes `image_volumes.py`'s, the base and the arming `arm.py`'s, each line's text
+`card_facts.py`'s and the card `card.py`'s; this module holds no second copy of a rule of theirs.
+The ride's other inputs are taken as `Others` gives them. It makes no read, reads no environment variable,
+prints nothing and ends no process.
+
+Not built (#4024): taking the `Others` from a dispatch, and the arming of a fix round.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from launch.arm import base_and_no_arm
+from launch.card import CardParts, card
+from launch.card_facts import (
+    base_line,
+    context_repos_line,
+    docker_line,
+    docker_not_reached_line,
+    egress_line,
+    feedback_lines,
+    image_volume_lines,
+    issue_context_line,
+    package_proxies_line,
+    round_line,
+    web_research_line,
+    write_scope_line,
+)
+from launch.docker_daemon import docker_daemon
+from launch.goal_card import goal_card
+from launch.image_volumes import image_volume_outcomes
+
+
+@dataclass(frozen=True)
+class Dispatch:
+    docker_flag: bool = False
+    fixer: Mapping[str, Any] | None = field(default_factory=dict)  # one claim read; None = it failed
+    task: str = ""  # "" = no --task
+    preflight: bool = True
+    touches: str | None = None
+    ref: str | None = None
+    declared: str = ""
+    recipe: str = "fix"
+    no_arm_flag: bool = False
+
+
+@dataclass(frozen=True)
+class Others:
+    """The ride's inputs a dispatch does not derive; the defaults are "The card's lines in their order"."""
+
+    ground_rules: str = "- rule one\n- rule two\n"
+    context_repos: Sequence[str] = ()
+    mcp_endpoint: str = ""
+    harness: str = "claude"
+    model: str = "m1"
+    base_image: str = ""
+    egress_enforced: bool = True
+    profile: str = ""
+    round_n: int = 1
+    rounds_max: str | None = "3"
+    proxy_env: Mapping[str, str] = field(default_factory=dict)
+    goal: Mapping[str, Any] | None = None
+    specs_process: str = ""
+
+
+@dataclass(frozen=True)
+class RideCard:
+    ride: dict[str, str]  # the derived inputs, in the names and values of the page
+    card: str
+
+
+def _outcomes_text(outcomes: list[tuple[str, str, str, str]] | None) -> str:
+    if outcomes is None:
+        return "(unreadable)"
+    if not outcomes:
+        return "(none)"
+    return ", ".join(f"{name} at {path} from {ref} → {outcome}" for name, path, ref, outcome in outcomes)
+
+
+def ride_card(
+    dispatch: Dispatch,
+    others: Others,
+    reaches: Callable[[str, str], bool],
+    served: Callable[[str], bool],
+) -> RideCard:
+    docker = docker_daemon(
+        dispatch.docker_flag, dispatch.fixer, dispatch.task, dispatch.preflight, dispatch.touches, reaches)
+    outcomes = image_volume_outcomes(None if dispatch.fixer is None else dict(dispatch.fixer), served)
+    base, no_arm = base_and_no_arm(dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag)
+    armed = no_arm == ""
+
+    ride: dict[str, str] = {"docker": "not reached" if docker.line == "x-line-not-reached" else
+                            ("yes" if docker.daemon else "no")}
+    if docker.line == "x-line-not-reached":
+        ride["docker_paths"] = ", ".join(docker.paths)
+    ride.update({
+        "task": dispatch.task or "(not set)",
+        "preflight": "on" if dispatch.preflight else "off",
+        "recipe": dispatch.recipe,
+        "base": base,
+        "armed": "yes" if armed else "no",
+        "image_volumes": _outcomes_text(outcomes),
+    })
+
+    docker_text = (docker_not_reached_line(docker.paths) if docker.line == "x-line-not-reached"
+                   else docker_line(docker.daemon))
+    feedback = feedback_lines(others.mcp_endpoint, others.harness, others.model, others.base_image)
+    parts = CardParts(
+        ground_rules=others.ground_rules,
+        package_proxies=package_proxies_line(others.egress_enforced, others.proxy_env),
+        docker=docker_text,
+        egress=egress_line(others.egress_enforced, others.profile),
+        web_research=web_research_line(others.harness),
+        round=round_line(others.round_n, others.rounds_max),
+        write_scope=write_scope_line(dispatch.recipe == "research"),
+        context_repos=context_repos_line(others.context_repos),
+        base=base_line(base, armed),
+        goal=None if others.goal is None else goal_card(others.goal),
+        issue_context=issue_context_line(dispatch.task, dispatch.preflight),
+        image_volumes=image_volume_lines(outcomes) if outcomes != [] else [],
+        specs_process=others.specs_process,
+        feedback=feedback,
+    )
+    return RideCard(ride, card(parts))
