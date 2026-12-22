@@ -47,9 +47,6 @@ dig for days by being listed). Write the marker only when the cause is known; th
   6. A fix-round ride keeps gating after its PR merges (oracle handoff 12-14, answered in `oracle/done/`):
      `pr-open` step 3/6 cover calls after the merge; a gate already RUNNING is never cancelled — loop component,
      stop-and-ask: cancel live rides at merge (coordinator/merged-closeout) / a PR-state watch in the gate / accept.
-  7. HA PublicRoute `home-assistant/ha` Ready=False, Synced=False since 12-17 21:50Z: the composite `ha-mx2gv` holds
-     `spec.rum: false` (boolean) — git has `"off"` quoted, the stale composite field blocks the claim's apply. Fix =
-     patch the composite's `spec.rum` to `"off"` in a window (the tunnel's resources are untouched meanwhile).
   8. Small closes, rec in brackets: #1280 (close), #1237 (close, superseded by #3714), #3424 (close, children done),
      PR #3147 (close — the pilot is superseded by `islands/scan/`; check its comment-author trust note has an owner),
      #4362 (name an island so intake sees it), allure-behavior-snippets#62/#63 (arm or close — unarmed get no
@@ -149,7 +146,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   flat since 10-20 (no alert watches it).
 - **Host-side, unreadable from the jail:** pop-os `~/.talos/config` may hold the pre-rotation identity (FU-264
   rotated the CA 09-22); pve's CMOS clear reset "Restore on AC Power Loss" (a monitor/GPU visit or a plug-pull test;
-  the pve x16 NVMe test-fit rides the same visit); HA plugs stale (laptop3 70 d; pve, laptop4, opnsense 6 d — Tuya).
+  the pve x16 NVMe test-fit rides the same visit); HA plugs stale (laptop3 70 d + opnsense 6 d: off the LAN, no lease — unplugged; pve + laptop4 6 d: on the LAN, answer
+  locally, but the plug's OWN dps are frozen since 12-16 01:07Z = the fenced-freeze in `opnsense/tuya-egress.py` ⚠ —
+  recovery = that file's door-open/close or a wall cycle). Gaas healthy locally (12-22 read).
 - **⚑ UNOBSERVED FIRSTS (read when they happen):** first ride with `/corpus` (#1808, ADR-135); first oracle closeout
   under `.agents/closeout.md` (#1806); first `CronJobNotSucceeding` on a weekly job (`filesystem-trim`/`gc-mirrors`,
   21-day threshold); #1942's origin serve-time check (oracle's); first provider MAJOR merged on the lens alone
