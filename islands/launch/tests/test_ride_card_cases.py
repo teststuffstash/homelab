@@ -1,4 +1,4 @@
-"""The 16 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
+"""The 22 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
 
 A row's `dispatch` cell is the default dispatch plus its changes; the component answers the ride and its card;
 `ride?` is the ride's inputs that differ from the default ride's, and `card?` the card's parts for that ride.
@@ -31,7 +31,7 @@ D = "sha256:d0e86892e2ded179be6588904a20ed0131ce89669e536f4fddcd6fe990bea3f0"
 Z = "sha256:" + "0" * 64
 DEFAULT_DISPATCH = inputs_of(
     "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
-    "image_volumes: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
+    "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
     "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —")
 REPO = "teststuffstash/homelab"
 MAJOR = "#3056 with its labels replaced by the one label major, not armed (auto_merge null)"
@@ -53,6 +53,12 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
     fixer = None
     if cells["claim_read"] == "answers":
         fixer = {}
+        enforce, profile = cells["egress_enforce"], cells["egress_profile"]
+        assert profile in ("none", "python", "node", "(not declared)", "—"), f"egress_profile: {profile!r}"
+        if enforce not in ("(not declared)", "—"):
+            fixer.setdefault("egress", {})["enforce"] = json.loads(enforce)
+        if profile not in ("(not declared)", "—"):
+            fixer.setdefault("egress", {})["profile"] = profile
         if cells["fixer_docker"] != "(not declared)":
             fixer["docker"] = json.loads(cells["fixer_docker"])
         if cells["docker_paths"] != "(not declared)":
@@ -61,6 +67,7 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
             fixer["imageVolumes"] = json.loads(_digests(cells["image_volumes"]))
     else:
         assert cells["claim_read"] == "fails"
+        assert cells["egress_enforce"] == "—" and cells["egress_profile"] == "—"
     not_served = set() if cells["not_served"] == "—" else set(_digests(cells["not_served"]).split(", "))
     dispatch = Dispatch(
         docker_flag=cells["docker_flag"] == "passed",
