@@ -19,11 +19,11 @@ called by the harvest, [harvest.md](harvest.md)), `reconcile` and `accept` (the 
 
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
-| [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) | `$defs.window`, `$defs.checkpoint.until` | `1` already published | 🚧 WIP — no evidence pipeline yet (suite: `retro-activity-window`, world `local-store`) |
-| [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint) | `$defs.publication`, `$defs.checkpoint` | `1` hash / contiguity / backwards / no parseable report | 🚧 WIP — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-STORE-READ](#retro-store-read) | `$defs.store_keys` | `1` unreadable | 🚧 WIP — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) | `$defs.window`, `$defs.checkpoint.until` | `1` already published | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`, world `local-store`) |
+| [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint) | `$defs.publication`, `$defs.checkpoint` | `1` hash / contiguity / backwards / no parseable report | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-STORE-READ](#retro-store-read) | `$defs.store_keys` | `1` unreadable | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 
 ## Flow overview
 
@@ -49,7 +49,7 @@ flowchart LR
 A run's [window](glossary.md#window) ends at the Monday 00:00 UTC at or before `--now` and starts at
 the series' checkpoint `until` — or seven days earlier on a first run. Only publication moves the
 checkpoint, so a refused, failed or missed week is folded into the next window, never skipped. A
-window that would start at or after its end is already published and is refused. State is per
+window that would start at or after its end is already published and is refused (exit `1`). State is per
 series: one series' checkpoint never moves another's.
 
 **World: [local-store](worlds/README.md)**.
@@ -59,6 +59,8 @@ series: one series' checkpoint never moves another's.
 | first run covers the preceding week | local-store | 2026-09-30T13:00:00Z | — | 2026-09-21T00:00:00Z | 2026-09-28T00:00:00Z | 0 |
 | ⚖ a missed week extends the next window | local-store | 2026-09-30T13:00:00Z | 2026-09-14T00:00:00Z | 2026-09-14T00:00:00Z | 2026-09-28T00:00:00Z | 0 |
 | a published week is refused | local-store | 2026-09-30T13:00:00Z | 2026-09-28T00:00:00Z | — | — | 1 |
+
+Legend: every row is one `prepare` of one series, and nothing but the window refuses it. `now` = `--now`. `checkpoint_until` = the `until` of the series' checkpoint when the run starts; `—` = the series has no checkpoint (a first run). `since?` and `until?` are the two ends of the run's window; `—` = the run is refused and has no window. `rc?` = the exit code: `0` = the run is not refused.
 
 ## RETRO-BUNDLE-FROZEN
 
@@ -83,6 +85,8 @@ same shape with empty populations and `guard: external`, reading neither activit
 | coverage short of the cutoff refuses | local-store | no | 2026-09-27T23:30:00Z | no | none written | 1 |
 | ⚖ a PromQL series freezes coordinates only | local-store | no | (invalid) | yes | `guard: external`, `task_count` 0 | 0 |
 
+Legend: every row is one `prepare` with `--now` `2026-09-28T05:00:00Z` for a series that has no checkpoint, so its window ends at `2026-09-28T00:00:00Z`; no row's window is refused as quiet. `existing_bundle`: `yes` = an earlier `prepare` of the same window wrote the bundle; `no` = none did. `activity_until` = the `collected_until` of the activity state when the run starts; `(state replaced)` = since the earlier `prepare` the activity state was replaced by one that is no valid activity state; `(invalid)` = the activity state is no valid activity state. `no_ledger` says whether `--no-ledger` is given. `bundle?`: `the same bytes` = the run returns the bundle the earlier `prepare` wrote, byte for byte; `none written` = no bundle is written; otherwise the fields of the bundle the run writes that the cell names (`task_count` = its `ledger.population.task_count`). `rc?` = the exit code: `0` = the run returns a bundle.
+
 ## RETRO-LEDGER-WINDOW
 
 The bundle's `ledger` section is the task ledger (`_ledger.jsonl`, emitted by `agents/ledger.py`)
@@ -106,10 +110,10 @@ blocked), `oracle-fleet#753` emitted twice inside the window (a blocked snapshot
 
 `publish --bundle --report MODEL=PATH … --pr URL` refuses a bundle whose series differs, whose
 `bundle_id` does not re-hash, or whose window is not contiguous with the published checkpoint (the
-checkpoint's `until` must equal the bundle's `since`, or its `until` on a re-publish). It parses every
+checkpoint's `until` must equal the bundle's `since`, or its `until` on a re-publish; a series that has no checkpoint has none to be contiguous with, so its bundle is never refused as non-contiguous). It parses every
 report's findings block ([RETRO-FINDINGS-BLOCK](findings.md#retro-findings-block)) BEFORE coverage
 moves: a report without a valid block is excluded and recorded in `findings.report_defects` while its
-markdown still lands; only a run with no parseable report refuses. It then writes
+markdown still lands; only a run with no parseable report refuses (exit `1`). It then writes
 `runs/<until>/publication.json` and moves `checkpoint.json` to the bundle's `until` — never backwards.
 Publication is independent of whether the report PR has merged.
 
@@ -120,6 +124,8 @@ Publication is independent of whether the report PR has merged.
 | no parseable report keeps the checkpoint | local-store | `opus` (no block) | unchanged | — | 1 |
 | a valid report publishes | local-store | `opus` (block) | 2026-09-28T00:00:00Z | [] | 0 |
 | ⚖ one block-less cell is a recorded partial | local-store | `opus` (block), `goose` (no block) | 2026-09-28T00:00:00Z | [`goose`] | 0 |
+
+Legend: every row is one `publish` for a series that has no checkpoint, of the bundle `prepare` froze for the window from `2026-09-21T00:00:00Z` to `2026-09-28T00:00:00Z`, its series and its `bundle_id` as frozen. `reports` lists the models `--report` names; `(block)` = that model's report holds one valid findings block, `(no block)` = it holds none. `checkpoint_after?` = the `until` of the series' checkpoint after the run; `unchanged` = the series still has no checkpoint. `report_defects?` = the models `findings.report_defects` of the publication names; `[]` = none; `—` = no publication is written. `rc?` = the exit code: `0` = the run publishes.
 
 ## RETRO-STORE-READ
 
@@ -133,9 +139,9 @@ through the writer key, reads through the reader key; the local `--store` writes
 > (read off the wire 2026-10-02, `retro_pipeline.py` `missing()`); other backends' spellings —
 > verify during implementation.
 
-**World: [local-store](worlds/README.md)** — the remote `Store` with its command stubbed.
+**World:** none — each row is one read of the old member's bucket `Store` whose `s5cmd` run fails with the row's `s5cmd_stderr` on stderr, and `—` in `world` = the row runs in no world. `the default` = the read answers the default its caller gave; `raises` = the read raises.
 
 | description | world | s5cmd_stderr | result? |
 |---|---|---|---|
-| an absent key is a first run | local-store | `given object … not found` | the default |
-| ⚖ an unreadable bucket never resets state | local-store | `AccessDenied` | raises |
+| an absent key is a first run | — | `given object … not found` | the default |
+| ⚖ an unreadable bucket never resets state | — | `AccessDenied` | raises |
