@@ -134,7 +134,7 @@ def test_the_decisions_are_the_predicted_ones():
         "automerge-pending-skips/2919": ("no line", "no line"),
         "automerge-red-emits/2919": ("unit", "unit"),
         "automerge-red-settling-held/2919": ("settling", "settling"),
-        "automerge-stale-emits/2919": ("unit", "no line"),
+        "automerge-stale-emits/2919": ("unit", "unit"),
         "deps-review-cr-emits/191": ("unit", "unit"),
         "deps-review-green-reflexs/191": ("no line", "no line"),
         "deps-review-red-emits/191": ("unit", "unit"),
@@ -169,11 +169,10 @@ def test_the_two_cases_of_one_marker_run_the_entry_on_a_comment_as_old_as_the_ol
     assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status", "files"]
 
 
-def test_the_one_case_that_differs_is_the_stale_armed_bump_and_it_is_ruled():
-    assert [c.name for c in CASES if result(c).differs] == ["automerge-stale-emits/2919"]
-    assert list(load_rulings()) == ["automerge-stale-emits/2919"]
-    kind, reason = load_rulings()["automerge-stale-emits/2919"]
-    assert kind == "new" and "Not built (🚧 WIP → #3448)" in reason and "stale bump" in reason
+def test_no_case_differs_and_no_ruling_is_held():
+    assert [c.name for c in CASES if result(c).differs] == []
+    assert load_rulings() == {}
+    assert result(_case("automerge-stale-emits/2919")).new == "unit"
 
 
 def test_a_time_inside_a_comment_body_moves_with_the_comment(tmp_path):
