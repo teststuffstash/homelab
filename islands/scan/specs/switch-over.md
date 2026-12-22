@@ -197,7 +197,7 @@ Legend: every row runs `shadow.sh teststuffstash/homelab <dir>`; the members are
 | hold-against-unit | stand-in | `H` | — | `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | `difference issue-42 new=footprint old=spawn queued-dispatch\|build master` | `differences` | 3 |
 | same-unit | stand-in | `spawn queued-dispatch\|homelab\|issue-42\|build master` | — | `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | none | `match` | 0 |
 | unit-base-differs | stand-in | `spawn queued-dispatch\|homelab\|issue-42\|build goal/x` | — | `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | `difference issue-42 new=spawn queued-dispatch\|build goal/x old=spawn queued-dispatch\|build master` | `differences` | 3 |
-| bump-class-left-out | stand-in | `spawn unarmed-major\|homelab\|pr-43 master bump-class=automerge` | — | `unarmed-major\|homelab\|pr-43` base `master` | same | none | `match` | 0 |
+| ⚖ bump-class-left-out | stand-in | `spawn unarmed-major\|homelab\|pr-43 master bump-class=automerge` | — | `unarmed-major\|homelab\|pr-43` base `master` | same | none | `match` | 0 |
 | ⚖ lane-loser-not-compared | stand-in | `spawn changes-requested\|homelab\|pr-43 master` | — | `changes-requested\|homelab\|pr-43` base `master`; `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | none | `match` | 0 |
 | ⚖ moved-not-compared | stand-in | — | `F` | — | `H` | `moved issue-42` | `match` | 0 |
 | ⚖ clause-not-built | stand-in | — | — | `goal-checkpoint\|homelab\|issue-44` base `master` | same | `not-built goal-checkpoint issue-44` | `match` | 0 |
