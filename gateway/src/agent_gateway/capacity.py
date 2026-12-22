@@ -46,7 +46,9 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Mapping
@@ -73,6 +75,56 @@ def subscription_windows(headers: Mapping[str, str]) -> dict[str, tuple[float, f
         except (KeyError, ValueError, TypeError):
             continue
     return out
+
+
+SCOPES_HEADER = "anthropic-ratelimit-unified-usage-scopes"
+SCOPE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+MAX_SCOPES = 8
+
+
+def _scope_reading(v: object) -> tuple[float, float, bool] | None:
+    if not isinstance(v, dict):
+        return None
+    u, r, al = v.get("utilization"), v.get("resets_at"), v.get("at_limit")
+    if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in (u, r)) or not isinstance(al, bool):
+        return None
+    return float(u), float(r), al
+
+
+def usage_scopes(headers: Mapping[str, str]) -> tuple[dict[str, tuple[float, float, bool]], str | None] | None:
+    """GW-METRICS §The usage scopes are read: ({scope: (utilization, resets_at, at_limit)}, the claimed scope id or None) from the
+    `anthropic-ratelimit-unified-usage-scopes` header; None when there is no header or it is not what the page describes —
+    the whole header, never the entries that parse (no guessing)."""
+    raw = headers.get(SCOPES_HEADER)
+    if raw is None:
+        return None
+    try:
+        doc = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    claimed, others = doc.get("claimed"), doc.get("others", {})
+    if (claimed is not None and not isinstance(claimed, dict)) or not isinstance(others, dict):
+        return None
+    out: dict[str, tuple[float, float, bool]] = {}
+    claim: str | None = None
+    if claimed is not None:
+        claim = claimed.get("usage_scope")
+        if not isinstance(claim, str):
+            return None
+        rd = _scope_reading(claimed)
+        if rd is None:
+            return None
+        out[claim] = rd
+    for sid, entry in others.items():
+        rd = _scope_reading(entry)
+        if rd is None or sid in out:
+            return None
+        out[sid] = rd
+    if len(out) > MAX_SCOPES or not all(SCOPE_ID.match(sid) for sid in out):
+        return None
+    return out, claim
 
 
 def reset_at(headers: Mapping[str, str], now: float) -> float | None:
@@ -248,6 +300,14 @@ class Capacity:
                  sum(kept.values()), kept["cooled"], kept["latched"], kept["rejected"], kept["hold"], dropped)
 
     # -- the data plane reports --------------------------------------------------------------
+    def observe_scopes(self, rail: str, headers: Mapping[str, str], now: float, model: str) -> None:
+        """GW-METRICS §The usage scopes are read: store the answer's scope readings and the scope the answer claimed for the
+        policy model it was relayed as; an answer without a readable header stores nothing."""
+        got = usage_scopes(headers)
+        if got is not None and got[0]:
+            readings, claim = got
+            self.store.scopes_set(rail, readings, (model, claim) if claim is not None else None, now)
+
     def observe(self, rail: str, status: int, headers: Mapping[str, str], now: float, model: str | None = None,
                 credential: str | None = None, provider: str = "") -> str:
         """Fold one upstream answer into the rail's and the cell's state. Returns a log-safe note suffix."""
