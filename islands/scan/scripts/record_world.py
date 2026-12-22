@@ -99,6 +99,12 @@ same path as `--add source-comments` (`_add_reads`).
 (`gh pr list --repo <repo> --state all --limit 100 --json number,headRefName,body,comments`) — the read the `ci-red` entry makes
 to count the rounds over every pull request that names a source issue (specs/scan-decision.md §SCAN-CLAUSE-PR): `pr-list-all.json`.
 
+    uv run --frozen python scripts/record_world.py pr-board --add pull-events <pr> [<pr> …]
+
+`--add pull-events` adds, for each named pull request, the events read (`gh api repos/<repo>/issues/<n>/events?per_page=100`, one page)
+the escalation makes to release a ruled `agent/arbitrate` (specs/scan-decision.md §SCAN-CLAUSE-PR): `api.issues.<n>.events@per_page=100.json`,
+written through the same path as `--add source-comments` (`_add_reads`).
+
     uv run --frozen python scripts/record_world.py pr-board --add runs <pr>
 
 `--add runs` adds, for the named pull request's recorded head `<oid>` (its entry of `pr-list.json`), the reads the `ci-red` entry's
@@ -750,6 +756,17 @@ def add_pull_files(args: argparse.Namespace) -> int:
     return _add_reads(args, "pull-files", lambda _items: [pull_files_read(str(n), 1) for n in args.prs], follow)
 
 
+def pull_events_read(n: str) -> list[str]:
+    return ["api", f"repos/{REPO}/issues/{n}/events?per_page={PAGE}"]
+
+
+def add_pull_events(args: argparse.Namespace) -> int:
+    """`--add pull-events <pr> …`: the events read of each named pull request (one page of 100)."""
+    if not args.prs:
+        raise SystemExit("record_world: --add pull-events names the pull requests whose events read to record")
+    return _add_reads(args, "pull-events", lambda _items: [pull_events_read(str(n)) for n in args.prs])
+
+
 PR_LIST_ALL_FIELDS = "number,headRefName,body,comments"
 RUN_LIST_FIELDS = "databaseId,conclusion,createdAt,headSha,status"
 
@@ -810,12 +827,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
