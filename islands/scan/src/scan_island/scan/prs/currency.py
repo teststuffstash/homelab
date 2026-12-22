@@ -25,6 +25,7 @@ from ...grammar import state_fps
 from ...strict import Nullable
 
 REVIEWS = [{"state": str, "submittedAt": str}]
+REVIEWS_BY = [{"author": Nullable({"login": str}), "state": str, "submittedAt": str}]  # the `ci-red` entry also reads who wrote a review
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
 # What the `unarmed-major` fingerprint reads of the check runs and the status of the head: the times too (specs/scan-decision.md §SCAN-CLAUSE-PR).
 TIMED_RUNS = {"check_runs": [{"name": str, "status": str, "conclusion": Nullable(str), "started_at": Nullable(str)}]}
@@ -119,6 +120,24 @@ def unarmed_fingerprint(repo: str, pr: dict, checks: tuple[dict, dict] | None = 
     head = f"content={content}" if content else f"head={oid}"
     verdict = max((r["submittedAt"] for r in pr["reviews"] if r["state"] in VERDICTS), default="")
     state = f"{head}|review={pr['reviewDecision'] or 'NONE'}|checks={','.join(sorted(checks))}|verdict={verdict}"
+    return hashlib.sha256(state.encode()).hexdigest()[:12]
+
+
+def is_reviewer(login: str | None) -> bool:
+    """The login is the bot reviewer's (`homelab-reviewer`, in the `app/` or `[bot]` forms too)."""
+    return (login or "").removeprefix("app/").removesuffix("[bot]").startswith("homelab-reviewer")
+
+
+def ci_red_fingerprint(pr: dict, checks: tuple[dict, dict]) -> str:
+    """The `ci-red` entry's state fingerprint, 12 hex characters; `checks` is the answer of `checks_read` for the head. The text is
+    `head=<headRefOid>|review=<reviewDecision>|checks=<name>=<CONCLUSION>@<started_at>,…|verdict=<newest bot review's submittedAt, or empty>`: a check run
+    folds its `started_at` (empty when null; `PENDING` while it has no conclusion), a status its `created_at`, names sorted — so a rerun of the same head
+    moves it. The verdict is the newest review whose author is the bot reviewer, whatever its state."""
+    runs, statuses = checks
+    folded = [f"{r['name']}={'PENDING' if r['conclusion'] is None else r['conclusion'].upper()}@{r['started_at'] or ''}" for r in runs["check_runs"]]
+    folded += [f"{s['context']}={s['state'].upper()}@{s['created_at']}" for s in statuses["statuses"]]
+    verdict = max((r["submittedAt"] for r in pr["reviews"] if r["author"] is not None and is_reviewer(r["author"]["login"])), default="")
+    state = f"head={pr['headRefOid']}|review={pr['reviewDecision']}|checks={','.join(sorted(folded))}|verdict={verdict}"
     return hashlib.sha256(state.encode()).hexdigest()[:12]
 
 
