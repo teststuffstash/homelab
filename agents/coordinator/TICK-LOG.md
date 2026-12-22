@@ -16752,3 +16752,26 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Board (12 repos, claim universe = stacks.json): merged PRs homelab 407, oracle-fleet 22, oracle-iac 19, sleep-tracking 12, sleep-iac 10; homelab issues closed 184. Open `agent/*` 59 issues + 13 PRs → HANDLED 6, CORRECTLY-WAITING 43, ESCALATED-UNSEEN 17, STUCK-MACHINE 10, SILENT 0 (crosscheck: belts healthy). ESCALATED-UNSEEN/STUCK headlines → meta-state rulings 2–5, 8, 13: #4642 latched though its cause #4657 was fixed 12-17; 10 unanswered human asks; openrouter-operator#110/#111 red 46 d; oracle-fleet#1195 built but refused by kata disk errors (#4110 class); oracle-fleet#926/#1154 at `agent/review` after `Refs`-only merges.
 - Lanes: dig ran all 15 nights (11 sessions; 24 findings: 13 cause-found, 9 explained, 2 unexplained), 5 responder sessions, all `remediation_would: []`; two 11-24/25 rows from the previous gap scored `right` (count: no). Marker `dig-explained: RegistryMirrorColdBlobAbandoned` written (re-dug 12-05/12-13/12-21). Filed #4827 (dig key: `workflow:` subjects match the wrong issue — 12-22 `[workflow:homelab/CI] ← #4696` (circles); one alert's series share an explained key — feedback-triage hidden behind the oracle series). `IslandIntakeUnruledOld` latched by a deferral that writes no label (oracle-fleet#1197) → ruling 13. GAPS board-sweep-G4: `gh search` with a slashed label returns 0.
 - Evidence files (scratchpad, transient): `ms-verify/{gateway,scan,intake,infra,ci,goals,board-issues,board-lanes}.md`.
+
+## 2026-12-22 ~09:15Z — seat: HA PublicRoute rum fix + Tuya fence read
+
+- meta-state pickup 7 DONE in window `seat-1797930776-8506` (clean check, closed): `kubectl patch xpublicroute ha-mx2gv
+  --type=merge spec.rum="off"` — the composite still stored the pre-#4027 boolean; claim Synced=True/Ready=True within
+  30 s, `ha.teststuff.net` 403 without the client cert / 200 with it. The only XPublicRoute with a stale type (3 read).
+- Tuya read (operator question: what egress do the fenced devices need?): fence drop log on opnsense-nx02 (06:34→11:11
+  local) — gaas/pve/laptop4 retry TCP 443 → `a*.tuyaeu.com` and TCP 8886 → `m*.tuyaeu.com` (Tuya EU cloud API + MQTT/TLS,
+  rotating AWS eu-central-1 IPs); no DNS/NTP drops (DNS to the router passes, NTP rerouted). Plus ~57k harmless
+  255.255.255.255:6667 discovery broadcasts hitting the block rule on opnsense-pve. Kea: .16/.209 hold no lease (unplugged);
+  pve/laptop4 local dps identical to the 12-16 01:07Z frozen readings → the plug-side freeze, not the link. Gaas healthy.
+- 09:24Z window `seat-1797931459-3358` (clean, closed): Tuya fence DNS leg live on both nodes (backup .71 first) +
+  HA gaas package/dashboard deployed + restarted — PR #4835 (armed). DNS-leg readout 15 min on: pve + laptop4 made
+  ZERO cloud attempts (were ~1/5 min each), all 8886 stopped; gaas keeps hammering 443 at 3 fixed IPs (fallback list,
+  faster than before). pve/laptop4 dps still frozen (101.2 W / 9.9 W) — the DNS block does not thaw a running freeze;
+  the real test is a fenced cold boot (laptop4's plug: X250 rides its battery). Gaas duty last 10 d = 59.7 %.
+- ~09:44Z window `seat-1797932639-1793` (closed --force on ONE unrelated alert, `LonghornEngineMoveStalled`, handed to
+  the responder — the box's longhorn upgrade, firing since 07:52Z as MgmtHelmApplyStopped): the "frozen" Tuya plug
+  readings are NOT frozen meters — tinytuya status() = the plug's cached dps, updatedps([18,19,20]) = fresh (232–233 V
+  vs stuck 236–238 V) and HA took the push. tuya_local `force: true` on those dps in smartplugv2_energy (live file
+  patched, 4 entries reloaded) → pve/laptop4 update every 30–60 s again, stale alerts cleared. Codified as an overlay
+  in scripts/ha-tuya-local.sh (+ power-measurements.md §Stale readings) — 2nd commit on #4835. Gaas burner not cycled
+  since 09:29Z (room 21.0 > set 20.0) → integral unobserved, meta-state ⚑.
