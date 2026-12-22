@@ -28,6 +28,18 @@ def trusted(c: dict) -> bool:
     return (c["body"] or "").startswith(DIRECTIVE) and (by_app or c["author_association"] in TRUSTED)
 
 
+def rounds(comments: list) -> int:
+    """The completed rounds the comments hold: one per `stats` event of an `agent-summary` comment, one per other comment that holds `Agent run stats`."""
+    count = 0
+    for c in comments:
+        body = c["body"] or ""
+        if body.startswith(SUMMARY):
+            count += len([1 for kind, _ in events(body) if kind == "stats"])
+        elif STATS in body:
+            count += 1
+    return count
+
+
 def hold(repo: str, n: int, clause: str, comments: list, content: str, source: Callable[[], list] | None = None) -> str | None:
     """The `report` line that replaces the unit of pull request `n` (None: no hold); `content` is the time of its newest content commit, empty without one;
     `source` makes the comments read of the source issue (None: the pull request names none) and raises `LookupError(<what>)` when it is unreadable."""

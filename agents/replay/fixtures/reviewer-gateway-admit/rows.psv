@@ -22,3 +22,6 @@ holder-session-300       |       |       | AGENT_GATEWAY=sessions               
 holder-session-other-bind |       |       | AGENT_GATEWAY=sessions                | holder-session-other-bind |
 holder-session-released  |       |       | AGENT_GATEWAY=sessions                | holder-session-released |
 holder-list-503          |       |       | AGENT_GATEWAY=sessions                | holder-list-503        |
+dispatch-oracle          |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
+holder-session-oracle    |       |       | AGENT_GATEWAY=sessions | holder-session-oracle |
+holder-session-other-stack |       |       | AGENT_GATEWAY=sessions | holder-session-other-stack |
