@@ -3355,3 +3355,22 @@ work and lets a reviewer reject a correct solution solely because its implementa
 Leaving behaviour open would also deprive the reviewer of an independent standard.
 **Consequences:** earlier issues supply evidence only. Scratch probes (ADR-172) stop when the
 deciding question is answered. Required spec rows and literal text requirements stay exact.
+
+### ADR-177 — A build island's queued item is one requirement, and a ride may build it with subagents (2026-12-22)
+**Status:** Accepted.
+**Decision:** [Island intake](../islands/intake/rules/intake.md) step 4 queues up to one whole
+requirement per item on a build island — its tables, rows and the code and tests that prove them.
+A cut is taken only where a part could not be built in one ride, must land separately for master
+to stay correct, or belongs to another requirement that can ride in parallel; parallel parts are
+children of one Goal on its own base, never a serial `blockedBy` chain on master. The platform
+worker ([`.agents/fix.yaml`](../.agents/fix.yaml)) may build a deliverable's independent parts with
+subagents inside its ride and lands them as one branch and one PR. Spec-first stays (ADR-176).
+**Considered:** keeping small slices (rejected: cost per line and serial wall clock); dropping
+spec-first and porting by replay comparison (rejected by the operator: it copies the old bugs).
+**Why:** scan-island rides on #4867/#4858/#4844/#4818 took 3–19 min and 14–28 turns for +135..+260
+lines on claude/sonnet — far under a ride's capacity. Cut one slice per hourly tick, the scan
+decision became a multi-week chain, and every ~150-line slice paid an intake sitting, two lens
+reviews, a ride and two PR reviews.
+**Consequences:** fewer, larger PRs and fewer review passes per line. The specs reviewer's pack
+grows (watch `SpecsReviewPartialRead`). A ride that runs out of budget leaves a resumable branch,
+as today.
