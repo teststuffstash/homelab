@@ -22,9 +22,9 @@ the case holds no such file (`files-unreadable`), page 1 with a `fail` fault. `n
 `report unarmed-major-settling <owner/repo>#<n> pending=<k>` as `settling`, and the line
 `report unarmed-major-noop-ride <owner/repo>#<n>` as `ride changed nothing`. The facts file names no live worker
 and no item session.
-The cases are the directories whose one pull request is an un-armed `major` (the entry's scope); the family's
-`deps-review` and `automerge` directories are the unit's classes the entry does not build yet (SCAN-CLAUSE-PR's `Not
-built` list), and `lane-item` is a dispatch case.
+The cases are the directories whose one pull request is an un-armed `major`; the family's `deps-review` and
+`automerge` directories are classes the entry builds now (SCAN-CLAUSE-PR's armed bumps), and their comparison is not
+made yet (the item that follows), and `lane-item` is a dispatch case.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
 

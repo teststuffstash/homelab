@@ -1,9 +1,11 @@
-"""`unarmed-major` owns an un-armed pull request labelled `major`.
+"""`unarmed-major` owns an un-armed pull request labelled `major`, and an armed `deps-review` or `automerge` bump that no lane can progress.
 
     python -m scan_island.scan.prs.unarmed_major <owner/repo> --facts <file>
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order (the `major` label,
-no auto-merge request, none of `LEFT_OUT`; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
+no auto-merge request, none of `LEFT_OUT`; or an armed bump without `major` that carries `deps-review` or `automerge`, none of
+`LEFT_OUT`, whose head is red — or, for `deps-review`, whose review decision is CHANGES_REQUESTED: the class gate, tested on the
+check reads before the comments read; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
 unit's place, while the pull request carries an unresolved `blocked-on:` marker — `report unarmed-major-blocked-on
 <owner/repo>#<n> <marker>` (`marker.hold`, tested first), or, once five rides are recorded since the newest `arbitrate`
 event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — in the unit's place, while `<k>` checks of the head are in
@@ -37,9 +39,36 @@ RIDES = 5
 LEFT_OUT = {"major/awaiting-human", "agent/error", "agent/arbitrate", "merge-conflict"}
 
 
-def in_scope(pr: dict) -> bool:
+RED_RUNS = {"failure", "timed_out"}
+RED_STATUSES = {"failure", "error"}
+
+
+def bump_class(pr: dict) -> str | None:
+    """The class of a pull request in the clause's scope: `major` (an un-armed `major`), `deps-review` or `automerge` (an armed bump that does not
+    carry `major`; `deps-review` when it carries that label, with or without `automerge`); None for a pull request out of scope."""
     names = {label["name"] for label in pr["labels"]}
-    return "major" in names and pr["autoMergeRequest"] is None and not names & LEFT_OUT
+    if names & LEFT_OUT:
+        return None
+    if "major" in names:
+        return "major" if pr["autoMergeRequest"] is None else None
+    if pr["autoMergeRequest"] is None:
+        return None
+    return "deps-review" if "deps-review" in names else "automerge" if "automerge" in names else None
+
+
+def in_scope(pr: dict) -> bool:
+    return bump_class(pr) is not None
+
+
+def red(checks: tuple[dict, dict]) -> bool:
+    """A head is red when a check run concluded `failure` or `timed_out`, or a status's `state` is `failure` or `error`."""
+    runs, statuses = checks
+    return any(r["conclusion"] in RED_RUNS for r in runs["check_runs"]) or any(s["state"] in RED_STATUSES for s in statuses["statuses"])
+
+
+def class_gate(cls: str, pr: dict, checks: tuple[dict, dict]) -> bool:
+    """The class gate of an armed bump: a `deps-review` bump is the clause's when red or CHANGES_REQUESTED, an `automerge` bump when red."""
+    return red(checks) or (cls == "deps-review" and pr["reviewDecision"] == "CHANGES_REQUESTED")
 
 
 def rides(comments: list) -> int:
@@ -48,16 +77,23 @@ def rides(comments: list) -> int:
     return sum(1 for c in comments if c["created_at"] > since and any(m["clause"] == NAME for m in state_fps([c["body"] or ""])))
 
 
-def decide(repo: str, pr: dict) -> str:
-    """The one line for a pull request in scope; raises `LookupError(<what>)` when the comments read, the check runs read or the status read is unreadable."""
+def decide(repo: str, pr: dict) -> str | None:
+    """The one line for a pull request in scope (None: an armed bump the class gate does not pass); raises `LookupError(<what>)` when the comments
+    read, the check runs read or the status read is unreadable."""
     n = pr["number"]
+    checks = None
+    cls = bump_class(pr)
+    if cls != "major":
+        checks = currency.checks_read(repo, pr["headRefOid"])
+        if not class_gate(cls, pr, checks):
+            return None
     comments = marker.read(repo, n)
     held = marker.hold(repo, n, NAME, comments)
     if held:
         return held
     if rides(comments) >= RIDES:
         return f"report {NAME}-rides-exhausted {repo}#{n}"
-    checks = currency.checks_read(repo, pr["headRefOid"])
+    checks = checks or currency.checks_read(repo, pr["headRefOid"])
     pending = currency.settling(checks, time.time())
     if pending:
         return f"report {NAME}-settling {repo}#{n} pending={pending}"
@@ -101,7 +137,8 @@ def main(argv: list[str]) -> int:
             print(f"UNREADABLE: {repo}#{pr['number']} {e}", file=sys.stderr)
             rc = 4
             continue
-        print(line)
+        if line is not None:
+            print(line)
     return rc
 
 

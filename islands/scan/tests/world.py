@@ -179,13 +179,25 @@ class World:
         parent[path[-1]] = copy.deepcopy(value)  # type: ignore[index]
         return self
 
-    def add(self, file: str, list_path: Path_, copy_of: int, changes: dict[Path_, object] | None = None) -> World:
-        """Append a copy of a recorded element of the same list, then apply value overrides to the copy."""
+    def add(
+        self, file: str, list_path: Path_, copy_of: int, changes: dict[Path_, object] | None = None, *, source: str | None = None
+    ) -> World:
+        """Append a copy of a recorded element of the same list, then apply value overrides to the copy.
+
+        `source` names the answer file of the same read of another item of the world (as `worlds/README.md` allows, where the
+        world records a list empty): the element copied is `copy_of` of the list at `list_path` in that file, as this case has overridden it.
+        The list in `file` may be the whole answer (`list_path` `()`) and may be recorded empty."""
         data = self._answer(file)
         items = _walk(data, list_path, file)
         if not isinstance(items, list):
             raise OverrideRefused(f"{file}:{list(list_path)} is not a list")
-        items.append(copy.deepcopy(_walk(items, (copy_of,), file)))
+        if source is None:
+            origin = items
+        else:
+            origin = _walk(self._answer(source), list_path, source)
+            if not isinstance(origin, list):
+                raise OverrideRefused(f"{source}:{list(list_path)} is not a list")
+        items.append(copy.deepcopy(_walk(origin, (copy_of,), source or file)))
         for sub, value in (changes or {}).items():
             self.set(file, (*list_path, len(items) - 1, *sub), value)
         return self
