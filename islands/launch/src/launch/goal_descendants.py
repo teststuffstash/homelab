@@ -4,7 +4,8 @@
 `walk_descendants(goal_key, read)` walks the sub-issues of the goal level by level and answers a
 `Descendants`: the descendants in the page's order (by `<o>/<r>`, then by number as a whole number),
 each as `goal_children.Descendant` with no ledger entry, and whether a sub-issue read failed — the
-two things `count_children` takes, so the answer feeds the gate unchanged. `read(call)` answers the
+two things `count_children` takes, so the answer feeds the gate unchanged. A failed read of the goal's own sub-issues instead answers a
+`deferral` (exit 0 and the page's line) and no descendant: the gate is not called. `read(call)` answers the
 parsed JSON of one sub-issue read (`GET /repos/<owner>/<repo>/issues/<k>/sub_issues`) and raises
 when the call gets no answer. The module makes no read of its own, reads no environment variable,
 prints nothing and ends no process.
@@ -33,9 +34,26 @@ def sub_issues_call(repo: str, n: int) -> str:
 
 
 @dataclass(frozen=True)
+class Deferral:
+    """The dispatch defers: the exit code and the stderr line the page gives."""
+
+    rc: int
+    line: str
+
+
+@dataclass(frozen=True)
 class Descendants:
     descendants: tuple[Descendant, ...]
     descendant_failed: bool
+    deferral: Deferral | None = None  # set when the goal's own sub-issue read failed; the gate is not called
+
+
+def deferral_of(call: str) -> Deferral:
+    return Deferral(
+        0,
+        f"→ dispatch deferred — goal sub-issues unreadable ({call}), "
+        "cannot sum the goal's spend — the next pass retries",
+    )
 
 
 class _ReadFailed(Exception):
@@ -72,13 +90,17 @@ def walk_descendants(goal_key: str, read: Callable[[str], Any]) -> Descendants:
     seen = {goal_key}
     given: dict[str, Descendant] = {}
     failed = False
-    level = [(m.group(1), int(m.group(2)))]
+    root = (m.group(1), int(m.group(2)))
+    level = [root]
     for _ in range(MAX_LEVELS + 1):
         nxt: list[tuple[str, int]] = []
         for repo, n in level:
+            call = sub_issues_call(repo, n)
             try:
-                items = _items(read(sub_issues_call(repo, n)))
+                items = _items(read(call))
             except Exception:
+                if (repo, n) == root:
+                    return Descendants((), False, deferral_of(call))
                 failed = True
                 continue
             for r, k, closed, labels in items:

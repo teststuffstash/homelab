@@ -5,7 +5,8 @@ description: >
   idle, watch every item for a stall against a deadline, re-rule the island's own waits with
   subagents, and keep a per-wake log for later analysis. Use on "/island-drive <island>", "watch over
   the <island> island build", "leave it running on the scan island", "nightly island session".
-  The successor of meta-coordinate for island work; meta-coordinate stays for the stack loops.
+  The drive also owns each member's switch-over (shadow, flip, watch) and reads every odd loop event,
+  on any island, as a possible loop fault. The successor of meta-coordinate for island work; meta-coordinate stays for the stack loops.
 ---
 
 # island-drive — one island, fed and watched until it ships
@@ -17,7 +18,8 @@ An [island drive](../../../docs/glossary.md) is a seat session that owns ONE isl
 a bounded stretch: it does not build, review or decide — workers build, the bots review,
 [island intake](../intake/SKILL.md) sittings decide. The drive's three jobs are **feed** (the
 island always has work queued), **watch** (no item sits past its deadline unexamined) and
-**record** (every wake, act and stall is one log line). Everything it knows is re-read from
+**record** (every wake, act and stall is one log line) — plus the island's **switch-overs** and a
+**loop-fault watch** (the two sections below §Sittings). Everything it knows is re-read from
 durable state each wake; nothing rides on session memory.
 
 **Reads the island only**: `islands/<island>/README.md`, `docs/intake/<island>.md`,
@@ -37,7 +39,8 @@ question — the point of an island is that no read-everything step exists.
 - **Approve an island PR parked on a codeowner path** — the full read first (body, every review's
   full body, the diff of every non-fixture file) — when it is bot-approved and green and its
   failure is undone by a revert PR. A switch-over PR additionally needs the member's replay
-  comparison complete, and the old member left callable behind one flag.
+  comparison complete, its shadow leg read (§Switch-over coordinator), and the old member left
+  callable behind one flag. The revert of a flip is always the drive's to make.
 - **Not the drive's**: other islands' items and stack repos (count them, never decide them);
   credentials, egress, `.github/workflows/**`, CODEOWNERS, `.agents/review.md`; anything a revert
   PR does not undo. Those are logged as `park` and left for the operator.
@@ -53,8 +56,9 @@ question — the point of an island is that no read-everything step exists.
    bootstrap re-orders the night around the cork.
 4. Arm two persistent Monitors, no more:
    - `bash agents/meta-events.sh` — parks, new issues, seat PRs, alerts (edge-triggered).
-   - the heartbeat: `while true; do sleep 3000; echo "DRIVE-HEARTBEAT"; done` — 50 minutes, inside
-     the 1-hour prompt-cache window, so a quiet night never re-reads the context uncached.
+   - the heartbeat: `while true; do sleep 1500; echo "DRIVE-HEARTBEAT"; done` — 25 minutes. The
+     harness caps a Monitor at 30 minutes, so both Monitors expire: re-arm each on its expiry
+     (the wake that sees the expiry runs as a heartbeat wake).
 5. Log `start` with the island, the brief's target for the night, and the caps as deployed
    (`REPO_MAX_WIP`, `REPO_PR_CAP`, the gateway's `rails.anthropic.max_sessions`) — read, not remembered.
 
@@ -104,6 +108,61 @@ Then `devbox run ring platform`. A sitting takes ≤ 3 `queue` outcomes; more in
 sitting (a second part), not a bigger one. A lacked fact that the sitting reports is a facts-file
 PR the same wake (small, armed, `pr-wait` in the background).
 
+## Switch-over coordinator
+
+The drive OWNS each member's (and each scan clause's) path to production — the operator's
+2026-11-29 ruling: switch over rough, polish on production data. Three legs, in order; each is a
+log record, and none is skipped because the comparison was clean.
+
+1. **Shadow.** The new code runs beside the old on the LIVE board and writes nothing; its output
+   is compared with the old member's on the same read. How: the member's entry point under
+   `islands/scan/bin/` in a shadow (report-only) mode, run by the drive each wake, against the old
+   member's own report (the scan: `agents/coordinator-scan.sh <stack>` without `--spawn`). Each
+   wake is a `shadow` record: member, both outputs' paths, `match` or the differences, each
+   ruled `spec` / `old` / `new` as the replay comparison rules them. A `new` that is wrong goes
+   to the island's intake as a child of the member's Goal, never a hand patch. **No shadow mode
+   for a member yet?** The drive files it as that member's next child (a sitting input), not a
+   seat-built harness.
+2. **Flip.** One PR that changes the default — the line `SCAN_ISLAND_FALLBACK_DEFAULT` in
+   `islands/scan/bin/member.sh`, or the member's caller line (`agents/**`, the Composition: a
+   codeowner path). The drive may approve it under §What the drive may do alone once it is
+   bot-approved, green and revertable, and the shadow leg has shown every difference ruled over
+   the brief's minimum of wakes. Log `flip` (pr, member, merge sha, the shadow records it rests on).
+3. **Watch.** For N hours after the merge reaches the pods (the brief names N per member; 24
+   when it names none): `ScanIslandMemberErred{member=<name>}` and the member's own report
+   (`scan_island_member_*`, the old member's belts it replaces). An `expect` record opens the
+   watch (event: no erred series and no new stall class, deadline: merge + N). **Revert** =
+   `SCAN_ISLAND_FALLBACK`: the caller's variable where it has one (at once), else a one-line PR
+   of the default — log `revert` (member, trigger, evidence path, PR), then the fault goes
+   through §Loop-fault watch. A watch that ends clean closes the member's switch-over leg.
+
+One member flips at a time; a second flip waits for the first watch to close.
+
+## Loop-fault watch
+
+Modelled on meta-coordinate's anti-stall discipline: the drive is the loop's reader, not only
+this island's feeder.
+
+- **Every odd event is a possible LOOP fault** — a stall, an odd ride outcome (a strike, a stop
+  with no PR, a PR outside its `Touches`, a rework round), a review bounce (CHANGES_REQUESTED,
+  a dismissed approval, a reviewer standing aside), an intake decision (a park, a re-ask, a
+  ruling a re-rule flips) — on ANY island, from `meta-events` and the island boards. Other
+  islands are counted and read, never decided.
+- **The question**: would the loop, working as designed, have produced this? Yes → an instance;
+  its `stall` record suffices. No or unsure → read the machine's own evidence (the scan log's
+  hold line, the stop report, the review body in full, the intake comment) until the cause is
+  named or the read is logged as inconclusive.
+- **A confirmed fault** is a `loopfault` record and its fix through the right lane: an island's
+  own item → a `text:` input to that island's intake (its sitting decides); a platform fix → a
+  seat PR; a skill gap → `../GAPS.md`. A fault in an old member the island replaces is also
+  checked against the new member's page: a row that would carry it, or a gap to file.
+- **Never a hand-edit of the instance presented as the fix.** A hand edit may un-wedge the
+  item; the `loopfault` record names the class fix and its id, or says none exists yet.
+- **Same class seen again** → extend the first record's `class`, never a new one; a second
+  sighting makes the fix this wake's work.
+- **Throughput on every heartbeat**: `bash agents/meta-throughput.sh` — a `THROUGHPUT-STALL` is
+  a loop fault until shown otherwise, whatever this island's own board says.
+
 ## The log
 
 `bash .claude/skills/island-drive/log.sh <island> <kind> key=value…` appends one JSON line to
@@ -119,6 +178,10 @@ its item and carries the evidence path, never a bare verdict.
 | `expect` | a wait started | `item`, `event`, `deadline` (UTC) |
 | `feed` / `rerule` | a sitting finished | `inputs`, `outcomes`, `report` (path), `tokens` (the subagents' sum) |
 | `approve` / `park` | a codeowner-path PR read | `pr`, `why`, for a park: whose it is |
+| `shadow` | each shadow-leg run | `member`, `new` / `old` (output paths), `result` (`match` or the differences, each ruled) |
+| `flip` | a switch-over PR merged | `member`, `pr`, `sha`, `shadow` (the records it rests on) |
+| `revert` | a flip undone | `member`, `trigger`, `evidence`, `via` (variable or PR) |
+| `loopfault` | a confirmed loop fault, any island | `island`, `item`, `event`, `cause`, `class`, `lane`, `fix` (id, or `none yet`) |
 | `error` | a probe failed, a tool refused, a subagent died | `what`, `output` (the first line) |
 | `wake` | end of every wake | `n`, `did`, `open_expects` |
 
