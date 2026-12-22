@@ -397,7 +397,6 @@ is stale, so it cannot drift the way the prose register did.
 | `issue-body/issue-body` | suite | - | `-` | - |
 | `issue-derivation` | suite | - | `-` | - |
 | `item-class-batch/item-class-batch` | actions | - | `agents/coordinator-scan.sh` | - |
-| `item-class-batch/new-member` | actions | - | `agents/coordinator-scan.sh` | - |
 | `item-class/item-class` | actions | - | `agents/coordinator-scan.sh` | - |
 | `janitor-run-cmd-surfaces` | table | - | `agents/coordinator-session.sh` | - |
 | `label-write-lint` | suite | - | `-` | - |
@@ -629,7 +628,9 @@ is stale, so it cannot drift the way the prose register did.
 | `scan-guarded` | table | - | `agents/coordinator-scan.sh` | - |
 | `scan-lane-walk` | table | - | `agents/coordinator-scan.sh` | IL-T05 |
 | `scan-phase-marker/scan-phase-marker` | actions | - | `agents/coordinator-scan.sh` | - |
-| `scan-reads-ok` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/fallback-board` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/new-member` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/read-sites` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-touches-footprint-hold/scan-touches-footprint-hold` | actions | - | `agents/touches-check.sh` | - |
 | `scan-wedge-alert/scan-wedge-alert` | suite | - | `-` | - |
 | `session-atomic-gate/session-atomic-gate` | actions | - | `agents/coordinator-session.sh` | - |

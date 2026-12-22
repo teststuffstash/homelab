@@ -1,7 +1,7 @@
 # homelab#4768 — the new member (scan_island_impl = new): a pass with no row whose reads all
 # succeeded calls `scan_island_signals board --reads-ok`; a failed read calls no `--reads-ok`.
 # The extracted block defines neither scan_island_impl nor scan_island_signals, so the bridge does.
-name: item-class-batch-new-member
+name: scan-reads-ok-new-member
 mode: actions
 source: agents/coordinator-scan.sh
 parts:

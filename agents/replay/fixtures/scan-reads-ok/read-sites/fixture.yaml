@@ -3,7 +3,7 @@
 # (i) one of two repos has a failed `gh issue list`, or a failed `gh pr list`; (ii) no repo was read;
 # (iii) the flush before `exit $dispatch_rc` after every read succeeded. A control case (both repos
 # ok, final flush) DOES call `board --reads-ok`, so the cases are not vacuous.
-name: scan-reads-ok
+name: scan-reads-ok-read-sites
 mode: actions
 source: agents/coordinator-scan.sh
 parts:
