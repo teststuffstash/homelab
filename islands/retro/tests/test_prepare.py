@@ -27,7 +27,7 @@ IDS = FINDINGS[1:]
 # the cells of the table's rows, as the page writes them (world first)
 ROWS = [
     pytest.param("—", "platform", "—", ALL, "no", "no", "start", "—", "—", "frozen", KEY, "r1", "—", "1", "—", "0", id="a ledger-guarded run freezes the window's bundle"),
-    pytest.param("—", "platform", "—", "(invalid)", "yes", "no", "start", "—", "—", "held", "—", "—", "—", "—", "—", "—", id="a retry reuses the frozen bundle"),
+    pytest.param("—", "platform", "—", "(invalid)", "yes", "no", "start", "—", "—", "held", "—", "—", "—", "—", "—", "—", id="⚖ a retry returns the value the window's key holds"),
     pytest.param("—", "platform", "—", "2026-09-27T23:30:00Z", "no", "no", "start", "—", "—", "refused", "—", "—", "—", "—", "—", "—", id="coverage short of the cutoff refuses"),
     pytest.param("—", "platform", "—", "—", "no", "no", "start", "—", "—", "refused", "—", "—", "—", "—", "—", "—", id="⚖ no activity state refuses"),
     pytest.param("—", "platform", "—", "(invalid)", "no", "no", "start", "—", "—", "refused", "—", "—", "—", "—", "—", "—", id="⚖ an activity state with no `collected_until` refuses"),
