@@ -25,6 +25,9 @@ the case holds no such file (`files-unreadable`), page 1 with a `fail` fault. `n
 and no item session.
 The cases are the directories whose one pull request is an un-armed `major` or an armed `deps-review` / `automerge`
 bump (22); `lane-item` is a dispatch case: it holds no pull request the entry decides.
+A `unit` decision names the class: `unit` for no class, `unit deps-review` or `unit automerge` — on the old side from the
+`OUT LANE <repo>:pr-<n>:<class>` line (`<repo>` the case's `IN_REPO`, as for the unit), on the new side from the token
+`bump-class=<class>` that ends the line.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
 
@@ -141,7 +144,9 @@ def old_decision(case: Case, stream: bytes) -> str | None:
     repo = re.findall(r"^  - IN_REPO=(\S+)$", (case.dir / "fixture.yaml").read_text("utf-8"), re.M)[0]
     pre = f"OUT ORPHAN [{repo}] "
     if f"OUT UNIT unarmed-major|{repo}|pr-{n}" in lines:
-        return "unit"
+        lane = re.compile(rf"OUT LANE {re.escape(repo)}:pr-{n}:(deps-review|automerge)")
+        classes = [m[1] for m in map(lane.fullmatch, lines) if m]
+        return f"unit {classes[0]}" if classes else "unit"
     for start, decision in OLD_LINES:
         if any(ln.startswith(pre + start.format(n=n)) for ln in lines):
             return decision
@@ -301,8 +306,8 @@ def new_decision(case: Case, run) -> str | None:
         return "no line"
     if re.fullmatch(rf"report unarmed-major-debounced {re.escape(REPO)}#{n} [0-9a-f]{{12}}\n", out):
         return "debounced"
-    if re.fullmatch(rf"unit unarmed-major\|homelab\|pr-{n} \S+\n", out):
-        return "unit"
+    if m := re.fullmatch(rf"unit unarmed-major\|homelab\|pr-{n} \S+(?: bump-class=(deps-review|automerge))?\n", out):
+        return f"unit {m[1]}" if m[1] else "unit"
     if re.fullmatch(rf"report unarmed-major-settling {re.escape(REPO)}#{n} pending=[1-9][0-9]*\n", out):
         return "settling"
     if out == f"report unarmed-major-rides-exhausted {REPO}#{n}\n":

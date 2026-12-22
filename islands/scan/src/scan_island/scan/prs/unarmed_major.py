@@ -5,7 +5,7 @@
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order (the `major` label,
 no auto-merge request, none of `LEFT_OUT`; or an armed bump without `major` that carries `deps-review` or `automerge`, none of
 `LEFT_OUT`, whose head is red or, for `automerge`, that is stale (newest time 86400 seconds or more old; `stale`) — or, for `deps-review`, whose review decision is CHANGES_REQUESTED: the class gate, tested on the
-check reads before the comments read; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
+check reads before the comments read; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>` (an armed bump's line ends in one more token, `bump-class=<class>`, `<class>` being `deps-review` or `automerge`), or — in the
 unit's place, while the pull request carries an unresolved `blocked-on:` marker — `report unarmed-major-blocked-on
 <owner/repo>#<n> <marker>` (`marker.hold`, tested first), or, once five rides are recorded since the newest `arbitrate`
 event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — in the unit's place, while `<k>` checks of the head are in
@@ -143,7 +143,8 @@ def decide(repo: str, pr: dict) -> str | None:
         if age is not None and age >= currency.NOOP_S:
             return f"report {NAME}-noop-ride {repo}#{n}"
         return gate
-    return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
+    token = "" if cls == "major" else f" bump-class={cls}"
+    return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}{token}"
 
 
 def main(argv: list[str]) -> int:
