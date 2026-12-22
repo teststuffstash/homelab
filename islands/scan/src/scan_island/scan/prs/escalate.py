@@ -12,6 +12,12 @@ with the marker when the read holds none. Prints `report <clause>-arbitrated <ow
 `report <clause>-arbitrate-failed <owner/repo>#<n>` when the label add is refused (no event is written then),
 `<clause>` being `changes-requested`, `unarmed-major` or `ci-red`, the clause of the line acted on.
 A comments read that fails prints `UNREADABLE: …` on standard error, issues no write, and the exit is 4 at the end.
+
+It also acts on a line that is, whole, `report arbitrate-ruled <owner/repo>#<n>` (the `arbitrate` entry's: a ruling by an App answers the ride): it makes
+the comments read and the events read of the pull request, and when the newest `labeled` event of `agent/arbitrate` is older than the newest ruling by
+an App that carries no `blocked-on:` line it removes the label (`gh api -X DELETE repos/<owner/repo>/issues/<n>/labels/agent%2Farbitrate`) and prints
+`report arbitrate-released <owner/repo>#<n>`; a label event as late as the ruling (an escalation labelled it again) writes nothing. A read or the remove that
+fails writes nothing more, prints nothing on standard output and one warning on standard error, and the exit stays 0: the next pass retries.
 """
 
 from __future__ import annotations
@@ -20,10 +26,12 @@ import argparse
 import datetime as dt
 import re
 import sys
+from urllib.parse import quote
 
 from ... import gh, renovate, review_reflex
 from ...grammar import SUMMARY
 from ...strict import Nullable
+from . import arbitrate
 
 LABEL = "agent/arbitrate"
 COMMENTS = [{"id": int, "body": Nullable(str)}]
@@ -69,13 +77,47 @@ def escalate(repo: str, n: int, kind: str = "changes-requested-noop-round") -> s
     return f"report {clause}-arbitrated {repo}#{n}"
 
 
+EVENTS = [{"event": str, "created_at": str}]
+RULED = "report arbitrate-ruled"
+
+
+def release(repo: str, n: int) -> str | None:
+    """The line that reports the release of pull request `n`, whose `arbitrate-ruled` line is acted on; None, with one warning, when nothing is written or a read or the remove fails."""
+    comments = renovate.read("api", f"repos/{repo}/issues/{n}/comments?per_page=100", shape=[{"body": Nullable(str), "created_at": str, "user": Nullable({"type": str})}])
+    if comments is None:
+        _warn(repo, f"the comments read of #{n} cannot be read — {LABEL} stays")
+        return None
+    at = arbitrate.ruling(comments)
+    if at is None:
+        return None
+    found = renovate.read("api", "--paginate", f"repos/{repo}/issues/{n}/events?per_page=100", shape=EVENTS)
+    if found is None:
+        _warn(repo, f"the events read of #{n} cannot be read — {LABEL} stays")
+        return None
+    labelled = max((e["created_at"] for e in found if e["event"] == "labeled" and (e.get("label") or {}).get("name") == LABEL), default="")
+    if not labelled or labelled >= at:
+        return None
+    removed = gh.run("api", "-X", "DELETE", f"repos/{repo}/issues/{n}/labels/{quote(LABEL, safe='')}")
+    if removed.returncode:
+        _warn(repo, f"could not remove {LABEL} from #{n} — {removed.stderr.strip() or 'gh gave no output'}")
+        return None
+    return f"report arbitrate-released {repo}#{n}"
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.prs.escalate")
     ap.add_argument("repo")
     repo = ap.parse_args(argv).repo
     acted = re.compile(rf"report ({'|'.join(KINDS)}) {re.escape(repo)}#([0-9]+)")
     rc = 0
+    ruled = re.compile(rf"{RULED} {re.escape(repo)}#([0-9]+)")
     for text in sys.stdin.read().splitlines():
+        r = ruled.fullmatch(text)
+        if r:
+            line = release(repo, int(r[1]))
+            if line:
+                print(line)
+            continue
         m = acted.fullmatch(text)
         if not m:
             continue

@@ -37,8 +37,8 @@ SETTLE_S = 1800  # a check in flight holds an `unarmed-major` unit while it is y
 NOOP_S = 86400  # an `unarmed-major` ride changed nothing once its marker's comment is this old over an equal fingerprint, in seconds
 
 
-def fingerprint(repo: str, pr: dict) -> str:
-    """The state fingerprint of an open-list entry, 12 hex characters; raises `LookupError(<what>)` when a read of its head's checks is unreadable."""
+def fingerprint(repo: str, pr: dict, head: str | None = None) -> str:
+    """The state fingerprint of an open-list entry, 12 hex characters; `head` is the commit it names (the entry's `headRefOid` unless given); raises `LookupError(<what>)` when a read of its head's checks is unreadable."""
     oid = pr["headRefOid"]
     runs = renovate.read("api", f"repos/{repo}/commits/{oid}/check-runs?per_page=100", shape=renovate.CHECK_RUNS_READ)
     if runs is None:
@@ -49,8 +49,19 @@ def fingerprint(repo: str, pr: dict) -> str:
     checks = [f"{r['name']}={'PENDING' if r['conclusion'] is None else r['conclusion'].upper()}" for r in runs["check_runs"]]
     checks += [f"{s['context']}={s['state'].upper()}" for s in statuses["statuses"]]
     verdict = max((r["submittedAt"] for r in pr["reviews"] if r["state"] in VERDICTS), default="")
-    state = f"head={oid}|review={pr['reviewDecision']}|checks={','.join(sorted(checks))}|verdict={verdict}"
+    state = f"head={head or oid}|review={pr['reviewDecision']}|checks={','.join(sorted(checks))}|verdict={verdict}"
     return hashlib.sha256(state.encode()).hexdigest()[:12]
+
+
+def arbitrate_fingerprint(repo: str, pr: dict) -> str:
+    """The `arbitrate` entry's state fingerprint: the glossary's (`fingerprint`, no check's start time) whose `head` is the newest commit that is no
+    merge — the PR view of `commits` with the pull-commits read's parents, as the old member folds it (an updater's merge of the base is no state a
+    ride reads); the head's own when the view holds no commit that is no merge. Raises `LookupError(<what>)` when a read is unreadable."""
+    probe = renovate.commit_probe(repo, pr["number"], "commits", renovate.COMMIT_PROBE)
+    if probe is None:
+        raise LookupError("the commits read")
+    newest = [c["oid"] for c in probe["commits"] if not c["merge"]]
+    return fingerprint(repo, pr, newest[-1] if newest else None)
 
 
 def content_id(repo: str, n: int) -> str | None:
