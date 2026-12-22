@@ -1,18 +1,25 @@
 # Behaviour fixture for ArgoLockPlaneWedged (FU-198 — the lock-plane belt the 2026-08-31 incident
-# asked for, with the discriminator the 2026-09-12 instance demanded).
+# asked for, with the discriminator the 2026-09-12 instance demanded and the count floor the
+# 2026-12-22 instance proved wrong; docs/incidents/2026-08-31-argo-semaphore-leak.md).
 #
 #   devbox run -- promtool test rules argocd/resources/argo-workflows-alerts/lock-plane-wedged.promtool-test
 #
+# THE CONTRACT (the rule's header comment): the `subscription-capacity/claude` semaphore has waiters
+# (`argo_workflows_locks_pending` > 0) while it has free slots (`argo_workflows_locks_held` < the
+# ConfigMap's 15) — or holds all 15 with zero anthropic-rail gateway sessions — and the rail is not
+# latched (gateway window utilization < the policy's 0.95), for 30m.
+#
 # WHAT IS BEING PINNED:
-#   1. THE WEDGE FIRES: waiters piled up (Pending ≥ 10) while the proxy's server-side pool has FREE
-#      slots (running < max) and no rail is latched — the 2026-08-31 and 2026-09-15 shape (case 1).
-#   2. THE LATCH IS NOT A WEDGE: the same Pending pile with `dispatch_limited` = 1 stays quiet —
-#      the 2026-09-12 instance, where five latched respond-* held their locks across Argo's retry
-#      backoff by design and a controller restart would have fixed nothing (case 2).
-#   3. A FULL POOL IS NOT A WEDGE: Pending high while running == max is a busy day — the queue is
-#      the semaphore doing its job (case 3).
-#   4. BELOW THE THRESHOLD stays quiet (case 4); and `for: 30m` rides out a short pile-up that
-#      drains (case 1's early eval).
+#   1. THE 2026-12-22 HEAD-OF-LINE BLOCK FIRES: 8 waiters, 1 of 15 held, utilization 0.6 — under the
+#      old Pending >= 10 floor; and `for: 30m` holds it quiet at 20m (case 1).
+#   2. THE LATCH IS NOT A WEDGE: all 15 held by latched holders, zero sessions, utilization 0.96 —
+#      the 2026-09-12 shape, quiet even though the phantom-full leg is true (case 2).
+#   3. A FULL POOL IS NOT A WEDGE: waiters behind 15 holders with live sessions (case 3).
+#   4. A SHORT BURST stays quiet: waiters for 10 min that drain (case 4).
+#   5. THE PHANTOM-FULL SHAPE FIRES: 15 "held", zero sessions, not latched — 2026-08-31 (case 5).
+#   6. NO UTILIZATION READING counts as not latched — the 5h window has no series today, and a
+#      missing 7d reading must not silence the belt (case 6).
+#   7. ANOTHER LOCK'S WAITERS do not count: the sitting mutex queued, the claude semaphore not (case 7).
 #
 # CLOCK: promtool starts at 0, one sample per minute; `for: 30m` fires at 30m, evals at 45m.
 rule_files:
@@ -21,20 +28,18 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  # ── 1. THE FIRE ARM — waiters, idle pool, not latched ────────────────────────────────────────
+  # ── 1. THE 2026-12-22 SHAPE — 8 waiters, 1 of 15 held, not latched ───────────────────────────
   - interval: 1m
-    name: "pending waiters with free slots and no latch fire after 30m"
+    name: "waiters behind free slots with no latch fire after 30m, below the old count floor"
     input_series:
-      - series: 'argo_workflows_gauge{job="argo-workflows-workflow-controller",namespace="argo",phase="Pending"}'
-        values: "20+2x60"
-      - series: 'argo_workflows_gauge{job="argo-workflows-workflow-controller",namespace="argo",phase="Running"}'
-        values: "2+0x60"
-      - series: 'anthropic_subscription_semaphore_running{job="openrouter-proxy",namespace="agent-egress"}'
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "8+0x60"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
         values: "1+0x60"
-      - series: 'anthropic_subscription_semaphore_max{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "5+0x60"
-      - series: 'anthropic_subscription_dispatch_limited{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "0+0x60"
+      - series: 'gateway_sessions_active{job="agent-gateway",rail="anthropic"}'
+        values: "3+0x60"
+      - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
+        values: "0.6+0x60"
     alert_rule_test:
       - eval_time: 20m
         alertname: ArgoLockPlaneWedged
@@ -48,52 +53,112 @@ tests:
               triage: dig
             exp_annotations: {}
 
-  # ── 2. THE LATCH — same pile, both rails latched: expected, quiet ────────────────────────────
+  # ── 2. THE LATCH — holders keep their slots across retry backoff, no sessions: quiet ─────────
   - interval: 1m
-    name: "a latched fleet queues by design and stays quiet"
+    name: "a latched rail queues by design and stays quiet"
     input_series:
-      - series: 'argo_workflows_gauge{job="argo-workflows-workflow-controller",namespace="argo",phase="Pending"}'
-        values: "20+0x60"
-      - series: 'anthropic_subscription_semaphore_running{job="openrouter-proxy",namespace="agent-egress"}'
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "8+0x60"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "15+0x60"
+      - series: 'gateway_sessions_active{job="agent-gateway",rail="anthropic"}'
         values: "0+0x60"
-      - series: 'anthropic_subscription_semaphore_max{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "5+0x60"
-      - series: 'anthropic_subscription_dispatch_limited{job="openrouter-proxy",namespace="agent-egress"}'
+      - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
+        values: "0.96+0x60"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: ArgoLockPlaneWedged
+        exp_alerts: []
+
+  # ── 3. A FULL POOL — 15 real holders with sessions, a queue behind them: a busy day ──────────
+  - interval: 1m
+    name: "waiters behind a full pool are the semaphore working"
+    input_series:
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "8+0x60"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "15+0x60"
+      - series: 'gateway_sessions_active{job="agent-gateway",rail="anthropic"}'
+        values: "12+0x60"
+      - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
+        values: "0.6+0x60"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: ArgoLockPlaneWedged
+        exp_alerts: []
+
+  # ── 4. A SHORT BURST — 3 waiters for 10 min, then drained ────────────────────────────────────
+  - interval: 1m
+    name: "waiters that drain inside the for window stay quiet"
+    input_series:
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "3x10 0x49"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "1+0x60"
+      - series: 'gateway_sessions_active{job="agent-gateway",rail="anthropic"}'
+        values: "3+0x60"
+      - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
+        values: "0.6+0x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ArgoLockPlaneWedged
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: ArgoLockPlaneWedged
+        exp_alerts: []
+
+  # ── 5. THE PHANTOM-FULL SHAPE — 15 "held" on an empty pool, not latched ──────────────────────
+  - interval: 1m
+    name: "a full count with no gateway session and no latch fires"
+    input_series:
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "8+0x60"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "15+0x60"
+      - series: 'gateway_sessions_active{job="agent-gateway",rail="anthropic"}'
+        values: "0+0x60"
+      - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
+        values: "0.6+0x60"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: ArgoLockPlaneWedged
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+            exp_annotations: {}
+
+  # ── 6. NO UTILIZATION READING — not latched, the belt stays armed ────────────────────────────
+  - interval: 1m
+    name: "a missing utilization reading does not silence the belt"
+    input_series:
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "8+0x60"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
         values: "1+0x60"
     alert_rule_test:
       - eval_time: 45m
         alertname: ArgoLockPlaneWedged
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+            exp_annotations: {}
 
-  # ── 3. A FULL POOL — five real sessions, a queue behind them: a busy day, quiet ──────────────
+  # ── 7. ANOTHER LOCK'S QUEUE — the sitting mutex has waiters, the claude semaphore none ───────
   - interval: 1m
-    name: "pending behind a full pool is the semaphore working"
+    name: "waiters on another lock do not count"
     input_series:
-      - series: 'argo_workflows_gauge{job="argo-workflows-workflow-controller",namespace="argo",phase="Pending"}'
-        values: "20+0x60"
-      - series: 'anthropic_subscription_semaphore_running{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "5+0x60"
-      - series: 'anthropic_subscription_semaphore_max{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "5+0x60"
-      - series: 'anthropic_subscription_dispatch_limited{job="openrouter-proxy",namespace="agent-egress"}'
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="island-intake-sitting",type="mutex"}'
+        values: "2+0x60"
+      - series: 'argo_workflows_locks_pending{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
         values: "0+0x60"
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: ArgoLockPlaneWedged
-        exp_alerts: []
-
-  # ── 4. BELOW THE THRESHOLD ───────────────────────────────────────────────────────────────────
-  - interval: 1m
-    name: "a handful of waiters with an idle pool is not yet a wedge"
-    input_series:
-      - series: 'argo_workflows_gauge{job="argo-workflows-workflow-controller",namespace="argo",phase="Pending"}'
-        values: "4+0x60"
-      - series: 'anthropic_subscription_semaphore_running{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "0+0x60"
-      - series: 'anthropic_subscription_semaphore_max{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "5+0x60"
-      - series: 'anthropic_subscription_dispatch_limited{job="openrouter-proxy",namespace="agent-egress"}'
-        values: "0+0x60"
+      - series: 'argo_workflows_locks_held{job="argo-workflows-workflow-controller",exported_namespace="agent-coordinator",lock_name="subscription-capacity/claude",type="semaphore"}'
+        values: "1+0x60"
+      - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
+        values: "0.6+0x60"
     alert_rule_test:
       - eval_time: 45m
         alertname: ArgoLockPlaneWedged

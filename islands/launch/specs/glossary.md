@@ -57,6 +57,10 @@ A ride that does not start because a read it needs failed or capacity is not the
 retries. Distinct from a refusal: nothing about the issue is wrong. The two exit conventions for it
 are [LAUNCH-DISPATCH-EXIT](dispatch.md#launch-dispatch-exit)'s ⚖ row.
 
+## goal step
+
+The part of a pre-flight that asks whether the dispatched issue's goal can still pay for it: the walk to the goal, the read of the goal's labels and `Budget:`, the walk of its descendants, the ledger read, the gate and the refusal comment, made in one order — [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget).
+
 ## context bundle
 
 The files under `/work/context/` in the pod: `index.txt` (every item, `OK` or `MISSING <why>`),

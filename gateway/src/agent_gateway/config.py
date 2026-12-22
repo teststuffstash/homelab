@@ -715,6 +715,26 @@ def _callers(d, stacks: dict, roles: dict) -> dict[str, CallerPolicy]:
     return out
 
 
+def _stopgap_first_model(d, callers: dict[str, CallerPolicy], rails: dict) -> dict[str, str]:
+    """GW-SESSIONS-ADMIT §A caller's stopgap first model: `{caller: model id}`. A `_`-prefixed key is a comment. A key that
+    is no caller, or a model no rail's tier list names, refuses the load: a typo must never be a silent no-op."""
+    if d is None:
+        return {}
+    if not isinstance(d, dict):
+        raise PolicyError("policy: stopgap_first_model must be an object {caller: model id}")
+    named = {m for r in rails.values() for ids in r.models.values() for m in ids}
+    out: dict[str, str] = {}
+    for ident, model in d.items():
+        if ident.startswith("_"):
+            continue
+        if ident not in callers:
+            raise PolicyError(f"policy: stopgap_first_model.{ident} is not a key of callers")
+        if not isinstance(model, str) or model not in named:
+            raise PolicyError(f"policy: stopgap_first_model.{ident} names {model!r}, which no rails.<rail>.models tier names")
+        out[ident] = model
+    return out
+
+
 @dataclass(frozen=True)
 class Policy:
     stacks: dict[str, StackPolicy]
@@ -731,6 +751,9 @@ class Policy:
     outcome_window_s: int = 86400  # GW-SESSIONS-OUTCOME: how long after a session ends an outcome is accepted
     liveness_check_s: float = 60.0  # GW-SESSIONS-LIVENESS: the reaper's interval (0 = off)
     tiers: TiersPolicy | None = None  # GW-MODEL-TIERS: the derivation's rules; None = the policy carries none
+    # GW-SESSIONS-ADMIT §A caller's stopgap first model: caller identity -> the one model id its admissions walk first.
+    # A STOPGAP for homelab#2977 part D, removed with it.
+    stopgap_first_model: dict[str, str] = field(default_factory=dict)
 
     def context_tokens_for(self, model: str) -> int | None:
         """The declared window for a policy model id, or None. Never asked for a Go model: the
@@ -823,6 +846,7 @@ class Policy:
         if "callers" not in d:
             raise PolicyError("policy: callers is required ({} = no caller is authorized)")
         callers = _callers(d["callers"], stacks, roles)
+        stopgap = _stopgap_first_model(d.get("stopgap_first_model"), callers, rails)
         return Policy(
             stacks=stacks,
             roles=roles,
@@ -836,6 +860,7 @@ class Policy:
             outcome_window_s=int(d.get("outcome_window_s", 86400)),
             liveness_check_s=float(d.get("liveness_check_s", 60)),
             tiers=tiers_policy(d.get("tiers")),
+            stopgap_first_model=stopgap,
         )
 
     @staticmethod
