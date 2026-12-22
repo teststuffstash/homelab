@@ -94,3 +94,5 @@ def test_the_descendants_the_walk_gives(case_id: str) -> None:
         assert result.descendants == descendants_of(row["descendants?"])
     with allure.step(f"then failed_read = {row['failed_read?']}"):
         assert result.descendant_failed == (row["failed_read?"] == "a descendant fetch")
+    with allure.step("then it defers only on the goal's own read"):
+        assert (result.deferral is not None) == (row["failed_read?"] == "the goal's own read")
