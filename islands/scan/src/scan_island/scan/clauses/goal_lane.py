@@ -1,0 +1,332 @@
+"""The goal lane's entry (specs/scan-decision.md §SCAN-CLAUSE-GOAL): the Goal issue's own units.
+
+    python -m scan_island.scan.clauses.goal_lane <owner/repo>
+
+An `agent/queued` Goal (class `goal`) gets `unit goal-decompose|<repo>|issue-<n> <Base>`, or a refusal report line
+and no unit. An open Goal that is not queued gets, per Goal in number order, one `unit goal-checkpoint|<repo>|issue-<g>
+<Base>` line when any trigger wakes its checkpoint — (a) findings, (b) the child set complete pre-launch (the hold of
+`scan_island.checkpoint_b`, reused), (c) undispositioned members, (e) a theme complete — and, apart from the unit, one
+`report goal-checkpoint-due …` line naming every reason that holds. A reason held by a marker is a `report` line of its own.
+A read that fails is one `warning:` line on standard error and that trigger (or that Goal) is held this pass; a read the
+entry cannot continue without prints `UNREADABLE: …` and exits 4 at the end. Writes nothing to GitHub.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+
+from ... import gh
+from ...checkpoint_b import decide as decide_b
+from ...item_facts import Refusal, parse_body
+from ...strict import Nullable, lacking
+from ..snapshot import ISSUE_FIELDS, ISSUE_LIMIT, ISSUE_SHAPE, Unreadable, _list, label_names
+
+NAME = "goal-lane"
+
+TREE_FIELDS = "number,title,state,closedAt,parent,labels"
+TREE_LIMIT = 300
+TREE_SHAPE = [{"number": int, "title": str, "state": str, "parent": Nullable({"number": int, "url": str}), "labels": [{"name": str}]}]
+COMMENTS_SHAPE = [{"body": str}]
+EVENTS_SHAPE = [{"event": str}]
+LIFECYCLE = frozenset(f"agent/{s}" for s in ("queued", "in-progress", "review", "blocked", "arbitrate", "error", "done", "linked"))
+FINDINGS_MARK = "<!-- goal-findings v1 -->"
+DISPOSITIONS_MARK = "<!-- epic-dispositions v1 -->"
+ROW = re.compile(r"^#(?P<member>(?:[a-z][a-z0-9-]*#)?[0-9]+)[ \t]+(?P<disposition>[a-z]+)[ \t]+\S+[ \t]+by=(?P<by>[a-z]+)[ \t]*$")
+C_MARKER = re.compile(r"state-fp:goal-checkpoint-c:([0-9a-f]{6,64})")
+THEME = re.compile(r"^theme:", re.I)
+BUCKET = "post-launch:"
+
+
+class Held(Exception):
+    """A read the entry cannot go on without for this item: the line is the warning."""
+
+
+def warn(message: str) -> None:
+    print(f"warning: {message}", file=sys.stderr)
+
+
+def threshold() -> int:
+    raw = os.environ.get("GOAL_CHECKPOINT_N", "")
+    return int(raw) if raw.isdigit() else 5
+
+
+def _read_json(*args: str) -> tuple[object | None, str]:
+    """(the parsed answer, why not): one of the two is None."""
+    result = gh.run(*args)
+    if result.returncode:
+        return None, "failed: " + (result.stderr[-200:].replace("\n", " ").strip() or "no stderr")
+    try:
+        return json.loads(result.stdout), ""
+    except ValueError:
+        return None, "answered no parseable JSON"
+
+
+def _paged(slug: str, path: str, shape: object) -> tuple[list | None, str]:
+    """Every page of a REST list read, flattened (`--paginate --slurp`)."""
+    pages, why = _read_json("api", "--paginate", "--slurp", path)
+    if pages is None:
+        return None, why
+    flat = [x for page in pages for x in page] if isinstance(pages, list) and all(isinstance(p, list) for p in pages) else pages
+    missing = lacking(flat, shape)
+    return (None, f"answered {missing}") if missing else (flat, "")
+
+
+# ── the Goal's tree ──────────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Tree:
+    slug: str
+    issues: dict[int, dict]
+    children: dict[int, list[int]] = field(default_factory=dict)
+
+    @classmethod
+    def read(cls, slug: str) -> Tree:
+        data, why = _read_json("issue", "list", "--repo", slug, "--state", "all", "--limit", str(TREE_LIMIT), "--json", TREE_FIELDS)
+        if data is None:
+            raise Held(f"the tree read {why}")
+        missing = lacking(data, TREE_SHAPE)
+        if missing:
+            raise Held(f"the tree read answered {missing}")
+        tree = cls(slug, {e["number"]: e for e in data})  # type: ignore[union-attr]
+        for e in tree.issues.values():
+            parent = e["parent"]
+            if parent is not None and parent["url"].rstrip("/").split("/")[-4:-2] == slug.split("/"):  # a parent of another repository is not read
+                tree.children.setdefault(parent["number"], []).append(e["number"])
+        return tree
+
+    def descendants(self, root: int, skip: frozenset[int] = frozenset()) -> list[int]:
+        """Every descendant of `root`, breadth first, each once; a member in `skip` is left out with its subtree."""
+        seen: dict[int, None] = {}
+        queue = [root]
+        while queue:
+            for child in sorted(self.children.get(queue.pop(0), [])):
+                if child not in seen and child not in skip:
+                    seen[child] = None
+                    queue.append(child)
+        return list(seen)
+
+    def is_open(self, n: int) -> bool:
+        return self.issues[n]["state"] == "OPEN"
+
+    def is_bucket(self, n: int) -> bool:
+        return self.issues[n]["title"].startswith(BUCKET)
+
+    def labelled(self, n: int) -> bool:
+        return bool(label_names(self.issues[n]) & LIFECYCLE)
+
+
+# ── the Goal's comments: its two stores and its markers ──────────────────────────────────────────────
+
+
+@dataclass
+class Store:
+    total: int
+    dispositioned: int
+    adopted: frozenset[int]
+    deferred: frozenset[int]
+    c_marker: str
+
+
+def parse_store(comments: list[dict]) -> Store:
+    findings = next((c["body"] for c in comments if c["body"].startswith(FINDINGS_MARK)), "")
+    total = dispositioned = 0
+    for line in findings.splitlines():
+        if m := re.match(r"([0-9]+)\. ", line):
+            total = int(m.group(1))
+        elif line.startswith("dispositioned-through:"):
+            dispositioned = int(line.split()[1]) if len(line.split()) > 1 and line.split()[1].isdigit() else 0
+    rows = next((c["body"] for c in comments if c["body"].startswith(DISPOSITIONS_MARK)), "")
+    adopted, deferred = set(), set()
+    for line in rows.splitlines():
+        m = ROW.match(line.strip())
+        # a member of the Goal's own repository is keyed bare; a qualified key names another repository and is not read here
+        if m and m.group("member").isdigit() and m.group("by") in ("checkpoint", "closeout", "bucket"):
+            {"adopted": adopted, "deferred": deferred}.get(m.group("disposition"), set()).add(int(m.group("member")))
+    marked = [c for c in comments if C_MARKER.search(c["body"])]
+    newest = max(marked, key=lambda c: c.get("created_at", ""), default=None)
+    return Store(total, dispositioned, frozenset(adopted), frozenset(deferred), C_MARKER.search(newest["body"]).group(1) if newest else "")
+
+
+# ── the clause ───────────────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Goal:
+    slug: str
+    number: int
+    base: str
+
+    @property
+    def unit(self) -> str:
+        return f"goal-checkpoint|{self.slug.split('/')[-1]}|issue-{self.number}"
+
+
+def goal_base(slug: str, n: int) -> str:
+    """The Goal's `Base:` through the one parser, from its issue read; `-` when it declares none."""
+    data, why = _read_json("api", f"repos/{slug}/issues/{n}")
+    if data is None:
+        raise Held(f"the issue read {why}")
+    missing = lacking(data, {"body": Nullable(str)})
+    if missing:
+        raise Held(f"the issue read answered {missing}")
+    try:
+        keys, _stderr = parse_body(f"{slug}#{n}", data["body"] or "")  # type: ignore[index]
+    except Refusal as r:
+        raise Held(r.line.removeprefix("UNREADABLE: ").removeprefix("HELD: ")) from None
+    return keys.get("Base") or "-"
+
+
+def theme_complete(slug: str, g: int, tree: Tree, store: Store, member: int) -> bool | None:
+    """Trigger (e) for one open `theme:` member: its own descendants (a `deferred` one pruned with its subtree) are at least
+    one and all closed, its `Base:` is `goal/<g>-<slug>`, and its branch has no pull request in any state. None: a read failed (held)."""
+    own = tree.descendants(member, skip=store.deferred)
+    if not own or not all(not tree.is_open(n) for n in own):
+        return False
+    data, why = _read_json("api", f"repos/{slug}/issues/{member}")
+    if data is None or lacking(data, {"body": Nullable(str)}):
+        warn(f"goal #{g}: the issue read of theme #{member} {why or 'answered no body'} — its assembly check is held this pass")
+        return None
+    try:
+        keys, _stderr = parse_body(f"{slug}#{member}", data["body"] or "")  # type: ignore[index]
+    except Refusal as r:
+        warn(f"goal #{g}: theme #{member}: {r.line} — its assembly check is held this pass")
+        return None
+    base = (keys.get("Base") or "").strip()
+    if not re.fullmatch(rf"goal/{g}-.+", base):
+        return False
+    prs, why = _read_json("pr", "list", "--repo", slug, "--head", base, "--state", "all", "--json", "number")
+    if prs is None or lacking(prs, [{"number": int}]):
+        warn(f"goal #{g}: the pull request list of {base} (theme #{member}) {why or 'answered no list'} — its assembly check is held this pass")
+        return None
+    return not prs
+
+
+def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tuple[Goal, list[str], Store | None] | None:
+    """The reasons that wake the Goal's checkpoint, in the order (a), (b), (c), (e); None when the Goal gets no decision this pass."""
+    g = issue["number"]
+    if tree is None:
+        warn(f"goal #{g}: {tree_why} — no unit this pass")
+        return None
+    comments, why = _paged(slug, f"repos/{slug}/issues/{g}/comments?per_page=100", COMMENTS_SHAPE)
+    store: Store | None = None
+    if comments is None:
+        for t in ("a", "c", "e"):
+            warn(f"goal #{g}: the comments read {why} — trigger ({t}) is held this pass")
+    else:
+        store = parse_store(comments)
+    goal = Goal(slug, g, goal_base(slug, g))
+
+    members = tree.descendants(g)
+    opened = [n for n in members if tree.is_open(n) and not tree.is_bucket(n)]
+    if store is None:  # no disposition read: every open member counts
+        counted, undisposed = opened, []
+    else:
+        counted = [n for n in opened if n in store.adopted or (n not in store.deferred and tree.labelled(n))]
+        undisposed = [n for n in opened if n not in store.adopted and n not in store.deferred and not tree.labelled(n)]
+    reasons: list[str] = []
+    if store is not None and store.total - store.dispositioned >= threshold():
+        reasons.append(f"findings {store.total - store.dispositioned} undispositioned")
+    closed = [n for n in members if not tree.is_open(n)]
+    if "goal/post-launch" not in label_names(issue) and closed and not counted:
+        decision = decide_b(slug, str(g))
+        if decision is None:
+            warn(f"goal #{g}: trigger (b) has no decision this pass (the open pull request list is unreadable)")
+        elif decision.eligible:
+            reasons.append("child-set complete pre-launch")
+    if store is not None and undisposed:
+        digest = hashlib.sha256(("members=" + ",".join(str(n) for n in sorted(undisposed))).encode()).hexdigest()[:12]
+        if digest == store.c_marker:
+            print(f"report goal-checkpoint-c-held {slug}#{g} {digest}")
+        else:
+            reasons.append(f"members {len(undisposed)} undispositioned")
+    if store is not None:
+        done = [n for n in sorted(opened) if THEME.match(tree.issues[n]["title"]) and theme_complete(slug, g, tree, store, n)]
+        if done:
+            reasons.append("theme " + " ".join(f"#{n}" for n in done) + " complete")
+    return goal, reasons, store
+
+
+def decompose(slug: str, issue: dict) -> str | None:
+    """The line for a queued Goal: its unit, or a refusal. None: the issue is not a queued Goal."""
+    n = issue["number"]
+    item = f"{slug}#{n}"
+    try:
+        keys, _stderr = parse_body(item, issue.get("body") or "")
+    except Refusal as r:
+        if "task/goal" not in label_names(issue):
+            return None  # not a Goal by its label: the queued clause's entry reports the block
+        if r.code == 3:
+            return f"hold fail-closed body-block-malformed {item}"
+        raise
+    tasks = [x.removeprefix("task/") for x in sorted(label_names(issue)) if x.startswith("task/")]
+    if (keys.get("Class") or (tasks[0] if tasks else "fix")) != "goal":
+        return None
+    actors, why = _paged(slug, f"repos/{slug}/issues/{n}/events?per_page=100", EVENTS_SHAPE)
+    if actors is None:
+        return f"report goal-decompose-refused {item} the events read {why} — who applied agent/queued is unreadable, and an unreadable authorisation is not one (breaker #1)"
+    queued = [e for e in actors if e["event"] == "labeled" and (e.get("label") or {}).get("name") == "agent/queued"]
+    if queued and (queued[-1].get("actor") or {}).get("type") == "Bot":
+        return f"report goal-decompose-refused {item} agent/queued was applied by a Bot — a human must authorise a Goal (breaker #1)"
+    if not queued:
+        return f"report goal-decompose-refused {item} no agent/queued label event answers who applied it — an unreadable authorisation is not one (breaker #1)"
+    if not keys.get("Base"):
+        return f"report goal-decompose-refused {item} no `Base:` line — a Goal declares `Base: master` or `Base: goal/<branch>`"
+    return f"unit goal-decompose|{slug.split('/')[-1]}|issue-{n} {keys['Base']}"
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="python -m scan_island.scan.clauses.goal_lane")
+    ap.add_argument("repo")
+    slug = ap.parse_args(argv).repo
+    try:
+        issues = sorted(
+            _list(slug, ["issue", "list", "--repo", slug, "--state", "open", "--limit", str(ISSUE_LIMIT), "--json", ISSUE_FIELDS], ISSUE_SHAPE, "open issue list", ISSUE_LIMIT),
+            key=lambda i: i["number"],
+        )
+    except Unreadable as e:
+        print(f"UNREADABLE: {slug} {e}", file=sys.stderr)
+        return 4
+    rc = 0
+    for issue in issues:  # a queued issue: the Goal among them decomposes
+        names = label_names(issue)
+        if "agent/queued" in names and not names & {"agent/error", "agent/blocked"} and "direction-change" not in names:
+            try:
+                line = decompose(slug, issue)
+            except Refusal as r:
+                print(f"UNREADABLE: {slug}#{issue['number']} {r.line.removeprefix('UNREADABLE: ')}", file=sys.stderr)
+                rc = 4
+                continue
+            if line:
+                print(line)
+    goals = [i for i in issues if "task/goal" in label_names(i) and "agent/queued" not in label_names(i)]
+    tree: Tree | None = None
+    tree_why = ""
+    if goals:
+        try:
+            tree = Tree.read(slug)
+        except Held as e:
+            tree_why = str(e)
+    for issue in goals:
+        try:
+            decided = checkpoint(slug, issue, tree, tree_why)
+        except Held as e:
+            print(f"UNREADABLE: {slug}#{issue['number']} {e}", file=sys.stderr)
+            rc = 4
+            continue
+        if decided and decided[1]:
+            goal, reasons, store = decided
+            print(f"unit {goal.unit} {goal.base}")
+            counts = f"{store.total} total / {store.dispositioned} dispositioned" if store else "? total / ? dispositioned"
+            print(f"report goal-checkpoint-due {slug}#{goal.number} {' + '.join(reasons)}; store {counts}")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
