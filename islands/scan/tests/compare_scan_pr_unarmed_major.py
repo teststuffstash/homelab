@@ -8,8 +8,9 @@ labels (each a copy of #3557's recorded label with the case's name) and the case
 its `state` and `submittedAt`), and the comments read carries the comments of the case's PR view (`lift_comments`), each
 with its time moved by the difference between the machine's clock and the case's (`IN_NOW` in its `fixture.yaml`), so that
 a comment is as old at the entry's run as at the old member's (`shifted`). A time written inside a comment's body — the
-`ts` of an `arbitrate` event, which the entry compares with a ride's `created_at` — is not moved: no compared case's
-view holds such an event.
+`ts` of an `arbitrate` event, which the entry compares with a ride's `created_at` — moves by the same difference
+(`shift_events`), so that each ride stands on the same side of the ruling on both sides. An armed case's list entry
+carries the `autoMergeRequest` of #3557, the one armed pull request the world records.
 For that head the lifted world serves the check runs read and the status read built from the view's `statusCheckRollup`
 (an entry with a `name` is a check run `{name, status, conclusion, started_at}` — `completed` and the `conclusion` in
 lower case, or `in_progress` and a null `conclusion` when the entry's `conclusion` is empty or absent — an entry with a
@@ -22,9 +23,8 @@ the case holds no such file (`files-unreadable`), page 1 with a `fail` fault. `n
 `report unarmed-major-settling <owner/repo>#<n> pending=<k>` as `settling`, and the line
 `report unarmed-major-noop-ride <owner/repo>#<n>` as `ride changed nothing`. The facts file names no live worker
 and no item session.
-The cases are the directories whose one pull request is an un-armed `major`; the family's `deps-review` and
-`automerge` directories are classes the entry builds now (SCAN-CLAUSE-PR's armed bumps), and their comparison is not
-made yet (the item that follows), and `lane-item` is a dispatch case.
+The cases are the directories whose one pull request is an un-armed `major` or an armed `deps-review` / `automerge`
+bump (22); `lane-item` is a dispatch case: it holds no pull request the entry decides.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
 
@@ -62,8 +62,19 @@ DIRECTORIES = (
     "rejudge-rearms",
     "settling-held",
     "settling-unreadable-age",
+    "automerge-active-skips",
+    "automerge-green-skips",
+    "automerge-pending-skips",
+    "automerge-red-emits",
+    "automerge-red-settling-held",
+    "automerge-stale-emits",
+    "deps-review-cr-emits",
+    "deps-review-green-reflexs",
+    "deps-review-red-emits",
+    "deps-review-rides-exhausted",
+    "deps-review-rides-reset-after-arbitrate",
 )
-FLOOR = 11
+FLOOR = 22
 NEW = [sys.executable, "-m", "scan_island.scan.prs.unarmed_major", REPO]
 RULINGS_NAME = "unarmed-major.rulings"
 
@@ -127,8 +138,9 @@ OLD_LINES = (
 def old_decision(case: Case, stream: bytes) -> str | None:
     lines = stream.decode().splitlines()
     n = case.number
-    pre = "OUT ORPHAN [homelab] "
-    if f"OUT UNIT unarmed-major|homelab|pr-{n}" in lines:
+    repo = re.findall(r"^  - IN_REPO=(\S+)$", (case.dir / "fixture.yaml").read_text("utf-8"), re.M)[0]
+    pre = f"OUT ORPHAN [{repo}] "
+    if f"OUT UNIT unarmed-major|{repo}|pr-{n}" in lines:
         return "unit"
     for start, decision in OLD_LINES:
         if any(ln.startswith(pre + start.format(n=n)) for ln in lines):
@@ -176,6 +188,14 @@ def shifted(at: str, by: int) -> str:
         return at
 
 
+EVENT_TS = re.compile(r"(<!-- agent-event kind=[a-z-]+ ts=)([^ ]+)( -->)")
+
+
+def shift_events(body: str | None, by: int) -> str | None:
+    """The body with the `ts` of each `agent-event` in it moved by `by` seconds, as a comment's `created_at` is."""
+    return None if body is None else EVENT_TS.sub(lambda m: m[1] + shifted(m[2], by) + m[3], body)
+
+
 def check_run(entry: dict, by: int = 0) -> dict:
     """A rollup entry with a `name` as the check run the REST read answers; `by` moves the time of one in flight."""
     conclusion = entry.get("conclusion") or ""
@@ -210,7 +230,10 @@ def lift(case: Case, tmp: Path) -> World:
     element["author"] = None if e["author"] is None else {**element["author"], "login": e["author"]["login"]}
     element["labels"] = [{**copy.deepcopy(label), "name": lb["name"]} for lb in e["labels"]]
     if e.get("autoMergeRequest") is not None:
-        raise NotLifted("the case's pull request is armed; #3147, the copy, is recorded un-armed")
+        armed = next(x for x in rec_list if x["number"] == 3557)["autoMergeRequest"]
+        if armed is None:
+            raise NotLifted("the recorded world pr-board holds no armed pull request (#3557)")
+        element["autoMergeRequest"] = copy.deepcopy(armed)
     view = family_view(case)
     if view is not None:
         element["headRefOid"] = view["headRefOid"]
@@ -218,13 +241,16 @@ def lift(case: Case, tmp: Path) -> World:
     listed = [] if view is None else view.get("comments", [])
     (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
     by = int(time.time()) - case_clock(case)
-    comments = [{**c, "created_at": shifted(c["created_at"], by)} for c in lift_comments(rec_comment, listed)]
+    comments = [
+        {**c, "created_at": shifted(c["created_at"], by), "body": shift_events(c["body"], by)} for c in lift_comments(rec_comment, listed)
+    ]
     (out / "lifted.comments.json").write_text(json.dumps(comments, ensure_ascii=False) + "\n", "utf-8")
     oid = element["headRefOid"]
     rollup = [] if view is None else view.get("statusCheckRollup", [])
     runs = [check_run(x, by) for x in rollup if "name" in x]
     statuses = [{"context": x["context"], "state": x["state"].lower(), "created_at": moved(x, by)} for x in rollup if "context" in x]
-    files = case.dir / "world" / "gh" / f"api-repos-teststuffstash-homelab-pulls-{case.number}-files.json"
+    [slug] = {m for m in re.findall(r"^  - IN_SLUG=teststuffstash/(\S+)$", (case.dir / "fixture.yaml").read_text("utf-8"), re.M)} or {"homelab"}
+    files = case.dir / "world" / "gh" / f"api-repos-teststuffstash-{slug}-pulls-{case.number}-files.json"
     (out / "lifted.runs.json").write_text(json.dumps({"check_runs": runs}) + "\n", "utf-8")
     (out / "lifted.status.json").write_text(json.dumps({"statuses": statuses}) + "\n", "utf-8")
     (out / "lifted.files.json").write_text(files.read_text("utf-8") if files.is_file() else "[]\n", "utf-8")
