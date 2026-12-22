@@ -65,7 +65,7 @@ ARRANGE = {
     "worker ride on openrouter → 429, no header": [("openrouter", "worker", "upstream-429-no-header", {})],
     "worker ride on openrouter → 429, reset T0 + 42 s, the same session → 200": [
         ("openrouter", "worker", "upstream-429-reset", {"reset_in": 42}), ("same", "worker", "upstream-ok", {})],
-    "researcher ride on openrouter → 429 (the heavy cell)": [("openrouter", "researcher", "upstream-429-reset", {"reset_in": 42})],
+    "researcher ride on openrouter → 429, reset T0 + 42 s (the heavy cell)": [("openrouter", "researcher", "upstream-429-reset", {"reset_in": 42})],
     "reviewer ride on anthropic → 429 (retry-after: 30)": [("anthropic", "reviewer", "upstream-429", {})],
     "worker ride on opencode → upstream-401-key-expired": [("opencode", "worker", "upstream-401-key-expired", {})],
     "prober ride on anthropic → upstream-401": [("anthropic", "prober", "upstream-401", {})],
@@ -113,7 +113,7 @@ CELL_ROWS = [
                  "dispatch", "openrouter", DASH, DASH, id="the cell admits again at its reset"),
     pytest.param("policy-default · upstream-429-reset", "worker ride on openrouter → 429, reset T0 + 42 s, the same session → 200", DASH, "worker", "openrouter", POLICY,
                  "dispatch", "openrouter", DASH, DASH, id="a 2xx on the cell clears it"),
-    pytest.param("policy-default · upstream-429-reset", "researcher ride on openrouter → 429 (the heavy cell)", DASH, "researcher", POLICY, POLICY,
+    pytest.param("policy-default · upstream-429-reset", "researcher ride on openrouter → 429, reset T0 + 42 s (the heavy cell)", DASH, "researcher", POLICY, POLICY,
                  "dispatch", "anthropic", DASH, DASH, id="a cooled cell is skipped, the walk continues"),
     pytest.param("policy-default · upstream-429", "reviewer ride on anthropic → 429 (retry-after: 30)", DASH, "reviewer", "anthropic", POLICY,
                  "defer", DASH, "rail-latched", 30, id="a subscription 429 latches the rail and cools the cell: the latch names the defer ⚖"),

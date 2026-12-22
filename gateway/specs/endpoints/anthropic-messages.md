@@ -478,7 +478,7 @@ Pods never see a real key. Inbound, the only credential is the
 `x-api-key: gws_…` (claude-code sends the former through `ANTHROPIC_AUTH_TOKEN`; some SDKs the
 latter); when both are sent the bearer is consulted ⚖. The inbound auth header **never** reaches
 upstream; the upstream credential is injected from the session's rail
-([GW-CRED-RESOLVE](sessions.md#gw-cred-resolve)) and hop-by-hop headers are stripped. An
+([GW-CRED-RESOLVE](sessions.md#gw-cred-resolve)) — on the openrouter rail as `Authorization: Bearer <OPENROUTER_API_KEY>` — and hop-by-hop headers are stripped; every other inbound header the gateway does not rewrite is forwarded unchanged. An
 unknown token, or no session token at all, is 401 `session-unknown`; an expired one 401 `session-expired`; a released one 401 `session-released`; a resolvable session whose credential
 cannot be read is 401 `credential-unresolved` (definitive) or 503 `credential-transient`.
 Upstream 401/403 never relays its body — a key hint never crosses back — and is told apart by

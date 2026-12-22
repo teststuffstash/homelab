@@ -61,7 +61,7 @@ MARK_ROWS = [
     pytest.param("policy-default · upstream-401", "prober ride on anthropic → upstream-401", "+900 s", PROBER_401, "A", "prober", POLICY,
                  "defer", DASH, "credential-rejected", 1800, id="a repeat rejection on B doubles the hold A set"),
     # the 5h threshold is 0.80; A's reading 0.90 resets at T0 + 3600; B asked at T0 + 10 → 3590
-    pytest.param("policy-default · upstream-ok", READING_90, "+10 s", DASH, "B", "reviewer", "anthropic",
+    pytest.param("policy-default · upstream-ok-usage", READING_90, "+10 s", DASH, "B", "reviewer", "anthropic",
                  "defer", DASH, "rail-window", 3590, id="a subscription reading over its threshold seen through A defers B"),
 ]
 
