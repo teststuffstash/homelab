@@ -3,7 +3,9 @@
     python -m scan_island.scan.prs.conflict_marker <owner/repo>
 
 Reads the pass's `spawn` lines on standard input and acts on each line `spawn merge-conflict|<name>|pr-<n> <lane>` or
-`spawn unarmed-major|<name>|pr-<n> <lane>` (the last with or without its last token `bump-class=deps-review|automerge`) whose `<name>` is the repository's name; every other line gets no read, no
+`spawn unarmed-major|<name>|pr-<n> <lane>` (the last with or without its last token `bump-class=deps-review|automerge`), or on each line
+`spawn goal-checkpoint|<name>|issue-<g> <lane> assembly=pr-<n>` (the `assembly-cr` leg's unit: its marker `state-fp:assembly-cr:<hash>`, the glossary's
+fingerprint of `assembly.fingerprint`, goes on pull request `<n>`; a `goal-checkpoint` spawn without the token gets no read, no write and no line), whose `<name>` is the repository's name; every other line gets no read, no
 write and no line. Before the first such line it reads the open pull request list (once); for each it takes the pull
 request's entry, makes the check runs read and the status read of its head, computes the clause's state fingerprint
 (`currency.fingerprint` for `merge-conflict`; `currency.unarmed_fingerprint` for `unarmed-major`, which also reads the
@@ -22,10 +24,11 @@ import sys
 from ... import gh, review_reflex
 from ...strict import lacking
 from ...updater import LIST_FIELDS
-from . import currency
+from . import assembly, currency
 
 NAME = "merge-conflict"
 UNARMED = "unarmed-major"
+ASSEMBLY = assembly.CLAUSE
 CLAUSES = (NAME, UNARMED)
 TEXT = (
     "deterministic scan dispatching a `merge-conflict` unit.\n\n"
@@ -41,6 +44,13 @@ UNARMED_TEXT = (
     "`reviewDecision`, and the newest verdict's timestamp. While the hash is unchanged the `unarmed-major` clause prints "
     "a report line instead of another unit, and each such comment counts as one ride."
 )
+ASSEMBLY_TEXT = (
+    "deterministic scan dispatching a `goal-checkpoint` unit for this assembly pull request's CHANGES_REQUESTED.\n\n"
+    "Machine-readable debounce marker (homelab#198), written by the scan island's pass, not by the session that follows. "
+    "It hashes the state that ride reads — head sha, every check's conclusion, `reviewDecision`, and the newest verdict's "
+    "timestamp. While the hash is unchanged the `assembly-cr` leg prints a report line instead of another unit; any "
+    "real movement on this pull request changes it and the leg re-arms by itself."
+)
 ENTRY = {"number": int, "headRefOid": str, "reviewDecision": str, "reviews": currency.REVIEWS}
 
 
@@ -50,13 +60,21 @@ def _warn(repo: str, text: str) -> None:
 
 def body(fp: str, clause: str = NAME) -> str:
     """The marker comment's text."""
-    return f"🤖 `state-fp:{clause}:{fp}` — {TEXT if clause == NAME else UNARMED_TEXT}"
+    text = {NAME: TEXT, UNARMED: UNARMED_TEXT, ASSEMBLY: ASSEMBLY_TEXT}[clause]
+    return f"🤖 `state-fp:{clause}:{fp}` — {text}"
 
 
 def numbers(repo: str, lines: list[str]) -> list[tuple[str, int]]:
     """The `(clause, pull request number)` of the `spawn` lines this stage acts on, in order."""
     want = re.compile(rf"spawn ({'|'.join(CLAUSES)})\|{re.escape(repo.split('/')[-1])}\|pr-([0-9]+) \S+(?: bump-class=(?:deps-review|automerge))?")
-    return [(m[1], int(m[2])) for m in (want.fullmatch(x) for x in lines) if m]
+    leg = re.compile(rf"spawn goal-checkpoint\|{re.escape(repo.split('/')[-1])}\|issue-[0-9]+ \S+ assembly=pr-([0-9]+)")
+    found = []
+    for x in lines:
+        if m := want.fullmatch(x):
+            found.append((m[1], int(m[2])))
+        elif m := leg.fullmatch(x):
+            found.append((ASSEMBLY, int(m[1])))
+    return found
 
 
 def open_list(repo: str) -> list | None:
@@ -80,7 +98,7 @@ def mark(repo: str, clause: str, n: int, prs: list | None) -> str:
         _warn(repo, f"#{n} is not in the open pull request list — it dispatches unmarked")
         return unmarked
     try:
-        fp = (currency.fingerprint if clause == NAME else currency.unarmed_fingerprint)(repo, pr)
+        fp = {NAME: currency.fingerprint, UNARMED: currency.unarmed_fingerprint, ASSEMBLY: assembly.fingerprint}[clause](repo, pr)
     except LookupError as e:
         _warn(repo, f"{e} of #{n} cannot be read — it dispatches unmarked")
         return unmarked
@@ -98,9 +116,12 @@ def main(argv: list[str]) -> int:
     todo = numbers(repo, sys.stdin.read().splitlines())
     if not todo:
         return 0
-    prs = open_list(repo)
+    lists: dict[bool, list | None] = {}
     for clause, n in todo:
-        print(mark(repo, clause, n, prs))
+        leg = clause == ASSEMBLY
+        if leg not in lists:  # each list read once; the assembly leg's list has its own fields
+            lists[leg] = assembly.open_list(repo) if leg else open_list(repo)
+        print(mark(repo, clause, n, lists[leg]))
     return 0
 
 

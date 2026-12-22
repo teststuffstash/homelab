@@ -1,0 +1,162 @@
+"""SCAN-CLAUSE-GOAL, SCAN-CLAUSE-DEBOUNCE (specs/scan-decision.md): the assembly pull request's legs, `assembly-cr` and `assembly-ci-red`.
+
+One case per row of `#### Does an assembly pull request wake its Goal's checkpoint?` and of the rows of `#### Does an unchanged condition
+re-emit?` that name the recorded world `goal-checkpoint`: the description cell is the case id verbatim, every other header cell a parameter
+(tests/page.py) decoded HERE into value overrides on the recorded world. A is #3270 as the worlds page derives it: an element of the
+open list copied from a recorded one, its number, head branch and body from the recorded pull read, its head the recorded head of #3270 (the
+one whose check runs the world records). The entry runs as a process: `python -m scan_island.scan.prs.assembly teststuffstash/homelab`; the
+marker stage as `python -m scan_island.scan.prs.conflict_marker`, the spawn line on its standard input.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import sys
+
+import allure
+import pytest
+
+from .page import params, tables, ticks
+from .rules import SPECS, rule
+from .sequence import derive_open_pr
+from .world import World
+
+TABLES = tables(SPECS / "scan-decision.md")
+WORLD = "goal-checkpoint"
+REPO = World(WORLD).provenance["repo"]
+ENTRY = [sys.executable, "-m", "scan_island.scan.prs.assembly", REPO]
+MARKER_STAGE = ["sh", "-c", 'exec "$@" < "$LINES"', "sh", sys.executable, "-m", "scan_island.scan.prs.conflict_marker", REPO]
+N, GOAL = 3270, 3118
+HEAD = "2c9b66f3a1925d96de3a8823e93e04d83443d752"
+LIST = "pr-list.json"
+PULL = f"api.pulls.{N}.json"
+FILES = f"api.pulls.{N}.files@per_page=100&page=1.json"
+CHECKS = f"api.commits.{HEAD}.check-runs@per_page=100.json"
+VIEW = f"pr-view-{N}.commits,reviews,statusCheckRollup.json"
+COMMENTS = f"api.issues.{N}.comments@per_page=100.json"
+LABELLED = 2  # a recorded open-list element that carries a label: the template of a label override
+VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
+
+QUESTION = "Does an assembly pull request wake its Goal's checkpoint?"
+NAMES, ROWS = params(TABLES, QUESTION)
+DEBOUNCE = "Does an unchanged condition re-emit?"
+[(DEBOUNCE_HEADER, DEBOUNCE_ROWS)] = [(h, [r for r in rows if r[1] == WORLD]) for q, h, rows in TABLES if q == DEBOUNCE and h[0] == "description" and any(r[1] == WORLD for r in rows)]
+DEBOUNCE_PARAMS = [pytest.param(*r[1:], id=r[0]) for r in DEBOUNCE_ROWS]
+
+
+def derived(w: World, decision: str = "REVIEW_REQUIRED") -> int:
+    """Derive A in the open list; the index of A."""
+    i = len(w.get(LIST, ()))
+    derive_open_pr(w)
+    w.set(LIST, (i, "headRefOid"), HEAD)
+    w.set(LIST, (i, "reviewDecision"), decision)
+    return i
+
+
+def fingerprint(w: World, decision: str) -> str:
+    """A's state fingerprint as the glossary defines it, computed from the world's own answers."""
+    runs = w.get(CHECKS, ("check_runs",))
+    checks = sorted(f"{r['name']}={'PENDING' if r['conclusion'] is None else r['conclusion'].upper()}" for r in runs)
+    verdict = max((r["submittedAt"] for r in w.get(VIEW, ("reviews",)) if r["state"] in VERDICTS), default="")
+    state = f"head={HEAD}|review={decision}|checks={','.join(checks)}|verdict={verdict}"
+    return hashlib.sha256(state.encode()).hexdigest()[:12]
+
+
+def marker_comment(w: World, fp: str, at: str) -> None:
+    n = len(w.get(COMMENTS, ()))
+    w.add(COMMENTS, (), copy_of=0, changes={("body",): f"🤖 `state-fp:assembly-cr:{fp}` — a marker written after the recorded ones", ("created_at",): at, ("updated_at",): at})
+    assert len(w.get(COMMENTS, ())) == n + 1
+
+
+def new_review(w: World, at: str) -> None:
+    w.add(VIEW, ("reviews",), copy_of=0, changes={("state",): "CHANGES_REQUESTED", ("submittedAt",): at})
+
+
+def build(body: str, decision: str, checks: str, changed: str, labels: str) -> World:
+    w = World(WORLD)
+    i = derived(w, decision)
+    if body != "as recorded":
+        assert body == "no `Assembly-for:` line, no closing keyword"
+        w.set(LIST, (i, "body"), "A goal assembly pull request, nothing more.")
+    if labels != "none":
+        template = w.get(LIST, (LABELLED, "labels", 0))
+        w.set(LIST, (i, "labels"), [{**template, "name": ticks(labels)[0]}])
+    ci = next(k for k, r in enumerate(w.get(CHECKS, ("check_runs",))) if r["name"] == "ci")
+    if checks.startswith("`ci` failure"):
+        w.set(CHECKS, ("check_runs", ci, "conclusion"), "failure")
+        if "null conclusion" in checks:
+            w.add(CHECKS, ("check_runs",), copy_of=0, changes={("conclusion",): None, ("status",): "in_progress", ("name",): "e2e"})
+    elif checks == "the check runs read fails":
+        w.fault(CHECKS, "fail")
+    else:
+        assert checks == "as stated"
+    if changed != "as recorded":
+        assert changed.startswith("one file under `agents/`")
+        w.set(FILES, (0, "filename"), "agents/coordinator-scan.sh")
+    return w
+
+
+@rule("SCAN-CLAUSE-GOAL")
+@pytest.mark.parametrize(", ".join(NAMES), ROWS)
+def test_the_assembly_entry(world, a_s_body, review_decision, checks, changed_files, labels, expected_line, expected_exit):
+    assert world == WORLD
+    w = build(a_s_body, review_decision, checks, changed_files, labels)
+    with allure.step(f"Given A with review decision {review_decision}, checks {checks!r}, labels {labels}"):
+        pass
+    with allure.step("When the assembly entry runs on the recorded world"):
+        r = w.run(ENTRY)
+    with allure.step(f"Then the line is {expected_line} and the exit {expected_exit}"):
+        assert r.rc == int(expected_exit), r.stdout + r.stderr
+        assert [c for c in r.calls if c["kind"] == "write"] == []
+        if expected_line == "`unreadable`":
+            assert r.stdout == ""
+            assert re.fullmatch(rf"UNREADABLE: {REPO}#{N} .+\n", r.stderr), r.stderr
+        else:
+            assert r.stderr == ""
+            assert r.stdout == ("" if expected_line == "none" else ticks(expected_line)[0] + "\n")
+
+
+def _debounce_world(state: str) -> tuple[World, str]:
+    """The world of a debounce row, and A's fingerprint."""
+    w = World(WORLD)
+    derived(w, "CHANGES_REQUESTED")
+    fp = fingerprint(w, "CHANGES_REQUESTED")
+    if state.startswith("A CHANGES_REQUESTED; a fourth comment"):
+        marker_comment(w, fp, "2026-12-22T10:00:00Z")
+    elif state.startswith("as `assembly-cr-marker-equal`, then a CHANGES_REQUESTED review"):
+        marker_comment(w, fp, "2026-12-22T10:00:00Z")
+        new_review(w, "2026-12-22T11:00:00Z")
+    return w, fp
+
+
+@rule("SCAN-CLAUSE-DEBOUNCE")
+@pytest.mark.parametrize(", ".join(["world", "state_since_last_marker", "expected_expect"]), DEBOUNCE_PARAMS)
+def test_the_assembly_cr_debounce(tmp_path, world, state_since_last_marker, expected_expect):
+    assert world == WORLD
+    w, fp = _debounce_world(state_since_last_marker)
+    if state_since_last_marker.startswith("standard input"):
+        line = ticks(state_since_last_marker.removeprefix("standard input"))[0]
+        lines = tmp_path / "lines.txt"
+        lines.write_text(line + "\n")
+        with allure.step(f"When the marker stage reads {line!r}"):
+            r = w.run(MARKER_STAGE, env={"LINES": str(lines)})
+        writes = [c for c in r.calls if c["kind"] == "write"]
+        with allure.step("Then it writes the marker, or nothing"):
+            assert r.rc == 0, r.stderr
+            if expected_expect == "no write, no line":
+                assert writes == [] and r.stdout == "" and r.stderr == ""
+                return
+            [write] = writes
+            assert write["op"] == "create-comment" and f"repos/{REPO}/issues/{N}/comments" in write["argv"]
+            [body] = [a.removeprefix("body=") for a in write["argv"] if a.startswith("body=")]
+            assert body.split("\n")[0].startswith(f"🤖 `state-fp:assembly-cr:{fp}`")
+            [printed] = re.findall(r"`(report assembly-cr-marked [^`]+)`", expected_expect)
+            assert r.stdout == printed.replace("<fp>", fp) + "\n"
+        return
+    with allure.step("When the assembly entry runs"):
+        r = w.run(ENTRY)
+    with allure.step("Then it prints the report line, or the unit"):
+        assert r.rc == 0 and r.stderr == "", r.stdout + r.stderr
+        assert [c for c in r.calls if c["kind"] == "write"] == []
+        assert r.stdout == ticks(expected_expect)[0].replace("<fp>", fp) + "\n"
