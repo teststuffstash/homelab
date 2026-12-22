@@ -4,8 +4,8 @@
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order (the `major` label,
 no auto-merge request, none of `LEFT_OUT`; or an armed bump without `major` that carries `deps-review` or `automerge`, none of
-`LEFT_OUT`, whose head is red — or, for `deps-review`, whose review decision is CHANGES_REQUESTED: the class gate, tested on the
-check reads before the comments read; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>`, or — in the
+`LEFT_OUT`, whose head is red or, for `automerge`, that is stale (newest time 86400 seconds or more old; `stale`) — or, for `deps-review`, whose review decision is CHANGES_REQUESTED: the class gate, tested on the
+check reads before the comments read; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>` (an armed bump's line ends in one more token, `bump-class=<class>`, `<class>` being `deps-review` or `automerge`), or — in the
 unit's place, while the pull request carries an unresolved `blocked-on:` marker — `report unarmed-major-blocked-on
 <owner/repo>#<n> <marker>` (`marker.hold`, tested first), or, once five rides are recorded since the newest `arbitrate`
 event, `report unarmed-major-rides-exhausted <owner/repo>#<n>`, or — in the unit's place, while `<k>` checks of the head are in
@@ -27,7 +27,7 @@ import json
 import sys
 import time
 
-from ... import gh, review_reflex
+from ... import gh, renovate, review_reflex
 from ...grammar import events, state_fps
 from ...strict import lacking
 from ...updater import LIST_FIELDS
@@ -39,6 +39,8 @@ RIDES = 5
 LEFT_OUT = {"major/awaiting-human", "agent/error", "agent/arbitrate", "merge-conflict"}
 
 
+STALE_S = 86400  # an `automerge` bump whose newest time is this old or older is stale, in seconds
+COMMITS_VIEW = {"commits": [{}]}
 RED_RUNS = {"failure", "timed_out"}
 RED_STATUSES = {"failure", "error"}
 
@@ -71,6 +73,38 @@ def class_gate(cls: str, pr: dict, checks: tuple[dict, dict]) -> bool:
     return red(checks) or (cls == "deps-review" and pr["reviewDecision"] == "CHANGES_REQUESTED")
 
 
+def _young(times: list, now: float) -> bool:
+    """True when one of `times` is a time (`YYYY-MM-DDThh:mm:ssZ`) less than `STALE_S` before `now`; any other value is not a time."""
+    return any((at := currency._seconds(t if isinstance(t, str) else None)) is not None and now - at < STALE_S for t in times)
+
+
+def _any_time(times: list) -> bool:
+    return any(isinstance(t, str) and currency._seconds(t) is not None for t in times)
+
+
+def stale(repo: str, pr: dict, checks: tuple[dict, dict], now: float) -> tuple[bool, list | None]:
+    """The stale test of an `automerge` bump whose head is not red: (stale?, the comments read when it was made). The times are taken in the
+    order of the spec (the open list, the two check reads, the PR view of `commits`, the comments read) and the reads stop at the first
+    time that is less than `STALE_S` before `now`; raises `LookupError(<what>)` when the PR view of `commits` or the comments read is unreadable."""
+    runs, statuses = checks
+    seen = [(pr["autoMergeRequest"] or {}).get("enabledAt")] + [r.get("submittedAt") for r in pr["reviews"]]
+    for r in runs["check_runs"]:
+        seen += [r.get("started_at"), r.get("completed_at")]
+    for s in statuses["statuses"]:
+        seen += [s.get("created_at"), s.get("updated_at")]
+    if _young(seen, now):
+        return False, None
+    view = renovate.read("pr", "view", str(pr["number"]), "--repo", repo, "--json", "commits", shape=COMMITS_VIEW)
+    if view is None:
+        raise LookupError("the PR view of `commits`")
+    seen += [c.get("committedDate") for c in view["commits"]]
+    if _young(seen, now):
+        return False, None
+    comments = marker.read(repo, pr["number"])
+    seen += [c["created_at"] for c in comments]
+    return (not _young(seen, now) and _any_time(seen)), comments
+
+
 def rides(comments: list) -> int:
     """The comments with an `unarmed-major` dispatch marker created later than the newest `arbitrate` event (every one, without such an event)."""
     since = max((ts for c in comments for kind, ts in events(c["body"] or "") if kind == "arbitrate"), default="")
@@ -82,12 +116,18 @@ def decide(repo: str, pr: dict) -> str | None:
     read, the check runs read or the status read is unreadable."""
     n = pr["number"]
     checks = None
+    comments = None
     cls = bump_class(pr)
     if cls != "major":
         checks = currency.checks_read(repo, pr["headRefOid"])
         if not class_gate(cls, pr, checks):
-            return None
-    comments = marker.read(repo, n)
+            if cls != "automerge":
+                return None
+            is_stale, comments = stale(repo, pr, checks, time.time())
+            if not is_stale:
+                return None
+    if comments is None:
+        comments = marker.read(repo, n)
     held = marker.hold(repo, n, NAME, comments)
     if held:
         return held
@@ -103,7 +143,8 @@ def decide(repo: str, pr: dict) -> str | None:
         if age is not None and age >= currency.NOOP_S:
             return f"report {NAME}-noop-ride {repo}#{n}"
         return gate
-    return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
+    token = "" if cls == "major" else f" bump-class={cls}"
+    return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}{token}"
 
 
 def main(argv: list[str]) -> int:

@@ -95,6 +95,12 @@ Dashboards are **read-only from git**: an edit made in the Grafana UI is lost on
 Keeping the JSON beside the app's e2e tests (the 2026-09-01 oracle ruling: dashboards live in
 the stack repo under e2e) is the intended shape.
 
+**Every alert gets a panel that shows its data.** A dashboard ships beside the rules whose data it
+shows, so whoever receives an alert can open the dashboard and see the series, the threshold and
+which host or volume crossed it. `scripts/alert-dashboard-coverage.py` lists the alerts that have no
+such panel; its per-island gap list and the proposed dashboard owners are in
+[`../spikes/alert-dashboard-coverage.md`](../spikes/alert-dashboard-coverage.md).
+
 ### Sharing a dashboard to a login-less reader (a stack jail's browser, a kiosk)
 
 A stack never gets a Grafana login. Grafana OSS has no per-datasource permissions, so a login of

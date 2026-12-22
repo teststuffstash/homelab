@@ -1,0 +1,3783 @@
+{
+  "uid": "hardware-belts",
+  "title": "Hardware — disks, hypervisors, links",
+  "description": "Owned by the substrate island (docs/intake/substrate.md). The data every substrate hardware belt fires on, so an alert's receiver sees the series, the line and which host/disk: argocd/resources/smartctl-exporter/prometheusrule.yaml (disk-health), argocd/resources/pve-metrics/prometheusrule.yaml (node-reboots, pve-thin-pool, router-pair), argocd/resources/node-fstrim/prometheusrule.yaml (node-fstrim), and from argocd/resources/talos-substrate/prometheusrule.yaml NodeLinkSpeedDegraded, ControlPlaneApiserverGCThrash, KubeSystemWorkloadUndeclared. disk-inventory.yaml carries recording rules only (live/disks.md renders them). Each row opens with a table of its alerts' own expressions evaluated now, with the annotation's next step.",
+  "tags": [
+    "hardware",
+    "substrate"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "docs/intake/substrate.md",
+      "type": "link",
+      "url": "https://github.com/teststuffstash/homelab/blob/master/docs/intake/substrate.md",
+      "targetBlank": true
+    },
+    {
+      "title": "runbook: Reading a fleet disk",
+      "type": "link",
+      "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+      "targetBlank": true
+    },
+    {
+      "title": "runbook: Reclaiming thin-pool space",
+      "type": "link",
+      "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+      "targetBlank": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Disks — SMART health, link, wear (disk-health group, argocd/resources/smartctl-exporter/prometheusrule.yaml)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Disks over a disk-health line NOW — which alert, which drive, the next step",
+      "description": "Each row is one disk-health alert's OWN expression evaluated now (without its `for:`), so a row here is an alert that is pending or firing, or about to be. The next-step column is the alert annotation's action. Full read of any drive: docs/runbook.md §Reading a fleet disk's identity and health. Defect counters are judged by GROWTH, never absolute count: this fleet buys used drives with disclosed defects (the file header of prometheusrule.yaml).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((smartctl_device_smart_status{job=~\"smartctl-exporter|pve-node\"} == 0), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"DiskSmartFailing\", \"\", \"\"), \"next_step\", \"The drive predicts its own death. Identify it (smartctl_device model+serial); if it carries Longhorn replicas evict the node disk BEFORE it goes. Runbook: Reading a fleet disk\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(label_replace(((max_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=~\"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable\"}[7d]) - min_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=~\"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable\"}[7d])) > 0 unless max_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=~\"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable\"}[7d]) >= 9007199254740992), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\"), \"detail\", \"$1\", \"attribute_name\", \"(.+)\")), \"alert\", \"DiskDefectsGrowing\", \"\", \"\"), \"next_step\", \"A defect counter that was stable is moving (standing counts are normal, growth is not). Read the drive (runbook) and record the numbers in the hardware register before deciding\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(label_replace(((max_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=\"UDMA_CRC_Error_Count\"}[1h]) - min_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=\"UDMA_CRC_Error_Count\"}[1h])) > 0 unless max_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=\"UDMA_CRC_Error_Count\"}[1h]) >= 9007199254740992), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\"), \"detail\", \"$1\", \"attribute_name\", \"(.+)\")), \"alert\", \"DiskCrcErrorsGrowing\", \"\", \"\"), \"next_step\", \"The CABLE, not the drive: reseat or replace this device's SATA data cable. Do not condemn the drive on this alone\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((smartctl_device_interface_speed{job=~\"smartctl-exporter|pve-node\", speed_type=\"current\"} < ignoring(speed_type) smartctl_device_interface_speed{job=~\"smartctl-exporter|pve-node\", speed_type=\"max\"}), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"DiskInterfaceSpeedDegraded\", \"\", \"\"), \"next_step\", \"SATA link came up below its rating: reseat or replace the cable / move the port. CRC errors alongside = the cable\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((smartctl_device_critical_warning{job=~\"smartctl-exporter|pve-node\"} > 0), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"NvmeCriticalWarning\", \"\", \"\"), \"next_step\", \"The controller raised its critical-warning bitfield: read the drive for which bit (runbook: Reading a fleet disk)\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((smartctl_device_available_spare{job=~\"smartctl-exporter|pve-node\"} < smartctl_device_available_spare_threshold{job=~\"smartctl-exporter|pve-node\"}), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"NvmeSpareBelowThreshold\", \"\", \"\"), \"next_step\", \"Spare pool past the drive's own critical line: plan the replacement NOW, it is close to read-only\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"} >= 80), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"DiskWearHigh\", \"\", \"\"), \"next_step\", \"Past 80 pct of rated endurance: plan the replacement into the hardware register, not urgent\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((((80 - max by (job, node, device) (smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"}) > 0) / (deriv(max by (job, node, device) (smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"})[7d:1h]) * 86400 > 0)) < 60 and on (job, node, device) (max by (job, node, device) (max_over_time(smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"}[7d])) - min by (job, node, device) (min_over_time(smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"}[7d]))) >= 2), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"DiskWearRateHigh\", \"\", \"\"), \"next_step\", \"Value = days until 80 pct at the 7 d slope. A WRITE-VOLUME question: find the writer (node_disk_written_bytes_total per node, per VM on pve/nx-02), cut it or plan the replacement\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(((max_over_time(smartctl_device_media_errors{job=~\"smartctl-exporter|pve-node\"}[24h]) - min_over_time(smartctl_device_media_errors{job=~\"smartctl-exporter|pve-node\"}[24h])) > 0 unless max_over_time(smartctl_device_media_errors{job=~\"smartctl-exporter|pve-node\"}[24h]) >= 9007199254740992), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"DiskMediaErrorsGrowing\", \"\", \"\"), \"next_step\", \"Unrecovered NVMe data-integrity errors: check what sits on the drive (Longhorn replicas, a Garage zone) and read it before deciding to evict\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(label_replace((disk:health_counter_unrepresentable unless on (job, node, device, field) max by (job, node, device, field) (label_replace(label_replace(max_over_time({__name__=~\"smartctl_device_media_errors|smartctl_device_attribute\", job=~\"smartctl-exporter|pve-node\", attribute_value_type=~\"raw|\", attribute_name=~\"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|\"}[7d] offset 3d) >= 9007199254740992, \"field\", \"$1\", \"attribute_name\", \"(.+)\"), \"field\", \"media_errors\", \"field\", \"\"))), \"where\", \"$1\", \"node\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\"), \"detail\", \"$1\", \"field\", \"(.+)\")), \"alert\", \"DiskHealthCounterUnrepresentable\", \"\", \"\"), \"next_step\", \"Counter at or above 2^53: its growth belt no longer sees this field. Read the counter on the drive itself (runbook) and compare with the exported value\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((absent(smartctl_devices{job=\"smartctl-exporter\"}) or absent(smartctl_devices{job=\"pve-node\"})), \"where\", \"$1\", \"job\", \"(.+)\")), \"alert\", \"DiskHealthMetricsAbsent\", \"\", \"\"), \"next_step\", \"Half the fleet is unwatched. job=smartctl-exporter: kubectl -n node-maintenance get ds,pod. job=pve-node: systemctl status smart-textfile-metrics.timer on pve and nx-02\", \"\", \"\")",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alert": 0,
+              "where": 1,
+              "what": 2,
+              "detail": 3,
+              "Value": 4,
+              "next_step": 5
+            },
+            "renameByName": {
+              "where": "node / host",
+              "what": "disk / pool / guest / nic",
+              "detail": "field",
+              "Value": "value (the alert's $value)",
+              "next_step": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "nothing over a disk-health line — every drive is quiet"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "alert",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        },
+        {
+          "title": "prometheusrule.yaml (disk-health)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/smartctl-exporter/prometheusrule.yaml",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "SMART overall-health per drive — DiskSmartFailing at 0 (15 m)",
+      "description": "min by (node, device) (smartctl_device_smart_status) — 1 = PASSED, 0 = the drive's own self-assessment says FAILING (DiskSmartFailing, for 15 m, critical). Next: identify the drive (smartctl_device{node,device} carries model + serial) and, if it carries Longhorn replicas, evict the node's disk before it goes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min by (node, device) (smartctl_device_smart_status{job=~\"smartctl-exporter|pve-node\"})",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Defect counters — growth over 7 d (DiskDefectsGrowing > 0)",
+      "description": "max_over_time − min_over_time over 7 d of the raw Reallocated_Sector_Ct / Reallocated_Event_Count / Current_Pending_Sector / Reported_Uncorrect / Offline_Uncorrectable (DiskDefectsGrowing: > 0 for 1 h). Any line above 0 is a drive whose defects are growing. Next: read the drive and record the numbers in the hardware register.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device, attribute_name) (max_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=~\"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable\"}[7d]) - min_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=~\"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable\"}[7d]))",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}} {{attribute_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "SATA CRC errors — growth over 1 h (DiskCrcErrorsGrowing > 0)",
+      "description": "max_over_time − min_over_time over 1 h of raw UDMA_CRC_Error_Count (DiskCrcErrorsGrowing: > 0, no for). The cable, not the drive (docs/storage-ledger.md §2026-09-05). Next: reseat or replace the data cable.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device) (max_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=\"UDMA_CRC_Error_Count\"}[1h]) - min_over_time(smartctl_device_attribute{job=~\"smartctl-exporter|pve-node\", attribute_value_type=\"raw\", attribute_name=\"UDMA_CRC_Error_Count\"}[1h]))",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        },
+        {
+          "title": "storage-ledger",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/storage-ledger.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "SATA link negotiated ÷ rated (DiskInterfaceSpeedDegraded < 100 %)",
+      "description": "smartctl_device_interface_speed current ÷ max per SATA drive (DiskInterfaceSpeedDegraded: current < max for 30 m). Below 1.0 = the link came up slower than drive and port can do (the wk-metal-04 3.0-of-6.0 Gb/s signature). Next: reseat/replace the cable; CRC growth alongside confirms it. NVMe lane width is NOT exported.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device) (smartctl_device_interface_speed{job=~\"smartctl-exporter|pve-node\", speed_type=\"current\"}) / max by (node, device) (smartctl_device_interface_speed{job=~\"smartctl-exporter|pve-node\", speed_type=\"max\"})",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "NVMe critical-warning bitfield (NvmeCriticalWarning > 0)",
+      "description": "smartctl_device_critical_warning per NVMe drive (NvmeCriticalWarning: > 0 for 5 m, critical). Bits: spare below threshold, thermal, degraded reliability, read-only media, volatile-backup failed. Next: read the drive for which bit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device) (smartctl_device_critical_warning{job=~\"smartctl-exporter|pve-node\"})",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "NVMe available spare minus the drive's own threshold (NvmeSpareBelowThreshold < 0)",
+      "description": "smartctl_device_available_spare − smartctl_device_available_spare_threshold, in percentage points (NvmeSpareBelowThreshold: spare < threshold for 15 m, critical). Below 0 = past the line the controller itself calls critical. Next: plan the replacement now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device) (smartctl_device_available_spare{job=~\"smartctl-exporter|pve-node\"}) - max by (node, device) (smartctl_device_available_spare_threshold{job=~\"smartctl-exporter|pve-node\"})",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Rated endurance used (DiskWearHigh ≥ 80 %)",
+      "description": "smartctl_device_percentage_used per NVMe drive (DiskWearHigh: ≥ 80 for 1 h). Trust this field, not a vendor SSD_Life_Left attribute. Next: plan the replacement into the hardware register — not urgent on its own.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device) (smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"})",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Days to 80 % endurance at the 7 d slope (DiskWearRateHigh < 60 d, ≥ 2 pts gained)",
+      "description": "The left side of DiskWearRateHigh per drive: (80 − percentage_used) ÷ (deriv over 7 d × 86400), plus the 7 d gain (the alert also needs ≥ 2 points gained in 7 d; for 6 h). Red under 60 days. Drives with no measurable slope are absent. Next: a write-volume question — find the writer (rate(node_disk_written_bytes_total) on the node; per VM on pve/nx-02), cut it or plan the replacement.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(80 - max by (job, node, device) (smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"}) > 0) / (deriv(max by (job, node, device) (smartctl_device_percentage_used{job=~\"smartctl-exporter|pve-node\"})[7d:1h]) * 86400 > 0)",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "node": 0,
+              "device": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "Value": "days to 80 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "no drive is gaining wear measurably",
+          "unit": "d",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "green",
+                "value": 180
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "days to 80 %",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "NVMe media errors — growth over 24 h (DiskMediaErrorsGrowing > 0)",
+      "description": "max_over_time − min_over_time over 24 h of smartctl_device_media_errors (DiskMediaErrorsGrowing: > 0, no for). Counters ≥ 2^53 are excluded here exactly as in the alert (see the 2^53 table). Next: check what sits on the drive (Longhorn replicas, a Garage zone) and read it before deciding to evict.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, device) ((max_over_time(smartctl_device_media_errors{job=~\"smartctl-exporter|pve-node\"}[24h]) - min_over_time(smartctl_device_media_errors{job=~\"smartctl-exporter|pve-node\"}[24h])) unless max_over_time(smartctl_device_media_errors{job=~\"smartctl-exporter|pve-node\"}[24h]) >= 9007199254740992)",
+          "refId": "A",
+          "legendFormat": "{{node}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Counters past 2^53 — their growth belt is blind (DiskHealthCounterUnrepresentable)",
+      "description": "disk:health_counter_unrepresentable (disk-health group): every drive whose media_errors or a SATA defect/CRC counter reads ≥ 2^53, where Prometheus cannot store the next integer and the growth alert for that field stops seeing change. The alert fires for the first 3 days only; this table lists the drive for as long as the counter stays there (as live/disks.md does). Next: read the counter on the drive and its neighbouring health fields (critical_warning, available_spare, percentage_used) with the runbook, and compare.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "disk:health_counter_unrepresentable",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "node": 0,
+              "device": 1,
+              "field": 2,
+              "Value": 3
+            },
+            "renameByName": {
+              "Value": "reads"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "no counter past 2^53"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reading a fleet disk's identity and health",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reading-a-fleet-disks-identity-and-health-smart-link-wear",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Drives reporting, per job (DiskHealthMetricsAbsent: a job's line gone for 15 m)",
+      "description": "sum by (job) (smartctl_devices) — the in-cluster DaemonSet (job=smartctl-exporter) and the hypervisors' textfile collector (job=pve-node). A job whose line ends is DiskHealthMetricsAbsent: those drives are not watched at all. Next: smartctl-exporter → kubectl -n node-maintenance get ds,pod; pve-node → systemctl status smart-textfile-metrics.timer on pve and nx-02.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (job) (smartctl_devices{job=~\"smartctl-exporter|pve-node\"})",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Hypervisors — thin pools, guests, memory (pve-thin-pool group, argocd/resources/pve-metrics/prometheusrule.yaml)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Hypervisors over a pool / memory line NOW — which alert, which host, the next step",
+      "description": "Each row is one pve-thin-pool alert's OWN expression evaluated now (without its `for:`). The next-step column is the annotation's action. Shared fate: the control plane lives on pve's pool, so at 100 % this dashboard is down with it — the 80 % warning is the load-bearing line.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(label_replace(max by (where, what, detail) (label_join(label_replace((pve_lvm_thin_pool_data_percent > 80), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"/\", \"vg\", \"lv\")), \"alert\", \"PveThinPoolFillingUp\", \"\", \"\"), \"next_step\", \"Return blocks now: trigger the fstrim CronJobs (kubectl -n node-maintenance create job --from=cronjob/NODE), then lvs on the host. VG free is about 0: the human is the autoextend. Runbook: Reclaiming thin-pool space\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_join(label_replace((pve_lvm_thin_pool_data_percent > 90), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"/\", \"vg\", \"lv\")), \"alert\", \"PveThinPoolAlmostFull\", \"\", \"\"), \"next_step\", \"Under 10 pct headroom, VMs pause at 100: fstrim the guests or destroy a sacrificial guest (qm destroy 9001); if paused, qm resume after freeing space\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_join(label_replace((pve_lvm_thin_pool_metadata_percent > 80), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"/\", \"vg\", \"lv\")), \"alert\", \"PveThinPoolMetadataHigh\", \"\", \"\"), \"next_step\", \"Metadata filling: lvextend --poolmetadatasize +1G VG/LV needs free VG extents; plan the fix, do not wait for 100\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(label_replace((pve_qemu_status{qmpstatus=\"io-error\"} == 1), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"$1\", \"name\", \"(.+)\"), \"detail\", \"$1\", \"vmid\", \"(.+)\")), \"alert\", \"PveVmIoError\", \"\", \"\"), \"next_step\", \"Guest paused on a failed write (qm list still says running): lvs on the host, free pool space, then qm resume VMID\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((node_memory_MemAvailable_bytes{job=\"pve-node\"} < 3 * 1024 * 1024 * 1024), \"where\", \"$1\", \"host\", \"(.+)\")), \"alert\", \"PveHostMemoryLow\", \"\", \"\"), \"next_step\", \"Host near over-commit: free -m, KSM pages_sharing, per-VM RSS; relief = smaller allocation in tofu/variables.tf or move the VM to the other hypervisor\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(((node_memory_SwapTotal_bytes{job=\"pve-node\"} - node_memory_SwapFree_bytes{job=\"pve-node\"}) > 1 * 1024 * 1024 * 1024), \"where\", \"$1\", \"host\", \"(.+)\")), \"alert\", \"PveHostSwapUsed\", \"\", \"\"), \"next_step\", \"Precursor with hours of lead: which guest (pve_qemu_swap_bytes), which NUMA node is starved, what is pinned there; relief is placement\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((rate(node_vmstat_pswpin{job=\"pve-node\"}[5m]) * 4096 > 256 * 1024 and rate(node_pressure_io_waiting_seconds_total{job=\"pve-node\"}[5m]) > 0.05), \"where\", \"$1\", \"host\", \"(.+)\")), \"alert\", \"PveHostSwapThrash\", \"\", \"\"), \"next_step\", \"Guests crawl: stop adding load on this host (park the runner, var.ci_runner_0N_running=false), then the cause via PveHostSwapUsed\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(((node_memory_numa_MemFree{job=\"pve-node\"} + node_memory_numa_Inactive_file{job=\"pve-node\"}) < 1536 * 1024 * 1024), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"$1\", \"node\", \"(.+)\")), \"alert\", \"PveNumaNodeMemoryLow\", \"\", \"\"), \"next_step\", \"One NUMA node nearly exhausted: pve_qemu_numa_resident_bytes names the guests there, pve_qemu_locked_bytes the pinned one; rebalance = restart with numaN hostnodes (spike nx-02-numa-placement)\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(label_replace((pve_qemu_swap_bytes > 512 * 1024 * 1024), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"$1\", \"name\", \"(.+)\"), \"detail\", \"$1\", \"vmid\", \"(.+)\")), \"alert\", \"PveGuestSwapped\", \"\", \"\"), \"next_step\", \"Host paged this guest out: find the pressure via PveHostSwapUsed / PveNumaNodeMemoryLow on the host\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((time() - node_textfile_mtime_seconds{job=\"pve-node\", file=~\".*/pve.prom\"} > 600), \"where\", \"$1\", \"host\", \"(.+)\")), \"alert\", \"PveMetricsStale\", \"\", \"\"), \"next_step\", \"Pool numbers are stale, not calm: systemctl status pve-textfile-metrics.timer on the host; re-run ansible/pve-node-exporter.yml\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((absent(pve_lvm_thin_pool_data_percent{job=\"pve-node\", host=\"pve\"}) or absent(pve_lvm_thin_pool_data_percent{job=\"pve-node\", host=\"nx-02\"})), \"where\", \"$1\", \"host\", \"(.+)\")), \"alert\", \"PveMetricsAbsent\", \"\", \"\"), \"next_step\", \"This pool is unmetered: curl HOST:9100/metrics from the LAN, then kubectl -n monitoring get scrapeconfig pve-node and the Prometheus targets\", \"\", \"\")",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alert": 0,
+              "where": 1,
+              "what": 2,
+              "detail": 3,
+              "Value": 4,
+              "next_step": 5
+            },
+            "renameByName": {
+              "where": "node / host",
+              "what": "disk / pool / guest / nic",
+              "detail": "field",
+              "Value": "value (the alert's $value)",
+              "next_step": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "no hypervisor over a pool or memory line"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "alert",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-09-03 (fourth pool fill)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-09-03-pve-thin-pool-fourth-fill-prepull.md",
+          "targetBlank": true
+        },
+        {
+          "title": "prometheusrule.yaml (pve-metrics)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/pve-metrics/prometheusrule.yaml",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Thin-pool DATA % per host / VG (PveThinPoolFillingUp > 80 for 10 m · PveThinPoolAlmostFull > 90 for 2 m)",
+      "description": "pve_lvm_thin_pool_data_percent per host, vg/lv. Orange from 80 (warning), red from 90 (critical); VMs on the pool pause on io-error at 100. A host's line ending for 15 m is PveMetricsAbsent. Next: trigger the fstrim CronJobs (`kubectl -n node-maintenance create job --from=cronjob/<node> …`), then `lvs -o lv_name,data_percent <vg>` on the host — runbook §Reclaiming thin-pool space from a Talos VM.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 46
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "pve_lvm_thin_pool_data_percent",
+          "refId": "A",
+          "legendFormat": "{{host}} {{vg}}/{{lv}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-09-03 (fourth pool fill)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-09-03-pve-thin-pool-fourth-fill-prepull.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Thin-pool METADATA % (PveThinPoolMetadataHigh > 80 for 10 m) + VG free",
+      "description": "pve_lvm_thin_pool_metadata_percent per host, vg/lv (left) — same outcome as data% at 100 (pool read-only). VG free bytes on the right axis: pve's is ~0, so neither autoextend nor `lvextend --poolmetadatasize` can act there. Next: plan the metadata growth before 100.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 46
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "pve_lvm_thin_pool_metadata_percent",
+          "refId": "A",
+          "legendFormat": "{{host}} {{vg}}/{{lv}} metadata %"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "pve_lvm_vg_free_bytes",
+          "refId": "B",
+          "legendFormat": "{{host}} VG {{vg}} free"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.thresholdsStyle",
+                "value": {
+                  "mode": "off"
+                }
+              },
+              {
+                "id": "max"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-09-03 (fourth pool fill)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-09-03-pve-thin-pool-fourth-fill-prepull.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Guests NOT running per host — PveVmIoError when qmpstatus = io-error (1 m)",
+      "description": "pve_qemu_status{qmpstatus!=\"running\"} — every guest whose QEMU status is not running, by host/name/vmid/qmpstatus. io-error is the 2026-09-03 signature: a guest paused on a failed write while `qm list` still says running. Next: `lvs` on the host, free pool space, `qm resume <vmid>`.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 54
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (host, name, vmid, qmpstatus) (pve_qemu_status{qmpstatus!=\"running\"} == 1)",
+          "refId": "A",
+          "legendFormat": "{{host}} {{name}} ({{vmid}}) {{qmpstatus}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "every guest running"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-09-03 (fourth pool fill)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-09-03-pve-thin-pool-fourth-fill-prepull.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Host MemAvailable (PveHostMemoryLow < 3 GiB for 15 m)",
+      "description": "node_memory_MemAvailable_bytes{job=\"pve-node\"} per hypervisor. Next: `free -m`, KSM pages_sharing, per-VM RSS on the host; relief is a smaller allocation in tofu/variables.tf or the VM moves hypervisor — never a RAM buy for pve.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 54
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_memory_MemAvailable_bytes{job=\"pve-node\"}",
+          "refId": "A",
+          "legendFormat": "{{host}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 3221225472
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Host swap used (PveHostSwapUsed > 1 GiB for 30 m)",
+      "description": "SwapTotal − SwapFree per hypervisor — the precursor with hours of lead (FU-289). Next: which guest (pve_qemu_swap_bytes, below), which NUMA node is starved, what is pinned there.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 54
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_memory_SwapTotal_bytes{job=\"pve-node\"} - node_memory_SwapFree_bytes{job=\"pve-node\"}",
+          "refId": "A",
+          "legendFormat": "{{host}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1073741824
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "spike: nx-02 NUMA placement",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/spikes/nx-02-numa-placement.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Swap-in rate (PveHostSwapThrash: > 256 KiB/s AND I/O pressure > 0.05, 5 m)",
+      "description": "rate(node_vmstat_pswpin[5m]) × 4096 per hypervisor — the first half of PveHostSwapThrash (critical). The other half is the I/O-pressure panel beside it; both over the line together = guests reading pages back at disk speed. Next: stop adding load on the host (park the runner), then the cause via PveHostSwapUsed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 61
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_vmstat_pswpin{job=\"pve-node\"}[5m]) * 4096",
+          "refId": "A",
+          "legendFormat": "{{host}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "Bps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 262144
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "spike: nx-02 NUMA placement",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/spikes/nx-02-numa-placement.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "I/O pressure — waiting share (PveHostSwapThrash second half > 0.05)",
+      "description": "rate(node_pressure_io_waiting_seconds_total[5m]) per hypervisor — the second condition of PveHostSwapThrash.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 61
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(node_pressure_io_waiting_seconds_total{job=\"pve-node\"}[5m])",
+          "refId": "A",
+          "legendFormat": "{{host}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "spike: nx-02 NUMA placement",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/spikes/nx-02-numa-placement.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "NUMA node free + reclaimable file (PveNumaNodeMemoryLow < 1.5 GiB for 15 m)",
+      "description": "node_memory_numa_MemFree + node_memory_numa_Inactive_file per hypervisor and NUMA node. kswapd works per node: one node starved while MemAvailable looks fine swaps the unpinned guests out. Next: pve_qemu_numa_resident_bytes names the guests on that node, pve_qemu_locked_bytes the pinned one; rebalance = restart with numaN: hostnodes= (+ hugepages).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 61
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_memory_numa_MemFree{job=\"pve-node\"} + node_memory_numa_Inactive_file{job=\"pve-node\"}",
+          "refId": "A",
+          "legendFormat": "{{host}} NUMA {{node}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1610612736
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "spike: nx-02 NUMA placement",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/spikes/nx-02-numa-placement.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Guest memory on host swap (PveGuestSwapped > 512 MiB for 15 m)",
+      "description": "pve_qemu_swap_bytes per guest. The guest cannot know; every touch of a swapped page is a disk read. Next: find the pressure with PveHostSwapUsed / PveNumaNodeMemoryLow on that host; the guest recovers when its pages are back.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 68
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "pve_qemu_swap_bytes",
+          "refId": "A",
+          "legendFormat": "{{host}} {{name}} ({{vmid}})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 536870912
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "spike: nx-02 NUMA placement",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/spikes/nx-02-numa-placement.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "pve.prom age per hypervisor (PveMetricsStale > 600 s for 5 m)",
+      "description": "time() − node_textfile_mtime_seconds{file=~\".*/pve.prom\"} — node_exporter up but the collector stopped advancing, so the pool numbers above are stale, not calm. Next: `systemctl status pve-textfile-metrics.timer` on the host; re-run ansible/pve-node-exporter.yml.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 68
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - node_textfile_mtime_seconds{job=\"pve-node\", file=~\".*/pve.prom\"}",
+          "refId": "A",
+          "legendFormat": "{{host}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "Nodes rebooting themselves (node-reboots group, argocd/resources/pve-metrics/prometheusrule.yaml)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 75
+      },
+      "panels": []
+    },
+    {
+      "id": 27,
+      "type": "table",
+      "title": "Nodes over a reboot-count line NOW",
+      "description": "Each row is a node-reboots alert's own expression now (no `for:` on either). Thread: #882.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 76
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(((sum by (instance) (changes(node_boot_time_seconds{job=\"node-exporter\"}[24h])) >= 2) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info)), \"where\", \"$1\", \"nodename\", \"(.+)\"), \"what\", \"$1\", \"instance\", \"(.+)\")), \"alert\", \"NodeRebootedTwiceIn24h\", \"\", \"\"), \"next_step\", \"A symptom, not a diagnosis (a planned window is one boot): read the boot times, then load, CPU steal, MemAvailable, filesystem free in the 30 min before each, the hypervisor log if a VM, the kmsg-reader tail\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(((sum by (instance) (changes(node_boot_time_seconds{job=\"node-exporter\"}[7d])) >= 3) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info)), \"where\", \"$1\", \"nodename\", \"(.+)\"), \"what\", \"$1\", \"instance\", \"(.+)\")), \"alert\", \"NodeRebootingRepeatedly\", \"\", \"\"), \"next_step\", \"A symptom, not a diagnosis (a planned window is one boot): read the boot times, then load, CPU steal, MemAvailable, filesystem free in the 30 min before each, the hypervisor log if a VM, the kmsg-reader tail\", \"\", \"\")",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alert": 0,
+              "where": 1,
+              "what": 2,
+              "detail": 3,
+              "Value": 4,
+              "next_step": 5
+            },
+            "renameByName": {
+              "where": "node / host",
+              "what": "disk / pool / guest / nic",
+              "detail": "field",
+              "Value": "value (the alert's $value)",
+              "next_step": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "no node has rebooted itself repeatedly"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "alert",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "prometheusrule.yaml (pve-metrics)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/pve-metrics/prometheusrule.yaml",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Boots in the last 24 h per node (NodeRebootedTwiceIn24h ≥ 2)",
+      "description": "changes(node_boot_time_seconds[24h]) per Talos node (node-exporter job, named by node_uname_info). Next: the boot times and the resource series before each — see the alert annotation.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (instance) (changes(node_boot_time_seconds{job=\"node-exporter\"}[24h])) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info)",
+          "refId": "A",
+          "legendFormat": "{{nodename}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Boots in the last 7 d per node (NodeRebootingRepeatedly ≥ 3)",
+      "description": "changes(node_boot_time_seconds[7d]) per Talos node — the slow-cadence twin (one self-reboot a day never trips 24 h).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (instance) (changes(node_boot_time_seconds{job=\"node-exporter\"}[7d])) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info)",
+          "refId": "A",
+          "legendFormat": "{{nodename}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 3
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Router pair — CARP master + WAN gates (router-pair group, argocd/resources/pve-metrics/prometheusrule.yaml)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 87
+      },
+      "panels": []
+    },
+    {
+      "id": 31,
+      "type": "table",
+      "title": "Router pair over a line NOW",
+      "description": "Each row is a router-pair alert's own expression now (without `for:`). WAN follows the master (ADR-144).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 88
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(label_replace(max by (where, what, detail) ((sum(router_node_carp_master{job=\"pve-node\"}) != 1)), \"alert\", \"RouterPairMasterCount\", \"\", \"\"), \"next_step\", \"2 = split-brain, 0 = nobody routes: bash scripts/opnsense-router-node.sh check nx02 or pve; split-brain = find the advert path (tcpdump ip proto 112 on vmbr0), then one node into CARP maintenance\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(((time() - max by (host, vmid) (router_node_wangate_heartbeat_seconds{job=\"pve-node\"})) > 120 or on() (count(router_node_wangate_heartbeat_seconds{job=\"pve-node\"}) < 2) or on() absent(router_node_wangate_heartbeat_seconds{job=\"pve-node\"})), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"$1\", \"vmid\", \"(.+)\")), \"alert\", \"RouterWanGateSilent\", \"\", \"\"), \"next_step\", \"Gate heartbeat stale or a gate missing: systemctl status router-wangate@VMID on the hypervisor; re-run ansible/pve-router-killswitch.yml\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((router_node_carp_master{job=\"pve-node\"} == 1 unless on(host) (node_network_carrier{job=\"pve-node\", host=\"nx-02\", device=\"eno2\"} == 1 or node_network_carrier{job=\"pve-node\", host=\"pve\", device=\"enp6s0\"} == 1)), \"where\", \"$1\", \"host\", \"(.+)\"), \"what\", \"$1\", \"vmid\", \"(.+)\")), \"alert\", \"RouterMasterWanDark\", \"\", \"\"), \"next_step\", \"MASTER has no WAN carrier: check the cable and ISP box; if the other node has carrier, opnsense-router-node.sh carp-maintenance NODE status, then leave\", \"\", \"\")",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alert": 0,
+              "where": 1,
+              "what": 2,
+              "detail": 3,
+              "Value": 4,
+              "next_step": 5
+            },
+            "renameByName": {
+              "where": "node / host",
+              "what": "disk / pool / guest / nic",
+              "detail": "field",
+              "Value": "value (the alert's $value)",
+              "next_step": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "router pair healthy: one master, both gates alive, master WAN has carrier"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "alert",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "docs/router-move.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/router-move.md",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-10-08 CARP maintenance not left",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-10-08-carp-maintenance-not-left.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "CARP masters in the pair (RouterPairMasterCount ≠ 1 for 1 m)",
+      "description": "sum(router_node_carp_master) as the hypervisors' WAN gates see it. 1 = healthy; 2 = split-brain, 0 = nobody routes (a failover passes through 0 for ~4 s). Next: `bash scripts/opnsense-router-node.sh check nx02|pve`.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 92
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(router_node_carp_master{job=\"pve-node\"})",
+          "refId": "A",
+          "legendFormat": "masters"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "docs/router-move.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/router-move.md",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-10-08 CARP maintenance not left",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-10-08-carp-maintenance-not-left.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "WAN-gate heartbeat age (RouterWanGateSilent > 120 s for 5 m, or < 2 gates)",
+      "description": "time() − router_node_wangate_heartbeat_seconds per host/vmid. A line ending (fewer than the pair's two gates) also fires it. Next: `systemctl status router-wangate@<vmid>` on that hypervisor.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 92
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - max by (host, vmid) (router_node_wangate_heartbeat_seconds{job=\"pve-node\"})",
+          "refId": "A",
+          "legendFormat": "{{host}} vmid {{vmid}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 120
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "docs/router-move.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/router-move.md",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-10-08 CARP maintenance not left",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-10-08-carp-maintenance-not-left.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Master flag vs its WAN carrier per host (RouterMasterWanDark: master = 1 and carrier ≠ 1, 2 m)",
+      "description": "router_node_carp_master per host beside node_network_carrier on that host's WAN port (nx-02 eno2, pve enp6s0). The master's carrier at 0 (or missing) while its master flag is 1 = the LAN has no internet. Next: cable / ISP box on that host; if the other node has carrier, `carp-maintenance <node> status` then `leave` on the stuck node.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 92
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "router_node_carp_master{job=\"pve-node\"}",
+          "refId": "A",
+          "legendFormat": "{{host}} master"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "node_network_carrier{job=\"pve-node\", host=\"nx-02\", device=\"eno2\"} or node_network_carrier{job=\"pve-node\", host=\"pve\", device=\"enp6s0\"}",
+          "refId": "B",
+          "legendFormat": "{{host}} WAN carrier {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "docs/router-move.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/router-move.md",
+          "targetBlank": true
+        },
+        {
+          "title": "incident 2026-10-08 CARP maintenance not left",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/incidents/2026-10-08-carp-maintenance-not-left.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "type": "row",
+      "title": "Guest fstrim — the reclaim path into the pools (node-fstrim group, argocd/resources/node-fstrim/prometheusrule.yaml)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 99
+      },
+      "panels": []
+    },
+    {
+      "id": 36,
+      "type": "table",
+      "title": "fstrim over a line NOW",
+      "description": "Each row is a node-fstrim alert's own expression now (without `for:`). Series are pushed by the CronJobs to the pushgateway (job=node_fstrim / node_fstrim_guard), so a dead CronJob shows as an AGE, not a gap.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 100
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(label_replace(max by (where, what, detail) (label_replace((node_fstrim_success != 0), \"where\", \"$1\", \"node\", \"(.+)\")), \"alert\", \"NodeFstrimFailed\", \"\", \"\"), \"next_step\", \"Read the Job log in ns node-maintenance; then the pool level (pve_lvm_thin_pool_data_percent) for a pool VM, or nx-01 EPHEMERAL write latency\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((time() - node_fstrim_last_run_timestamp > 129600), \"where\", \"$1\", \"node\", \"(.+)\")), \"alert\", \"NodeFstrimStale\", \"\", \"\"), \"next_step\", \"CronJob stopped completing: kubectl -n node-maintenance get cronjob,job; then that node pool headroom\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((node_fstrim_guard_rc != 0 and on(node) node_fstrim_guard_trimmed == 1), \"where\", \"$1\", \"node\", \"(.+)\")), \"alert\", \"NodeFstrimGuardTrimFailed\", \"\", \"\"), \"next_step\", \"Reactive guard trim failed mid-burst: read the guard Job log in ns node-maintenance; pool above 80 = lvs on pve and the runbook recipe now\", \"\", \"\")",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alert": 0,
+              "where": 1,
+              "what": 2,
+              "detail": 3,
+              "Value": 4,
+              "next_step": 5
+            },
+            "renameByName": {
+              "where": "node / host",
+              "what": "disk / pool / guest / nic",
+              "detail": "field",
+              "Value": "value (the alert's $value)",
+              "next_step": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "every node's fstrim ran and succeeded within 36 h"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "alert",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "node-fstrim/fstrim.yaml (why the belt exists)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/node-fstrim/fstrim.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "type": "timeseries",
+      "title": "fstrim exit code per node (NodeFstrimFailed ≠ 0 for 15 m)",
+      "description": "node_fstrim_success — the twice-daily Job's rc pushed verbatim (0 = trimmed). Next: the Job log in ns node-maintenance.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 104
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node) (node_fstrim_success)",
+          "refId": "A",
+          "legendFormat": "{{node}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "node-fstrim/fstrim.yaml (why the belt exists)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/node-fstrim/fstrim.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "type": "timeseries",
+      "title": "Time since the last fstrim per node (NodeFstrimStale > 36 h for 1 h)",
+      "description": "time() − node_fstrim_last_run_timestamp. Twice-daily schedule, so 36 h is three missed runs. Next: `kubectl -n node-maintenance get cronjob,job`.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 104
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - max by (node) (node_fstrim_last_run_timestamp)",
+          "refId": "A",
+          "legendFormat": "{{node}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 129600
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "node-fstrim/fstrim.yaml (why the belt exists)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/node-fstrim/fstrim.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Reactive guard: exit code where it trimmed (NodeFstrimGuardTrimFailed ≠ 0 for 5 m)",
+      "description": "node_fstrim_guard_rc on the nodes where node_fstrim_guard_trimmed == 1 (the guard tripped on pool ≥ 79 % and ran a trim, #1661); a gap = the guard did not need to trim. Next: the guard Job log; pool above 80 % → act now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 104
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node) (node_fstrim_guard_rc and on (node) node_fstrim_guard_trimmed == 1)",
+          "refId": "A",
+          "legendFormat": "{{node}} rc"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node) (node_fstrim_guard_trimmed)",
+          "refId": "B",
+          "legendFormat": "{{node}} trimmed (1 = guard ran a trim)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "node-fstrim/fstrim.yaml (why the belt exists)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/node-fstrim/fstrim.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "runbook: Reclaiming thin-pool space from a Talos VM",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/runbook.md#reclaiming-thin-pool-space-from-a-talos-vm",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Bytes returned per trim (node_fstrim_bytes_trimmed — context, no alert)",
+      "description": "What each node's last twice-daily trim returned to its pool — the series to graph when attributing churn (registry-mirror GC, Longhorn replica churn, loki retention). No alert on purpose (prometheusrule.yaml).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 111
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node) (node_fstrim_bytes_trimmed)",
+          "refId": "A",
+          "legendFormat": "{{node}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 41,
+      "type": "row",
+      "title": "Links + control plane (talos-substrate: NodeLinkSpeedDegraded, ControlPlaneApiserverGCThrash, KubeSystemWorkloadUndeclared)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 117
+      },
+      "panels": []
+    },
+    {
+      "id": 42,
+      "type": "table",
+      "title": "Links / apiserver / kube-system over a line NOW",
+      "description": "Each row is one of these talos-substrate alerts' own expression now (without `for:`). The NIC rows are named by node_uname_info's nodename (the alert names the instance).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 118
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace(((node_network_speed_bytes{device=~\"en.*|eth.*|nic.*\"} > 0 < 125000000 and on (instance, device) node_network_carrier == 1) * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info)), \"where\", \"$1\", \"nodename\", \"(.+)\"), \"what\", \"$1\", \"device\", \"(.+)\")), \"alert\", \"NodeLinkSpeedDegraded\", \"\", \"\"), \"next_step\", \"Wired NIC with carrier below 1 Gbit = bad cable or port: reseat or replace the cable, or move it to another switch port\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace((rate(go_gc_duration_seconds_count{job=\"apiserver\"}[30m]) > 0.5), \"where\", \"$1\", \"instance\", \"(.+)\")), \"alert\", \"ControlPlaneApiserverGCThrash\", \"\", \"\"), \"next_step\", \"Heap at GOMEMLIMIT (go_memstats_heap_inuse_bytes vs go_gc_gomemlimit_bytes) = windowed talosctl restart -k of the apiserver (attended, sizing FU-315); an allocation storm = find its source first\", \"\", \"\")\n or label_replace(label_replace(max by (where, what, detail) (label_replace(label_replace((max by (namespace, kind, name) (label_replace(label_replace(kube_daemonset_created{namespace=\"kube-system\", daemonset!~\"cilium|cilium-envoy\"}, \"name\", \"$1\", \"daemonset\", \"(.+)\"), \"kind\", \"DaemonSet\", \"\", \"\") or label_replace(label_replace(kube_deployment_created{namespace=\"kube-system\", deployment!~\"cilium-operator|coredns|hubble-relay|metrics-server\"}, \"name\", \"$1\", \"deployment\", \"(.+)\"), \"kind\", \"Deployment\", \"\", \"\") or label_replace(label_replace(kube_statefulset_created{namespace=\"kube-system\"}, \"name\", \"$1\", \"statefulset\", \"(.+)\"), \"kind\", \"StatefulSet\", \"\", \"\"))), \"where\", \"$1\", \"kind\", \"(.+)\"), \"what\", \"$1\", \"name\", \"(.+)\")), \"alert\", \"KubeSystemWorkloadUndeclared\", \"\", \"\"), \"next_step\", \"Read who made it (kubectl -n kube-system get KIND NAME -o yaml, managedFields). Talos bootstrap names = a CP without the cluster patch (controlplane-ha.md CP9); a git-declared owner = add the name to the kube-system-declared list\", \"\", \"\")",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alert": 0,
+              "where": 1,
+              "what": 2,
+              "detail": 3,
+              "Value": 4,
+              "next_step": 5
+            },
+            "renameByName": {
+              "where": "node / host",
+              "what": "disk / pool / guest / nic",
+              "detail": "field",
+              "Value": "value (the alert's $value)",
+              "next_step": "next step"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "every NIC at ≥ 1 Gbit, every apiserver under 0.5 GC/s, kube-system matches git"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "alert",
+            "desc": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "prometheusrule.yaml (talos-substrate)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/talos-substrate/prometheusrule.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "controlplane-ha.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/controlplane-ha.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Wired NIC link speed with carrier (NodeLinkSpeedDegraded < 1 Gbit for 10 m)",
+      "description": "node_network_speed_bytes × 8 for en*/eth*/nic* devices with carrier, every node_exporter job (Talos nodes, hypervisors, mgmt box, CI runners), named by node_uname_info. Every physical NIC in the fleet is gigabit, so a line under 1 Gbit is never a design choice. Next: reseat / replace the cable or move the switch port.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 123
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(node_network_speed_bytes{device=~\"en.*|eth.*|nic.*\"} > 0 and on (instance, device) node_network_carrier == 1) * 8 * on (instance) group_left (nodename) max by (instance, nodename) (node_uname_info)",
+          "refId": "A",
+          "legendFormat": "{{nodename}} {{device}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1000000000.0
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 44,
+      "type": "timeseries",
+      "title": "kube-apiserver GC cycles/s (ControlPlaneApiserverGCThrash > 0.5 for 30 m)",
+      "description": "rate(go_gc_duration_seconds_count{job=\"apiserver\"}[30m]) per member; fleet baseline under 0.1/s. Next: tell heap-at-limit (panel beside) from an allocation storm (apiserver_request_total); heap-at-limit → windowed `talosctl restart -k` of that member's apiserver (attended; sizing FU-315).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 123
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(go_gc_duration_seconds_count{job=\"apiserver\"}[30m])",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.1
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "prometheusrule.yaml (talos-substrate)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/talos-substrate/prometheusrule.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "controlplane-ha.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/controlplane-ha.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "kube-apiserver heap in use ÷ GOMEMLIMIT (the GC-thrash discriminator)",
+      "description": "go_memstats_heap_inuse_bytes ÷ go_gc_gomemlimit_bytes per apiserver. Near 100 % with GC thrash = heap at the limit (the 2026-11-18 wk-metal-02 case; a restart cleared it). Low with GC thrash = an allocation storm.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 123
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "go_memstats_heap_inuse_bytes{job=\"apiserver\"} / on (instance) go_gc_gomemlimit_bytes{job=\"apiserver\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "prometheusrule.yaml (talos-substrate)",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/argocd/resources/talos-substrate/prometheusrule.yaml",
+          "targetBlank": true
+        },
+        {
+          "title": "controlplane-ha.md",
+          "url": "https://github.com/teststuffstash/homelab/blob/master/docs/controlplane-ha.md",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "type": "state-timeline",
+      "title": "The covered alerts (ALERTS, firing = red, pending = orange)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 131
+      },
+      "description": "max by (alertname) (ALERTS{alertname=~<the 33 alerts this dashboard covers>}) — firing weighs 2, pending 1. A row appears only for an alert that was pending or firing in the range.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (alertname) (ALERTS{alertname=~\"DiskSmartFailing|DiskDefectsGrowing|DiskCrcErrorsGrowing|DiskInterfaceSpeedDegraded|NvmeCriticalWarning|NvmeSpareBelowThreshold|DiskWearHigh|DiskWearRateHigh|DiskMediaErrorsGrowing|DiskHealthCounterUnrepresentable|DiskHealthMetricsAbsent|PveThinPoolFillingUp|PveThinPoolAlmostFull|PveThinPoolMetadataHigh|PveVmIoError|PveHostMemoryLow|PveHostSwapUsed|PveHostSwapThrash|PveNumaNodeMemoryLow|PveGuestSwapped|PveMetricsStale|PveMetricsAbsent|NodeRebootedTwiceIn24h|NodeRebootingRepeatedly|RouterPairMasterCount|RouterWanGateSilent|RouterMasterWanDark|NodeFstrimFailed|NodeFstrimStale|NodeFstrimGuardTrimFailed|NodeLinkSpeedDegraded|ControlPlaneApiserverGCThrash|KubeSystemWorkloadUndeclared\",alertstate=\"firing\"}) * 2 or max by (alertname) (ALERTS{alertname=~\"DiskSmartFailing|DiskDefectsGrowing|DiskCrcErrorsGrowing|DiskInterfaceSpeedDegraded|NvmeCriticalWarning|NvmeSpareBelowThreshold|DiskWearHigh|DiskWearRateHigh|DiskMediaErrorsGrowing|DiskHealthCounterUnrepresentable|DiskHealthMetricsAbsent|PveThinPoolFillingUp|PveThinPoolAlmostFull|PveThinPoolMetadataHigh|PveVmIoError|PveHostMemoryLow|PveHostSwapUsed|PveHostSwapThrash|PveNumaNodeMemoryLow|PveGuestSwapped|PveMetricsStale|PveMetricsAbsent|NodeRebootedTwiceIn24h|NodeRebootingRepeatedly|RouterPairMasterCount|RouterWanGateSilent|RouterMasterWanDark|NodeFstrimFailed|NodeFstrimStale|NodeFstrimGuardTrimFailed|NodeLinkSpeedDegraded|ControlPlaneApiserverGCThrash|KubeSystemWorkloadUndeclared\",alertstate=\"pending\"})",
+          "refId": "A",
+          "legendFormat": "{{alertname}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 80
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "pending",
+                  "color": "orange",
+                  "index": 0
+                },
+                "2": {
+                  "text": "firing",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "alignValue": "left",
+        "rowHeight": 0.85,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}

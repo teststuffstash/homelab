@@ -6,10 +6,13 @@
 the ride the card is written for and that ride's card. The Docker state is `docker_daemon.py`'s, the
 image-volume outcomes `image_volumes.py`'s, the base and the arming `arm.py`'s, each line's text
 `card_facts.py`'s and the card `card.py`'s; this module holds no second copy of a rule of theirs.
-The ride's other inputs are taken as `Others` gives them. It makes no read, reads no environment variable,
+The work branch's open PR is taken into the arming through `arm.py`'s `ride_arming`, given the answer of the
+open-PR list read as `read`, called only when it can change the arming. The ride's egress state and profile are taken from the same claim read:
+only the JSON value `true` of `fixer.egress.enforce` enforces, a failed read enforces nothing. The ride's other inputs are taken as
+`Others` gives them. It makes no read, reads no environment variable,
 prints nothing and ends no process.
 
-Not built (#4024): taking the `Others` from a dispatch, and the arming of a fix round.
+Not built (#4024): taking the rest of the `Others` from a dispatch.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from launch.arm import base_and_no_arm
+from launch.arm import ride_arming
 from launch.card import CardParts, card
 from launch.card_facts import (
     base_line,
@@ -50,6 +53,7 @@ class Dispatch:
     declared: str = ""
     recipe: str = "fix"
     no_arm_flag: bool = False
+    work_branch: str = ""  # "" = no --work-branch
 
 
 @dataclass(frozen=True)
@@ -62,8 +66,6 @@ class Others:
     harness: str = "claude"
     model: str = "m1"
     base_image: str = ""
-    egress_enforced: bool = True
-    profile: str = ""
     round_n: int = 1
     rounds_max: str | None = "3"
     proxy_env: Mapping[str, str] = field(default_factory=dict)
@@ -77,6 +79,13 @@ class RideCard:
     card: str
 
 
+HOMELAB = "teststuffstash/homelab"
+
+
+def _no_read(call: str) -> Any:
+    raise AssertionError(f"a dispatch with no open-PR read was asked for {call!r}")
+
+
 def _outcomes_text(outcomes: list[tuple[str, str, str, str]] | None) -> str:
     if outcomes is None:
         return "(unreadable)"
@@ -85,17 +94,30 @@ def _outcomes_text(outcomes: list[tuple[str, str, str, str]] | None) -> str:
     return ", ".join(f"{name} at {path} from {ref} → {outcome}" for name, path, ref, outcome in outcomes)
 
 
+def _egress(fixer: Mapping[str, Any] | None) -> tuple[bool, str]:
+    """The ride's egress state and profile from the one claim read; a failed read enforces nothing."""
+    egress = None if fixer is None else fixer.get("egress")
+    if not isinstance(egress, Mapping):
+        return False, ""
+    profile = egress.get("profile")
+    return egress.get("enforce") is True, profile if isinstance(profile, str) else ""
+
+
 def ride_card(
     dispatch: Dispatch,
     others: Others,
     reaches: Callable[[str, str], bool],
     served: Callable[[str], bool],
+    read: Callable[[str], Any] | None = None,  # the open-PR list's answer; called only for a work branch
 ) -> RideCard:
     docker = docker_daemon(
         dispatch.docker_flag, dispatch.fixer, dispatch.task, dispatch.preflight, dispatch.touches, reaches)
     outcomes = image_volume_outcomes(None if dispatch.fixer is None else dict(dispatch.fixer), served)
-    base, no_arm = base_and_no_arm(dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag)
+    base, no_arm, _ = ride_arming(
+        HOMELAB, dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag, 0,
+        dispatch.work_branch, read if read is not None else _no_read)
     armed = no_arm == ""
+    enforced, profile = _egress(dispatch.fixer)
 
     ride: dict[str, str] = {"docker": "not reached" if docker.line == "x-line-not-reached" else
                             ("yes" if docker.daemon else "no")}
@@ -103,6 +125,8 @@ def ride_card(
         ride["docker_paths"] = ", ".join(docker.paths)
     ride.update({
         "task": dispatch.task or "(not set)",
+        "egress": "enforced" if enforced else "monitored",
+        "profile": profile or "(not declared)",
         "preflight": "on" if dispatch.preflight else "off",
         "recipe": dispatch.recipe,
         "base": base,
@@ -115,9 +139,9 @@ def ride_card(
     feedback = feedback_lines(others.mcp_endpoint, others.harness, others.model, others.base_image)
     parts = CardParts(
         ground_rules=others.ground_rules,
-        package_proxies=package_proxies_line(others.egress_enforced, others.proxy_env),
+        package_proxies=package_proxies_line(enforced, others.proxy_env),
         docker=docker_text,
-        egress=egress_line(others.egress_enforced, others.profile),
+        egress=egress_line(enforced, profile),
         web_research=web_research_line(others.harness),
         round=round_line(others.round_n, others.rounds_max),
         write_scope=write_scope_line(dispatch.recipe == "research"),

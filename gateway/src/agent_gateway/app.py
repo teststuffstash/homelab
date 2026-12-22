@@ -31,7 +31,7 @@ from .headroom import Headroom
 from .leader import Leadership, Loops
 from .liveness import KubePods, PodSource
 from .logging import register_literal
-from .metrics import Metrics, subscription_source
+from .metrics import Metrics, scopes_source, subscription_source
 from .orcatalog import OpenRouterCatalog
 from .providers import UNATTRIBUTED, EndpointSnapshot
 from .proxy import Proxy, anthropic_messages, openai_chat, openai_models
@@ -287,6 +287,7 @@ def create_app(
                                                         {"codex": codex.headroom if codex is not None else None,
                                                          "opencode": go_headroom}),
                                     sessions.ride, store, []))
+    m.bind_scopes(outage_safe(scopes_source(store, tuple(policy.rails), clock), sessions.ride, store, ([], [])))  # GW-METRICS §The usage scopes are read
 
     # GW-LEADER: the background loops, run by the leader only (the advisory-lock holder on Postgres; on SQLite the
     # process). Each is declared only when it would run at all — the same conditions as before the election.

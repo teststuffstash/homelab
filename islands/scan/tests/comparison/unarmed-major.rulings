@@ -1,7 +1,0 @@
-# Replay comparison rulings for the `unarmed-major` family (agents/replay/fixtures/unarmed-major/, read-only) — tests/compare_scan_pr_unarmed_major.py.
-# One line per case whose old-member decision differs from the new component's:
-#   <case> | spec|old|new | <one line of reason>
-# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
-# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
-# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
-automerge-stale-emits/2919 | new | decision differs: old: unit; new: no line — an armed `automerge` bump with nothing on it for a day: the page's `Not built (🚧 WIP → #3448)` list holds the stale bump (`UM_STALE_S`), so the entry's missing line is the listed gap, not a fault of the entry

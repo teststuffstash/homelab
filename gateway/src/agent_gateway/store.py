@@ -170,6 +170,22 @@ CREATE TABLE IF NOT EXISTS utilization_readings (
   seen_at REAL NOT NULL,
   PRIMARY KEY (rail, win)
 );
+CREATE TABLE IF NOT EXISTS usage_scopes (
+  rail TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  utilization REAL NOT NULL,
+  resets_at REAL NOT NULL,
+  at_limit INTEGER NOT NULL,
+  seen_at REAL NOT NULL,
+  PRIMARY KEY (rail, scope)
+);
+CREATE TABLE IF NOT EXISTS scope_claims (
+  rail TEXT NOT NULL,
+  model TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  seen_at REAL NOT NULL,
+  PRIMARY KEY (rail, model)
+);
 CREATE TABLE IF NOT EXISTS headroom_snapshots (
   rail TEXT PRIMARY KEY,
   observed_at REAL NOT NULL,
@@ -1220,6 +1236,34 @@ class Store:
         with self._lock:
             rows = self._x("SELECT win, utilization, resets_at, seen_at FROM utilization_readings WHERE rail = ?", (rail,)).fetchall()
         return {r[0]: (float(r[1]), float(r[2]), float(r[3])) for r in rows}
+
+    # `usage_scopes` / `scope_claims` (GW-METRICS §The usage scopes are read): one reading per (rail, scope) and one claim per
+    # (rail, model), each replaced by a later answer — the compare is the statement's, so two replicas keep the newest.
+    def scopes_set(self, rail: str, readings: dict[str, tuple[float, float, bool]], claim: tuple[str, str] | None, seen_at: float) -> None:
+        """Store one answer's scope readings {scope: (utilization, resets_at, at_limit)} and, when it claimed one, `claim` = (model, scope)."""
+        with self._lock:
+            if readings:
+                values = ",".join("(?,?,?,?,?,?)" for _ in readings)
+                self._x("INSERT INTO usage_scopes (rail, scope, utilization, resets_at, at_limit, seen_at) VALUES " + values
+                        + " ON CONFLICT(rail, scope) DO UPDATE SET utilization = excluded.utilization, resets_at = excluded.resets_at,"
+                        " at_limit = excluded.at_limit, seen_at = excluded.seen_at WHERE excluded.seen_at >= usage_scopes.seen_at",
+                        tuple(v for sc, (u, r, al) in readings.items() for v in (rail, sc, u, r, 1 if al else 0, seen_at)))
+            if claim is not None:
+                self._x("INSERT INTO scope_claims (rail, model, scope, seen_at) VALUES (?,?,?,?)"
+                        " ON CONFLICT(rail, model) DO UPDATE SET scope = excluded.scope, seen_at = excluded.seen_at"
+                        " WHERE excluded.seen_at >= scope_claims.seen_at", (rail, claim[0], claim[1], seen_at))
+
+    def scopes_get(self, rail: str) -> dict[str, tuple[float, float, bool]]:
+        """{scope: (utilization, resets_at, at_limit)} for the rail."""
+        with self._lock:
+            rows = self._x("SELECT scope, utilization, resets_at, at_limit FROM usage_scopes WHERE rail = ?", (rail,)).fetchall()
+        return {r[0]: (float(r[1]), float(r[2]), bool(r[3])) for r in rows}
+
+    def scope_claims_get(self, rail: str) -> dict[str, str]:
+        """{model: scope} for the rail."""
+        with self._lock:
+            rows = self._x("SELECT model, scope FROM scope_claims WHERE rail = ?", (rail,)).fetchall()
+        return {r[0]: r[1] for r in rows}
 
     def headroom_save(self, rail: str, observed_at: float, source: str, limited: bool, windows: list) -> bool:
         """Store the snapshot when it is strictly newer than the stored one; False = an older or equal one stands."""

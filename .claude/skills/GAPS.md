@@ -42,6 +42,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       findings) into the SHARED checkout as an untracked `lane/` dir (2026-10-31; the seat moved it
       out). The gather step names no destination — it should say "the scratchpad, never the tree".
 
+- [ ] board-sweep-G4 — the gather step's org-wide `gh search issues` with a slashed label
+      (`label:"agent/blocked"`) returns 0 while 44 are open (2026-12-22, a sweep subagent's positive
+      control caught it). Read agent/* labels per repo (`gh issue list --label`) or GraphQL `labels:`
+      filters, never the search qualifier.
+
 ## handoff
 
 - [x] handoff-G1 — a stack's DIAGNOSIS of a platform fault was acted on as a diagnosis (09-08

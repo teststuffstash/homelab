@@ -123,6 +123,8 @@ class Metrics:
         # GW-METRICS §Store-derived gauges come from the leader: the subscription windows as the store holds them — (rail, window key, used 0–1,
         # resets_at) per window — read at render time (subscription_source), never a copy set by a report.
         self._subscription: Callable[[], Iterable[tuple[str, str | int, float, float]]] = lambda: ()
+        # GW-METRICS §The usage scopes are read: ([(rail, scope, used, resets_at, at_limit)], [(rail, model, scope)]) as the store holds them, live ones only.
+        self._scopes: Callable[[], tuple[list, list]] = lambda: ([], [])
         self._leader: Callable[[], bool] = lambda: True  # GW-LEADER: a process with no election bound is the leader
         self.upstream_buckets: dict[tuple[str, str], list[int]] = {}
         self.upstream_sum: dict[tuple[str, str], float] = {}
@@ -185,6 +187,10 @@ class Metrics:
     def bind_subscription(self, source: Callable[[], Iterable[tuple[str, str | int, float, float]]]) -> None:
         """GW-METRICS §Store-derived gauges come from the leader: the subscription windows the two gauges render — subscription_source() in production."""
         self._subscription = source
+
+    def bind_scopes(self, source: Callable[[], tuple[list, list]]) -> None:
+        """GW-METRICS §The usage scopes are read: the usage-scope gauges' source — scopes_source() in production."""
+        self._scopes = source
 
     def bind_release(self, release: str) -> None:
         """GW-METRICS §gateway_build_info: the release the process started as (config.release_of — already
@@ -370,7 +376,9 @@ class Metrics:
         lines += ["# HELP gateway_leader 1 while this process holds the leadership and runs the background loops, 0 otherwise (GW-LEADER).",
                   "# TYPE gateway_leader gauge", f"gateway_leader {1 if leader else 0}"]
         sub: dict[tuple[str, str], tuple[float, float]] = {}
-        if leader:  # GW-METRICS §Store-derived gauges come from the leader: the store-derived gauges render on the leader only
+        scope_readings, scope_claims = ([], [])
+        if leader:
+            scope_readings, scope_claims = self._scopes()  # GW-METRICS §Store-derived gauges come from the leader: the store-derived gauges render on the leader only
             active = self._gauge_source() if self._gauge_source else {}
             cooled = self._cooled_source() if self._cooled_source else {}
             rejected = self._rejected_source() if self._rejected_source else {}
@@ -422,6 +430,19 @@ class Metrics:
                 lines += ["# HELP gateway_subscription_reset_seconds Last-seen subscription window reset time (unix seconds).", "# TYPE gateway_subscription_reset_seconds gauge"]
                 for (rail, w), (_used, reset) in sorted(sub.items()):
                     lines.append(f"gateway_subscription_reset_seconds{_fmt_labels({'rail': rail, 'window': w})} {reset:.0f}")
+            if leader:
+                lines += ["# HELP gateway_subscription_scope_utilization Last-seen utilization (0-1) of a subscription usage scope, by the vendor's scope id; a series only while its reset is ahead (GW-METRICS).",
+                          "# TYPE gateway_subscription_scope_utilization gauge"]
+                lines += [f"gateway_subscription_scope_utilization{_fmt_labels({'rail': _bounded(r, RAILS), 'scope': sc})} {u:g}" for r, sc, u, _rs, _al in scope_readings]
+                lines += ["# HELP gateway_subscription_scope_reset_seconds Last-seen reset time (unix seconds) of a subscription usage scope (GW-METRICS).",
+                          "# TYPE gateway_subscription_scope_reset_seconds gauge"]
+                lines += [f"gateway_subscription_scope_reset_seconds{_fmt_labels({'rail': _bounded(r, RAILS), 'scope': sc})} {rs:.0f}" for r, sc, _u, rs, _al in scope_readings]
+                lines += ["# HELP gateway_subscription_scope_at_limit 1 while a subscription usage scope's latest reading says at_limit, else 0 (GW-METRICS).",
+                          "# TYPE gateway_subscription_scope_at_limit gauge"]
+                lines += [f"gateway_subscription_scope_at_limit{_fmt_labels({'rail': _bounded(r, RAILS), 'scope': sc})} {1 if al else 0}" for r, sc, _u, _rs, al in scope_readings]
+                lines += ["# HELP gateway_subscription_scope_claimed 1 for the usage scope the model's latest answer claimed - the scope that model draws on; a series only while the scope has one (GW-METRICS).",
+                          "# TYPE gateway_subscription_scope_claimed gauge"]
+                lines += [f"gateway_subscription_scope_claimed{_fmt_labels({'rail': _bounded(r, RAILS), 'model': _bounded(m, routed), 'scope': sc})} 1" for r, m, sc in scope_claims]
             lines += ["# HELP gateway_credential_resolve_total Credential resolves by rail and outcome.", "# TYPE gateway_credential_resolve_total counter"]
             for (rail, outcome), n in sorted(self.cred_total.items()):
                 lines.append(f"gateway_credential_resolve_total{_fmt_labels({'rail': rail, 'outcome': outcome})} {n}")
@@ -507,6 +528,23 @@ class Metrics:
         for render in self._extra:
             lines += render(leader)
         return "\n".join(lines) + "\n"
+
+
+def scopes_source(store, rails: Iterable[str], clock: Callable[[], float]) -> Callable[[], tuple[list, list]]:
+    """GW-METRICS §The usage scopes are read: the usage scopes the store holds at scrape time, whichever replica stored them — the
+    readings whose reset is still ahead, and the claims on those scopes."""
+
+    def read() -> tuple[list, list]:
+        now = clock()
+        readings: list = []
+        claims: list = []
+        for rail in rails:
+            live = {sc: v for sc, v in store.scopes_get(rail).items() if v[1] > now}
+            readings += [(rail, sc, u, r, al) for sc, (u, r, al) in sorted(live.items())]
+            claims += [(rail, m, sc) for m, sc in sorted(store.scope_claims_get(rail).items()) if sc in live]
+        return readings, claims
+
+    return read
 
 
 def subscription_source(store, rails: Iterable[str], rooms: Mapping[str, object | None]) -> Callable[[], list[tuple[str, str | int, float, float]]]:

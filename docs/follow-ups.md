@@ -81,10 +81,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       path in the registry's nginx. LIVE 12-12 (#4404, #4432): users `games`, `kindergarten`, `school`,
       `teststuff-site`, `oracle-fleet`, each writing only under `/v2/<name>/`; the four Forgejo sites publish as
       their own user and no longer hold `releaser`. [`secrets.md`](secrets.md) §"its declared repos" holds the
-      rule. **Next:** oracle-fleet's two copies still hold `releaser` — #4434 (approved, waits on `iac-sentinel`),
-      then arm oracle-iac#1247, then on the host `devbox run github-secrets-sync -- --repo
-      teststuffstash/oracle-fleet`. After that: drop the `releaser` fallback from the five scripts, rotate
-      `releaser` (four site CIs could read it until 12-12), add `registry-auth-test` to `ci.yaml`.
+      rule. oracle-fleet leg DONE 12-13 (#4434, oracle-iac#1247, host secrets sync). **Next:** drop the `releaser`
+      fallback from the five scripts (`github-secrets-sync.sh:88-91` "else releaser"), rotate `releaser` (four site
+      CIs could read it until 12-12; breaks agent-runtime/agent-coordinator pushes until re-synced), add
+      `registry-auth-test` to `ci.yaml` (operator-direct), ADR-121 still names one push credential.
 - [ ] **FU-331** — **A management-box verdict sandbox has no egress limit.** Found by the private 2026-12 platform
       security re-review (row GOV-N3; details stay there until fixed). Since #4437 only same-repo heads reach it, so
       this is defence against a hostile agent-authored head. **Next:** list one verdict run's destinations, then an
@@ -536,7 +536,7 @@ the block needs pruning, not more headings.
       **Review-and-repair LIVE 11-15** (#3378/#3381, spike §Run 4), `gap` + `escape` sources, scan/launch/retro intake islands (`docs/intake/`);
       **learning loop 11-19** (ADR-164); **own island 11-20** (#3570, Goal #3574 → #3598, [`CONTRACT.md`](../islands/intake/CONTRACT.md));
       **own App 11-22** (`homelab-intake`, #3676/#3677/#3682). Ordered not-started list: [`spikes/island-ladder/README.md`](spikes/island-ladder/README.md) §Direction since the spike.
-      **Next:** full walk proven 11-23 (11 sittings, one Failed 07:09Z, the walk continued) — read that failed sitting; Goal #3586 (outcome experiments) in build; the replay runner + the edit-PR leg; meta-state pickup; the sittings' `prefer: strongest` spent Fable's weekly limit on 11-21 (45 sessions in 7 d) — weigh a Fable share vs opus (meta-state).
+      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); review the first post-#4793 (ADR-176: intake leaves implementation to the worker) spec/edit bodies against the worker's PR and count rework from missing requirements; the replay runner + the edit-PR leg (unbuilt).
       oracle-fleet as second island RULED (facts in the stack repo, ADR-160, #3209). Settle: bot-filing → `agent/queued`
       ≈ 0 days, two weeks, rides ≤ 2 rounds. Relates FU-270, FU-249, ADR-139, ADR-155/156, ADR-122.
 - [ ] **FU-220** — **Locked python rides no longer use the PyPI cache; recovering it needs a
@@ -548,7 +548,7 @@ the block needs pruning, not more headings.
       sandbox pods; hostAliases delete the upstream fallback) live in
       [`patterns/python-stack.md`](patterns/python-stack.md) §caches. **Next:** measure what the
       bypass costs (wheel bytes/ride × rides/week) before spending anything — operator decision. Also decides jail-cluster
-      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413. CI leg done 12-21 (#4758, same doc).
+      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413. CI leg done 12-21 (#4758, same doc); untested: ci-runner VMs carry no cache env (attended rebuild), the nested playwright container's reach to the PyPI cache.
 
 - [ ] **FU-197** — **manifest-lint fetches every kubeconform schema from raw.githubusercontent.com
       on each CI run — uncached, so a GitHub-raw hiccup reds the required check.** Bit PR#1099
@@ -863,9 +863,9 @@ the block needs pruning, not more headings.
       + [§2026-12-14](storage-ledger.md#2026-12-14--nx-02-nvme1-by-device-and-writer-fu-328) (by device: wk-04 227 of 273
       GB/day). (1) LIVE 12-13: #4461/#4462/#4463 tmpfs scratch (per pod ~241 → ~168 MB; no node-level drop). **Next:**
       `var-run-argo` on tmpfs on all 21 Argo manifest files LIVE 12-14 19:42Z (#4546/#4547, lint + replay guard; #4204
-      closed) — re-read nvme1 on 12-16. Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
+      closed) — re-read 12-22: nvme1 ~131 GB/day (was ~273), wk-04 sda ~78 (was ~227). Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
-      is 2m live); one pin file (`argocd/components/agent-images/`, after belt #4294); replacement ≥ ~1 TB / ≥ ~1.3 PB
+      is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
       rated — hardware repo R2 (operator's buy).
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every

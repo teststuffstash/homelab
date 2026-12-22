@@ -1,0 +1,93 @@
+"""The goal's descendants the budget gate is given — LAUNCH-PREFLIGHT-GOAL-BUDGET,
+"The descendants the walk gives" (specs/dispatch.md).
+
+`walk_descendants(goal_key, read)` walks the sub-issues of the goal level by level and answers a
+`Descendants`: the descendants in the page's order (by `<o>/<r>`, then by number as a whole number),
+each as `goal_children.Descendant` with no ledger entry, and whether a sub-issue read failed — the
+two things `count_children` takes, so the answer feeds the gate unchanged. `read(call)` answers the
+parsed JSON of one sub-issue read (`GET /repos/<owner>/<repo>/issues/<k>/sub_issues`) and raises
+when the call gets no answer. The module makes no read of its own, reads no environment variable,
+prints nothing and ends no process.
+
+Not built here (no row decides them): sending a sub-issue read to GitHub, an answer of more than one
+page, the ledger.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from launch.goal_children import Descendant
+
+MAX_LEVELS = 6  # a descendant this many levels below the goal still has its sub-issues read
+
+_KEY = re.compile(r"^([^/#\s]+/[^/#\s]+)#([0-9]+)$")
+_URL = re.compile(r"/repos/([^/]+/[^/]+)$")
+
+
+def sub_issues_call(repo: str, n: int) -> str:
+    return f"GET /repos/{repo}/issues/{n}/sub_issues"
+
+
+@dataclass(frozen=True)
+class Descendants:
+    descendants: tuple[Descendant, ...]
+    descendant_failed: bool
+
+
+class _ReadFailed(Exception):
+    pass
+
+
+def _whole(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _items(answer: Any) -> list[tuple[str, int, bool, frozenset[str]]]:
+    if not isinstance(answer, list):
+        raise _ReadFailed
+    out = []
+    for item in answer:
+        if not isinstance(item, dict) or not _whole(item.get("number")):
+            raise _ReadFailed
+        url = item.get("repository_url")
+        m = _URL.search(url) if isinstance(url, str) else None
+        labels = item.get("labels")
+        if m is None or item.get("state") not in ("open", "closed") or not isinstance(labels, list):
+            raise _ReadFailed
+        names = frozenset(
+            lb["name"] for lb in labels if isinstance(lb, dict) and isinstance(lb.get("name"), str)
+        )
+        out.append((m.group(1), item["number"], item["state"] == "closed", names))
+    return out
+
+
+def walk_descendants(goal_key: str, read: Callable[[str], Any]) -> Descendants:
+    m = _KEY.match(goal_key)
+    if m is None:
+        raise ValueError(goal_key)
+    seen = {goal_key}
+    given: dict[str, Descendant] = {}
+    failed = False
+    level = [(m.group(1), int(m.group(2)))]
+    for _ in range(MAX_LEVELS + 1):
+        nxt: list[tuple[str, int]] = []
+        for repo, n in level:
+            try:
+                items = _items(read(sub_issues_call(repo, n)))
+            except Exception:
+                failed = True
+                continue
+            for r, k, closed, labels in items:
+                key = f"{r}#{k}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                given[key] = Descendant(key, closed, labels)
+                nxt.append((r, k))
+        level = nxt
+    ordered = sorted(given.values(), key=lambda d: (d.key.rsplit("#", 1)[0], int(d.key.rsplit("#", 1)[1])))
+    return Descendants(tuple(ordered), failed)
