@@ -116,6 +116,46 @@ reads:
     auth: "token"
     recorded_at: "2026-12-21T13:21:58Z"
     recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "all", "--limit", "100", "--json", "number,headRefName,body,comments"]
+    file: "pr-list-all.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:53Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "list", "--repo", "teststuffstash/homelab", "--commit", "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4", "--workflow", "ci", "--status", "failure", "--json", "databaseId,conclusion,createdAt,headSha,status"]
+    file: "run-list.commit.3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4.status-failure.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:55Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "list", "--repo", "teststuffstash/homelab", "--commit", "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4", "--workflow", "ci", "--json", "databaseId,conclusion,createdAt,headSha,status"]
+    file: "run-list.commit.3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:56Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "list", "--repo", "teststuffstash/homelab", "--branch", "master", "--workflow", "ci", "--status", "completed", "--limit", "1", "--json", "databaseId,conclusion,createdAt,headSha,status"]
+    file: "run-list.branch.master.status-completed.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:57Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "view", "44627741717", "--repo", "teststuffstash/homelab", "--json", "jobs"]
+    file: "run-view-44627741717.jobs.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:58Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "view", "51129404310", "--repo", "teststuffstash/homelab", "--json", "jobs"]
+    file: "run-view-51129404310.jobs.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:59Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3056/comments?per_page=100"]
+    file: "api.issues.3056.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:44:44Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/2798/comments?per_page=100"]
+    file: "api.issues.2798.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:44:44Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35-dirty"
 writes:
   - op: "update-branch"
     method: "PUT"

@@ -4,7 +4,7 @@
 
 Reads an entry's lines on standard input and acts on each line `report changes-requested-noop-round <owner/repo>#<n>`
 (the `changes-requested` entry's) and each line `report unarmed-major-rides-exhausted <owner/repo>#<n>` and `report unarmed-major-noop-ride <owner/repo>#<n>` (the
-`unarmed-major` entry's) and each line `report ci-red-rounds-exhausted <owner/repo>#<n>` (the `ci-red` entry's) of the repository it is called with; every other line gets no read, no write and no line.
+`unarmed-major` entry's) and each line `report ci-red-rounds-exhausted <owner/repo>#<n>` and `report ci-red-noop-round <owner/repo>#<n>` (the `ci-red` entry's) of the repository it is called with; every other line gets no read, no write and no line.
 For such a line it makes the comments read of the pull request, creates the label `agent/arbitrate` (a failure is no
 fault), adds it, and appends one `arbitrate` event — the line's own event text, `KINDS` — to the pull request's
 `agent-summary` comment — the first comment of the read whose body starts with the marker — or writes a new comment
@@ -31,9 +31,11 @@ TEXT = "**no-op round** — the last completed fix round pushed nothing, so anot
 RIDES_TEXT = "**rides exhausted** — the unarmed-major rides recorded on this pull request since the newest ruling have reached the bound of five, so no further ride is dispatched; the label agent/arbitrate is set, and taking it off buys five more rides."
 NOOP_RIDE_TEXT = "**ride changed nothing** — the unarmed-major ride dispatched on this pull request left its state as it found it and a day has passed, so no further ride is dispatched; the label agent/arbitrate is set and a human decides. While the state stays as it is, taking the label off sets it again."
 ROUNDS_TEXT = "**rounds exhausted** — five fix rounds or more have completed on this pull request and its head is still red, so no further round is dispatched; the label agent/arbitrate is set and a human decides, and taking the label off does not buy a round."
+CI_RED_NOOP_TEXT = "**ci-red no-op round** — two completed rounds pushed no content commit; a human decides"
 # The line kinds acted on: the kind as an entry prints it → (the clause that names the printed line, the event text).
 KINDS = {"changes-requested-noop-round": ("changes-requested", TEXT), "unarmed-major-rides-exhausted": ("unarmed-major", RIDES_TEXT),
-         "unarmed-major-noop-ride": ("unarmed-major", NOOP_RIDE_TEXT), "ci-red-rounds-exhausted": ("ci-red", ROUNDS_TEXT)}
+         "unarmed-major-noop-ride": ("unarmed-major", NOOP_RIDE_TEXT), "ci-red-rounds-exhausted": ("ci-red", ROUNDS_TEXT),
+         "ci-red-noop-round": ("ci-red", CI_RED_NOOP_TEXT)}
 
 
 def _warn(repo: str, text: str) -> None:
