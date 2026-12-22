@@ -126,12 +126,10 @@ async def _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha2
              sha256=(len(rec["sha256"]), 64), fetched_at=(rec["fetched_at"], T0 + at_offset(expected_fetched_at)))
 
 
-class Cell(str):
-    """A spec cell that carries a backslash: Allure records a parameter by `repr`, which doubles the backslash and wraps
-    the cell in a quote pair, so the join would never read it back. This one reprs as itself."""
-
-    def __repr__(self) -> str:
-        return str(self)
+# The join reads a parameter through Allure's `'<value>'` and strips ONE quote pair from the spec cell and from it alike.
+# A cell that itself starts and ends with `"` (the verbatim JSON string below) loses its own pair too, so its parameter
+# is written without them.
+VERBATIM = '`slug": "{\\"n\\": 3}`'
 
 
 # ── A read's answer is kept ──────────────────────────────────────────────────────────────────
@@ -319,7 +317,7 @@ STORED = {
     '`"note": {"json": {"n": 3, "s": {"len": 2}}}`': {"note": {"json": {"n": 3, "s": {"len": 2}}}},
     '`"note": {"json": [1, {"len": 2}]}`': {"note": {"json": [1, {"len": 2}]}},
     '`"note": {"len": 1}`': {"note": {"len": 1}},
-    '`"slug": "{\\"n\\": 3}"`': {"slug": '{"n": 3}'},
+    VERBATIM: {"slug": '{"n": 3}'},
     '`"note": {"json": {"slug": "x"}}`': {"note": {"json": {"slug": "x"}}},
 }
 ALLOW_ROWS = [
@@ -337,7 +335,7 @@ ALLOW_ROWS = [
     pytest.param("`[]`", '`{"note": "[1, \\"ab\\"]"}`', '`"note": {"json": [1, {"len": 2}]}`', "loads",
                  id="a string that is a JSON array is kept as its structure"),
     pytest.param("`[]`", '`{"note": "3"}`', '`"note": {"len": 1}`', "loads", id="a string that is a JSON scalar stays its length ⚖"),
-    pytest.param("`[slug]`", Cell('`{"slug": "{\\"n\\": 3}"}`'), Cell('`"slug": "{\\"n\\": 3}"`'), "loads", id="an allowlisted key keeps its JSON string verbatim ⚖"),
+    pytest.param("`[slug]`", '`{"slug": "{\\"n\\": 3}"}`', VERBATIM, "loads", id="an allowlisted key keeps its JSON string verbatim ⚖"),
     pytest.param("`[slug]`", '`{"note": "{\\"slug\\": \\"x\\"}"}`', '`"note": {"json": {"slug": "x"}}`', "loads",
                  id="the allowlist applies inside an embedded document ⚖"),
 ]
