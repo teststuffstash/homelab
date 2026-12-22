@@ -3,10 +3,10 @@
     python -m scan_island.scan.run <owner/repo> --default-branch <name> --facts <file>
 
 Runs, each as its own process: the ownership entry, the c4c5-redispatch entry, the changes-requested entry, the
-merge-conflict entry, the queued clause (none of the five reads its standard input; each is called with the
+merge-conflict entry, the unarmed-major entry, the queued clause (none of the six reads its standard input; each is called with the
 repository and the facts file), then the structural hold (called with the repository alone;
-fed the c4c5-redispatch lines, then the changes-requested entry's, then the merge-conflict entry's, then the queued clause's; a `unit` line whose item is `pr-<n>` is read as one whose item is `issue-<n>` is), the footprint hold, the WIP ceiling, the item-session hold, the per-base PR cap (each
-fed the standard output of the one before), then the walk. Then, once every stage before it has exited 0, the escalation (called with the repository alone, fed the changes-requested entry's lines), the Renovate rebase tick (called with the repository alone, fed nothing), and last the conflict marker (called with the repository alone, fed the `spawn` lines).
+fed the c4c5-redispatch lines, then the changes-requested entry's, then the merge-conflict entry's, then the unarmed-major entry's, then the queued clause's; a `unit` line whose item is `pr-<n>` is read as one whose item is `issue-<n>` is), the footprint hold, the WIP ceiling, the item-session hold, the per-base PR cap (each
+fed the standard output of the one before), then the walk. Then, once every stage before it has exited 0, the escalation (called with the repository alone, fed the changes-requested entry's lines, then the unarmed-major entry's), the Renovate rebase tick (called with the repository alone, fed nothing), and last the conflict marker (called with the repository alone, fed the `spawn` lines).
 Prints the PR cap's lines that are not `unit` lines, then the escalation's lines, then the tick's lines, then the conflict marker's lines, then `spawn <unit> <lane>` per walk winner.
 A stage that exits other than 0 stops the pass: nothing on standard output, its standard error, its exit code.
 The escalation's, the tick's and the conflict marker's writes are the pass's only writes to GitHub.
@@ -25,10 +25,12 @@ ENTRIES = (
     "scan_island.scan.clauses.c4c5_redispatch",
     "scan_island.scan.prs.changes_requested",
     "scan_island.scan.prs.merge_conflict",
+    "scan_island.scan.prs.unarmed_major",
     "scan_island.scan.clauses.queued_dispatch",
 )
-SPAWN = re.compile(r"spawn \S+ \S+#([0-9]+) base=(.+)$")
+SPAWN = re.compile(r"spawn (\S+) \S+#([0-9]+) base=(.+)$")
 CHANGES_REQUESTED = "scan_island.scan.prs.changes_requested"
+UNARMED_MAJOR = "scan_island.scan.prs.unarmed_major"
 ESCALATE = "scan_island.scan.prs.escalate"
 TICK = "scan_island.scan.prs.renovate_tick"
 MARKER = "scan_island.scan.prs.conflict_marker"
@@ -50,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         ("scan_island.scan.clauses.c4c5_redispatch", facts),
         ("scan_island.scan.prs.changes_requested", facts),
         ("scan_island.scan.prs.merge_conflict", facts),
+        (UNARMED_MAJOR, facts),
         ("scan_island.scan.clauses.queued_dispatch", facts),
         ("scan_island.scan.holds.structural", []),
         ("scan_island.scan.holds.footprint", facts),
@@ -67,11 +70,11 @@ def main(argv: list[str] | None = None) -> int:
         stderrs.append(p.stderr)
         if module in ENTRIES[1:]:
             held += p.stdout
-        if module == CHANGES_REQUESTED:
-            noop = p.stdout
+        if module in (CHANGES_REQUESTED, UNARMED_MAJOR):
+            noop += p.stdout
         text = held if module == ENTRIES[-1] else p.stdout
     lines = text.splitlines()
-    units: dict[str, str] = {}
+    units: dict[tuple[str, str], str] = {}
     walk_in: list[str] = []
     printed: list[str] = []
     for line in lines:
@@ -82,14 +85,14 @@ def main(argv: list[str] | None = None) -> int:
         if not m:
             continue
         unit, clause, item, base = m[1], m[2], m[3], m[4].strip() or "-"
-        units[item.split("-", 1)[1]] = unit
+        units[(clause, item.split("-", 1)[1])] = unit
         walk_in.append(f"{clause} {item} {base}")
     w = stage("scan_island.scan.walk", [repo, *branch], "".join(f"{x}\n" for x in walk_in))
     if w.returncode != 0:
         sys.stderr.write(w.stderr)
         return w.returncode
     stderrs.append(w.stderr)
-    spawns = [f"spawn {units[m[1]]} {m[2]}" for m in map(SPAWN.fullmatch, w.stdout.splitlines()) if m and m[1] in units]
+    spawns = [f"spawn {units[(m[1], m[2])]} {m[3]}" for m in map(SPAWN.fullmatch, w.stdout.splitlines()) if m and (m[1], m[2]) in units]
     for module, fed in ((ESCALATE, noop), (TICK, ""), (MARKER, "".join(f"{x}\n" for x in spawns))):
         last = stage(module, [repo], fed)
         if last.returncode != 0:

@@ -323,7 +323,7 @@ CW_RUNS = f"{ALSO}/api.commits.{CW_HEAD}.check-runs@per_page=100.json"
 CW_STATUS = f"{ALSO}/api.commits.{CW_HEAD}.status.json"
 CW_FP = "6fe254f288fc"
 CW_FAULTS = {
-    "the conflict marker's open list read fails": (PR_LIST, 4, "fail"),
+    "the conflict marker's open list read fails": (PR_LIST, 5, "fail"),
     "the check runs read fails": (CW_RUNS, 1, "fail"),
     "the status read fails": (CW_STATUS, 1, "fail"),
     "the marker's create is refused": ("create-comment", 1, "status"),
@@ -372,6 +372,84 @@ def test_one_pass_writes_for_a_worker_pull_request_in_conflict(tmp_path, world, 
     assert r.stdout.splitlines() == [CW_LINES[t.strip()] for t in expected_lines.split(";")]
 
 
+UM_QUESTION = "What does one pass print and write for an un-armed major pull request?"
+UM_NAMES, UM_CASES = params(TABLES, UM_QUESTION)
+UM_FP = "1d20cae7a2ff"
+UM_FAULTS = {
+    "the label add fails": ("add-labels", 1, "fail"),
+    "the entry's comments read fails": (ES_COMMENTS, 1, "fail"),
+    "the marker stage's check runs read fails": (CW_RUNS, 2, "fail"),
+    "#3887's issue read fails": (ISSUE_READ, 1, "fail"),
+}
+UM_LINES = {
+    "major": "spawn unarmed-major|homelab|pr-3147 master",
+    "marked": f"report unarmed-major-marked {REPO}#3147 {UM_FP}",
+    "unmarked": f"report unarmed-major-unmarked {REPO}#3147",
+    "debounced": f"report unarmed-major-debounced {REPO}#3147 {UM_FP}",
+    "noop-ride": f"report unarmed-major-noop-ride {REPO}#3147",
+    "rides-exhausted": f"report unarmed-major-rides-exhausted {REPO}#3147",
+    "blocked-on": f"report unarmed-major-blocked-on {REPO}#3147 human",
+    "arbitrated": f"report unarmed-major-arbitrated {REPO}#3147",
+    "arbitrate-failed": f"report unarmed-major-arbitrate-failed {REPO}#3147",
+    "wip": LINES["wip"],
+    "spawn": LINES["spawn"],
+    "fix-round-3147": LINES["fix-round-3147"],
+}
+
+
+def um_board(author: str, decision: str, comments: str, fault: str) -> World:
+    """The legend's state of pull request #3147 on `pr-board`: Renovate's, un-armed, carrying `major`."""
+    if author == "worker":
+        assert decision == "CHANGES_REQUESTED", decision
+        w = es_board("as recorded", "none")
+    else:
+        assert (author, decision) == ("Renovate", "as recorded"), (author, decision)
+        w = board("docs/intake/scan.md", 2000, 0)
+    listed = w.get(PR_LIST, ())
+    i = next(k for k, pr in enumerate(listed) if pr["number"] == 3147)
+    label = next(pr["labels"][0] for pr in listed if pr["labels"])
+    w.set(PR_LIST, (i, "labels"), [{**label, "name": "major"}])
+    if author == "Renovate":
+        w.set(PR_LIST, (i, "author", "login"), "app/homelab-renovate-1234")
+    first = comments.split(",")[0].strip()
+    if comments == "five rides":
+        for j in range(1, 6):
+            body = f"🤖 `state-fp:unarmed-major:00000000000{j}` — dispatching an `unarmed-major` unit"
+            w.add(ES_COMMENTS, (), copy_of=0, changes={("created_at",): f"2026-11-09T0{j}:00:00Z", ("body",): body})
+    elif comments == "`blocked-on: human`":
+        w.set(ES_COMMENTS, (0, "body"), "blocked-on: human")
+    elif comments.startswith("a marker"):
+        hours = 25 if "25 hours before" in comments else 3
+        h = comments.split("`")[1]
+        w.set(ES_COMMENTS, (0, "body"), f"🤖 `state-fp:unarmed-major:{h}`")
+        w.set(ES_COMMENTS, (0, "created_at"), time.strftime(STAMP, time.gmtime(time.time() - hours * 3600)))
+    else:
+        assert first == "as recorded", comments
+    if fault != "none":
+        target, occurrence, kind = UM_FAULTS[fault]
+        w.fault(target, kind, occurrence=occurrence)
+    return w
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(UM_NAMES), [c.values for c in UM_CASES], ids=[c.id for c in UM_CASES])
+def test_one_pass_prints_and_writes_for_an_un_armed_major_pull_request(tmp_path, world, pr3147_author, pr3147_review_decision, pr3147_comments, live_worker_pods, fault, expected_writes, expected_lines, expected_exit):
+    assert world == f"{WORLD}, {ALSO}"
+    facts = {**ES_FACTS, "live_worker_pods": int(live_worker_pods)}
+    r = run(um_board(pr3147_author, pr3147_review_decision, pr3147_comments, fault), tmp_path, facts)
+    assert r.rc == int(expected_exit), r.stderr
+    writes = [c for c in r.calls if c["kind"] == "write"]
+    named = [] if expected_writes == "none" else [x.strip("`") for x in expected_writes.split(", ")]
+    assert [c["op"] for c in writes] == named, r.argvs
+    for call in writes:
+        assert any(x in call["argv"] for x in (f"repos/{REPO}/issues/3147/comments", f"repos/{REPO}/issues/3147/labels", f"repos/{REPO}/labels")), call["argv"]
+    if expected_lines == "unreadable":
+        assert r.stdout == ""
+        assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
+        return
+    assert r.stdout.splitlines() == [UM_LINES[t.strip()] for t in expected_lines.split(";")]
+
+
 # --- unverified, no row ---
 
 
@@ -405,12 +483,12 @@ def test_a_refused_or_unreadable_marker_passes_its_warning_on(tmp_path):
 def test_the_marker_makes_no_read_without_a_merge_conflict_spawn(tmp_path):
     r = _cw_row(tmp_path, "marker-equal-not-marked")
     assert sum(c.get("file") == CW_RUNS for c in r.calls) == 1
-    assert sum(c.get("file") == PR_LIST for c in r.calls) == 3
+    assert sum(c.get("file") == PR_LIST for c in r.calls) == 4
 
 
 def test_the_marker_reads_the_open_list_once(tmp_path):
     r = _cw_row(tmp_path, "conflict-marked ⚖")
-    assert sum(c.get("file") == PR_LIST for c in r.calls) == 4
+    assert sum(c.get("file") == PR_LIST for c in r.calls) == 5
 
 
 def _es_row(tmp_path, description: str):
