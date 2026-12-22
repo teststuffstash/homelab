@@ -20,7 +20,7 @@ called by the harvest, [harvest.md](harvest.md)), `reconcile` and `accept` (the 
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
 | [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) | `$defs.window`, `$defs.checkpoint.until` | `1` already published | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `prepare` of `agents/retro_pipeline.py`) |
-| [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `prepare` of `agents/retro_pipeline.py`) |
 | [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `ledger_window` of `agents/retro_pipeline.py`) |
 | [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint) | `$defs.publication`, `$defs.checkpoint` | `1` hash / contiguity / backwards / no parseable report | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 | [RETRO-STORE-READ](#retro-store-read) | `$defs.store_keys` | `1` unreadable | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `Store` of `agents/retro_pipeline.py`) |
@@ -49,14 +49,14 @@ flowchart LR
 A run's [window](glossary.md#window) ends at the Monday 00:00 UTC at or before `--now` and starts at
 the series' checkpoint `until` — or seven days earlier on a first run. Only publication moves the
 checkpoint, so a refused, failed or missed week is folded into the next window, never skipped. A
-window that would start at or after its end is already published and is refused (unverified — expected to end `prepare` with exit `1`; the `RETRO-BUNDLE-FROZEN` leg of #4815 proves it). State is per
+window that would start at or after its end is already published and is refused (unverified — expected to end the `prepare` command with exit `1`; no row runs the command, [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen)). State is per
 series: one series' checkpoint never moves another's. The window reads the series' checkpoint through the store ([RETRO-STORE-READ](#retro-store-read)), under the key `<series>/checkpoint.json`, and reads nothing else; a series whose checkpoint the store does not hold is on its first run. What the window does with a held `until` that is not a Monday 00:00 UTC is unverified — no row runs one.
 
 ⚖ A held checkpoint that is not an object, or that holds no `until` in the form of `$defs.timestamp`, is an error the window raises, never a first run (the option not taken: a first run, which would skip every week since the last publication; a store checks no shape, so the window is the requirement that checks the checkpoint it reads, [RETRO-STORE-READ](#retro-store-read)).
 
 ⚖ **World:** none — every input is a cell of the row or a constant its legend names, and `—` in `world` = the row runs in no world (the option not taken: the world `local-store`).
 
-⚖ The rows state whether the window is refused, not the exit code: the exit `prepare` gives on a refusal is [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen)'s, whose rows will prove it, since `prepare` also freezes the bundle (the option not taken: a `prepare` that stops after the window, which would be a command that freezes nothing).
+⚖ The rows state whether the window is refused, not the exit code: the exit `prepare` gives on a refusal is [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen)'s, since `prepare` also freezes the bundle (the option not taken: a `prepare` that stops after the window, which would be a command that freezes nothing).
 
 | description | world | series | now | checkpoint_of | checkpoint_until | since? | until? | outcome? |
 |---|---|---|---|---|---|---|---|---|
@@ -72,28 +72,33 @@ Legend: every row is the window of one run of the series `series`, computed over
 
 ## RETRO-BUNDLE-FROZEN
 
-`prepare` writes the run's [frozen bundle](glossary.md#frozen-bundle) once, at
-`_retro/<series>/runs/<until, digits only>/bundle.json`, and every later `prepare` of the same window
-returns that same bundle byte for byte, whatever the activity state has become. A ledger-guarded
-bundle needs the activity state collected through the window's end (else exit 1) and carries the
-activity sample (`retro_activity.py bundle --keep 40`), the windowed ledger slice
-([RETRO-LEDGER-WINDOW](#retro-ledger-window)), the last 30 prior findings, `run_id` (one past the
-highest of the series' committed reports `docs/agents/retros/*-<series>-rN-*` and the checkpoint's),
-`source_revision` (`git rev-parse HEAD` of the clone), `prepared_at`, `series`, `storage_key` and
-`bundle_id` = sha256 over the sorted-key JSON of everything else. It never exceeds 60 000 serialized
-bytes: prior findings drop oldest-first, then the longer of the two worst-K samples is trimmed;
-population counters are final before trimming. `--no-ledger` (a PromQL-guarded series) freezes the
-same shape with empty populations and `guard: external`, reading neither activity nor ledger.
+`prepare` freezes the run's [frozen bundle](glossary.md#frozen-bundle) once, for the window [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) gives it, under the store key `<series>/runs/<until without its - and :>/bundle.json`; the bundle's `storage_key` is that key without `/bundle.json`. A window refused as already published (one that would start at or after its end) writes nothing. When the store already holds a bundle under the window's key, `prepare` returns that bundle as it is held and writes nothing, whatever the activity state has become. Otherwise a ledger-guarded run needs the activity state (the store key `activity.json`) collected through the window's end: a state the store does not hold, a state with no `collected_until`, or one whose `collected_until` is before the window's `until` refuses the run, and nothing is written.
 
-**World: [local-store](worlds/README.md)**.
+The bundle a ledger-guarded run writes carries every field of the activity sample as the sample holds it — the sample is what the activity component returns for the state, the window and the checkpoint's `covered_at` (its `population`, `tasks`, `late_arrivals`, …; [activity.md](activity.md) computes it) — and, set by `prepare` over any field of the same name: `schema_version` `1`; `window`; `ledger`, the section [RETRO-LEDGER-WINDOW](#retro-ledger-window) windows from the ledger's rows (the rows of `_ledger.jsonl`; a row stamped at or after the window's `since` and before its `until` is a task of the window, one task per `key`); `previous_findings`, the last 30 of the series' prior findings (the `findings` of `<series>/findings.json`, none when the store holds no such key), each cut to those of its `id`, `mechanism`, `surface`, `summary` and `related_work` it holds; `previous_findings_total`, how many prior findings there are; `run_id`, `r` and one past the highest `N` among the series' committed reports (a file under `docs/agents/retros/` whose name holds `-<series>-r<N>-`) and the checkpoint's `run_id` (`r1` when there is neither); `source_revision`, the commit of the clone; `prepared_at`, `--now`; `series`; `storage_key`; `selected_task_count`, the number of `tasks`; and `bundle_id`. No column reads `schema_version`, `window`, `source_revision`, `prepared_at`, `series`, `selected_task_count`, the ledger's `rows` or the fields each prior finding keeps (unverified — expected to hold as written; acceptance 3's `required` check and the comparison's whole-bundle compare reach them).
 
-| description | world | existing_bundle | activity_until | no_ledger | bundle? | rc? |
-|---|---|---|---|---|---|---|
-| a retry reuses the frozen bundle | local-store | yes | (state replaced) | no | the same bytes | 0 |
-| coverage short of the cutoff refuses | local-store | no | 2026-09-27T23:30:00Z | no | none written | 1 |
-| ⚖ a PromQL series freezes coordinates only | local-store | no | (invalid) | yes | `guard: external`, `task_count` 0 | 0 |
+⚖ `bundle_id` is the sha256, in lower-case hex, of the bundle's other fields serialized as Python's `json.dumps(…, sort_keys=True)` serializes them (its default separators `, ` and `: `, non-ASCII escaped) and encoded as UTF-8 (the option not taken: a compact or canonical-JSON serialization — the bundles already in the bucket were hashed this way, and `publish` re-hashes what it is given, [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint)).
 
-Legend: every row is one `prepare` with `--now` `2026-09-28T05:00:00Z` for a series that has no checkpoint, so its window ends at `2026-09-28T00:00:00Z`; no row's window is refused as quiet. `existing_bundle`: `yes` = an earlier `prepare` of the same window wrote the bundle; `no` = none did. `activity_until` = the `collected_until` of the activity state when the run starts; `(state replaced)` = since the earlier `prepare` the activity state was replaced by one that is no valid activity state; `(invalid)` = the activity state is no valid activity state. `no_ledger` says whether `--no-ledger` is given. `bundle?`: `the same bytes` = the run returns the bundle the earlier `prepare` wrote, byte for byte; `none written` = no bundle is written; otherwise the fields of the bundle the run writes that the cell names (`task_count` = its `ledger.population.task_count`). `rc?` = the exit code: `0` = the run returns a bundle.
+A bundle never exceeds 60 000 bytes as `json.dumps` serializes it with its default separators, measured before `selected_task_count` and `bundle_id` are set: prior findings drop oldest-first, then the longer of the two worst-K samples (`tasks`, the ledger's `rows`) loses its last entry, `tasks` on a tie; population counters are final before trimming, and `selected_task_count` counts the `tasks` left (unverified — expected to hold; no row reaches the budget). `--no-ledger` (a PromQL-guarded series) reads neither the activity state nor the ledger, and freezes the same shape with empty samples: `guard` `external`, `tasks` `[]`, `late_arrivals` `[]`, `ledger` `{"population": {"task_count": 0}, "rows": []}` and `selected_task_count` `0`, beside the fields `prepare` sets. The floor on the window's ledger tasks (`--min-tasks`, the `prepare` command's quiet exit `3` of the Interface table) is [RETRO-GUARD-LEDGER](guard.md#retro-guard-ledger)'s; no row here runs it, and every row runs with no floor (`min_tasks` `0`). The floor is applied before the bundle is written, so a window it refuses writes nothing and its retry prepares again (unverified — expected to hold; no row runs the floor).
+
+⚖ `prepare` takes the activity sample, the ledger's rows, the names of the committed reports and the commit of the clone as arguments; reading them from the activity component, the bucket's `_ledger.jsonl`, `docs/agents/retros/` and `git` is the `prepare` command's (the option not taken: a `prepare` that calls [activity.md](activity.md)'s component, which the island does not build yet). The `prepare` command is unverified — expected to exit `1` on a refused run and `0` on a returned bundle; no row runs the command.
+
+⚖ **World:** none — every input is a cell of the row or a constant this section names, and `—` in `world` = the row runs in no world (the option not taken: the world `local-store`, the old member's suite).
+
+| description | world | series | checkpoint | activity_until | held | no_ledger | ledger | reports | prior_findings | outcome? | storage_key? | run_id? | guard? | task_count? | previous_finding_ids? | previous_findings_total? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| a ledger-guarded run freezes the window's bundle | — | platform | — | 2026-09-28T00:00:00Z | no | no | `start` | — | — | frozen | platform/runs/20260928T000000Z | r1 | — | 1 | — | 0 |
+| a retry reuses the frozen bundle | — | platform | — | (invalid) | yes | no | `start` | — | — | held | — | — | — | — | — | — |
+| coverage short of the cutoff refuses | — | platform | — | 2026-09-27T23:30:00Z | no | no | `start` | — | — | refused | — | — | — | — | — | — |
+| ⚖ no activity state refuses | — | platform | — | — | no | no | `start` | — | — | refused | — | — | — | — | — | — |
+| ⚖ an activity state with no `collected_until` refuses | — | platform | — | (invalid) | no | no | `start` | — | — | refused | — | — | — | — | — | — |
+| ⚖ a PromQL series freezes coordinates only | — | feedback-triage | — | (invalid) | no | yes | `start` | — | — | frozen | feedback-triage/runs/20260928T000000Z | r1 | external | 0 | — | 0 |
+| a published week is refused | — | platform | `{"until": "2026-09-28T00:00:00Z"}` | 2026-09-28T00:00:00Z | no | no | `start` | — | — | refused | — | — | — | — | — | — |
+| the run id is one past the checkpoint's | — | platform | `{"until": "2026-09-21T00:00:00Z", "run_id": "r14"}` | 2026-09-28T00:00:00Z | no | no | — | `2026-09-21-platform-r12-opus.md`, `2026-09-14-oracle-r40-opus.md` | — | frozen | platform/runs/20260928T000000Z | r15 | — | 0 | — | 0 |
+| the run id counts only the series' own reports | — | platform | — | 2026-09-28T00:00:00Z | no | no | — | `2026-09-21-platform-r12-opus.md`, `2026-09-14-platform-r9-goose.md`, `2026-09-14-oracle-r40-opus.md` | — | frozen | platform/runs/20260928T000000Z | r13 | — | 0 | — | 0 |
+| the last 30 prior findings | — | platform | — | 2026-09-28T00:00:00Z | no | no | — | — | `f1` … `f31` | frozen | platform/runs/20260928T000000Z | r1 | — | 0 | `f2` … `f31` | 31 |
+| ⚖ the run id ignores a series whose name ends in this one's | — | form | — | 2026-09-28T00:00:00Z | no | no | — | `2026-09-21-platform-r12-opus.md` | — | frozen | form/runs/20260928T000000Z | r1 | — | 0 | — | 0 |
+
+Legend: every row is one `prepare` of the series `series` with `--now` `2026-09-28T05:00:00Z`, so its window ends at `2026-09-28T00:00:00Z` and starts at the checkpoint's `until`, or at `2026-09-21T00:00:00Z` when the store holds no checkpoint; it is given the commit `0123456789abcdef0123456789abcdef01234567` and, for any state, the activity sample `{"population": {"task_count": 0}, "tasks": [], "late_arrivals": []}`. The store holds nothing but what the input cells name. `checkpoint` = the `<series>/checkpoint.json` the store holds; `—` = it holds none. `activity_until`: a time = the store holds the activity state `{"version": 1, "events": [], "items": {}, "collected_until": <the cell>, "observed_at": "2026-09-28T05:00:00Z"}`; `(invalid)` = it holds `{"invalid": true}`; `—` = it holds no activity state. `held`: `yes` = the store holds `{"bundle_id": "0000000000000000000000000000000000000000000000000000000000000000"}` under the window's key; `no` = it holds nothing there. `no_ledger` says whether `--no-ledger` is given. `ledger` = the ledger's rows: `start` = the one row `{"ts": "2026-09-21T00:00:00Z", "key": "homelab#2001", "terminal_label": "agent/done", "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}], "total_cost_usd": 0.5}`; `—` = no row. `reports` = the file names under `docs/agents/retros/`; `—` = none. `prior_findings`: `f1` … `f31` = `<series>/findings.json` holds `{"findings": [...]}`, the 31 findings `{"id": "f<i>", "mechanism": "m", "surface": "s", "summary": "x", "related_work": [], "status": "open"}` for `i` from 1 to 31, in that order; `—` = the store holds no `<series>/findings.json`. `outcome?`: `frozen` = `prepare` returns a bundle it writes under `<storage_key?>/bundle.json`, whose `bundle_id` re-hashes; `held` = it returns the bundle the store holds under the window's key, and writes nothing; `refused` = it refuses the run and writes nothing. The other expected cells are fields of a `frozen` bundle, `—` on a `held` or `refused` row: `storage_key?`, `run_id?` and `previous_findings_total?` = its field of the same name; `guard?` = its `guard`, `—` = it holds none; `task_count?` = its `ledger.population.task_count`; `previous_finding_ids?` = the `id` of each of its `previous_findings`, in order (`f2` … `f31` = the ids `f2` to `f31`, in that order), `—` = none.
 
 ## RETRO-LEDGER-WINDOW
 
@@ -142,13 +147,13 @@ markdown still lands; only a run with no parseable report refuses (exit `1`). It
 `runs/<until>/publication.json` and moves `checkpoint.json` to the bundle's `until` — never backwards.
 Publication is independent of whether the report PR has merged.
 
-**World: [local-store](worlds/README.md)**.
+⚖ **World:** none — every input is a cell of the row or a constant its legend names, and `—` in `world` = the row runs in no world (the option not taken: the world `local-store`, the old member's suite, whose entry describes no report).
 
 | description | world | reports | checkpoint_after? | report_defects? | rc? |
 |---|---|---|---|---|---|
-| no parseable report keeps the checkpoint | local-store | `opus` (no block) | unchanged | — | 1 |
-| a valid report publishes | local-store | `opus` (block) | 2026-09-28T00:00:00Z | [] | 0 |
-| ⚖ one block-less cell is a recorded partial | local-store | `opus` (block), `goose` (no block) | 2026-09-28T00:00:00Z | [`goose`] | 0 |
+| no parseable report keeps the checkpoint | — | `opus` (no block) | unchanged | — | 1 |
+| a valid report publishes | — | `opus` (block) | 2026-09-28T00:00:00Z | [] | 0 |
+| ⚖ one block-less cell is a recorded partial | — | `opus` (block), `goose` (no block) | 2026-09-28T00:00:00Z | [`goose`] | 0 |
 
 Legend: every row is one `publish` for a series that has no checkpoint, of the bundle `prepare` froze for the window from `2026-09-21T00:00:00Z` to `2026-09-28T00:00:00Z`, its series and its `bundle_id` as frozen. `reports` lists the models `--report` names; `(block)` = that model's report holds one valid findings block, `(no block)` = it holds none. `checkpoint_after?` = the `until` of the series' checkpoint after the run; `unchanged` = the series still has no checkpoint. `report_defects?` = the models `findings.report_defects` of the publication names; `[]` = none; `—` = no publication is written. `rc?` = the exit code: `0` = the run publishes.
 
