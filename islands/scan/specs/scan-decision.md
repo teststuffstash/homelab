@@ -117,24 +117,33 @@ Legend: `—` in `stacks` means the row's outcome does not read the stack list.
 
 A ring whose emitter already knows its unit (a reviewer verdict computes
 `changes-requested|<repo>|pr-N` in script code) skips the multi-repo sweep: the scan re-validates
-that one item — breaker label, capacity, WIP, the item session belt, a goal-head PR's FU-143
-exclusion, a `blocked-on:` marker — and any doubt returns to the full scan without a fast-path dispatch, so the compound is
-only ever cheaper, never weaker. A `coordinator-<repo>-pr-<n>` session pod already Running for the
-item is not doubt but the item's in-flight work: the fast path holds the unit, dispatching nothing
-and not falling through to the full scan (FU-146) (`fast_unit_dispatch`, the `unit-fast-path` block, :1659). A session-pod probe that fails is doubt: the unit returns to the full scan. The
-v1 whitelist is `changes-requested`, plus the goal clauses (`doorbell/goal-fast-path`). A whitelisted unit whose re-validation finds no doubt dispatches on the fast path; in the table below, every re-validated condition a row's state does not name passes.
+that one item — the pull request is open, its review decision is still CHANGES_REQUESTED, its head is not `goal/**` (FU-143), its author is the worker App, it carries no breaker label (`agent/blocked`, `agent/error`), the repository's WIP ceiling does not hold, the item session belt, the pull request's source issue, and a `blocked-on:` marker — and any doubt returns to the full scan without a fast-path dispatch, so the compound is
+only ever cheaper, never weaker. ⚖ Every doubt falls through and none settles; the alternative is the old member, which settles the breaker, WIP, `blocked-on`, source and verdict cases with no full scan. ⚖ Capacity is not re-validated: the rail probe leaves the contract (#4559, row 2); the alternative keeps "capacity" in this prose with no component that checks it.
 
-**World:** per-case recorded PR views, one family world per row ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)); the two `session-belt` rows add the answer of the item session pod probe. Each is as the row's `unit ring state` cell states it.
+The fast path prints one line and exits 0, and makes no full scan. ⚖ The lines are the island's own (the old member's are compared, not copied). A dispatch prints `spawn changes-requested|<repo>|pr-<n> <base>`. A hold prints `report fast-path-held <owner/repo>#<n> item=pr-<n>`: a `coordinator-<repo>-pr-<n>` session pod already Running for the
+item is not doubt but the item's in-flight work, so the fast path dispatches nothing and does not fall through to the full scan (FU-146). A fall-through prints `report fast-path-fallthrough <owner/repo>#<n> <doubt>`, and the caller runs the full pass. The doubts, with their tokens: `author` (the author is not the worker App), `breaker` (`agent/blocked` or `agent/error` on the pull request), `wip` (the WIP ceiling holds), `probe-failed` (a pod probe or the pull request read fails — a session-pod probe that fails is doubt, ⚖ where the old member dispatches on it), `blocked-on` (an unresolved `blocked-on:` marker), `goal-head` (the head is `goal/**`, FU-143), `not-open` (the pull request is not open), `verdict-moved` (its review decision is no longer CHANGES_REQUESTED), `source-blocked` (its source issue carries `agent/blocked`), `source-busy` (a worker pod or a `coordinator-<repo>-issue-<n>` session pod rides its source issue), `not-whitelisted` and `malformed`. `not-open`, `verdict-moved`, `source-blocked` and `source-busy` have no row: unverified — expected to show in the fast-path comparison. A unit ring that does not parse as `<clause>|<repo>|<item>` falls through with `-` in place of `<owner/repo>#<n>`: `report fast-path-fallthrough - malformed`.
+
+⚖ The whitelist is `changes-requested`: any other clause in a unit ring falls through with the doubt `not-whitelisted`. 🚧 WIP — the goal clauses (`doorbell/goal-fast-path`) are named by the old member's whitelist and are not built: no world holds them. The alternative builds them now on `goal-checkpoint`. A whitelisted unit whose re-validation finds no doubt dispatches on the fast path; in the table below, every re-validated condition a row's state does not name passes.
+
+**World:** the rows run over the recorded worlds `pr-board` (the open pull request list, the pull read, the source issue read and the comments read of #3557), `kube-workers` (the worker pods) and `kube-sessions` (the coordinator's session pods), with the override rules of [worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here); #3557 as recorded (CHANGES_REQUESTED, armed, base `goal/3490-scan-island-worlds`) with the author `app/homelab-agents-1234` unless a row says otherwise. The family worlds (`unit-fast-path-author`, `unit-fast-path-blocked-on`, `fu143-fast-path-goal-head`, `session-belt/fast-path`, `session-belt/fast-path-probe-fail`) are the comparison's ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)): the family world `unit-fast-path-author` holds a human-authored pull request.
 
 #### When does a unit ring dispatch without the full scan?
 
 | description | world | unit ring state | expect? |
 |---|---|---|---|
-| unit-fast-path-author | unit-fast-path-author | `changes-requested` on a worker-authored PR | fast-path dispatch |
-| unit-fast-path-blocked-on | unit-fast-path-blocked-on | `changes-requested` on a worker-authored PR; the PR's newest ruling carries `blocked-on:` still unresolved | falls through, no dispatch |
-| fu143-fast-path-goal-head | fu143-fast-path-goal-head | `changes-requested` on the assembly PR; the PR's head is `goal/**` | falls through (FU-143 exclusion) |
-| fast-path | session-belt/fast-path | `changes-requested` on a worker-authored PR; a `coordinator-<repo>-pr-<n>` pod is Running | held (item session in flight) |
-| fast-path-probe-fail | session-belt/fast-path-probe-fail | `changes-requested` on a worker-authored PR; the session-pod probe fails | falls through to the full scan |
+| unit-fast-path-author | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 | `spawn changes-requested\|homelab\|pr-3557 goal/3490-scan-island-worlds`, no full scan |
+| ⚖ human-author | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 with its recorded author `RasmusSoot` | `report fast-path-fallthrough teststuffstash/homelab#3557 author` |
+| ⚖ unit-fast-path-blocked-on | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; its newest ruling carries `blocked-on: human` still unresolved | `report fast-path-fallthrough teststuffstash/homelab#3557 blocked-on` |
+| fu143-fast-path-goal-head | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 with head `goal/3490-x` | `report fast-path-fallthrough teststuffstash/homelab#3557 goal-head` |
+| fast-path | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; a `coordinator-homelab-pr-3557` pod Running | `report fast-path-held teststuffstash/homelab#3557 item=pr-3557` |
+| ⚖ fast-path-probe-fail | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; the session-pod probe fails | `report fast-path-fallthrough teststuffstash/homelab#3557 probe-failed` |
+| ⚖ breaker-label | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 labelled `agent/error` | `report fast-path-fallthrough teststuffstash/homelab#3557 breaker` |
+| ⚖ wip-ceiling | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; `REPO_MAX_WIP` set to 2 (`kube-workers` records two Running worker pods) | `report fast-path-fallthrough teststuffstash/homelab#3557 wip` |
+| ⚖ breaker-label-blocked | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 labelled `agent/blocked` | `report fast-path-fallthrough teststuffstash/homelab#3557 breaker` |
+| not-whitelisted | pr-board, kube-workers, kube-sessions | `merge-conflict` on #3557 | `report fast-path-fallthrough teststuffstash/homelab#3557 not-whitelisted` |
+| malformed-unit | — | `changes-requested\|homelab` (no item) | `report fast-path-fallthrough - malformed` |
+
+Every row exits 0.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
