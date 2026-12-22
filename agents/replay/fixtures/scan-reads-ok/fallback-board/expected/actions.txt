@@ -1,0 +1,14 @@
+=== 4a: no row, reads succeeded -> one empty PUT, no GET ===
+CALL curl -fsS --max-time 5 -X PUT --data-binary @- http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/agent_board/namespace/circles-agents
+FLUSH_DONE 0
+=== 4b: no row, a read failed -> no request ===
+FLUSH_DONE 0
+=== 4c: no row, reads succeeded, SCAN_PHASE_POD empty -> no request ===
+FLUSH_DONE 0
+=== 4d: the PUT fails -> silent, returns 0 ===
+CALL curl -fsS --max-time 5 -X PUT --data-binary @- http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/agent_board/namespace/circles-agents
+FLUSH_DONE 0
+=== 4e: the early flush (no flag) never empties ===
+FLUSH_DONE 0
+=== end ===
+RC 0

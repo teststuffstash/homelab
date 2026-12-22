@@ -486,6 +486,14 @@ EOF
 # Per-pass accumulator: newline-joined lines "repo|item|class|who|base" (ADR-125 lane label)
 # Gets flushed once after the stacks loop via item_class_flush.
 ITEM_CLASS_ROWS=""
+# The pass's read status (homelab#4768): how many repos reached BOTH list reads, and whether any of
+# those reads failed. Only a pass that read at least one repo with every read ok may empty the board.
+SCAN_READS_REPOS=0
+SCAN_READS_FAILED=0
+scan_reads_note() {   # $1 = the repo's `gh issue list` status, $2 = its `gh pr list` status
+  SCAN_READS_REPOS=$((SCAN_READS_REPOS + 1))
+  if [ "${1:-1}" != 0 ] || [ "${2:-1}" != 0 ]; then SCAN_READS_FAILED=1; fi
+}
 
 item_class_push() {   # accumulate one item class row for batch push
   local repo="${1:?}" item="${2:?}" class="${3:?}" who="${4:?}" base="${5:-}"
@@ -505,14 +513,28 @@ item_class_push() {   # accumulate one item class row for batch push
 }
 
 item_class_flush() {   # batch-push all accumulated rows, carrying first-transition timestamps
+  # `--pass-complete` (the one flush after the stacks loop ONLY) lets a pass with no row empty the
+  # board — when it read at least one repo and every list read succeeded. The early flush before a
+  # hard exit passes nothing: that pass did not finish its reads (homelab#4768).
+  local reads_ok=""
+  if [ "${1:-}" = --pass-complete ] && [ "${SCAN_READS_REPOS:-0}" -gt 0 ] && [ "${SCAN_READS_FAILED:-1}" = 0 ]; then reads_ok=1; fi
   # The scan island's member (Goal #4141): one `board` call, the rows on standard input; the body below is the fallback.
   if [ "$(scan_island_impl 2>/dev/null)" = new ]; then
-    [ -z "$ITEM_CLASS_ROWS" ] || printf '%b' "$ITEM_CLASS_ROWS" | tr '|' ' ' | scan_island_signals board || true
+    if [ -n "$ITEM_CLASS_ROWS" ]; then
+      printf '%b' "$ITEM_CLASS_ROWS" | tr '|' ' ' | scan_island_signals board || true
+    elif [ -n "$reads_ok" ]; then
+      printf '' | scan_island_signals board --reads-ok || true
+    fi
     ITEM_CLASS_ROWS=""
     return 0
   fi
   [ -n "$SCAN_PHASE_PGW" ] && [ -n "$SCAN_PHASE_POD" ] || return 0
-  [ -z "$ITEM_CLASS_ROWS" ] && return 0
+  if [ -z "$ITEM_CLASS_ROWS" ]; then
+    # No row, reads ok: one empty-body PUT replaces the group with nothing (keeps push_time fresh).
+    [ -z "$reads_ok" ] || printf '' | curl -fsS --max-time 5 -X PUT --data-binary @- \
+      "${SCAN_PHASE_PGW}/metrics/job/agent_board/namespace/${SCAN_PHASE_NS}" >/dev/null 2>&1 || true
+    return 0
+  fi
 
   local now rows_body metrics_before metric_line repo item class who base since_ts ts_line
   now="$(sp_now)"
@@ -2071,10 +2093,12 @@ for name in $(stacks_json | jq -r '.stacks[].name'); do
     # unfiltered list so the goal lane can find goals that have LEFT agent/queued for the
     # non-dispatchable tracking state. Deriving beats a second call — the App's GraphQL pool is
     # what this loop actually runs out of (FU-084).
+    # >>>REPLAY:scan-reads-issue>>>
     openall_fetch_rc=0
     openall="$(gh issue list --repo "$slug" --state open --limit "$ISSUE_LIST_LIMIT" --json number,title,labels,body,isPinned,blockedBy,parent,author 2>/dev/null)" || openall_fetch_rc=$?
     jq -e . >/dev/null 2>&1 <<<"${openall:-null}" || { openall='[]'; openall_fetch_rc=1; }
     if [ "$openall_fetch_rc" != 0 ]; then openall='[]'; fi
+    # <<<REPLAY:scan-reads-issue<<<
     if [ "$(printf '%s' "$openall" | jq 'length' 2>/dev/null || echo 0)" -ge "$ISSUE_LIST_LIMIT" ]; then
       echo "[$repo] ⚠ TRUNCATED: open-issue fetch filled ISSUE_LIST_LIMIT=$ISSUE_LIST_LIMIT — the oldest open issues are INVISIBLE to this scan; raise the limit"
     fi
@@ -2452,9 +2476,12 @@ EOF_DBCAND
     # are not — circles#31 rode `fix/p0-bake-resolution`, #32 rode `fix/32-p0-page-sunburst`).
     # prsjson_fetch_rc (homelab#3048): 0 only when the list was read AND parsed. A failed read falls
     # back to '[]', which the fleet-fault un-latch would otherwise read as "no open PR" (a vacuous CI leg).
+    # >>>REPLAY:scan-reads-pr>>>
     prsjson_fetch_rc=0
     prsjson="$(gh pr list --repo "$slug" --state open --limit "$ISSUE_LIST_LIMIT" --json number,title,labels,reviewDecision,autoMergeRequest,mergeStateStatus,author,headRefName,body,baseRefName,headRefOid 2>/dev/null)" || { prsjson_fetch_rc=1; prsjson='[]'; }
     jq -e . >/dev/null 2>&1 <<<"${prsjson:-null}" || { prsjson_fetch_rc=1; prsjson='[]'; }
+    scan_reads_note "$openall_fetch_rc" "$prsjson_fetch_rc"   # the pass's read status (homelab#4768)
+    # <<<REPLAY:scan-reads-pr<<<
     # TRACKS rule 1 counts ARMED PRs only. The bound exists because updater churn is
     # O(open PRs x merges) — and the updater only ever touches armed PRs (the nudge below selects
     # autoMergeRequest != null; un-armed PRs are "invisible to the merge path", FU-079). Counting
@@ -8024,8 +8051,10 @@ EOF
         # this pass loses its agent_item_class series whenever one dispatch hard-fails (the
         # pre-batch behavior was push-per-item and never had this window). Idempotent: the flush
         # clears the accumulator, so the ordinary end-of-pass flush becomes a no-op.
+        # >>>REPLAY:scan-early-flush>>>
         item_class_flush
         exit $dispatch_rc
+        # <<<REPLAY:scan-early-flush<<<
       else
         # Success — ONE unit per lane per pass (ADR-125). `dispatch_succeeded` now means "this pass
         # dispatched at least once"; the walk moves on to the NEXT LANE rather than ending the pass.
@@ -8114,6 +8143,6 @@ fi
 # file, so a per-stack flush would POST every stack to the SAME job=agent_board,namespace=<ns>
 # group and pushgateway's replace-by-metric-name semantics would leave only the last stack's rows.
 # Accumulate across the whole pass and flush ONCE, here, after the stacks loop.
-item_class_flush
+item_class_flush --pass-complete
 
 [ -n "$any_work" ] || echo "no stack has actionable work — nothing to spawn (no LLM woken)."
