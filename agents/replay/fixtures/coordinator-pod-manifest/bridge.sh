@@ -19,5 +19,5 @@ MODEL="fable"
 AGENT_PUSHGATEWAY_URL="http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"
 DOOR_JSON='{"repo":"homelab","unit":"issue-2700"}'
 OTLP_ENDPOINT="http://otel-collector.monitoring.svc.cluster.local:4318"
-. "$REPLAY_WORLD/vars.sh"   # a row moves what its stack needs (STACK, NS, POD, ...)
+[ -z "${REPLAY_WORLD:-}" ] || . "$REPLAY_WORLD/vars.sh"   # (the scan-island test sources this bridge bare) a row moves what its stack needs (STACK, NS, POD, ...)
 echo "REACHED: create"
