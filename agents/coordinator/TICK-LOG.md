@@ -16763,3 +16763,8 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   rotating AWS eu-central-1 IPs); no DNS/NTP drops (DNS to the router passes, NTP rerouted). Plus ~57k harmless
   255.255.255.255:6667 discovery broadcasts hitting the block rule on opnsense-pve. Kea: .16/.209 hold no lease (unplugged);
   pve/laptop4 local dps identical to the 12-16 01:07Z frozen readings → the plug-side freeze, not the link. Gaas healthy.
+- 09:24Z window `seat-1797931459-3358` (clean, closed): Tuya fence DNS leg live on both nodes (backup .71 first) +
+  HA gaas package/dashboard deployed + restarted — PR #4835 (armed). DNS-leg readout 15 min on: pve + laptop4 made
+  ZERO cloud attempts (were ~1/5 min each), all 8886 stopped; gaas keeps hammering 443 at 3 fixed IPs (fallback list,
+  faster than before). pve/laptop4 dps still frozen (101.2 W / 9.9 W) — the DNS block does not thaw a running freeze;
+  the real test is a fenced cold boot (laptop4's plug: X250 rides its battery). Gaas duty last 10 d = 59.7 %.
