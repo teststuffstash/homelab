@@ -106,7 +106,7 @@ chosen rail: an ORDERED list — the rail's last good derivation's list for the 
 no longer order the walk; they declare the subscription rails' candidates) — the walk takes the first admissible
 model of (not struck by this task, not cooled; a bare string = a one-item list —
 [§The retry contract](endpoints/sessions.md#gw-sessions-retry)). The role's default comes from the policy; the caller
-may override it, and may ask for the list to be walked from its END (`prefer: strongest` —
+may override it, and may ask for the list to be walked strongest first, by the derivation's score (`prefer: strongest` —
 [§The preferred end of the list](endpoints/sessions.md#the-preferred-end-of-the-list)). Not the ADR-096 model tier (`cheap`/`large`/`premium`), which is a gap. The
 derived lists come from the [tier evidence](#tier-evidence).
 

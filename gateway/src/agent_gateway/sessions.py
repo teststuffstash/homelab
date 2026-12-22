@@ -137,7 +137,7 @@ class Admission:
     caller_pod: str | None = None  # GW-SESSIONS-LIVENESS: the caller's pod (a pod-bound caller token)
     caller_pod_uid: str | None = None
     attempt: int = 1  # GW-SESSIONS-RETRY: the consumer's automatic re-admission counter at this round
-    prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list from its end
+    prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list strongest first, by the derivation's score
 
 
 def parse_admission(policy: Policy, body: object) -> Admission:
@@ -297,6 +297,16 @@ class SessionService:
         td = self.tier_derivation
         return td.walk(rail, tier) if td is not None else None
 
+    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...]) -> tuple[str, ...]:
+        """GW-SESSIONS-ADMIT §The preferred end of the list: the list walked strongest first — by the score the
+        derivation's evidence gives each id (highest first). ⚖ Equal scores keep the list's order from its end; an id
+        with no score is walked after every scored one, also from the list's end (so a list with no score is simply
+        walked from its end)."""
+        sc = self.tier_derivation.scores(rail, tier) if self.tier_derivation is not None else {}
+        out = list(reversed(models))
+        out.sort(key=lambda m: (sc.get(m) is None, -(sc.get(m) or 0.0)))  # stable
+        return tuple(out)
+
     def eligible_cells(self, model: str, now: float) -> set[str] | None:
         """The providers the catalog admitted on `model` (GW-CATALOG-OR: a clean canary) — None when no
         catalog leg runs (every snapshot provider counts as admitted: the seeded worlds)."""
@@ -419,11 +429,11 @@ class SessionService:
         # whose twin cell costs less per clean ride walks first, with that twin at its list's head; the
         # role's order stands for everything else (the other rail is still walked when the first yields nothing).
         # ⚖ GW-SESSIONS-ADMIT §The preferred end of the list: `prefer: strongest` walks every rail's tier
-        # list from its END (the lists are ordered cheapest first) and makes NO rail choice — the choice
+        # list strongest first, by score (the lists are ordered cheapest first) and makes NO rail choice — the choice
         # is the cheaper twin first, which is the other preference; the role's rail order stands.
         strongest = adm.prefer == "strongest"
         if strongest:
-            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked from its strongest end, no rail choice",
+            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked strongest first by score, no rail choice",
                      adm.stack.name, adm.task, adm.tier)
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
@@ -452,7 +462,7 @@ class SessionService:
                 log.info("session: rail %s has no model for tier %s — skipped", rail, adm.tier)
                 continue
             if strongest:
-                models = tuple(reversed(models))
+                models = self.strongest_first(rail, adm.tier, models)
             if rail in promoted:
                 models = [promoted[rail]] + [m for m in models if m != promoted[rail]]
             if self.store.active_count(rail, now) >= rp.max_sessions:
@@ -472,7 +482,7 @@ class SessionService:
                 log.info("session: rail %s capacity-blocked (%s) until %s — skipped", rail, block.detail, iso(block.free_at))
                 capacity_blocked.append((rail, block.reason, block.free_at, block.detail))
                 continue
-            # The tier's ordered list (reversed under `prefer: strongest`): the first model this task has not struck, whose cell is not
+            # The tier's ordered list (reordered under `prefer: strongest`): the first model this task has not struck, whose cell is not
             # cooled, that an explicit harness (when the body named one) can speak, and that the
             # model's own capacity admits (the Go rail: listed in the Go catalog, its own windows
             # under threshold — GW-CATALOG-GO; one model's block never holds another).

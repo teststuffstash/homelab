@@ -216,6 +216,13 @@ class TierDerivation:
             return None
         return tuple(((v.get("tiers") or {}).get(tier) or {}).get("list") or ())
 
+    def scores(self, rail: str, tier: str) -> dict[str, float | None]:
+        """The `score` each id of the walked (rail, tier) list carries in the derivation's evidence (GW-SESSIONS-ADMIT
+        §The strongest is the highest score); None = an evidence row with no score; an id with no row is absent."""
+        v = (self.body.get("rails") or {}).get(rail) or {}
+        ev = ((v.get("tiers") or {}).get(tier) or {}).get("evidence") or {}
+        return {mid: (row or {}).get("score") for mid, row in ev.items()}
+
     def cells(self) -> list[tuple[str, str, str, int]]:
         """`gateway_tier_cell`: (rail, tier, model, position from 1) for every model of the STORED derivation's walked
         lists; a rail with no derivation has none."""
