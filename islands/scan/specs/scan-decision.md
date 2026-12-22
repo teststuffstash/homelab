@@ -1166,8 +1166,7 @@ clause emits again only once the fingerprint differs. Recording before the spawn
 the ride's own push, dismissal or rerun is the state change that re-opens the gate. A refused
 marker write WARNs and dispatches anyway — it costs the debounce, never the ride. ⚖ `ci-red`
 folds each check's `startedAt` (a rerun re-opens it); `arbitrate` does not (per-check churn
-re-armed it as noise, homelab#1011). The goal-checkpoint units carry their own marker on the Goal
-issue (`goal-checkpoint-b/c-dispatch-marker`). An assembly PR's (head `goal/**`) CHANGES_REQUESTED
+re-armed it as noise, homelab#1011). The goal-checkpoint units carry their own markers: (b)'s is on the assembly pull request and (c)'s on the Goal issue ([SCAN-CLAUSE-GOAL](#scan-clause-goal)). An assembly PR's (head `goal/**`) CHANGES_REQUESTED
 wakes `goal-checkpoint` for its Goal instead of a fix round, and is debounced by the same
 mechanism under its own clause, `state-fp:assembly-cr:<hash>`: while the marker equals the current
 fingerprint the scan reports `DEBOUNCED` and emits no unit. In the rows of this section the scan that writes the marker is the old member (the World line). Of this section the island builds two clauses, `merge-conflict` and `unarmed-major`: each entry tests its marker ([SCAN-CLAUSE-PR](#scan-clause-pr)), the marker stage writes both, and the pass writes the marker of its clause on the pull request of each `merge-conflict` or `unarmed-major` unit it spawns, before it prints the unit's `spawn` line; a read that cannot be read or a refused write costs the marker and never the spawn ([SCAN-LANE-WALK](#scan-lane-walk)). The pass writes the marker of both clauses for the units it spawns; the gates and markers of `arbitrate`, `ci-red`, `infra-enrich` and `assembly-cr` are not built (🚧 WIP → #3448).
@@ -1339,7 +1338,7 @@ Legend: `held` means `agent/error` stays and nothing is written; `held, no write
 The goal lane: an `agent/queued` Goal emits `goal-decompose` (the session authors its children;
 `Base:` is mandatory on a Goal, brief §Goal decompose); an open Goal whose tree holds an
 undispositioned member, or whose members are all closed, emits `goal-checkpoint` — bare members
-are counted, never queued (ADR-122 (1)), `deferred` members are excluded and `adopted` ones counted
+are never queued (ADR-122 (1)), `deferred` members are excluded and `adopted` ones counted
 (ADR-122 (4)).
 
 The "child set is complete pre-launch" reason is held while the Goal's assembly pull request is
@@ -1356,10 +1355,10 @@ comments, so a marker past the hundredth comment still holds; there is no commen
 with one warning ⚖; this is an exception to "an unreadable probe never becomes a write" below. An open-list read that fails gives no
 decision: exit 4, nothing written.
 
-A checkpoint is due for any of three reasons, and the unit names them in the order below, joined by ` + ` (`findings <k> undispositioned`, `child-set complete pre-launch`, `members <k> undispositioned`): the
+The goal entry (`python -m scan_island.scan.clauses.goal_lane <owner/repo>`) prints, per open Goal that is not `agent/queued`, one unit line `unit goal-checkpoint|<repo>|issue-<g> <b>` (`<b>` the Goal's `Base:`, `-` when it declares none) when a checkpoint is due and, apart from the unit, one report line `report goal-checkpoint-due <owner/repo>#<g> <reason> + <reason> …; store <t> total / <d> dispositioned` that names every reason that holds, in the order (a), (b), (c), (e). ⚖ The unit grammar ([scan-decision.schema.json](scan-decision.schema.json)) has no reason field; the alternative carries the reasons in the unit, which needs a schema edit. A checkpoint is due for any of four reasons (`findings <k> undispositioned`, `child-set complete pre-launch`, `members <k> undispositioned`, `theme #<t> complete`): the
 [findings store](../../../docs/glossary.md) holds at least `GOAL_CHECKPOINT_N` (default 5) undispositioned findings (fewer wake nothing) (total minus
 dispositioned, e.g. `findings 5 undispositioned` for 6 total / 1 dispositioned); the child set
-is complete pre-launch; a member is undispositioned. The child set is complete pre-launch when the
+is complete pre-launch; a member is undispositioned; a theme is complete. The child set is complete pre-launch when the
 Goal has no `goal/post-launch` label, at least one member is closed, and no counted member is open. The `post-launch:` bucket is neither counted nor undispositioned.
 A counted member is one ruled `adopted`, or one carrying an `agent/*` state label and not ruled
 `deferred`. An open member that is unruled and unlabelled is undispositioned: it wakes the checkpoint
@@ -1368,8 +1367,15 @@ every open member (except the `post-launch:` bucket) is counted. Dispositions ar
 on the Goal; when that read fails the undispositioned-member wake is held this pass, with one
 warning (an unreadable probe never becomes a write). An `adopted` member that is open and carries
 no `agent/*` state label is counted but has no waker of its own, so one orphan line names it
-(visibility only, nothing written). A queued Goal with no `Base:` line is refused (no decompose
-unit) and the refusal names both legal values, `Base: master` and `Base: goal/<branch>`. A merged
+(visibility only, nothing written).
+
+Trigger (c) holds on its set marker: `state-fp:goal-checkpoint-c:<hash>` in a comment on the Goal issue (the newest such comment is read), `<hash>` the first 12 hex characters of the SHA-256 of `members=<n1>,<n2>,…`, the undispositioned members' numbers ascending and comma-joined. While the marker equals the hash of the current set, (c) is not a reason and the entry prints `report goal-checkpoint-c-held <owner/repo>#<g> <hash>`; a member ruled, added or removed moves the hash and re-opens it. ⚖ The key is the set; the alternative keys on the count (the old member before #2565), which a ruled member that never closes would wedge. The marker is written at dispatch ([SCAN-LANE-WALK](#scan-lane-walk), 🚧 WIP → #3448), never by the entry: a row's marker is a recorded comment.
+
+Trigger (e), a theme complete: a `theme:` member of the Goal's tree (title starting `theme:`, any letter case) that is open, whose own descendants are at least one and all closed (a descendant ruled `deferred` is left out with its subtree), whose `Base:` is `goal/<g>-<slug>` — the Goal's own prefix; any other `Base:` is not a theme of this Goal — and whose branch has no pull request in any state, is a reason, `theme #<t> complete` (several: `theme #<t> #<u> complete`). ⚖ The page named three reasons and no theme; the alternative leaves (e) out of the island, which leaves a themed Goal's assembly with no waker. Unverified — expected to show in the `goal` family comparison: the pruning of a `deferred` descendant.
+
+A read that fails never becomes a wake. A failed comments read of a Goal (its store and its dispositions) is the base rule above, kept: every open member is counted for (b), and (a), (c) and (e) are held this pass, one `warning:` line on standard error each naming the trigger. A failed tree read gives no unit for that Goal and one warning line; the entry goes on with the other Goals and exits 0. ⚖ The alternative exits 4 for the whole entry. A theme's issue read or branch pull request list that fails holds that theme's check with one warning line; an open pull request list that fails leaves (b) without a decision, with one warning line. A Goal's own issue read that fails prints `UNREADABLE: …` on standard error and gives no line for that Goal, and the entry exits 4 at the end.
+
+The goal entry also decomposes. A queued Goal — an issue that carries `agent/queued` and neither `agent/error` nor `agent/blocked`, whose class is `goal` — gets `unit goal-decompose|<repo>|issue-<n> <Base>`, and the queued clause's entry prints no line for it. It is refused, with one report line `report goal-decompose-refused <owner/repo>#<n> …` and no unit, when it has no `Base:` line (the line names both legal values, `Base: master` and `Base: goal/<branch>`), when the actor of the newest `agent/queued` labelled event is a `Bot`, or when the events read fails or holds no such event (breaker #1, `coordinator-scan.sh:3317-3326` at `2f15253`). ⚖ The alternative drops the actor gate, which the page never stated; it lost because breaker #1 is the Goal's only machine-side guard ([issue-authoring.md](../../../docs/agents/issue-authoring.md) §Breaker #1). 🚧 WIP — no row yet (→ #3448): a queued Goal whose block the parser refuses (`hold fail-closed body-block-malformed`), the orphan line of an `adopted` open member without a state label, a member of another repository, a Goal whose tree is more than the newest 300 issues, and the order of several Goals' lines. A merged
 PR's issue is closed out by `merged-closeout` (C6, keyed on the pre-merge
 lifecycle label, #2808). At dispatch, `merged-closeout`, `goal-checkpoint`, `arbitrate` and
 `changes-requested` units carry a **harvest disposition**: the Goal ancestor
@@ -1379,7 +1385,7 @@ from an open Goal append to the [findings store](../../../docs/glossary.md), fro
 inert (ADR-102, ADR-106 (3); the `harvest-disposition` block, :7798). A unit whose item has no Goal ancestor resolves no Goal and carries none of the three fields. ⚖ The goal clauses defer
 rather than take the Go rail ([SCAN-DISPATCH-ADMISSION](dispatch.md#scan-dispatch-admission)). Not built, no row (🚧 WIP → #3448): a report line for an assembly pull request — one whose head starts with `goal/` — that is CHANGES_REQUESTED and carries `agent/blocked`. Neither pull request clause gives it a line ([SCAN-CLAUSE-PR](#scan-clause-pr)): its CHANGES_REQUESTED is `goal-checkpoint`'s, and the line is this clause's once its `assembly-cr` leg is built ([SCAN-CLAUSE-DEBOUNCE](#scan-clause-debounce)).
 
-**World:** `open-pre` (an open Goal without the `goal/post-launch` label; its tree is two closed members and the `post-launch:` bucket), `terminal` (`goal`); `homelab-278-tree` (Goal #278 and its `post-launch:` bucket #295), `circles-constructed-parents` (`goal-ancestor`); `circles-29-tree`, `deep-sprout` (a sprout several levels below circles Goal #29), `master-inert` (`harvest`); [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here) (the trigger (b) table).
+**World:** `open-pre` (an open Goal without the `goal/post-launch` label; its tree is two closed members and the `post-launch:` bucket; no open pull request is its assembly pull request), `terminal` (`goal`); `homelab-278-tree` (Goal #278 and its `post-launch:` bucket #295), `circles-constructed-parents` (`goal-ancestor`); `circles-29-tree`, `deep-sprout` (a sprout several levels below circles Goal #29), `master-inert` (`harvest`); [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here) (the trigger (b) table); [`goal-tree`](worlds/README.md#recorded-worlds-worldsname--here) (the rows of `#### Does the Goal's tree wake its checkpoint?` that name it: open Goal #4884, its tree and its comments) and `issue-board` (`#### Does a queued Goal decompose?`), both run as `python -m scan_island.scan.clauses.goal_lane teststuffstash/homelab`.
 Every row of the (b) table starts from Goal #3118 with its pre-launch child set complete (a case
 input); `A` is the derived open element for pull request #3270, `B` a second derived element with
 another number.
@@ -1393,9 +1399,27 @@ another number.
 | ⚖ deferred-excluded | open-pre | the world's tree (two closed members, the `post-launch:` bucket) plus one open member, `deferred` | 6 total, 6 dispositioned | — | `goal-checkpoint` emitted: yes — child set complete, no undispositioned-member text |
 | ⚖ adopted-open-unlabelled | open-pre | the world's tree (two closed members, the `post-launch:` bucket) plus one open member, `adopted`, no `agent/*` label | 6 total, 6 dispositioned | — | `goal-checkpoint` emitted: no — the member is counted open; one orphan line names it |
 | ⚖ dispositions-unreadable | open-pre | the world's tree (two closed members, the `post-launch:` bucket) plus one open member, the disposition read fails | 6 total, 6 dispositioned | — | `goal-checkpoint` emitted: no — the undispositioned wake is held this pass, one warning |
-| ⚖ base-required | open-pre | (the world's tree) | 6 total, 1 dispositioned | a second Goal `agent/queued`, no `Base:` line | `goal-decompose` refused: no decompose unit, the refusal names `Base: master` and `Base: goal/<branch>` |
+| checkpoint-due | goal-tree | the tree | 6 total, 1 dispositioned | — | `unit goal-checkpoint\|homelab\|issue-<g> <b>`; reasons `findings 5 undispositioned + child-set complete pre-launch` |
+| findings-below-threshold | goal-tree | the tree plus one counted open member | 6 total, 2 dispositioned | — | no unit |
+| ⚖ members-set-held | goal-tree | the tree plus one counted open member and one open member, unruled and unlabelled; the Goal carries `state-fp:goal-checkpoint-c:<hash>` for that one member | 6 total, 6 dispositioned | — | no unit; `report goal-checkpoint-c-held teststuffstash/homelab#<g> <hash>` |
+| members-set-changed | goal-tree | the tree plus one counted open member and two open members, unruled and unlabelled; the Goal carries `state-fp:goal-checkpoint-c:<hash>` for the first of them only | 6 total, 6 dispositioned | — | `unit goal-checkpoint\|homelab\|issue-<g> <b>`; reasons `members 2 undispositioned` |
+| ⚖ reasons-apart-from-unit | goal-tree | the tree plus one open member, unruled and unlabelled | 6 total, 1 dispositioned | — | one unit line, and one report line naming `findings 5 undispositioned + child-set complete pre-launch + members 1 undispositioned` |
+| ⚖ theme-complete | goal-tree | the Goal reads `Base: master`; the tree plus one open `theme:` member dispositioned `adopted`, its `Base:` `goal/<g>-x`, its descendants all closed, no pull request of that branch in any state | 6 total, 6 dispositioned | — | `unit goal-checkpoint\|homelab\|issue-<g> master`; reasons `theme #<t> complete` |
+| ⚖ comments-unreadable | goal-tree | the Goal reads `Base: master`; the tree plus one open `theme:` member, its `Base:` `goal/<g>-x`, its descendants all closed, no pull request of that branch; the Goal's comments read fails | — | — | no unit; three warning lines, naming (a), (c) and (e) |
+| ⚖ tree-unreadable | goal-tree | the Goal's tree read fails | 6 total, 1 dispositioned | — | no unit; one warning line |
 
-Legend: `findings store` is the findings the Goal's store holds, the total and how many of them are dispositioned; `queued` is another Goal of the repository that carries `agent/queued`, and `—` means none does.
+Legend: `findings store` is the findings the Goal's store holds, the total and how many of them are dispositioned; `queued` is another Goal of the repository that carries `agent/queued`, and `—` means none does. Every row runs with `GOAL_CHECKPOINT_N` unset (5). The rows of world `goal-tree` run the goal entry; in them `<g>` is the recorded Goal and `<b>` its `Base:`, "the tree" is the recorded Goal's members with every member closed (an override closes an open recorded member) plus its `post-launch:` bucket, so that at least one member is closed and no counted member is open, and a row's `members` cell adds the members it names; "a counted open member" is an open member labelled `agent/in-progress`, so the set is not complete. Every other open Goal of the recorded list is not a Goal in the row (its `task/goal` label reads `task/build`), so that the entry reads the tree of the one Goal the row is about. Every row exits 0, and the warnings of a row are on standard error.
+
+#### Does a queued Goal decompose?
+
+Legend: every row runs the goal entry on `issue-board`, #3461 given the labels `task/goal` and `agent/queued` and the body named in `queued Goal`; `who applied agent/queued` is the actor of #3461's newest `agent/queued` labelled event (recorded: a `User`). Every other open Goal of the recorded list is not a Goal in the row (its `task/goal` label reads `task/build`). Every row exits 0.
+
+| description | world | queued Goal | who applied agent/queued | expect? |
+|---|---|---|---|---|
+| base-master-pass | issue-board | `Base: master` | as recorded | `unit goal-decompose\|homelab\|issue-3461 master` |
+| ⚖ base-required | issue-board | no `Base:` line | as recorded | no unit; one refusal line naming `Base: master` and `Base: goal/<branch>` |
+| ⚖ bot-queued-refused | issue-board | `Base: master` | a `Bot` | no unit; one refusal line (breaker #1) |
+| ⚖ actor-unreadable-refused | issue-board | `Base: master` | the events read fails | no unit; one refusal line |
 
 #### Does trigger (b) fire while an assembly pull request is open?
 
@@ -1459,7 +1483,7 @@ the ten markers recorded on #3270 carries it. #3270 also carries three recorded 
 | goal-open-funded | circles-29-tree | open Goal, budget left | the resolved Goal is #29 (open, budget left), `harvest=store` |
 | goal-closed | circles-29-tree | closed Goal | the resolved Goal is #29 (closed), `harvest=inert` |
 | ⚖ deep-sprout | deep-sprout | several levels below the Goal, which is closed | the resolved Goal is #29, `harvest=inert` (that Goal is closed) |
-| ⚖ master-inert | master-inert | no Goal ancestor | no Goal resolved; the unit carries no `goal=`, `bucket=` or `harvest=` field (master-lane harvest, inert by breaker #1) |
+| ⚖ master-inert | master-inert | no Goal ancestor | no Goal resolved; the unit carries no `goal=`, `bucket=` or `harvest=` field |
 | ⚖ bucket-child | homelab-278-tree | a direct child of the `post-launch:` bucket #295 | the resolved Goal is #278, the bucket's parent (one hop above the bucket #295; `walked 1 hop(s) up to goal #278`) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
