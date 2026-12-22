@@ -1,0 +1,2 @@
+# <row id> | spec|old|new | reason
+goal-ancestor/unlabelled-budget | new | the old walk also stops at an issue with a machine-readable `Budget:` line and no native parent (a funded-but-unlabelled goal, homelab#367); the stage stops at `task/goal` only, so it walks past #62 and resolves no Goal — the page's prose marks the Budget stop 🚧 WIP, no row (switch over rough)
