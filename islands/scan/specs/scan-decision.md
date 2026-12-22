@@ -53,13 +53,42 @@ graduated stack, each ring carrying the capacity ring's `source` and `rail` and 
 its resolved `{stack, loop_ns}` and `unit: -`, a repo-dumb unit ring resolves its repo to its graduated stack and rings it with the same `unit`, a
 ring already routed per-stack exits, and a stack that is not graduated is reported as served by
 no scan path, a warning that fires on every switchboard pass that reaches the fan-out of a full
-ring, not on a capacity ring (`coordinator-scan.sh` `switchboard` block, :1618). A starting full scan absorbs (deletes)
-every pending sibling `coordinate*` workflow in its namespace before listing GitHub (the
-`doorbell-collapse` block, ADR-106 (5)), so a burst of rings is one pass.
+ring, not on a capacity ring (`coordinator-scan.sh` `switchboard` block, :1618). A stack's `loop_ns` is `<stack>-agents`
+(`coordinator-scan.sh`, :1578). The switchboard reads no wake kind (it has had no cron since ADR-120, and a ring that sets
+no `source` reaches it with `source: ""`) and no subscription latch. A unit ring whose repo belongs to no graduated stack
+rings nothing and prints `report switchboard-unrouted <repo>`; a ring the double refuses prints
+`report switchboard-ring-refused <stack>`, the other stacks are still rung, and the exit is 0.
+
+A starting full scan absorbs (deletes) every pending sibling `coordinate*` workflow in its namespace before listing GitHub
+(the `doorbell-collapse` block, ADR-106 (5)), so a burst of rings is one pass. The collapse
+(`python -m scan_island.scan.wake.collapse <namespace> --self <workflow> [--unit <unit>]`) reads the label-selected list
+`get workflows -l workflows.argoproj.io/completed!=true` of its namespace, as the old member reads it, and from that list
+deletes each workflow whose name starts `coordinate`, that is not `--self` (the running scan's own workflow, which the
+caller passes), and whose phase is Pending or unset (unverified — expected to show in the `doorbell` comparison). A ring with no
+`unit`, or with `unit: -`, is a full scan and collapses; a ring with any other `unit` is a unit scan and collapses
+nothing. Its outputs are each delete it makes and one `report doorbell-collapse-deleted <ns> <workflow>` line per delete;
+an unreadable list deletes nothing and prints `report doorbell-collapse-unreadable <ns>`; a refused delete prints
+`report doorbell-collapse-refused <ns> <workflow>` and the other deletes are still made. It never reads GitHub, and exits 0
+in every case: the caller runs the pass whatever the collapse did.
 
 > **External:** MUST — [Argo Events · Sensor trigger parameters § `dataKey` with a static `value` fallback](https://argoproj.github.io/argo-events/tutorials/02-parameterization/) (page and anchor not read this session — verify during implementation) — a missing body key keeps the static default (`repo: all`, `unit: -`) — verify during implementation.
 
-**World:** the `doorbell` family's per-case worlds, `doorbell/<case>` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)): the pending workflow list and the `stacks.json` mirror are as the row's `ring` and `stacks` cells state them.
+**World:** recorded world `kube-workflows` ([worlds/README.md](worlds/README.md#recorded-kube-worlds)) for the collapse table, with the delete of a workflow as its declared write; for the switchboard rows, the stack file the row's `stacks` cell states and a double for the `POST /coordinate` ring that records each ring's body. Beside them, the `doorbell` family's per-case worlds, `doorbell/<case>` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)), which the comparison runs: the pending workflow list and the `stacks.json` mirror are as the row's `ring` and `stacks` cells state them.
+
+#### What does the collapse delete?
+
+Legend: every row runs the collapse on `kube-workflows` (namespace `platform-agents`) with `--self coordinate-perstack-bhj9j`; the recorded list's not-completed `coordinate*` workflows are `coordinate-perstack-nk26h` (Pending), `coordinate-perstack-pm9cg` (Pending) and `coordinate-perstack-bhj9j` (Running); every other `coordinate*` workflow is labelled completed. No row makes a GitHub call; every row exits 0.
+
+| description | world | ring | fault | deletes? | lines? |
+|---|---|---|---|---|---|
+| collapse-deletes-pending | kube-workflows | no `unit` | none | `coordinate-perstack-nk26h`, `coordinate-perstack-pm9cg` | `report doorbell-collapse-deleted platform-agents coordinate-perstack-nk26h`, `… coordinate-perstack-pm9cg` |
+| dash-unit-is-full | kube-workflows | `unit: -` | none | `coordinate-perstack-nk26h`, `coordinate-perstack-pm9cg` | as `collapse-deletes-pending` |
+| self-kept | kube-workflows | no `unit`; `--self coordinate-perstack-nk26h` in place of the legend's | none | `coordinate-perstack-pm9cg` | `report doorbell-collapse-deleted platform-agents coordinate-perstack-pm9cg` |
+| unit-scan-no-collapse | kube-workflows | `unit: changes-requested\|homelab\|pr-3557` | none | none | none |
+| ⚖ collapse-list-unreadable | kube-workflows | no `unit` | the workflow list read fails | none | `report doorbell-collapse-unreadable platform-agents` |
+| ⚖ collapse-delete-refused | kube-workflows | no `unit` | the delete of `coordinate-perstack-nk26h` is refused | `coordinate-perstack-nk26h` (refused), `coordinate-perstack-pm9cg` | `report doorbell-collapse-refused platform-agents coordinate-perstack-nk26h`, `report doorbell-collapse-deleted platform-agents coordinate-perstack-pm9cg` |
+
+The collapse's live read is the label-selected list, not the unscoped list `kube-workflows` records. ⚖ Alternative: the unscoped read, rejected for its cost — an unscoped read returns the namespace's whole retained history, and 153 switchboard runs were OOMKilled on it (2026-09-05/06, `coordinator-scan.sh:1255-1262`, [the incident](../../../docs/incidents/2026-09-06-switchboard-oom-silent-failures.md)); in the tests the double applies the selector to the recorded list. ⚖ An unreadable list or a refused delete exits 0, not 4: the collapse only saves work, and exit 4 would stop the scan on a read that decides nothing it emits.
 
 #### What does a ring cause?
 
@@ -67,12 +96,16 @@ Legend: `—` in `stacks` means the row's outcome does not read the stack list.
 
 | description | world | ring | stacks | expect? |
 |---|---|---|---|---|
-| collapse | doorbell/collapse | full scan starting with pending sibling `coordinate*` workflows | — | the siblings deleted before the GitHub list |
+| collapse | kube-workflows | full scan starting with pending sibling `coordinate*` workflows | — | the siblings deleted, no GitHub call (the caller lists GitHub after) |
 | switchboard-capacity | doorbell/switchboard-capacity | `source: capacity`, `rail: go`, no `unit`, no `loop_ns` | `circles` graduated, `newborn` not | every graduated stack rung (`circles` only, with `source`, `rail`, `loop_ns`), no board scan, no no-scan-path warning |
 | ⚖ switchboard-fanout | doorbell/switchboard-fanout | repo-dumb full ring | `circles` graduated, `newborn` not | `circles` (the one graduated stack) rung into its namespace; a no-scan-path warning names `newborn` |
 | switchboard-routed | doorbell/switchboard-routed | a ring already carrying `loop_ns`, reaching a switchboard pass | — | exit, nothing rung |
-| switchboard-unit | doorbell/switchboard-unit | `unit: changes-requested\|<repo>\|pr-N`, no `loop_ns` | the ring's repo belongs to a graduated stack | the repo's stack rung with that unit |
-| fanout | doorbell/fanout | repo-dumb ring from a stack emitter: `{"repo": "all"}`, no `unit`, no `loop_ns`, edge-woken | `circles`, `sleep` graduated | each graduated stack rung with its resolved `{stack, loop_ns}` and `unit: -` |
+| switchboard-unit | doorbell/switchboard-unit | `unit: changes-requested\|<repo>\|pr-N`, no `loop_ns`, no `source` | `circles` graduated, owning the ring's repo | the repo's stack rung with that unit |
+| fanout | doorbell/fanout | repo-dumb ring from a stack emitter: `{"repo": "all"}`, no `unit`, no `loop_ns` | `circles`, `sleep` graduated | each graduated stack rung with its resolved `{stack, loop_ns}` and `unit: -` |
+| ⚖ switchboard-unit-unrouted | — | `unit: changes-requested\|elsewhere\|pr-1`, no `loop_ns`, no `source` | `circles` graduated, owning no repo `elsewhere` | nothing rung; `report switchboard-unrouted elsewhere`; exit 0 |
+| ⚖ switchboard-ring-refused | — | repo-dumb full ring, no `source` | `circles`, `sleep` graduated; the ring to `sleep` refused | `circles` rung with `{"stack": "circles", "loop_ns": "circles-agents", "unit": "-"}`; `report switchboard-ring-refused sleep`; exit 0 |
+
+`world` `—` means the row reads no recorded world, only the stack file its `stacks` cell states. ⚖ Row `switchboard-fanout`: the no-scan-path warning is printed for a full ring only; the alternative is the old member's warning on every ring, capacity rings included. ⚖ The switchboard reads no wake kind and no subscription latch: the alternative is the old member's edge gate (`dp_wake`, the scan workflow's `cron-workflow` label, `:1353-1360`), which guards a wake that no longer exists, and its latch pick, a read the redrawn contract drops (#4559, row 2). ⚖ Row `switchboard-unit-unrouted` rings nothing; the alternative rings the platform stack. ⚖ Row `switchboard-ring-refused` exits 0, the old member's choice (`:1584`, "RING FAILED", return 0); the alternative exits non-zero so the caller sees a lost edge. Sources: the `doorbell` family's `rows.psv` and `expected/*.txt`.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
