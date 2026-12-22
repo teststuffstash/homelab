@@ -397,17 +397,19 @@ UM_LINES = {
 }
 
 
-def um_board(comments: str, live_worker_pods: str, fault: str, description: str) -> World:
+def um_board(author: str, decision: str, comments: str, fault: str) -> World:
     """The legend's state of pull request #3147 on `pr-board`: Renovate's, un-armed, carrying `major`."""
-    if description == "two-units-one-pull-request":
+    if author == "worker":
+        assert decision == "CHANGES_REQUESTED", decision
         w = es_board("as recorded", "none")
     else:
+        assert (author, decision) == ("Renovate", "as recorded"), (author, decision)
         w = board("docs/intake/scan.md", 2000, 0)
     listed = w.get(PR_LIST, ())
     i = next(k for k, pr in enumerate(listed) if pr["number"] == 3147)
     label = next(pr["labels"][0] for pr in listed if pr["labels"])
     w.set(PR_LIST, (i, "labels"), [{**label, "name": "major"}])
-    if description != "two-units-one-pull-request":
+    if author == "Renovate":
         w.set(PR_LIST, (i, "author", "login"), "app/homelab-renovate-1234")
     first = comments.split(",")[0].strip()
     if comments == "five rides":
@@ -431,11 +433,10 @@ def um_board(comments: str, live_worker_pods: str, fault: str, description: str)
 
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(",".join(UM_NAMES), [c.values for c in UM_CASES], ids=[c.id for c in UM_CASES])
-def test_one_pass_prints_and_writes_for_an_un_armed_major_pull_request(tmp_path, request, world, pr3147_comments, live_worker_pods, fault, expected_writes, expected_lines, expected_exit):
+def test_one_pass_prints_and_writes_for_an_un_armed_major_pull_request(tmp_path, world, pr3147_author, pr3147_review_decision, pr3147_comments, live_worker_pods, fault, expected_writes, expected_lines, expected_exit):
     assert world == f"{WORLD}, {ALSO}"
-    description = request.node.callspec.id.removesuffix(" ⚖")
     facts = {**ES_FACTS, "live_worker_pods": int(live_worker_pods)}
-    r = run(um_board(pr3147_comments, live_worker_pods, fault, description), tmp_path, facts)
+    r = run(um_board(pr3147_author, pr3147_review_decision, pr3147_comments, fault), tmp_path, facts)
     assert r.rc == int(expected_exit), r.stderr
     writes = [c for c in r.calls if c["kind"] == "write"]
     named = [] if expected_writes == "none" else [x.strip("`") for x in expected_writes.split(", ")]
