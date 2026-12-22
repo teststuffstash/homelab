@@ -515,19 +515,21 @@ spec:
             # ── ≥2 pending: ONE set-pass session — admitted by the agent-gateway (FU-270), else
             # subscription, latch-gated like every spawn ──
             # >>>REPLAY:fix-debounce-setpass-admit>>>
-            # The set spans every claimed repo, and the gateway flip is PLATFORM-ONLY: the session is
-            # admitted as stack platform only when EVERY issue in the set lives in a platform repo
-            # (homelab, or a repo the claims map to `platform`); a set touching another stack names
-            # that stack and stays on the old proxy whole (the helper's gate). role coordinator —
+            # The set spans every claimed repo, and the gateway flip covers the stacks in the /sessions
+            # set (agents/gateway-admit.sh): the session is admitted as the set's non-platform stack
+            # when EVERY issue lives in a repo of a stack in that set (homelab, or a repo the claims
+            # map to one), else as platform; a set touching a stack outside it names that stack and
+            # stays on the old proxy whole (the helper's gate). role coordinator —
             # dispatch-unit has no gateway role. A gateway DEFER defers exactly as the latch does
             # below (exit 0: the pending set stays, the backstop / next bell retries). rc 4 = the old
-            # path (knob off, another stack, or the FU-270 transition fallback, logged by the helper).
+            # path (knob off, a stack outside the set, or the FU-270 transition fallback, logged by the helper).
             SP_STACK="platform"; SP_MODEL=""; _gw=0
             while IFS= read -r _r; do
               [ -n "$_r" ] || continue
               _s="$(awk -F'\t' -v r="${_r##*/}" '$1==r{print $2; exit}' /tmp/stackmap.tsv)"
               [ "${_r##*/}" = homelab ] && _s="platform"
-              [ "$_s" = platform ] || { SP_STACK="${_s:-unclaimed:${_r}}"; break; }
+              gw_stack_in_set "$_s" || { SP_STACK="${_s:-unclaimed:${_r}}"; break; }
+              [ "$_s" = platform ] || [ "$SP_STACK" != platform ] || SP_STACK="$_s"
             done < <(jq -r '.repo // ""' /tmp/set.jsonl)
             gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)" || _gw=$?
             case "$_gw" in

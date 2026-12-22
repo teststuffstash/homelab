@@ -7,5 +7,5 @@ OUT           value: "http://openrouter-proxy.agent-egress.svc.cluster.local:808
 OUT         - name: ANTHROPIC_AUTH_TOKEN
 OUT           value: "ref:agent-coordinator/coordinator-claude"
 OUT MOUNT:none VOLUME:none
-ERR WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack 'circles' — reviewer admission is platform-only (FU-270); this review takes the old-proxy path
+ERR WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack 'circles' — not in the /sessions set (FU-270); this review takes the old-proxy path
 RC 0

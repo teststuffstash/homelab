@@ -1,8 +1,8 @@
-CALL kubectl -n platform-agents create -f -
+CALL kubectl -n circles-agents create -f -
 STDIN apiVersion: v1
 STDIN kind: Pod
 STDIN metadata:
-STDIN   name: coordinator-homelab-issue-2700
+STDIN   name: coordinator-circles-issue-12
 STDIN   labels: { app: agent-coordinator, "homelab.teststuff.net/subscription-session": claude }
 STDIN spec:
 STDIN   restartPolicy: Never
@@ -25,20 +25,19 @@ STDIN           value: "/home/node"
 STDIN         # Per-stack scope: which stack + repos this coordinator owns this session, and the
 STDIN         # stack's main repo (the cwd). Exposed as env for forward-compat with the AgentStack claim.
 STDIN         - name: STACK
-STDIN           value: "platform"
+STDIN           value: "circles"
 STDIN         - name: AGENT_REPOS
-STDIN           value: "homelab agent-runtime"
+STDIN           value: "circles"
 STDIN         - name: MAIN_REPO
-STDIN           value: "homelab"
+STDIN           value: "circles"
 STDIN         # ADR-097: the scan-computed worker-parallelism allowance for this item's repo. The
 STDIN         # session's agent-session.sh invocations inherit it (its WIP pre-flight reads this env),
 STDIN         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
 STDIN         - name: AGENT_WIP_LIMIT
 STDIN           value: "2"
-STDIN         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the PLATFORM stack only (empty
-STDIN         # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same stack name).
-STDIN         - name: AGENT_GATEWAY
-STDIN           value: "sessions"
+STDIN         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
+STDIN         # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
+STDIN 
 STDIN         # Provenance for the transcript manifest (docs/agents/observability-and-retro.md §A1).
 STDIN         - name: MODEL
 STDIN           value: "fable"
@@ -49,7 +48,7 @@ STDIN         # explicitly EMPTY value stays a disable, only unset gets the clus
 STDIN         - name: AGENT_PUSHGATEWAY_URL
 STDIN           value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"
 STDIN         - name: CS_DOORBELL_JSON
-STDIN           value: '{"repo":"homelab","unit":"issue-2700"}'
+STDIN           value: '{"repo":"circles","unit":"issue-12"}'
 STDIN         # A0 standard rail: Claude Code exports OTLP metrics+logs (GenAI conventions) to the
 STDIN         # in-cluster collector (argocd/resources/otel-collector/) → Loki + Prometheus. Telemetry
 STDIN         # only — transcripts stay the durable record. Override endpoint with OTLP_ENDPOINT.
@@ -64,7 +63,7 @@ STDIN           value: "http/protobuf"
 STDIN         - name: OTEL_EXPORTER_OTLP_ENDPOINT
 STDIN           value: "http://otel-collector.monitoring.svc.cluster.local:4318"
 STDIN         - name: OTEL_RESOURCE_ATTRIBUTES
-STDIN           value: "service.name=claude-code,role=coordinator,stack=platform"
+STDIN           value: "service.name=claude-code,role=coordinator,stack=circles"
 STDIN         # Transcript capture (§A1): the WRITE-ONLY key for the agent-transcripts bucket, same-ns
 STDIN         # Secret written by the Crossplane Workspace (agents/coordinator/garage-workspace.yaml).
 STDIN         # optional:true → sessions still run before the Workspace has reconciled (upload skips).
@@ -101,7 +100,7 @@ STDIN       volumeMounts:
 STDIN         - { name: coordinator-git, mountPath: /var/run/coordinator-git, readOnly: true }
 STDIN         # GW-SESSIONS-AUTH (FU-270): the gateway caller token at the worker launcher's DEFAULT
 STDIN         # AGENT_GATEWAY_CALLER_TOKEN_FILE path (agents/agent-session.sh, which runs IN this pod —
-STDIN         # the scan Workflow pod only spawns this one). LIVE for the platform stack since the loop
+STDIN         # the scan Workflow pod only spawns this one). LIVE for a stack in the /sessions set since the loop
 STDIN         # flip (AGENT_GATEWAY=sessions in the env above, FU-270 (c)); inert in any other stack's pod.
 STDIN         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
 STDIN         # Persist Claude Code session transcripts (the interactive session's only "log"). Mounts a
@@ -133,7 +132,7 @@ STDIN     # agentstack-loop is a callers entry in the gateway policy), audience 
 STDIN     # shortest expiry the API allows; kubelet rotates the file and the launcher re-reads it per
 STDIN     # call. Same shape as the gateway-token volume in agents/coordinator/specs-review-argo.yaml.
 STDIN     # Pod spec only: the gateway's TokenReview is its own RBAC. Live where the env above carries
-STDIN     # AGENT_GATEWAY=sessions (platform, FU-270 (c)). (No backticks in this heredoc: it is UNQUOTED, they execute.)
+STDIN     # AGENT_GATEWAY=sessions (the /sessions set, FU-270 (c)). (No backticks in this heredoc: it is UNQUOTED, they execute.)
 STDIN     - name: gateway-token
 STDIN       projected:
 STDIN         sources:
