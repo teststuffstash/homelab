@@ -1179,12 +1179,19 @@ wantcall "…and the session is released after the triage" "-X DELETE http://age
 wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 [ "$RC" -eq 0 ] && ok "…and the workflow succeeds" || bad "gw dispatch rc" "rc=$RC $(tail -3 "$H/err.txt")"
 
-scenario gw-other-stack
+scenario gw-oracle-stack
 gw_dispatch_reply
 go_gw "$(alert gwo1 '{"alertname":"AgentWorkerEgressDropped","source":"oracle-fleet"}')"
-wantnocall "oracle route → NO /sessions call (the flip is platform-only)" "/sessions"
+wantcall "oracle route → POST /sessions as the responder, stack oracle (the /sessions set, #4749)" '"stack":"oracle","role":"responder","task":"alert-gwo1"'
+wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
+wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
+
+scenario gw-other-stack
+gw_dispatch_reply
+go_gw "$(alert gwo2 '{"alertname":"AgentWorkerEgressDropped","source":"circles"}')"
+wantnocall "circles route → NO /sessions call (not in the /sessions set)" "/sessions"
 wantcall "…the triage runs on the old proxy" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
-wanterr "…and says why, naming the stack" "stack 'oracle' stays on the old proxy"
+wanterr "…and says why, naming the stack" "stack 'circles' stays on the old proxy"
 
 scenario gw-fallback-503
 gw_dispatch_reply; printf '503' > "$H/gw-http"; printf '{"error":"tokenreview-transient"}' > "$H/gw-reply.json"

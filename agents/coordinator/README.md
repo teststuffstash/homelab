@@ -186,8 +186,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > latch, which the launcher probes itself — you dispatch and let it decide. Full procedure:
 > step 5 §**Claude tier**.
 > An **OpenRouter-primary** ride (any non-`claude/` served model) takes steps 3–4 as written.
-> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env ([the platform
-> stack](../../docs/agents/agentstack.md) since the FU-270 (c) loop flip), the rail question is not
+> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env (the stacks in the /sessions set,
+> [`agents/gateway-admit.sh`](../gateway-admit.sh), since the FU-270 (c) loop flip), the rail question is not
 > yours at all:** steps 3–4 are SKIPPED for every ride whatever
 > the served model — no estimator, no OpenRouterKey mint. The gateway admits the ride, picks rail +
 > model + harness per its policy and resolves the stack's credential
@@ -286,7 +286,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
        --task issue-<N> --round <r> \
        --recipe /work/<project>/.agents/fix.yaml
    ```
-   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the platform stack since the FU-270 (c)
+   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the stacks in the /sessions set (`agents/gateway-admit.sh`) since the FU-270 (c)
    loop flip): **skip steps 3–4 entirely** and pass **NO `--model`, NO `--harness`, NO
    `--openrouter-secret`**. The launcher PREFLIGHT-REFUSES `--model` under the knob ("the gateway
    owns the model" — the unit's served model is advisory), an explicit `--harness` would only
@@ -1796,7 +1796,7 @@ and `bash agents/agent-session.sh …` (it falls back to the pod's in-cluster Se
 session key by `kubectl apply`-ing the estimator's `--emit-cr` output, then **wait on the
 `OpenRouterKey` `.status` hash** (not the Secret), and dispatch the worker with
 `--openrouter-secret <project>-session-<id>-openrouter` — none of which exists under
-`AGENT_GATEWAY=sessions` (the platform stack): the dispatch there is `--task`/`--round`/`--recipe`
+`AGENT_GATEWAY=sessions` (the stacks in the /sessions set, `agents/gateway-admit.sh`): the dispatch there is `--task`/`--round`/`--recipe`
 only, the brief's step 5 §Gateway.
 
 ## Bootstrap (one-time)

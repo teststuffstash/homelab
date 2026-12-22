@@ -258,8 +258,8 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # Under the knob the router consult, the #158 rail-degrade, the chainless guard, the model_id
 # parse and the FU-088 subscription/Go gates are all SKIPPED: the gateway's admission walk IS the
 # capacity answer (count + window + latch + credential), and a second launcher-side opinion would
-# re-introduce the self-routing UC-1 exists to delete. PLATFORM STACK ONLY: the gateway's policy
-# names its stacks, and the canary is platform's — any other stack keeps today's path, loudly.
+# re-introduce the self-routing UC-1 exists to delete. STACK SET ONLY: the gateway's policy
+# names its stacks — only the stacks in the /sessions set (agents/gateway-admit.sh) ride it; any other stack keeps today's path, loudly.
 # FAIL CLOSED: unreachable / non-200 / unparseable = the router-defer exit (no pod). It never falls
 # back onto the old proxy's rail by itself — only a wrapper's AGENT_GATEWAY_FALLBACK_EXIT (above)
 # hands the refusal back to a caller that keeps one (FU-270: transition fallback).
@@ -272,17 +272,17 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # >>>REPLAY:gateway-sessions>>>
 # The mechanics (caller token, POST /sessions, the answer's checks, the release, the in-pod pull
 # prelude) are the shared helper's — agents/gateway-admit.sh, one implementation for every launcher
-# the gateway admits; this block owns only what is THIS launcher's: the platform-only guard, the
+# the gateway admits; this block owns only what is THIS launcher's: the stack-set guard, the
 # --model / interactive refusals, the bind (its pod), and the harness invocation model.
 # A replay composition has no $HERE — $REPLAY_ROOT/agents covers it (coordinator-scan.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
 GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""
 if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   _gw_stack="$(printf '%s' "$_srow" | jq -r '.name // ""' 2>/dev/null)" || _gw_stack=""
-  if [ "$_gw_stack" = "platform" ]; then
+  if gw_stack_in_set "$_gw_stack"; then
     GW_SESSIONS=1
   else
-    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — the /sessions canary is platform-only (FU-270); this ride takes today's /route path" >&2
+    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — not in the /sessions set (FU-270); this ride takes today's /route path" >&2
   fi
 fi
 if [ -n "${GW_SESSIONS:-}" ]; then
@@ -346,9 +346,9 @@ if [ -n "${GW_SESSIONS:-}" ]; then
           -X GET "${GW_URL}/sessions?task=${TASK}" 2>/dev/null)" || _gw_lhttp="000"
       if [ "$_gw_lhttp" = "200" ]; then
         _gw_lhit="$(jq -r --arg task "$TASK" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-            --arg ns "$PROJECT" --arg pod "$GW_POD" --argjson now "$(date -u +%s)" '
+            --arg ns "$PROJECT" --arg pod "$GW_POD" --arg stack "$_gw_stack" --argjson now "$(date -u +%s)" '
           first(.sessions[]? | objects
-            | select(.state == "active" and .stack == "platform" and .task == $task
+            | select(.state == "active" and .stack == $stack and .task == $task
                      and .round == $round and .attempt == $attempt and (.id | type) == "string"
                      and .bind == {namespace: $ns, serviceaccount: "agentstack-worker", pod: $pod})
             | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
@@ -367,7 +367,7 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   # exit (stderr line, exit 1): the dispatcher's requeue path is unchanged, and an unusable
   # dispatch was released by the helper before it returned.
   _gw_rc=0
-  gw_admit --stack platform --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
+  gw_admit --stack "$_gw_stack" --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
       --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness "${HARNESS_SET:+$HARNESS}" --rail "${AGENT_GATEWAY_RAIL:-}" \
       --canary "${AGENT_GATEWAY_CANARY:-}" --bind "${PROJECT}/agentstack-worker/${GW_POD}" || _gw_rc=$?
   case "$_gw_rc" in 0) ;; 2) _gw_fallback 2; exit 2;; 3) _gw_fallback 3; exit 1;; *) exit 1;; esac

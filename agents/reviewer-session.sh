@@ -472,7 +472,7 @@ case "$OWN_VERDICT" in
 esac
 # <<<REPLAY:reviewer-own-verdict-gate<<<
 
-# ── FU-270: admission through the agent-gateway's POST /sessions (PLATFORM stack only) ──────────
+# ── FU-270: admission through the agent-gateway's POST /sessions (the stacks in the /sessions set) ──────────
 # The worker's shape (agents/agent-session.sh, the gateway-sessions block) through the ONE shared
 # helper (agents/gateway-admit.sh): AGENT_GATEWAY=sessions is an env knob its dispatchers set for
 # the platform stack only (the review-<stack> cron in the agentstack Composition, the review-perstack
@@ -509,8 +509,8 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   _gw_stack="$(jq -r --arg r "$PROJECT" \
     '[.stacks[] | select([.repos[]? | if type=="object" then .name else . end] | index($r)) | .name][0] // ""' \
     "$HERE/stacks.json" 2>/dev/null)" || _gw_stack=""
-  if [ "$_gw_stack" != "platform" ]; then
-    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — reviewer admission is platform-only (FU-270); this review takes the old-proxy path" >&2
+  if ! gw_stack_in_set "$_gw_stack"; then
+    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — not in the /sessions set (FU-270); this review takes the old-proxy path" >&2
   elif [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
     echo "WARN gateway(sessions): explicit --model ${MODEL} — the gateway owns the model, so this review keeps the old-proxy path (FU-270: transition fallback)" >&2
   else
@@ -545,9 +545,9 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
             -X GET "${GW_URL}/sessions?task=${_gw_ltask}" 2>/dev/null)" || _gw_lhttp="000"
         if [ "$_gw_lhttp" = "200" ]; then
           _gw_lhit="$(jq -r --arg task "$_gw_ltask" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-              --arg ns "$NS" --arg sa "$POD_SA" --arg pod "$POD" --argjson now "$(date -u +%s)" '
+              --arg ns "$NS" --arg sa "$POD_SA" --arg pod "$POD" --arg stack "$_gw_stack" --argjson now "$(date -u +%s)" '
             first(.sessions[]? | objects
-              | select(.state == "active" and .stack == "platform" and .task == $task
+              | select(.state == "active" and .stack == $stack and .task == $task
                        and .round == $round and .attempt == $attempt and (.id | type) == "string"
                        and .bind == {namespace: $ns, serviceaccount: $sa, pod: $pod})
               | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
@@ -562,7 +562,7 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
       fi
       # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
       # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
-      gw_admit --stack platform --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
+      gw_admit --stack "$_gw_stack" --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
         --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
     fi
     case "$_gw_rc" in
