@@ -24,6 +24,14 @@ the router's own ntpd (verified answering on LAN). NAT runs before the filter, s
 packet (dest = router, RFC1918) passes the block rule untouched — the fence itself is unchanged.
 Plain NTP is unauthenticated (no NTS in this firmware), so the spoof is transparent.
 
+DNS LEG (2026-12-22, trial): the fence alone leaves the devices RESOLVING the Tuya cloud, then retrying
+TCP 443 (a*.tuyaeu.com) + 8886 (m*.tuyaeu.com, MQTT/TLS) forever — read from this rule's drop log. The
+tuya-local README reports devices behave better offline when DNS is blocked too, and the 9y0qx7npuny0pnwt
+plugs' measurement freeze is the candidate symptom. So an Unbound DNSBL policy answers NXDOMAIN for the
+Tuya cloud zones (TUYA_DNS_ZONES) — scoped by `source_nets` to the fenced HOSTS only (the unfenced NOUS
+pair and the operator's phone app still resolve them). Every other name still resolves, so the NTP
+reroute keeps working (the firmware resolves its NTP host, then the NAT rewrites the packet).
+
 ⚠ The fence is only as strong as the DHCP pins in opnsense/dnsmasq-dhcp.py. If a device gets a new
 address it silently leaves the fence — which is the same failure that would break tuya_local, so
 both depend on those reservations.
@@ -41,7 +49,7 @@ the same way; a bare wall cycle cleared laptop4's. Expect a NOUS wedge again on 
 door-open + close is the fix, no re-extraction needed.
 
 TO PAIR A NEW DEVICE (or re-extract a rotated local_key): remove its IP from HOSTS below and
-re-run, pair/extract, then put it back and re-run. Re-extraction needs the cloud too, so it is the
+re-run (that drops it from the DNS block too), pair/extract, then put it back and re-run. Re-extraction needs the cloud too, so it is the
 same door for both.
 
 Why python and not the ansible opnsense role: the `oxlorg.opnsense.raw` module fails
@@ -108,6 +116,15 @@ NAT_RULE = {
     "log": "1",              # rdr hits are the proof the reroute is serving anyone
     "descr": NAT_RULE_DESC,
 }
+# The Tuya cloud's resolver-visible zones: the regional API/MQTT gateways (a*/m*.tuya<region>.com) and
+# iot-dns.com, the firmware's HTTP-DNS fallback. A DNSBL wildcard covers the zone and every name under it.
+TUYA_DNS_ZONES = ["tuya.com", "tuyaeu.com", "tuyaus.com", "tuyacn.com", "tuyain.com", "iot-dns.com"]
+DNSBL_DESC = "tuya: cloud names NXDOMAIN for the fenced devices (tuya-egress.py)"
+DNSBL = {
+    "enabled": "1", "wildcards": ",".join(TUYA_DNS_ZONES), "nxdomain": "1",
+    "source_nets": ",".join(f"{ip}/32" for ip, _ in HOSTS),
+    "description": DNSBL_DESC,
+}
 
 
 def call(path, body=None):
@@ -129,7 +146,25 @@ def status():
     nat = [r for r in call("firewall/d_nat/search_rule").get("rows", [])
            if r.get("descr") == NAT_RULE_DESC]
     print(f"ntp reroute: {'present, disabled=' + str(nat[0].get('disabled')) if nat else 'MISSING'}")
-    return bool(rules) and bool(nat)
+    bl = dnsbl_row()
+    print(f"dns block: {'present, ' + ('in sync' if bl and not dnsbl_drift(bl) else 'DRIFTED ' + str(dnsbl_drift(bl))) if bl else 'MISSING'}")
+    return bool(rules) and bool(nat) and bool(bl) and not dnsbl_drift(bl)
+
+
+def dnsbl_row():
+    rows = call("unbound/settings/search_dnsbl").get("rows", [])
+    return next((r for r in rows if r.get("description") == DNSBL_DESC), None)
+
+
+def _norm(v):
+    return ",".join(sorted(x.strip() for x in str(v or "").split(",") if x.strip()))
+
+
+def dnsbl_drift(row):
+    """Keys whose live value differs from DNSBL (list fields compared as sets)."""
+    return [k for k, want in DNSBL.items()
+            if (_norm(row.get(k)) if k in ("wildcards", "source_nets") else str(row.get(k, "")))
+            != (_norm(want) if k in ("wildcards", "source_nets") else want)]
 
 
 def main():
@@ -165,6 +200,19 @@ def main():
     else:
         print("  + ntp reroute:", call("firewall/d_nat/add_rule", {"rule": NAT_RULE}).get("result"))
     print("  apply nat:", call("firewall/d_nat/apply").get("status"))
+
+    row = dnsbl_row()
+    if row and not dnsbl_drift(row):
+        print("  = dns block already in sync")
+    else:
+        if row:
+            print(f"  ~ dns block {dnsbl_drift(row)}:",
+                  call(f"unbound/settings/set_dnsbl/{row['uuid']}", {"blocklist": DNSBL}).get("result"))
+        else:
+            print("  + dns block:", call("unbound/settings/add_dnsbl", {"blocklist": DNSBL}).get("result"))
+        # same two steps as ansible/roles/opnsense-unbound: regenerate the DNSBL data, then reconfigure
+        print("  regenerate dnsbl:", call("unbound/service/dnsbl").get("status"))
+        print("  reconfigure unbound:", call("unbound/service/reconfigure").get("status"))
     print()
     status()
 
