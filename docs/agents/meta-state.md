@@ -155,7 +155,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   the operator sets `input_number.gaas_burner_kw` + `gaas_price_eur_per_kwh` (asked 12-22).
 - Longhorn 1.13.1 engine move (12-22): the 06:18Z box run STOPPED on m70s `OutOfcpu` (IM `nodeName`-bound, no preemption,
   FU-309 2nd sighting). Fixed 13:42Z, stop cleared, unit started by hand 14:04Z (39 volumes). ⚑ Read its verdict
-  (`journalctl -u mgmt-helm-engines` on .53). The master refusal (`opnsense/tuya-egress.py`, #4835) still wants a human apply.
+  (`journalctl -u mgmt-helm-engines` on .53). The #4835 refusal is cleared: human stamp at 0e7490c5 at 15:31Z.
 - **⚑ UNOBSERVED FIRSTS (read when they happen):** first ride with `/corpus` (#1808, ADR-135); first oracle closeout
   under `.agents/closeout.md` (#1806); first `CronJobNotSucceeding` on a weekly job (`filesystem-trim`/`gc-mirrors`,
   21-day threshold); #1942's origin serve-time check (oracle's); first provider MAJOR merged on the lens alone

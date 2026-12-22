@@ -16793,3 +16793,13 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   the tick starts; it carries its own window gate, lease, and verdict) → begun 14:04Z, 39 volumes, window
   `seat-1797948227-5478`, record `20261222T140346Z-box-longhorn-engines-1.13.1`. The opnsense human apply is
   still owed (the Tuya session's).
+- 15:05–15:34Z the Tuya span's human apply (operator: "apply it"). Router side already converged: `tuya-egress.py --status`
+  on .70 and .71 = fence, NTP reroute, DNS block all present and in sync → no router write. Stamp = full main-root
+  plan + apply on the box (window `seat-1797952775-7852`): `20261222T153112Z-0e7490c57` planned EMPTY (0 changes, unscoped,
+  plan sha = master tip) → applied → "baseline stamped at 0e7490c5 (refused-rev cleared)". The first try (e0d1bb52)
+  applied but did not stamp because master had moved; mgmt-tf stamps only at the tip. ⚠ SELF-INFLICTED: a plan piped
+  into `head -0` (SIGPIPE) orphaned a `terraform-provider-talos` on the box. It held fd 9 =
+  /var/lib/mgmt/sentinel/.lock 15:08–15:30Z, blocking the box's sentinel/apply/lease loops and my own retries ("lock busy for 10 min").
+  Killed it 15:30Z and the loops resumed. Window closed --force over ONE alert: `GarageClusterFlapping` (all 3 instances,
+  15:21–15:22Z) = the box's engines unit HOLDING garage-2/1/0 in turn (each `consumer-ok`; pods Running),
+  inside the box's own window `seat-1797948227-5478` → handed to the responder.
