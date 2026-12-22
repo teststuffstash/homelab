@@ -8,7 +8,8 @@ image-volume outcomes `image_volumes.py`'s, the base and the arming `arm.py`'s, 
 `card_facts.py`'s and the card `card.py`'s; this module holds no second copy of a rule of theirs.
 The work branch's open PR is taken into the arming through `arm.py`'s `ride_arming`, given the answer of the
 open-PR list read as `read`, called only when it can change the arming. The ride's egress state and profile are taken from the same claim read:
-only the JSON value `true` of `fixer.egress.enforce` enforces, a failed read enforces nothing. The ride's other inputs are taken as
+only the JSON value `true` of `fixer.egress.enforce` enforces, a failed read enforces nothing. The claim's `spec.mcp.endpoint` comes from that read too: only a string that is not empty declares an MCP
+endpoint, and a failed read declares none. The ride's other inputs are taken as
 `Others` gives them. It makes no read, reads no environment variable,
 prints nothing and ends no process.
 
@@ -46,6 +47,7 @@ from launch.image_volumes import image_volume_outcomes
 class Dispatch:
     docker_flag: bool = False
     fixer: Mapping[str, Any] | None = field(default_factory=dict)  # one claim read; None = it failed
+    mcp_endpoint: Any = None  # the same read's spec.mcp.endpoint; None = absent (ignored when the read failed)
     task: str = ""  # "" = no --task
     preflight: bool = True
     touches: str | None = None
@@ -62,7 +64,6 @@ class Others:
 
     ground_rules: str = "- rule one\n- rule two\n"
     context_repos: Sequence[str] = ()
-    mcp_endpoint: str = ""
     harness: str = "claude"
     model: str = "m1"
     base_image: str = ""
@@ -103,6 +104,12 @@ def _egress(fixer: Mapping[str, Any] | None) -> tuple[bool, str]:
     return egress.get("enforce") is True, profile if isinstance(profile, str) else ""
 
 
+def _mcp_declared(dispatch: Dispatch) -> bool:
+    """Whether the ride's claim declares an MCP endpoint: a non-empty string, from a claim read that answered."""
+    endpoint = dispatch.mcp_endpoint
+    return dispatch.fixer is not None and isinstance(endpoint, str) and endpoint != ""
+
+
 def ride_card(
     dispatch: Dispatch,
     others: Others,
@@ -118,6 +125,7 @@ def ride_card(
         dispatch.work_branch, read if read is not None else _no_read)
     armed = no_arm == ""
     enforced, profile = _egress(dispatch.fixer)
+    mcp = _mcp_declared(dispatch)
 
     ride: dict[str, str] = {"docker": "not reached" if docker.line == "x-line-not-reached" else
                             ("yes" if docker.daemon else "no")}
@@ -127,6 +135,8 @@ def ride_card(
         "task": dispatch.task or "(not set)",
         "egress": "enforced" if enforced else "monitored",
         "profile": profile or "(not declared)",
+        "mcp_endpoint": "set" if mcp else "not set",
+        "base_image": others.base_image or "(not set)",
         "preflight": "on" if dispatch.preflight else "off",
         "recipe": dispatch.recipe,
         "base": base,
@@ -136,7 +146,7 @@ def ride_card(
 
     docker_text = (docker_not_reached_line(docker.paths) if docker.line == "x-line-not-reached"
                    else docker_line(docker.daemon))
-    feedback = feedback_lines(others.mcp_endpoint, others.harness, others.model, others.base_image)
+    feedback = feedback_lines(dispatch.mcp_endpoint if mcp else "", others.harness, others.model, others.base_image)
     parts = CardParts(
         ground_rules=others.ground_rules,
         package_proxies=package_proxies_line(enforced, others.proxy_env),
