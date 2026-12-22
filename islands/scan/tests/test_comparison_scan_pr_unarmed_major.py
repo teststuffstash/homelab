@@ -1,4 +1,4 @@
-"""The scan's replay family `unarmed-major`, old member against `scan_island.scan.prs.unarmed_major` — its un-armed `major` cases.
+"""The scan's replay family `unarmed-major`, old member against `scan_island.scan.prs.unarmed_major` — its un-armed `major` cases and its armed `deps-review` / `automerge` cases.
 
 No case here carries a `rule()` label: a comparison is not evidence. A case counts as compared only when both sides
 decided; any other new side is a failed comparison no ruling passes. A differing case passes only with a ruling in
@@ -44,21 +44,20 @@ NAMES = [
     "rejudge-rearms/30",
     "settling-held/31",
     "settling-unreadable-age/31",
+    "automerge-active-skips/2919",
+    "automerge-green-skips/2919",
+    "automerge-pending-skips/2919",
+    "automerge-red-emits/2919",
+    "automerge-red-settling-held/2919",
+    "automerge-stale-emits/2919",
+    "deps-review-cr-emits/191",
+    "deps-review-green-reflexs/191",
+    "deps-review-red-emits/191",
+    "deps-review-rides-exhausted/191",
+    "deps-review-rides-reset-after-arbitrate/191",
 ]
-NOT_COMPARED = {
-    "automerge-active-skips",
-    "automerge-green-skips",
-    "automerge-pending-skips",
-    "automerge-red-emits",
-    "automerge-red-settling-held",
-    "automerge-stale-emits",
-    "deps-review-cr-emits",
-    "deps-review-green-reflexs",
-    "deps-review-red-emits",
-    "deps-review-rides-exhausted",
-    "deps-review-rides-reset-after-arbitrate",
-    "lane-item",
-}
+UNARMED = DIRECTORIES[:11]
+NOT_COMPARED = {"lane-item"}
 
 
 def result(case: Case) -> Result:
@@ -81,7 +80,7 @@ def test_the_case_set_is_the_un_armed_major_pull_requests_of_the_family():
     names = [f"{d}/{e['number']}" for d in DIRECTORIES for e in _pr_list(d)]
     assert names == NAMES
     assert [c.name for c in CASES] == NAMES
-    assert len(CASES) == FLOOR == 11
+    assert len(CASES) == FLOOR == 22
     assert {p.name for p in FAMILY.iterdir() if p.is_dir()} == set(DIRECTORIES) | NOT_COMPARED
 
 
@@ -89,13 +88,14 @@ def test_the_family_inputs_are_as_the_comparison_reads_them():
     for c in CASES:
         e = family_entry(c)
         names = [x["name"] for x in e["labels"]]
-        assert "major" in names and e["autoMergeRequest"] is None
-        assert not {"major/awaiting-human", "agent/error", "agent/arbitrate", "merge-conflict"} & set(names)
         assert e["author"] == {"login": "app/homelab-renovate-1234"}
+        assert not {"major/awaiting-human", "agent/error", "agent/arbitrate", "merge-conflict"} & set(names)
         assert family_view(c) is not None
-    for d in NOT_COMPARED - {"lane-item"}:
-        for e in _pr_list(d):
-            assert e["autoMergeRequest"] is not None and "major" not in [x["name"] for x in e["labels"]]
+        if c.directory in UNARMED:
+            assert "major" in names and e["autoMergeRequest"] is None
+        else:
+            assert "major" not in names and e["autoMergeRequest"] is not None
+            assert ("deps-review" if c.directory.startswith("deps-review") else "automerge") in names
 
 
 @pytest.mark.parametrize("case", [pytest.param(c, id=c.name) for c in CASES])
@@ -129,6 +129,17 @@ def test_the_decisions_are_the_predicted_ones():
         "rejudge-rearms/30": ("unit", "unit"),
         "settling-held/31": ("settling", "settling"),
         "settling-unreadable-age/31": ("settling", "settling"),
+        "automerge-active-skips/2919": ("no line", "no line"),
+        "automerge-green-skips/2919": ("no line", "no line"),
+        "automerge-pending-skips/2919": ("no line", "no line"),
+        "automerge-red-emits/2919": ("unit", "unit"),
+        "automerge-red-settling-held/2919": ("settling", "settling"),
+        "automerge-stale-emits/2919": ("unit", "no line"),
+        "deps-review-cr-emits/191": ("unit", "unit"),
+        "deps-review-green-reflexs/191": ("no line", "no line"),
+        "deps-review-red-emits/191": ("unit", "unit"),
+        "deps-review-rides-exhausted/191": ("rides exhausted", "rides exhausted"),
+        "deps-review-rides-reset-after-arbitrate/191": ("unit", "unit"),
     }
 
 
@@ -158,9 +169,18 @@ def test_the_two_cases_of_one_marker_run_the_entry_on_a_comment_as_old_as_the_ol
     assert [a[1].rsplit("/", 1)[-1].split("?")[0] for a in run.argvs[2:]] == ["check-runs", "status", "files"]
 
 
-def test_no_case_differs_and_the_rulings_file_holds_no_ruling():
-    assert load_rulings() == {}
-    assert [c.name for c in CASES if result(c).differs] == []
+def test_the_one_case_that_differs_is_the_stale_armed_bump_and_it_is_ruled():
+    assert [c.name for c in CASES if result(c).differs] == ["automerge-stale-emits/2919"]
+    assert list(load_rulings()) == ["automerge-stale-emits/2919"]
+    kind, reason = load_rulings()["automerge-stale-emits/2919"]
+    assert kind == "new" and "Not built (🚧 WIP → #3448)" in reason and "stale bump" in reason
+
+
+def test_a_time_inside_a_comment_body_moves_with_the_comment(tmp_path):
+    """`deps-review-rides-reset-after-arbitrate`: five rides, then the `arbitrate` event; each ride is older than the ruling on both sides."""
+    case = _case("deps-review-rides-reset-after-arbitrate/191")
+    run = new_run(case, tmp_path)
+    assert run.stdout == "unit unarmed-major|homelab|pr-191 master\n" and run.rc == 0
 
 
 # ── controls: the reds ───────────────────────────────────────────────────────────────────────────────
