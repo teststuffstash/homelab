@@ -25,6 +25,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
   tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
+- **⚑ PICKUP (2026-12-21 — FU-320: price the whole delivery before setting intake limits; second-jail handoff,
+  TICK-LOG 12-21 evening second-jail entry).** Owner: seat with the operator; five proposed rulings there, none
+  authorized. NEXT: trace one complete delivery from intake selection through every PR round to closure, retry included,
+  on #2977's gateway data; name the missing joins before choosing a limit; #4789 is the single-round comparison.
 - **⚑ PICKUP (2026-12-21 afternoon — every stack onto the gateway; TICK-LOG 12-21 second entry).** Ruling #4746 (oracle
   first). NEXT: the agent-loop island's sitting rules #4749 (the launchers' three platform-only gates) — until it is built
   no oracle role but the prober rides `/sessions`; then read the first oracle coordinator/worker dispatch

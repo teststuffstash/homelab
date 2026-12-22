@@ -536,7 +536,7 @@ the block needs pruning, not more headings.
       **Review-and-repair LIVE 11-15** (#3378/#3381, spike §Run 4), `gap` + `escape` sources, scan/launch/retro intake islands (`docs/intake/`);
       **learning loop 11-19** (ADR-164); **own island 11-20** (#3570, Goal #3574 → #3598, [`CONTRACT.md`](../islands/intake/CONTRACT.md));
       **own App 11-22** (`homelab-intake`, #3676/#3677/#3682). Ordered not-started list: [`spikes/island-ladder/README.md`](spikes/island-ladder/README.md) §Direction since the spike.
-      **Next:** full walk proven 11-23 (11 sittings, one Failed 07:09Z, the walk continued) — read that failed sitting; Goal #3586 (outcome experiments) in build; the replay runner + the edit-PR leg; meta-state pickup; the sittings' `prefer: strongest` spent Fable's weekly limit on 11-21 (45 sessions in 7 d) — weigh a Fable share vs opus (meta-state).
+      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); review the first post-#4793 (ADR-176: intake leaves implementation to the worker) spec/edit bodies against the worker's PR and count rework from missing requirements.
       oracle-fleet as second island RULED (facts in the stack repo, ADR-160, #3209). Settle: bot-filing → `agent/queued`
       ≈ 0 days, two weeks, rides ≤ 2 rounds. Relates FU-270, FU-249, ADR-139, ADR-155/156, ADR-122.
 - [ ] **FU-220** — **Locked python rides no longer use the PyPI cache; recovering it needs a
