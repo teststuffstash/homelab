@@ -434,7 +434,7 @@ gateway prunes at start only what the admission would already have let go
 One vendor read the gateway makes, named (`go-models-dev`, `codex-usage`, …) and classed `public`
 (the read sent no credential and no account header — its bytes are kept verbatim) or `account`
 (anything else — kept as structure with every string not under an allowlisted key
-([GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe)'s `keep_keys`; a credential-shaped value stays a length, and so does a value equal to the rail's account id) reduced to its length). Each source has one
+([GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe)'s `keep_keys`; a credential-shaped value stays a length, and so does a value equal to the rail's account id) reduced to its length, or kept as `{"json": …}`, its sanitised structure, when the string is itself a JSON object or array). Each source has one
 [wire record](#wire-record)
 ([GW-WIRE-RECORD](endpoints/wire.md#gw-wire-record)).
 

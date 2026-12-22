@@ -277,6 +277,11 @@ spec:
                 namespace: agent-coordinator
               spec:
                 workflowTemplateRef: { name: review }
+                # Ahead of every priority-0 waiter on the subscription-capacity semaphore: a review is
+                # short and gates a merge (a mutex-waiting intake leaf headed that queue and starved
+                # review-*, #4838 fan-out). Set HERE, on the submitted Workflow, not on the WorkflowTemplate:
+                # the lock queue reads the Workflow's own spec.priority.
+                priority: 10
                 arguments:
                   parameters:
                     - { name: repo, value: "OVERRIDE" }
