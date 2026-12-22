@@ -3,7 +3,8 @@
     python -m scan_island.scan.clauses.queued_dispatch <owner/repo> --facts <file>
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-QUEUED) prints, per queued issue in number order, one line:
-`unit <unit> <base>`, or `hold <kind> <reason> <owner/repo>#<n> <detail>`. A read that fails or answers
+`unit <unit> <base>`, or `hold <kind> <reason> <owner/repo>#<n> <detail>`; a queued issue of class `goal` gets no line
+(`scan.clauses.goal_lane` decides it). A read that fails or answers
 without a field the clause reads prints `UNREADABLE: …` on standard error, prints no line for that issue and
 exits 4 at the end; no default is substituted. Writes nothing to GitHub.
 """
@@ -56,8 +57,9 @@ def _blockers(repo: str, n: int) -> list[dict]:
     return data
 
 
-def decide(repo: str, issue: dict) -> str:
-    """The one line for a queued issue; raises `Unreadable` (or `Refusal` code 4)."""
+def decide(repo: str, issue: dict) -> str | None:
+    """The one line for a queued issue, or None for a queued issue of class `goal` (the goal lane's entry decides it);
+    raises `Unreadable` (or `Refusal` code 4)."""
     n = issue["number"]
     item = f"{repo}#{n}"
     try:
@@ -66,6 +68,8 @@ def decide(repo: str, issue: dict) -> str:
         if r.code == 3:
             return f"hold fail-closed body-block-malformed {item}"
         raise Unreadable(r.line.removeprefix(f"UNREADABLE: {item} ")) from None
+    if _class(keys, issue) == "goal":
+        return None
     missing = lacking(data, ISSUE_SHAPE)
     if missing:
         raise Unreadable(f"the issue read answered {missing}")
@@ -98,7 +102,9 @@ def main(argv: list[str]) -> int:
         if not owns(issue, snap, facts) or "direction-change" in label_names(issue):
             continue
         try:
-            print(decide(args.repo, issue))
+            line = decide(args.repo, issue)
+            if line is not None:
+                print(line)
         except Unreadable as e:
             print(f"UNREADABLE: {args.repo}#{issue['number']} {e}", file=sys.stderr)
             rc = 4

@@ -1,0 +1,196 @@
+"""The assembly pull request's legs, `assembly-cr` and `assembly-ci-red` (specs/scan-decision.md §SCAN-CLAUSE-GOAL, §SCAN-CLAUSE-DEBOUNCE).
+
+    python -m scan_island.scan.prs.assembly <owner/repo>
+
+Takes the open pull requests whose head is a `goal/**` branch, in number order, and prints for each the `goal-checkpoint` unit of its Goal
+— the Goal is the one its line-anchored `Assembly-for: #<n>` trailer names — or the report line that holds it:
+
+- `assembly-cr`: the review decision is CHANGES_REQUESTED. `unit goal-checkpoint|<repo>|issue-<g> <base> assembly=pr-<n>`, or
+  `report assembly-cr-no-trailer <owner/repo>#<n>`, `report assembly-cr-error|assembly-cr-blocked <owner/repo>#<n> goal=#<g>`
+  (`agent/error`, `agent/blocked`), or `report assembly-cr-debounced <owner/repo>#<n> <fp>` while the newest `state-fp:assembly-cr:`
+  marker of the pull request equals the state fingerprint.
+- `assembly-ci-red` (only when `assembly-cr` printed no unit; the repository the checkout guards): a `ci` check run of the head
+  concluded `failure` or `timed_out`, every changed file `machine-merge`. `unit goal-checkpoint|<repo>|issue-<g> <base>`, or
+  `report assembly-ci-red-settling <owner/repo>#<n>` while a check run is in flight, or `report assembly-ci-red-no-trailer <owner/repo>#<n>`.
+
+A read of a pull request that fails prints one `UNREADABLE: <owner/repo>#<n> …` line on standard error, gives that pull request no line, and
+makes the exit 4 (an unreadable open list stops the entry). Writes nothing to GitHub.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+
+from ... import gh, renovate
+from ...checkpoint_b import OPEN_FIELDS
+from ...grammar import state_fps
+from ...strict import Nullable, lacking
+from ..holds.footprint import footprint_script
+from ..holds.structural import HOMELAB, bash
+from . import marker
+
+NAME = "goal-checkpoint"
+CLAUSE = "assembly-cr"
+RED_CLAUSE = "assembly-ci-red"
+LEFT_OUT = {"agent/error": "error", "agent/blocked": "blocked"}
+VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
+RED = ("failure", "timed_out")
+FILES_PAGE = 100
+VIEW_FIELDS = "commits,reviews,statusCheckRollup"
+TRAILER = re.compile(r"^Assembly-for: #([0-9]+)[ \t]*$", re.M)
+ENTRY = {
+    "number": int,
+    "headRefName": str,
+    "headRefOid": str,
+    "baseRefName": str,
+    "reviewDecision": str,
+    "body": str,
+    "labels": [{"name": str}],
+}
+VIEW = {"reviews": [{"state": str, "submittedAt": str}]}
+CHECKS = {"check_runs": [{"name": str, "status": str, "conclusion": Nullable(str)}]}
+
+
+def open_list(repo: str) -> list | None:
+    """The open pull request list, or None when it is unreadable."""
+    listing = gh.run("pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", OPEN_FIELDS)
+    if listing.returncode:
+        return None
+    try:
+        prs = json.loads(listing.stdout)
+    except ValueError:
+        return None
+    return None if lacking(prs, [ENTRY]) else prs
+
+
+def is_assembly(pr: dict) -> bool:
+    return pr["headRefName"].startswith("goal/")
+
+
+def goal_of(pr: dict) -> int | None:
+    """The Goal the line-anchored `Assembly-for: #<n>` trailer of the body names (the first); None without one."""
+    m = TRAILER.search(pr["body"].replace("\r\n", "\n").replace("\r", "\n"))
+    return None if m is None else int(m[1])
+
+
+def checks_read(repo: str, pr: dict) -> list[dict]:
+    """The check runs of the head; raises `LookupError(<what>)` when the read is unreadable."""
+    runs = renovate.read("api", f"repos/{repo}/commits/{pr['headRefOid']}/check-runs?per_page=100", shape=CHECKS)
+    if runs is None:
+        raise LookupError("the check runs read")
+    return runs["check_runs"]
+
+
+def state_fp(repo: str, pr: dict, runs: list[dict]) -> str:
+    """The glossary's state fingerprint of the pull request, 12 hex characters; raises `LookupError(<what>)` when the reviews read is unreadable."""
+    view = renovate.read("pr", "view", str(pr["number"]), "--repo", repo, "--json", VIEW_FIELDS, shape=VIEW)
+    if view is None:
+        raise LookupError("the reviews read")
+    checks = sorted(f"{r['name']}={'PENDING' if r['conclusion'] is None else r['conclusion'].upper()}" for r in runs)
+    verdict = max((r["submittedAt"] for r in view["reviews"] if r["state"] in VERDICTS), default="")
+    state = f"head={pr['headRefOid']}|review={pr['reviewDecision']}|checks={','.join(checks)}|verdict={verdict}"
+    return hashlib.sha256(state.encode()).hexdigest()[:12]
+
+
+def fingerprint(repo: str, pr: dict) -> str:
+    """`state_fp` with the check runs read here; raises `LookupError(<what>)`."""
+    return state_fp(repo, pr, checks_read(repo, pr))
+
+
+def changed_files(repo: str, n: int) -> list[str]:
+    """The changed files' names, read page by page; raises `LookupError(<what>)` when a page is unreadable."""
+    names: list[str] = []
+    page = 1
+    while True:
+        read = renovate.read("api", f"repos/{repo}/pulls/{n}/files?per_page={FILES_PAGE}&page={page}", shape=[{"filename": str}])
+        if read is None:
+            raise LookupError("the files read")
+        names += [f["filename"] for f in read]
+        if len(read) < FILES_PAGE:
+            return names
+        page += 1
+
+
+def machine_merged(repo: str, names: list[str]) -> bool:
+    """Every file `machine-merge` by `classify_touches_repo` (`agents/footprint.sh`); raises `LookupError(<what>)` when the classifier fails."""
+    if not names:
+        return False
+    r = bash(repo, "classify_touches_repo", '. "$1"; classify_touches_repo "$2" "$3"', str(footprint_script()), repo, ",".join(names))
+    if r.returncode != 0:
+        raise LookupError(f"classify_touches_repo exited {r.returncode}")
+    return r.stdout.strip() == "machine-merge"
+
+
+def cr_leg(repo: str, pr: dict) -> tuple[str | None, bool]:
+    """(the line of the `assembly-cr` leg, whether the pull request has no more lines)."""
+    n, item = pr["number"], f"{repo}#{pr['number']}"
+    goal = goal_of(pr)
+    if goal is None:
+        return f"report {CLAUSE}-no-trailer {item}", True
+    names = {label["name"] for label in pr["labels"]}
+    for label, word in LEFT_OUT.items():
+        if label in names:
+            return f"report {CLAUSE}-{word} {item} goal=#{goal}", True
+    fp = fingerprint(repo, pr)
+    recorded = [m["hash"] for m in state_fps([c["body"] or "" for c in marker.read(repo, n)]) if m["clause"] == CLAUSE]
+    if recorded and recorded[-1] == fp:
+        return f"report {CLAUSE}-debounced {item} {fp}", False
+    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']} assembly=pr-{n}", True
+
+
+def red_leg(repo: str, pr: dict) -> str | None:
+    """The line of the `assembly-ci-red` leg (None: no line)."""
+    if repo != HOMELAB:
+        return None
+    runs = checks_read(repo, pr)
+    if not any(r["name"] == "ci" and r["conclusion"] in RED for r in runs):
+        return None
+    if not machine_merged(repo, changed_files(repo, pr["number"])):
+        return None
+    item = f"{repo}#{pr['number']}"
+    goal = goal_of(pr)
+    if goal is None:
+        return f"report {RED_CLAUSE}-no-trailer {item}"
+    if any(r["conclusion"] is None for r in runs):
+        return f"report {RED_CLAUSE}-settling {item}"
+    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']}"
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="python -m scan_island.scan.prs.assembly")
+    ap.add_argument("repo")
+    repo = ap.parse_args(argv).repo
+    prs = open_list(repo)
+    if prs is None:
+        print(f"UNREADABLE: {repo} the open pull request list is unreadable", file=sys.stderr)
+        return 4
+    rc = 0
+    for pr in sorted(prs, key=lambda p: p["number"]):
+        if not is_assembly(pr):
+            continue
+        lines: list[str] = []
+        try:
+            if pr["reviewDecision"] == "CHANGES_REQUESTED":
+                line, done = cr_leg(repo, pr)
+                lines.append(line)  # type: ignore[arg-type]
+                if done:
+                    print("\n".join(lines))
+                    continue
+            red = red_leg(repo, pr)
+            if red:
+                lines.append(red)
+        except LookupError as e:
+            print(f"UNREADABLE: {repo}#{pr['number']} {e}", file=sys.stderr)
+            rc = 4
+            continue
+        for line in lines:
+            print(line)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
