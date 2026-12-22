@@ -23,7 +23,7 @@ called by the harvest, [harvest.md](harvest.md)), `reconcile` and `accept` (the 
 | [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 | [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 | [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint) | `$defs.publication`, `$defs.checkpoint` | `1` hash / contiguity / backwards / no parseable report | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
-| [RETRO-STORE-READ](#retro-store-read) | `$defs.store_keys` | `1` unreadable | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
+| [RETRO-STORE-READ](#retro-store-read) | `$defs.store_keys` | `1` unreadable | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `Store` of `agents/retro_pipeline.py`) |
 
 ## Flow overview
 
@@ -129,19 +129,37 @@ Legend: every row is one `publish` for a series that has no checkpoint, of the b
 
 ## RETRO-STORE-READ
 
-A key that does not exist reads as the caller's default (a first run); any other read failure —
-auth, network, an unknown s5cmd error — raises and fails the action, so a transient fault never
-resets a checkpoint or the accumulated activity. Missing is recognised by s5cmd's spellings
-(`given object … not found` on Garage, `NoSuchKey`, `specified key does not exist`). Writes go
-through the writer key, reads through the reader key; the local `--store` writes atomically.
+A store holds the series' state: JSON values under the keys of [`$defs.store_keys`](pipeline.schema.json), read with `get(key, default)` and written with `put(key, value)`. ⚖ A store checks no shape: it holds whatever JSON value it is given under the key it is given (the option not taken: a store that refuses a value its key's schema does not admit; the requirement that reads a record checks it). There are two, with the same keys: the bucket (`s3://<bucket>/_retro/<key>`) and a local directory (`<directory>/<key>`, the `--store` of a rehearsal). ⚖ Both keep the keys and the JSON values of the old member's store, so state the old member wrote reads in either, and state either wrote reads in the old member (the option not taken: a layout of its own, which would make the switch-over a migration of the bucket; unverified — expected to hold).
 
-> **External:** s5cmd 2.3 against Garage reports an absent key as `given object <key> not found`
-> (read off the wire 2026-10-02, `retro_pipeline.py` `missing()`); other backends' spellings —
-> verify during implementation.
+A key that does not exist reads as the caller's default (a first run); any other read failure — auth, network, an unknown s5cmd error — raises and fails the action, so a transient fault never resets a checkpoint or the accumulated activity. ⚖ A value that is held and is not JSON raises as well (the option not taken: it reads as the default, which would reset the state the read could not parse). A write that fails raises.
 
-**World:** none — each row is one read of the old member's bucket `Store` whose `s5cmd` run fails with the row's `s5cmd_stderr` on stderr, and `—` in `world` = the row runs in no world. `the default` = the read answers the default its caller gave; `raises` = the read raises.
+The bucket is read and written with one `s5cmd` run per call: `cat <object>` for a read and `cp <file> <object>` for a write, `<object>` = `s3://<bucket>/_retro/<key>`. A read is a first run only when its run ends non-zero and the run's stderr holds one of s5cmd's spellings of a missing key (`given object … not found` on Garage, `NoSuchKey`, `specified key does not exist`). ⚖ A run that gives no answer — the command cannot be started, or does not end within 120 seconds — raises (the option not taken: it reads as the default; unverified for the bound, which no row runs — expected to hold). Reads go through the reader key, writes through the writer key. A write to the directory makes the directories its key names, and replaces the file in one step, so that a reader never sees half a value (unverified for the one step — expected to hold).
 
-| description | world | s5cmd_stderr | result? |
-|---|---|---|---|
-| an absent key is a first run | — | `given object … not found` | the default |
-| ⚖ an unreadable bucket never resets state | — | `AccessDenied` | raises |
+> **External:** s5cmd 2.3 against Garage reports an absent key as `given object <object> not found`, with exit code 1 and nothing on stdout (read off the wire 2026-10-02, `retro_pipeline.py` `missing()`, and 2026-12-22: `ERROR "cat s3://agent-transcripts/_retro/platform/no-such-key-intake-probe.json": given object s3://agent-transcripts/_retro/platform/no-such-key-intake-probe.json not found`); the other two spellings are the old member's for other backends and were not read on a wire; the rows state what the store does on them.
+
+⚖ **World:** none — every input is a cell of the row or a constant its legend names, and `—` in `world` = the row runs in no world. What the bucket answers is the exit code and the two streams of the `s5cmd` run (the option not taken: a recorded world of the bucket's answers — a recorded entry holds an HTTP status and a body, which an `s5cmd` run does not answer, and the answer to a wrong key can be recorded only by sending one).
+
+| description | world | call | key | value | exit | stdout | stderr | command? | key_used? | result? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| a held key reads its value | — | get | `platform/checkpoint.json` | — | 0 | `{"until": "2026-12-14T00:00:00Z"}` | — | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | `{"until": "2026-12-14T00:00:00Z"}` |
+| an absent key is a first run | — | get | `platform/checkpoint.json` | — | 1 | — | `ERROR "cat s3://agent-transcripts/_retro/platform/checkpoint.json": given object s3://agent-transcripts/_retro/platform/checkpoint.json not found` | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | the default |
+| an absent key spelled `NoSuchKey` is a first run | — | get | `platform/checkpoint.json` | — | 1 | — | `NoSuchKey` | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | the default |
+| an absent key spelled by its message is a first run | — | get | `platform/checkpoint.json` | — | 1 | — | `The specified key does not exist.` | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | the default |
+| ⚖ an unreadable bucket never resets state | — | get | `platform/checkpoint.json` | — | 1 | — | `AccessDenied` | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | raises |
+| ⚖ a held value that is not JSON raises | — | get | `platform/checkpoint.json` | — | 0 | `not json` | — | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | raises |
+| ⚖ a run with no answer raises | — | get | `platform/checkpoint.json` | — | none | — | — | `cat s3://agent-transcripts/_retro/platform/checkpoint.json` | reader | raises |
+| a write goes through the writer key | — | put | `platform/checkpoint.json` | `{"until": "2026-12-14T00:00:00Z"}` | 0 | — | — | `cp <file> s3://agent-transcripts/_retro/platform/checkpoint.json` | writer | written |
+| a failed write raises | — | put | `platform/checkpoint.json` | `{"until": "2026-12-14T00:00:00Z"}` | 1 | — | `AccessDenied` | `cp <file> s3://agent-transcripts/_retro/platform/checkpoint.json` | writer | raises |
+
+Legend: every row of this table is one call of the bucket store for the bucket `agent-transcripts`. `call` = `get` or `put`; `key` = the key the call is given; `value` = the value a `put` is given, `—` = the call is a `get`. Every `get` is given the default `"first run"`. `exit`, `stdout` and `stderr` are what the call's one `s5cmd` run answers: its exit code and what it wrote to each stream; `—` = it wrote nothing to that stream; `none` in `exit` = the run gave no answer. `command?` = the arguments of that run after `s5cmd --endpoint-url <endpoint>`; `<file>` = a file that holds the value as JSON when the run starts. `key_used?` = the key the run is made with, `reader` or `writer`. `result?`: for a `get`, the value it answers, `the default` = the default it was given; `written` = the `put` returns; `raises` = the call raises.
+
+| description | world | held | call | key | value | result? | holds? |
+|---|---|---|---|---|---|---|---|
+| an absent file is a first run | — | — | get | `platform/checkpoint.json` | — | the default | — |
+| a held file reads its value | — | `{"until": "2026-12-14T00:00:00Z"}` | get | `platform/checkpoint.json` | — | `{"until": "2026-12-14T00:00:00Z"}` | `{"until": "2026-12-14T00:00:00Z"}` |
+| ⚖ a file that is not JSON raises | — | `not json` | get | `platform/checkpoint.json` | — | raises | `not json` |
+| a write is held under its key | — | — | put | `platform/checkpoint.json` | `{"until": "2026-12-14T00:00:00Z"}` | written | `{"until": "2026-12-14T00:00:00Z"}` |
+| a write replaces the held value whole | — | `{"until": "2026-12-07T00:00:00Z", "run_id": "r12"}` | put | `platform/checkpoint.json` | `{"until": "2026-12-14T00:00:00Z"}` | written | `{"until": "2026-12-14T00:00:00Z"}` |
+| a write makes the directories its key names | — | — | put | `platform/runs/20261214T000000Z/bundle.json` | `{"series": "platform"}` | written | `{"series": "platform"}` |
+
+Legend: every row of this table is one call of the directory store on a directory that exists and holds nothing but the file `held` names. `held` = the text the file `<directory>/<key>` holds before the call; `—` = the file does not exist. `call`, `key`, `value`, the default a `get` is given and `result?` are as in the legend above. `holds?` = what the file `<directory>/<key>` holds after the call: the JSON value it holds, `not json` = the text it held before, unchanged; `—` = the file does not exist.
