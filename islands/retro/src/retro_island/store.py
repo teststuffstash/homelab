@@ -1,0 +1,117 @@
+"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)` and `put(key, value)` over the
+bucket (`BucketStore`) and over a directory (`DirStore`).
+
+A key nobody wrote reads as the default (a first run); any other failure raises `StoreError`, so a fault never
+resets a checkpoint. The bucket store makes one `s5cmd` run per call through the `run` it is given
+(`run(args, key) -> (exit, stdout, stderr) | None`, `key` = `"reader"` | `"writer"`; `None` = no answer);
+`live_run` is the one it uses when given none.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+PREFIX = "_retro/"
+MISSING = ("NoSuchKey", "specified key does not exist")
+TIMEOUT = 120
+
+
+class StoreError(Exception):
+    """Every raise of a store."""
+
+
+def _missing(stderr: str) -> bool:
+    return any(s in stderr for s in MISSING) or ("given object" in stderr and "not found" in stderr)
+
+
+def _parse(text: str, where: str):
+    try:
+        return json.loads(text)
+    except ValueError as e:
+        raise StoreError(f"{where} holds a value that is not JSON: {e}") from e
+
+
+def _env(name: str) -> str:
+    try:
+        return os.environ[name]
+    except KeyError:
+        raise StoreError(f"{name} is not set") from None
+
+
+def live_run(args: list[str], key: str):
+    """One `s5cmd` run with the reader or the writer key; `None` when it cannot start or has not ended in 120 s."""
+    role = "WRITER" if key == "writer" else "READER"
+    env = dict(os.environ, AWS_REGION="garage", AWS_ACCESS_KEY_ID=_env(f"AGENT_TS_{role}_ID"), AWS_SECRET_ACCESS_KEY=_env(f"AGENT_TS_{role}_SECRET"))
+    try:
+        p = subprocess.run(["s5cmd", "--endpoint-url", _env("AGENT_TS_ENDPOINT"), *args], env=env, capture_output=True, text=True, errors="replace", check=False, timeout=TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.returncode, p.stdout, p.stderr
+
+
+class BucketStore:
+    def __init__(self, bucket: str, run=None):
+        self.prefix = f"s3://{bucket}/{PREFIX}"
+        self.run = run or live_run
+
+    def get(self, key: str, default=None):
+        obj = self.prefix + key
+        answer = self.run(["cat", obj], "reader")
+        if answer is None:
+            raise StoreError(f"read of {obj} gave no answer")
+        code, out, err = answer
+        if code != 0:
+            if _missing(err or ""):
+                return default
+            raise StoreError(f"read of {obj} failed ({code}): {err}")
+        return _parse(out or "", obj)
+
+    def put(self, key: str, value) -> None:
+        obj = self.prefix + key
+        try:
+            text = json.dumps(value)
+        except (TypeError, ValueError) as e:
+            raise StoreError(f"value for {obj} is not JSON: {e}") from e
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "data.json"
+            f.write_text(text, encoding="utf-8")
+            answer = self.run(["cp", str(f), obj], "writer")
+        if answer is None:
+            raise StoreError(f"write of {obj} gave no answer")
+        if answer[0] != 0:
+            raise StoreError(f"write of {obj} failed ({answer[0]}): {answer[2]}")
+
+
+class DirStore:
+    def __init__(self, root):
+        self.root = Path(root)
+
+    def get(self, key: str, default=None):
+        p = self.root / key
+        if not p.exists():
+            return default
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise StoreError(f"read of {p} failed: {e}") from e
+        return _parse(text, str(p))
+
+    def put(self, key: str, value) -> None:
+        p = self.root / key
+        try:
+            text = json.dumps(value, indent=2) + "\n"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=p.name + ".", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                os.replace(tmp, p)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+        except (OSError, TypeError, ValueError) as e:
+            raise StoreError(f"write of {p} failed: {e}") from e
