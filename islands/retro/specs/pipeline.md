@@ -19,7 +19,7 @@ called by the harvest, [harvest.md](harvest.md)), `reconcile` and `accept` (the 
 
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
-| [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) | `$defs.window`, `$defs.checkpoint.until` | `1` already published | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`, world `local-store`) |
+| [RETRO-WINDOW-CUTOFF](#retro-window-cutoff) | `$defs.window`, `$defs.checkpoint.until` | `1` already published | 🚧 WIP → #4815 — no evidence pipeline yet (world: none; comparison: `prepare` of `agents/retro_pipeline.py`) |
 | [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen) | `$defs.bundle` | `1` coverage short · `3` quiet | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 | [RETRO-LEDGER-WINDOW](#retro-ledger-window) | `$defs.bundle.properties.ledger` | — | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
 | [RETRO-PUBLISH-CHECKPOINT](#retro-publish-checkpoint) | `$defs.publication`, `$defs.checkpoint` | `1` hash / contiguity / backwards / no parseable report | 🚧 WIP → #4815 — no evidence pipeline yet (suite: `retro-activity-window`) |
@@ -49,18 +49,26 @@ flowchart LR
 A run's [window](glossary.md#window) ends at the Monday 00:00 UTC at or before `--now` and starts at
 the series' checkpoint `until` — or seven days earlier on a first run. Only publication moves the
 checkpoint, so a refused, failed or missed week is folded into the next window, never skipped. A
-window that would start at or after its end is already published and is refused (exit `1`). State is per
-series: one series' checkpoint never moves another's.
+window that would start at or after its end is already published and is refused (unverified — expected to end `prepare` with exit `1`; the `RETRO-BUNDLE-FROZEN` leg of #4815 proves it). State is per
+series: one series' checkpoint never moves another's. The window reads the series' checkpoint through the store ([RETRO-STORE-READ](#retro-store-read)), under the key `<series>/checkpoint.json`, and reads nothing else; a series whose checkpoint the store does not hold is on its first run. What the window does with a held `until` that is not a Monday 00:00 UTC is unverified — no row runs one.
 
-**World: [local-store](worlds/README.md)**.
+⚖ A held checkpoint that is not an object, or that holds no `until` in the form of `$defs.timestamp`, is an error the window raises, never a first run (the option not taken: a first run, which would skip every week since the last publication; a store checks no shape, so the window is the requirement that checks the checkpoint it reads, [RETRO-STORE-READ](#retro-store-read)).
 
-| description | world | now | checkpoint_until | since? | until? | rc? |
-|---|---|---|---|---|---|---|
-| first run covers the preceding week | local-store | 2026-09-30T13:00:00Z | — | 2026-09-21T00:00:00Z | 2026-09-28T00:00:00Z | 0 |
-| ⚖ a missed week extends the next window | local-store | 2026-09-30T13:00:00Z | 2026-09-14T00:00:00Z | 2026-09-14T00:00:00Z | 2026-09-28T00:00:00Z | 0 |
-| a published week is refused | local-store | 2026-09-30T13:00:00Z | 2026-09-28T00:00:00Z | — | — | 1 |
+⚖ **World:** none — every input is a cell of the row or a constant its legend names, and `—` in `world` = the row runs in no world (the option not taken: the world `local-store`).
 
-Legend: every row is one `prepare` of one series, and nothing but the window refuses it. `now` = `--now`. `checkpoint_until` = the `until` of the series' checkpoint when the run starts; `—` = the series has no checkpoint (a first run). `since?` and `until?` are the two ends of the run's window; `—` = the run is refused and has no window. `rc?` = the exit code: `0` = the run is not refused.
+⚖ The rows state whether the window is refused, not the exit code: the exit `prepare` gives on a refusal is [RETRO-BUNDLE-FROZEN](#retro-bundle-frozen)'s, whose rows will prove it, since `prepare` also freezes the bundle (the option not taken: a `prepare` that stops after the window, which would be a command that freezes nothing).
+
+| description | world | series | now | checkpoint_of | checkpoint_until | since? | until? | outcome? |
+|---|---|---|---|---|---|---|---|---|
+| first run covers the preceding week | — | platform | 2026-09-30T13:00:00Z | — | — | 2026-09-21T00:00:00Z | 2026-09-28T00:00:00Z | window |
+| ⚖ a missed week extends the next window | — | platform | 2026-09-30T13:00:00Z | platform | 2026-09-14T00:00:00Z | 2026-09-14T00:00:00Z | 2026-09-28T00:00:00Z | window |
+| a published week is refused | — | platform | 2026-09-30T13:00:00Z | platform | 2026-09-28T00:00:00Z | — | — | refused |
+| a run at the cutoff itself ends there | — | platform | 2026-09-28T00:00:00Z | — | — | 2026-09-21T00:00:00Z | 2026-09-28T00:00:00Z | window |
+| another series' checkpoint never moves this window | — | platform | 2026-09-30T13:00:00Z | feedback-triage | 2026-09-28T00:00:00Z | 2026-09-21T00:00:00Z | 2026-09-28T00:00:00Z | window |
+| a series reads its own checkpoint | — | feedback-triage | 2026-09-30T13:00:00Z | feedback-triage | 2026-09-14T00:00:00Z | 2026-09-14T00:00:00Z | 2026-09-28T00:00:00Z | window |
+| ⚖ a checkpoint without an `until` is never a first run | — | platform | 2026-09-30T13:00:00Z | platform | (none) | — | — | raises |
+
+Legend: every row is the window of one run of the series `series`, computed over a store that holds nothing but the checkpoint `checkpoint_of` names; nothing but the window refuses the run. `series` = `--series`. `now` = `--now`. `checkpoint_of` = the series whose `<series>/checkpoint.json` the store holds; `—` = the store holds no checkpoint. `checkpoint_until`: the checkpoint holds `{"until": <the cell>}` and no other field; `(none)` = the checkpoint holds `{}`; `—` = the store holds no checkpoint. `since?` and `until?` are the two ends of the run's window; `—` = the run has no window. `outcome?`: `window` = the run has its window; `refused` = the window is refused as already published; `raises` = the window raises an error on the checkpoint it reads.
 
 ## RETRO-BUNDLE-FROZEN
 

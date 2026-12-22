@@ -46,5 +46,13 @@
     "new": "writes none; parent —; error new findings require a --batch or origin_issue before filing",
     "ruling": "old",
     "why": "The page gives the refusal's text as `new findings require a --batch or origin_issue before filing` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses the same case with a text of its own (agents/retro_queue.py), which is no key of the schema."
+  },
+  {
+    "requirement": "RETRO-WINDOW-CUTOFF",
+    "case": "⚖ a checkpoint without an `until` is never a first run",
+    "old": "{\"since\":\"2026-09-21T00:00:00Z\",\"until\":\"2026-09-28T00:00:00Z\"}",
+    "new": "raises",
+    "ruling": "spec",
+    "why": "The page says a held checkpoint that holds no `until` is an error the window raises, never a first run (specs/pipeline.md RETRO-WINDOW-CUTOFF). The old member reads `checkpoint.get('until', <seven days before the cutoff>)` in `prepare`, so a checkpoint without an `until` answers the first-run window and skips every week since the last publication."
   }
 ]
