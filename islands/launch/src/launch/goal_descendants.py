@@ -6,12 +6,13 @@
 each as `goal_children.Descendant` with no ledger entry, and whether a sub-issue read failed — the
 two things `count_children` takes, so the answer feeds the gate unchanged. A failed read of the goal's own sub-issues instead answers a
 `deferral` (exit 0 and the page's line) and no descendant: the gate is not called. `read(call)` answers the
-parsed JSON of one sub-issue read (`GET /repos/<owner>/<repo>/issues/<k>/sub_issues`) and raises
-when the call gets no answer. The module makes no read of its own, reads no environment variable,
+parsed JSON body of one sub-issue read (`GET /repos/<owner>/<repo>/issues/<k>/sub_issues?per_page=100`)
+together with the text of its `Link` header (None when the answer carries none), as `(body, link)`, and
+raises when the call gets no answer. An answer whose `Link` header names a `rel="next"` page is a read
+that fails. The module makes no read of its own, reads no environment variable,
 prints nothing and ends no process.
 
-Not built here (no row decides them): sending a sub-issue read to GitHub, an answer of more than one
-page, the ledger.
+Not built here (no row decides them): sending a sub-issue read to GitHub, the ledger.
 """
 
 from __future__ import annotations
@@ -27,10 +28,11 @@ MAX_LEVELS = 6  # a descendant this many levels below the goal still has its sub
 
 _KEY = re.compile(r"^([^/#\s]+/[^/#\s]+)#([0-9]+)$")
 _URL = re.compile(r"/repos/([^/]+/[^/]+)$")
+_NEXT = re.compile(r'<[^>]*>\s*;(?:[^,]*;)?\s*rel\s*=\s*"?(?:[^",]*\s)?next(?:\s[^",]*)?"?')
 
 
 def sub_issues_call(repo: str, n: int) -> str:
-    return f"GET /repos/{repo}/issues/{n}/sub_issues"
+    return f"GET /repos/{repo}/issues/{n}/sub_issues?per_page=100"
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,12 @@ def _whole(x: Any) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
 
-def _items(answer: Any) -> list[tuple[str, int, bool, frozenset[str]]]:
+def _items(read_answer: Any) -> list[tuple[str, int, bool, frozenset[str]]]:
+    if not isinstance(read_answer, tuple) or len(read_answer) != 2:
+        raise _ReadFailed
+    answer, link = read_answer
+    if link is not None and (not isinstance(link, str) or _NEXT.search(link)):
+        raise _ReadFailed
     if not isinstance(answer, list):
         raise _ReadFailed
     out = []
