@@ -453,6 +453,10 @@ longer be typed differently from the plan a human read. Tofu refuses a plan whos
 moved, which is the "the world changed while you were reading" check a human cannot perform
 reliably; the incident that forced this is
 [2026-09-16](incidents/2026-09-16-targeted-apply-replaced-three-vms.md).
+The box side runs as its own process group that ends with the ssh session (pty HUP, or a watchdog
+on its sshd parent → tofu's graceful INT, then any orphan swept), so a dropped client cannot leave a
+process holding the loops' flock (2026-12-22: a provider plugin held it 22 min; fixture
+`mgmt/scripts/mgmt-tf-test.sh`).
 `management-apply` is the second status context the App posts: on the master commit the box
 applied (or refused) — the "deployed" signal a PR author reads after merge. Fixtures for the
 policy, stage 1 and the plan summary: `devbox run mgmt-policy-test` (every deny rule fires on a
