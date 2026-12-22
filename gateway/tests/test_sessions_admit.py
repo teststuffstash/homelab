@@ -11,7 +11,18 @@ import pytest
 
 from ._codex_world import fresh_report
 from ._rows import DASH, POLICY, body_of, enter_world, expect, inputs
-from .conftest import attach_json, check, err, given, open_session, quiet, rule, then, when
+from .conftest import (
+    arrange_derivation,
+    attach_json,
+    check,
+    err,
+    given,
+    open_session,
+    quiet,
+    rule,
+    then,
+    when,
+)
 
 pytestmark = rule("GW-SESSIONS-ADMIT")
 
@@ -240,6 +251,62 @@ async def test_the_preferred_end_of_the_list(codex_app, codex_gw, clock, world, 
             attach_json(f"arranged strike: harness-gave-up on ({first['rail']}, {first['model']})", o.json())
             assert (first["rail"], first["model"]) == ("anthropic", "claude/fable"), first
             assert o.json()["strike"] == {"class": "harness-gave-up", "scope": "cell"}, o.text
+    body = {**asked, **({"attempt": 2} if strikes != DASH else {})}
+    with when(f"POST /sessions {body}"):
+        r = await codex_gw.post("/sessions", json=body)
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model)
+    shape(doc)
+
+
+# -- the strongest is the highest score (world policy-codex; the anthropic heavy derivation is arranged by the row) --
+def _derivation(cell: str) -> list[tuple[str, float | None]]:
+    """`claude/sonnet 59, claude/opus 65, claude/fable no score` → [(id, score | None)] in the derived list's order."""
+    out: list[tuple[str, float | None]] = []
+    for part in cell.split(", "):
+        mid, _, score = part.rpartition(" ")
+        if score == "score":  # "no score"
+            mid = mid.removesuffix(" no")
+            out.append((mid, None))
+        else:
+            out.append((mid, float(score)))
+    return out
+
+
+HIGHEST = [
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/sonnet 59, claude/opus 65, claude/fable 62", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/opus", id="strongest takes the highest score, not the list's end ⚖"),
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/haiku 40, claude/fable 62, claude/opus 65, claude/sonnet 59", "0/0/0",
+                 "harness-gave-up on (anthropic, claude/opus)", "dispatch", "anthropic", "claude/fable",
+                 id="the highest score struck: the next score down, not the list's head or its end ⚖"),
+    pytest.param("policy-codex", "reviewer", "heavy", "cheapest", "claude/sonnet 59, claude/opus 65, claude/fable 62", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/sonnet", id="cheapest still takes the head"),
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/sonnet 59, claude/opus 65, claude/fable 65", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/fable", id="equal scores keep the list's order from its end ⚖"),
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/sonnet 59, claude/opus 65, claude/fable no score", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/opus", id="an id with no score is walked after every scored one ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "tier", "prefer", "derivation", "active", "strikes",
+                          "expected_decision", "expected_rail", "expected_model"), HIGHEST)
+async def test_the_strongest_is_the_highest_score(codex_app, codex_gw, clock, world, role, tier, prefer, derivation, active, strikes,
+                                                  expected_decision, expected_rail, expected_model):
+    enter_world(world)
+    inputs(role=role, tier=tier, prefer=prefer, derivation=derivation, active=active, strikes=strikes)
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    arrange_derivation("anthropic", tier, _derivation(derivation))
+    asked = {"stack": "platform", "task": REVIEW_TASK, **body_of(role=role, tier=tier, prefer=prefer)}
+    with given(f"strikes = {strikes}"):
+        if strikes != DASH:  # attempt 1, admitted with the same preference, ends harness-gave-up (cell scope)
+            with quiet():
+                first = await open_session(codex_gw, **asked)
+                o = await codex_gw.post(f"/sessions/{first['session']['id']}/outcome", json={"class": "harness-gave-up"})
+                await codex_gw.delete(f"/sessions/{first['session']['id']}")
+            attach_json(f"arranged strike: harness-gave-up on ({first['rail']}, {first['model']})", o.json())
+            assert (first["rail"], first["model"]) == ("anthropic", "claude/opus"), first
     body = {**asked, **({"attempt": 2} if strikes != DASH else {})}
     with when(f"POST /sessions {body}"):
         r = await codex_gw.post("/sessions", json=body)

@@ -25,6 +25,9 @@ the case holds no such file (`files-unreadable`), page 1 with a `fail` fault. `n
 and no item session.
 The cases are the directories whose one pull request is an un-armed `major` or an armed `deps-review` / `automerge`
 bump (22); `lane-item` is a dispatch case: it holds no pull request the entry decides.
+A `unit` decision names the class: `unit` for no class, `unit deps-review` or `unit automerge` — on the old side from the
+`OUT LANE <repo>:pr-<n>:<class>` line (`<repo>` the case's `IN_REPO`, as for the unit), on the new side from the token
+`bump-class=<class>` that ends the line.
 The decision is computed from each side's own run, never written. A compared case is one BOTH sides decided.
 """
 
@@ -141,7 +144,9 @@ def old_decision(case: Case, stream: bytes) -> str | None:
     repo = re.findall(r"^  - IN_REPO=(\S+)$", (case.dir / "fixture.yaml").read_text("utf-8"), re.M)[0]
     pre = f"OUT ORPHAN [{repo}] "
     if f"OUT UNIT unarmed-major|{repo}|pr-{n}" in lines:
-        return "unit"
+        lane = re.compile(rf"OUT LANE {re.escape(repo)}:pr-{n}:(deps-review|automerge)")
+        classes = [m[1] for m in map(lane.fullmatch, lines) if m]
+        return f"unit {classes[0]}" if classes else "unit"
     for start, decision in OLD_LINES:
         if any(ln.startswith(pre + start.format(n=n)) for ln in lines):
             return decision
@@ -196,15 +201,16 @@ def shift_events(body: str | None, by: int) -> str | None:
     return None if body is None else EVENT_TS.sub(lambda m: m[1] + shifted(m[2], by) + m[3], body)
 
 
-def check_run(entry: dict, by: int = 0) -> dict:
-    """A rollup entry with a `name` as the check run the REST read answers; `by` moves the time of one in flight."""
+def check_run(entry: dict, by: int = 0, every: bool = False) -> dict:
+    """A rollup entry with a `name` as the check run the REST read answers; `by` moves the time of one in flight (every time, `every`)."""
     conclusion = entry.get("conclusion") or ""
     done = conclusion != ""
     return {
         "name": entry["name"],
         "status": "completed" if done else "in_progress",
         "conclusion": conclusion.lower() if done else None,
-        "started_at": moved(entry, by),
+        "started_at": shifted(entry["startedAt"], by) if every and entry.get("startedAt") else moved(entry, by),
+        "completed_at": shifted(entry["completedAt"], by) if every and entry.get("completedAt") else entry.get("completedAt"),
     }
 
 
@@ -229,26 +235,39 @@ def lift(case: Case, tmp: Path) -> World:
         element[k] = copy.deepcopy(e[k])
     element["author"] = None if e["author"] is None else {**element["author"], "login": e["author"]["login"]}
     element["labels"] = [{**copy.deepcopy(label), "name": lb["name"]} for lb in e["labels"]]
+    by = int(time.time()) - case_clock(case)
+    # an armed `automerge` bump's every time the stale test reads is moved by the difference of the two clocks (`every`)
+    names = {lb["name"] for lb in e["labels"]}
+    every = e.get("autoMergeRequest") is not None and "automerge" in names and "deps-review" not in names
     if e.get("autoMergeRequest") is not None:
         armed = next(x for x in rec_list if x["number"] == 3557)["autoMergeRequest"]
         if armed is None:
             raise NotLifted("the recorded world pr-board holds no armed pull request (#3557)")
         element["autoMergeRequest"] = copy.deepcopy(armed)
+        if every and e["autoMergeRequest"].get("enabledAt"):
+            element["autoMergeRequest"]["enabledAt"] = shifted(e["autoMergeRequest"]["enabledAt"], by)
     view = family_view(case)
     if view is not None:
         element["headRefOid"] = view["headRefOid"]
-        element["reviews"] = [{"state": r["state"], "submittedAt": r["submittedAt"]} for r in view.get("reviews", [])]
+        element["reviews"] = [
+            {"state": r["state"], "submittedAt": shifted(r["submittedAt"], by) if every else r["submittedAt"]} for r in view.get("reviews", [])
+        ]
     listed = [] if view is None else view.get("comments", [])
     (out / "lifted.list.json").write_text(json.dumps([element], ensure_ascii=False) + "\n", "utf-8")
-    by = int(time.time()) - case_clock(case)
     comments = [
         {**c, "created_at": shifted(c["created_at"], by), "body": shift_events(c["body"], by)} for c in lift_comments(rec_comment, listed)
     ]
     (out / "lifted.comments.json").write_text(json.dumps(comments, ensure_ascii=False) + "\n", "utf-8")
     oid = element["headRefOid"]
     rollup = [] if view is None else view.get("statusCheckRollup", [])
-    runs = [check_run(x, by) for x in rollup if "name" in x]
-    statuses = [{"context": x["context"], "state": x["state"].lower(), "created_at": moved(x, by)} for x in rollup if "context" in x]
+    runs = [check_run(x, by, every) for x in rollup if "name" in x]
+    statuses = []
+    for x in rollup:
+        if "context" in x:
+            at = shifted(x["startedAt"], by) if every and x.get("startedAt") else moved(x, by)
+            statuses.append({"context": x["context"], "state": x["state"].lower(), "created_at": at, "updated_at": at})
+    commits = {"commits": [{"committedDate": shifted(c["committedDate"], by) if every else c["committedDate"]} for c in ([] if view is None else view.get("commits", []))]}
+    (out / "lifted.commits.json").write_text(json.dumps(commits) + "\n", "utf-8")
     [slug] = {m for m in re.findall(r"^  - IN_SLUG=teststuffstash/(\S+)$", (case.dir / "fixture.yaml").read_text("utf-8"), re.M)} or {"homelab"}
     files = case.dir / "world" / "gh" / f"api-repos-teststuffstash-{slug}-pulls-{case.number}-files.json"
     (out / "lifted.runs.json").write_text(json.dumps({"check_runs": runs}) + "\n", "utf-8")
@@ -259,6 +278,7 @@ def lift(case: Case, tmp: Path) -> World:
         {"argv": ["api", f"repos/{REPO}/issues/{case.number}/comments?per_page=100"], "file": "lifted.comments.json", "auth": "token"},
         {"argv": ["api", f"repos/{REPO}/commits/{oid}/check-runs?per_page=100"], "file": "lifted.runs.json", "auth": "token"},
         {"argv": ["api", f"repos/{REPO}/commits/{oid}/status"], "file": "lifted.status.json", "auth": "token"},
+        {"argv": ["pr", "view", str(case.number), "--repo", REPO, "--json", "commits"], "file": "lifted.commits.json", "auth": "token"},
         {"argv": ["api", f"repos/{REPO}/pulls/{case.number}/files?per_page=100&page=1"], "file": "lifted.files.json", "auth": "token"},
     ]
     (out / "provenance.yaml").write_text(_provenance_text({"world": "pr-board", "repo": REPO, "reads": reads, "writes": []}), "utf-8")
@@ -286,8 +306,8 @@ def new_decision(case: Case, run) -> str | None:
         return "no line"
     if re.fullmatch(rf"report unarmed-major-debounced {re.escape(REPO)}#{n} [0-9a-f]{{12}}\n", out):
         return "debounced"
-    if re.fullmatch(rf"unit unarmed-major\|homelab\|pr-{n} \S+\n", out):
-        return "unit"
+    if m := re.fullmatch(rf"unit unarmed-major\|homelab\|pr-{n} \S+(?: bump-class=(deps-review|automerge))?\n", out):
+        return f"unit {m[1]}" if m[1] else "unit"
     if re.fullmatch(rf"report unarmed-major-settling {re.escape(REPO)}#{n} pending=[1-9][0-9]*\n", out):
         return "settling"
     if out == f"report unarmed-major-rides-exhausted {REPO}#{n}\n":

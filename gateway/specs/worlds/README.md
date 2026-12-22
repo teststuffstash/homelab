@@ -56,7 +56,7 @@ Recorded fixtures cut with the tool: `tests/fixtures/codex-catalog/models.json` 
 `codex-models` record (wire source `codex-models`, class `account`: the sanitised structure the door serves, the
 three kept strings `slug`, `visibility` and `minimal_client_version` verbatim), with its sidecar
 `tests/fixtures/codex-catalog/models.provenance.json` beside it — the input of the
-[GW-CATALOG-CODEX](../endpoints/catalog-codex.md#gw-catalog-codex) parser row that reads the whole recorded answer.
+[GW-CATALOG-CODEX](../endpoints/catalog-codex.md#gw-catalog-codex) parser row that reads the whole recorded answer. `tests/fixtures/anthropic-usage-scopes/claimed.json` is the `claimed` member of the `anthropic-usage-scopes-fable` record (class `account`: `usage_scope` is a length, not an id), with its sidecar `claimed.provenance.json` beside it — the header's member keys for the [GW-METRICS](../endpoints/metrics.md#gw-metrics) usage-scope rows.
 
 ## Upstream behaviours (fake upstreams)
 
@@ -68,7 +68,7 @@ received** (URL, headers, body) as much as on the response the gateway returned.
 |---|---|---|
 | `upstream-ok` | 200, a complete JSON body with `usage` (`input_tokens`/`output_tokens` on the anthropic dialect, `prompt_tokens`/`completion_tokens` on openai); on the `anthropic` rail every answer also carries the live `anthropic-ratelimit-unified-{5h,7d}-{status,utilization,reset}` set (5h 0.13, 7d 0.67, resets 1792172400 / 1792274400, captured 2026-10-16) | the happy rows on every rail; usage accounting; the subscription-window gauges |
 | `upstream-ok-cached` | `upstream-ok` with a cache split: anthropic `usage {input_tokens: 12, cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 7}`; openai `usage {prompt_tokens: 312, completion_tokens: 7, prompt_tokens_details: {cached_tokens: 300}}` | the four token classes; the openai-dialect normalisation |
-| `upstream-ok-usage` | `upstream-ok` whose anthropic-dialect `usage` is the row's (`FakeUpstream.usage`); on the anthropic rail `FakeUpstream.rate_headers` likewise replaces the `anthropic-ratelimit-unified-*` set with the row's reading | the capacity rows (window utilization, Go window draw) |
+| `upstream-ok-usage` | `upstream-ok` whose anthropic-dialect `usage` is the row's (`FakeUpstream.usage`); on the anthropic rail `FakeUpstream.rate_headers` likewise replaces the `anthropic-ratelimit-unified-*` set with the row's reading, and `FakeUpstream.scopes_header` sets the `anthropic-ratelimit-unified-usage-scopes` header to the row's (no such header unless the row gives one) | the capacity rows (window utilization, Go window draw); the usage-scope rows (GW-METRICS, GW-SESSIONS-CAPACITY) |
 | `upstream-stream` | 200, `text/event-stream`, a final usage event (anthropic: `message_delta` with `usage`; openai: a last chunk with `usage`) | byte-unchanged SSE passthrough; streaming usage best-effort |
 | `upstream-stream-gzip` | `upstream-stream`'s anthropic events, `content-encoding: gzip`, flushed per event — the live shape (2026-10-16) | usage parsed from the decoded capture while the bytes pass through encoded |
 | `upstream-429` | 429 with `retry-after: 30` | 429 passthrough with `retry-after`; the subscription latch rows |

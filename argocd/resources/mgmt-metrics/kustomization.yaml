@@ -27,3 +27,11 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+  # "Management box — upgrades" (uid mgmt-box-upgrades): every upgrade lane the box and the ⚓ lease
+  # drive — succeeded / in flight / failed + the next step, and every leased upgrade in the time range.
+  - name: grafana-dashboard-mgmt-upgrades
+    files:
+      - mgmt-upgrades.json=dashboard-mgmt-upgrades.json
+    options:
+      labels:
+        grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces

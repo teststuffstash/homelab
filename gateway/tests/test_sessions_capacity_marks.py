@@ -144,8 +144,8 @@ R_TABLE, R_SCRAPE, R_LINE, R_ASK = ("the marks table, then a worker ask on openr
 SHOWS_ROWS = [
     pytest.param("policy-default · upstream-429-reset", "worker ride on openrouter → 429, reset T0 + 42 s", "+42 s", R_TABLE,
                  "capacity_marks holds no row; worker, rail openrouter → dispatch openrouter", id="an expired mark is not reloaded"),
-    pytest.param("policy-default · upstream-429-reset", TWO_MARKS, "+10 s", R_SCRAPE, GAUGES, id="the gauges show the reloaded counts on the first scrape ⚖"),
-    pytest.param("policy-default · upstream-429-reset", TWO_MARKS, "+10 s", R_LINE, RELOAD_LINE, id="the reload is logged"),
+    pytest.param("policy-default · upstream-429-reset · upstream-401-key-expired", TWO_MARKS, "+10 s", R_SCRAPE, GAUGES, id="the gauges show the reloaded counts on the first scrape ⚖"),
+    pytest.param("policy-default · upstream-429-reset · upstream-401-key-expired", TWO_MARKS, "+10 s", R_LINE, RELOAD_LINE, id="the reload is logged"),
     pytest.param("policy-default · upstream-429-reset", MEMORY, "+10 s, a new :memory: store", R_ASK, "dispatch openrouter", id="the memory store keeps no mark ⚖"),
 ]
 
