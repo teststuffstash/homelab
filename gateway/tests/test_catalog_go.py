@@ -196,6 +196,41 @@ async def test_override_fields(cworld, vendor, config, model, expected_family, e
             config={"actual": config}, model={"actual": model})
 
 
+# ── The subscription list prices ────────────────────────────────────────────────────────────
+# (description, catalog, outcome?, models?, list_price?)
+LIST_PRICE_ROWS = [
+    pytest.param("catalog-ok", "ok", 5, "anthropic claude-opus-5-6: 4 / 20", id="a good fetch keeps a subscription model's list price ⚖"),
+    pytest.param("catalog-ok", "ok", 5, "openai gpt-6.3-astra: 8 / 40", id="a codex model's list price is the openai provider's"),
+    pytest.param("anthropic dropped", "ok", 5, "anthropic claude-opus-5-6: none",
+                 id="no anthropic provider: the Go listing lands, no anthropic price is kept ⚖"),
+    pytest.param('cost.output = "20"', "ok", 5, "anthropic claude-opus-5-6: none",
+                 id="a price that is not a number keeps no price for that id, the Go listing lands ⚖"),
+]
+
+
+@pytest.mark.parametrize(("catalog", "expected_outcome", "expected_models", "expected_list_price"), LIST_PRICE_ROWS,
+                         ids=[p.id for p in LIST_PRICE_ROWS])
+async def test_list_prices(cworld, vendor, catalog, expected_outcome, expected_models, expected_list_price):
+    world(upstream=f"{catalog} · config-ok")
+    app = cworld.build()
+    behaviour = {"anthropic dropped": "catalog-no-anthropic", 'cost.output = "20"': "catalog-bad-price"}.get(catalog, catalog)
+    with given(f"catalog = {catalog} (models.dev answers {behaviour}); the console answers config-ok"):
+        vendor.catalog = behaviour
+    with when("the config source refreshes at T0"):
+        got = await app.state.catalog.refresh_source("config")
+        v = await _view(app)
+    provider, model = expected_list_price.split(":")[0].split()
+    prices = (app.state.catalog.list_prices() or {}).get(provider, {}).get(model)
+    cell = "none" if prices is None else f"{num(prices['in'])} / {num(prices['out'])}"
+    attach_json("the snapshot's list_prices", app.state.catalog.list_prices())
+    verdict(f"outcome = {expected_outcome} · models = {expected_models} · list_price = {expected_list_price}",
+            expected_outcome={"expected": expected_outcome, "actual": got},
+            expected_models={"expected": expected_models, "actual": v["sources"]["config"]["models"]},
+            expected_list_price={"expected": expected_list_price, "actual": f"{provider} {model}: {cell}"},
+            catalog={"actual": catalog})
+    assert sorted(m for m, r in v["models"].items() if r["listed"]) == LISTED_FIVE, "list prices are never listed as Go models"
+
+
 # ── What a refresh keeps: the `docs` source ──────────────────────────────────────────────────
 # The Go page lands or the last good stands
 # (description, last_good, docs, limits, outcome?, models?)

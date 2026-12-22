@@ -144,7 +144,7 @@
       },
       "x-requirements": ["GW-MODEL-TIERS"]
     },
-    "price_basis": { "enum": ["endpoint", "promise", "measured", "unlimited", null], "description": "where a candidate row's price comes from: `endpoint` = the openrouter model's SELECTED endpoint; `promise` / `measured` = the Go plan's discount over the model's allowance / over the rail's trailing-30-day draw; `unlimited` = a Go model with no monthly limit (0); null = unpriced" },
+    "price_basis": { "enum": ["endpoint", "promise", "measured", "unlimited", "list", null], "description": "where a candidate row's price comes from: `endpoint` = the openrouter model's SELECTED endpoint; `promise` / `measured` = the Go plan's discount over the model's allowance / over the rail's trailing-30-day draw; `unlimited` = a Go model with no monthly limit (0); `list` = the subscription model's list price (models.dev, GW-MODEL-TIERS); null = unpriced" },
     "rides": {
       "type": "object", "additionalProperties": false, "required": ["clean", "judged", "prior"],
       "properties": {
@@ -161,7 +161,7 @@
       "properties": {
         "aa_id": { "type": ["string", "null"], "description": "the Artificial Analysis id the policy id joins (join_aa_id); null = unbenched" },
         "intelligence": { "type": ["number", "null"] }, "coding": { "type": ["number", "null"] }, "agentic": { "type": ["number", "null"] },
-        "out_price": { "$ref": "#/$defs/rate", "description": "$ per 1M output tokens: the openrouter model's SELECTED endpoint's price (null until a cell passed the entry canary — never the headline), the Go model's list price x the plan's discount (GET /catalog/opencode pricing); null = unpriced (the subscription rail)" },
+        "out_price": { "$ref": "#/$defs/rate", "description": "$ per 1M output tokens: the openrouter model's SELECTED endpoint's price (null until a cell passed the entry canary — never the headline), the Go model's list price x the plan's discount (GET /catalog/opencode pricing); the subscription model's list price (basis `list`); null = unpriced" },
         "in_price": { "$ref": "#/$defs/rate" },
         "monthly_limit_usd": { "$ref": "#/$defs/limit", "description": "the Go plan's monthly limit; null on the other rails" },
         "provider": { "type": ["string", "null"], "description": "the openrouter model's selected provider slug (the cell the price and the rides belong to); null elsewhere" },
@@ -202,7 +202,7 @@
     "derived_tier": {
       "type": "object", "additionalProperties": false, "required": ["list", "evidence", "equals_walked"],
       "properties": {
-        "list": { "type": "array", "items": { "type": "string" }, "description": "the derived policy ids, cheapest per clean ride first (score ascending on a subscription rail), capped" },
+        "list": { "type": "array", "items": { "type": "string" }, "description": "the derived policy ids, cheapest per clean ride first, capped" },
         "evidence": {
           "type": "object",
           "description": "per id of `list`, the evidence row behind it",
@@ -210,7 +210,7 @@
             "type": "object", "additionalProperties": false, "required": ["aa_id", "score", "price", "basis", "score_source", "rides"],
             "properties": {
               "aa_id": { "type": ["string", "null"] }, "score": { "type": ["number", "null"], "description": "the value on the policy's score axis" },
-              "price": { "$ref": "#/$defs/rate", "description": "$ per 1M output tokens; null on a subscription rail" },
+              "price": { "$ref": "#/$defs/rate", "description": "$ per 1M output tokens; null = unpriced" },
               "basis": { "$ref": "#/$defs/price_basis" },
               "score_source": { "enum": ["feed", "manual"] },
               "rides": { "$ref": "#/$defs/rides" }
@@ -238,6 +238,18 @@
               "tools": { "type": "boolean" },
               "context": { "type": "integer" }, "output": { "type": "integer" },
               "cost": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/cost_tier" } }
+            }
+          }
+        },
+        "list_prices": {
+          "description": "OPTIONAL — the subscription list prices (GW-CATALOG-GO): per models.dev provider (`anthropic`, `openai`), per models.dev model id, the `cost.input` / `cost.output` $ per 1M tokens. Never the Go listing; GW-MODEL-TIERS prices the subscription rails' candidates from them",
+          "type": "object",
+          "propertyNames": { "enum": ["anthropic", "openai"] },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object", "additionalProperties": false, "required": ["in", "out"],
+              "properties": { "in": { "type": "number", "minimum": 0 }, "out": { "type": "number", "minimum": 0 } }
             }
           }
         }

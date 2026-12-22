@@ -862,9 +862,16 @@ def seed_go_catalog(store: Store, fetched_at: float = 1_800_000_000.0) -> Store:
     snapshots a gateway starts from — the `catalog-ok` + `config-ok` fixtures merged (models.dev's
     rows under the console's overrides) and `docs-ok` + `limits-ok`, parsed by the leg's own parsers and stored as
     one refresh would store them (GW-CATALOG-GO). Admission reads them."""
-    from agent_gateway.catalog import build_docs, merge, parse_catalog, parse_config, parse_limits, parse_page
+    from agent_gateway.catalog import (
+        build_docs,
+        merge,
+        parse_catalog_read,
+        parse_config,
+        parse_limits,
+        parse_page,
+    )
 
-    cat, cat_dropped = parse_catalog(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
+    cat, cat_dropped = parse_catalog_read(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
     store.snapshot_save("config", fetched_at, merge(
         cat, parse_config(json.loads((GO_CATALOG_FIXTURES / "config.json").read_text(encoding="utf-8")))[0],
         {d["model"] for d in cat_dropped}))

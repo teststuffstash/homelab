@@ -185,7 +185,7 @@ The evidence the [tier](#tier) lists the admission walks are derived from
 ([GW-MODEL-TIERS](endpoints/catalog.md#gw-model-tiers)), read by the gateway from its own store at
 every good catalog refresh: every candidate policy id per rail with its Artificial Analysis row
 (the benched rows the OpenRouter leg keeps, joined by rule, never a table), its price (the
-openrouter model's SELECTED endpoint's; the [Go price](#go-price)), its clean-ride evidence and its
+openrouter model's SELECTED endpoint's; the [Go price](#go-price); a subscription model's list price), its clean-ride evidence and its
 Go monthly limit, under the policy's `tiers` block — the score axis, the per-tier **score bands** as
 fractions of the rail's top score, the cap, the `cost` terms. The lists are the derivation's output, each ordered by [cost per clean ride](#cost-per-clean-ride),
 shown on `GET /catalog/tiers` with the evidence behind each id. A tier with no priced candidate (the
@@ -203,9 +203,9 @@ The one number a [cell](#cell) is ordered and chosen by ([GW-MODEL-TIERS §Cost 
 what one ride that ENDS CLEAN costs, counting the rides that did not — the cell's price for a
 ride's output tokens over its **clean-ride rate**, plus the strike overhead on every failed ride
 in between. The price is the cell's own: on the openrouter rail the SELECTED endpoint's (never
-the headline), on the Go rail the plan's fee over what the plan bought ([Go price](#go-price)).
+the headline), on the Go rail the plan's fee over what the plan bought ([Go price](#go-price)); on a subscription rail the vendor's list price.
 The clean-ride rate is measured from the outcome store once the cell has `tiers.cost.min_rides`
-judged rides, a prior before (the selected endpoint's uptime; 1.0 on the Go rail). The terms are
+judged rides, a prior before (the selected endpoint's uptime; 1.0 on the Go and subscription rails). The terms are
 the policy's `tiers.cost`. Operator ruling 2026-10-19 (homelab#2718): per-token prices are not
 the tier order.
 

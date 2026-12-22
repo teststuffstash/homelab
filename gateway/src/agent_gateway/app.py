@@ -237,7 +237,7 @@ def create_app(
 
     tier_derivation = TierDerivation(policy, store, _go_view,
                                      (lambda: _openrouter_view(sessions, orcatalog)) if orcatalog.enabled else None,
-                                     clock, settings.benchmarks_manual_path)
+                                     clock, settings.benchmarks_manual_path, catalog.list_prices)
     sessions.tier_derivation = tier_derivation
     catalog.on_refresh = tier_derivation.run
     orcatalog.on_refresh = tier_derivation.run
