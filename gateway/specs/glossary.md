@@ -164,6 +164,10 @@ by a strictly newer valid report. Its verdict (`admit`, `quota-unknown`, `quota-
 ([GW-CODEX-HEADROOM](endpoints/openai-responses.md#gw-codex-headroom)); Prometheus observes it,
 never decides it.
 
+## usage scope
+
+A line of the Claude subscription that the vendor meters apart from the account's windows — the plan caps one model at a share of the week. It is named by the vendor's opaque id and read from the `anthropic-ratelimit-unified-usage-scopes` header of a relayed answer: its utilization, its reset and whether it is at its limit. A model is tied to a scope only by its own answer claiming it ([GW-METRICS](endpoints/metrics.md#gw-metrics)).
+
 ## Go catalog
 
 The opencode rail's vendor facts as the gateway last read them: two **snapshots**, one per
@@ -337,12 +341,12 @@ admission defers `store-unavailable` and the control plane's other store readers
 
 A Prometheus label whose value set `metrics.schema.json` declares in full
 ([GW-METRICS](endpoints/metrics.md#gw-metrics)): a value outside the set renders as `other`, so a
-task key, a session id, a token or a model that neither the policy nor the stored tier derivation names can never create a series — cardinality is a property of the policy and the catalogs, not of traffic. The exception is `release`: the one label whose
+task key, a session id, a token or a model that neither the policy nor the stored tier derivation names can never create a series — cardinality is a property of the policy and the catalogs, not of traffic. One exception is `release`: the one label whose
 value comes from the deploy, one value per process, bounded by the pattern `^[A-Za-z0-9._-]{1,64}$`, never
 by traffic; it is fixed once at start by [GW-HEALTH](endpoints/health.md#gw-health)'s clause, where anything
 not tag-shaped is already `unknown`, so `other` never appears on it. `model` is bounded to the policy's
 openrouter ids — on the two routing-state gauges (`gateway_cell_cooled_until_seconds`, `gateway_tier_cell`) to the ids the stored tier derivation lists or the policy names on that rail — and `provider` to the endpoint snapshot's slugs (`none` on a cooled cell that names no provider); `task`, `session`, `id` and `token`
-are no label on any family.
+are no label on any family. The other exception is `scope` on the four `gateway_subscription_scope_*` gauges: the vendor's id of a [usage scope](#usage-scope), bounded by the pattern `^[A-Za-z0-9._-]{1,64}$`, by eight scopes to a header and by the scope's reset; on `gateway_subscription_scope_claimed`, `model` is bounded to the ids the policy names on that rail.
 
 ## access inventory
 

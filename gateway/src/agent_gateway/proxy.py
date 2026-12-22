@@ -382,6 +382,8 @@ class Proxy:
             return error(424, "upstream-auth", f"rail {row.rail} rejected the gateway's credential (upstream {status}) — not retryable")
         note += self._side("a capacity observation", "", self.sessions.capacity.observe, row.rail, status, resp.headers,
                            self.sessions.clock(), model=row.model, credential=credential, provider=provider)
+        if row.rail == "anthropic":  # GW-METRICS §The usage scopes are read: every relayed answer, whatever its status
+            self._side("a usage-scope reading", "", self.sessions.capacity.observe_scopes, row.rail, resp.headers, self.sessions.clock(), relayed_as)
         if row.rail == "anthropic" and status == 200 and self.wire is not None:
             self.wire.record_relayed(wire_model(row.rail, relayed_as), url, status, resp.headers.get(RELAY_HEADER))
         out_headers = rails.response_headers(resp.headers.multi_items())
