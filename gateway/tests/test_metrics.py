@@ -446,6 +446,9 @@ async def test_the_usage_scopes_are_read(fx, world, event, scopes, series, expec
         fx.upstreams["anthropic"].scopes_header = header
         with given(f"the anthropic fake sends the usage-scopes header: {header if header is not None else 'no such header'}"):
             pass
+    else:
+        with given("a fresh gateway: no call is made, so no answer carries a usage-scopes header"):
+            pass
     await _drive(fx, event, behaviour, act=True)
     expected = _expected(expected_value, fx.clock())
     with when("GET /metrics on the leader"):
