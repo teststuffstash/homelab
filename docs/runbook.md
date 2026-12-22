@@ -1062,6 +1062,17 @@ Unbound DNS, so `*.teststuff.net` resolves like at home. Tunnel subnet `192.168.
   write: clear `current_ip` (`accounts/setItem`) then `dyndns/service/reconfigure` and watch the
   record via the Cloudflare API.
 
+## Argo lock plane
+
+`ArgoLockPlaneWedged` (`argocd/resources/argo-workflows-alerts/prometheusrule.yaml`) = the
+`subscription-capacity/claude` semaphore has waiters for 30m while slots are free and no rail is
+latched. Read the holders and waiters (the alert's STEP 1), then the controller log for
+`isn't at the front`: a queue head that also waits on a mutex is a head-of-line block (fix the
+template's lock order, delete the head to drain now); a Running holder with a dead pod is a wedged
+holder (delete it); a lock count above the real holders is corrupt sync state (restart the
+workflow-controller). Never restart while `gateway_subscription_utilization{rail="anthropic"}` is at
+its 0.95 threshold. History and the three shapes: `docs/incidents/2026-08-31-argo-semaphore-leak.md`.
+
 ## Meta-session watch scripts (jail tooling)
 
 The seven `agents/meta-*.sh` scripts are **jail meta-session machinery, not agent-platform
