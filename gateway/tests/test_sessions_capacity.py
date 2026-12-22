@@ -90,15 +90,15 @@ async def _reading(gw, upstreams, clock, reading: str) -> None:
 
 
 WINDOW_ROWS = [
-    pytest.param("policy-default · upstream-ok", "0.80 / 0.10", "defer", DASH, "rail-window", 3600,
+    pytest.param("policy-default · upstream-ok-usage", "0.80 / 0.10", "defer", DASH, "rail-window", 3600,
                  id="the 5h window at its threshold defers the subscription until its reset"),
-    pytest.param("policy-default · upstream-ok", "0.79 / 0.10", "dispatch", "anthropic", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "0.79 / 0.10", "dispatch", "anthropic", DASH, DASH,
                  id="the 5h window under its threshold admits"),
-    pytest.param("policy-default · upstream-ok", "0.10 / 0.94", "dispatch", "anthropic", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "0.10 / 0.94", "dispatch", "anthropic", DASH, DASH,
                  id="the 7d window under its own threshold admits"),
-    pytest.param("policy-default · upstream-ok", "0.10 / 0.95", "defer", DASH, "rail-window", 259200,
+    pytest.param("policy-default · upstream-ok-usage", "0.10 / 0.95", "defer", DASH, "rail-window", 259200,
                  id="the 7d window at its threshold defers until the 7d reset"),
-    pytest.param("policy-default · upstream-ok", "0.90 / 0.97", "defer", DASH, "rail-window", 259200,
+    pytest.param("policy-default · upstream-ok-usage", "0.90 / 0.97", "defer", DASH, "rail-window", 259200,
                  id="both windows over: the later reset names the wait"),
 ]
 
@@ -113,13 +113,13 @@ async def test_the_subscriptions_windows(gw, upstreams, clock, world, reading, e
 
 
 NO_READING_ROWS = [
-    pytest.param("policy-default · upstream-ok", "0.90 (reset T0 − 1) / 0.10", DASH, "anthropic", "dispatch", "anthropic", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "0.90 (reset T0 − 1) / 0.10", DASH, "anthropic", "dispatch", "anthropic", DASH, DASH,
                  id="a window whose reset has passed is no reading"),
-    pytest.param("policy-default · upstream-ok", "0.90 / 0.10", "+901 s", "anthropic", "dispatch", "anthropic", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "0.90 / 0.10", "+901 s", "anthropic", "dispatch", "anthropic", DASH, DASH,
                  id="a reading older than reading_stale_s is no reading ⚖"),
-    pytest.param("policy-default · upstream-ok", "0.90 / 0.10", "+900 s", "anthropic", "defer", DASH, "rail-window", 2700,
+    pytest.param("policy-default · upstream-ok-usage", "0.90 / 0.10", "+900 s", "anthropic", "defer", DASH, "rail-window", 2700,
                  id="a reading just inside reading_stale_s still defers"),
-    pytest.param("policy-default · upstream-ok", "0.90 / 0.10", DASH, POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "0.90 / 0.10", DASH, POLICY, "dispatch", "opencode", DASH, DASH,
                  id="the walk continues past a blocked subscription"),
 ]
 
@@ -245,34 +245,34 @@ def _at(at: str) -> int:
 
 
 DRAW_ROWS = [
-    pytest.param("policy-default · upstream-ok", "worker in 30M, out 3.2M", "T0", DASH, "opencode", POLICY, "defer", DASH, "rail-window", 18000,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 30M, out 3.2M", "T0", DASH, "opencode", POLICY, "defer", DASH, "rail-window", 18000,
                  id="a 5h draw over threshold defers the Go model until its window resets"),
-    pytest.param("policy-default · upstream-ok", "worker in 30M, out 3.1M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 30M, out 3.1M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
                  id="a 5h draw under threshold admits"),
-    pytest.param("policy-default · upstream-ok", "worker in 30M, out 3.2M", "T0 + 2 h", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 30M, out 3.2M", "T0 + 2 h", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
                  id="an off-peak request draws at the base rate"),
-    pytest.param("policy-default · upstream-ok", "worker cache_read 1000M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker cache_read 1000M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
                  id="cache reads draw at their own rate, not the input rate"),
-    pytest.param("policy-default · upstream-ok", "worker cache_write 1000M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker cache_write 1000M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
                  id="a cache class with no rate draws nothing ⚖"),
-    pytest.param("policy-default · upstream-ok", "reviewer in 4M, out 0.2M", "T0", DASH, "opencode", "heavy", "defer", DASH, "rail-window", 18000,
+    pytest.param("policy-default · upstream-ok-usage", "reviewer in 4M, out 0.2M", "T0", DASH, "opencode", "heavy", "defer", DASH, "rail-window", 18000,
                  id="a prompt past the context tier draws at the tier's rate ⚖"),
-    pytest.param("policy-default · upstream-ok", "reviewer in 90K, out 1M", "T0", DASH, "opencode", "heavy", "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "reviewer in 90K, out 1M", "T0", DASH, "opencode", "heavy", "dispatch", "opencode", DASH, DASH,
                  id="a prompt within the context tier draws at the base row ⚖"),
 ]
 
 WINDOWS_ROWS = [
-    pytest.param("policy-default · upstream-ok", "worker in 10M, out 1M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 10M, out 1M", "T0", DASH, "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
                  id="each model's windows are its own monthly limit's shares"),
-    pytest.param("policy-default · upstream-ok", "worker in 30M, out 3.2M", "T0", DASH, "opencode", "heavy", "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 30M, out 3.2M", "T0", DASH, "opencode", "heavy", "dispatch", "opencode", DASH, DASH,
                  id="a full window on one Go model never blocks another"),
-    pytest.param("policy-default · upstream-ok", "worker in 30M, out 3.2M", "T0", DASH, POLICY, POLICY, "dispatch", "openrouter", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 30M, out 3.2M", "T0", DASH, POLICY, POLICY, "dispatch", "openrouter", DASH, DASH,
                  id="the walk continues past a full Go window"),
-    pytest.param("policy-default · upstream-ok", "worker in 30M, out 3.2M", "T0", "+18000 s", "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 30M, out 3.2M", "T0", "+18000 s", "opencode", POLICY, "dispatch", "opencode", DASH, DASH,
                  id="an expired 5h window draws nothing"),
-    pytest.param("policy-default · upstream-ok", "worker in 110M", "T0", "+18000 s", "opencode", POLICY, "defer", DASH, "rail-window", 212400,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 110M", "T0", "+18000 s", "opencode", POLICY, "defer", DASH, "rail-window", 212400,
                  id="the 7d window binds once the 5h one has expired"),
-    pytest.param("policy-default · upstream-ok", "worker in 220M", "T0", "+230401 s", "opencode", POLICY, "defer", DASH, "rail-window", 2287799,
+    pytest.param("policy-default · upstream-ok-usage", "worker in 220M", "T0", "+230401 s", "opencode", POLICY, "defer", DASH, "rail-window", 2287799,
                  id="the 30d window binds once the week has reset"),
 ]
 
