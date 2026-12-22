@@ -1,0 +1,2589 @@
+{
+ "uid": "mgmt-box-upgrades",
+ "title": "Management box — upgrades",
+ "description": "Every upgrade the management box and the upgrade lease drive, by lane: what succeeded, what is in flight, what failed, and the next step. Owner: the mgmt-box island. Covers the Mgmt*/UpgradeLease*/router-firmware/verdict/cert-carry alerts and the Longhorn engine move (cluster truth).",
+ "tags": [
+  "mgmt",
+  "management-box",
+  "upgrade-lease",
+  "upgrades"
+ ],
+ "timezone": "browser",
+ "editable": true,
+ "graphTooltip": 1,
+ "schemaVersion": 39,
+ "version": 1,
+ "time": {
+  "from": "now-30d",
+  "to": "now"
+ },
+ "refresh": "1m",
+ "timepicker": {
+  "refresh_intervals": [
+   "30s",
+   "1m",
+   "5m",
+   "15m",
+   "1h"
+  ]
+ },
+ "templating": {
+  "list": []
+ },
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "docs/management-box.md",
+   "type": "link",
+   "url": "https://github.com/teststuffstash/homelab/blob/master/docs/management-box.md",
+   "targetBlank": true
+  },
+  {
+   "title": "Management box",
+   "type": "dashboards",
+   "tags": [
+    "management-box"
+   ],
+   "asDropdown": false
+  }
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "type": "text",
+   "title": "",
+   "gridPos": {
+    "h": 3,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "**Every upgrade the management box (and the ⚓ upgrade lease) drives — what succeeded, what is in flight, what failed, and the next step.** Lanes read the box's lifecycle series (`mgmt_*`, job `mgmt-node`), the cluster-side lease reader (`upgrade_lease_*`) and cluster truth (Longhorn CRs via kube-state-metrics, `ALERTS`). History tables follow the time picker (Prometheus keeps ~26 d). Owner: the **mgmt-box** island ([`docs/intake/mgmt-box.md`](https://github.com/teststuffstash/homelab/blob/master/docs/intake/mgmt-box.md)). Sibling: [Management box — now](/d/mgmt-box-now) (what is blocked right now) · [Longhorn — engines](/d/longhorn-engines)."
+   }
+  },
+  {
+   "id": 2,
+   "type": "row",
+   "title": "Summary — leased upgrades in the time range, and lanes now",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 3
+   },
+   "panels": []
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Done — lease cleared",
+   "description": "Leased upgrades seen in the time range whose lease is gone: the bracket confirmed (or the revert loop took it — see 'Lease revert outcomes'). Source: max_over_time(upgrade_lease_info[$__range]) unless upgrade_lease_info.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 0,
+    "y": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "count(max by (lease, subject, by, chart, from, to, sha) (max_over_time(upgrade_lease_info[$__range])) unless max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info))",
+     "refId": "A",
+     "legendFormat": "done",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     },
+     "noValue": "0"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "In flight",
+   "description": "Standing leases inside their expected end.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 8,
+    "y": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "count(max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info) unless on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time()))",
+     "refId": "A",
+     "legendFormat": "in flight",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "blue",
+        "value": 1
+       }
+      ]
+     },
+     "noValue": "0"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Past due / stopped",
+   "description": "Standing leases past their expected end (UpgradeLeasePastExpectedEnd) — a stopped or dead bracket.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 16,
+    "y": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "count(max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time()))",
+     "refId": "A",
+     "legendFormat": "past due",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "noValue": "0"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "type": "row",
+   "title": "Now — every upgrade lane: state and next step",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 8
+   },
+   "panels": []
+  },
+  {
+   "id": 7,
+   "type": "table",
+   "title": "Upgrade lanes — state now and the next step",
+   "description": "One row per lane (and per item where a lane has several: ansible group, router node, substrate component). State is the worst leg that holds, in order failed → in flight → waiting → ok. The text is the next step for that state; the alert it names carries the full dig. A lane missing entirely = its source series is absent (box down → lane 01).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 13,
+    "w": 24,
+    "x": 0,
+    "y": 9
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "(label_replace(((((max(up{job=\"mgmt-node\"}) == 0) * 0 + 3)\n or (((max(ALERTS{alertname=~\"MgmtApplyLoopStale|MgmtApplyMetricsAbsent|MgmtLeaseLoopStale|MgmtReconcileLoopStale|MgmtBeltStale\",alertstate=\"firing\"}) > 0) * 0 + 2) unless on () (((max(up{job=\"mgmt-node\"}) == 0) * 0 + 3)))\n or ((max(up{job=\"mgmt-node\"}) * 0) unless on () (((max(up{job=\"mgmt-node\"}) == 0) * 0 + 3) or ((max(ALERTS{alertname=~\"MgmtApplyLoopStale|MgmtApplyMetricsAbsent|MgmtLeaseLoopStale|MgmtReconcileLoopStale|MgmtBeltStale\",alertstate=\"firing\"}) > 0) * 0 + 2)))) + 10), \"lane\", \"01 Management box itself\", \"\", \"\"))\n or (label_replace(((((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3)\n or (((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3)))\n or (((count(max by (lease, subject) (upgrade_lease_info{subject=~\"tofu/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3)))\n or (((count(upgrade_lease_info{subject=~\"tofu/.*\"}) > 0) * 0 + 1) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((count(max by (lease, subject) (upgrade_lease_info{subject=~\"tofu/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3)))\n or ((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) * 0) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((count(max by (lease, subject) (upgrade_lease_info{subject=~\"tofu/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3) or ((count(upgrade_lease_info{subject=~\"tofu/.*\"}) > 0) * 0 + 1)))) + 20), \"lane\", \"02 Helm releases on the box (tofu/helm_release.*)\", \"\", \"\"))\n or (label_replace(((((count(max by (lease, subject) (upgrade_lease_info{subject=~\"argocd/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3)\n or (((count(upgrade_lease_info{subject=~\"argocd/.*\"}) > 0) * 0 + 1) unless on () (((count(max by (lease, subject) (upgrade_lease_info{subject=~\"argocd/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3)))\n or ((max(upgrade_lease_probe_generated_timestamp_seconds) * 0) unless on () (((count(max by (lease, subject) (upgrade_lease_info{subject=~\"argocd/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3) or ((count(upgrade_lease_info{subject=~\"argocd/.*\"}) > 0) * 0 + 1)))) + 30), \"lane\", \"03 ArgoCD PreSync lease (kube-prometheus-stack)\", \"\", \"\"))\n or (label_replace((((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\"))\n or ((max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\"))))\n or ((max by (group) (label_replace(upgrade_lease_info{subject=~\"ansible/.*\"}, \"group\", \"$1\", \"subject\", \"ansible/(.*)\")) * 0 + 1) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\")) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3)))\n or ((max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"refused\"}) * 0 + 2) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\")) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3) or (max by (group) (label_replace(upgrade_lease_info{subject=~\"ansible/.*\"}, \"group\", \"$1\", \"subject\", \"ansible/(.*)\")) * 0 + 1)))\n or ((max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\"}) * 0) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\")) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3) or (max by (group) (label_replace(upgrade_lease_info{subject=~\"ansible/.*\"}, \"group\", \"$1\", \"subject\", \"ansible/(.*)\")) * 0 + 1) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"refused\"}) * 0 + 2)))) + 40), \"lane\", \"04 Ansible groups on the box\", \"\", \"\"))\n or (label_replace(((((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3)\n or (((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=\"halted\"}) == 1) * 0 + 3) unless on () (((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3)))\n or (((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=~\"canary|fleet\"}) == 1) * 0 + 1) unless on () (((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=\"halted\"}) == 1) * 0 + 3)))\n or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\"}) * 0) unless on () (((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=\"halted\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=~\"canary|fleet\"}) == 1) * 0 + 1)))) + 50), \"lane\", \"05 Talos fleet rollout (reconciler)\", \"\", \"\"))\n or (label_replace(((((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3)\n or (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"syncing\"}) == 1) * 0 + 1) unless on () (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3)))\n or (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"pending\"}) == 1) * 0 + 2) unless on () (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"syncing\"}) == 1) * 0 + 1)))\n or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\"}) * 0) unless on () (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"syncing\"}) == 1) * 0 + 1) or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"pending\"}) == 1) * 0 + 2)))) + 60), \"lane\", \"06 Talos node syncs (reconciler, worst node)\", \"\", \"\"))\n or (label_replace((((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)\n or ((label_replace(max(upgrade_lease_info{subject=\"router-firmware/test-vm\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) unless on () ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)))\n or ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2) unless on () ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/test-vm\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\"))))\n or ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0) unless on () ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/test-vm\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2)))) + 70), \"lane\", \"07 Router firmware — test-VM leg\", \"\", \"\"))\n or (label_replace((((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))\n or ((max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))))\n or ((label_replace(max(upgrade_lease_info{subject=\"router-firmware/backup\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)))\n or ((max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/backup\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\"))))\n or ((max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/backup\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2)))) + 80), \"lane\", \"08 Router firmware — backup node\", \"\", \"\"))\n or (label_replace((((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))\n or ((max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))))\n or ((label_replace(max(upgrade_lease_info{subject=\"router-firmware/master\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)))\n or ((max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/master\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\"))))\n or ((max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/master\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2)))) + 90), \"lane\", \"09 Router firmware — master node\", \"\", \"\"))\n or (label_replace((((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) ((time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\",role=\"node\"}) > 7 * 86400)) * 0 + 3)\n or ((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) (mgmt_router_firmware_update_available{job=\"mgmt-node\",role=\"node\"} == 1)) * 0 + 2) unless on (item) ((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) ((time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\",role=\"node\"}) > 7 * 86400)) * 0 + 3)))\n or ((max by (item, detail) (label_replace(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \"$1\", \"version\", \"(.*)\")) * 0) unless on (item) ((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) ((time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\",role=\"node\"}) > 7 * 86400)) * 0 + 3) or (max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) (mgmt_router_firmware_update_available{job=\"mgmt-node\",role=\"node\"} == 1)) * 0 + 2)))) + 100), \"lane\", \"10 Router node firmware currency\", \"\", \"\"))\n or (label_replace((((label_replace((max(ALERTS{alertname=~\"LonghornVolumesOnOldEngine|LonghornEngineMoveStalled\",alertstate=\"firing\"}) > 0) * 0 + 3, \"detail\", \"alert firing\", \"\", \"\"))\n or (((longhorn:volumes_off_default_engine:count > 0) * 0 + 1) unless on () ((label_replace((max(ALERTS{alertname=~\"LonghornVolumesOnOldEngine|LonghornEngineMoveStalled\",alertstate=\"firing\"}) > 0) * 0 + 3, \"detail\", \"alert firing\", \"\", \"\"))))\n or ((longhorn:volumes_off_default_engine:count * 0) unless on () ((label_replace((max(ALERTS{alertname=~\"LonghornVolumesOnOldEngine|LonghornEngineMoveStalled\",alertstate=\"firing\"}) > 0) * 0 + 3, \"detail\", \"alert firing\", \"\", \"\")) or ((longhorn:volumes_off_default_engine:count > 0) * 0 + 1)))) + 110), \"lane\", \"11 Longhorn engine move (cluster truth)\", \"\", \"\"))\n or (label_replace(((((max(ALERTS{alertname=\"MgmtLeaseRevertFailed\",alertstate=\"firing\"}) > 0) * 0 + 3)\n or (((max(mgmt_lease_expired{job=\"mgmt-node\"}) > 0) * 0 + 2) unless on () (((max(ALERTS{alertname=\"MgmtLeaseRevertFailed\",alertstate=\"firing\"}) > 0) * 0 + 3)))\n or ((max(mgmt_lease_last_run_timestamp_seconds{job=\"mgmt-node\"}) * 0) unless on () (((max(ALERTS{alertname=\"MgmtLeaseRevertFailed\",alertstate=\"firing\"}) > 0) * 0 + 3) or ((max(mgmt_lease_expired{job=\"mgmt-node\"}) > 0) * 0 + 2)))) + 120), \"lane\", \"12 Lease revert loop\", \"\", \"\"))\n or (label_replace((((max by (item) (label_replace(mgmt_substrate_supported{job=\"mgmt-node\"} == 0, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 3)\n or ((max by (item) (label_replace(mgmt_substrate_minors_behind{job=\"mgmt-node\"} >= 1, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 2) unless on (item) ((max by (item) (label_replace(mgmt_substrate_supported{job=\"mgmt-node\"} == 0, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 3)))\n or ((max by (item) (label_replace(mgmt_substrate_minors_behind{job=\"mgmt-node\"}, \"item\", \"$1\", \"component\", \"(.*)\")) * 0) unless on (item) ((max by (item) (label_replace(mgmt_substrate_supported{job=\"mgmt-node\"} == 0, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 3) or (max by (item) (label_replace(mgmt_substrate_minors_behind{job=\"mgmt-node\"} >= 1, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 2)))) + 130), \"lane\", \"13 Substrate currency (minors behind upstream)\", \"\", \"\"))",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true,
+       "container": true,
+       "endpoint": true,
+       "instance": true,
+       "job": true,
+       "namespace": true,
+       "pod": true,
+       "service": true,
+       "host": true
+      },
+      "indexByName": {
+       "lane": 0,
+       "group": 1,
+       "item": 2,
+       "detail": 3,
+       "Value": 4
+      },
+      "renameByName": {
+       "Value": "state — next step",
+       "group": "item (group)"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": false
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Value"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "10": {
+            "text": "up — loops ticking",
+            "color": "green",
+            "index": 0
+           },
+           "12": {
+            "text": "a loop is STALE — the Mgmt*Stale alert names it; ssh the box, `systemctl status mgmt-*` (docs/management-box.md)",
+            "color": "orange",
+            "index": 1
+           },
+           "13": {
+            "text": "BOX DOWN — nothing below is current; the lease reader still names in-flight leases (docs/management-box.md §MB2)",
+            "color": "red",
+            "index": 2
+           },
+           "20": {
+            "text": "idle — last apply confirmed",
+            "color": "green",
+            "index": 3
+           },
+           "21": {
+            "text": "IN FLIGHT — the chart/engine bracket holds its lease (table below)",
+            "color": "blue",
+            "index": 4
+           },
+           "23": {
+            "text": "STOPPED — read the run's summary.txt, then rm helm-stopped + delete the lease CM + close the window; clearing IS the resume (management-box.md §Helm release applies)",
+            "color": "red",
+            "index": 5
+           },
+           "30": {
+            "text": "idle",
+            "color": "green",
+            "index": 6
+           },
+           "31": {
+            "text": "IN FLIGHT — the PreSync hook holds the lease",
+            "color": "blue",
+            "index": 7
+           },
+           "33": {
+            "text": "PAST DUE — the lease outlived its expected end: UpgradeLeasePastExpectedEnd (dependency-upgrades.md §Worked case)",
+            "color": "red",
+            "index": 8
+           },
+           "40": {
+            "text": "converged / applied",
+            "color": "green",
+            "index": 9
+           },
+           "41": {
+            "text": "IN FLIGHT — leased",
+            "color": "blue",
+            "index": 10
+           },
+           "42": {
+            "text": "REFUSED — the box will not apply this on its own (management-box.md §Ansible applies)",
+            "color": "orange",
+            "index": 11
+           },
+           "43": {
+            "text": "STOPPED — read ansible-stopped's summary.txt, rm the marker, delete upgrade-lease-ansible-<group>, close the window (management-box.md §Ansible applies)",
+            "color": "red",
+            "index": 12
+           },
+           "50": {
+            "text": "done / no rollout",
+            "color": "green",
+            "index": 13
+           },
+           "51": {
+            "text": "IN FLIGHT — canary or fleet stage",
+            "color": "blue",
+            "index": 14
+           },
+           "53": {
+            "text": "HALTED — mgmt_reconcile_rollout_halted{reason} names why; MgmtRollout* alerts carry the dig (management-box.md §MB4)",
+            "color": "red",
+            "index": 15
+           },
+           "60": {
+            "text": "every node idle",
+            "color": "green",
+            "index": 16
+           },
+           "61": {
+            "text": "a node is SYNCING (node table below)",
+            "color": "blue",
+            "index": 17
+           },
+           "62": {
+            "text": "a node is PENDING its turn",
+            "color": "orange",
+            "index": 18
+           },
+           "63": {
+            "text": "a node is PARKED — the reconciler gave up on it; MgmtReconcileParked names it (management-box.md §MB4)",
+            "color": "red",
+            "index": 19
+           },
+           "70": {
+            "text": "ok — outcome in `detail` (shadow/off = the leg does not act yet)",
+            "color": "green",
+            "index": 20
+           },
+           "71": {
+            "text": "IN FLIGHT — leased",
+            "color": "blue",
+            "index": 21
+           },
+           "72": {
+            "text": "HELD — waiting on a person or a major (management-box.md §Router firmware)",
+            "color": "orange",
+            "index": 22
+           },
+           "73": {
+            "text": "FAILED / STOPPED — the MgmtRouterFirmware*Stopped alert carries the clear (management-box.md §Router firmware)",
+            "color": "red",
+            "index": 23
+           },
+           "80": {
+            "text": "ok — outcome in `detail` (shadow/off = the leg does not act yet)",
+            "color": "green",
+            "index": 24
+           },
+           "81": {
+            "text": "IN FLIGHT — leased",
+            "color": "blue",
+            "index": 25
+           },
+           "82": {
+            "text": "HELD — waiting on a person or a major (management-box.md §Router firmware)",
+            "color": "orange",
+            "index": 26
+           },
+           "83": {
+            "text": "FAILED / STOPPED — the MgmtRouterFirmware*Stopped alert carries the clear (management-box.md §Router firmware)",
+            "color": "red",
+            "index": 27
+           },
+           "90": {
+            "text": "ok — outcome in `detail` (shadow/off = the leg does not act yet)",
+            "color": "green",
+            "index": 28
+           },
+           "91": {
+            "text": "IN FLIGHT — leased",
+            "color": "blue",
+            "index": 29
+           },
+           "92": {
+            "text": "HELD — waiting on a person or a major (management-box.md §Router firmware)",
+            "color": "orange",
+            "index": 30
+           },
+           "93": {
+            "text": "FAILED / STOPPED — the MgmtRouterFirmware*Stopped alert carries the clear (management-box.md §Router firmware)",
+            "color": "red",
+            "index": 31
+           },
+           "100": {
+            "text": "current",
+            "color": "green",
+            "index": 32
+           },
+           "102": {
+            "text": "update offered < 7 d",
+            "color": "orange",
+            "index": 33
+           },
+           "103": {
+            "text": "BEHIND > 7 d — MgmtRouterFirmwareBehind; nothing applies it while the master leg is shadow (management-box.md §Router firmware)",
+            "color": "red",
+            "index": 34
+           },
+           "110": {
+            "text": "every volume on the manager's engine",
+            "color": "green",
+            "index": 35
+           },
+           "111": {
+            "text": "MOVING — volumes still on the old engine (< 2 h)",
+            "color": "blue",
+            "index": 36
+           },
+           "113": {
+            "text": "NOT FINISHED — volumes on the old engine > 2 h or stalled; the helm lane says if the box STOPPED; volume list on the Longhorn — engines dashboard",
+            "color": "red",
+            "index": 37
+           },
+           "120": {
+            "text": "no expired lease",
+            "color": "green",
+            "index": 38
+           },
+           "122": {
+            "text": "a lease EXPIRED — the revert PR exists but is not landing (MgmtLeaseExpiredUnreverted)",
+            "color": "orange",
+            "index": 39
+           },
+           "123": {
+            "text": "REVERT FAILED — the box refused to guess; a person finishes (MgmtLeaseRevertFailed)",
+            "color": "red",
+            "index": 40
+           },
+           "130": {
+            "text": "current",
+            "color": "green",
+            "index": 41
+           },
+           "132": {
+            "text": "minors behind upstream — the bump is due (MgmtSubstrateBehind after 7 d)",
+            "color": "orange",
+            "index": 42
+           },
+           "133": {
+            "text": "UNSUPPORTED upstream — MgmtSubstrateUnsupported",
+            "color": "red",
+            "index": 43
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "custom.width",
+        "value": 900
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "lane"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 330
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "lane",
+      "desc": false
+     }
+    ]
+   }
+  },
+  {
+   "id": 8,
+   "type": "row",
+   "title": "Every leased upgrade in the time range — chart applies, engine moves, ansible groups, router firmware, PreSync",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 22
+   },
+   "panels": []
+  },
+  {
+   "id": 9,
+   "type": "table",
+   "title": "Leased upgrades — outcome, from → to, first/last seen, how long the lease stood",
+   "description": "One row per distinct lease record (lease × sha × from → to) seen in the time range, from the cluster-side reader's Pushgateway group (argocd/resources/upgrade-lease-reader/, sampled every 2 min). done = the lease left (confirmed, or the revert loop acted — mgmt_lease_revert_total); in flight = standing inside its expected end; PAST DUE = standing past it (a stopped or dead bracket: the helm lane above says which). `by` = the actor: mgmt-apply (chart), mgmt-helm-engines (Longhorn engine moves), mgmt-router-firmware, argocd-presync/<app>.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 12,
+    "w": 24,
+    "x": 0,
+    "y": 23
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "(max by (lease, subject, by, chart, from, to, sha) (max_over_time(upgrade_lease_info[$__range])) unless max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info)) * 0\n or (max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info) unless on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) * 0 + 1\n or (max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) * 0 + 3",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "min_over_time(timestamp(max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info))[$__range:2m]) * 1000",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max_over_time(timestamp(max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info))[$__range:2m]) * 1000",
+     "refId": "C",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max_over_time(timestamp(max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info))[$__range:2m]) - min_over_time(timestamp(max by (lease, subject, by, chart, from, to, sha) (upgrade_lease_info))[$__range:2m])",
+     "refId": "D",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true,
+       "container": true,
+       "endpoint": true,
+       "instance": true,
+       "job": true,
+       "namespace": true,
+       "pod": true,
+       "service": true,
+       "host": true,
+       "lease": true
+      },
+      "indexByName": {
+       "Value #A": 0,
+       "subject": 1,
+       "chart": 2,
+       "from": 3,
+       "to": 4,
+       "by": 5,
+       "sha": 6,
+       "Value #B": 7,
+       "Value #C": 8,
+       "Value #D": 9
+      },
+      "renameByName": {
+       "Value #A": "outcome",
+       "Value #B": "first seen",
+       "Value #C": "last seen",
+       "Value #D": "lease stood"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "outcome"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "done",
+            "color": "green",
+            "index": 0
+           },
+           "1": {
+            "text": "in flight",
+            "color": "blue",
+            "index": 1
+           },
+           "3": {
+            "text": "PAST DUE / stopped",
+            "color": "red",
+            "index": 2
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "custom.width",
+        "value": 150
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "first seen|last seen"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dateTimeAsIso"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "lease stood"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "from|to"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "regex",
+          "options": {
+           "pattern": "^([0-9a-f]{8})[0-9a-f]{32}$",
+           "result": {
+            "text": "$1",
+            "index": 0
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "sha"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 100
+       },
+       {
+        "id": "links",
+        "value": [
+         {
+          "title": "commit on GitHub",
+          "url": "https://github.com/teststuffstash/homelab/commit/${__value.raw}",
+          "targetBlank": true
+         }
+        ]
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "regex",
+          "options": {
+           "pattern": "^([0-9a-f]{8})[0-9a-f]{32}$",
+           "result": {
+            "text": "$1",
+            "index": 0
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "last seen",
+      "desc": true
+     }
+    ]
+   }
+  },
+  {
+   "id": 10,
+   "type": "bargauge",
+   "title": "Lease revert outcomes in the time range (mgmt_lease_revert_total)",
+   "description": "What the lease loop did with expired leases. reverted = a revert PR pushed (the upgrade FAILED its bracket); forward_only = a box helm lease past its deadline, counted every tick (never reverted — the helm lane STOPPED); error = push/PR failed (MgmtLeaseRevertFailed); conflict / not_pin_only / no_policy = refused to guess; already = the revert was already there. Outcomes per management-box.md §MB5.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 35
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (outcome) (increase(mgmt_lease_revert_total{job=\"mgmt-node\"}[$__range]))",
+     "refId": "A",
+     "legendFormat": "{{outcome}}",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "minVizHeight": 10,
+    "minVizWidth": 0,
+    "sizing": "auto"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "error|reverted|ansible_stopped|firmware_stopped"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "forward_only|conflict|not_pin_only|no_policy"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 11,
+   "type": "state-timeline",
+   "title": "Lane state over time",
+   "description": "The lane table's state per lane over the time range (green ok, blue in flight, orange waiting/behind, red failed/stopped).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 16,
+    "x": 8,
+    "y": 35
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (lane, group, item) (((label_replace(((((max(up{job=\"mgmt-node\"}) == 0) * 0 + 3)\n or (((max(ALERTS{alertname=~\"MgmtApplyLoopStale|MgmtApplyMetricsAbsent|MgmtLeaseLoopStale|MgmtReconcileLoopStale|MgmtBeltStale\",alertstate=\"firing\"}) > 0) * 0 + 2) unless on () (((max(up{job=\"mgmt-node\"}) == 0) * 0 + 3)))\n or ((max(up{job=\"mgmt-node\"}) * 0) unless on () (((max(up{job=\"mgmt-node\"}) == 0) * 0 + 3) or ((max(ALERTS{alertname=~\"MgmtApplyLoopStale|MgmtApplyMetricsAbsent|MgmtLeaseLoopStale|MgmtReconcileLoopStale|MgmtBeltStale\",alertstate=\"firing\"}) > 0) * 0 + 2)))) + 10), \"lane\", \"01 Management box itself\", \"\", \"\"))\n or (label_replace(((((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3)\n or (((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3)))\n or (((count(max by (lease, subject) (upgrade_lease_info{subject=~\"tofu/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3)))\n or (((count(upgrade_lease_info{subject=~\"tofu/.*\"}) > 0) * 0 + 1) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((count(max by (lease, subject) (upgrade_lease_info{subject=~\"tofu/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3)))\n or ((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) * 0) unless on () (((max(mgmt_apply_helm_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_apply_post_check_failed{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((count(max by (lease, subject) (upgrade_lease_info{subject=~\"tofu/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3) or ((count(upgrade_lease_info{subject=~\"tofu/.*\"}) > 0) * 0 + 1)))) + 20), \"lane\", \"02 Helm releases on the box (tofu/helm_release.*)\", \"\", \"\"))\n or (label_replace(((((count(max by (lease, subject) (upgrade_lease_info{subject=~\"argocd/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3)\n or (((count(upgrade_lease_info{subject=~\"argocd/.*\"}) > 0) * 0 + 1) unless on () (((count(max by (lease, subject) (upgrade_lease_info{subject=~\"argocd/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3)))\n or ((max(upgrade_lease_probe_generated_timestamp_seconds) * 0) unless on () (((count(max by (lease, subject) (upgrade_lease_info{subject=~\"argocd/.*\"}) and on (lease, subject) (max by (lease, subject) (upgrade_lease_expected_end_timestamp_seconds) < time())) > 0) * 0 + 3) or ((count(upgrade_lease_info{subject=~\"argocd/.*\"}) > 0) * 0 + 1)))) + 30), \"lane\", \"03 ArgoCD PreSync lease (kube-prometheus-stack)\", \"\", \"\"))\n or (label_replace((((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\"))\n or ((max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\"))))\n or ((max by (group) (label_replace(upgrade_lease_info{subject=~\"ansible/.*\"}, \"group\", \"$1\", \"subject\", \"ansible/(.*)\")) * 0 + 1) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\")) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3)))\n or ((max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"refused\"}) * 0 + 2) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\")) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3) or (max by (group) (label_replace(upgrade_lease_info{subject=~\"ansible/.*\"}, \"group\", \"$1\", \"subject\", \"ansible/(.*)\")) * 0 + 1)))\n or ((max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\"}) * 0) unless on (group) ((label_replace((max(mgmt_apply_ansible_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"group\", \"(the stop marker)\", \"\", \"\")) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"stopped\"}) * 0 + 3) or (max by (group) (label_replace(upgrade_lease_info{subject=~\"ansible/.*\"}, \"group\", \"$1\", \"subject\", \"ansible/(.*)\")) * 0 + 1) or (max by (group) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\",outcome=\"refused\"}) * 0 + 2)))) + 40), \"lane\", \"04 Ansible groups on the box\", \"\", \"\"))\n or (label_replace(((((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3)\n or (((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=\"halted\"}) == 1) * 0 + 3) unless on () (((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3)))\n or (((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=~\"canary|fleet\"}) == 1) * 0 + 1) unless on () (((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=\"halted\"}) == 1) * 0 + 3)))\n or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\"}) * 0) unless on () (((max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=\"halted\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_rollout_stage{job=\"mgmt-node\",stage=~\"canary|fleet\"}) == 1) * 0 + 1)))) + 50), \"lane\", \"05 Talos fleet rollout (reconciler)\", \"\", \"\"))\n or (label_replace(((((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3)\n or (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"syncing\"}) == 1) * 0 + 1) unless on () (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3)))\n or (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"pending\"}) == 1) * 0 + 2) unless on () (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"syncing\"}) == 1) * 0 + 1)))\n or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\"}) * 0) unless on () (((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"parked\"}) == 1) * 0 + 3) or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"syncing\"}) == 1) * 0 + 1) or ((max(mgmt_reconcile_node_state{job=\"mgmt-node\",state=\"pending\"}) == 1) * 0 + 2)))) + 60), \"lane\", \"06 Talos node syncs (reconciler, worst node)\", \"\", \"\"))\n or (label_replace((((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)\n or ((label_replace(max(upgrade_lease_info{subject=\"router-firmware/test-vm\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) unless on () ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)))\n or ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2) unless on () ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/test-vm\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\"))))\n or ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0) unless on () ((max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/test-vm\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_leg_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2)))) + 70), \"lane\", \"07 Router firmware — test-VM leg\", \"\", \"\"))\n or (label_replace((((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))\n or ((max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))))\n or ((label_replace(max(upgrade_lease_info{subject=\"router-firmware/backup\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)))\n or ((max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/backup\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\"))))\n or ((max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0) unless on () ((label_replace((max(mgmt_router_firmware_backup_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/backup\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_backup_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2)))) + 80), \"lane\", \"08 Router firmware — backup node\", \"\", \"\"))\n or (label_replace((((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))\n or ((max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\"))))\n or ((label_replace(max(upgrade_lease_info{subject=\"router-firmware/master\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3)))\n or ((max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/master\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\"))))\n or ((max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0) unless on () ((label_replace((max(mgmt_router_firmware_master_stopped{job=\"mgmt-node\"}) == 1) * 0 + 3, \"detail\", \"stop marker\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"error|failed|maint-failed|snapshot-failed|canary-failed|reverted|stopped|refused\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 3) or (label_replace(max(upgrade_lease_info{subject=\"router-firmware/master\"}) * 0 + 1, \"detail\", \"leased\", \"\", \"\")) or (max by (detail) (label_replace(mgmt_router_firmware_master_outcome{job=\"mgmt-node\",outcome=~\"held|major|wait|unknown\"} == 1, \"detail\", \"$1\", \"outcome\", \"(.*)\")) * 0 + 2)))) + 90), \"lane\", \"09 Router firmware — master node\", \"\", \"\"))\n or (label_replace((((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) ((time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\",role=\"node\"}) > 7 * 86400)) * 0 + 3)\n or ((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) (mgmt_router_firmware_update_available{job=\"mgmt-node\",role=\"node\"} == 1)) * 0 + 2) unless on (item) ((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) ((time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\",role=\"node\"}) > 7 * 86400)) * 0 + 3)))\n or ((max by (item, detail) (label_replace(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \"$1\", \"version\", \"(.*)\")) * 0) unless on (item) ((max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) ((time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\",role=\"node\"}) > 7 * 86400)) * 0 + 3) or (max by (item, detail) (label_join(label_replace(mgmt_router_firmware_info{job=\"mgmt-node\",role=\"node\"}, \"item\", \"$1\", \"node\", \"(.*)\"), \"detail\", \" → \", \"version\", \"offered\") and on (node) (mgmt_router_firmware_update_available{job=\"mgmt-node\",role=\"node\"} == 1)) * 0 + 2)))) + 100), \"lane\", \"10 Router node firmware currency\", \"\", \"\"))\n or (label_replace((((label_replace((max(ALERTS{alertname=~\"LonghornVolumesOnOldEngine|LonghornEngineMoveStalled\",alertstate=\"firing\"}) > 0) * 0 + 3, \"detail\", \"alert firing\", \"\", \"\"))\n or (((longhorn:volumes_off_default_engine:count > 0) * 0 + 1) unless on () ((label_replace((max(ALERTS{alertname=~\"LonghornVolumesOnOldEngine|LonghornEngineMoveStalled\",alertstate=\"firing\"}) > 0) * 0 + 3, \"detail\", \"alert firing\", \"\", \"\"))))\n or ((longhorn:volumes_off_default_engine:count * 0) unless on () ((label_replace((max(ALERTS{alertname=~\"LonghornVolumesOnOldEngine|LonghornEngineMoveStalled\",alertstate=\"firing\"}) > 0) * 0 + 3, \"detail\", \"alert firing\", \"\", \"\")) or ((longhorn:volumes_off_default_engine:count > 0) * 0 + 1)))) + 110), \"lane\", \"11 Longhorn engine move (cluster truth)\", \"\", \"\"))\n or (label_replace(((((max(ALERTS{alertname=\"MgmtLeaseRevertFailed\",alertstate=\"firing\"}) > 0) * 0 + 3)\n or (((max(mgmt_lease_expired{job=\"mgmt-node\"}) > 0) * 0 + 2) unless on () (((max(ALERTS{alertname=\"MgmtLeaseRevertFailed\",alertstate=\"firing\"}) > 0) * 0 + 3)))\n or ((max(mgmt_lease_last_run_timestamp_seconds{job=\"mgmt-node\"}) * 0) unless on () (((max(ALERTS{alertname=\"MgmtLeaseRevertFailed\",alertstate=\"firing\"}) > 0) * 0 + 3) or ((max(mgmt_lease_expired{job=\"mgmt-node\"}) > 0) * 0 + 2)))) + 120), \"lane\", \"12 Lease revert loop\", \"\", \"\"))\n or (label_replace((((max by (item) (label_replace(mgmt_substrate_supported{job=\"mgmt-node\"} == 0, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 3)\n or ((max by (item) (label_replace(mgmt_substrate_minors_behind{job=\"mgmt-node\"} >= 1, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 2) unless on (item) ((max by (item) (label_replace(mgmt_substrate_supported{job=\"mgmt-node\"} == 0, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 3)))\n or ((max by (item) (label_replace(mgmt_substrate_minors_behind{job=\"mgmt-node\"}, \"item\", \"$1\", \"component\", \"(.*)\")) * 0) unless on (item) ((max by (item) (label_replace(mgmt_substrate_supported{job=\"mgmt-node\"} == 0, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 3) or (max by (item) (label_replace(mgmt_substrate_minors_behind{job=\"mgmt-node\"} >= 1, \"item\", \"$1\", \"component\", \"(.*)\")) * 0 + 2)))) + 130), \"lane\", \"13 Substrate currency (minors behind upstream)\", \"\", \"\"))) % 10)",
+     "refId": "A",
+     "legendFormat": "{{lane}} {{group}}{{item}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "options": {
+    "showValue": "never",
+    "mergeValues": true,
+    "alignValue": "left",
+    "rowHeight": 0.85,
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "ok",
+         "color": "green",
+         "index": 0
+        },
+        "1": {
+         "text": "in flight",
+         "color": "blue",
+         "index": 1
+        },
+        "2": {
+         "text": "waiting / behind",
+         "color": "orange",
+         "index": 2
+        },
+        "3": {
+         "text": "FAILED / STOPPED",
+         "color": "red",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     },
+     "custom": {
+      "fillOpacity": 80,
+      "lineWidth": 0
+     }
+    },
+    "overrides": []
+   },
+   "interval": "5m"
+  },
+  {
+   "id": 12,
+   "type": "row",
+   "title": "Talos — fleet rollout and per-node syncs (reconciler, management-box.md §MB4)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 43
+   },
+   "panels": []
+  },
+  {
+   "id": 13,
+   "type": "table",
+   "title": "Nodes — reconciler state now and sync attempts in the time range",
+   "description": "state = mgmt_reconcile_node_state (idle | pending | syncing | parked). The attempt columns are increase(mgmt_reconcile_sync_attempts_total{outcome}) over the time range: ok = an upgrade/sync that landed; failed / impossible / interrupted = one that did not. Three real attempts on a node in 6 h = MgmtReconcileSyncLoop; parked = MgmtReconcileParked; a sync open > 3 h = MgmtReconcileSyncStuck.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 16,
+    "x": 0,
+    "y": 44
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (node, state) (mgmt_reconcile_node_state{job=\"mgmt-node\"} == 1)",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (node) (increase(mgmt_reconcile_sync_attempts_total{job=\"mgmt-node\",outcome=\"ok\"}[$__range]))",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (node) (increase(mgmt_reconcile_sync_attempts_total{job=\"mgmt-node\",outcome=\"failed\"}[$__range]))",
+     "refId": "C",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (node) (increase(mgmt_reconcile_sync_attempts_total{job=\"mgmt-node\",outcome=\"impossible\"}[$__range]))",
+     "refId": "D",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (node) (increase(mgmt_reconcile_sync_attempts_total{job=\"mgmt-node\",outcome=\"interrupted\"}[$__range]))",
+     "refId": "E",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (node) ((time() - mgmt_reconcile_sync_started_timestamp_seconds{job=\"mgmt-node\"}) and mgmt_reconcile_sync_started_timestamp_seconds{job=\"mgmt-node\"} > 0)",
+     "refId": "F",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "node",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Time 1": true,
+       "Time 2": true,
+       "Time 3": true,
+       "Time 4": true,
+       "Time 5": true,
+       "Time 6": true,
+       "Value #A": true
+      },
+      "indexByName": {
+       "node": 0,
+       "state": 1,
+       "Value #B": 2,
+       "Value #C": 3,
+       "Value #D": 4,
+       "Value #E": 5,
+       "Value #F": 6
+      },
+      "renameByName": {
+       "Value #B": "ok",
+       "Value #C": "failed",
+       "Value #D": "impossible",
+       "Value #E": "interrupted",
+       "Value #F": "sync open for"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     },
+     "decimals": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "state"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "idle": {
+            "color": "green",
+            "index": 0
+           },
+           "syncing": {
+            "color": "blue",
+            "index": 1
+           },
+           "pending": {
+            "color": "orange",
+            "index": 2
+           },
+           "parked": {
+            "text": "PARKED",
+            "color": "red",
+            "index": 3
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "failed|impossible|interrupted"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "text",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "sync open for"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "node",
+      "desc": false
+     }
+    ]
+   }
+  },
+  {
+   "id": 14,
+   "type": "table",
+   "title": "Fleet rollout — stage and halt reason",
+   "description": "mgmt_reconcile_rollout_stage{target,kind,stage} == 1 and any mgmt_reconcile_rollout_halted{reason} == 1 (MgmtRolloutHeldOnWorkloadHealth / MgmtRolloutHaltUnreadable). canary timed out = MgmtRolloutCanaryTimedOut.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 8,
+    "x": 16,
+    "y": 44
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (target, kind, stage) (mgmt_reconcile_rollout_stage{job=\"mgmt-node\"} == 1)",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (reason) (mgmt_reconcile_rollout_halted{job=\"mgmt-node\"} == 1)",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max(mgmt_reconcile_rollout_canary_timed_out{job=\"mgmt-node\"})",
+     "refId": "C",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Value #A": true,
+       "Value #B": true
+      },
+      "renameByName": {
+       "Value #C": "canary timed out",
+       "reason": "halted on"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "stage"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "done": {
+            "color": "green",
+            "index": 0
+           },
+           "canary": {
+            "color": "blue",
+            "index": 1
+           },
+           "fleet": {
+            "color": "blue",
+            "index": 2
+           },
+           "halted": {
+            "text": "HALTED",
+            "color": "red",
+            "index": 3
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "halted on"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "canary timed out"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "no",
+            "color": "green",
+            "index": 0
+           },
+           "1": {
+            "text": "YES",
+            "color": "red",
+            "index": 1
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 15,
+   "type": "row",
+   "title": "Router firmware legs and box Ansible groups",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 53
+   },
+   "panels": []
+  },
+  {
+   "id": 16,
+   "type": "table",
+   "title": "Router firmware — legs (mode, last outcome, last run)",
+   "description": "One row per firmware leg the box runs (management-box.md §Router firmware): test-VM leg → backup node → master node. mode shadow/off = the leg logs what it would do and acts on nothing. Outcome words are the box's own.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 12,
+    "x": 0,
+    "y": 54
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(max by (mode) (mgmt_router_firmware_leg_mode{job=\"mgmt-node\"} == 1), \"leg\", \"1 test-VM\", \"\", \"\") or label_replace(max by (mode) (mgmt_router_firmware_backup_mode{job=\"mgmt-node\"} == 1), \"leg\", \"2 backup\", \"\", \"\") or label_replace(max by (mode) (mgmt_router_firmware_master_mode{job=\"mgmt-node\"} == 1), \"leg\", \"3 master\", \"\", \"\")",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(max by (outcome) (mgmt_router_firmware_leg_outcome{job=\"mgmt-node\"} == 1), \"leg\", \"1 test-VM\", \"\", \"\") or label_replace(max by (outcome) (mgmt_router_firmware_backup_outcome{job=\"mgmt-node\"} == 1), \"leg\", \"2 backup\", \"\", \"\") or label_replace(max by (outcome) (mgmt_router_firmware_master_outcome{job=\"mgmt-node\"} == 1), \"leg\", \"3 master\", \"\", \"\")",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(max(mgmt_router_firmware_leg_last_run_timestamp_seconds{job=\"mgmt-node\"}), \"leg\", \"1 test-VM\", \"\", \"\") * 1000 or label_replace(max(mgmt_router_firmware_backup_last_run_timestamp_seconds{job=\"mgmt-node\"}), \"leg\", \"2 backup\", \"\", \"\") * 1000 or label_replace(max(mgmt_router_firmware_master_last_run_timestamp_seconds{job=\"mgmt-node\"}), \"leg\", \"3 master\", \"\", \"\") * 1000",
+     "refId": "C",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "leg",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time 1": true,
+       "Time 2": true,
+       "Time 3": true,
+       "Value #A": true,
+       "Value #B": true
+      },
+      "indexByName": {
+       "leg": 0,
+       "mode": 1,
+       "outcome": 2,
+       "Value #C": 3
+      },
+      "renameByName": {
+       "Value #C": "last run"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "outcome|mode"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "current": {
+            "color": "green",
+            "index": 0
+           },
+           "updated": {
+            "color": "green",
+            "index": 1
+           },
+           "promoted": {
+            "color": "green",
+            "index": 2
+           },
+           "converged": {
+            "color": "green",
+            "index": 3
+           },
+           "applied": {
+            "color": "green",
+            "index": 4
+           },
+           "ok": {
+            "color": "green",
+            "index": 5
+           },
+           "held": {
+            "color": "orange",
+            "index": 10
+           },
+           "major": {
+            "color": "orange",
+            "index": 11
+           },
+           "wait": {
+            "color": "orange",
+            "index": 12
+           },
+           "unknown": {
+            "color": "orange",
+            "index": 13
+           },
+           "shadow": {
+            "color": "orange",
+            "index": 14
+           },
+           "off": {
+            "color": "orange",
+            "index": 15
+           },
+           "refused": {
+            "color": "orange",
+            "index": 16
+           },
+           "error": {
+            "color": "red",
+            "index": 20
+           },
+           "failed": {
+            "color": "red",
+            "index": 21
+           },
+           "maint-failed": {
+            "color": "red",
+            "index": 22
+           },
+           "snapshot-failed": {
+            "color": "red",
+            "index": 23
+           },
+           "canary-failed": {
+            "color": "red",
+            "index": 24
+           },
+           "reverted": {
+            "color": "red",
+            "index": 25
+           },
+           "stopped": {
+            "color": "red",
+            "index": 26
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "last run"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dateTimeFromNow"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "leg",
+      "desc": false
+     }
+    ]
+   }
+  },
+  {
+   "id": 17,
+   "type": "table",
+   "title": "Router nodes — running firmware, offered, offered since",
+   "description": "mgmt_router_firmware_info{node,role,version,offered} ⋈ offered_since. Offered > 7 d on a role=node router = MgmtRouterFirmwareBehind; a failed read = MgmtRouterFirmwareUnread. Next step: the master leg acts only in mode on (management-box.md §Router firmware).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 12,
+    "x": 12,
+    "y": 54
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (node, role, version, offered) (mgmt_router_firmware_info{job=\"mgmt-node\"})",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (node) (time() - mgmt_router_firmware_update_offered_since_timestamp_seconds{job=\"mgmt-node\"})",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (node) (mgmt_router_disk_avail_bytes{job=\"mgmt-node\"} / mgmt_router_disk_size_bytes{job=\"mgmt-node\"})",
+     "refId": "C",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "node",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time 1": true,
+       "Time 2": true,
+       "Time 3": true,
+       "Value #A": true
+      },
+      "indexByName": {
+       "node": 0,
+       "role": 1,
+       "version": 2,
+       "offered": 3,
+       "Value #B": 4,
+       "Value #C": 5
+      },
+      "renameByName": {
+       "Value #B": "update offered for",
+       "Value #C": "root fs free"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "update offered for"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "orange",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 604800
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "root fs free"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percentunit"
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "green",
+           "value": 0.2
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "node",
+      "desc": false
+     }
+    ]
+   }
+  },
+  {
+   "id": 18,
+   "type": "table",
+   "title": "Ansible groups — last outcome, last run, pending changes",
+   "description": "mgmt_apply_ansible_last_run_timestamp_seconds{group,mode,outcome} (converged | shadow | applied | refused | stopped) and mgmt_apply_ansible_would_change{group} (tasks a check run would change). Stopped = MgmtAnsibleApplyStopped; clear per management-box.md §Ansible applies.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 5,
+    "w": 12,
+    "x": 0,
+    "y": 60
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (group, mode, outcome) (mgmt_apply_ansible_last_run_timestamp_seconds{job=\"mgmt-node\"}) * 1000",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (group) (mgmt_apply_ansible_would_change{job=\"mgmt-node\"})",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "group",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time 1": true,
+       "Time 2": true
+      },
+      "indexByName": {
+       "group": 0,
+       "mode": 1,
+       "outcome": 2,
+       "Value #A": 3,
+       "Value #B": 4
+      },
+      "renameByName": {
+       "Value #A": "last run",
+       "Value #B": "would change"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "outcome"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "current": {
+            "color": "green",
+            "index": 0
+           },
+           "updated": {
+            "color": "green",
+            "index": 1
+           },
+           "promoted": {
+            "color": "green",
+            "index": 2
+           },
+           "converged": {
+            "color": "green",
+            "index": 3
+           },
+           "applied": {
+            "color": "green",
+            "index": 4
+           },
+           "ok": {
+            "color": "green",
+            "index": 5
+           },
+           "held": {
+            "color": "orange",
+            "index": 10
+           },
+           "major": {
+            "color": "orange",
+            "index": 11
+           },
+           "wait": {
+            "color": "orange",
+            "index": 12
+           },
+           "unknown": {
+            "color": "orange",
+            "index": 13
+           },
+           "shadow": {
+            "color": "orange",
+            "index": 14
+           },
+           "off": {
+            "color": "orange",
+            "index": 15
+           },
+           "refused": {
+            "color": "orange",
+            "index": 16
+           },
+           "error": {
+            "color": "red",
+            "index": 20
+           },
+           "failed": {
+            "color": "red",
+            "index": 21
+           },
+           "maint-failed": {
+            "color": "red",
+            "index": 22
+           },
+           "snapshot-failed": {
+            "color": "red",
+            "index": 23
+           },
+           "canary-failed": {
+            "color": "red",
+            "index": 24
+           },
+           "reverted": {
+            "color": "red",
+            "index": 25
+           },
+           "stopped": {
+            "color": "red",
+            "index": 26
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "last run"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dateTimeFromNow"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 19,
+   "type": "table",
+   "title": "Other box loops — verdict, cert carry, rebuild drill, belt checks",
+   "description": "The box's non-upgrade loops whose alerts had no panel: router verdict (MgmtRouterVerdict*), certificate carry (MgmtCertCarryStale), OPNsense rebuild drill, the belt/gate checks (MgmtBeltCheckFailing). result = the loop's last word; last ok = age of its last success.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 5,
+    "w": 12,
+    "x": 12,
+    "y": 60
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(max by (result) (label_replace(mgmt_router_verdict_last_result{job=\"mgmt-node\"} == 1, \"result\", \"$1\", \"state\", \"(.*)\")), \"loop\", \"router verdict (test VM)\", \"\", \"\") or label_replace(max by (result) (label_replace(mgmt_cert_carry_outcome{job=\"mgmt-node\"} == 1, \"result\", \"$1\", \"outcome\", \"(.*)\")), \"loop\", \"router cert carry\", \"\", \"\") or label_replace(label_replace(max(mgmt_opnsense_drill_success{job=\"mgmt-node\"}) == 1, \"result\", \"ok\", \"\", \"\") or label_replace(max(mgmt_opnsense_drill_success{job=\"mgmt-node\"}) == 0, \"result\", \"failed\", \"\", \"\"), \"loop\", \"OPNsense rebuild drill\", \"\", \"\") or label_replace(max by (result) (label_join(mgmt_probe_check{job=\"mgmt-node\",status=\"fail\"} == 1, \"result\", \" / \", \"check\", \"reason\")), \"loop\", \"belt / gate checks\", \"\", \"\") or label_replace(label_replace(count(mgmt_probe_check{job=\"mgmt-node\",status=\"pass\"} == 1), \"result\", \"ok\", \"\", \"\") unless on () (mgmt_probe_check{job=\"mgmt-node\",status=\"fail\"} == 1), \"loop\", \"belt / gate checks\", \"\", \"\")",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(time() - max(mgmt_router_verdict_last_run_timestamp_seconds{job=\"mgmt-node\"}), \"loop\", \"router verdict (test VM)\", \"\", \"\") or label_replace(time() - max(mgmt_cert_carry_last_success_timestamp_seconds{job=\"mgmt-node\"}), \"loop\", \"router cert carry\", \"\", \"\") or label_replace(time() - max(mgmt_opnsense_drill_last_run_timestamp_seconds{job=\"mgmt-node\"}), \"loop\", \"OPNsense rebuild drill\", \"\", \"\") or label_replace(time() - max(mgmt_probe_last_run_timestamp{job=\"mgmt-node\",mode=\"belt\"}), \"loop\", \"belt / gate checks\", \"\", \"\")",
+     "refId": "B",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "loop",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time 1": true,
+       "Time 2": true,
+       "Value #A": true
+      },
+      "indexByName": {
+       "loop": 0,
+       "result": 1,
+       "Value #B": 2
+      },
+      "renameByName": {
+       "Value #B": "last run / last ok"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "result"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "ok": {
+            "color": "green",
+            "index": 0
+           },
+           "success": {
+            "color": "green",
+            "index": 1
+           },
+           "warn": {
+            "color": "orange",
+            "index": 2
+           },
+           "held": {
+            "color": "orange",
+            "index": 3
+           },
+           "failed": {
+            "color": "red",
+            "index": 4
+           },
+           "failure": {
+            "color": "red",
+            "index": 5
+           },
+           "error": {
+            "color": "red",
+            "index": 6
+           }
+          }
+         },
+         {
+          "type": "regex",
+          "options": {
+           "pattern": ".+ / .+",
+           "result": {
+            "color": "red",
+            "index": 7
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "last run / last ok"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 20,
+   "type": "table",
+   "title": "Box reads — node drift, failed reads, runner seed drift (empty = none)",
+   "description": "Everything the box's belts read that is off right now: mgmt_node_drift{node,axis} == 1 (reachable|registered = MgmtNodeMissing, labels|taints = MgmtNodeLiveStateDrift, schematic|ephemeral_disk = MgmtNodeInstallDrift), mgmt_node_read_failed (MgmtNodeReadFailing), the router reads (MgmtRouterDiskUnread, MgmtRouterFirmwareUnread), a declared ci-runner seed the VM does not run (MgmtRunnerSeedDrift), and a tofu apply that errored on a provider never exercised before (MgmtApplyErroredOnNewProvider). The alert named in `what` carries the dig.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 5,
+    "w": 24,
+    "x": 0,
+    "y": 65
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "label_replace(max by (node, axis) (mgmt_node_drift{job=\"mgmt-node\"} == 1), \"what\", \"drift: $1\", \"axis\", \"(.*)\") or label_replace(max by (node, axis) (mgmt_node_read_failed{job=\"mgmt-node\"} == 1), \"what\", \"read failing: $1\", \"axis\", \"(.*)\") or label_replace(max by (node) (mgmt_router_disk_read_ok{job=\"mgmt-node\"} == 0), \"what\", \"router disk unread\", \"\", \"\") or label_replace(max by (node) (mgmt_router_firmware_read_ok{job=\"mgmt-node\"} == 0), \"what\", \"router firmware unread\", \"\", \"\") or label_replace(label_replace(max by (vm) (mgmt_runner_seed_declared_info{job=\"mgmt-node\"} == 1 unless on (vm, sha256) ci_runner_seed_info == 1), \"node\", \"$1\", \"vm\", \"(.*)\"), \"what\", \"runner seed drift\", \"\", \"\") or label_replace(max(mgmt_apply_errored_unexercised{job=\"mgmt-node\"} == 1), \"what\", \"tofu apply errored on a new provider\", \"\", \"\")",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Value": true,
+       "axis": true,
+       "vm": true
+      },
+      "indexByName": {
+       "node": 0,
+       "what": 1
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     },
+     "noValue": "no drift, every read ok"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "what"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 21,
+   "type": "row",
+   "title": "History — the upgrade alerts",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 70
+   },
+   "panels": []
+  },
+  {
+   "id": 22,
+   "type": "state-timeline",
+   "title": "Upgrade alerts (ALERTS, firing = red, pending = orange)",
+   "description": "max by (alertname) (ALERTS{alertname=~\"Mgmt.*|UpgradeLease.*|LonghornVolumesOnOldEngine|LonghornEngineMoveStalled|VersionSet.*|ImagePinDrift\"}) — firing 2, pending 1.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 24,
+    "x": 0,
+    "y": 71
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (alertname) (ALERTS{alertname=~\"Mgmt.*|UpgradeLease.*|LonghornVolumesOnOldEngine|LonghornEngineMoveStalled|VersionSet.*|ImagePinDrift\",alertstate=\"firing\"}) * 2 or max by (alertname) (ALERTS{alertname=~\"Mgmt.*|UpgradeLease.*|LonghornVolumesOnOldEngine|LonghornEngineMoveStalled|VersionSet.*|ImagePinDrift\",alertstate=\"pending\"})",
+     "refId": "A",
+     "legendFormat": "{{alertname}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "options": {
+    "showValue": "never",
+    "mergeValues": true,
+    "alignValue": "left",
+    "rowHeight": 0.85,
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "custom": {
+      "fillOpacity": 80,
+      "lineWidth": 0
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "pending",
+         "color": "orange",
+         "index": 0
+        },
+        "2": {
+         "text": "firing",
+         "color": "red",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "transparent",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  }
+ ]
+}
