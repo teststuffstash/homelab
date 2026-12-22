@@ -46,6 +46,11 @@ reads:
     auth: "token"
     recorded_at: "2026-12-22T21:45:49Z"
     recorder_commit: "ce61bd0e5ee781afe97bcfa1cb5df487ae56538f"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/2c9b66f3a1925d96de3a8823e93e04d83443d752/status"]
+    file: "api.commits.2c9b66f3a1925d96de3a8823e93e04d83443d752.status.json"
+    auth: "token"
+    recorded_at: "2026-12-22T23:48:26Z"
+    recorder_commit: "02c9ebabb0c3e3de6f7871570b67e5cbab5fce96"
 writes:
   - op: "create-comment"
     method: "POST"

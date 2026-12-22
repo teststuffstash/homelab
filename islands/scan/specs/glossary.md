@@ -56,8 +56,8 @@ a closed issue) that no live pod, open PR or merged PR backs, persisted past `C4
 ## state fingerprint
 
 The hash of the PR state a clause's ride will read — `head`, `reviewDecision`, every check's
-conclusion, the newest verdict time (`STATE_FP_JQ`; the `ci-red` variant folds each check's
-`startedAt`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
+conclusion, the newest verdict time (`STATE_FP_JQ`; the clauses that fold each check's
+`startedAt` are `ci-red` and `assembly-ci-red`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
 condition holds over an unchanged fingerprint emits a report line, not a unit
 ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce)).
 
