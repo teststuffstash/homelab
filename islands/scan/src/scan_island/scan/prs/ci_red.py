@@ -4,7 +4,7 @@
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order (the worker App's author,
 armed, a head that does not start with `goal/`, none of `LEFT_OUT`) whose head is red (the `unarmed-major` entry's red), one line:
-`unit ci-red|<repo>|pr-<n> <base>`, or in its place a `report ci-red-blocked|…-session-in-flight|…-worker-live|…-source-blocked|…-blocked-on` hold line (the other PR entries' holds). A pull request out of scope gets no line and no read. A read that fails prints
+`unit ci-red|<repo>|pr-<n> <base>`, or in its place a `report ci-red-blocked|…-session-in-flight|…-worker-live|…-source-blocked|…-blocked-on` hold line (the other PR entries' holds), or `report ci-red-rounds-exhausted <repo>#<n>` once the comments hold five completed rounds. A pull request out of scope gets no line and no read. A read that fails prints
 `UNREADABLE: …` on standard error and the exit is 4. Writes nothing to GitHub.
 """
 
@@ -19,10 +19,11 @@ from ... import gh, review_reflex
 from ...strict import lacking
 from ...updater import LIST_FIELDS
 from ..__main__ import read_facts
-from . import currency, marker, source
+from . import currency, marker, noop, source
 from .unarmed_major import red
 
 NAME = "ci-red"
+ROUNDS_MAX = 5
 LEFT_OUT = {"major", "major/awaiting-human", "agent/error", "agent/arbitrate"}
 
 
@@ -47,7 +48,13 @@ def decide(repo: str, pr: dict, facts: dict) -> str | None:
     line = source.hold(repo, n, NAME, facts)
     if line:
         return line
-    return marker.hold(repo, n, NAME, marker.read(repo, n)) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
+    comments = marker.read(repo, n)
+    line = marker.hold(repo, n, NAME, comments)
+    if line:
+        return line
+    if noop.rounds(comments) >= ROUNDS_MAX:
+        return f"report {NAME}-rounds-exhausted {repo}#{n}"
+    return f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
 
 def main(argv: list[str]) -> int:
