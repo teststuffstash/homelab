@@ -1,6 +1,8 @@
 # pop-os' node-exporter over mutual TLS (kustomization.yaml has the trust contract). Own job, like
-# ci-runner-node / mgmt-node: no stock node rule selects it, and no alert reads it — a laptop that
-# sleeps and roams is down by design. `release` label: the chart's scrapeConfigSelector.
+# ci-runner-node / mgmt-node: no stock node rule selects it, and no alert reads its up-ness — a laptop
+# that sleeps and roams is down by design. One series feeds an alert: the textfile sample
+# jail_image_built_timestamp_seconds (the jail image's claude-code, version-sets/prometheusrule.yaml),
+# read through a 30 d last_over_time so sleep does not drop it. `release` label: the chart's scrapeConfigSelector.
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: ScrapeConfig
 metadata:
