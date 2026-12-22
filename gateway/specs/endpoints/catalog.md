@@ -43,7 +43,7 @@ answer 200 (no snapshot = empty rows, never an error) and carry no credential, l
 | [GW-CATALOG-GO-PARSE](#gw-catalog-go-parse) | `output` (the view, its model rows), `$defs.config_snapshot.models[].dialect`, `$defs.docs_snapshot` (`plans`, `plan_fees`, `peak_*`, `window_shares`); the policy's `rails.opencode.plan` and the vendor facts a policy may no longer hold | — (the loader refuses a policy without a plan, or carrying a vendor fact) | v0 — split from GW-CATALOG-GO 2026-11-06 ⚖: what the two reads SAY (the dialect, the limits, the fees, the cost rows, the view's shape) and the policy's plan declaration |
 | [GW-CATALOG-OR](#gw-catalog-or) | `openrouter_output`, `$defs.openrouter_snapshot`, `$defs.catalog_block`; metrics `families.gateway_openrouter_catalog_*` | — | v0 — the registry (ranking ∩ benched → endpoints per candidate, the persisted snapshot, the view with its `pinnable` / `floor` verdict per harness — homelab#2791, the families, the stale alert) |
 | [GW-CATALOG-OR-CANARY](#gw-catalog-or-canary) | `$defs.canary_block`, `$defs.cell_state`, `openrouter_output.canary`, `openrouter_output.models[].endpoints[].state`; sessions.schema.json `post.input.canary` + the defer reasons `canary-budget`, `canary-not-due`; metrics `families.gateway_openrouter_cells`, `gateway_canary_*` | — (`not-in-catalog` / `canary-not-due` / `canary-budget` are defers, never HTTP errors) | v0 — split from GW-CATALOG-OR 2026-11-06 ⚖: the entry canary and its cap; the canary RIDE's launcher is the jail's `gateway/scripts/canary-entrants.sh` (`⚑ gap` rows below: no in-cluster trigger, the Go rail's canary); a 429'd canary is NO verdict — the cell backs off exponentially, the admission is not consumed, the walk moves on (operator ruling 2026-10-22, homelab#2775 closed) |
-| [GW-MODEL-TIERS](#gw-model-tiers) | `tiers_output` (`GET /catalog/tiers`, the runtime derivation — [§The derivation at a refresh](#the-derivation-at-a-refresh)), `$defs.derived_tier`, `$defs.candidate_row` (the evidence the derivation assembles from the store), `$defs.tiers_block` (the policy's `tiers`, incl. `cost` — the only numbers git keeps), `$defs.manual_benchmarks` (the optional `GATEWAY_BENCHMARKS_MANUAL` file), `$defs.price_basis`, `$defs.rides`; `output.pricing` (the Go price on `GET /catalog/opencode`); metrics `families.gateway_tier_evidence_age_seconds` | — (the loader refuses a malformed `tiers` block; the derivation refuses a malformed manual benchmark file whole and runs without it) | v0 — the derivation by COST PER CLEAN RIDE, run by the gateway at each good catalog refresh over its own store and shown on `GET /catalog/tiers` (homelab#3307), the lists the admission walks (homelab#3308) (the openrouter model's selected endpoint, the Go plan's discounted price, the cell's clean-ride rate), the evidence age and its staleness alert, undecided tiers keeping their last derived list; no committed snapshot (homelab#3309); `⚑ gap (2026-10-18, PR #2716 → work #2977)`: no price for the subscription rail (score ascending is the proxy), the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured (the "⚑ gap" rows below) |
+| [GW-MODEL-TIERS](#gw-model-tiers) | `tiers_output` (`GET /catalog/tiers`, the runtime derivation — [§The derivation at a refresh](#the-derivation-at-a-refresh)), `$defs.derived_tier`, `$defs.candidate_row` (the evidence the derivation assembles from the store), `$defs.tiers_block` (the policy's `tiers`, incl. `cost` — the only numbers git keeps), `$defs.manual_benchmarks` (the optional `GATEWAY_BENCHMARKS_MANUAL` file), `$defs.price_basis`, `$defs.rides`; `output.pricing` (the Go price on `GET /catalog/opencode`); metrics `families.gateway_tier_evidence_age_seconds` | — (the loader refuses a malformed `tiers` block; the derivation refuses a malformed manual benchmark file whole and runs without it) | v0 — the derivation by COST PER CLEAN RIDE, run by the gateway at each good catalog refresh over its own store and shown on `GET /catalog/tiers` (homelab#3307), the lists the admission walks (homelab#3308) (the openrouter model's selected endpoint, the Go plan's discounted price, the cell's clean-ride rate), the evidence age and its staleness alert, undecided tiers keeping their last derived list; no committed snapshot (homelab#3309); `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured (the "⚑ gap" rows below) |
 | [GW-RAIL-CHOICE](#gw-rail-choice) | sessions.schema.json `$defs.rail_choice` (the dispatch answer's `rail_choice`); metrics `families.gateway_rail_choice_total`; `$defs.rides` (the cell's clean-ride evidence the choice reads) | — | v0 — split from GW-MODEL-TIERS 2026-11-06 ⚖: the admission's rail choice between a model's twin cells on two rails (homelab#2743); `⚑ gap (2026-10-20, homelab#2743)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior (the "⚑ gap" row below) |
 
 ## Flow overview
@@ -98,7 +98,7 @@ Every requirement of this page, in reading order; the section flowcharts below l
 | [GW-CATALOG-GO-PARSE](#gw-catalog-go-parse) | the Go catalog | |
 | [GW-CATALOG-OR](#gw-catalog-or) | the OpenRouter catalog | — |
 | [GW-CATALOG-OR-CANARY](#gw-catalog-or-canary) | the OpenRouter catalog | `⚑ gap` rows below: no in-cluster canary trigger, the Go rail's canary |
-| [GW-MODEL-TIERS](#gw-model-tiers) | the tier evidence | `⚑ gap (2026-10-18, PR #2716 → work #2977)`: no price for the subscription rail, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured |
+| [GW-MODEL-TIERS](#gw-model-tiers) | the tier evidence | `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured |
 | [GW-RAIL-CHOICE](#gw-rail-choice) | the tier evidence | `⚑ gap (2026-10-20, homelab#2743)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior |
 
 ## The Go catalog — the opencode rail's vendor facts (`GW-CATALOG-GO`, `GW-CATALOG-GO-PARSE`)
@@ -148,7 +148,7 @@ each with its own snapshot:
   `tiers[]` row with its `tier: {type: context, size}` as the rate above that many tokens; the
   legacy `context_over_200k` spelling is not read, and alone it is a shape the parser does not
   know) and the **dialect** — the wire the model is served on, read from the per-model `provider`
-  override ([GW-CATALOG-GO-PARSE §The model's dialect](#the-models-dialect)). A row whose `status`
+  override ([GW-CATALOG-GO-PARSE §The model's dialect](#the-models-dialect)). From the same answer the leg keeps the **subscription list prices**: per id of `anthropic.models` and `openai.models`, `cost.input` and `cost.output` ($ per 1M tokens), into the config snapshot's `list_prices` ([GW-MODEL-TIERS](#gw-model-tiers) prices the subscription rails' candidates from them). ⚖ They are not the Go listing. They are never listed, never a Go model, and count toward neither the source's model count nor the half rule. A provider object that is absent, or a row whose `input` or `output` is not a number, keeps no price for that provider or that id, and the refresh's outcome is the Go listing's alone. ⚖ A row's `status` is not read for a price: the policy names the subscription candidates, not the registry. A row whose `status`
   is `deprecated` is not listed — the vendor's loader (`plugin/models-dev.ts`) drops it before any
   overlay. Then the **console read**: `GET https://opencode.ai/console/api/v2/config`, the
   console's V2 config, which any Go key can read — since 2026-10-20 it carries the WORKSPACE'S
@@ -250,6 +250,17 @@ none), `; above N:` the tier above N tokens; `config-reprices` = for `claude-hai
 |---|---|---|---|---|---|---|---|
 | a cost or limit override wins | config-reprices | claude-haiku-5-5 | claude-haiku | true | 0.2 / 1 / 0.02 / 0.25; above 200000: 1 / 5 / 0.1 / 1.25 | 200000 | 128000 |
 | a console-only row's fields are the override's ⚖ | config-adds | deepseek-v4-flash | deepseek-flash | true | 0.14 / 0.28 / 0.028 / — | 1000000 | 384000 |
+
+#### The subscription list prices
+
+Legend: `catalog` = what models.dev answers: `catalog-ok`, or an edit to it (`anthropic dropped` = no `anthropic` object; `x = v` sets a field of `anthropic.models.claude-opus-5-6`); `list_price?` = the config snapshot's `list_prices` entry for the id the cell names, as `in / out` (`none` = no entry); `outcome?` / `models?` as above.
+
+| description | catalog | outcome? | models? | list_price? |
+|---|---|---|---|---|
+| a good fetch keeps a subscription model's list price ⚖ | catalog-ok | ok | 5 | anthropic claude-opus-5-6: 4 / 20 |
+| a codex model's list price is the openai provider's | catalog-ok | ok | 5 | openai gpt-6.3-astra: 8 / 40 |
+| no anthropic provider: the Go listing lands, no anthropic price is kept ⚖ | anthropic dropped | ok | 5 | anthropic claude-opus-5-6: none |
+| a price that is not a number keeps no price for that id, the Go listing lands ⚖ | cost.output = "20" | ok | 5 | anthropic claude-opus-5-6: none |
 
 #### A failed read keeps the last good
 
@@ -1132,7 +1143,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
   (`GET /catalog/openrouter` `selected`: after the floors and the entry canary,
   [§Selection](openai-chat.md#selection--the-gateways-own-evidence-never-exacto); **null until a
   cell passed the canary — never the headline**), the Go model's
-  [Go price](../glossary.md#go-price) (`GET /catalog/opencode` `pricing`) — its clean-ride
+  [Go price](../glossary.md#go-price) (`GET /catalog/opencode` `pricing`), the subscription model's **list price** (basis `list` — [§The list price](#the-list-price)) — its clean-ride
   evidence (`rides`: the cell's clean and judged rides from the outcome store, and the prior) and
   its Go monthly limit (`$defs.candidate_row`). The derivation's age is
   `gateway_tier_evidence_age_seconds` ([§The evidence age](#the-evidence-age)), and
@@ -1160,7 +1171,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
   `join_aa_id`, `same_model`, `cost_per_clean_ride`, `undecided`, `unscored`), run by the gateway
   at each good catalog refresh ([§The derivation at a refresh](#the-derivation-at-a-refresh)); the
   last good derivation is kept and is the list the admission walks. A list is ordered by cost per
-  clean ride; ties break by input price, then score descending, then id. ⚖ A subscription rail (`PRICELESS_RAILS` = `anthropic`, `codex`) has no price: every benched candidate with a value on the score axis is in its pool unpriced, and each of its lists is ordered by score ascending — the cost proxy — then id, under the same bands and cap. ⚖ A tier whose derivation is
+  clean ride; ties break by input price, then score descending, then id. ⚖ A subscription rail (`anthropic`, `codex`) is priced at the vendor's list price and ordered like every other rail, by cost per clean ride ([§The list price](#the-list-price)). A candidate with no list price is unpriced and in no list, as on every priced rail. ⚖ A tier whose derivation is
   **empty** — no benched, priced candidate reaches its band (the openrouter rail before its first
   eligible cell) — is **undecided**: its last derived list stands and the view names it. ⚖ A
   benched candidate with **no value on the score axis** — the feed scores a row on some axes and
@@ -1192,6 +1203,8 @@ the draw is the gateway's own ledger at the catalog's list rates, the window dra
 ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)); the model's
 windows stay the gate — a window at its threshold holds the cell whatever its price. Shown on
 `GET /catalog/opencode` `pricing` (`output.pricing`), read by the derivation and the rail choice.
+
+**The list price** ⚖ (the operator's design of 2026-12-21, homelab#2977 part C). A subscription's fee buys no listed allowance to divide, so its candidate is priced at its vendor's LIST price. That price is read from the `list_prices` the Go leg keeps from models.dev ([GW-CATALOG-GO](#gw-catalog-go)), and shown with basis `list`. The join is a rule, never a table: the candidate's AA id `<vendor>/<model>` names the models.dev provider `<vendor>`. The id is `<model>` as it is, or else `<model>` with every `.` read as `-`. One match prices the candidate; none leaves it unpriced. `out_price` / `in_price` = the row's `output` / `input`. ⚖ Cache reads cost nothing on a subscription rail, the design's reading of the vendor's window, and no term of the cost per clean ride reads a cache price. ⚖ The clean-rate prior is 1.0, as on the Go rail: one vendor, no endpoint uptime. ⚖ The list price orders the subscription rail's own lists and nothing else. A subscription cell is never a priced twin, so [GW-RAIL-CHOICE](#gw-rail-choice) prices the Go and openrouter cells only (a list dollar on a subscription is not a dollar spent, the design's F5: unverified — expected, no row drives a codex twin). Not built: a per-model multiplier on top of the list price. The design measures it at the seat from a week of usage-scope readings ([GW-METRICS](metrics.md#the-usage-scopes-are-read)).
 
 **World:** the hand-written cells and rails each table names (no gateway, no upstream) for the
 arithmetic; [`policy-default` · `openrouter-endpoints`](../worlds/README.md#the-openrouter-endpoints-world)
@@ -1238,13 +1251,25 @@ Legend: as §The Go price; `fee?` = `pricing.fee_usd_month` (the plan fee, $/mon
 |---|---|---|---|---|
 | the price shows on GET /catalog/opencode ⚖ | nothing | 10 | 0 | out 0.075, in 0.01875, discount 0.125, basis promise, rides 0 / 0 |
 
+#### The list price
+
+Legend: `list_prices` = the config snapshot's (`the world's` = `catalog-ok`'s: anthropic `claude-opus-5-6` 4 / 20, `claude-fable-5-2` 8 / 40; openai `gpt-6.3-astra` 8 / 40; `none` = no config snapshot); `aa_id` = the candidate's joined AA row; `price?` / `in?` / `basis?` = its candidate row's `out_price`, `in_price`, `price_basis` (`none` = null); `rides` 0 / 0 and the prior 1.0 throughout.
+
+| description | rail | policy_id | aa_id | list_prices | price? | in? | basis? |
+|---|---|---|---|---|---|---|---|
+| a subscription candidate is priced at its list price ⚖ | anthropic | claude/opus | anthropic/claude-opus-5.6 | the world's | 20 | 4 | list |
+| a dotted version joins the dashed registry id ⚖ | anthropic | claude/fable | anthropic/claude-fable-5.2 | the world's | 40 | 8 | list |
+| a codex candidate is priced at the openai provider's list price | codex | codex/gpt-6.3-astra | openai/gpt-6.3-astra | the world's | 40 | 8 | list |
+| an id the registry does not list is unpriced, and so in no list ⚖ | anthropic | claude/haiku | anthropic/claude-haiku-5.5 | the world's | none | none | none |
+| no config snapshot: every subscription candidate is unpriced | anthropic | claude/opus | anthropic/claude-opus-5.6 | none | none | none | none |
+
 #### The bands, on a hand-written rail
 
 Legend: `rail` = a hand-written rail — `fx` (priced; `fx/top` 50 · out 2.0 / in 0.5, `fx/near` 46 ·
 1.0 / 0.2, `fx/mid` 40 · 0.5 / 0.1, `fx/low` 26 · 0.1 / 0.05, `fx/far` 20 · 0.05 / 0.01, `fx/none`
 unbenched · 0 / 0; under `score: coding` `top` 10, `near` 60, `mid` 55, `low` 50, `far` 5), `fxt`
 (`fxt/a` 40 · 0.5 / 0.2, `fxt/b` 44 · 0.5 / 0.1, `fxt/c` 44 · 0.5 / 0.2), `anthropic` (`claude/fx-a`
-40, `claude/fx-b` 55, `claude/fx-c` 60, no prices), `fx + fx/mid rides 2 / 6` (fx with `fx/mid` at
+40 · out 5 / in 1, `claude/fx-b` 55 · 40 / 8, `claude/fx-c` 60 · 20 / 4, list prices), `fx + fx/mid rides 2 / 6` (fx with `fx/mid` at
 two clean of six judged rides); bands 0.9 / 0.75 / 0.5, cap 3, `tiers.cost` 0.01 · 0 · 5 and prior 1 throughout;
 under `intelligence` fx's top is 50 → heavy ≥ 45, standard ≥ 37.5, light ≥ 25. `list?` = the
 derived list of `tier` (several tiers: their lists in that order, `·`-separated).
@@ -1256,7 +1281,7 @@ derived list of `tier` (several tiers: their lists in that order, `·`-separated
 | light = within 0.50, the cap drops the 4th by price ⚖ | fx | intelligence | light | fx/low, fx/mid, fx/near |
 | a price tie breaks by input price, then score, then id ⚖ | fxt | intelligence | heavy | fxt/b, fxt/c, fxt/a |
 | the axis is the policy's: the same rail under `score: coding` | fx | coding | heavy | fx/mid, fx/near |
-| the subscription rail orders by score ascending ⚖ | anthropic | intelligence | light · standard · heavy | claude/fx-a, claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c |
+| the subscription rail is priced at list: cheapest per clean ride first ⚖ | anthropic | intelligence | light · standard · heavy | claude/fx-a, claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b |
 | a measured clean rate reorders a list ⚖ | fx + fx/mid rides 2 / 6 | intelligence | standard | fx/near, fx/mid, fx/top |
 
 #### Which tiers hold a candidate
@@ -1397,7 +1422,7 @@ provider) or unpriced — never the headline, never the old proxy's table; anthr
 the ids of the policy's `rails.<rail>.models` lists (the gateway adds no upstream read on a
 subscription credential; the codex candidate rule — the ENROLLED account's model evidence, 2026-10-29
 the newest of each family, [the spike §Account model evidence](../../../docs/spikes/codex-subscription-rail.md#account-model-evidence--2026-10-29-homelab3016)
-— stays #3145's), unpriced, a codex id joined to the AA row by tail (`codex/gpt-6-astra` ↔
+— stays #3145's), at their list price ([§The list price](#the-list-price)), a codex id joined to the AA row by tail (`codex/gpt-6-astra` ↔
 `openai/gpt-6-astra`). **The score axis** ⚖ is `intelligence` (operator ruling
 2026-10-18) and stays the knob whatever the feed covers: the feed does not score every row on it.
 Read on the 2026-11-08 pull (the snapshot of 2026-11-11): 46 of the 54 benched candidate rows carry
@@ -1425,10 +1450,10 @@ on; `violations?` = the ids or lists that break the invariant (`none`).
 | the score is the Artificial Analysis intelligence index ⚖ | every id of a derived list carries `intelligence`; a benched row without it is in no list and is named by `unscored` | tiers.score: intelligence | none |
 | a tier is a band of the rail's best ⚖ | within a rail, every id of a derived list scores ≥ its band × the rail's top score | tiers.bands | none |
 | each list is cheapest per clean ride first, capped ⚖ | every priced-rail list has ≤ cap ids with non-decreasing cost per clean ride | tiers.cap | none |
-| the subscription rail has no price: score ascending is its cost proxy ⚖ | every anthropic and codex row is unpriced and each of their lists is strictly score-ascending | PRICELESS_RAILS | none |
+| the subscription rail is priced at list ⚖ | every anthropic and codex row with a price carries basis `list`, and each of their lists has non-decreasing cost per clean ride | the list price | none |
 | the candidates per rail ⚖ | every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; anthropic and codex = the policy's ids; opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin | the sources | none |
 | the join to the AA row is a rule, not a table ⚖ | every evidence row's `aa_id` is what `join_aa_id` returns over the store's benched ids | the rule | none |
-| unbenched never tiers ⚖ | no id in a derived list has a null `aa_id`, nor a null price on a priced rail | derive | none |
+| unbenched never tiers ⚖ | no id in a derived list has a null `aa_id`, nor a null price | derive | none |
 
 #### The deployed policy
 
@@ -1590,7 +1615,7 @@ derived heavy list with the score behind each id; `manual?` = the view's `manual
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: no price for the subscription rail | the `anthropic` and `codex` rails | score ascending as the cost proxy | a subscription's marginal cost per model is not a per-token price and the subscription's fee buys no listed allowance to divide (the Go rail's derivation needs one); the gateway has no ledger for it (the cost ledger is a gap on [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit)) |
+| ⚑ gap: a list dollar is not a window dollar | the `anthropic` and `codex` rails | ordered at the list price | the vendor's window burns faster per list dollar on some models (the design's F5: Fable about 1.6–1.9× Opus); no per-model multiplier is built — the seat measures it from a week of usage-scope readings (#2977) |
 | ⚑ gap: coding / agentic unused | `tiers.score: coding` | loads and derives — but most new rows carry null there (the ruling) | AA's task indices have no coverage on the newest models; revisit when they do. Since the 2026-11-08 pull the hole runs both ways: a previous-generation row carries `coding` / `agentic` and no `intelligence`, and so tiers nowhere (8 benched candidates, the ruling) — no single axis covers every benched row, and nothing combines them |
 | ⚑ gap: a Go-only id spelling joins nothing | `gemini-4-argon-contributor`, `muse-spark-1.3-contributor`, `hy3`, `hy4-preview`, `qwen3.8-flash`, `space-bunny` | unbenched (9 of 29 listed Go models) | the vendor's `-contributor` / `-preview` suffixes and bare family ids have no AA spelling; a per-id alias would be a table, which the ruling forbids |
 | ⚑ gap: the strike overhead is unmeasured | a failed ride | `tiers.cost.strike_overhead_usd` 0: the order is price over clean rate | the reviewer round + the coordinator re-entry a failed ride costs ride the subscription (no per-token price) — the term has a home and no measurement |

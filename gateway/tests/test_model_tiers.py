@@ -17,6 +17,7 @@ import math
 
 import pytest
 
+from agent_gateway.catalog import parse_list_prices
 from agent_gateway.config import CostPolicy, Policy, PolicyError, TiersPolicy
 from agent_gateway.tiers import (
     ManualError,
@@ -33,6 +34,7 @@ from agent_gateway.tierview import TierDerivation
 
 from ._catalog_rows import joined, listed, num, verdict
 from .conftest import (
+    GO_CATALOG_FIXTURES,
     ISLAND,
     POLICY_FIXTURE,
     attach_json,
@@ -73,7 +75,7 @@ FX = {
     "fx/none": _row(None, 0.0, 0.0, aa=False),
 }
 FXT = {"fxt/a": _row(40, 0.5, 0.2), "fxt/b": _row(44, 0.5, 0.1), "fxt/c": _row(44, 0.5, 0.2)}
-SUB = {"claude/fx-a": _row(40), "claude/fx-b": _row(55), "claude/fx-c": _row(60)}
+SUB = {"claude/fx-a": _row(40, 5, 1), "claude/fx-b": _row(55, 40, 8), "claude/fx-c": _row(60, 20, 4)}
 RAILS = {
     "fx": ("fx", FX),
     "fxt": ("fxt", FXT),
@@ -199,8 +201,8 @@ BAND_ROWS = [
     pytest.param("fxt", "intelligence", "heavy", "fxt/b, fxt/c, fxt/a", id="a price tie breaks by input price, then score, then id ⚖"),
     pytest.param("fx", "coding", "heavy", "fx/mid, fx/near", id="the axis is the policy's: the same rail under `score: coding`"),
     pytest.param("anthropic", "intelligence", "light · standard · heavy",
-                 "claude/fx-a, claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c",
-                 id="the subscription rail orders by score ascending ⚖"),
+                 "claude/fx-a, claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b",
+                 id="the subscription rail is priced at list: cheapest per clean ride first ⚖"),
     pytest.param("fx + fx/mid rides 2 / 6", "intelligence", "standard", "fx/near, fx/mid, fx/top", id="a measured clean rate reorders a list ⚖"),
 ]
 
@@ -219,6 +221,49 @@ def test_bands(rail, score, tier, expected_list):
     got = " · ".join(joined(lists[name][t]) for t in tier.split(" · "))
     verdict(f"list = {expected_list}", expected_list={"expected": expected_list, "actual": got},
             rail={"actual": rail}, score={"actual": score}, tier={"actual": tier})
+
+
+# ── The list price ───────────────────────────────────────────────────────────────────────────
+# the world's list prices = what the Go leg keeps from `catalog-ok` (tests/fixtures/go-catalog/models-dev.json)
+WORLD_LIST_PRICES = parse_list_prices(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
+AA_ROWS = ("anthropic/claude-opus-5.6", "anthropic/claude-fable-5.2", "anthropic/claude-haiku-5.5", "openai/gpt-6.3-astra")
+LIST_ROWS = [
+    pytest.param("anthropic", "claude/opus", "anthropic/claude-opus-5.6", "the world's", "20", "4", "list",
+                 id="a subscription candidate is priced at its list price ⚖"),
+    pytest.param("anthropic", "claude/fable", "anthropic/claude-fable-5.2", "the world's", "40", "8", "list",
+                 id="a dotted version joins the dashed registry id ⚖"),
+    pytest.param("codex", "codex/gpt-6.3-astra", "openai/gpt-6.3-astra", "the world's", "40", "8", "list",
+                 id="a codex candidate is priced at the openai provider's list price"),
+    pytest.param("anthropic", "claude/haiku", "anthropic/claude-haiku-5.5", "the world's", "none", "none", "none",
+                 id="an id the registry does not list is unpriced, and so in no list ⚖"),
+    pytest.param("anthropic", "claude/opus", "anthropic/claude-opus-5.6", "none", "none", "none", "none",
+                 id="no config snapshot: every subscription candidate is unpriced"),
+]
+
+
+@pytest.mark.parametrize(("rail", "policy_id", "aa_id", "list_prices", "expected_price", "expected_in", "expected_basis"), LIST_ROWS,
+                         ids=[p.id for p in LIST_ROWS])
+def test_list_price(rail, policy_id, aa_id, list_prices, expected_price, expected_in, expected_basis):
+    world(note="hand-written AA rows; the Go catalog's list prices as `catalog-ok` keeps them")
+    prices = WORLD_LIST_PRICES if list_prices == "the world's" else None
+    capability = [[i, "artificial-analysis", 50, None, None, 1_800_000_000.0] for i in AA_ROWS]
+    with given(f"rail = {rail} · policy_id = {policy_id} · list_prices = {list_prices}"):
+        attach_json("list_prices", prices)
+    with when("build_snapshot(capability, …, list_prices) → the candidate's row, and derive over it"):
+        snap = build_snapshot(capability=capability, go_catalog={"models": {}, "sources": {"config": {"fetched_at": None}}}, openrouter_catalog={},
+                              anthropic_aliases=[policy_id] if rail == "anthropic" else [], codex_candidates=[policy_id] if rail == "codex" else [],
+                              snapshot_at="2027-01-15T08:00:00Z", list_prices=prices)
+        row = snap["rails"][rail][policy_id]
+        attach_json("snapshot row", row)
+        listed_in = {pid for ids in derive(snap, RULES)[rail].values() for pid in ids}
+    cell = lambda v: "none" if v is None else num(v)  # noqa: E731
+    verdict(f"aa_id = {aa_id} · price = {expected_price} · in = {expected_in} · basis = {expected_basis}",
+            expected_aa_id={"expected": aa_id, "actual": row["aa_id"]},
+            expected_price={"expected": expected_price, "actual": cell(row["out_price"])},
+            expected_in={"expected": expected_in, "actual": cell(row["in_price"])},
+            expected_basis={"expected": expected_basis, "actual": row["price_basis"] or "none"},
+            rail={"actual": rail}, policy_id={"actual": policy_id}, list_prices={"actual": list_prices})
+    assert (policy_id in listed_in) == (expected_basis == "list"), "a candidate with no list price is in no list"
 
 
 HOLD_ROWS = [

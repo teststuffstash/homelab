@@ -67,13 +67,14 @@ class TierDerivation:
     """Runs `derive` over the store's evidence, keeps the last good result, serves the view."""
 
     def __init__(self, policy: Policy, store: Store, go_view: Callable[[], dict], or_view: Callable[[], dict] | None,
-                 clock, manual_path: str = ""):
+                 clock, manual_path: str = "", list_prices: Callable[[], dict | None] | None = None):
         self.policy = policy
         self.store = store
         self.go_view = go_view
         self.or_view = or_view
         self.clock = clock
         self.manual_path = manual_path
+        self.list_prices = list_prices  # the subscription list prices (GW-MODEL-TIERS §The list price); None = none read
         # GW-LEADER §A follower reads the leader's results: the derivation is the store's row, re-read whenever
         # its version moved — the leader derives at its refreshes, every replica's walk reads the result.
         self._cache = SnapshotCache(store, SOURCE, _parse_derivation, "tierview")
@@ -168,7 +169,8 @@ class TierDerivation:
             openrouter_catalog=orv,
             anthropic_aliases=self._subscription("anthropic"),
             codex_candidates=self._subscription("codex"),
-            snapshot_at=_iso(now) or "", manual=manual)
+            snapshot_at=_iso(now) or "", manual=manual,
+            list_prices=self.list_prices() if self.list_prices is not None else None)
         held = {r for r in RAILS if r not in self.policy.rails or (r == "opencode" and go_held)}
         snap["rails"] = {r: rows for r, rows in snap["rails"].items() if r not in held}
         lists = derive(snap, tiers)

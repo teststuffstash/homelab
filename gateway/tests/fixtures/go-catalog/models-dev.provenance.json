@@ -1,0 +1,9 @@
+{
+  "source": "go-models-dev",
+  "class": "public",
+  "url": "https://models.dev/api.json",
+  "sha256": "5ace3a707c69b4cf26f7d9e01d1c2390c13588ee296653b9064c350686eeb940",
+  "fetched_at": "2026-12-22T12:25:22Z",
+  "path": "anthropic, openai",
+  "note": "The `anthropic` and `openai` providers are cut (scripts/wire-quarry.py cut) from the gateway's wire record go-models-dev (GET /wire/go-models-dev, complete: true, 7408498 bytes) and trimmed to the ids the GW-CATALOG-GO and GW-MODEL-TIERS rows name: anthropic claude-opus-5-6, claude-fable-5-2; openai gpt-6.3-astra. The `opencode-go` provider is from the live answer of 2026-10-20."
+}
