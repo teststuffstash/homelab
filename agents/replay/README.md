@@ -628,6 +628,9 @@ is stale, so it cannot drift the way the prose register did.
 | `scan-guarded` | table | - | `agents/coordinator-scan.sh` | - |
 | `scan-lane-walk` | table | - | `agents/coordinator-scan.sh` | IL-T05 |
 | `scan-phase-marker/scan-phase-marker` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/fallback-board` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/new-member` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/read-sites` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-touches-footprint-hold/scan-touches-footprint-hold` | actions | - | `agents/touches-check.sh` | - |
 | `scan-wedge-alert/scan-wedge-alert` | suite | - | `-` | - |
 | `session-atomic-gate/session-atomic-gate` | actions | - | `agents/coordinator-session.sh` | - |
