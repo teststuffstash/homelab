@@ -53,13 +53,42 @@ graduated stack, each ring carrying the capacity ring's `source` and `rail` and 
 its resolved `{stack, loop_ns}` and `unit: -`, a repo-dumb unit ring resolves its repo to its graduated stack and rings it with the same `unit`, a
 ring already routed per-stack exits, and a stack that is not graduated is reported as served by
 no scan path, a warning that fires on every switchboard pass that reaches the fan-out of a full
-ring, not on a capacity ring (`coordinator-scan.sh` `switchboard` block, :1618). A starting full scan absorbs (deletes)
-every pending sibling `coordinate*` workflow in its namespace before listing GitHub (the
-`doorbell-collapse` block, ADR-106 (5)), so a burst of rings is one pass.
+ring, not on a capacity ring (`coordinator-scan.sh` `switchboard` block, :1618). A stack's `loop_ns` is `<stack>-agents`
+(`coordinator-scan.sh`, :1578). The switchboard reads no wake kind (it has had no cron since ADR-120, and a ring that sets
+no `source` reaches it with `source: ""`) and no subscription latch. A unit ring whose repo belongs to no graduated stack
+rings nothing and prints `report switchboard-unrouted <repo>`; a ring the double refuses prints
+`report switchboard-ring-refused <stack>`, the other stacks are still rung, and the exit is 0.
+
+A starting full scan absorbs (deletes) every pending sibling `coordinate*` workflow in its namespace before listing GitHub
+(the `doorbell-collapse` block, ADR-106 (5)), so a burst of rings is one pass. The collapse
+(`python -m scan_island.scan.wake.collapse <namespace> --self <workflow> [--unit <unit>]`) reads the label-selected list
+`get workflows -l workflows.argoproj.io/completed!=true` of its namespace, as the old member reads it, and from that list
+deletes each workflow whose name starts `coordinate`, that is not `--self` (the running scan's own workflow, which the
+caller passes), and whose phase is Pending or unset (unverified — expected to show in the `doorbell` comparison). A ring with no
+`unit`, or with `unit: -`, is a full scan and collapses; a ring with any other `unit` is a unit scan and collapses
+nothing. Its outputs are each delete it makes and one `report doorbell-collapse-deleted <ns> <workflow>` line per delete;
+an unreadable list deletes nothing and prints `report doorbell-collapse-unreadable <ns>`; a refused delete prints
+`report doorbell-collapse-refused <ns> <workflow>` and the other deletes are still made. It never reads GitHub, and exits 0
+in every case: the caller runs the pass whatever the collapse did.
 
 > **External:** MUST — [Argo Events · Sensor trigger parameters § `dataKey` with a static `value` fallback](https://argoproj.github.io/argo-events/tutorials/02-parameterization/) (page and anchor not read this session — verify during implementation) — a missing body key keeps the static default (`repo: all`, `unit: -`) — verify during implementation.
 
-**World:** the `doorbell` family's per-case worlds, `doorbell/<case>` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)): the pending workflow list and the `stacks.json` mirror are as the row's `ring` and `stacks` cells state them.
+**World:** recorded world `kube-workflows` ([worlds/README.md](worlds/README.md#recorded-kube-worlds)) for the collapse table, with the delete of a workflow as its declared write; for the switchboard rows, the stack file the row's `stacks` cell states and a double for the `POST /coordinate` ring that records each ring's body. Beside them, the `doorbell` family's per-case worlds, `doorbell/<case>` ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)), which the comparison runs: the pending workflow list and the `stacks.json` mirror are as the row's `ring` and `stacks` cells state them.
+
+#### What does the collapse delete?
+
+Legend: every row runs the collapse on `kube-workflows` (namespace `platform-agents`) with `--self coordinate-perstack-bhj9j`; the recorded list's not-completed `coordinate*` workflows are `coordinate-perstack-nk26h` (Pending), `coordinate-perstack-pm9cg` (Pending) and `coordinate-perstack-bhj9j` (Running); every other `coordinate*` workflow is labelled completed. No row makes a GitHub call; every row exits 0.
+
+| description | world | ring | fault | deletes? | lines? |
+|---|---|---|---|---|---|
+| collapse-deletes-pending | kube-workflows | no `unit` | none | `coordinate-perstack-nk26h`, `coordinate-perstack-pm9cg` | `report doorbell-collapse-deleted platform-agents coordinate-perstack-nk26h`, `… coordinate-perstack-pm9cg` |
+| dash-unit-is-full | kube-workflows | `unit: -` | none | `coordinate-perstack-nk26h`, `coordinate-perstack-pm9cg` | as `collapse-deletes-pending` |
+| self-kept | kube-workflows | no `unit`; `--self coordinate-perstack-nk26h` in place of the legend's | none | `coordinate-perstack-pm9cg` | `report doorbell-collapse-deleted platform-agents coordinate-perstack-pm9cg` |
+| unit-scan-no-collapse | kube-workflows | `unit: changes-requested\|homelab\|pr-3557` | none | none | none |
+| ⚖ collapse-list-unreadable | kube-workflows | no `unit` | the workflow list read fails | none | `report doorbell-collapse-unreadable platform-agents` |
+| ⚖ collapse-delete-refused | kube-workflows | no `unit` | the delete of `coordinate-perstack-nk26h` is refused | `coordinate-perstack-nk26h` (refused), `coordinate-perstack-pm9cg` | `report doorbell-collapse-refused platform-agents coordinate-perstack-nk26h`, `report doorbell-collapse-deleted platform-agents coordinate-perstack-pm9cg` |
+
+The collapse's live read is the label-selected list, not the unscoped list `kube-workflows` records. ⚖ Alternative: the unscoped read, rejected for its cost — an unscoped read returns the namespace's whole retained history, and 153 switchboard runs were OOMKilled on it (2026-09-05/06, `coordinator-scan.sh:1255-1262`, [the incident](../../../docs/incidents/2026-09-06-switchboard-oom-silent-failures.md)); in the tests the double applies the selector to the recorded list. ⚖ An unreadable list or a refused delete exits 0, not 4: the collapse only saves work, and exit 4 would stop the scan on a read that decides nothing it emits.
 
 #### What does a ring cause?
 
@@ -67,12 +96,16 @@ Legend: `—` in `stacks` means the row's outcome does not read the stack list.
 
 | description | world | ring | stacks | expect? |
 |---|---|---|---|---|
-| collapse | doorbell/collapse | full scan starting with pending sibling `coordinate*` workflows | — | the siblings deleted before the GitHub list |
+| collapse | kube-workflows | full scan starting with pending sibling `coordinate*` workflows | — | the siblings deleted, no GitHub call (the caller lists GitHub after) |
 | switchboard-capacity | doorbell/switchboard-capacity | `source: capacity`, `rail: go`, no `unit`, no `loop_ns` | `circles` graduated, `newborn` not | every graduated stack rung (`circles` only, with `source`, `rail`, `loop_ns`), no board scan, no no-scan-path warning |
 | ⚖ switchboard-fanout | doorbell/switchboard-fanout | repo-dumb full ring | `circles` graduated, `newborn` not | `circles` (the one graduated stack) rung into its namespace; a no-scan-path warning names `newborn` |
 | switchboard-routed | doorbell/switchboard-routed | a ring already carrying `loop_ns`, reaching a switchboard pass | — | exit, nothing rung |
-| switchboard-unit | doorbell/switchboard-unit | `unit: changes-requested\|<repo>\|pr-N`, no `loop_ns` | the ring's repo belongs to a graduated stack | the repo's stack rung with that unit |
-| fanout | doorbell/fanout | repo-dumb ring from a stack emitter: `{"repo": "all"}`, no `unit`, no `loop_ns`, edge-woken | `circles`, `sleep` graduated | each graduated stack rung with its resolved `{stack, loop_ns}` and `unit: -` |
+| switchboard-unit | doorbell/switchboard-unit | `unit: changes-requested\|<repo>\|pr-N`, no `loop_ns`, no `source` | `circles` graduated, owning the ring's repo | the repo's stack rung with that unit |
+| fanout | doorbell/fanout | repo-dumb ring from a stack emitter: `{"repo": "all"}`, no `unit`, no `loop_ns` | `circles`, `sleep` graduated | each graduated stack rung with its resolved `{stack, loop_ns}` and `unit: -` |
+| ⚖ switchboard-unit-unrouted | — | `unit: changes-requested\|elsewhere\|pr-1`, no `loop_ns`, no `source` | `circles` graduated, owning no repo `elsewhere` | nothing rung; `report switchboard-unrouted elsewhere`; exit 0 |
+| ⚖ switchboard-ring-refused | — | repo-dumb full ring, no `source` | `circles`, `sleep` graduated; the ring to `sleep` refused | `circles` rung with `{"stack": "circles", "loop_ns": "circles-agents", "unit": "-"}`; `report switchboard-ring-refused sleep`; exit 0 |
+
+`world` `—` means the row reads no recorded world, only the stack file its `stacks` cell states. ⚖ Row `switchboard-fanout`: the no-scan-path warning is printed for a full ring only; the alternative is the old member's warning on every ring, capacity rings included. ⚖ The switchboard reads no wake kind and no subscription latch: the alternative is the old member's edge gate (`dp_wake`, the scan workflow's `cron-workflow` label, `:1353-1360`), which guards a wake that no longer exists, and its latch pick, a read the redrawn contract drops (#4559, row 2). ⚖ Row `switchboard-unit-unrouted` rings nothing; the alternative rings the platform stack. ⚖ Row `switchboard-ring-refused` exits 0, the old member's choice (`:1584`, "RING FAILED", return 0); the alternative exits non-zero so the caller sees a lost edge. Sources: the `doorbell` family's `rows.psv` and `expected/*.txt`.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -84,24 +117,33 @@ Legend: `—` in `stacks` means the row's outcome does not read the stack list.
 
 A ring whose emitter already knows its unit (a reviewer verdict computes
 `changes-requested|<repo>|pr-N` in script code) skips the multi-repo sweep: the scan re-validates
-that one item — breaker label, capacity, WIP, the item session belt, a goal-head PR's FU-143
-exclusion, a `blocked-on:` marker — and any doubt returns to the full scan without a fast-path dispatch, so the compound is
-only ever cheaper, never weaker. A `coordinator-<repo>-pr-<n>` session pod already Running for the
-item is not doubt but the item's in-flight work: the fast path holds the unit, dispatching nothing
-and not falling through to the full scan (FU-146) (`fast_unit_dispatch`, the `unit-fast-path` block, :1659). A session-pod probe that fails is doubt: the unit returns to the full scan. The
-v1 whitelist is `changes-requested`, plus the goal clauses (`doorbell/goal-fast-path`). A whitelisted unit whose re-validation finds no doubt dispatches on the fast path; in the table below, every re-validated condition a row's state does not name passes.
+that one item — the pull request is open, its review decision is still CHANGES_REQUESTED, its head is not `goal/**` (FU-143), its author is the worker App, it carries no breaker label (`agent/blocked`, `agent/error`), the repository's WIP ceiling does not hold, the item session belt, the pull request's source issue, and a `blocked-on:` marker — and any doubt returns to the full scan without a fast-path dispatch, so the compound is
+only ever cheaper, never weaker. ⚖ Every doubt falls through and none settles; the alternative is the old member, which settles the breaker, WIP, `blocked-on`, source and verdict cases with no full scan. ⚖ Capacity is not re-validated: the rail probe leaves the contract (#4559, row 2); the alternative keeps "capacity" in this prose with no component that checks it.
 
-**World:** per-case recorded PR views, one family world per row ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)); the two `session-belt` rows add the answer of the item session pod probe. Each is as the row's `unit ring state` cell states it.
+The fast path prints one line and exits 0, and makes no full scan. ⚖ The lines are the island's own (the old member's are compared, not copied). A dispatch prints `spawn changes-requested|<repo>|pr-<n> <base>`. A hold prints `report fast-path-held <owner/repo>#<n> item=pr-<n>`: a `coordinator-<repo>-pr-<n>` session pod already Running for the
+item is not doubt but the item's in-flight work, so the fast path dispatches nothing and does not fall through to the full scan (FU-146). A fall-through prints `report fast-path-fallthrough <owner/repo>#<n> <doubt>`, and the caller runs the full pass. The doubts, with their tokens: `author` (the author is not the worker App), `breaker` (`agent/blocked` or `agent/error` on the pull request), `wip` (the WIP ceiling holds), `probe-failed` (a pod probe or the pull request read fails — a session-pod probe that fails is doubt, ⚖ where the old member dispatches on it), `blocked-on` (an unresolved `blocked-on:` marker), `goal-head` (the head is `goal/**`, FU-143), `not-open` (the pull request is not open), `verdict-moved` (its review decision is no longer CHANGES_REQUESTED), `source-blocked` (its source issue carries `agent/blocked`), `source-busy` (a worker pod or a `coordinator-<repo>-issue-<n>` session pod rides its source issue), `not-whitelisted` and `malformed`. `not-open`, `verdict-moved`, `source-blocked` and `source-busy` have no row: unverified — expected to show in the fast-path comparison. A unit ring that does not parse as `<clause>|<repo>|<item>` falls through with `-` in place of `<owner/repo>#<n>`: `report fast-path-fallthrough - malformed`.
+
+⚖ The whitelist is `changes-requested`: any other clause in a unit ring falls through with the doubt `not-whitelisted`. 🚧 WIP — the goal clauses (`doorbell/goal-fast-path`) are named by the old member's whitelist and are not built: no world holds them. The alternative builds them now on `goal-checkpoint`. A whitelisted unit whose re-validation finds no doubt dispatches on the fast path; in the table below, every re-validated condition a row's state does not name passes.
+
+**World:** the rows run over the recorded worlds `pr-board` (the open pull request list, the pull read, the source issue read and the comments read of #3557), `kube-workers` (the worker pods) and `kube-sessions` (the coordinator's session pods), with the override rules of [worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here); #3557 as recorded (CHANGES_REQUESTED, armed, base `goal/3490-scan-island-worlds`) with the author `app/homelab-agents-1234` unless a row says otherwise. The family worlds (`unit-fast-path-author`, `unit-fast-path-blocked-on`, `fu143-fast-path-goal-head`, `session-belt/fast-path`, `session-belt/fast-path-probe-fail`) are the comparison's ([worlds/README.md](worlds/README.md#family-worlds-fixture-local-worldsname-named-in-rowspsv)): the family world `unit-fast-path-author` holds a human-authored pull request.
 
 #### When does a unit ring dispatch without the full scan?
 
 | description | world | unit ring state | expect? |
 |---|---|---|---|
-| unit-fast-path-author | unit-fast-path-author | `changes-requested` on a worker-authored PR | fast-path dispatch |
-| unit-fast-path-blocked-on | unit-fast-path-blocked-on | `changes-requested` on a worker-authored PR; the PR's newest ruling carries `blocked-on:` still unresolved | falls through, no dispatch |
-| fu143-fast-path-goal-head | fu143-fast-path-goal-head | `changes-requested` on the assembly PR; the PR's head is `goal/**` | falls through (FU-143 exclusion) |
-| fast-path | session-belt/fast-path | `changes-requested` on a worker-authored PR; a `coordinator-<repo>-pr-<n>` pod is Running | held (item session in flight) |
-| fast-path-probe-fail | session-belt/fast-path-probe-fail | `changes-requested` on a worker-authored PR; the session-pod probe fails | falls through to the full scan |
+| unit-fast-path-author | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 | `spawn changes-requested\|homelab\|pr-3557 goal/3490-scan-island-worlds`, no full scan |
+| ⚖ human-author | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 with its recorded author `RasmusSoot` | `report fast-path-fallthrough teststuffstash/homelab#3557 author` |
+| ⚖ unit-fast-path-blocked-on | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; its newest ruling carries `blocked-on: human` still unresolved | `report fast-path-fallthrough teststuffstash/homelab#3557 blocked-on` |
+| fu143-fast-path-goal-head | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 with head `goal/3490-x` | `report fast-path-fallthrough teststuffstash/homelab#3557 goal-head` |
+| fast-path | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; a `coordinator-homelab-pr-3557` pod Running | `report fast-path-held teststuffstash/homelab#3557 item=pr-3557` |
+| ⚖ fast-path-probe-fail | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; the session-pod probe fails | `report fast-path-fallthrough teststuffstash/homelab#3557 probe-failed` |
+| ⚖ breaker-label | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 labelled `agent/error` | `report fast-path-fallthrough teststuffstash/homelab#3557 breaker` |
+| ⚖ wip-ceiling | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557; `REPO_MAX_WIP` set to 2 (`kube-workers` records two Running worker pods) | `report fast-path-fallthrough teststuffstash/homelab#3557 wip` |
+| ⚖ breaker-label-blocked | pr-board, kube-workers, kube-sessions | `changes-requested` on #3557 labelled `agent/blocked` | `report fast-path-fallthrough teststuffstash/homelab#3557 breaker` |
+| not-whitelisted | pr-board, kube-workers, kube-sessions | `merge-conflict` on #3557 | `report fast-path-fallthrough teststuffstash/homelab#3557 not-whitelisted` |
+| malformed-unit | — | `changes-requested\|homelab` (no item) | `report fast-path-fallthrough - malformed` |
+
+Every row exits 0.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
