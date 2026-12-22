@@ -1,0 +1,1730 @@
+# "Longhorn — engines, disks, backups" (uid longhorn-engines) — which engine image every volume runs and how
+# far a box-run engine move is, from cluster truth (the recording rules in engine-move.yaml), plus the disk-ready
+# and backup belts whose data no dashboard showed. Sibling of the vendored upstream "Longhorn Monitoring"
+# (tofu/dashboards/longhorn.json), which has no engine-image view. Owner: the substrate island.
+#
+# Embedded inline rather than via a kustomize configMapGenerator because longhorn-alerts is a plain
+# directory-of-manifests ArgoCD app (recurse: false) — the agents/coordinator/responder-budget-dashboard.yaml
+# pattern. The Grafana sidecar finds it by the grafana_dashboard label in any namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-longhorn-engines
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+    app: longhorn-alerts
+data:
+  longhorn-engines.json: |
+    {
+     "uid": "longhorn-engines",
+     "title": "Longhorn — engines, disks, backups",
+     "description": "Which engine image each Longhorn volume runs and how far an engine move is (cluster truth), plus the disk-ready and backup belts. Owner: the substrate island. Rules: argocd/resources/longhorn-alerts/, argocd/resources/longhorn-backup/.",
+     "tags": [
+      "longhorn",
+      "storage",
+      "substrate",
+      "upgrades"
+     ],
+     "timezone": "browser",
+     "editable": true,
+     "graphTooltip": 1,
+     "schemaVersion": 39,
+     "version": 1,
+     "time": {
+      "from": "now-7d",
+      "to": "now"
+     },
+     "refresh": "1m",
+     "timepicker": {
+      "refresh_intervals": [
+       "30s",
+       "1m",
+       "5m",
+       "15m",
+       "1h"
+      ]
+     },
+     "templating": {
+      "list": []
+     },
+     "annotations": {
+      "list": [
+       {
+        "builtIn": 1,
+        "datasource": {
+         "type": "grafana",
+         "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+       }
+      ]
+     },
+     "links": [
+      {
+       "title": "docs/storage-ledger.md",
+       "type": "link",
+       "url": "https://github.com/teststuffstash/homelab/blob/master/docs/storage-ledger.md",
+       "targetBlank": true
+      },
+      {
+       "title": "Management box — upgrades",
+       "type": "link",
+       "url": "/d/mgmt-box-upgrades",
+       "targetBlank": false
+      },
+      {
+       "title": "Longhorn",
+       "type": "dashboards",
+       "tags": [
+        "longhorn"
+       ],
+       "asDropdown": false
+      }
+     ],
+     "panels": [
+      {
+       "id": 101,
+       "type": "text",
+       "title": "",
+       "gridPos": {
+        "h": 3,
+        "w": 24,
+        "x": 0,
+        "y": 0
+       },
+       "options": {
+        "mode": "markdown",
+        "content": "**Which Longhorn engine image every volume runs, how far an engine move is, and the disk/backup belts the upstream Longhorn dashboard does not show.** Cluster truth only: kube-state-metrics customResourceState over the Volume and EngineImage CRs (`kube_longhorn_*`), the recording rules in `argocd/resources/longhorn-alerts/engine-move.yaml`, and Longhorn's own exporter. A move is driven by the management box ([management-box.md §Helm release applies](https://github.com/teststuffstash/homelab/blob/master/docs/management-box.md)); whether the box is running, stopped or done is on [Management box — upgrades](/d/mgmt-box-upgrades). Owner: the **substrate** island. Upstream volume/node health: the *Longhorn Monitoring* dashboard."
+       }
+      },
+      {
+       "id": 102,
+       "type": "row",
+       "title": "Engine images — now",
+       "collapsed": false,
+       "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 3
+       },
+       "panels": []
+      },
+      {
+       "id": 103,
+       "type": "stat",
+       "title": "Volumes off the manager's engine",
+       "description": "longhorn:volumes_off_default_engine:count — Volume CRs whose RUNNING engine (status.currentImage) tag is not the longhorn-manager's tag. 0 at rest; > 0 for 2 h = LonghornVolumesOnOldEngine.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 4
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "longhorn:volumes_off_default_engine:count",
+         "refId": "A",
+         "legendFormat": "volumes",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value_and_name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "noValue": "KSM blind",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "orange",
+            "value": 1
+           }
+          ]
+         }
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 104,
+       "type": "stat",
+       "title": "Engine images in use",
+       "description": "longhorn:engine_images_in_use:count — EngineImages with refCount > 0. 1 at rest, 2 during a move. Two for 1 h with a flat old refCount = LonghornEngineMoveStalled.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 6,
+        "y": 4
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "longhorn:engine_images_in_use:count",
+         "refId": "A",
+         "legendFormat": "images",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value_and_name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "noValue": "0",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "orange",
+            "value": 2
+           }
+          ]
+         }
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 105,
+       "type": "stat",
+       "title": "Mid-move volumes (declared ≠ running)",
+       "description": "Volumes whose spec.image (declared) differs from status.currentImage (running): the box has asked for the move and it has not finished. A volume off the default with declared = running has not been ASKED yet — the box stopped or has not reached it.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 11,
+        "y": 4
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "count(count by (volume) (max by (volume, img) (label_replace(kube_longhorn_volume_engine_info, \"img\", \"$1\", \"current_image\", \"(.*)\") or label_replace(kube_longhorn_volume_engine_info, \"img\", \"$1\", \"spec_image\", \"(.*)\"))) > 1) or vector(0)",
+         "refId": "A",
+         "legendFormat": "moving",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value_and_name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "noValue": "0",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "blue",
+            "value": 1
+           }
+          ]
+         }
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 106,
+       "type": "stat",
+       "title": "Manager's default engine tag",
+       "description": "longhorn:default_engine_tag:info — the longhorn-manager container's image tag: the engine every volume should end on. Two tags = a manager rollout in progress.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 4
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "longhorn:default_engine_tag:info",
+         "refId": "A",
+         "legendFormat": "{{tag}}",
+         "instant": true,
+         "range": false,
+         "format": "time_series"
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "noValue": "0",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 107,
+       "type": "bargauge",
+       "title": "Volumes per running engine image",
+       "description": "count by (current_image) (kube_longhorn_volume_engine_info).",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 0,
+        "y": 9
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "count by (current_image) (kube_longhorn_volume_engine_info)",
+         "refId": "A",
+         "legendFormat": "{{current_image}}",
+         "instant": true,
+         "range": false,
+         "format": "time_series"
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "top",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "sizing": "auto"
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "palette-classic"
+         },
+         "decimals": 0,
+         "min": 0
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 108,
+       "type": "table",
+       "title": "Declared → running engine, per pair",
+       "description": "count by (spec_image, current_image): declared = running and the default → settled; declared ≠ running → mid-move; declared = running but not the default → not yet asked (the box's run stopped or has not reached it — next step on Management box — upgrades, lane 02).",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 6,
+        "w": 9,
+        "x": 8,
+        "y": 9
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "count by (spec_image, current_image) (kube_longhorn_volume_engine_info)",
+         "refId": "A",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        }
+       ],
+       "transformations": [
+        {
+         "id": "organize",
+         "options": {
+          "excludeByName": {
+           "Time": true
+          },
+          "indexByName": {
+           "spec_image": 0,
+           "current_image": 1,
+           "Value": 2
+          },
+          "renameByName": {
+           "spec_image": "declared (spec.image)",
+           "current_image": "running (status.currentImage)",
+           "Value": "volumes"
+          }
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "custom": {
+          "align": "auto",
+          "cellOptions": {
+           "type": "auto"
+          }
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+         "show": false,
+         "reducer": [
+          "sum"
+         ],
+         "countRows": false,
+         "fields": ""
+        },
+        "sortBy": [
+         {
+          "displayName": "volumes",
+          "desc": true
+         }
+        ]
+       }
+      },
+      {
+       "id": 109,
+       "type": "table",
+       "title": "EngineImages — refCount, state, default?",
+       "description": "kube_longhorn_engineimage_ref_count{name,image,state} = .status.refCount (engines + replicas). default = its tag equals the manager's. A non-default image with refCount 0 can be deleted by Longhorn; a non-default image whose refCount stays flat for 1 h during a move = LonghornEngineMoveStalled.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 6,
+        "w": 7,
+        "x": 17,
+        "y": 9
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (name, image, state) (kube_longhorn_engineimage_ref_count)",
+         "refId": "A",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        },
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "(max by (name, image) (label_replace(kube_longhorn_engineimage_ref_count, \"tag\", \"$1\", \"image\", \".*:([^:]+)$\") * 0 + 1 and on (tag) longhorn:default_engine_tag:info)) or max by (name, image) (kube_longhorn_engineimage_ref_count * 0)",
+         "refId": "B",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        }
+       ],
+       "transformations": [
+        {
+         "id": "merge",
+         "options": {}
+        },
+        {
+         "id": "organize",
+         "options": {
+          "excludeByName": {
+           "Time": true
+          },
+          "indexByName": {
+           "image": 0,
+           "name": 1,
+           "state": 2,
+           "Value #A": 3,
+           "Value #B": 4
+          },
+          "renameByName": {
+           "Value #A": "refCount",
+           "Value #B": "default"
+          }
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "custom": {
+          "align": "auto",
+          "cellOptions": {
+           "type": "auto"
+          }
+         }
+        },
+        "overrides": [
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "default"
+          },
+          "properties": [
+           {
+            "id": "mappings",
+            "value": [
+             {
+              "type": "value",
+              "options": {
+               "1": {
+                "text": "default",
+                "color": "green",
+                "index": 0
+               },
+               "0": {
+                "text": "old",
+                "color": "orange",
+                "index": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "color-background"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+         "show": false,
+         "reducer": [
+          "sum"
+         ],
+         "countRows": false,
+         "fields": ""
+        },
+        "sortBy": [
+         {
+          "displayName": "refCount",
+          "desc": true
+         }
+        ]
+       }
+      },
+      {
+       "id": 110,
+       "type": "row",
+       "title": "Volumes NOT on the manager's engine — the move's to-do list",
+       "collapsed": false,
+       "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 15
+       },
+       "panels": []
+      },
+      {
+       "id": 111,
+       "type": "table",
+       "title": "Volumes off the default engine — which, whose, and where the move stands",
+       "description": "One row per Volume CR whose running engine is not the manager's (the volumes LonghornVolumesOnOldEngine counts), joined to its PVC. move = mid-move when declared ≠ running, not asked when declared = running (the box's run stopped or has not reached it). Next step: not asked + the box's helm lane STOPPED → clear the stop (clearing IS the resume, management-box.md §Helm release applies → Resume); mid-move for > 60 min → read the volume's Volume CR and the box's engines-unit journal; a 1-replica attached volume moves offline under the HOLD (item 4).",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 16
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (volume, claim_namespace, name, current_image, spec_image, state, robustness, replicas) (label_replace((label_replace(kube_longhorn_volume_engine_info, \"tag\", \"$1\", \"current_image\", \".*:([^:]+)$\") unless on (tag) longhorn:default_engine_tag:info), \"persistentvolume\", \"$1\", \"volume\", \"(.*)\") * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref))",
+         "refId": "A",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        },
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "count by (volume) (max by (volume, img) (label_replace(kube_longhorn_volume_engine_info, \"img\", \"$1\", \"current_image\", \"(.*)\") or label_replace(kube_longhorn_volume_engine_info, \"img\", \"$1\", \"spec_image\", \"(.*)\"))) > 1",
+         "refId": "B",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        }
+       ],
+       "transformations": [
+        {
+         "id": "joinByField",
+         "options": {
+          "byField": "volume",
+          "mode": "outer"
+         }
+        },
+        {
+         "id": "filterByValue",
+         "options": {
+          "filters": [
+           {
+            "fieldName": "current_image",
+            "config": {
+             "id": "isNull",
+             "options": {}
+            }
+           }
+          ],
+          "type": "exclude",
+          "match": "any"
+         }
+        },
+        {
+         "id": "organize",
+         "options": {
+          "excludeByName": {
+           "Time 1": true,
+           "Time 2": true,
+           "Value #A": true
+          },
+          "indexByName": {
+           "claim_namespace": 0,
+           "name": 1,
+           "volume": 2,
+           "Value #B": 3,
+           "spec_image": 4,
+           "current_image": 5,
+           "state": 6,
+           "robustness": 7,
+           "replicas": 8
+          },
+          "renameByName": {
+           "claim_namespace": "namespace",
+           "name": "pvc",
+           "Value #B": "move",
+           "spec_image": "declared",
+           "current_image": "running"
+          }
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "custom": {
+          "align": "auto",
+          "cellOptions": {
+           "type": "auto"
+          },
+          "filterable": true
+         }
+        },
+        "overrides": [
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "move"
+          },
+          "properties": [
+           {
+            "id": "noValue",
+            "value": "not asked"
+           },
+           {
+            "id": "mappings",
+            "value": [
+             {
+              "type": "value",
+              "options": {
+               "2": {
+                "text": "mid-move",
+                "color": "blue",
+                "index": 0
+               }
+              }
+             }
+            ]
+           },
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "color-text"
+            }
+           }
+          ]
+         },
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "robustness"
+          },
+          "properties": [
+           {
+            "id": "mappings",
+            "value": [
+             {
+              "type": "value",
+              "options": {
+               "healthy": {
+                "color": "green",
+                "index": 0
+               },
+               "degraded": {
+                "color": "orange",
+                "index": 1
+               },
+               "faulted": {
+                "color": "red",
+                "index": 2
+               },
+               "unknown": {
+                "color": "text",
+                "index": 3
+               }
+              }
+             }
+            ]
+           },
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "color-text"
+            }
+           }
+          ]
+         },
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "replicas"
+          },
+          "properties": [
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "color-text"
+            }
+           },
+           {
+            "id": "color",
+            "value": {
+             "mode": "thresholds"
+            }
+           },
+           {
+            "id": "thresholds",
+            "value": {
+             "mode": "absolute",
+             "steps": [
+              {
+               "color": "text",
+               "value": null
+              }
+             ]
+            }
+           },
+           {
+            "id": "mappings",
+            "value": [
+             {
+              "type": "value",
+              "options": {
+               "1": {
+                "text": "1 (HOLD-moved if attached)",
+                "color": "orange",
+                "index": 0
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+         "show": false,
+         "reducer": [
+          "sum"
+         ],
+         "countRows": false,
+         "fields": ""
+        },
+        "sortBy": [
+         {
+          "displayName": "namespace",
+          "desc": false
+         }
+        ]
+       }
+      },
+      {
+       "id": 112,
+       "type": "row",
+       "title": "Engine moves over time",
+       "collapsed": false,
+       "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 26
+       },
+       "panels": []
+      },
+      {
+       "id": 113,
+       "type": "timeseries",
+       "title": "Volumes per running engine image",
+       "description": "count by (current_image) — a move is the old image's band shrinking into the new one.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 27
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "count by (current_image) (kube_longhorn_volume_engine_info)",
+         "refId": "A",
+         "legendFormat": "{{current_image}}",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "decimals": 0,
+         "min": 0,
+         "color": {
+          "mode": "palette-classic"
+         },
+         "custom": {
+          "drawStyle": "line",
+          "lineWidth": 2,
+          "fillOpacity": 30,
+          "stacking": {
+           "mode": "normal",
+           "group": "A"
+          },
+          "showPoints": "never",
+          "spanNulls": false,
+          "thresholdsStyle": {
+           "mode": "off"
+          }
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "showLegend": true,
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi",
+         "sort": "desc"
+        }
+       }
+      },
+      {
+       "id": 114,
+       "type": "timeseries",
+       "title": "EngineImage refCount (engines + replicas)",
+       "description": "max by (image) (kube_longhorn_engineimage_ref_count) — the old image's line falling to 0 is the move finishing; flat for 1 h while two are in use = LonghornEngineMoveStalled.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 27
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (image) (kube_longhorn_engineimage_ref_count)",
+         "refId": "A",
+         "legendFormat": "{{image}}",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "decimals": 0,
+         "min": 0,
+         "color": {
+          "mode": "palette-classic"
+         },
+         "custom": {
+          "drawStyle": "line",
+          "lineWidth": 2,
+          "fillOpacity": 0,
+          "stacking": {
+           "mode": "none",
+           "group": "A"
+          },
+          "showPoints": "never",
+          "spanNulls": false,
+          "thresholdsStyle": {
+           "mode": "off"
+          }
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "showLegend": true,
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi",
+         "sort": "desc"
+        }
+       }
+      },
+      {
+       "id": 115,
+       "type": "timeseries",
+       "title": "Volumes off the default engine",
+       "description": "longhorn:volumes_off_default_engine:count; the alert fires when this stays > 0 for 2 h.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 27
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "longhorn:volumes_off_default_engine:count",
+         "refId": "A",
+         "legendFormat": "off default",
+         "instant": false,
+         "range": true
+        },
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "count(count by (volume) (max by (volume, img) (label_replace(kube_longhorn_volume_engine_info, \"img\", \"$1\", \"current_image\", \"(.*)\") or label_replace(kube_longhorn_volume_engine_info, \"img\", \"$1\", \"spec_image\", \"(.*)\"))) > 1)",
+         "refId": "B",
+         "legendFormat": "mid-move (declared ≠ running)",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "decimals": 0,
+         "min": 0,
+         "color": {
+          "mode": "palette-classic"
+         },
+         "custom": {
+          "drawStyle": "line",
+          "lineWidth": 2,
+          "fillOpacity": 0,
+          "stacking": {
+           "mode": "none",
+           "group": "A"
+          },
+          "showPoints": "never",
+          "spanNulls": false,
+          "thresholdsStyle": {
+           "mode": "line"
+          }
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "orange",
+            "value": 1
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "showLegend": true,
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi",
+         "sort": "desc"
+        }
+       }
+      },
+      {
+       "id": 116,
+       "type": "row",
+       "title": "Disks and backups — the belts the upstream dashboard lacks",
+       "collapsed": false,
+       "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 35
+       },
+       "panels": []
+      },
+      {
+       "id": 117,
+       "type": "table",
+       "title": "Longhorn disks — ready / schedulable",
+       "description": "longhorn_disk_status{node,disk,condition} (1 = true). ready = 0 for 1 h = LonghornDiskNotReady. Unschedulable disks keep their replicas but take no new ones (storage-ledger.md). Usage per disk is in the Longhorn Monitoring dashboard.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 36
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (node, disk) (longhorn_disk_status{condition=\"ready\"})",
+         "refId": "A",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        },
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (node, disk) (longhorn_disk_status{condition=\"schedulable\"})",
+         "refId": "B",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        },
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (node, disk) (longhorn_disk_usage_bytes / longhorn_disk_capacity_bytes)",
+         "refId": "C",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        }
+       ],
+       "transformations": [
+        {
+         "id": "merge",
+         "options": {}
+        },
+        {
+         "id": "organize",
+         "options": {
+          "excludeByName": {
+           "Time": true
+          },
+          "indexByName": {
+           "node": 0,
+           "disk": 1,
+           "Value #A": 2,
+           "Value #B": 3,
+           "Value #C": 4
+          },
+          "renameByName": {
+           "Value #A": "ready",
+           "Value #B": "schedulable",
+           "Value #C": "used"
+          }
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "custom": {
+          "align": "auto",
+          "cellOptions": {
+           "type": "auto"
+          }
+         }
+        },
+        "overrides": [
+         {
+          "matcher": {
+           "id": "byRegexp",
+           "options": "ready|schedulable"
+          },
+          "properties": [
+           {
+            "id": "mappings",
+            "value": [
+             {
+              "type": "value",
+              "options": {
+               "1": {
+                "text": "yes",
+                "color": "green",
+                "index": 0
+               },
+               "0": {
+                "text": "NO",
+                "color": "red",
+                "index": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "color-background"
+            }
+           }
+          ]
+         },
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "used"
+          },
+          "properties": [
+           {
+            "id": "unit",
+            "value": "percentunit"
+           },
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "gauge",
+             "mode": "basic"
+            }
+           },
+           {
+            "id": "min",
+            "value": 0
+           },
+           {
+            "id": "max",
+            "value": 1
+           },
+           {
+            "id": "color",
+            "value": {
+             "mode": "thresholds"
+            }
+           },
+           {
+            "id": "thresholds",
+            "value": {
+             "mode": "absolute",
+             "steps": [
+              {
+               "color": "green",
+               "value": null
+              },
+              {
+               "color": "orange",
+               "value": 0.75
+              },
+              {
+               "color": "red",
+               "value": 0.85
+              }
+             ]
+            }
+           }
+          ]
+         }
+        ]
+       },
+       "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+         "show": false,
+         "reducer": [
+          "sum"
+         ],
+         "countRows": false,
+         "fields": ""
+        },
+        "sortBy": [
+         {
+          "displayName": "ready",
+          "desc": false
+         }
+        ]
+       }
+      },
+      {
+       "id": 118,
+       "type": "table",
+       "title": "Backups — last backup age per volume, the target, UniFi autobackup",
+       "description": "time() - longhorn_volume_last_backup_at per volume (> 36 h = LonghornBackupStale), the backup target probe (blackbox-longhorn-backup-target, LonghornBackupTargetDown) and the UniFi autobackup file age (UnifiAutobackupStale). Target + schedule: longhorn-backup.md.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 12,
+        "y": 36
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (volume) (time() - longhorn_volume_last_backup_at > 0 and longhorn_volume_last_backup_at > 0)",
+         "refId": "A",
+         "legendFormat": "__auto",
+         "instant": true,
+         "range": false,
+         "format": "table"
+        }
+       ],
+       "transformations": [
+        {
+         "id": "organize",
+         "options": {
+          "excludeByName": {
+           "Time": true
+          },
+          "renameByName": {
+           "Value": "last backup age"
+          }
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "custom": {
+          "align": "auto",
+          "cellOptions": {
+           "type": "auto"
+          }
+         }
+        },
+        "overrides": [
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "last backup age"
+          },
+          "properties": [
+           {
+            "id": "unit",
+            "value": "s"
+           },
+           {
+            "id": "custom.cellOptions",
+            "value": {
+             "type": "color-background"
+            }
+           },
+           {
+            "id": "color",
+            "value": {
+             "mode": "thresholds"
+            }
+           },
+           {
+            "id": "thresholds",
+            "value": {
+             "mode": "absolute",
+             "steps": [
+              {
+               "color": "green",
+               "value": null
+              },
+              {
+               "color": "red",
+               "value": 129600
+              }
+             ]
+            }
+           }
+          ]
+         }
+        ]
+       },
+       "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+         "show": false,
+         "reducer": [
+          "sum"
+         ],
+         "countRows": false,
+         "fields": ""
+        },
+        "sortBy": [
+         {
+          "displayName": "last backup age",
+          "desc": true
+         }
+        ]
+       }
+      },
+      {
+       "id": 119,
+       "type": "stat",
+       "title": "Backup target up",
+       "description": "max_over_time(probe_success{job=\"blackbox-longhorn-backup-target\"}[10m]) — 0 = LonghornBackupTargetDown.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 36
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max_over_time(probe_success{job=\"blackbox-longhorn-backup-target\"}[10m])",
+         "refId": "A",
+         "legendFormat": "target",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "noValue": "absent",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "red",
+            "value": null
+           },
+           {
+            "color": "green",
+            "value": 1
+           }
+          ]
+         },
+         "mappings": [
+          {
+           "type": "value",
+           "options": {
+            "1": {
+             "text": "yes",
+             "color": "green",
+             "index": 0
+            },
+            "0": {
+             "text": "NO",
+             "color": "red",
+             "index": 1
+            }
+           }
+          }
+         ]
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 120,
+       "type": "stat",
+       "title": "UniFi autobackup age",
+       "description": "time() - unifi_autobackup_last_file_timestamp_seconds — > 36 h = UnifiAutobackupStale; absent = UnifiAutobackupAgeMissing.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 40
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "time() - unifi_autobackup_last_file_timestamp_seconds",
+         "refId": "A",
+         "legendFormat": "age",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "noValue": "absent",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "red",
+            "value": 129600
+           }
+          ]
+         },
+         "unit": "s"
+        },
+        "overrides": []
+       }
+      },
+      {
+       "id": 121,
+       "type": "row",
+       "title": "History — the Longhorn alerts",
+       "collapsed": false,
+       "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 45
+       },
+       "panels": []
+      },
+      {
+       "id": 122,
+       "type": "state-timeline",
+       "title": "Longhorn alerts (ALERTS, firing = red, pending = orange)",
+       "description": "ALERTS{alertname=~\"Longhorn.*|UnifiAutobackup.*\"} — firing 2, pending 1.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 46
+       },
+       "targets": [
+        {
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "expr": "max by (alertname) (ALERTS{alertname=~\"Longhorn.*|UnifiAutobackup.*\",alertstate=\"firing\"}) * 2 or max by (alertname) (ALERTS{alertname=~\"Longhorn.*|UnifiAutobackup.*\",alertstate=\"pending\"})",
+         "refId": "A",
+         "legendFormat": "{{alertname}}",
+         "instant": false,
+         "range": true
+        }
+       ],
+       "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "alignValue": "left",
+        "rowHeight": 0.85,
+        "legend": {
+         "showLegend": false,
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "single",
+         "sort": "none"
+        }
+       },
+       "fieldConfig": {
+        "defaults": {
+         "color": {
+          "mode": "thresholds"
+         },
+         "custom": {
+          "fillOpacity": 80,
+          "lineWidth": 0
+         },
+         "mappings": [
+          {
+           "type": "value",
+           "options": {
+            "1": {
+             "text": "pending",
+             "color": "orange",
+             "index": 0
+            },
+            "2": {
+             "text": "firing",
+             "color": "red",
+             "index": 1
+            }
+           }
+          }
+         ],
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "transparent",
+            "value": null
+           }
+          ]
+         }
+        },
+        "overrides": []
+       }
+      }
+     ]
+    }

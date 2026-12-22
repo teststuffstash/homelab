@@ -16,3 +16,18 @@ resources:
   - servicemonitor.yaml
   - prometheusrule.yaml
   - disk-inventory.yaml
+
+# The substrate island's hardware view — "Hardware — disks, hypervisors, links" (uid hardware-belts):
+# the data every disk-health / pve-metrics / node-fstrim belt (and talos-substrate's link, apiserver-GC
+# and kube-system-declared belts) fires on, one row per alert group, each opening with the alerts' own
+# expressions evaluated now + the annotation's next step. It ships HERE because this is the
+# kustomize dir among the alert dirs it covers (pve-metrics, node-fstrim and talos-substrate are
+# Argo `directory:` apps, which would apply a .json as a manifest). The ConfigMap lands in
+# node-maintenance; the Grafana sidecar discovers the label across ALL namespaces.
+configMapGenerator:
+  - name: grafana-dashboard-hardware-belts
+    files:
+      - hardware-belts.json=dashboard-hardware-belts.json
+    options:
+      labels:
+        grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces

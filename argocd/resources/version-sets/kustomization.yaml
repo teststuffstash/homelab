@@ -18,3 +18,13 @@ configMapGenerator:
     # run is a fresh pod, so an edit reaches the next run without a hash roll.
     options:
       disableNameSuffixHash: true
+  # "Version sets — pinned vs running" (uid version-sets): each tool's pin vs what every consumer runs,
+  # and the off-pin image pods ImagePinDrift counts. Lands in monitoring beside the rule; the Grafana
+  # sidecar finds the label in any namespace.
+  - name: grafana-dashboard-version-sets
+    namespace: monitoring
+    files:
+      - version-sets.json=dashboard-version-sets.json
+    options:
+      labels:
+        grafana_dashboard: "1"
