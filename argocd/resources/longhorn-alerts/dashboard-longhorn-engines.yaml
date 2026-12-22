@@ -4,8 +4,8 @@
 # (tofu/dashboards/longhorn.json), which has no engine-image view. Owner: the substrate island.
 #
 # Embedded inline rather than via a kustomize configMapGenerator because longhorn-alerts is a plain
-# directory-of-manifests ArgoCD app (recurse: false) — the agents/coordinator/responder-budget-dashboard.yaml
-# pattern. The Grafana sidecar finds it by the grafana_dashboard label in any namespace.
+# directory-of-manifests ArgoCD app (recurse: false) — the pattern the responder dashboard used before it
+# moved to agents/coordinator's configMapGenerator. The Grafana sidecar finds it by the grafana_dashboard label in any namespace.
 apiVersion: v1
 kind: ConfigMap
 metadata:

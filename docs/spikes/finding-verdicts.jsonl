@@ -1,0 +1,19 @@
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "agent_board push dead in circles-agents/sleep-agents", "verdict": "REAL", "known": "NEW", "shape": "BUG", "input": "WRONG-CAUSE", "ref": "teststuffstash/homelab#4767"}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "agent_run_total increase[24h] = 0 while runs happen", "verdict": "REAL", "known": "NEW", "shape": "BY-DESIGN", "input": "WRONG-CAUSE", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "agent_scan_phase_start_timestamp ~6.4 h stale", "verdict": "REAL", "known": "NEW", "shape": "BY-DESIGN", "input": "WRONG-CAUSE", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "agent_tool_usage pushed once, 34 h silent", "verdict": "REAL", "known": "NEW", "shape": "BY-DESIGN", "input": "WRONG-CAUSE", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "oracle retro-session pushgroup 125 d stale", "verdict": "REAL", "known": "TRACKED #3166", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "5938 pushgroups older than 24 h", "verdict": "REAL", "known": "TRACKED FU-182", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "responder_budget silent 9.8 d", "verdict": "CLEARED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "failed workflows unalerted (AgentLoopWorkflowsFailing unreachable)", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "AgentQueueStalled unreachable", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "github_pull_request_codeowner_park has 0 series", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "SA agentstack-loop holds delete", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "janitor child died on a provider 400", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "un-reaped terminal/orphan pods in platform-agents", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0", "date": "2026-12-21", "subject": "PROBE-FAIL: list cronworkflows Forbidden for agentstack-loop", "verdict": "UNVERIFIED", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0 rerun", "date": "2026-12-21", "subject": "coordinate-sleep tick Failed; AgentLoopWorkflowsFailing coverage claim", "verdict": "REAL", "known": "", "shape": "BY-DESIGN", "input": "WRONG-CAUSE", "ref": ""}
+{"lane": "probe", "read": "Read 0 rerun", "date": "2026-12-21", "subject": "no probe run since the 42 h-old failure", "verdict": "FALSE", "known": "", "shape": "", "input": "", "ref": ""}
+{"lane": "probe", "read": "Read 0 rerun", "date": "2026-12-21", "subject": "oracle janitor pod Error 7 h (retired Go model)", "verdict": "REAL", "known": "NEW", "shape": "BUG", "input": "SYMPTOM", "ref": "teststuffstash/homelab#4765"}
+{"lane": "probe", "read": "Read 0 rerun", "date": "2026-12-21", "subject": "circles agent_board 27.7 days old", "verdict": "REAL", "known": "NEW", "shape": "BUG", "input": "WRONG-CAUSE", "ref": "teststuffstash/homelab#4767"}
+{"lane": "probe", "read": "Read 0 rerun", "date": "2026-12-21", "subject": "two garage_meta_rotation groups 103 d / 85 d", "verdict": "REAL", "known": "TRACKED FU-182", "shape": "", "input": "CAUSE", "ref": ""}

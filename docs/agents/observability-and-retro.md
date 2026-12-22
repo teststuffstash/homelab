@@ -35,6 +35,11 @@ Two needs, one substrate:
 | deep dig (2026-10-04) | per daily run: `digest.json` + `brief.md` + `dig.log` + the `*.jsonl` + an A1 manifest + one `finding-N.json` (`dig-finding/v1`) PER GROUP, under `homelab/dig-<date>/dig-r1-<ts>/` (ADR-148, `agents/coordinator/deep-dig-argo.yaml`) | **yes** (bucket) — and, unlike the responder, the pod READS the bucket back with the reader key: a finding for the same (alert, subject) within 7 d is what stops a daily re-dig |
 | jail seat (2026-08-19) | Claude Code JSONL on the host bind-mount (`.claude-data/`), pushed by `scripts/jail-transcripts-sync.sh` (heartbeat + wind-down) to the **separate `jail-transcripts` bucket** | host + bucket — and the bucket is deliberately OUTSIDE the viewer/retro read set: jail transcripts can carry wallet VALUES, so no cluster role reads them (`agents/coordinator/jail-transcripts-workspace.yaml`) |
 
+The responder, deep-dig and contract-probe records are joined hourly into what each finding became
+(intake ruling → issue → merged PR) by [`triage-outcomes-argo.yaml`](../../agents/coordinator/triage-outcomes-argo.yaml)
+— the Responder dashboard (uid `responder-budget`, folder `agent-loop`). The bucket stays the store; the
+Pushgateway job `triage_outcomes` is only its view, re-derived whole every run.
+
 The irreplaceable artifact is the transcript. Everything else (dashboards, retros) can be built
 *later* over captured data — **capture is the only blocker before firing more coordinators.**
 
