@@ -18,7 +18,7 @@ from .rules import SPECS, rule
 from .test_scan_pr_changes_requested import LIST, REPO, WORKER, run_entry
 from .test_scan_pr_ci_red import HEADS
 from .test_scan_pr_ci_red_holds import COMMENTS, OTHER_COMMENTS
-from .test_scan_pr_unarmed_major import _index
+from .test_scan_pr_unarmed_major import _index, assert_not_red
 from .world import World
 
 QUESTION = "Does the bound of the rounds replace the ci-red entry's unit?"
@@ -53,7 +53,9 @@ def build(checks, comments) -> World:
     i = _index(3557)
     runs = f"api.commits.{HEADS[3557]}.check-runs@per_page=100.json"
     w.set(LIST, (i, "author", "login"), WORKER)
-    if checks != "as recorded":
+    if checks == "not red":
+        assert_not_red(w, HEADS[3557])
+    else:
         assert checks == "`ci` failure", checks
         k = next(j for j, r in enumerate(w.get(runs, ("check_runs",))) if r["name"] == "ci")
         w.set(runs, ("check_runs", k, "conclusion"), "failure")
