@@ -199,7 +199,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             STACK="{{workflow.parameters.stack}}"
             # fixer busy? (both cells hold the RIDE namespace's WIP slot — refuse, don't
@@ -354,7 +357,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             # Both models analyse the exact same frozen evidence and source revision.
             REV=$(python3 -c 'import json; print(json.load(open("/work/bundle.json"))["source_revision"])')
@@ -464,7 +470,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             STACK="{{workflow.parameters.stack}}"
             # The series names the report, the branch, the PR and the belt's grouping key; empty =
