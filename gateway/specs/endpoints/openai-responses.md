@@ -550,7 +550,7 @@ rows drive the `Headroom` seam with a clock at `T`.
 Legend: `last_accepted` = the report the snapshot holds when the row starts (`none` = a fresh
 instance; `on the old instance` = accepted by an earlier `Headroom` that the row's instance replaces —
 `the same store` = over the same store, `its own :memory: store` = over a store the row's instance
-does not share); `report` = the report(s) offered, `source, observed_at, 5h % / 7d %`
+does not share); `report` = the report(s) offered, `source, observed_at, 5h % / 7d %[, limited]` (`limited` = the explicit flag set, absent = `limited: false`; every report here, `last_accepted`'s included, resets its 5h window at `T+1000` and its 7d window at `T+8000`)
 (`/`-separated `observed_at`s = one report each, in that order); `accepted?` = `accepted`, the
 refusal code every offered report answers, or `—` (nothing offered); `snapshot?` = the windows the
 snapshot holds after (`none`; `limited` = the explicit flag set); `verdict?` = the headroom verdict
@@ -569,7 +569,7 @@ after.
 
 #### A malformed report is refused
 
-Legend: `last_accepted` as above; `report` = the field(s) the offered report carries;
+Legend: `last_accepted` as above; `report` = the field(s) in which each offered variant differs from the valid report `poll, T−10, 20 % / 64 %` (resets as above); every other field is that report's;
 `refused?` = the refusal code every variant answers; `verdict?` = the verdict after.
 
 | description | last_accepted | report | refused? | verdict? |
@@ -585,7 +585,7 @@ Legend: `last_accepted` as above; `report` = the field(s) the offered report car
 
 #### The verdict
 
-Legend: `snapshot` = the accepted report's windows, observed at `T−10` (`limited` = the explicit
+Legend: `snapshot` = the accepted report's windows, observed at `T−10`, its 5h window resetting at `T+1000` and its 7d at `T+8000` unless the cell says otherwise (`limited` = the explicit
 flag); `now` = the clock when the verdict is asked.
 
 | description | snapshot | now | verdict? |
