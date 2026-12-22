@@ -95,6 +95,37 @@ def _leaves(doc, path="", raw_strings=False) -> dict:
     return {path: doc}
 
 
+def _expected_embedded(doc):
+    """The structure an embedded document must keep, derived from the raw fixture independently of the recorder:
+    strings -> {"len": n} (a JSON-number string like a price is a string, so a length too)."""
+    if isinstance(doc, dict):
+        return {k: _expected_embedded(v) for k, v in doc.items()}
+    if isinstance(doc, list):
+        return [_expected_embedded(v) for v in doc]
+    if isinstance(doc, str):
+        return {"len": len(doc)}
+    return doc
+
+
+async def _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha256, expected_fetched_at):
+    """The openrouter-catalog world's fake MCP, refreshed once at T0 (specs/endpoints/wire.md World line)."""
+    from ._catalog_rows import or_refresh
+    from ._orcatalog_world import fixture
+    mcp.mcp = "malformed" if "malformed" in read else "ok"
+    await or_refresh(app)
+    rec = _stored(app, source)
+    body = json.loads(rec["body"])
+    text = body["result"]["content"][0]["text"]
+    raw = fixture("benchmarks-aa.json")
+    want_text = {"json": _expected_embedded(raw)} if source == "openrouter-mcp-benchmarks" else {"len": len("not json at all")}
+    call_id = body["id"]
+    envelope = {**body, "result": {"content": [{**body["result"]["content"][0], "text": None}]}}
+    want_envelope = {"jsonrpc": {"len": 3}, "id": call_id, "result": {"content": [{"type": {"len": 4}, "text": None}]}}
+    attach_json("the stored record's provenance", {k: v for k, v in rec.items() if k != "body"})
+    verdicts(source_class=(rec["class"], expected_source_class), stored=((envelope, text), (want_envelope, want_text)),
+             sha256=(len(rec["sha256"]), 64), fetched_at=(rec["fetched_at"], T0 + at_offset(expected_fetched_at)))
+
+
 # ── A read's answer is kept ──────────────────────────────────────────────────────────────────
 NOCRED = "none (no credential, no account header)"
 KEPT_ROWS = [
@@ -108,15 +139,24 @@ KEPT_ROWS = [
                  id="the Go limits read's bytes are kept verbatim"),
     pytest.param("codex-usage", "the observed usage shape at T0, no allowlist (GATEWAY_WIRE unset)", "the codex bearer and account header", "account", "every key, number and boolean; every string `{\"len\": n}`",
                  "the raw bytes' sha256", "T0", id="an account read keeps its structure and no string value ⚖"),
+    pytest.param("openrouter-mcp-benchmarks", "mcp ok at T0, no allowlist (GATEWAY_WIRE unset)", "the openrouter account key as a bearer", "account",
+                 "the envelope's structure; result.content[0].text = {\"json\": …} holding every key, number and null of benchmarks-aa.json, each string {\"len\": n}",
+                 "the raw bytes' sha256", "T0", id="a payload sent as one text value is kept as its structure ⚖"),
+    pytest.param("openrouter-mcp-rankings", "mcp malformed at T0, no allowlist (GATEWAY_WIRE unset)", "the openrouter account key as a bearer", "account",
+                 "the envelope's structure; result.content[0].text = {\"len\": n}", "the raw bytes' sha256", "T0",
+                 id="a text value that is not JSON stays its length"),
 ]
 
 
 @pytest.mark.parametrize(("source", "read", "credential_sent", "expected_source_class", "expected_stored", "expected_sha256", "expected_fetched_at"), KEPT_ROWS,
                          ids=[p.id for p in KEPT_ROWS])
-async def test_a_reads_answer_is_kept(cworld, vendor, vendor_transport, clock, codex_store, exchange, source, read, credential_sent, expected_source_class, expected_stored,
+async def test_a_reads_answer_is_kept(mcp, app, cworld, vendor, vendor_transport, clock, codex_store, exchange, source, read, credential_sent, expected_source_class, expected_stored,
                                       expected_sha256, expected_fetched_at):
-    world("policy-codex", upstream=read)
+    world("policy-codex", upstream=read, note="the openrouter-catalog world's MCP" if source.startswith("openrouter-mcp") else None)
     row(source=source, read=read, credential_sent=credential_sent)
+    if source.startswith("openrouter-mcp"):
+        await _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha256, expected_fetched_at)
+        return
     if source == "codex-usage":
         app = cworld.build()
         raw = json.dumps(usage_doc(clock)).encode()
@@ -267,6 +307,11 @@ STORED = {
     '`{"a": {"slug": "x"}, "slug": ["p", 3], "other": [{"len": 1}]}`': {"a": {"slug": "x"}, "slug": ["p", 3], "other": [{"len": 1}]},
     "the value as its length": {"slug": {"len": 25}},
     "the account id as its length": {"slug": {"len": 13}},
+    '`"note": {"json": {"n": 3, "s": {"len": 2}}}`': {"note": {"json": {"n": 3, "s": {"len": 2}}}},
+    '`"note": {"json": [1, {"len": 2}]}`': {"note": {"json": [1, {"len": 2}]}},
+    '`"note": {"len": 1}`': {"note": {"len": 1}},
+    '`"slug": "{\\"n\\": 3}"`': {"slug": '{"n": 3}'},
+    '`"note": {"json": {"slug": "x"}}`': {"note": {"json": {"slug": "x"}}},
 }
 ALLOW_ROWS = [
     pytest.param("`[slug]`", SLUG, '`"slug": "fixture-model"`, `"note": {"len": 5}`', "loads", id="an allowlisted key keeps its string, every other string its length ⚖"),
@@ -278,6 +323,14 @@ ALLOW_ROWS = [
                  id="an allowlisted value that matches a credential pattern is still withheld ⚖"),
     pytest.param("`[slug]`", '`{"slug": "dummy-account"}`', "the account id as its length", "loads",
                  id="an allowlisted value equal to the account id is kept as its length ⚖"),
+    pytest.param("`[]`", '`{"note": "{\\"n\\": 3, \\"s\\": \\"ab\\"}"}`', '`"note": {"json": {"n": 3, "s": {"len": 2}}}`', "loads",
+                 id="a string that is a JSON object is kept as its structure ⚖"),
+    pytest.param("`[]`", '`{"note": "[1, \\"ab\\"]"}`', '`"note": {"json": [1, {"len": 2}]}`', "loads",
+                 id="a string that is a JSON array is kept as its structure"),
+    pytest.param("`[]`", '`{"note": "3"}`', '`"note": {"len": 1}`', "loads", id="a string that is a JSON scalar stays its length ⚖"),
+    pytest.param("`[slug]`", '`{"slug": "{\\"n\\": 3}"}`', '`"slug": "{\\"n\\": 3}"`', "loads", id="an allowlisted key keeps its JSON string verbatim ⚖"),
+    pytest.param("`[slug]`", '`{"note": "{\\"slug\\": \\"x\\"}"}`', '`"note": {"json": {"slug": "x"}}`', "loads",
+                 id="the allowlist applies inside an embedded document ⚖"),
 ]
 
 
