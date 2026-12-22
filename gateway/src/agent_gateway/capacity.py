@@ -498,11 +498,35 @@ class Capacity:
     def model_block(self, rail: str, model: str, now: float) -> Block | None:
         """The MODEL's own capacity verdict (the Go rail's per-model window draw and catalog
         membership): its blocks merged — it frees when the last lifts. None = the model admits."""
-        wd = self.policy.rails[rail].admission.window_draw
-        if wd is None:
-            return None
-        blocks = self._draw_blocks(rail, wd, now, model)
+        adm = self.policy.rails[rail].admission
+        blocks: list[Block] = []
+        if (sb := self.scope_block(rail, model, now)) is not None:
+            blocks.append(sb)
+        if adm.window_draw is not None:
+            blocks.extend(self._draw_blocks(rail, adm.window_draw, now, model))
         return max(blocks, key=lambda b: b.free_at) if blocks else None
+
+    def scope_block(self, rail: str, model: str, now: float) -> Block | None:
+        """GW-SESSIONS-CAPACITY §Scope utilization (`anthropic`): the model's stored claim names a usage scope whose stored
+        reading is `at_limit`, or at/over the rail's `utilization_thresholds.7d` (off when absent or 0), until the scope's reset.
+        A reading whose reset has passed is no reading; `reading_stale_s` does not age a scope reading out."""
+        if rail != "anthropic":
+            return None
+        scope = self.store.scope_claims_get(rail).get(model)
+        if scope is None:
+            return None
+        rd = self.store.scopes_get(rail).get(scope)
+        if rd is None:
+            return None
+        util, reset, at_limit = rd
+        if now >= reset:
+            return None
+        thr = (self.policy.rails[rail].admission.utilization_thresholds or {}).get("7d") or 0
+        if at_limit:
+            return Block("rail-window", reset, f"{rail} model {model} scope {scope} at its limit")
+        if thr > 0 and util >= thr:
+            return Block("rail-window", reset, f"{rail} model {model} scope {scope} utilization {util:g} >= {thr:g}")
+        return None
 
     def go_model(self, rail: str, model: str) -> GoModel | str:
         return self.catalog.go_model(wire_model(rail, model)) if self.catalog is not None else "no Go catalog"
