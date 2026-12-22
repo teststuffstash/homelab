@@ -102,6 +102,19 @@ both cardinality and churn for series that duplicate `plug_*` exactly. The publi
 `sensor.plug_<box>_*` names did not change; only what feeds them did, which is the whole reason
 that indirection exists.
 
+### Stale readings: the plugs stop pushing, the meter does not freeze (2026-12-22)
+
+From 12-16 01:07Z pve and laptop4 showed one value for six days (101.2 W / 9.9 W,
+`HomeAssistantPowerSensorStale`) while the plugs stayed reachable. A tinytuya `status()` returned
+the same numbers, which is the plug's **cached copy**; an `updatedps([18, 19, 20])` request
+returned fresh ones (voltage 232–233 V vs the stuck 236–238 V), and HA picked them up from the
+push that follows. So the 9y0qx7npuny0pnwt plugs can stop pushing their energy dps without anything
+being wrong with the measurement. Fix: `force: true` on dps 18/19/20 in tuya_local's
+`smartplugv2_energy` profile, so the integration sends that refresh on every full poll (~30 s) —
+an overlay in `scripts/ha-tuya-local.sh` (upstream's `smartplugv2_energyv2` already carries it;
+the overlay reports when a bumped version does too). Not the fence: the same session's DNS block
+(`opnsense/tuya-egress.py` §DNS LEG) left the values stuck until the refresh.
+
 ## The pve GPU: −6 °C on the NVMe for nothing (2026-08-07)
 
 pve carried a **GeForce 9600 GT** (G94, 2008) believed unremovable — the X99-P4 board "refuses to
