@@ -1,0 +1,25 @@
+# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "closeout"
+repo: "teststuffstash/homelab"
+visibility: "public"
+items: []
+recorded_at: "2026-12-22T21:45:46Z"
+recorder: "islands/scan/scripts/record_world.py"
+recorder_commit: "ce61bd0e5ee781afe97bcfa1cb5df487ae56538f"
+reads:
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "closed", "--label", "agent/in-progress", "--limit", "30", "--json", "number,title,labels,updatedAt,body"]
+    file: "issue-list.closed.agent.in-progress.json"
+    auth: "token"
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "closed", "--label", "agent/review", "--limit", "30", "--json", "number,title,labels,updatedAt,body"]
+    file: "issue-list.closed.agent.review.json"
+    auth: "token"
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--label", "agent/review", "--limit", "200", "--json", "number,title,labels,updatedAt,body"]
+    file: "issue-list.open.agent.review.json"
+    auth: "token"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "merged", "--base", "master", "--limit", "200", "--json", "number,body,baseRefName,mergedAt"]
+    file: "pr-list.merged.master.json"
+    auth: "token"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--limit", "100", "--json", "number,body"]
+    file: "pr-list.json"
+    auth: "token"
+writes:
