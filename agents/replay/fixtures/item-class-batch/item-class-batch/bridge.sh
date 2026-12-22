@@ -56,5 +56,34 @@ agent_item_class_since_timestamp_seconds{repo=\"homelab\",item=\"834\",class=\"q
   item_class_flush
   printf 'FLUSH_DONE %s\n' "$?"
 
+  # ── homelab#4768: a pass with no row — the empty PUT belongs only to a pass whose reads all succeeded ──
+  echo "=== scenario 4a: no row, reads succeeded -> one empty PUT, no GET ==="
+  ITEM_CLASS_ROWS=""; SCAN_READS_REPOS=2; SCAN_READS_FAILED=0
+  item_class_flush --pass-complete
+  printf 'FLUSH_DONE %s\n' "$?"
+
+  echo "=== scenario 4b: no row, a read failed -> no request ==="
+  ITEM_CLASS_ROWS=""; SCAN_READS_REPOS=2; SCAN_READS_FAILED=1
+  item_class_flush --pass-complete
+  printf 'FLUSH_DONE %s\n' "$?"
+
+  echo "=== scenario 4c: no row, reads succeeded, SCAN_PHASE_POD empty -> no request ==="
+  ITEM_CLASS_ROWS=""; SCAN_READS_REPOS=2; SCAN_READS_FAILED=0
+  _pod="$SCAN_PHASE_POD"; SCAN_PHASE_POD=""
+  item_class_flush --pass-complete
+  printf 'FLUSH_DONE %s\n' "$?"
+  SCAN_PHASE_POD="$_pod"
+
+  echo "=== scenario 4d: the PUT fails -> the scan goes on silently ==="
+  ITEM_CLASS_ROWS=""; SCAN_READS_REPOS=1; SCAN_READS_FAILED=0; CURL_RC=1
+  item_class_flush --pass-complete
+  printf 'FLUSH_DONE %s\n' "$?"
+  CURL_RC=0
+
+  echo "=== scenario 4e: the early flush (no flag) never empties ==="
+  ITEM_CLASS_ROWS=""; SCAN_READS_REPOS=2; SCAN_READS_FAILED=0
+  item_class_flush
+  printf 'FLUSH_DONE %s\n' "$?"
+
   echo "=== end ==="
 } >> "$REPLAY_ACTIONS"

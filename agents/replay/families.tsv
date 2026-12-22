@@ -104,6 +104,7 @@ harvest-goal-open-funded	harvest
 harvest-master-inert	harvest
 issue-derivation	issue-derivation
 item-class-batch/item-class-batch	item-class-batch
+item-class-batch/new-member	item-class-batch
 ledger-emitter-rounds	ledger-emitter-rounds
 lens-posture	lens-posture
 model-id-parse-drift	model-id-parse-drift

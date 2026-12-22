@@ -42,5 +42,17 @@ STDIN # HELP agent_item_class_since_timestamp_seconds Unix epoch at which this i
 STDIN agent_item_class{repo="homelab",item="833",class="held-merged-unlinked",who="operator",base="goal/278"} 1
 STDIN agent_item_class_since_timestamp_seconds{repo="homelab",item="833",class="held-merged-unlinked",who="operator",base="goal/278"} 1786465900
 FLUSH_DONE 0
+=== scenario 4a: no row, reads succeeded -> one empty PUT, no GET ===
+CALL curl -fsS --max-time 5 -X PUT --data-binary @- http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/agent_board/namespace/homelab-agents
+FLUSH_DONE 0
+=== scenario 4b: no row, a read failed -> no request ===
+FLUSH_DONE 0
+=== scenario 4c: no row, reads succeeded, SCAN_PHASE_POD empty -> no request ===
+FLUSH_DONE 0
+=== scenario 4d: the PUT fails -> the scan goes on silently ===
+CALL curl -fsS --max-time 5 -X PUT --data-binary @- http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/agent_board/namespace/homelab-agents
+FLUSH_DONE 0
+=== scenario 4e: the early flush (no flag) never empties ===
+FLUSH_DONE 0
 === end ===
 RC 0
