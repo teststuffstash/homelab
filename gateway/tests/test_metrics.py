@@ -448,8 +448,12 @@ async def test_the_usage_scopes_are_read(fx, world, event, scopes, series, expec
             pass
     await _drive(fx, event, behaviour, act=True)
     expected = _expected(expected_value, fx.clock())
+    if event == "none":
+        with when("GET /metrics on a fresh gateway"):
+            text = await _metrics(fx.gw)
     with then(f"{series} = {expected_value}"):
-        text = await _metrics(fx.gw)
+        if event != "none":
+            text = await _metrics(fx.gw)
         attach_json("sample: the usage-scope lines", _lines(text, "gateway_subscription_scope_"))
         check("expected_value", _value(text, series), None if expected == "absent" else expected)
 
