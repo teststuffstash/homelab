@@ -1692,7 +1692,7 @@ Legend: as [§The rail choice](#the-rail-choice); `request_rows?` = the session'
 ⚖ An admission that carries `prefer: strongest`
 ([GW-SESSIONS-ADMIT §The preferred end of the list](sessions.md#the-preferred-end-of-the-list))
 makes no rail choice: the choice puts the CHEAPER twin first, and that body asked for the other end
-of the list. The role's rail order stands, each rail's list is walked from its end, `rail_choice` is
+of the list. The role's rail order stands, each rail's list is walked strongest first ([GW-SESSIONS-ADMIT §The preferred end of the list](sessions.md#the-preferred-end-of-the-list); this world's lists carry no score, so from their end), `rail_choice` is
 `null` and `gateway_rail_choice_total` counts nothing. Legend: as [§The rail choice](#the-rail-choice);
 `prefer` = the body's, `(policy)` when it carries none.
 

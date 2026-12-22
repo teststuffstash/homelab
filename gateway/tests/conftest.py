@@ -907,18 +907,40 @@ def _default_derivation(request, monkeypatch):
     derivation itself keeps its table: a rail with no stored derivation walks the policy's list. A test marked
     `real_walk` walks the derivation only (the rows of §Where a tier's list comes from)."""
     if request.node.get_closest_marker("real_walk"):
+        yield
         return
     from agent_gateway.tierview import TierDerivation
 
     real = TierDerivation.walk
+    real_scores = TierDerivation.scores
+
+    def scores(self, rail, tier):
+        arranged = ARRANGED_DERIVATION.get((rail, tier))
+        return dict(arranged) if arranged is not None else real_scores(self, rail, tier)
 
     def walk(self, rail, tier):
+        arranged = ARRANGED_DERIVATION.get((rail, tier))
+        if arranged is not None:
+            return tuple(arranged)
         got = real(self, rail, tier)
         if got is None and rail in self.policy.rails and self.policy.rails[rail].models:
             return tuple(self.policy.rails[rail].models.get(tier, ()))
         return got
 
     monkeypatch.setattr(TierDerivation, "walk", walk)
+    monkeypatch.setattr(TierDerivation, "scores", scores)
+    ARRANGED_DERIVATION.clear()
+    yield
+    ARRANGED_DERIVATION.clear()
+
+
+# A row's arranged derivation (GW-SESSIONS-ADMIT §The strongest is the highest score): (rail, tier) → {id: score | None},
+# in the derived list's order. The walk reads it in place of the policy's bare ids.
+ARRANGED_DERIVATION: dict[tuple[str, str], dict[str, float | None]] = {}
+
+
+def arrange_derivation(rail: str, tier: str, scored: list[tuple[str, float | None]]) -> None:
+    ARRANGED_DERIVATION[(rail, tier)] = dict(scored)
 
 
 def walk_policy_lists(app) -> None:

@@ -178,7 +178,7 @@
         "prefer": {
           "$ref": "#/$defs/prefer",
           "default": "cheapest",
-          "description": "which end of each rail's ordered tier list the walk starts from (sessions.md \u00a7The preferred end of the list): cheapest = the list's head (the default); strongest = its end, and no rail choice; refused with canary",
+          "description": "which order each rail's tier list is walked in (sessions.md \u00a7The preferred end of the list): cheapest = from the list's head (the default); strongest = the highest score on the policy's score axis first (ties, and ids with no score, from the list's end), and no rail choice; refused with canary",
           "x-requirements": [
             "GW-SESSIONS-ADMIT"
           ]

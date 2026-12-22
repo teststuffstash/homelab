@@ -26,7 +26,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
-| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
+| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) strongest first, by the derivation's score; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
 | [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
 | [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks and readings shared across replicas and kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
@@ -145,7 +145,7 @@ flowchart TD
   ST -->|yes| RL["the next rail in the role's order\n(a twin's cheaper rail first)"]
   RL --> CAP{"slots · window · latch\n· credential marks"}
   CAP -->|held| NX["skip the rail;\nremember what frees first"]
-  CAP -->|free| ML["the tier's ordered model list\n(from its end under prefer: strongest)"]
+  CAP -->|free| ML["the tier's ordered model list\n(strongest first under prefer: strongest)"]
   ML --> STR{"struck for the task?\ncooled? held?"}
   STR -->|yes| ML
   STR -->|no| CR{"the stack's credential\nresolves?"}
@@ -204,7 +204,7 @@ skip. An explicit `harness` that leaves the role no rail to walk, and an explici
 the role's order, the first cell its tier list admits is picked, and the dispatch names the harness
 that speaks that cell's dialect. An explicit `rail` the role is allowed is taken even when it is
 later in the list, as an override (logged as one: unverified — no row reads the line). An explicit
-`prefer: strongest` walks each rail's tier list from its end instead of its head
+`prefer: strongest` walks each rail's tier list strongest first, by the derivation's score, instead of from its head
 ([§The preferred end of the list](#the-preferred-end-of-the-list)). `defer` is HTTP 200 — a normal answer the caller
 polls after `retry_after_s`; only a malformed body or a transient credential fault is an HTTP
 error. ⚖ The gateway admits on count, capacity, strikes and credential: no labels, no urgency, no
@@ -381,25 +381,14 @@ Legend: `env_keys?` = the dispatch's `env` keys, in order.
 
 #### The preferred end of the list
 
-A tier's list is ordered cheapest first ([GW-MODEL-TIERS](catalog.md#gw-model-tiers): by cost per
-clean ride on a priced rail, by score ascending on a subscription rail, which has no price), so the
-walk's first admissible model is the cheapest the tier names. A body may carry **`prefer`**:
-`cheapest` — the default, the walk as every table above has it — or `strongest`. ⚖ Under `strongest`
-every rail's tier list is walked from its END: the last model first, then the one before it, so a
-strongest model the task has struck gives way to the next-strongest, never to the list's head (a
-cooled or held strongest model: unverified — expected to behave like the struck row). The
-preference names an ORDER, never an id: no caller names a model, and "strongest" is whatever the
-policy's list ends with — ⚖ on a subscription rail the highest score of the tier's band, on a priced
-rail the band's most expensive model per clean ride, which the derivation does not promise is its
-highest score. ⚖ It reverses the list inside each rail and nothing else: the role's rail order, the
+A tier's list is ordered cheapest first ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), so the walk's first admissible model is the cheapest the tier names. A body may carry **`prefer`**: `cheapest` — the default, the walk as every table above has it — or `strongest`. ⚖ Under `strongest` every rail's tier list is walked strongest first: by the score the derivation's evidence gives each id on the policy's score axis (`tiers.score`; the `score` of the id's row in `GET /catalog/tiers` `rails.<rail>.tiers.<tier>.evidence`), highest first. So a strongest model the task has struck gives way to the next score down, never to the list's head (a cooled or held strongest model: unverified — expected to behave like the struck row; a scored list on a later rail of the role's order: unverified — expected to be walked by score as the first rail's is). The alternative not taken is the list's END. On a list ordered by cost per clean ride, the end is the band's most expensive model, which the derivation does not promise is its highest score (the operator's design of 2026-12-21, homelab#2977). ⚖ Ids of equal score keep the list's order from its end. An id the evidence gives no score is walked after every scored one, from the list's end. So a list that carries no score at all is walked from its end, the last model first. The preference names an ORDER, never an id: no caller names a model, and "strongest" is what the evidence scores highest. ⚖ It reorders the list inside each rail and nothing else: the role's rail order, the
 slot count, capacity, the task's strikes, the credential and the harness rules stand, and the
 harness still follows the picked cell. ⚖ It makes no rail choice: the choice puts a twin's CHEAPER
 rail first, which is the other preference, so the role's order stands, the answer's `rail_choice` is
 `null` and nothing is counted ([GW-RAIL-CHOICE §A preference for the
 strongest](catalog.md#a-preference-for-the-strongest)). ⚖ Any role may ask: the policy carries no
 per-role grant. An admission under `strongest` is logged as one (unverified — no row reads the
-line); neither the answer nor a metric carries the preference — the answer's `model` says which end
-was taken.
+line); neither the answer nor a metric carries the preference — the answer's `model` says which model the order took.
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 % —
 `rails.anthropic.models.heavy` = `[claude/sonnet, claude/opus, claude/fable]`, its `standard` the
@@ -408,7 +397,7 @@ opencode-go/claude-haiku-5-5]`; the reviewer task `specs-review homelab#2700`, r
 `prefer` = the body's, `(policy)` when it carries none; `active` = the active sessions per rail as
 `anthropic/opencode/codex`; `strikes` = what the task's attempt 1 — admitted with the row's own
 preference — reported through the outcome endpoint, as `class on (rail, model)` (the row then asks
-as attempt 2; `—` = none, attempt 1); `harness-gave-up` is a cell-scoped class: it excludes that (rail, model) for the task, nothing else.
+as attempt 2; `—` = none, attempt 1); `harness-gave-up` is a cell-scoped class: it excludes that (rail, model) for the task, nothing else; the world's derivation is its policy lists (no refresh runs), which carry no score, so under `strongest` each list is walked from its end.
 
 | description | world | role | tier | prefer | active | strikes | decision? | rail? | model? |
 |---|---|---|---|---|---|---|---|---|---|
@@ -418,6 +407,18 @@ as attempt 2; `—` = none, attempt 1); `harness-gave-up` is a cell-scoped class
 | the strongest is struck: the next-strongest is taken, not the cheapest ⚖ | policy-codex | reviewer | heavy | strongest | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | dispatch | anthropic | claude/opus |
 | the role's rail order stands: the next rail's list is walked from its end too ⚖ | policy-codex | reviewer | standard | strongest | 5/0/0 | — | dispatch | opencode | opencode-go/claude-haiku-5-5 |
 | a one-model list is the same from either end | policy-codex | reviewer | standard | strongest | 0/0/0 | — | dispatch | anthropic | claude/sonnet |
+
+#### The strongest is the highest score
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, as above, except that the walk reads a derivation the row arranges. Legend: `derivation` = the anthropic rail's derived `heavy` list, in its order, each id with the `score` its evidence row carries (`no score` = an evidence row with a null `score`); every other rail and tier as the world's policy lists; `prefer`, `active`, `strikes` as the table above.
+
+| description | world | role | tier | prefer | derivation | active | strikes | decision? | rail? | model? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| strongest takes the highest score, not the list's end ⚖ | policy-codex | reviewer | heavy | strongest | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | dispatch | anthropic | claude/opus |
+| the highest score struck: the next score down, not the list's head or its end ⚖ | policy-codex | reviewer | heavy | strongest | claude/haiku 40, claude/fable 62, claude/opus 65, claude/sonnet 59 | 0/0/0 | harness-gave-up on (anthropic, claude/opus) | dispatch | anthropic | claude/fable |
+| cheapest still takes the head | policy-codex | reviewer | heavy | cheapest | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | dispatch | anthropic | claude/sonnet |
+| equal scores keep the list's order from its end ⚖ | policy-codex | reviewer | heavy | strongest | claude/sonnet 59, claude/opus 65, claude/fable 65 | 0/0/0 | — | dispatch | anthropic | claude/fable |
+| an id with no score is walked after every scored one ⚖ | policy-codex | reviewer | heavy | strongest | claude/sonnet 59, claude/opus 65, claude/fable no score | 0/0/0 | — | dispatch | anthropic | claude/opus |
 
 A `prefer` outside the enum is a 400 `malformed-body`. ⚖ A `canary` body names its own cell
 ([GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)) — there is no list to walk from either
