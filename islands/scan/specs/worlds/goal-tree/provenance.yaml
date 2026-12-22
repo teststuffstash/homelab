@@ -1,0 +1,31 @@
+# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "goal-tree"
+repo: "teststuffstash/homelab"
+visibility: "public"
+items: [4884, 4890]
+recorded_at: "2026-12-22T18:02:25Z"
+recorder: "islands/scan/scripts/record_world.py"
+recorder_commit: "985086539393b21fdfabe3bca4729ead42c99bb9"
+reads:
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--limit", "200", "--json", "number,title,labels,body,createdAt,updatedAt,author"]
+    file: "issue-list.json"
+    auth: "token"
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "all", "--limit", "300", "--json", "number,title,state,closedAt,parent,labels"]
+    file: "issue-list.all.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4884"]
+    file: "api.issues.4884.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4884/comments?per_page=100"]
+    file: "api.issues.4884.comments@per_page=100.json"
+    auth: "token"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--limit", "100", "--json", "number,title,labels,reviewDecision,autoMergeRequest,mergeStateStatus,author,headRefName,body,baseRefName,headRefOid"]
+    file: "pr-list.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4890"]
+    file: "api.issues.4890.json"
+    auth: "token"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--head", "goal/4884-x", "--state", "all", "--json", "number"]
+    file: "pr-list.head.goal.4884-x.json"
+    auth: "token"
+writes:
