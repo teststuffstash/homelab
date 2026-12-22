@@ -433,7 +433,7 @@ LAUNCH_ROWS = [
     pytest.param("after a refresh: 15 candidate cells, 9 pinnable for opencode",
                  "M@deepinfra, G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu", SKIPPED, "none",
                  id="the launcher walks pinnable candidate cells cheapest-first; the skipped cells and their floor are in the banner ⚖"),
-    pytest.param("the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s — T0 is 2027-01-15, ahead of the wall clock)",
+    pytest.param("the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock)",
                  "G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu", "the same six",
                  "M@deepinfra (upstream_provider_shared_pool; candidate again at 2027-01-15T09:00:00Z, backoff 3600 s)",
                  id="the launcher skips a backed-off cell and names it in `== throttled`"),

@@ -388,7 +388,7 @@ there ([`policy-default`'s roles](../worlds/README.md#policy-worlds)).
 Legend: `session_model` = the policy id the session pins (the dispatch answer's `model`);
 `body_model` = the body's `model` (`(absent)` = no key); `code?` = the error envelope's code
 (`(none)` on a 200); `upstream_model?` = the `model` the upstream received (`(no upstream call)` on
-a refusal).
+a refusal); a body names the session's model by its wire id; the prefixed policy id does not name it.
 
 | description | rail | session_model | body_model | status? | code? | upstream_model? |
 |---|---|---|---|---|---|---|
@@ -416,7 +416,7 @@ Legend as above; on the anthropic rail `upstream_model?` is the body's own spell
 ### The dispatch answer names the policy id
 
 One `POST /sessions` per role (stack `platform`, the role's default tier and harness), on a store
-with nothing struck or cooled. Legend: `rail?` / `model?` = the dispatch answer's `rail` and `model`.
+with nothing struck or cooled. Legend: `rail?` / `model?` = the dispatch answer's `rail` and `model`; `role` = `policy-default`'s role, whose first rail and default tier are: worker opencode/standard, reviewer anthropic/heavy, coordinator anthropic/standard, responder anthropic/standard, retro anthropic/heavy, prober anthropic/light, researcher openrouter/heavy; the first ids: anthropic light `claude/haiku`, standard `claude/sonnet`, heavy `claude/sonnet`; opencode standard `opencode-go/deepseek-v4.1-flash`; openrouter heavy `deepseek/deepseek-v4.1-flash`.
 
 | description | role | rail? | model? |
 |---|---|---|---|
@@ -452,7 +452,7 @@ bytes` = identical).
 Legend: `policy_document` = the deployed document, relative to the repo root; `shape?` = its
 rails, roles and tiers against the worlds' (`the worlds' shape` as the prose above states it);
 `unknown_ids?` = the deployed anthropic ids not spelled as `model-classes.json` (`(none)`); `opencode_max_sessions?` =
-`rails.opencode.max_sessions`, which equals `model-classes.json`'s `rails.opencode-go.concurrency`.
+`rails.opencode.max_sessions`, which equals `model-classes.json`'s `rails.opencode-go.concurrency` (3).
 
 | description | policy_document | shape? | unknown_ids? | opencode_max_sessions? |
 |---|---|---|---|---|
@@ -896,7 +896,7 @@ read` = the database answers the route's session read, then refuses every connec
 `code?` = the error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none);
 `flag_after?` = this pod's outage flag right after the call (`set` / `clear`); `ride_after?` =
 the status of one `POST /openai/v1/chat/completions` of the session made right after, the store as at the call
-(`200` = it still rides, `401` = `session-released`).
+(`200` = it still rides, `401` = `session-released`); a route the store answers answers as it always does — a lookup 200, a release 200.
 
 | description | route | store | status? | code? | retry_after? | flag_after? | ride_after? |
 |---|---|---|---|---|---|---|---|
