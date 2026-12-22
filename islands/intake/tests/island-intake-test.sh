@@ -940,10 +940,14 @@ SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
 { [ "$(yqw '.spec.schedules | join("|")')" = '0 5 * * *|0 0-4,8-23 * * *' ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .container.env[] | select(.name == "SCHEDULED") | .value')" = '{{workflow.scheduledTime}}' ] \
     && [ "$(yqw '.spec.concurrencyPolicy')" = Allow ] \
-    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-retry") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "experiments") | .synchronization.mutexes[].name')" = island-intake-experiments ] \
-    && [ "$(yqw '[.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name] | join(" ")')" = "experiments intake" ]; } \
+    && [ "$(yqw '[.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name] | join(" ")')" = "experiments intake-retry" ]; } \
   && ok "schedules: the 05Z full walk + the hourly ticks; Allow, so no live run skips the full walk, and two mutexes keep sittings, and experiment reads, one at a time across runs; the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
+# the sitting mutex is taken by the retry WRAPPER, before its leaf queues for the semaphore: a
+# mutex-waiting leaf must never head the subscription-capacity queue (#4838 fan-out starved review-*)
+[ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes // "none"')" = none ] \
+  && ok "the intake leaf holds the semaphore only — the sitting mutex is the wrapper's" || bad "sitting mutex" "a mutex on the intake leaf"
 run_list scan; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ]; } \
   && ok "island=scan: that one name, no clone (\`-p island=scan\` keeps working)" || bad "list step, named" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
