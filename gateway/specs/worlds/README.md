@@ -117,7 +117,7 @@ answer of 2026-10-20**. `tests/fixtures/go-catalog/config.json` is `GET /console
 the same day's live answer carries it: the workspace's OVERRIDES on a default catalog (the
 pay-as-you-go `opencode` provider's `disabled: true` rows, cut to five; `opencode-go` with
 `models: {}`), the account's org-id header dropped — every `config-*` variant adds one override to
-the Go provider in memory. `tests/fixtures/go-catalog/go.mdx` is the vendor's Go page whole, as the gateway recorded it (wire source `go-docs`; `wire: source=go-docs class=public sha256=2401b190fb4c883ff71752c63349cdcb4d853e020c080fa6228c361195b7183e fetched_at=2026-11-23T00:05:53Z`): its Plan table (the three plans' monthly fees — the [Go price](../glossary.md#go-price) divides the policy plan's) and the two share bullets, no model table. `tests/fixtures/go-catalog/limits.json` is the `data[]` list of the recorded limits answer (wire source `go-limits`; its provenance is `limits.provenance.json` beside it). Every variant below is derived from those files in memory. **Every world's gateway starts from this catalog**:
+the Go provider in memory. `tests/fixtures/go-catalog/go.mdx` is the vendor's Go page whole, as the gateway recorded it (wire source `go-docs`; `wire: source=go-docs class=public sha256=2401b190fb4c883ff71752c63349cdcb4d853e020c080fa6228c361195b7183e fetched_at=2026-11-23T00:05:53Z`): its Plan table (the three plans' monthly fees — the [Go price](../glossary.md#go-price) divides the policy plan's) and the two share bullets, no model table. `tests/fixtures/go-catalog/limits.json` is the `data[]` list of the recorded limits answer (wire source `go-limits`; its provenance is `limits.provenance.json` beside it). `models-dev.json`'s `anthropic` and `openai` providers (ids `claude-opus-5-6`, `claude-fable-5-2`; `gpt-6.3-astra`) are cut from the gateway's wire record `go-models-dev` (`GET /wire/go-models-dev`: `complete: true`, 7408498 bytes, `wire: source=go-models-dev class=public sha256=5ace3a707c69b4cf26f7d9e01d1c2390c13588ee296653b9064c350686eeb940 fetched_at=2026-12-22T12:25:22Z`; `models-dev.provenance.json` beside it) with `wire-quarry cut`, trimmed to those ids — they carry the subscription list prices ([GW-CATALOG-GO](../endpoints/catalog.md#gw-catalog-go)), never a Go model. Every variant below is derived from those files in memory. **Every world's gateway starts from this catalog**:
 `conftest.seed_go_catalog` stores the `catalog-ok` + `config-ok` (merged) and `docs-ok` + `limits-ok` snapshots
 (parsed by the leg's own parsers, fetched at T0) before the gateway is built, as a production gateway starts from its
 persisted last good snapshot — so the opencode rail's admission rows price from it. A row that
@@ -125,7 +125,8 @@ needs another catalog refreshes against the fake vendor first (`catalog-retired`
 
 | behaviour | the fake answers |
 |---|---|
-| `catalog-ok` | 200, the models.dev fixture (six rows, one deprecated) |
+| `catalog-ok` | 200, the models.dev fixture (six rows, one deprecated; and the two subscription providers: `anthropic` with `claude-opus-5-6` 4 / 20 and `claude-fable-5-2` 8 / 40, `openai` with `gpt-6.3-astra` 8 / 40 — $ per 1M in / out) |
+| `catalog-no-anthropic` / `catalog-bad-price` | the fixture without the `anthropic` object / with `anthropic.models.claude-opus-5-6.cost.output` = `"20"` |
 | `catalog-trimmed` / `catalog-shrunk` | the fixture with 3 (`claude-haiku-5-5`, `deepseek-v4-pro`, `deepseek-v4.1-flash`) / 2 (`deepseek-v4-pro`, `deepseek-v4.1-flash`) models |
 | `catalog-retired` | the fixture without `deepseek-v4.1-flash` (the policy's model leaves the catalog — the spike's §F3, replayed) |
 | `catalog-malformed` | the fixture with `deepseek-v4-pro`'s `cost` removed |
@@ -242,7 +243,7 @@ a ⚖ choice, so the world is composed two ways, and each row says which:
   `deepseek/deepseek-v4.1-flash, deepseek/deepseek-v4-flash`, light `deepseek/deepseek-v4-flash,
   deepseek/deepseek-v4.1-flash`; for the subscription row and the manual rows `rails.anthropic.models`
   light `claude/fxa, claude/fxb`, standard `claude/fxc`, heavy `claude/fxd` (the manual rows add
-  `claude/fxe`).
+  `claude/fxe`). The hand-written view's subscription list prices ([GW-MODEL-TIERS §The list price](../endpoints/catalog.md#the-list-price)) are the aliases' at models.dev's dashed spelling, `claude-fx<a-e>-1-0`: out $1 / 2 / 3 / 4 / 5 per 1M, in $0.2 … $1 — dearer with the score, so the aliases' lists keep their order.
 
 The manual file is a tmp file the settings' `benchmarks_manual_path` names (`GATEWAY_BENCHMARKS_MANUAL`).
 

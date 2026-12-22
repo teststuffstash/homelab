@@ -23,11 +23,11 @@ fractions of the rail's top score, the cap, the cost terms — are the policy's 
   score; each list is ordered cheapest-first by COST PER CLEAN RIDE (`cost_per_clean_ride`:
   the row's price × a ride's output tokens ÷ its clean-ride rate, plus the strike overhead per
   failed ride — the `tiers.cost` terms; then input price, score descending, id) and capped.
-  The subscription rail has no price: score ascending is its cost proxy. An unbenched
-  candidate, an unpriced one on a priced rail, or a benched one with no value on the score
+  An unbenched candidate, an unpriced one, or a benched one with no value on the score
   axis (`unscored` names them — the feed scores a row on some axes and not others) never tiers. A row's price is the SELECTED
-  endpoint's on the openrouter rail (null until a cell passed the entry canary) and the plan's
-  discounted list price on the Go rail (`capacity.go_pricing`).
+  endpoint's on the openrouter rail (null until a cell passed the entry canary), the plan's
+  discounted list price on the Go rail (`capacity.go_pricing`) and the vendor's LIST price on a
+  subscription rail (`list_price`: the models.dev rows the Go leg keeps, basis `list`, cache reads free).
 - `undecided`: a tier whose derivation is EMPTY (no priced candidate yet) — the runtime derivation
   keeps its last derived list for it.
 - `same_model`: the twin rule the admission's rail choice reads — two policy ids name one
@@ -48,9 +48,9 @@ from .config import RAIL_PREFIX, TIERS, CostPolicy, TiersPolicy
 AA_SOURCE = "artificial-analysis"
 ALIAS_PREFIX = RAIL_PREFIX["anthropic"]  # `claude/<alias>`: the subscription rail's family aliases
 ALIAS_VENDOR = "anthropic"  # the AA vendor those aliases join under
-# ⚖ ruling 3: a subscription rail has no per-token price — score ascending stands in for cost.
-# codex joined 2026-10-22 (FU-270): the ChatGPT subscription, one flat fee like the anthropic one.
-PRICELESS_RAILS = ("anthropic", "codex")
+# ⚖ the subscription rails are priced at the vendor's LIST price (operator design 2026-12-21, homelab#2977 part C;
+# it replaced ruling 3's score-ascending proxy). codex joined 2026-10-22 (FU-270): the ChatGPT subscription.
+SUBSCRIPTION_RAILS = ("anthropic", "codex")
 _VERSION_PAIR = re.compile(r"-(\d+)-(\d+)(?=-|$)")  # the Go spelling `-5-5` → the AA spelling `-5.5`
 _VARIANT = re.compile(r":[a-z0-9-]+$")  # `:free` / `:exacto` — a variant of its family (model-classes.json)
 _VERSION = re.compile(r"\d+(?:\.\d+)*")
@@ -148,6 +148,20 @@ def _price(v) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
 
 
+def list_price(aa_id: str | None, list_prices: dict | None) -> dict | None:
+    """The subscription LIST price (`{in, out}`, $ per 1M) of a candidate's AA id `<vendor>/<model>`
+    (GW-MODEL-TIERS §The list price): the models.dev provider `<vendor>`'s row whose id is `<model>` as it is, or
+    else `<model>` with every `.` read as `-`. Exactly one match prices; none (or two) leaves it unpriced. One rule, no table."""
+    if not aa_id or not list_prices:
+        return None
+    vendor, _, model = aa_id.partition("/")
+    rows = list_prices.get(vendor)
+    if not isinstance(rows, dict):
+        return None
+    hits = [rows[i] for i in dict.fromkeys((model, model.replace(".", "-"))) if i in rows]
+    return hits[0] if len(hits) == 1 else None
+
+
 def same_model(a: str, b: str) -> bool:
     """The twin rule (GW-MODEL-TIERS §The rail choice): two policy ids name ONE model when their
     tails agree after the rail prefix, a `:variant` and the vendor are stripped, in the AA
@@ -193,10 +207,8 @@ def derive(benchmarks: dict, tiers: TiersPolicy) -> dict[str, dict[str, list[str
     """`{rail: {tier: [policy ids]}}` from the snapshot's candidate rows under the policy's rules."""
     out: dict[str, dict[str, list[str]]] = {}
     for rail, rows in benchmarks["rails"].items():
-        priced = rail not in PRICELESS_RAILS
         pool = {pid: r for pid, r in rows.items()
-                if r.get("aa_id") and isinstance(r.get(tiers.score), (int, float))
-                and (not priced or _price(r.get("out_price")) is not None)}
+                if r.get("aa_id") and isinstance(r.get(tiers.score), (int, float)) and _price(r.get("out_price")) is not None}
         top = max((float(r[tiers.score]) for r in pool.values()), default=None)
         lists: dict[str, list[str]] = {}
         for tier in TIERS:
@@ -205,14 +217,10 @@ def derive(benchmarks: dict, tiers: TiersPolicy) -> dict[str, dict[str, list[str
                 continue
             floor = tiers.bands[tier] * top
             eligible = [pid for pid, r in pool.items() if float(r[tiers.score]) >= floor]
-            if priced:
-                def key(pid: str, pool=pool, axis=tiers.score):
-                    r = pool[pid]
-                    in_price = _price(r.get("in_price"))
-                    return (row_cost(r, tiers.cost), in_price if in_price is not None else float("inf"), -float(r[axis]), pid)
-            else:
-                def key(pid: str, pool=pool, axis=tiers.score):
-                    return (float(pool[pid][axis]), pid)
+            def key(pid: str, pool=pool, axis=tiers.score):
+                r = pool[pid]
+                in_price = _price(r.get("in_price"))
+                return (row_cost(r, tiers.cost), in_price if in_price is not None else float("inf"), -float(r[axis]), pid)
             lists[tier] = sorted(eligible, key=key)[:tiers.cap]
         out[rail] = lists
     return out
@@ -238,7 +246,8 @@ def _iso(ts: float) -> str:
 
 
 def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: dict, anthropic_aliases: list[str],
-                   snapshot_at: str, codex_candidates: list[str] = (), manual: dict | None = None) -> dict:
+                   snapshot_at: str, codex_candidates: list[str] = (), manual: dict | None = None,
+                   list_prices: dict | None = None) -> dict:
     """The candidate rows the derivation runs over, from the store's evidence (`tierview` hands in the
     benched rows as capability rows and the two catalog views; each row is `$defs.candidate_row`). Candidates: the Go catalog's listed models with a monthly limit
     under the deployed plan (`opencode-go/<id>`) minus any model a subscription rail already serves
@@ -247,7 +256,8 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
     at the plan's discounted list price
     (`GET /catalog/opencode` `pricing`); the OpenRouter catalog's models (`GET /catalog/openrouter`),
     priced at the SELECTED endpoint — null until a cell passed the entry canary (never the
-    headline); the subscription rails' candidates as given, unpriced — the anthropic aliases, and the
+    headline); the subscription rails' candidates as given, at their LIST price (`list_prices`: the config
+    snapshot's, `list_price` joins them by rule; unpriced when none matches) — the anthropic aliases, and the
     codex ids (`codex/<id>`: the ENROLLED account's model evidence, never a catalog — the spike
     §Live usage payload shape; they join the AA row by tail, `codex/gpt-6-astra` ↔ `openai/gpt-6-astra`).
     Prices are $ per 1M tokens.
@@ -276,14 +286,20 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
             out |= {"score_source": MANUAL_SOURCE, "score_source_url": by["source_url"], "score_read_at": by["read_at"]}
         return out
 
+    def subscription(pid: str) -> dict:
+        r = row(pid)
+        if (p := list_price(r["aa_id"], list_prices)) is not None:
+            r |= {"out_price": p["out"], "in_price": p["in"], "price_basis": "list"}
+        return r
+
     for alias in anthropic_aliases:
-        rails["anthropic"][alias] = row(alias)
+        rails["anthropic"][alias] = subscription(alias)
     for pid in codex_candidates:
         if not pid.startswith(RAIL_PREFIX["codex"]):
             raise ValueError(f"codex candidate {pid!r} is not spelled codex/<id>")
-        rails["codex"][pid] = row(pid)
+        rails["codex"][pid] = subscription(pid)
     pricing = (go_catalog.get("pricing") or {}).get("models") or {}
-    subscription_aa = [r["aa_id"] for rail in PRICELESS_RAILS for r in rails[rail].values() if r["aa_id"]]
+    subscription_aa = [r["aa_id"] for rail in SUBSCRIPTION_RAILS for r in rails[rail].values() if r["aa_id"]]
     for mid, m in sorted(go_catalog["models"].items()):
         if m.get("listed") and m.get("monthly_limit_usd") is not None:
             if any(same_model(RAIL_PREFIX["opencode"] + mid, aa) for aa in subscription_aa):
