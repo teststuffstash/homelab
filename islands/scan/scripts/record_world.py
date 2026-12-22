@@ -34,7 +34,7 @@ one entry to `provenance.yaml`'s `reads`, with its own `recorded_at` and `record
 
     uv run --frozen python scripts/record_world.py <world> --add issue-comments
 
-`--add issue-comments` adds, for each recorded item, the read `gh api repos/<repo>/issues/<n>/comments?per_page=100`;
+`--add issue-comments` adds, for each recorded item (or, naming pull requests after it, for each of those: the open pull requests the `ci-red` fleet hold reads), the read `gh api repos/<repo>/issues/<n>/comments?per_page=100`;
 both are added as `--add base-ci` is: the answer file written, one entry per read appended to `provenance.yaml`'s
 `reads` with its own `recorded_at` and `recorder_commit`, no recorded read performed again.
 
@@ -92,6 +92,26 @@ one file and one `reads` entry per issue, written through the same path as `--ad
 `--add pull-files` adds, for each named pull request, the files read (`gh api repos/<repo>/pulls/<n>/files?per_page=100&page=<k>`)
 from `<k>` 1 until a page holds fewer than 100 entries: one answer file and one `reads` entry per page, written through the
 same path as `--add source-comments` (`_add_reads`).
+
+    uv run --frozen python scripts/record_world.py pr-board --add pr-list-all
+
+`--add pr-list-all` adds the one read of the repository's pull requests in every state
+(`gh pr list --repo <repo> --state all --limit 100 --json number,headRefName,body,comments`) — the read the `ci-red` entry makes
+to count the rounds over every pull request that names a source issue (specs/scan-decision.md §SCAN-CLAUSE-PR): `pr-list-all.json`.
+
+    uv run --frozen python scripts/record_world.py pr-board --add pull-events <pr> [<pr> …]
+
+`--add pull-events` adds, for each named pull request, the events read (`gh api repos/<repo>/issues/<n>/events?per_page=100`, one page)
+the escalation makes to release a ruled `agent/arbitrate` (specs/scan-decision.md §SCAN-CLAUSE-PR): `api.issues.<n>.events@per_page=100.json`,
+written through the same path as `--add source-comments` (`_add_reads`).
+
+    uv run --frozen python scripts/record_world.py pr-board --add runs <pr>
+
+`--add runs` adds, for the named pull request's recorded head `<oid>` (its entry of `pr-list.json`), the reads the `ci-red` entry's
+fleet hold makes: the newest failed `ci` runs of the head (`gh run list --commit <oid> --workflow ci --status failure --json
+databaseId,conclusion,createdAt,headSha,status`), the `ci` runs of the head of any status (the same read without `--status`, the
+newest runs where the head has no failed one), `master`'s newest completed `ci` run (`gh run list --branch master --workflow ci
+--status completed --limit 1 --json …`), and the jobs read (`gh run view <id> --json jobs`) of every run those lists answer.
 
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
@@ -172,7 +192,13 @@ class Plan:
 def file_for(argv: list[str]) -> str:
     """The answer file a read is stored in — derived from the argv, one file per read."""
     if argv[:2] == ["pr", "list"]:
-        return "pr-list.json"
+        return "pr-list-all.json" if "all" in argv else "pr-list.json"
+    if argv[:2] == ["run", "list"]:
+        where = f"commit.{argv[argv.index('--commit') + 1]}" if "--commit" in argv else f"branch.{argv[argv.index('--branch') + 1]}"
+        status = f".status-{argv[argv.index('--status') + 1]}" if "--status" in argv else ""
+        return f"run-list.{where}{status}.json"
+    if argv[:2] == ["run", "view"]:
+        return f"run-view-{argv[2]}.{argv[argv.index('--json') + 1]}.json"
     if argv[:2] == ["issue", "list"]:
         return "issue-list.json"
     if argv[:2] == ["pr", "view"]:
@@ -603,10 +629,8 @@ def add_branch_rules(args: argparse.Namespace) -> int:
 
 
 def add_issue_comments(args: argparse.Namespace) -> int:
-    """`--add issue-comments`: the comments read for each recorded item."""
-    if args.prs:
-        raise SystemExit("record_world: --add issue-comments takes no pull request: it reads the world's recorded items")
-    return _add_reads(args, "issue-comments", lambda items: [issue_comments_read(str(n)) for n in items])
+    """`--add issue-comments [<pr> …]`: the comments read for each recorded item, or for each pull request named (an open pull request the world lists but did not record as an item)."""
+    return _add_reads(args, "issue-comments", lambda items: [issue_comments_read(str(n)) for n in (args.prs or items)])
 
 
 def add_last_edited(args: argparse.Namespace) -> int:
@@ -732,6 +756,66 @@ def add_pull_files(args: argparse.Namespace) -> int:
     return _add_reads(args, "pull-files", lambda _items: [pull_files_read(str(n), 1) for n in args.prs], follow)
 
 
+def pull_events_read(n: str) -> list[str]:
+    return ["api", f"repos/{REPO}/issues/{n}/events?per_page={PAGE}"]
+
+
+def add_pull_events(args: argparse.Namespace) -> int:
+    """`--add pull-events <pr> …`: the events read of each named pull request (one page of 100)."""
+    if not args.prs:
+        raise SystemExit("record_world: --add pull-events names the pull requests whose events read to record")
+    return _add_reads(args, "pull-events", lambda _items: [pull_events_read(str(n)) for n in args.prs])
+
+
+PR_LIST_ALL_FIELDS = "number,headRefName,body,comments"
+RUN_LIST_FIELDS = "databaseId,conclusion,createdAt,headSha,status"
+
+
+def pr_list_all_read() -> list[str]:
+    return ["pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", PR_LIST_ALL_FIELDS]
+
+
+def run_list_read(where: list[str], status: str = "", limit: str = "") -> list[str]:
+    return ["run", "list", "--repo", REPO, *where, "--workflow", "ci", *(["--status", status] if status else []), *(["--limit", limit] if limit else []), "--json", RUN_LIST_FIELDS]
+
+
+def run_view_read(run_id: int) -> list[str]:
+    return ["run", "view", str(run_id), "--repo", REPO, "--json", "jobs"]
+
+
+def add_pr_list_all(args: argparse.Namespace) -> int:
+    """`--add pr-list-all`: the one read of the pull requests in every state."""
+    if args.prs:
+        raise SystemExit("record_world: --add pr-list-all takes no pull request")
+    return _add_reads(args, "pr-list-all", lambda _items: [pr_list_all_read()])
+
+
+def add_runs(args: argparse.Namespace) -> int:
+    """`--add runs <pr>`: the `ci` run lists of the pull request's recorded head and of `master`, then the jobs read of each run listed."""
+    if len(args.prs) != 1:
+        raise SystemExit("record_world: --add runs names the one pull request whose head's runs to record")
+    pr_list = json.loads((Path(args.out) / args.world / "pr-list.json").read_text("utf-8"))
+    oid = next((p["headRefOid"] for p in pr_list if str(p["number"]) == args.prs[0]), None)
+    if oid is None:
+        raise SystemExit(f"record_world: #{args.prs[0]} is not in {args.world}'s open list")
+    first = [run_list_read(["--commit", oid], "failure"), run_list_read(["--commit", oid]), run_list_read(["--branch", "master"], "completed", "1")]
+
+    def follow(read: Read, body: bytes) -> list[list[str]]:
+        if read.argv[:2] != ["run", "list"]:
+            return []
+        seen = {r["databaseId"] for r in json.loads(body)}
+        return [run_view_read(i) for i in sorted(seen - _viewed)]
+
+    _viewed: set[int] = set()
+    # a run listed by two lists is viewed once: the file name would repeat, and `prepare` refuses a name twice
+    def follow_once(read: Read, body: bytes) -> list[list[str]]:
+        out = follow(read, body)
+        _viewed.update(int(a[2]) for a in out)
+        return out
+
+    return _add_reads(args, "runs", lambda _items: first, follow_once)
+
+
 def _recorded_items(text: str) -> list[int]:
     m = re.search(r"^items: (\[.*\])$", text, re.M)
     if not m:
@@ -743,12 +827,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:

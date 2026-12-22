@@ -96,7 +96,7 @@ def is_write(argv: list[str]) -> bool:
         return False
     if argv[:1] == ["api"]:
         return api_method(argv) != "GET"
-    return argv[:2] not in (["pr", "view"], ["pr", "list"], ["issue", "view"], ["issue", "list"], ["pr", "checks"])
+    return argv[:2] not in (["pr", "view"], ["pr", "list"], ["issue", "view"], ["issue", "list"], ["pr", "checks"], ["run", "list"], ["run", "view"])
 
 
 def drop(data: object, path: list) -> object:

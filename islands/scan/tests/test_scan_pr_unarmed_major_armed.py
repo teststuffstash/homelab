@@ -15,7 +15,7 @@ import pytest
 from .page import params, tables, ticks
 from .rules import SPECS, rule
 from .test_scan_pr_changes_requested import LIST, REPO, _heads, run_entry
-from .test_scan_pr_unarmed_major import ARGV, _index
+from .test_scan_pr_unarmed_major import ARGV, _index, assert_not_red
 from .world import World
 
 QUESTION = "Which armed pull requests does the unarmed-major entry take?"
@@ -50,7 +50,8 @@ def build(pull_request, labels, review_decision, checks, comments, arming_or_com
     if review_decision != "as recorded":
         w.set(LIST, (i, "reviewDecision"), ticks(review_decision)[0])
     runs, statuses = _files(n)
-    for part in checks.split("; "):
+    not_red = checks.endswith(", not red")
+    for part in checks.removesuffix(", not red").split("; "):
         if part == "as recorded":
             continue
         name, value = ticks(part)[0], (ticks(part) + [None])[1]
@@ -69,6 +70,8 @@ def build(pull_request, labels, review_decision, checks, comments, arming_or_com
         else:
             k = next(j for j, s in enumerate(w.get(statuses, ("statuses",))) if s["context"] == name)
             w.set(statuses, ("statuses", k, "state"), value)
+    if not_red:
+        assert_not_red(w, HEADS[n])
     if comments == "five rides":
         for j in range(1, 6):
             body = f"🤖 `state-fp:unarmed-major:00000000000{j}` — dispatching an `unarmed-major` unit"
@@ -79,8 +82,10 @@ def build(pull_request, labels, review_decision, checks, comments, arming_or_com
         _fill(w, n, {("created_at",): _ago(3600)})
     else:
         assert comments == "as recorded", comments
-    if arming_or_commit == "armed 1 hour before":
+    if arming_or_commit.removesuffix(", not stale") == "armed 1 hour before":
         w.set(LIST, (i, "autoMergeRequest", "enabledAt"), _ago(3600))
+        if arming_or_commit.endswith(", not stale"):
+            assert w.get(LIST, (i, "autoMergeRequest", "enabledAt")) > _ago(86400)
     elif arming_or_commit == "commit 1 hour before":
         last = len(w.get(VIEW, ("commits",))) - 1
         w.set(VIEW, ("commits", last, "committedDate"), _ago(3600))

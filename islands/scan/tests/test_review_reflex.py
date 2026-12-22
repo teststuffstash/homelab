@@ -43,7 +43,7 @@ _PROBE = World(WORLD)
 REPO = _PROBE.provenance["repo"]
 ITEMS: list[int] = _PROBE.provenance["items"]
 _READS = {tuple(r["argv"]): r["file"] for r in _PROBE.provenance["reads"]}
-[LIST] = [f for argv, f in _READS.items() if argv[:2] == ("pr", "list")]
+[LIST] = [f for argv, f in _READS.items() if argv[:2] == ("pr", "list") and "all" not in argv]
 SNAP: list[dict] = json.loads((_PROBE.dir / LIST).read_text("utf-8"))
 INDEX = {e["number"]: i for i, e in enumerate(SNAP)}
 

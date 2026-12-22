@@ -40,6 +40,18 @@ def rounds(comments: list) -> int:
     return count
 
 
+def round_times(comments: list) -> list[str]:
+    """The time each completed round the comments hold completed at: the `ts` of a `stats` event, the `created_at` of a comment that holds `Agent run stats`."""
+    out: list[str] = []
+    for c in comments:
+        body = c["body"] or ""
+        if body.startswith(SUMMARY):
+            out += [ts for kind, ts in events(body) if kind == "stats"]
+        elif STATS in body:
+            out.append(c["created_at"])
+    return out
+
+
 def hold(repo: str, n: int, clause: str, comments: list, content: str, source: Callable[[], list] | None = None) -> str | None:
     """The `report` line that replaces the unit of pull request `n` (None: no hold); `content` is the time of its newest content commit, empty without one;
     `source` makes the comments read of the source issue (None: the pull request names none) and raises `LookupError(<what>)` when it is unreadable."""

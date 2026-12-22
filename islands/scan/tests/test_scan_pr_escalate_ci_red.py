@@ -24,7 +24,14 @@ from .test_scan_pr_escalate import FIRST, MARKER, PAGE, build, run
 QUESTION = "What does the escalation write for exhausted rounds?"
 NAMES, ROWS = params(tables(PAGE), QUESTION)
 LINE = f"report ci-red-rounds-exhausted {REPO}#3147"
-EVENT = re.compile(r"- `(?P<ts>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)` · " + re.escape(escalate.ROUNDS_TEXT) + r" <!-- agent-event kind=arbitrate ts=(?P=ts) -->")
+NOOP_TEXT = escalate.KINDS["ci-red-noop-round"][1]
+
+
+def event_re(text: str) -> re.Pattern[str]:
+    return re.compile(r"- `(?P<ts>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)` · " + re.escape(text) + r" <!-- agent-event kind=arbitrate ts=(?P=ts) -->")
+
+
+EVENT = event_re(escalate.ROUNDS_TEXT)
 
 
 def rounds_run(tmp_path, standard_input, first_comment, fault):
@@ -37,7 +44,7 @@ def _field(argv: list[str], key: str) -> str:
     return value
 
 
-def _check_write(w, name: str, call: dict) -> None:
+def _check_write(w, name: str, call: dict, event: re.Pattern[str]) -> None:
     """One write of the run against the legend's sentence for its name."""
     argv = call["argv"]
     op, _, ref = name.partition(" ")
@@ -50,11 +57,11 @@ def _check_write(w, name: str, call: dict) -> None:
         assert int(ref) == FIRST and argv[argv.index("-X") + 1] == "PATCH" and f"repos/{REPO}/issues/comments/{ref}" in argv
         old = w.get(COMMENTS, (0, "body"))
         body = _field(argv, "body")
-        assert body.startswith(old + "\n") and EVENT.fullmatch(body.removeprefix(old + "\n")), body
+        assert body.startswith(old + "\n") and event.fullmatch(body.removeprefix(old + "\n")), body
     else:
         assert op == "create-comment" and f"repos/{REPO}/issues/3147/comments" in argv
         body = _field(argv, "body")
-        assert body.startswith(MARKER + "\n") and EVENT.fullmatch(body.removeprefix(MARKER + "\n")), body
+        assert body.startswith(MARKER + "\n") and event.fullmatch(body.removeprefix(MARKER + "\n")), body
 
 
 @rule("SCAN-CLAUSE-PR")
@@ -67,7 +74,7 @@ def test_escalation_of_exhausted_rounds(tmp_path, world, standard_input, first_c
     named = [] if expected_writes == "none" else ticks(expected_writes)
     assert [c["op"] for c in writes] == [name.partition(" ")[0] for name in named], r.argvs
     for name, call in zip(named, writes, strict=True):
-        _check_write(w, name, call)
+        _check_write(w, name, call, event_re(NOOP_TEXT) if "noop-round" in standard_input else EVENT)
     assert r.stdout == ("" if expected_line == "none" else ticks(expected_line)[0] + "\n")
     errors = r.stderr.splitlines()
     if expected_standard_error == "empty":
@@ -83,8 +90,8 @@ def _row(tmp_path, description: str):
     return rounds_run(tmp_path, *next(p for p in ROWS if p.id == description).values[1:4])[1]
 
 
-def test_the_table_has_its_eleven_rows():
-    assert len(ROWS) == 11 and NAMES[0] == "world"
+def test_the_table_has_its_thirteen_rows():
+    assert len(ROWS) == 13 and NAMES[0] == "world"
 
 
 def test_the_page_holds_the_event_line_of_exhausted_rounds_twice_in_prose_and_legend():
