@@ -107,6 +107,18 @@ same path as `--add source-comments` (`_add_reads`).
 `<oid>` the head sha of the world's recorded pull read (`api.pulls.<pr>.json`, `head.sha`): one answer file and one `reads` entry per pull
 request, written through the same path as `--add source-comments` (`_add_reads`).
 
+    uv run --frozen python scripts/record_world.py closeout
+
+`closeout` records the reads the `merged-closeout` entry (`scan_island.scan.clauses.merged_closeout`) makes: the closed issues of each lifecycle label
+(`gh issue list --state closed --label agent/in-progress|agent/review --limit 30`, the old member's two reads), the open issues labelled
+`agent/review`, the merged pull requests of `master` with their bodies (`--limit 200`, as the old member reads them) and the open pull requests with
+their bodies. It declares no write. The closed lists are recorded whole, whatever their age: the entry's 21-day window is the entry's.
+
+    uv run --frozen python scripts/record_world.py goal-checkpoint --add sub-issues <goal> [<goal> …]
+
+`--add sub-issues` adds, for each named Goal, the sub-issues read (`gh api repos/<repo>/issues/<goal>/sub_issues`) the harvest stage makes to find
+a Goal's `post-launch:` bucket: one answer file and one `reads` entry per Goal, written through the same path as `--add source-issue`.
+
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
 github/rest-api-description repo, at a named commit) into `schemas/`. The answers in `writes/` are
@@ -188,9 +200,14 @@ def file_for(argv: list[str]) -> str:
     if argv[:2] == ["pr", "list"]:
         if "--head" in argv:  # the pull requests of one branch, in the state the argv names
             return "pr-list.head." + argv[argv.index("--head") + 1].replace("/", ".") + ".json"
+        if "--base" in argv:  # the list of one state and one base: `pr-list.merged.master.json`
+            return f"pr-list.{argv[argv.index('--state') + 1]}.{argv[argv.index('--base') + 1].replace('/', '.')}.json"
         return "pr-list.json"
     if argv[:2] == ["issue", "list"]:
-        return "issue-list.all.json" if argv[argv.index("--state") + 1] == "all" else "issue-list.json"
+        state = argv[argv.index("--state") + 1]
+        if "--label" in argv:  # a list of one state and one label: `issue-list.closed.agent.review.json`
+            return f"issue-list.{state}." + argv[argv.index("--label") + 1].replace("/", ".") + ".json"
+        return "issue-list.all.json" if state == "all" else "issue-list.json"
     if argv[:2] == ["pr", "view"]:
         return f"pr-view-{argv[2]}.{argv[argv.index('--json') + 1]}.json"
     if argv[:2] == ["api", "graphql"]:
@@ -305,6 +322,10 @@ def issue_comments_read(n: str) -> list[str]:
 
 # The write declarations `--add writes` appends to an already recorded world (same declarations as goal-checkpoint / pr-handoff).
 ADDED_WRITES = {
+    "goal-checkpoint": [
+        Write("create-issue", "POST", f"repos/{REPO}/issues", "issues/create", ("201",)),
+        Write("add-sub-issue", "POST", f"repos/{REPO}/issues/{{issue_number}}/sub_issues", "issues/add-sub-issue", ("201", "403")),
+    ],
     "pr-board": [
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
         Write("pr-merge-auto", "gh", f"pr merge {{pull_number}} --repo {REPO} --auto --squash", exit=0),
@@ -379,7 +400,28 @@ def plan_goal_tree(items: list[str]) -> Plan:
     return Plan([Read(r, file_for(r)) for r in reads], [])
 
 
-PLANS = {"goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
+# The `--json` field lists of the `merged-closeout` entry's reads (scan_island/scan/clauses/merged_closeout.py).
+CLOSEOUT_CLOSED_FIELDS = "number,title,labels,updatedAt,body"
+CLOSEOUT_OPEN_FIELDS = "number,title,labels,updatedAt,body"
+CLOSEOUT_MERGED_FIELDS = "number,body,baseRefName,mergedAt"
+CLOSEOUT_PR_LIMIT = 200
+
+
+def plan_closeout(items: list[str]) -> Plan:
+    """The reads of the `merged-closeout` entry. Takes no item; declares no write."""
+    if items:
+        raise SystemExit("record_world: closeout takes no item")
+    reads = [
+        ["issue", "list", "--repo", REPO, "--state", "closed", "--label", "agent/in-progress", "--limit", "30", "--json", CLOSEOUT_CLOSED_FIELDS],
+        ["issue", "list", "--repo", REPO, "--state", "closed", "--label", "agent/review", "--limit", "30", "--json", CLOSEOUT_CLOSED_FIELDS],
+        ["issue", "list", "--repo", REPO, "--state", "open", "--label", "agent/review", "--limit", str(ISSUE_LIST_LIMIT), "--json", CLOSEOUT_OPEN_FIELDS],
+        ["pr", "list", "--repo", REPO, "--state", "merged", "--base", "master", "--limit", str(CLOSEOUT_PR_LIMIT), "--json", CLOSEOUT_MERGED_FIELDS],
+        ["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100", "--json", "number,body"],
+    ]
+    return Plan([Read(r, file_for(r)) for r in reads], [])
+
+
+PLANS = {"closeout": plan_closeout, "goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
 
 
 def refuse_private(repo: str) -> str:
@@ -752,6 +794,17 @@ def add_source_comments(args: argparse.Namespace) -> int:
     return _add_reads(args, "source-comments", lambda _items: [issue_comments_read(n) for n in args.prs])
 
 
+def sub_issues_read(n: str) -> list[str]:
+    return ["api", f"repos/{REPO}/issues/{n}/sub_issues"]
+
+
+def add_sub_issues(args: argparse.Namespace) -> int:
+    """`--add sub-issues <goal> …`: the sub-issues read of each named Goal, and no other read of it."""
+    if not args.prs:
+        raise SystemExit("record_world: --add sub-issues names the Goals whose sub-issues read to record")
+    return _add_reads(args, "sub-issues", lambda _items: [sub_issues_read(n) for n in args.prs])
+
+
 PAGE = 100
 
 
@@ -800,17 +853,17 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "head-checks"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "head-checks", "sub-issues"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "head-checks": add_head_checks}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "head-checks": add_head_checks, "sub-issues": add_sub_issues}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
         return add_pull_commits(args)
-    if not args.prs:
+    if not args.prs and args.world != "closeout":
         raise SystemExit("record_world: name the pull request(s) to record")
 
     visibility = refuse_private(REPO)  # before any other read
