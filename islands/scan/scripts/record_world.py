@@ -61,6 +61,14 @@ The repo's visibility is read first: a repo GitHub reports as private is refused
 read. A read the token may not make (HTTP 403) is recorded unauthenticated over the public REST API
 and marked `auth: none`.
 
+    uv run --frozen python scripts/record_world.py goal-tree <goal> <theme-member> <theme-branch>
+
+`goal-tree` records an open pre-launch Goal as the goal entry (`scan_island.scan.clauses.goal_lane`) reads it: the open issue
+list, the tree read (`gh issue list --state all --limit 300 --json number,title,state,closedAt,parent,labels`), the Goal's issue
+read and comments, the open pull request list, and, for the named `theme:` candidate member, its issue read and
+`gh pr list --head <theme-branch> --state all --json number`. It declares no write. The open issue list fails the
+recording when it answers 200 entries (the limit may have cut it); the tree read is the newest 300 issues of every state, as the old member reads it.
+
     uv run --frozen python scripts/record_world.py issue-board <issue> [<issue> …]
 
 `issue-board` records the scan pass's two lists — the open issues and the open pull requests — and,
@@ -172,9 +180,11 @@ class Plan:
 def file_for(argv: list[str]) -> str:
     """The answer file a read is stored in — derived from the argv, one file per read."""
     if argv[:2] == ["pr", "list"]:
+        if "--head" in argv:  # the pull requests of one branch, in the state the argv names
+            return "pr-list.head." + argv[argv.index("--head") + 1].replace("/", ".") + ".json"
         return "pr-list.json"
     if argv[:2] == ["issue", "list"]:
-        return "issue-list.json"
+        return "issue-list.all.json" if argv[argv.index("--state") + 1] == "all" else "issue-list.json"
     if argv[:2] == ["pr", "view"]:
         return f"pr-view-{argv[2]}.{argv[argv.index('--json') + 1]}.json"
     if argv[:2] == ["api", "graphql"]:
@@ -339,7 +349,31 @@ def plan_issue_board(items: list[str]) -> Plan:
     return Plan([Read(r, file_for(r)) for r in reads], [])
 
 
-PLANS = {"issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
+# The `--json` field list of the Goal's tree read (the old member's `kidsall`, agents/coordinator-scan.sh), and its limit.
+GOAL_TREE_FIELDS = "number,title,state,closedAt,parent,labels"
+GOAL_TREE_LIMIT = 300
+
+
+def plan_goal_tree(items: list[str]) -> Plan:
+    """An open pre-launch Goal as the goal entry reads it: the open issue list, the tree read (every issue in every state), the
+    Goal's issue read and comments, the open pull request list, and for one `theme:` member the theme's issue read and the
+    pull requests of its branch in every state. Items: [goal, theme member, theme branch]. Declares no write."""
+    if len(items) != 3:
+        raise SystemExit("record_world: goal-tree records <goal> <theme-member> <theme-branch>")
+    goal, theme, branch = items
+    reads = [
+        ["issue", "list", "--repo", REPO, "--state", "open", "--limit", str(ISSUE_LIST_LIMIT), "--json", ISSUE_BOARD_ISSUE_FIELDS],
+        ["issue", "list", "--repo", REPO, "--state", "all", "--limit", str(GOAL_TREE_LIMIT), "--json", GOAL_TREE_FIELDS],
+        ["api", f"repos/{REPO}/issues/{goal}"],
+        ["api", f"repos/{REPO}/issues/{goal}/comments?per_page=100"],
+        ["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100", "--json", CHECKPOINT_LIST_FIELDS],
+        ["api", f"repos/{REPO}/issues/{theme}"],
+        ["pr", "list", "--repo", REPO, "--head", branch, "--state", "all", "--json", "number"],
+    ]
+    return Plan([Read(r, file_for(r)) for r in reads], [])
+
+
+PLANS = {"goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
 
 
 def refuse_private(repo: str) -> str:
@@ -777,7 +811,7 @@ def main(argv: list[str]) -> int:
     for read in plan.reads:
         if read.file not in answers:
             answers[read.file] = perform(read)
-        if read.argv[:2] == ["issue", "list"] and len(json.loads(answers[read.file])) >= ISSUE_LIST_LIMIT:
+        if read.argv[:2] == ["issue", "list"] and "open" in read.argv and len(json.loads(answers[read.file])) >= ISSUE_LIST_LIMIT:
             shutil.rmtree(staging, ignore_errors=True)
             raise SystemExit(f"record_world: the open issue list answered {ISSUE_LIST_LIMIT} entries — the limit may have cut it; nothing recorded")
         (staging / read.file).write_bytes(answers[read.file])
@@ -802,7 +836,7 @@ def main(argv: list[str]) -> int:
         "world": args.world,
         "repo": REPO,
         "visibility": visibility,
-        "items": [int(n) for n in args.prs],
+        "items": [int(n) for n in (args.prs[:2] if args.world == "goal-tree" else args.prs)],
         "recorded_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "recorder": "islands/scan/scripts/record_world.py",
         "recorder_commit": commit,

@@ -1,7 +1,7 @@
 """One module per issue-level clause, found by listing this package (no registry to edit).
 
 A clause module exposes `NAME` and `owns(issue, snapshot, facts) -> bool`; a module whose name starts
-with `_` is not a clause.
+with `_` is not a clause, and a module that exposes no `owns` is an entry only (`goal_lane`): it owns no issue state.
 """
 
 from __future__ import annotations
@@ -17,5 +17,6 @@ def load() -> dict[str, ModuleType]:
         if info.name.startswith("_"):
             continue
         module = importlib.import_module(f"{__name__}.{info.name}")
-        found[module.NAME] = module
+        if hasattr(module, "owns"):
+            found[module.NAME] = module
     return found
