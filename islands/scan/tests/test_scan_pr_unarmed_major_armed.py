@@ -21,6 +21,7 @@ from .world import World
 QUESTION = "Which armed pull requests does the unarmed-major entry take?"
 NAMES, ROWS = params(tables(SPECS / "scan-decision.md"), QUESTION)
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
+VIEW = "pr-view-3557.commits.json"
 HEADS = {3557: "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4", 3147: "dd452d85dc02f12d0fbfd5c794eeec51bbe96770"}
 
 
@@ -36,7 +37,11 @@ def _fill(w: World, n: int, changes: dict) -> None:
     w.add(_comments(n), (), copy_of=0, source=_comments(3147), changes=changes)
 
 
-def build(pull_request, labels, review_decision, checks, comments, fault) -> World:
+def _ago(seconds: int) -> str:
+    return time.strftime(STAMP, time.gmtime(time.time() - seconds))
+
+
+def build(pull_request, labels, review_decision, checks, comments, arming_or_commit, fault) -> World:
     w = World("pr-board")
     n = int(pull_request.removeprefix("#"))
     i = _index(n)
@@ -49,7 +54,10 @@ def build(pull_request, labels, review_decision, checks, comments, fault) -> Wor
         if part == "as recorded":
             continue
         name, value = ticks(part)[0], (ticks(part) + [None])[1]
-        if name == "approve / approve":
+        if part == "`ci` completed 1 hour before":
+            k = next(j for j, r in enumerate(w.get(runs, ("check_runs",))) if r["name"] == name)
+            w.set(runs, ("check_runs", k, "completed_at"), _ago(3600))
+        elif name == "approve / approve":
             assert part.endswith("in flight, 3 minutes before"), part
             k = next(j for j, r in enumerate(w.get(runs, ("check_runs",))) if r["name"] == name)
             w.set(runs, ("check_runs", k, "status"), "in_progress")
@@ -67,10 +75,23 @@ def build(pull_request, labels, review_decision, checks, comments, fault) -> Wor
             _fill(w, n, {("created_at",): f"2026-11-09T0{j}:00:00Z", ("body",): body})
     elif comments == "a blocked-on: human marker":
         _fill(w, n, {("created_at",): "2026-11-08T10:20:17Z", ("body",): "blocked-on: human"})
+    elif comments == "a comment 1 hour before":
+        _fill(w, n, {("created_at",): _ago(3600)})
     else:
         assert comments == "as recorded", comments
+    if arming_or_commit == "armed 1 hour before":
+        w.set(LIST, (i, "autoMergeRequest", "enabledAt"), _ago(3600))
+    elif arming_or_commit == "commit 1 hour before":
+        last = len(w.get(VIEW, ("commits",))) - 1
+        w.set(VIEW, ("commits", last, "committedDate"), _ago(3600))
+    else:
+        assert arming_or_commit == "as recorded", arming_or_commit
     if fault == "the check runs read fails":
         w.fault(runs, "fail")
+    elif fault == "the PR view of `commits` fails":
+        w.fault(VIEW, "fail")
+    elif fault == "the comments read fails":
+        w.fault(_comments(n), "fail")
     else:
         assert fault == "none", fault
     return w
@@ -78,9 +99,9 @@ def build(pull_request, labels, review_decision, checks, comments, fault) -> Wor
 
 @rule("SCAN-CLAUSE-PR")
 @pytest.mark.parametrize(", ".join(NAMES), [p for p in ROWS])
-def test_armed_bumps(world, pull_request, labels, review_decision, checks, comments, fault, expected_line, expected_exit):
+def test_armed_bumps(world, pull_request, labels, review_decision, checks, comments, arming_or_commit, fault, expected_line, expected_exit):
     assert world == "pr-board"
-    r = run_entry(build(pull_request, labels, review_decision, checks, comments, fault), ARGV)
+    r = run_entry(build(pull_request, labels, review_decision, checks, comments, arming_or_commit, fault), ARGV)
     assert r.rc == int(expected_exit), r.stdout + r.stderr
     if expected_line == "unreadable":
         assert r.stdout == ""
@@ -93,11 +114,11 @@ def test_armed_bumps(world, pull_request, labels, review_decision, checks, comme
 
 
 def _row(description: str):
-    return run_entry(build(*next(p for p in ROWS if p.id == description).values[1:7]), ARGV)
+    return run_entry(build(*next(p for p in ROWS if p.id == description).values[1:8]), ARGV)
 
 
-def test_the_table_has_its_eighteen_rows():
-    assert len(ROWS) == 18 and NAMES[0] == "world"
+def test_the_table_has_its_twentynine_rows():
+    assert len(ROWS) == 29 and NAMES[0] == "world"
 
 
 def test_a_green_armed_bump_costs_the_two_check_reads_and_no_comments_read():
@@ -120,3 +141,30 @@ def test_a_red_armed_bump_reads_the_checks_before_the_comments_and_each_once():
 def test_an_armed_bump_out_of_scope_makes_no_read_but_the_list():
     assert len(_heads(_row("armed-major-not-taken"))) == 1
     assert len(_heads(_row("arbitrate-label-left-out"))) == 1
+
+
+def _reads(description: str) -> list[str]:
+    return _heads(_row(description))[1:]
+
+
+def test_a_stale_bump_reads_checks_then_commits_then_comments_each_once():
+    oid = HEADS[3557]
+    assert _reads("⚖ automerge-stale-taken") == [
+        f"api repos/{REPO}/commits/{oid}/check-runs?per_page=100",
+        f"api repos/{REPO}/commits/{oid}/status",
+        f"pr view 3557 --repo {REPO} --json commits",
+        f"api repos/{REPO}/issues/3557/comments?per_page=100",
+    ]
+
+
+def test_a_bump_armed_today_makes_neither_the_commits_nor_the_comments_read():
+    assert len(_reads("⚖ automerge-armed-today-not-stale")) == 2
+    assert len(_reads("⚖ automerge-check-today-not-stale")) == 2
+
+
+def test_a_bump_with_a_commit_today_makes_no_comments_read():
+    assert _reads("⚖ automerge-commit-today-not-stale")[-1] == f"pr view 3557 --repo {REPO} --json commits"
+
+
+def test_a_green_deps_review_bump_makes_no_stale_read():
+    assert len(_reads("⚖ deps-review-green")) == 2
