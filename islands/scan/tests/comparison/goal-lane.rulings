@@ -1,0 +1,3 @@
+# <row id> | spec|old|new | reason — the `goal` family's decompose and trigger (a), (c), (e) rows against the goal entry.
+adopted-open-unlabelled | new | the old member prints an orphan line naming an `adopted` open member without a state label; the entry does not build it yet (the page's 🚧 WIP, no row), so the line is missing
+goal-checkpoint-c-held | old | the family's marker is the old member's hash of the set `#301`; the page's pin hashes `members=301` (comma-joined numbers), so the family's marker does not match and (c) fires, `members 1`, where the old member held — the same set under the page's key is held (row members-set-held)
