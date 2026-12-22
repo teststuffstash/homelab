@@ -1425,33 +1425,42 @@ One fleet fault is one latch, not N parks (brief §One fleet fault): the scan co
 `AGENT_STRIKE` `error_class` lines across issues in a 24 h window; the same class on ≥ 2 issues
 attributed to neither a provider nor a model is the "us" case and latches `agent/error` with a
 fleet-fault marker (IL-T30), while a class attributed to a cell (a provider latched, a model
-nominated) writes no label. A serving class whose strikes all sit on one (model, provider) pair that the router reports cooled is the provider's (provider-latch); one whose strikes sit on one model across providers nominates the model (model-nomination); one spread over distinct models and providers is attributed to neither. A latched issue unlatches only when the marker's cause is closed and
+nominated) writes no label. A serving class whose strikes all sit on one (model, provider) pair that the gateway reports cooled — a `gateway_cell_cooled_until_seconds{rail,model,provider}` sample on any rail whose `model` and `provider` labels equal the strikes' `model=` and `provider=` tokens, string for string, and whose value (the unix second the cooldown ends) is greater than the read's time — is the provider's (provider-latch); one whose strikes sit on one model across providers nominates the model (model-nomination); one spread over distinct models and providers is attributed to neither. Any other pattern of a serving class, one (model, provider) pair the gateway does not report cooled included, is attributed to neither. A serving class is a class that `x-scope` maps to `cell` in the gateway's outcome vocabulary ([sessions.schema.json](../../../gateway/specs/endpoints/sessions.schema.json), the `class` input of `POST /sessions/{id}/outcome`); every other class, `unknown` included, is not. The pair and the model patterns are read over the class's strikes that carry a `provider=` token; a strike that carries none takes no part in them. A latched issue unlatches only when the marker's cause is closed and
 the PR's CI is green (an issue with no PR: cause closed and the open-PR list read); an unreadable
 cause, PR or list holds the label (rule #6). On the latch side, a strike whose class is not a
-serving class (`unknown`) is attributed to neither a provider nor a model, so it counts as "us";
-an unreadable `/router-status` (its `curl` exits non-zero, e.g. `CURL_RC=1`) writes no label, files nothing and reports one `⛔` line (rule #6 —
+serving class (`unknown`) is attributed to neither a provider nor a model, so it counts as "us" — except a key class (`budget-exhausted-key`, `budget-403-key`, the FU-202 mint defects), which is attributed to nothing: it writes no label, no marker and files nothing (IL-T30's key-class guard);
+an unreadable cooled-cell read (the Prometheus query fails or answers a status other than `success`) writes no label, files nothing and reports one `⛔` line (rule #6 —
 never fail into a write); and the `agent/error` label write and the fleet-fault marker ride REST, so a drained GraphQL quota
 does not stop it (`gh_label_add`). The `ci-red` clause holds instead of dispatching when
 master shows the same failing step on several PRs (`ci-red-fleet-hold`).
 
-⚑ gap: the attribution reads the old proxy's `GET /router-status` (`ROUTER_STATUS_URL`,
-`coordinator-scan.sh:110`; `pair_cooldowns`, `serving_classes`, `generations_24h`). In the redrawn
-contract the attribution is the gateway's — the strike store behind
-[`POST /sessions/{id}/outcome`](../../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome)
-— unverified — expected to replace the `/router-status` read one-for-one.
+⚖ The serving classes are read from the gateway's outcome vocabulary, not from a list on this page. Read 2026-12-22, that vocabulary scopes seven classes `cell`: `auth-storm`, `timeout`, `provider-5xx`, `tool-loop`, `harness-gave-up`, `stream-incomplete`, `refused`. The alternative was the four classes that the old proxy's `/router-status` still answers (`auth-storm`, `provider-5xx`, `timeout`, `tool-loop`). It lost because it keeps a second copy of a vocabulary that has one home.
+
+⚖ No strike is refuted by a clean ride. The gateway publishes no per-cell series of clean rides: `gateway_requests_total` and `gateway_tokens_total` carry no `model` label. So a strike counts for its 24 h. The alternative, refuting from such a series, has no source.
+
+⚖ A serving class none of whose strikes carries a `provider=` token writes no label, files nothing and reports one `⛔` line, as an unreadable cooled-cell read does: the missing token is an unresolved provider. The alternative was to read it as the gateway's provider `none`. It lost because, on a cell that is not cooled, it would write `agent/error` for a subscription-rail cell that the gateway owns. This holds however many models the class spreads over: a fault confined to rails whose strikes carry no `provider=` token reports `⛔` lines and never latches. A class with at least one token-carrying strike is not this case: its patterns are read over the token-carrying strikes.
+
+⚖ Strikes of a serving class confined to one (model, provider) pair that the gateway does not report cooled are the "us" case, not that cell's. The alternative was to attribute them to the cell, or to hold. It lost because the gateway cools a cell on its own evidence, and a pattern it has not cooled on is not a provider fault it saw; blaming the cell would write nothing for a fault the gateway does not own.
 
 **World:** the `fleet-reader-rekey` strike populations; every strike a row lists lies inside the 24 h window. The rows of `#### When does a fleet latch release?` run in the per-case worlds `fleet-fault-unlatch-cause-closed-green`, `fleet-fault-unlatch-cause-open`, `fleet-fault-unlatch-no-marker`, `fleet-fault-unlatch-probe-fail` and `fleet-fault-unlatch-issue-no-pr-list-unreadable`: the issue's `agent/error` label, its fleet-fault marker and the cause's state are as the row's cell states them.
 
 #### Whose fault is this strike pattern?
 
-| description | world | strikes | ROUTER_STATUS / env | expect? |
+| description | world | strikes | gateway cells / env | expect? |
 |---|---|---|---|---|
-| provider-latch | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | the pair cooled in the router | provider-latch (no label) |
-| model-nomination | across | a serving class (`timeout`): 2 strikes on 2 issues, one model on two providers | readable, no pair cooled | model-nomination (no label) |
-| us-case-labels | spread | a serving class (`timeout`): 4 strikes on 4 issues, four distinct models on four distinct providers | readable, no pair cooled | `agent/error` + fleet-fault marker |
-| us-case-unknown | unknown | class `unknown`, not a serving class: 2 strikes on 2 issues, two distinct models on two distinct providers | readable, no pair cooled | `agent/error` + fleet-fault marker, on a non-serving class (`unknown`) |
-| router-unreadable | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | `CURL_RC=1` | no label, no marker; one `⛔` report line |
-| us-case-labels-graphql-drained | spread | a serving class (`timeout`): 4 strikes on 4 issues, four distinct models on four distinct providers | readable, no pair cooled; `STUB_GH_GRAPHQL=drained` | `agent/error` + fleet-fault marker, written over REST |
+| provider-latch | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | a cooled-cell sample for that pair, ending after the read | provider-latch (no label) |
+| model-nomination | across | a serving class (`timeout`): 2 strikes on 2 issues, one model on two providers | read, no cooled-cell sample for a struck pair | model-nomination (no label) |
+| us-case-labels | spread | a serving class (`timeout`): 4 strikes on 4 issues, four distinct models on four distinct providers | read, no cooled-cell sample for a struck pair | `agent/error` + fleet-fault marker |
+| us-case-unknown | unknown | class `unknown`, not a serving class: 2 strikes on 2 issues, two distinct models on two distinct providers | read, no cooled-cell sample for a struck pair | `agent/error` + fleet-fault marker, on a non-serving class (`unknown`) |
+| us-case-pair ⚖ | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | a cooled-cell sample for that pair, ending before the read | `agent/error` + fleet-fault marker |
+| router-unreadable | pair | a serving class (`timeout`): 2 strikes on 2 issues, both on one (model, provider) pair | the Prometheus read fails | no label, no marker; one `⛔` report line |
+| serving-no-provider ⚖ | noprovider | a serving class (`timeout`): 2 strikes on 2 issues, one model, no strike carrying a `provider=` token | a cooled-cell sample for that model with provider `none`, ending after the read | no label, no marker; one `⛔` report line |
+| us-case-labels-graphql-drained | spread | a serving class (`timeout`): 4 strikes on 4 issues, four distinct models on four distinct providers | read, no cooled-cell sample for a struck pair; `STUB_GH_GRAPHQL=drained` | `agent/error` + fleet-fault marker, written over REST |
+| key-class-excluded | keyclass | key classes, not serving classes: 2 `budget-403-key` + 2 `budget-exhausted-key` = 4 strikes on 2 issues (one of each class per issue), two distinct models on two distinct providers | read, no cooled-cell sample for a struck pair | no label, no marker, no filing |
+| mixed-provider-latch | mixed-provider | a serving class (`timeout`): 1 strike carrying a `provider=` token + 1 strike carrying none = 2 strikes on 2 issues, one model | a cooled-cell sample for the token-carrying strike's pair, ending after the read | provider-latch (no label) |
+| mixed-model-nomination | mixed-model | a serving class (`timeout`): 2 strikes of one model on two providers + 1 strike of another model carrying no `provider=` token = 3 strikes on 3 issues | read, no cooled-cell sample for a struck pair | model-nomination (no label) |
+
+Legend: `gateway cells / env` states what the cooled-cell read answered. A cooled-cell sample is a `gateway_cell_cooled_until_seconds{rail,model,provider}` sample whose `model` and `provider` labels are the ones the cell names. `ending after the read` means its value is greater than the read's time (the cell is cooled). `ending before the read` means its value is not greater (the cell is not cooled). `read, no cooled-cell sample for a struck pair` means the query answered `success` and no sample names a (model, provider) pair of the row's strikes. `the Prometheus read fails` means the query fails or answers a status other than `success`. `STUB_GH_GRAPHQL=drained` means every GraphQL mutation fails while REST serves. `one model on two providers` means two strikes that name one model and two distinct `provider=` values.
 
 #### When does a fleet latch release?
 
@@ -1463,7 +1472,7 @@ contract the attribution is the gateway's — the strike store behind
 | fleet-fault-unlatch-probe-fail | fleet-fault-unlatch-probe-fail | marker · cause unread · PR view unreadable | held |
 | fleet-fault-unlatch-issue-no-pr-list-unreadable | fleet-fault-unlatch-issue-no-pr-list-unreadable | marker · closed · PR list unreadable | held, no write |
 
-Legend: `held` means `agent/error` stays and nothing is written; `held, no write` means the same, the second half said in the cell; `(human-first)` marks the row with no fleet-fault marker — the latch did not set that label, so a human clears it. A `—` in the CI place of `marker · cause · CI` states no CI: with the cause open the latch holds, whatever the CI.
+Legend: In `marker · cause · CI`, `marker` means the issue carries the fleet-fault marker and `none` means it carries none (the cause and CI are not read); the cause is `closed`, `open` or `cause unread` (the cause's view cannot be read); the CI place is `green`, `PR view unreadable`, `PR list unreadable` (the issue has no PR and its open-PR list cannot be read) or `—`. `held` means `agent/error` stays and nothing is written; `held, no write` means the same, the second half said in the cell; `(human-first)` marks the row with no fleet-fault marker — the latch did not set that label, so a human clears it. A `—` in the CI place of `marker · cause · CI` states no CI: with the cause open the latch holds, whatever the CI.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

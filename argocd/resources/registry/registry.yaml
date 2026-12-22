@@ -11,7 +11,7 @@
 #     (LAN pull — same accepted consequence as the ADR-091 FU-196 v0 update), everything else
 #     (push, delete) requires basic auth (htpasswd, Infisical→ESO), and WHO may write WHERE is
 #     decided per path: user `releaser` writes everywhere; each of the users `games`,
-#     `kindergarten`, `school`, `teststuff-site`, `oracle-fleet` writes only under /v2/<its name>/. Every
+#     `kindergarten`, `school`, `cad`, `teststuff-site`, `oracle-fleet` writes only under /v2/<its name>/. Every
 #     Distribution write endpoint is under /v2/<name>/, so the path IS the image repository.
 #     The decision table is scripts/registry-auth-test.sh, run against a real nginx.
 #   - Storage is a filesystem volume since FU-280's 2026-09-24 cutover: the Deployment
@@ -59,7 +59,7 @@ data:
           add_header WWW-Authenticate 'Basic realm="registry push"' always;
           return 401;
         }
-        # Any of the six users may ping: a scoped user's client pings before it pushes.
+        # Any of the seven users may ping: a scoped user's client pings before it pushes.
         auth_basic "registry push";
         auth_basic_user_file /etc/nginx/htpasswd/ping;
         # The ping is a GET. Every user is in this file, so nothing else may pass here: a write
@@ -94,6 +94,13 @@ data:
         limit_except GET HEAD {
           auth_basic "registry push";
           auth_basic_user_file /etc/nginx/htpasswd/school;
+        }
+      }
+      location ^~ /v2/cad/ {
+        include /etc/nginx/conf.d/registry-proxy.inc;
+        limit_except GET HEAD {
+          auth_basic "registry push";
+          auth_basic_user_file /etc/nginx/htpasswd/cad;
         }
       }
       location ^~ /v2/teststuff-site/ {

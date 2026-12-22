@@ -111,3 +111,16 @@ while `anthropic_subscription_semaphore_running < anthropic_subscription_semapho
 **quiet on 2026-09-12 20–21Z** (Pending 14–19, latched) and on every other hour. Routed like every
 alert — the responder AND `ha-webhook` — so it reaches a human even while the responder is itself
 one of the waiters.
+
+## Fourth instance (2026-12-22 ~13:00Z → 18:5xZ) — a head-of-line block, and the belt's count floor
+
+`review-*` workflows sat Pending on `subscription-capacity/claude` (limit 15) while **1** slot was
+held: island-intake leaves waiting on the `island-intake-sitting` MUTEX headed the semaphore queue,
+and the controller logged "isn't at the front" for everyone behind them. 17 of 21 reviews waited
+over 15 min (median 30, max 86.5). Fixed by #4895 (the template takes the mutex before the
+semaphore). `ArgoLockPlaneWedged` stayed silent: its `Pending >= 10` floor saw 8–14 fleet-wide, and
+its free-capacity leg read the retired proxy's `anthropic_subscription_semaphore_max` (5, against
+the ConfigMap's 15). The belt now reads the controller's per-lock gauges
+(`argo_workflows_locks_pending`/`_held`) and the gateway's latch reading — no count floor; its
+replay fires 13:31Z and 17:31Z, and on two smaller instances of the same block (2026-12-15 08:31Z,
+2026-12-16 02:31Z).

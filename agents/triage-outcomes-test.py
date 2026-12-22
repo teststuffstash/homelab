@@ -32,6 +32,7 @@ def responder(root, fp, ts, verdict, issue="", log="**Verified**\nthe session wr
                                     "fingerprint": fp, "verdict": verdict, "issue": issue,
                                     "ts": "%s-%s-%sT%s:%s:%sZ" % (ts[:4], ts[4:6], ts[6:8], ts[9:11], ts[11:13], ts[13:15])})
     put(root, d + "/triage.log", log)
+    put(root, d + "/0f%s-uuid.jsonl" % fp, "")
     return "alert-%s/responder-r1-%s" % (fp, ts)
 
 
@@ -133,6 +134,10 @@ with tempfile.TemporaryDirectory() as root:
     check('triage_lane_last_record_timestamp_seconds{lane="probe"} %d' % 1796344860 in text,
           "probe: the last REPORT run, not the max-turns death after it")
     check('url="https://github.com/teststuffstash/homelab/issues/11"' in text, "info rows carry a link")
+    check(re.search(r'id="%s"[^}]*session="0fa3-uuid"' % re.escape(r_issue), text) is not None,
+          "a responder row carries its transcript's session uuid (the .jsonl name)")
+    check(re.search(r'id="%s"[^}]*session=""' % re.escape(d_land), text) is not None,
+          "a run with no transcript carries an empty session")
     check(len([ln for ln in text.splitlines() if ln.startswith("# TYPE")]) == len(set(
         ln for ln in text.splitlines() if ln.startswith("# TYPE"))), "each family declared once")
 
