@@ -10,9 +10,11 @@
 # ONE series family, two sources:
 #   version_set_running_info{consumer,tool,version}   pushed by the probe (the cluster images, and
 #                                                     the seat's kubectl from homelab devbox.lock)
-#   claude_code_*{role="jail"}                         the seat's claude-code, from its own OTLP
-#                                                     sessions (`otel_scope_version`) — the seat is
-#                                                     host-built, its telemetry is how it is read
+#   jail_image_built_timestamp_seconds{service,tool,version}
+#                                                     the seat's claude-code: the BUILT claude-jail
+#                                                     image per compose service, written on the host
+#                                                     by claude-jail `tools/jail-metrics.sh rebuild`
+#                                                     and scraped by job jail-host-node
 # both recorded into version_set:running_info{consumer,tool,version} below.
 #
 # triage: none on the drift verdicts — the remedy is a rebuild / the stamp, which no in-cluster
@@ -26,27 +28,30 @@ metadata:
     release: kube-prometheus-stack
 spec:
   groups:
+    # The seat's member: the claude-jail image as BUILT on the host, not a running session (a session
+    # lens kept a stopped jail a member for 3 d after its last session — the 2026-12-22 `jail/life`
+    # false alarm). One sample per compose service (claude, stack); its value is the image's build
+    # time, so the newest build wins per service. The host is a laptop that sleeps and roams (the
+    # jail-host-node ScrapeConfig), so the reading is remembered 30 d: a rebuild is the only thing
+    # that changes it. Own group at 2m: the 30 d lookback is not worth evaluating every 30 s. First in
+    # the file so the flattened promtool copy records it before the alerts that read it.
+    - name: version-sets-jail-image
+      interval: 2m
+      rules:
+        - record: version_set:running_info
+          expr: |
+            max by (consumer, tool, version) (
+              label_replace(
+                last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])
+                  == on (service, tool) group_left
+                max by (service, tool) (last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])),
+              "consumer", "jail/$1", "service", "(.*)")
+            ) * 0 + 1
+
     - name: version-sets
       rules:
         - record: version_set:running_info
           expr: max by (consumer, tool, version) (version_set_running_info{job="version_set_probe"})
-        # The seat: per jail, the version of its NEWEST session in the last 3 days (an upgrade
-        # leaves the old version's series around for the window; picking by last-seen time keeps
-        # one version per jail, so a rebuild clears the verdict at once instead of 3 days later).
-        - record: version_set:running_info
-          expr: |
-            max by (consumer, tool, version) (
-              label_replace(label_replace(label_replace(
-                (
-                  max by (jail_name, otel_scope_version) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-                    == on (jail_name) group_left
-                  max by (jail_name) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-                ) * 0 + 1,
-              "consumer", "jail/$1", "jail_name", "(.*)"),
-              "version", "$1", "otel_scope_version", "(.*)"),
-              "tool", "claude-code", "", "")
-            )
-
         # The claude-code set must be ONE version across every member (operator ruling 2026-09-27:
         # jail, worker and coordinator/reviewer claude are a set). 1 d absorbs a normal rollout (the
         # Monday rebuilds' deploy-pins land hours apart); a split that outlives a day is drift.
@@ -58,7 +63,7 @@ spec:
             triage: none
           annotations:
             summary: 'The {{ $labels.tool }} version set is split: {{ $value }} different versions are running'
-            description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is the host-built seat — rebuild claude-jail on the host.'
+            description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
 
         # A member is not on the stamped version. Silent until the stamp exists (the `and on (tool)`
         # guard), and the seat's kubectl is excluded: it is homelab's own devbox `@latest`, a set
@@ -77,7 +82,7 @@ spec:
             triage: none
           annotations:
             summary: '{{ $labels.consumer }} ships {{ $labels.tool }} {{ $labels.version }}, not the stamped version'
-            description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is the host-built seat — rebuild it.'
+            description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
 
         # kubectl within ONE minor of the apiserver (the upstream skew policy) — the rule nobody
         # enforced before (§Version SETS kubectl row). The fleet minor is the LIVE apiserver's.
