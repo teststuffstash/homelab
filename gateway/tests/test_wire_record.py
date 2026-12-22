@@ -126,6 +126,14 @@ async def _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha2
              sha256=(len(rec["sha256"]), 64), fetched_at=(rec["fetched_at"], T0 + at_offset(expected_fetched_at)))
 
 
+class Cell(str):
+    """A spec cell that carries a backslash: Allure records a parameter by `repr`, which doubles it, so the join would
+    never read the cell back. This one reprs as itself."""
+
+    def __repr__(self) -> str:
+        return f"'{self}'"
+
+
 # ── A read's answer is kept ──────────────────────────────────────────────────────────────────
 NOCRED = "none (no credential, no account header)"
 KEPT_ROWS = [
@@ -140,11 +148,12 @@ KEPT_ROWS = [
     pytest.param("codex-usage", "the observed usage shape at T0, no allowlist (GATEWAY_WIRE unset)", "the codex bearer and account header", "account", "every key, number and boolean; every string `{\"len\": n}`",
                  "the raw bytes' sha256", "T0", id="an account read keeps its structure and no string value ⚖"),
     pytest.param("openrouter-mcp-benchmarks", "mcp ok at T0, no allowlist (GATEWAY_WIRE unset)", "the openrouter account key as a bearer", "account",
-                 "the envelope's structure; result.content[0].text = {\"json\": …} holding every key, number and null of benchmarks-aa.json, each string {\"len\": n}",
+                 "the JSON-RPC envelope's keys, numbers, booleans and nulls, its strings `{\"len\": n}`; `result.content[0].text` = `{\"json\": …}` holding every key, "
+                 "number and null of `benchmarks-aa.json` (`intelligence_index`, `coding_index`, `agentic_index` included) and each of its strings as `{\"len\": n}`",
                  "the raw bytes' sha256", "T0", id="a payload sent as one text value is kept as its structure ⚖"),
     pytest.param("openrouter-mcp-rankings", "mcp malformed at T0, no allowlist (GATEWAY_WIRE unset)", "the openrouter account key as a bearer", "account",
-                 "the envelope's structure; result.content[0].text = {\"len\": n}", "the raw bytes' sha256", "T0",
-                 id="a text value that is not JSON stays its length"),
+                 "the JSON-RPC envelope's keys, numbers, booleans and nulls, its strings `{\"len\": n}`; `result.content[0].text` = `{\"len\": n}`",
+                 "the raw bytes' sha256", "T0", id="a text value that is not JSON stays its length"),
 ]
 
 
@@ -328,7 +337,7 @@ ALLOW_ROWS = [
     pytest.param("`[]`", '`{"note": "[1, \\"ab\\"]"}`', '`"note": {"json": [1, {"len": 2}]}`', "loads",
                  id="a string that is a JSON array is kept as its structure"),
     pytest.param("`[]`", '`{"note": "3"}`', '`"note": {"len": 1}`', "loads", id="a string that is a JSON scalar stays its length ⚖"),
-    pytest.param("`[slug]`", '`{"slug": "{\\"n\\": 3}"}`', '`"slug": "{\\"n\\": 3}"`', "loads", id="an allowlisted key keeps its JSON string verbatim ⚖"),
+    pytest.param("`[slug]`", Cell('`{"slug": "{\\"n\\": 3}"}`'), Cell('`"slug": "{\\"n\\": 3}"`'), "loads", id="an allowlisted key keeps its JSON string verbatim ⚖"),
     pytest.param("`[slug]`", '`{"note": "{\\"slug\\": \\"x\\"}"}`', '`"note": {"json": {"slug": "x"}}`', "loads",
                  id="the allowlist applies inside an embedded document ⚖"),
 ]
