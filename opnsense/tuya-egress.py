@@ -44,8 +44,10 @@ err 902, looks exactly like a rotated key — it is not; the key survives). Reco
 verified live: open the door for the device (below), wait ≤1 min for its cloud registration
 retry — the local protocol comes up IMMEDIATELY with the OLD key — then close the door; the
 device keeps serving locally through the re-applied fence. The 9y0qx7npuny0pnwt plugs
-(pve/opnsense/laptop3/laptop4) tolerate fenced cold boots but their measurement task can freeze
-the same way; a bare wall cycle cleared laptop4's. Expect a NOUS wedge again on any power loss:
+(pve/opnsense/laptop3/laptop4) tolerate fenced cold boots; their "frozen measurements" are NOT a
+wedge — the plug stops PUSHING its energy dps but answers a refresh request, which
+scripts/ha-tuya-local.sh's overlay now makes tuya_local send every poll (2026-12-22,
+docs/power-measurements.md §Stale readings). Expect a NOUS wedge again on any power loss:
 door-open + close is the fix, no re-extraction needed.
 
 TO PAIR A NEW DEVICE (or re-extract a rotated local_key): remove its IP from HOSTS below and
