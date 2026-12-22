@@ -13,7 +13,7 @@ import pytest
 
 from conftest import rule
 from launch.goal_children import Descendant
-from launch.goal_descendants import sub_issues_call, walk_descendants
+from launch.goal_descendants import walk_descendants
 from page import table_under
 
 DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
@@ -33,26 +33,37 @@ def _labels(cell: str):
     return [] if cell == "no label" else [{"name": x} for x in cell.split(" + ")]
 
 
+NEXT_LINK = '<https://api.github.com/repositories/1/issues/1/sub_issues?per_page=100&page=2>; rel="next", <https://api.github.com/repositories/1/issues/1/sub_issues?per_page=100&page=3>; rel="last"'
+
+
+def call_of(repo: str, k: int) -> str:
+    """The Legend's call text, written out here — never built by the component's code."""
+    return f"GET /repos/{OWNER}/{repo}/issues/{k}/sub_issues?per_page=100"
+
+
 def reads_of(cell: str) -> list[tuple[str, object]]:
-    """(call, answer) in the order the cell states them; the answer is the parsed JSON, or an Exception."""
+    """(call, answer) in the order the cell states them; the answer is (parsed JSON, Link text or None), or an Exception."""
     out: list[tuple[str, object]] = []
     for part in cell.split("; "):
         m = re.fullmatch(r"([a-z0-9-]+)#([0-9]+) → (.*)", part)
         assert m, part
-        call = sub_issues_call(f"{OWNER}/{m.group(1)}", int(m.group(2)))
+        call = call_of(m.group(1), int(m.group(2)))
         body = m.group(3)
+        link = None
+        if body.endswith(" (next page)"):
+            body, link = body[: -len(" (next page)")], NEXT_LINK
         if body == "the read fails":
             out.append((call, RuntimeError("the read fails")))
         elif body == "none":
-            out.append((call, []))
+            out.append((call, ([], link)))
         else:
             items = list(_ITEM.finditer(body))
             assert ", ".join(i.group(0).rstrip(", ") for i in items) == body, body
-            out.append((call, [
+            out.append((call, ([
                 {"number": int(i.group(2)), "state": i.group(3), "labels": _labels(i.group(4)),
                  "repository_url": f"https://api.github.com/repos/{OWNER}/{i.group(1)}"}
                 for i in items
-            ]))
+            ], link)))
     return out
 
 
