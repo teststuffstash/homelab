@@ -1,0 +1,18 @@
+# homelab#4768 — the old body of item_class_flush (SCAN_ISLAND_FALLBACK=1) on a pass with no row:
+# (a) reads succeeded -> one empty-body PUT, no GET; (b) a read failed -> no request;
+# (c) reads ok but SCAN_PHASE_POD empty -> no request; (d) the PUT fails -> silent, returns 0;
+# (e) the early flush (no --pass-complete) never empties.
+# Lives beside scan-reads-ok, not in item-class-batch: islands/scan/tests/test_comparison_signals.py
+# pins that family's directory and markers (outside this issue's Touches).
+name: scan-reads-ok-fallback-board
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:unit-lane
+  - block:item-class
+  - file:bridge.sh
+env:
+  - SCAN_PHASE_PGW=http://prometheus-pushgateway.monitoring.svc.cluster.local:9091
+  - SCAN_PHASE_POD=coordinate-circles-1
+  - SCAN_PHASE_NS=circles-agents
+  - SCAN_ISLAND_FALLBACK=1

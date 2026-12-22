@@ -1,0 +1,19 @@
+# homelab#4768 — the pass's read status, against the REAL per-repo read sites and the REAL early-flush
+# site (blocks scan-reads-issue, scan-reads-pr, scan-early-flush). No case below may empty the board:
+# (i) one of two repos has a failed `gh issue list`, or a failed `gh pr list`; (ii) no repo was read;
+# (iii) the flush before `exit $dispatch_rc` after every read succeeded. A control case (both repos
+# ok, final flush) DOES call `board --reads-ok`, so the cases are not vacuous.
+name: scan-reads-ok-read-sites
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:unit-lane
+  - block:item-class
+  - file:pre.sh
+  - block:scan-reads-issue
+  - block:scan-reads-pr
+  - file:bridge.sh
+  - block:scan-early-flush
+env:
+  - SCAN_PHASE_POD=coordinate-circles-1
+  - SCAN_PHASE_NS=circles-agents
