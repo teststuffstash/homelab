@@ -1499,7 +1499,7 @@ Legend: every row runs `python -m scan_island.scan.prs.assembly teststuffstash/h
 | ⚖ assembly-ci-red-emit | goal-checkpoint | as recorded | REVIEW_REQUIRED | `ci` failure, no check run in flight | as recorded | none | `unit goal-checkpoint\|homelab\|issue-3118 master` | 0 |
 | assembly-ci-red-settling | goal-checkpoint | as recorded | REVIEW_REQUIRED | `ci` failure, another check run with a null conclusion | as recorded | none | `report assembly-ci-red-settling teststuffstash/homelab#3270` | 0 |
 | ⚖ assembly-ci-red-codeowner-path | goal-checkpoint | as recorded | REVIEW_REQUIRED | `ci` failure, no check run in flight | one file under `agents/` (`codeowner-merge`) | none | none | 0 |
-| ⚖ checks-unreadable | goal-checkpoint | as recorded | REVIEW_REQUIRED | the check runs read fails | as recorded | none | `unreadable` | 4 |
+| ⚖ checks-unreadable | goal-checkpoint | as recorded | REVIEW_REQUIRED | the check runs read fails | as recorded | none | none (standard output empty); one line on standard error starting `UNREADABLE: teststuffstash/homelab#3270 ` | 4 |
 
 #### Which Goal does a merged PR's finding belong to?
 

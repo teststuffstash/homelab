@@ -109,7 +109,7 @@ def test_the_assembly_entry(world, a_s_body, review_decision, checks, changed_fi
     with allure.step(f"Then the line is {expected_line} and the exit {expected_exit}"):
         assert r.rc == int(expected_exit), r.stdout + r.stderr
         assert [c for c in r.calls if c["kind"] == "write"] == []
-        if expected_line == "`unreadable`":
+        if expected_line.startswith("none (standard output empty)"):
             assert r.stdout == ""
             assert re.fullmatch(rf"UNREADABLE: {REPO}#{N} .+\n", r.stderr), r.stderr
         else:
