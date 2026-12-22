@@ -470,13 +470,14 @@ Legend:
 | the stopgap leads under cheapest too ⚖ | policy-codex | the specs reviewer | reviewer | heavy | cheapest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/fable |
 | the stopgap struck under cheapest: the list's head | policy-codex | the specs reviewer | reviewer | heavy | cheapest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | — | dispatch | anthropic | claude/sonnet |
 
-Legend: `policy` = the `stopgap_first_model` block added to the world's policy, as `<caller> → <model>` (`an unlisted ServiceAccount` = `system:serviceaccount:platform-agents:default`, as GW-SESSIONS-AUTH's legend; `+ _comment` = the block also holds a `_comment` key with a string value); `load?` = `PolicyError, naming stopgap_first_model`, or what loads.
+Legend: `policy` = the `stopgap_first_model` block added to the world's policy, as `<caller> → <model>` (`an unlisted ServiceAccount` = `system:serviceaccount:platform-agents:default`, as GW-SESSIONS-AUTH's legend; `+ _comment` = the block also holds a `_comment` key with a string value); or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is; `load?` = `PolicyError, naming stopgap_first_model`, or what loads.
 
 | description | world | policy | load? |
 |---|---|---|---|
 | a block keyed by a caller the policy does not list refuses the load ⚖ | policy-codex | an unlisted ServiceAccount → claude/fable | PolicyError, naming stopgap_first_model |
 | a block naming a model no rail's list names refuses the load ⚖ | policy-codex | the specs reviewer → claude/nope | PolicyError, naming stopgap_first_model |
 | a comment key in the block is no caller ⚖ | policy-codex | the specs reviewer → claude/fable + _comment | loads; stopgap_first_model = the specs reviewer → claude/fable |
+| the deployed policy loads the island intake sitting's block, mapped to Fable ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; stopgap_first_model = system:serviceaccount:agent-coordinator:island-intake → claude/fable |
 
 #### A malformed body
 
