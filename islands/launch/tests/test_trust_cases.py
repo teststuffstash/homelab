@@ -10,6 +10,7 @@ is a copy, the world's own answer is never changed. The components under test ar
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 
 import allure
@@ -106,8 +107,12 @@ def test_who_reaches_the_worker(case_id: str) -> None:
             assert ruling == RULING_ON_ISSUE
         elif case_id == "an outsider's review is the newest":
             assert "withheld" not in last
-            assert len(headings) == 3
-            assert headings[0].endswith(" — APPROVED (2026-12-06T06:12:05Z)")
+            # the three reviews, each with its state and its time, in the cell's order
+            held = re.findall(r"\b([A-Z_]{5,}) \((\d\d:\d\d:\d\dZ)\)", cell)
+            assert len(held) == 3, cell
+            assert len(headings) == len(held)
+            for heading, (state, time) in zip(headings, held, strict=True):
+                assert heading.endswith(f" — {state} ({DAY}{time})"), (heading, state, time)
             assert not any("06:15:18Z" in h for h in headings)
         elif case_id == "a Bot with no association":
             assert "### homelab-intake[bot] (2026-12-06T05:35:54Z)" in issue_md.splitlines()
