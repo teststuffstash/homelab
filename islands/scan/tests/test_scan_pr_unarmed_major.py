@@ -30,6 +30,14 @@ def _index(number: int) -> int:
     return next(i for i, pr in enumerate(board) if pr["number"] == number)
 
 
+def assert_not_red(w: World, head: str) -> None:
+    """A `checks` cell's `not red`: the world's two check reads of `head` hold checks, and none of them is red as the page defines red."""
+    runs = [r["conclusion"] for r in w.get(f"api.commits.{head}.check-runs@per_page=100.json", ("check_runs",))]
+    states = [s["state"] for s in w.get(f"api.commits.{head}.status.json", ("statuses",))]
+    assert runs and states, (runs, states)
+    assert not {"failure", "timed_out"} & set(runs) and not {"failure", "error"} & set(states), (runs, states)
+
+
 def _rides(w: World, clause: str = "unarmed-major", count: int = 5) -> None:
     for j in range(1, count + 1):
         body = f"🤖 `state-fp:{clause}:00000000000{j}` — dispatching an `unarmed-major` unit"
