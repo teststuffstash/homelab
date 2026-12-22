@@ -1,4 +1,4 @@
-"""The 22 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
+"""The 25 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
 
 A row's `dispatch` cell is the default dispatch plus its changes; the component answers the ride and its card;
 `ride?` is the ride's inputs that differ from the default ride's, and `card?` the card's parts for that ride.
@@ -31,7 +31,7 @@ D = "sha256:d0e86892e2ded179be6588904a20ed0131ce89669e536f4fddcd6fe990bea3f0"
 Z = "sha256:" + "0" * 64
 DEFAULT_DISPATCH = inputs_of(
     "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
-    "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
+    "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); mcp_endpoint: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
     "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —")
 REPO = "teststuffstash/homelab"
 MAJOR = "#3056 with its labels replaced by the one label major, not armed (auto_merge null)"
@@ -67,11 +67,13 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
             fixer["imageVolumes"] = json.loads(_digests(cells["image_volumes"]))
     else:
         assert cells["claim_read"] == "fails"
-        assert cells["egress_enforce"] == "—" and cells["egress_profile"] == "—"
+        assert cells["egress_enforce"] == "—" and cells["egress_profile"] == "—" and cells["mcp_endpoint"] == "—"
+    mcp = None if cells["mcp_endpoint"] in ("(not declared)", "—") else json.loads(cells["mcp_endpoint"])
     not_served = set() if cells["not_served"] == "—" else set(_digests(cells["not_served"]).split(", "))
     dispatch = Dispatch(
         docker_flag=cells["docker_flag"] == "passed",
         fixer=fixer,
+        mcp_endpoint=mcp,
         task="" if cells["task"] == "(not set)" else cells["task"],
         preflight=cells["preflight"] == "on",
         touches=declared("touches"),
@@ -81,7 +83,9 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
         no_arm_flag=cells["no_arm_flag"] == "passed",
         work_branch="" if cells["work_branch"] == "—" else cells["work_branch"],
     )
-    return dispatch, not_served, cells["reach"]
+    base_image = cells.get("base_image", "(not set)")
+    assert base_image == "(not set)" or ":" in base_image.rsplit("/", 1)[-1], f"base_image: {base_image!r}"
+    return dispatch, not_served, cells["reach"], base_image
 
 
 @pytest.mark.parametrize("row", [pytest.param(r, marks=rule("LAUNCH-CARD-FACTS"), id=r.id) for r in ROWS])
@@ -89,7 +93,7 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
     allure.dynamic.title(row.id)
     allure.dynamic.parameter("world", row["world"])
     cells = {**DEFAULT_DISPATCH, **({} if row["dispatch"] == "—" else inputs_of(row["dispatch"]))}
-    dispatch, not_served, reach = _dispatch(cells)
+    dispatch, not_served, reach, base_image = _dispatch(cells)
     asked: list[str] = []
     pr_cell = cells["work_branch_pr"]
     if row["world"] == "homelab-open-prs":
@@ -119,7 +123,7 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
         return reach == "reaches"
 
     with allure.step("when the dispatch's ride and card are derived"):
-        result = ride_card(dispatch, Others(), reaches, served, read)
+        result = ride_card(dispatch, Others(base_image="" if base_image == "(not set)" else base_image), reaches, served, read)
 
     want = {} if row["ride?"] == "—" else inputs_of(_digests(row["ride?"]))
     with allure.step("then the ride differs from the default ride in the row's inputs, in the default's order"):

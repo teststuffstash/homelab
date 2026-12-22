@@ -44,9 +44,10 @@ sitting.
 
 - **Hourly ticks for the islands on `INTAKE_HOURLY_ISLANDS`** (the list step's env; `scan` today).
   The same CronWorkflow also fires on the hour at 00–04Z and 08–23Z, and those runs walk only
-  that list. A build island's tracker is cut one slice at a time, so on the daily edge its lane
-  waited about 23 hours after each merge; the selector offers a wait whose `blocked-on:` target
-  closed at once, and the hourly tick reads it. A tick with no input costs the experiment read and
+  that list. They exist so a build island's next cut lands within the hour: on the daily edge its
+  lane waited about 23 hours after each merge; the selector offers a wait whose `blocked-on:`
+  target closed at once, and the hourly tick reads it. How big a cut is: [`rules/intake.md`](rules/intake.md) step 4
+  (ADR-177). A tick with no input costs the experiment read and
   a bootstrap pod, no session. Ticks may overlap (`concurrencyPolicy: Allow`, so the full walk is
   never skipped); a mutex on the sitting's leaf keeps two sittings from running at once, and one on the experiment read keeps two reads from commenting twice. It is a stopgap: the manifest header's `edge` line says what replaces it.
 
