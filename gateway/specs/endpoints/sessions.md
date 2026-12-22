@@ -698,7 +698,7 @@ No named gap.
 
 ### GW-SESSIONS-CAPACITY
 
-Four per-rail checks and three per-cell checks after the slot count ([model-routing.md §The ladder](../../../docs/agents/model-routing.md#the-ladder--rail--class--tier--cell)'s
+Four per-rail checks and four per-cell checks after the slot count ([model-routing.md §The ladder](../../../docs/agents/model-routing.md#the-ladder--rail--class--tier--cell)'s
 capacity facts, moved from the old proxy's two limit endpoints into the admission answer). Every
 threshold, hold and anchor is policy data under `rails.<rail>.admission` — none is a code literal —
 and each is ⚖ **copied** from the old proxy, which keeps serving its own copy until it retires
@@ -721,6 +721,7 @@ blocks lifts. When every rail of the walk is blocked or full, the defer carries 
   `reading_stale_s` (**900 s**) is no reading either — an unavailable reading admits, never blocks.
   ⚖ The 900 s bound has **no** old-proxy precedent (it sees every subscription ride; this gateway
   sees only its own, so its reading ages out) — a guess the operator may tune.
+- **Scope utilization** (`anthropic`, per cell): ⚖ a model whose latest answer claimed a [usage scope](../glossary.md#usage-scope) — the stored claim and the scope's stored reading, [GW-METRICS §The usage scopes are read](metrics.md#the-usage-scopes-are-read) — is held while that scope's reading says `at_limit`, or its utilization is at/over `utilization_thresholds.7d`; the stored claim is the one GW-METRICS keeps, so a later answer of the model that claims nothing leaves it standing. The threshold is the rail's weekly threshold applied to the scope, which is a weekly line of the same subscription (the alternative, a threshold of its own, waits for a week of readings to say the scope needs one). ⚖ With no `utilization_thresholds.7d` above 0 in the rail's `admission` the utilization leg is off and `at_limit` alone holds the model (the alternative, no scope check without a threshold, lets the vendor's own word pass unread). The model is held until the scope's reset: the walk skips it for the tier's next model, and when every model of the list is held by its scope the rail defers `rail-window`, with `retry_after_s` = the reset of the hold that lifts first; where the list's models are held by different checks — one by its scope, one by a cooldown — the defer carries the reason and the reset of the hold that lifts first, as this section's first paragraph has it. ⚖ The reason is `rail-window`, not a reason of its own and not `cell-cooled`: the hold is a window's utilization at its threshold; a new reason is a word every caller of `POST /sessions` would have to learn; and a cooldown is cleared by a 2xx on its cell, which a session of the held model admitted earlier still earns. A model with no stored claim is gated by no scope. A scope reading whose reset has passed is no reading. ⚖ `reading_stale_s` does not age a scope reading out: a scope's utilization only rises until its reset, so an old reading at its threshold is still true (the alternative, the windows' 900 s, re-admits a capped model after every quiet quarter of an hour, for the vendor to refuse). The windows' own block is unchanged and is checked first: it blocks the rail, whatever the scopes say.
 - **Cell [cooldown](../glossary.md#cooldown)** (every rail): an upstream 429 cools the **cell** — (rail, the session's policy
   model, provider) — until its reset, read from the wire: `retry-after` (delta seconds) first, then
   `x-ratelimit-reset` (OpenRouter sends the reset as epoch **milliseconds** and no `retry-after`),
@@ -843,6 +844,22 @@ the body's rail, `(policy)` = the policy walk (the reviewer's rails: anthropic, 
 | a reading older than reading_stale_s is no reading ⚖ | policy-default · upstream-ok-usage | 0.90 / 0.10 | +901 s | anthropic | dispatch | anthropic | — | — |
 | a reading just inside reading_stale_s still defers | policy-default · upstream-ok-usage | 0.90 / 0.10 | +900 s | anthropic | defer | — | rail-window | 2700 |
 | the walk continues past a blocked subscription | policy-default · upstream-ok-usage | 0.90 / 0.10 | — | (policy) | dispatch | opencode | — | — |
+
+#### A usage scope holds its model
+
+The reviewer's body with `rail: anthropic`; its heavy list is `claude/sonnet`, then `claude/opus`, and the world's 7d threshold is 0.95. Legend: `arrange` = the reviewer rides before the ask, in order, each as `<model>: <what the usage-scopes header of its answer said>` — `claims a at 0.95` = `claimed` names scope `a` with that utilization, `at_limit` false, its reset at T0 + 3600 unless the cell gives another; `, at_limit` = with `at_limit` true; `lists a at 0.99` = scope `a` under `others` with that utilization, `at_limit` false, reset T0 + 3600, and nothing claimed; a ride on `claude/opus` is the reviewer's with `prefer: strongest`, which in this world takes the list's last model; every answer's `5h / 7d` reading is 0.10 / 0.10; `then` = seconds that pass before the ask (`—` = none pass); `model?` = the dispatch answer's `model`. The usage-scopes header a row arranges is the one the worlds page gives `upstream-ok-usage` ([GW-METRICS](metrics.md#the-usage-scopes-are-read); `FakeUpstream.scopes_header`).
+
+| description | world | arrange | then | decision? | rail? | model? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|---|---|
+| a scope at the weekly threshold holds its model: the walk takes the next ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 | — | dispatch | anthropic | claude/opus | — | — |
+| under the threshold the model is walked | policy-default · upstream-ok-usage | sonnet: claims a at 0.94 | — | dispatch | anthropic | claude/sonnet | — | — |
+| at_limit holds the model whatever the utilization ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.50, at_limit | — | dispatch | anthropic | claude/opus | — | — |
+| every model held: the hold that lifts first names the defer ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 (reset T0 + 7200); opus: claims b at 0.97 | — | defer | — | — | rail-window | 3600 |
+| a scope reading does not age out ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 | +901 s | dispatch | anthropic | claude/opus | — | — |
+| the hold lifts at the scope's reset | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 | +3600 s | dispatch | anthropic | claude/sonnet | — | — |
+| a model that claimed no scope is gated by none | policy-default · upstream-ok-usage | sonnet: lists a at 0.99 | — | dispatch | anthropic | claude/sonnet | — | — |
+| another model's answer moves the scope's reading | policy-default · upstream-ok-usage | sonnet: claims a at 0.50; opus: lists a at 0.96 | — | dispatch | anthropic | claude/opus | — | — |
+| a later answer that claims nothing leaves the claim standing ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.50; sonnet: lists a at 0.96 | — | dispatch | anthropic | claude/opus | — | — |
 
 #### The subscription's 429 latch
 

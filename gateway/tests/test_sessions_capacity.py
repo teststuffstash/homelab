@@ -348,3 +348,64 @@ async def test_no_catalog_snapshot(cworld, world, refresh, rail, tier, expected_
     async with gw_client(app) as gw:
         doc = await _admit(gw, body_of(rail=rail, tier=tier))
     expect(doc, decision=expected_decision, rail=expected_rail, reason=expected_reason, retry_after_s=expected_retry_after_s)
+
+
+# -- a usage scope holds its model --------------------------------------------------------------------
+# The reviewer's heavy list is claude/sonnet, then claude/opus; the world's 7d threshold is 0.95. Each `arrange` ride answers with
+# the usage-scopes header the cell describes (FakeUpstream.scopes_header); every answer's 5h / 7d reading is 0.10 / 0.10.
+
+def _scope_header(kind: str, scope: str, util: float, at_limit: bool, reset: float) -> str:
+    import json
+    entry = {"utilization": util, "resets_at": reset, "at_limit": at_limit}
+    if kind == "claims":
+        return json.dumps({"claimed": {**entry, "usage_scope": scope}})
+    return json.dumps({"others": {scope: entry}})
+
+
+async def _scope_rides(gw, upstreams, clock, arrange: str) -> None:
+    for step in arrange.split("; "):
+        m = re.fullmatch(r"(sonnet|opus): (claims|lists) (\w) at ([\d.]+)(, at_limit)?(?: \(reset T0 \+ (\d+)\))?", step)
+        model, kind, scope, util, at_limit, reset = m.groups()
+        header = _scope_header(kind, scope, float(util), bool(at_limit), clock.t + int(reset or H))
+        body = {"role": "reviewer", "rail": "anthropic", **({"prefer": "strongest"} if model == "opus" else {})}
+        with given(f"{step}: a reviewer ride on {'claude/' + model} answered with the usage-scopes header {header}"):
+            with quiet():
+                doc = await open_session(gw, task=f"arrange-scope-{model}", **body)
+            assert doc["model"] == f"claude/{model}", doc
+            upstreams["anthropic"].scopes_header = header
+            await _ride(gw, upstreams, rail="anthropic", role="reviewer", rate=_rate(0.10, 0.10, clock.t + H, clock.t + 3 * 86400), doc=doc)
+            upstreams["anthropic"].scopes_header = None
+
+
+SCOPE_ROWS = [
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.95", DASH, "dispatch", "anthropic", "claude/opus", DASH, DASH,
+                 id="a scope at the weekly threshold holds its model: the walk takes the next ⚖"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.94", DASH, "dispatch", "anthropic", "claude/sonnet", DASH, DASH,
+                 id="under the threshold the model is walked"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.50, at_limit", DASH, "dispatch", "anthropic", "claude/opus", DASH, DASH,
+                 id="at_limit holds the model whatever the utilization ⚖"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.95 (reset T0 + 7200); opus: claims b at 0.97", DASH, "defer", DASH, DASH, "rail-window", 3600,
+                 id="every model held: the hold that lifts first names the defer ⚖"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.95", "+901 s", "dispatch", "anthropic", "claude/opus", DASH, DASH,
+                 id="a scope reading does not age out ⚖"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.95", "+3600 s", "dispatch", "anthropic", "claude/sonnet", DASH, DASH,
+                 id="the hold lifts at the scope's reset"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: lists a at 0.99", DASH, "dispatch", "anthropic", "claude/sonnet", DASH, DASH,
+                 id="a model that claimed no scope is gated by none"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.50; opus: lists a at 0.96", DASH, "dispatch", "anthropic", "claude/opus", DASH, DASH,
+                 id="another model's answer moves the scope's reading"),
+    pytest.param("policy-default · upstream-ok-usage", "sonnet: claims a at 0.50; sonnet: lists a at 0.96", DASH, "dispatch", "anthropic", "claude/opus", DASH, DASH,
+                 id="a later answer that claims nothing leaves the claim standing ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "arrange", "then", "expected_decision", "expected_rail", "expected_model", "expected_reason", "expected_retry_after_s"), SCOPE_ROWS)
+async def test_a_usage_scope_holds_its_model(gw, upstreams, clock, world, arrange, then,
+                                             expected_decision, expected_rail, expected_model, expected_reason, expected_retry_after_s):
+    enter_world(world)
+    inputs(arrange=arrange, then=then)
+    await _scope_rides(gw, upstreams, clock, arrange)
+    with given(f"then = {then}: {_seconds(then)} s pass"):
+        clock.advance(_seconds(then))
+    doc = await _admit(gw, {"role": "reviewer", "rail": "anthropic"})
+    expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model, reason=expected_reason, retry_after_s=expected_retry_after_s)
