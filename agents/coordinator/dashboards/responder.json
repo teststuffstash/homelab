@@ -2440,8 +2440,7 @@
               "namespace": true,
               "pod": true,
               "service": true,
-              "lane": true,
-              "url": true
+              "lane": true
             },
             "indexByName": {
               "Value": 0,
@@ -2450,10 +2449,12 @@
               "fate": 3,
               "ref": 4,
               "island": 5,
-              "id": 6
+              "session": 6,
+              "id": 7
             },
             "renameByName": {
               "Value": "written",
+              "session": "transcript",
               "id": "record (s3://agent-transcripts/homelab/…)"
             }
           }
@@ -2510,6 +2511,40 @@
                     "targetBlank": true
                   }
                 ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "url"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transcript"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "open this session in the transcripts viewer (LAN; the viewer mirrors the last 7 days)",
+                    "url": "https://transcripts.local.teststuff.net/?session=${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 140
               }
             ]
           },
@@ -3090,8 +3125,7 @@
               "namespace": true,
               "pod": true,
               "service": true,
-              "lane": true,
-              "url": true
+              "lane": true
             },
             "indexByName": {
               "Value": 0,
@@ -3100,10 +3134,12 @@
               "fate": 3,
               "ref": 4,
               "island": 5,
-              "id": 6
+              "session": 6,
+              "id": 7
             },
             "renameByName": {
               "Value": "written",
+              "session": "transcript",
               "id": "record (s3://agent-transcripts/homelab/…)"
             }
           }
@@ -3160,6 +3196,40 @@
                     "targetBlank": true
                   }
                 ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "url"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transcript"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "open this session in the transcripts viewer (LAN; the viewer mirrors the last 7 days)",
+                    "url": "https://transcripts.local.teststuff.net/?session=${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 140
               }
             ]
           },
