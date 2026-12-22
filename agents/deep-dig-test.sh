@@ -188,6 +188,47 @@ printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":2060,
 go
 jqok "a per-class subject (alert:<name>) is explained by the title alone" '.explained[0].explained_by == "issue teststuffstash/homelab#2060"'
 
+scenario explained-issue-workflow-other-repo
+am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":4696,"title":"dig: circles Playwright bumps (GithubWorkflowRunFailed circles/CI)","body":"circles/CI fails on the bump"}]' > "$H/gh-search.json"
+go
+jqok "a workflow subject is not explained by an issue about ANOTHER repo's CI of the same name" '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "workflow:homelab/CI"'
+
+scenario explained-issue-workflow-same-repo
+am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":9001,"title":"GithubWorkflowRunFailed flake","body":"homelab/CI orders tests badly"}]' > "$H/gh-search.json"
+go
+jqok "…but an issue naming homelab/CI explains it" '.explained[0].explained_by == "issue teststuffstash/homelab#9001"'
+
+scenario explained-issue-workflow-prefix
+am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":9002,"title":"GithubWorkflowRunFailed homelab/CI-nightly","body":"only homelab/CI-nightly"}]' > "$H/gh-search.json"
+go
+jqok "…and homelab/CI-nightly is a different workflow, so it explains nothing" '.counts.unexplained == 1'
+
+scenario series-share-prior
+SER_A="$(alert RetroReportOverdue $((NOW - 30*3600)) '{"severity":"warning","triage":"dig","platform_machinery":"true"}')"
+SER_B="$(alert RetroReportOverdue $((NOW - 30*3600)) '{"series":"feedback-triage","severity":"warning","triage":"dig","platform_machinery":"true"}')"
+am "[$SER_A, $SER_B]"
+SA='{"alertname":"RetroReportOverdue","alertstate":"firing","severity":"warning","triage":"dig"}'
+SB='{"alertname":"RetroReportOverdue","alertstate":"firing","series":"feedback-triage","severity":"warning","triage":"dig"}'
+for k in 0 1 2 3 4 5 6; do promday "$k" "$(day "$SA" "$SB")"; done
+jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$ts, run:"dig-x/dig-r1-x",
+  members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue"}]}]' > "$H/prior.json"
+go
+jqok "the label-less series is explained by the finding on its key" '[.explained[] | select(.subject == "alert:RetroReportOverdue")] | length == 1 and (.[0].explained_by | startswith("dug "))'
+jqok "…the feedback-triage series is its own key and stays a candidate" '[.groups[].alerts[] | select(.subject == "alert:RetroReportOverdue{series=feedback-triage}")] | length == 1'
+jqok "…the digest counts it unexplained" '.counts.unexplained == 1'
+
+scenario series-router-models
+RA="$(alert RouterRunModelUnverifiable $((NOW - 30*3600)) '{"rail":"opencode-go","requested":"step-5","role":"worker","stack":"platform","triage":"dig"}')"
+RB="$(alert RouterRunModelUnverifiable $((NOW - 30*3600)) '{"rail":"xiaomi","requested":"mimo-v2.6-flash","role":"worker","stack":"platform","triage":"dig"}')"
+am "[$RA, $RB]"
+jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$ts, run:"dig-x/dig-r1-x",
+  members:[{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=step-5,role=worker,stack=platform}"}]}]' > "$H/prior.json"
+go
+jqok "a finding on one model's series explains only that series" '(.explained | length) == 1 and .counts.unexplained == 1 and (.groups[0].alerts[0].subject | contains("requested=mimo-v2.6-flash"))'
+
 scenario explained-issue-wrong-title
 am "[$(alert LonghornDiskBelowSchedulingFloor $((NOW - 30*3600)) '{"node":"hp-01","job":"longhorn-backend","triage":"dig"}')]"
 printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":7,"title":"something about Longhorn generally"}]' > "$H/gh-search.json"
@@ -351,7 +392,7 @@ jqok "both live shapes are selected as re-tests (7/7 days, firing, no finding in
 jqok "…each carries its explaining record verbatim (the session reads it, tests its claim)" \
   "[.groups[].alerts[] | {alertname, subject, by: .retest.explained_by}] | sort_by(.alertname) == [
      {alertname: \"ControlPlaneNodeMemoryLow\", subject: $(real ControlPlaneNodeMemoryLow | jq .subject), by: \"follow-up FU-315\"},
-     {alertname: \"RouterRunModelUnverifiable\", subject: $(real RouterRunModelUnverifiable | jq .subject), by: \"issue teststuffstash/homelab#2555\"}]"
+     {alertname: \"RouterRunModelUnverifiable\", subject: \"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}\", by: \"issue teststuffstash/homelab#2555\"}]"
 jqok "…in groups of their own (key retest|…)" '(.groups | length) == 2 and all(.groups[]; .key | startswith("retest|"))'
 want "…and the summary line says RE-TEST with the record" "RE-TEST ← issue teststuffstash/homelab#2555"
 
