@@ -101,6 +101,12 @@ one file and one `reads` entry per issue, written through the same path as `--ad
 from `<k>` 1 until a page holds fewer than 100 entries: one answer file and one `reads` entry per page, written through the
 same path as `--add source-comments` (`_add_reads`).
 
+    uv run --frozen python scripts/record_world.py goal-checkpoint --add head-checks <pr> [<pr> …]
+
+`--add head-checks` adds, for each named pull request, the check runs read of its head (`gh api repos/<repo>/commits/<oid>/check-runs?per_page=100`),
+`<oid>` the head sha of the world's recorded pull read (`api.pulls.<pr>.json`, `head.sha`): one answer file and one `reads` entry per pull
+request, written through the same path as `--add source-comments` (`_add_reads`).
+
 A world's writes are never performed. The recorder only declares them in `provenance.yaml` and
 extracts each one's response schemas from GitHub's published REST description (the
 github/rest-api-description repo, at a named commit) into `schemas/`. The answers in `writes/` are
@@ -766,6 +772,23 @@ def add_pull_files(args: argparse.Namespace) -> int:
     return _add_reads(args, "pull-files", lambda _items: [pull_files_read(str(n), 1) for n in args.prs], follow)
 
 
+def add_head_checks(args: argparse.Namespace) -> int:
+    """`--add head-checks <pr> …`: the check runs read of the head of each named pull request, the head taken from the world's recorded pull read."""
+    if not args.prs:
+        raise SystemExit("record_world: --add head-checks names the pull requests whose head check runs to record")
+
+    def make(_items: list[int]) -> list[list[str]]:
+        reads = []
+        for n in args.prs:
+            pulled = Path(args.out) / args.world / f"api.pulls.{n}.json"
+            if not pulled.is_file():
+                raise SystemExit(f"record_world: {args.world} holds no pull read of #{n} ({pulled.name}) — the head is not known")
+            reads.append(["api", f"repos/{REPO}/commits/{json.loads(pulled.read_text('utf-8'))['head']['sha']}/check-runs?per_page=100"])
+        return reads
+
+    return _add_reads(args, "head-checks", make)
+
+
 def _recorded_items(text: str) -> list[int]:
     m = re.search(r"^items: (\[.*\])$", text, re.M)
     if not m:
@@ -777,12 +800,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "head-checks"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "head-checks": add_head_checks}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
