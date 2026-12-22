@@ -1,0 +1,105 @@
+"""The 10 labelled LAUNCH-CARD-FACTS cases of "The ride a dispatch's card is written for".
+
+A row's `dispatch` cell is the default dispatch plus its changes; the component answers the ride and its card;
+`ride?` is the ride's inputs that differ from the default ride's, and `card?` the card's parts for that ride.
+Both are asserted, the card against the lines `card_facts.py` gives for the row's ride, not the component's.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import allure
+import pytest
+
+from conftest import rule
+from launch.card import HEADING
+from launch.ride_card import Dispatch, Others, ride_card
+from page import table_under
+from test_card_cases import DEFAULT_RIDE, DEFAULT_RULES, card_of, ended
+from test_card_facts_cases import inputs_of
+from test_docker_daemon_cases import fp_conflict
+
+CONTEXT = Path(__file__).resolve().parent.parent / "specs" / "context.md"
+ROWS = table_under("The ride a dispatch's card is written for", page=CONTEXT)
+D = "sha256:d0e86892e2ded179be6588904a20ed0131ce89669e536f4fddcd6fe990bea3f0"
+Z = "sha256:" + "0" * 64
+DEFAULT_DISPATCH = inputs_of(
+    "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
+    "image_volumes: (not declared); not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
+    "ref: —; declared: —; recipe: fix; no_arm_flag: —")
+# The default ride's list, in its order (the names `ride?` may use).
+ORDER = ["docker", "docker_paths", "context_repos", "task", "preflight", "mcp_endpoint", "harness", "model",
+         "base_image", "egress", "profile", "round", "rounds_max", "recipe", "base", "armed", "proxy_vars",
+         "image_volumes"]
+
+
+def _digests(text: str) -> str:
+    return text.replace("sha256:D", D).replace("sha256:Z", Z)
+
+
+def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
+    def declared(name: str) -> str | None:
+        return None if cells[name] in ("(not declared)", "—") else cells[name]
+
+    fixer = None
+    if cells["claim_read"] == "answers":
+        fixer = {}
+        if cells["fixer_docker"] != "(not declared)":
+            fixer["docker"] = json.loads(cells["fixer_docker"])
+        if cells["docker_paths"] != "(not declared)":
+            fixer["dockerPaths"] = json.loads(cells["docker_paths"])
+        if cells["image_volumes"] != "(not declared)":
+            fixer["imageVolumes"] = json.loads(_digests(cells["image_volumes"]))
+    else:
+        assert cells["claim_read"] == "fails"
+    not_served = set() if cells["not_served"] == "—" else set(_digests(cells["not_served"]).split(", "))
+    dispatch = Dispatch(
+        docker_flag=cells["docker_flag"] == "passed",
+        fixer=fixer,
+        task="" if cells["task"] == "(not set)" else cells["task"],
+        preflight=cells["preflight"] == "on",
+        touches=declared("touches"),
+        ref=declared("ref"),
+        declared="" if cells["declared"] == "—" else cells["declared"],
+        recipe=cells["recipe"],
+        no_arm_flag=cells["no_arm_flag"] == "passed",
+    )
+    return dispatch, not_served, cells["reach"]
+
+
+@pytest.mark.parametrize("row", [pytest.param(r, marks=rule("LAUNCH-CARD-FACTS"), id=r.id) for r in ROWS])
+def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
+    allure.dynamic.title(row.id)
+    allure.dynamic.parameter("world", row["world"])
+    cells = {**DEFAULT_DISPATCH, **({} if row["dispatch"] == "—" else inputs_of(row["dispatch"]))}
+    dispatch, not_served, reach = _dispatch(cells)
+    asked: list[str] = []
+
+    def served(reference: str) -> bool:
+        asked.append(reference)
+        return reference not in not_served
+
+    def reaches(touches: str, paths: str) -> bool:
+        assert reach != "—"
+        assert fp_conflict(touches, paths) == (reach == "reaches")
+        return reach == "reaches"
+
+    with allure.step("when the dispatch's ride and card are derived"):
+        result = ride_card(dispatch, Others(), reaches, served)
+
+    want = {} if row["ride?"] == "—" else inputs_of(_digests(row["ride?"]))
+    with allure.step("then the ride differs from the default ride in the row's inputs, in the default's order"):
+        default_inputs = {**DEFAULT_RIDE, "docker_paths": None}
+        differs = {k: result.ride[k] for k in ORDER if k in result.ride and default_inputs.get(k) != result.ride[k]}
+        assert list(differs) == list(want)
+        assert differs == want
+
+    ground = DEFAULT_RULES
+    _, texts = card_of({**DEFAULT_RIDE, **want}, ground, False, "")
+    expected = HEADING + "\n\n" + "".join(
+        ended(texts[name]) for name in row["card?"].split(" + ") if name != "heading")
+    with allure.step("then the card is the row's parts, each ended by one line break"):
+        assert result.card == expected
+        assert result.card.endswith("\n") and not result.card.endswith("\n\n")
