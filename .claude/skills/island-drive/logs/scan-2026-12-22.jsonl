@@ -290,3 +290,4 @@
 {"ts": "2026-12-23T05:11:05Z", "kind": "expect", "item": "PR#4988", "event": "bot verdicts and merge", "deadline": "2026-12-23T05:56:05Z"}
 {"ts": "2026-12-23T05:16:25Z", "kind": "expect", "item": "split-specs-trial", "event": "five group reviews of #4987 (two planted faults in the trial copy), then a seam pass", "deadline": "2026-12-23T06:01:25Z"}
 {"ts": "2026-12-23T05:21:44Z", "kind": "moved", "item": "operator", "from": "answering in the session", "to": "away, run unattended (about 05:25Z); Python/Node migration and the split specs reviewer are both for a later session, note the requirement", "evidence": "session message"}
+{"ts": "2026-12-23T05:29:06Z", "kind": "moved", "item": "split-specs-trial", "from": "five groups + last pass", "to": "done: both planted faults caught, 8 more blocking findings on #4987's text; requirement noted", "evidence": "docs/spikes/specs-review-split.md; FU-334"}
