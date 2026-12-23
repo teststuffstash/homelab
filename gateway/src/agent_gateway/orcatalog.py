@@ -138,9 +138,22 @@ def latest_week(rows: list, top_n: int) -> dict[str, int]:
     return dict(sorted(summed.items(), key=lambda x: -x[1])[:top_n])
 
 
+_NO_AGENT = {"coding_agent": None, "coding_agent_name": None}
+
+
+def _number(v):
+    """A feed number, or None (a bool is not a number)."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _text(v):
+    return v if isinstance(v, str) else None
+
+
 def benched(rows: list) -> dict[str, dict]:
-    """`{model id: {intelligence, coding, agentic}}` from the AA benchmark rows — EVERY row, ranked or
-    not (the snapshot keeps the whole set; a null index stays null)."""
+    """`{model id: {intelligence, coding, agentic, coding_agent, coding_agent_name}}` from the AA benchmark
+    rows — EVERY row, ranked or not (the snapshot keeps the whole set; a null index stays null). The two
+    coding-agent keys are each decided on their own: a missing or wrongly-typed one is kept as null."""
     if not isinstance(rows, list):
         raise ParseError("benchmarks: `data` is not a list")
     out: dict[str, dict] = {}
@@ -148,7 +161,9 @@ def benched(rows: list) -> dict[str, dict]:
         if not isinstance(r, dict) or not r.get("model_permaslug"):
             raise ParseError("benchmarks: a row without model_permaslug")
         out[permaslug_id(str(r["model_permaslug"]))] = {"intelligence": r.get("intelligence_index"), "coding": r.get("coding_index"),
-                                                       "agentic": r.get("agentic_index")}
+                                                       "agentic": r.get("agentic_index"),
+                                                       "coding_agent": _number(r.get("coding_agent_index")),
+                                                       "coding_agent_name": _text(r.get("coding_agent_name"))}
     return out
 
 
@@ -503,7 +518,7 @@ class OpenRouterCatalog:
             "models_count": len(models), "last_outcome": self.last_outcome, "last_attempt_at": iso(self.last_attempt),
             "refresh_s": self.refresh_s, "sources": body.get("sources") or {}, "endpoint_failures": self.endpoint_failures,
             "models": models, "cells": counts, "canary": self.budget(now),
-            "benchmarks": dict(sorted((body.get("benchmarks") or {}).items())),
+            "benchmarks": {m: {**_NO_AGENT, **r} for m, r in sorted((body.get("benchmarks") or {}).items())},  # a set stored before the coding-agent keys: both null
         }
 
     def render(self, leader: bool = True) -> list[str]:
