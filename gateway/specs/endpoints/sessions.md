@@ -27,7 +27,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
 | [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) strongest first, by the derivation's score; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
-| [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
+| [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1), `held` (a re-admission whose earlier session's bound pod is live or unknown, or that is bound, unpulled and under 300 s old) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
 | [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks and readings shared across replicas and kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
 | [GW-SESSIONS-TOKEN](#gw-sessions-token) | `POST /sessions`, `GET /sessions/{id}` | `post.output.dispatch.session`, `get.output` | `session-not-found` | v0 |
@@ -206,7 +206,7 @@ that speaks that cell's dialect. An explicit `rail` the role is allowed is taken
 later in the list, as an override (logged as one: unverified — no row reads the line). An explicit
 `prefer: strongest` walks each rail's tier list strongest first, by the derivation's score on the role's axis ([§A role's score axis](#a-roles-score-axis)), instead of from its head
 ([§The preferred end of the list](#the-preferred-end-of-the-list)). `defer` is HTTP 200 — a normal answer the caller
-polls after `retry_after_s`; only a malformed body or a transient credential fault is an HTTP
+polls after `retry_after_s`; only a malformed body, a transient credential fault or a held re-admission (409 `held`, [GW-SESSIONS-RETRY](#gw-sessions-retry)) is an HTTP
 error. ⚖ The gateway admits on count, capacity, strikes and credential: no labels, no urgency, no
 budget class — the rest of the ADR-096 ladder is a gap, rendered as rows, not omitted. The
 transport facts the gateway sees FIRST-HAND (a 429, a 401/403, a stream's end) are its own and are
@@ -634,15 +634,12 @@ session of the same task, and a `clean` outcome on the same cell, model or harne
 
 `POST /sessions` carries **`attempt`** (default 1; below 1 is `400 malformed-body`; `GET /sessions/{id}` shows it): the consumer's automatic re-admission counter at
 this round. Strikes are keyed by TASK, not by attempt, so the exclusion holds however the attempt is
-counted. `attempt` is what makes a re-run **detectable**. ⚖ The same caller re-admitting the same
-(stack, task, round, attempt) for the same bound pod (both unbound counts as the same pod) while the
-earlier session is still **active** is a re-run of that admission: a killed pod's re-run, or a slot
-leaked by a SIGKILL (the 2026-10-17 experiment's probe left one active until its TTL). The earlier
-session is **superseded**: it is released, and its token is refused from then on (401 `session-released`). Then this
-admission proceeds. Never two live sessions for one attempt. Refusing would wedge the re-run until
-the TTL; answering the old session again cannot work, because an unbound session's token exists only
-as a hash. **What the gateway cannot detect:** a re-run that restarts at attempt 1 after the earlier
-session was released or expired. The experiment saw Argo re-run a review as a fresh round-0
+counted. `attempt` is what makes a re-run **detectable**. ⚖ The same caller re-admitting the same (stack, task, round, attempt) for the same bound pod (both unbound counts as the same pod) while the earlier session is still **active** is a **re-admission**. The caller alone cannot tell a re-run from a second, concurrent dispatcher of the same key: both review dispatchers admit as one ServiceAccount (PR #4525, 2026-12-14). So the earlier session's pod decides (operator ruling, homelab#4622):
+- a **bound** earlier session whose pod has pulled its env ([GW-SESSIONS-PULL](#gw-sessions-pull)) is checked with one `pods get`, as the reaper checks it ([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)). A pod that is **gone** — 404, `Succeeded` / `Failed`, or another uid under the same name — means a killed pod's re-run: the earlier session is **superseded**. A pod that runs is a live session, and a pod the API cannot answer for (5xx, unreachable, no Role) is treated the same ⚖ — an unknown is never a reap, and superseding a live session is the fault this rule removes: the admission is a **409 `held`**;
+- a **bound** earlier session not yet pulled is judged by its age: admitted **under 300 s** ago ⚖, it is a dispatcher that has not created its pod yet — **409 `held`**; 300 s old or older, it is a slot leaked before its pod pulled — **superseded**;
+- an **unbound** earlier session (dispatched without `bind`) is **superseded**, as before ⚖.
+
+**Superseded**: the earlier session is released (`release_reason: superseded`), and its token is refused from then on (401 `session-released`); then this admission proceeds. **409 `held`**: nothing is released and no session is minted — the key is being served, and waiting does not free it. **What the gateway cannot detect:** two first admissions of one key in flight at the same instant — the duplicate check and the session insert are separate steps, so both can be admitted; and a re-run that restarts at attempt 1 after the earlier session was released or expired. The experiment saw Argo re-run a review as a fresh round-0
 admission. It is admitted as new, but it meets the task's strikes all the same.
 The consumers' side: report the outcome before the DELETE, and on a strike re-admit at the SAME
 round with `attempt + 1`, at most 2 automatic attempts (`agents/agent-session.sh`,
@@ -739,7 +736,7 @@ the same harness, standard tier, then reported `clean`); `harness` = the body's,
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**; `T` = the reviewer task `specs-review homelab#2700`,
 round 0, unbound and with no caller token (`observe`) unless the sequence binds it; the reviewer walks `anthropic` (heavy list `[claude/sonnet, claude/opus]`), then `opencode`. Legend: `sequence`
-= the admissions in order; `result?` = what the rows and the data plane show afterwards.
+= the admissions in order; `result?` = what the rows and the data plane show afterwards. `bound to fixer-1` = admitted with `bind: platform-agents/agentstack-worker/fixer-1`; `fixer-1 pulls` = fixer-1 pulls the first session's env, its TokenReview naming pod `fixer-1`, uid `uid-1`; `fixer-1: <answer>` = the pods API's answer for fixer-1 at the second admission (`running, uid-1`, `running, uid-2`, `404`, `phase Failed`, `phase Succeeded`, `unknown (5xx / unreachable / no Role)` — the pods API answers 5xx or 403, or does not answer); `never pulled` = no pull made; `+n s` = the second admission's clock, n seconds after the first admission (the world's `session_ttl_s` is 14400, so the first is still active); `409 held` = the second admission's answer, HTTP 409 with error code `held`, no session minted; `superseded` = released with `release_reason: superseded`.
 
 | description | world | sequence | result? |
 |---|---|---|---|
@@ -748,6 +745,14 @@ round 0, unbound and with no caller token (`observe`) unless the sequence binds 
 | a re-admission of the same attempt supersedes the active one ⚖ | policy-default | admit T attempt 1 twice (the same caller, unbound) | the first released, its token 401 session-released; the second active |
 | the next attempt does not supersede | policy-default | admit T attempt 1, then attempt 2 | both active |
 | another pod's same attempt is not superseded | policy-default | admit T attempt 1 bound to fixer-1, then bound to fixer-2 | both active |
+| a re-admission while the bound pod runs is held ⚖ | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: running, uid-1; +400 s admit T attempt 1 bound to fixer-1 again | the second 409 held; the first active |
+| a re-admission whose bound pod is gone supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: 404; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a re-admission whose bound pod is terminal supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: phase Failed; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a re-admission whose bound pod Succeeded supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: phase Succeeded; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a re-admission whose pod was re-created under the same name supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: running, uid-2; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a pod the API cannot answer for holds the key ⚖ | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: unknown (5xx / unreachable / no Role); +400 s admit T attempt 1 bound to fixer-1 again | the second 409 held; the first active |
+| an unpulled bound session under 300 s old holds the key ⚖ | policy-default | admit T attempt 1 bound to fixer-1, never pulled; +299 s admit T attempt 1 bound to fixer-1 again | the second 409 held; the first active |
+| an unpulled bound session 300 s old is superseded ⚖ | policy-default | admit T attempt 1 bound to fixer-1, never pulled; fixer-1: running, uid-1; +300 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
 | a re-run that restarts at attempt 1 still meets the task's strikes ⚖ | policy-default | attempt 1 struck no-verdict on claude/sonnet and released; admit T attempt 1 again | dispatch claude/opus |
 
 #### Named gaps — retry

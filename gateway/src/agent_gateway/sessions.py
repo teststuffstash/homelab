@@ -43,7 +43,7 @@ from .config import (
 from .control import ControlPlaneAuth, authorize_outcome, visible_to
 from .credentials import CredentialResolver, CredentialTransient, CredentialUnresolved
 from .headroom import Headroom, Verdict
-from .liveness import PodSource
+from .liveness import PodSource, PodState
 from .metrics import Metrics
 from .outcomes import OutcomeRefused, Outcomes, parse_outcome, public_outcome
 from .providers import Endpoint, EndpointSnapshot, eligible, order
@@ -65,6 +65,8 @@ log = logging.getLogger("gateway.sessions")
 TOKEN_PREFIX = "gws_"
 # GW-STORE-OUTAGE: a 503 store-unavailable's retry-after (data plane and control plane) — the flush loop's interval,
 # the soonest this pod reads the store again
+# GW-SESSIONS-RETRY ⚖: the launchers' own freshness bound for a bound session that has not pulled yet (#4593).
+HELD_UNPULLED_S = 300.0
 STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
 
@@ -416,11 +418,30 @@ class SessionService:
             # picked CELL's (`_for_cell`).
             candidates = list(adm.role.rails)
         # ⚖ The same (stack, task, round, attempt) from the same caller, for the same pod (or both
-        # unbound), while the earlier session is still active = a re-run of THAT admission (a killed
-        # pod's re-run, a leaked slot): the earlier session is SUPERSEDED — released now, its token
-        # refused — and this one admitted. Never two live sessions for one attempt.
+        # unbound), while the earlier session is still active = a re-admission. The earlier session's
+        # pod decides (operator ruling, homelab#4622): a bound session's pulled pod that runs — or that
+        # the API cannot answer for — HOLDS the key (409 `held`, nothing released); a bound session not
+        # yet pulled holds it under HELD_UNPULLED_S; a gone pod, a leaked unpulled slot, and an unbound
+        # earlier session are SUPERSEDED (released, its token refused) and this one admitted.
+        now = self.clock()
+        supersede: list[str] = []
         for dup in self.store.active_duplicates(adm.stack.name, adm.task, adm.round, adm.attempt, adm.caller,
-                                                adm.bind.pod if adm.bind else None, self.clock()):
+                                                adm.bind.pod if adm.bind else None, now):
+            row = self.store.get_session(dup)
+            if row is None:
+                continue
+            if adm.bind is not None and row.bound:
+                if row.live_pod is None:
+                    if now - row.created_at < HELD_UNPULLED_S:
+                        return self._held(adm, row, f"not yet pulled and under {HELD_UNPULLED_S:g} s old")
+                else:
+                    st = PodState("unknown") if self.pods is None else await self.pods.pod(row.live_namespace or "", row.live_pod)
+                    gone = st.state in ("gone", "terminal") or (
+                        st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
+                    if not gone:
+                        return self._held(adm, row, f"its pod {row.live_namespace}/{row.live_pod} is {st.state}")
+            supersede.append(dup)
+        for dup in supersede:
             self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
@@ -979,6 +1000,12 @@ class SessionService:
     def _refuse_pull(self, row: Session, why: str) -> JSONResponse:
         log.warning("session: env pull id=%s refused — pull-identity-refused: %s", row.id, why)
         return error(403, "pull-identity-refused", why)
+
+    def _held(self, adm: Admission, row: Session, why: str) -> JSONResponse:
+        """GW-SESSIONS-RETRY: a re-admission of a key whose earlier session is being served — nothing released, nothing minted."""
+        log.warning("session: held — %s/%s round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
+                    adm.round, adm.attempt, row.id, why)
+        return error(409, "held", f"the earlier session {row.id} of this (stack, task, round, attempt) is still being served: {why}")
 
     async def reap(self) -> int:
         """GW-SESSIONS-LIVENESS: release every active session whose pod is gone, terminal, or another
