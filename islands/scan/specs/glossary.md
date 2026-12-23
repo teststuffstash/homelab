@@ -49,9 +49,7 @@ scan's clauses and the coordinator's ([docs/agents/merge-path.md §Reflexes vs j
 
 ## phantom
 
-A lifecycle label (`agent/in-progress`, `agent/review`, a stale `agent/blocked`/`agent/review` on
-a closed issue) that no live pod, open PR or merged PR backs, persisted past `C4C5_PERSIST_S`
-(900 s). The scan reconciles a phantom itself ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)).
+A lifecycle label that no longer says what the issue waits for: `agent/in-progress` with nothing running on it, `agent/review` with no pull request, or either on a closed issue. The scan resumes the first or moves its label, and moves the label of a closed issue whose work merged ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)).
 
 ## state fingerprint
 

@@ -6,6 +6,7 @@ items: []
 recorded_at: "2026-12-22T21:45:46Z"
 recorder: "islands/scan/scripts/record_world.py"
 recorder_commit: "ce61bd0e5ee781afe97bcfa1cb5df487ae56538f"
+rest_description: {"repo": "github/rest-api-description", "commit": "c9c95fe34ced05fe076001f5c55704742bc8e7f8", "file": "descriptions-next/api.github.com/api.github.com.2022-11-28.json"}
 reads:
   - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "closed", "--label", "agent/in-progress", "--limit", "30", "--json", "number,title,labels,updatedAt,body"]
     file: "issue-list.closed.agent.in-progress.json"
@@ -52,4 +53,24 @@ reads:
     auth: "token"
     recorded_at: "2026-12-23T03:07:20Z"
     recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4892/labels"]
+    file: "api.issues.4892.labels.json"
+    auth: "token"
+    recorded_at: "2026-12-23T14:14:24Z"
+    recorder_commit: "262b2aed1ce54ead59c0086dfdbc23937a13ae50-dirty"
 writes:
+  - op: "add-labels"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/labels"
+    operation_id: "issues/add-labels"
+    statuses: ["200"]
+  - op: "remove-label"
+    method: "DELETE"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/labels/{name}"
+    operation_id: "issues/remove-label"
+    statuses: ["200", "404"]
+  - op: "create-comment"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/comments"
+    operation_id: "issues/create-comment"
+    statuses: ["201", "403"]

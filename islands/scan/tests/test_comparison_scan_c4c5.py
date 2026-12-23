@@ -98,8 +98,8 @@ def test_the_decisions_are_the_predicted_ones():
     got = {(c.family, c.name): (result(c).old, result(c).new) for f in FAMILIES for c in CASES[f]}
     assert got == {
         ("c4c5-open-pr-link", "bare-mention"): ("unit fix",) * 2,
-        ("c4c5-open-pr-link", "strong-link"): ("no unit",) * 2,
-        ("c4c5-open-pr-link", "trailer"): ("no unit",) * 2,
+        ("c4c5-open-pr-link", "strong-link"): ("no unit", "in review"),
+        ("c4c5-open-pr-link", "trailer"): ("no unit", "in review"),
         ("c4c5-open-pr-link", "no-pr"): ("unit fix",) * 2,
         ("c4c5-pod-liveness", "both-issues/100"): ("not abandoned",) * 2,
         ("c4c5-pod-liveness", "both-issues/101"): ("abandoned",) * 2,
@@ -129,6 +129,6 @@ def test_control_a_silent_stand_in_differs_and_passes_only_with_a_ruling():
 
 
 def test_control_a_ruling_for_an_equal_case_fails():
-    res = result(_case("c4c5-open-pr-link", "strong-link"))
+    res = result(_case("c4c5-open-pr-link", "bare-mention"))
     assert not res.differs
     assert "does not differ" in verdict(res, ("old", f"{DIFFERS} x"))
