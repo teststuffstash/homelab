@@ -16857,3 +16857,17 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   nothing-deploys (#3384 #3389 #3390 #3480 #3482 #3959 #4883 #4884 #4885 #4944; #3448 detached from #3389 and #3409 from #3392 first, both
   deferred out of scope at checkpoint) and, on the operator's yes, #3874 #4140 #3574 #3118 #3300 #4571 #1302 (#1334 closed, FU-250 archived)
   #4409 #3803. Held/parked: meta-state ruling 1. Dashboards → island Grafana folders: PR on `fix/dashboards-island-folders`.
+
+## 2026-12-23 14:20Z–20:00Z — four island drives, evening (seat, operator present)
+
+- Two switch-over legs: retro's daily `reconcile` (#5079, shadow match 67 findings, again on Python 3.11 through the entry point; the operator
+  ordered it ahead of the scan watch) and the launch admission's shadow (#5073; first live match 18:53Z, 34 `gateway-sessions` rows matched before).
+- Loop faults found and fixed: two `reviewer-codex-invoke` rows red only at a pod's `/work/repo` (#5084; it cost #4643, #4823, #5043 a round or
+  two each); the replay suite serial (#5095, subagent: 1028 s → 103–216 s); several PRs of a lane brought current at once (#5090 → #5101 + #5100;
+  #5073 lost 11 `ci` runs, approved 15:50Z, merged 18:49Z).
+- Anthropic reset used ~16:15Z; #5005 back to 0.95, window seat-1798043544-8961 clean. Missed before the merge: the old proxy's persisted 0.95
+  reading, which its new limit turns into a deferral (17:00Z alert; circles and sleep only, nothing queued).
+- #5033 moved the gateway's namespace and two credentials to the root app: verified live. #5033 r1 lost 9 min to a coordinator's `timeout 590`
+  (#3895, second sighting; #4643's PR #5099 is the retry half).
+- Operator's other session, same evening: #5087 #5098 #5102 (CI), #5106 (codeowner reads by family slice), the idp stack, the Goal verdicts.
+- Full record: `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`.

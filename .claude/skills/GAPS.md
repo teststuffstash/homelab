@@ -185,6 +185,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       (c) 19 queued, 2 riding: ≥3 armed PRs on master stop new master rides, and each merge re-runs the others' CI. More sittings do not
       help then; read the hold lines first. (d) A background command ending in `tail`/`echo` reports success for a failed verb: end it with
       the verb's own exit. (e) A sitting ran `pkill kubectl`: prompts say "end only processes you started, by pid".
+- [ ] island-drive-G21 — 2026-12-23 evening (sixth drive, same logs): (a) before a merge that lowers a limit, read what every enforcer of it
+      believes NOW, not only that the new limit is deployed (#5005, the old proxy's stale 0.95); (b) a member's shadow runs on the pod's Python
+      and through the real entry point, not the jail's `python3 -m`; (c) a member's metric can come from a ride trying it in its own pod: judge a
+      first run by its timestamp; (d) a job that "finished but opened no PR" → read the gate's red rows first, they may be red on master at the
+      pod's path; (e) `FU-124: nudged updater` lines in a scan log are branch updates; (f) every event got its own reply, ~100 of them no-ops, and
+      the context reached 600k: answer only what needs an act, wind down by ~300k.
 
 ## onboard-metal-node
 
