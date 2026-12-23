@@ -179,6 +179,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       only the body; (b) a change that makes an old member run LESS needs the full list of what that member WRITES first;
       (c) before calling a PR wedged, read when its last ci ended: the reflexes look every 5–15 min (#5006, a false alarm);
       (d) the drive's own grant ("while the island is not live") lapses at its flip — the brief must say what holds after.
+- [ ] island-drive-G20 — 2026-12-23 (four islands at once, logs `*-2026-12-23.jsonl`): (a) §Sittings names no source for `process/` +
+      `masked/`; `prep-rows.sh` beside the skill now builds them (closes G4 when the step cites it). (b) One spawn per LANE per scan: an item on
+      its own Goal base took the shared gateway files before older master items; the drive orders by native edges, set BEFORE the labels.
+      (c) 19 queued, 2 riding: ≥3 armed PRs on master stop new master rides, and each merge re-runs the others' CI. More sittings do not
+      help then; read the hold lines first. (d) A background command ending in `tail`/`echo` reports success for a failed verb: end it with
+      the verb's own exit. (e) A sitting ran `pkill kubectl`: prompts say "end only processes you started, by pid".
 
 ## onboard-metal-node
 
