@@ -27,7 +27,7 @@ harness runs the real code. The clause *priority* is the order in [SCAN-LANE-WAL
 
 ## hold
 
-A queued unit the scan does not dispatch this pass, reported with one line. Two kinds:
+A unit the scan does not dispatch this pass — a queued one or, for the item-session hold, an `arbitrate`, `merged-closeout`, `goal-checkpoint` or `goal-decompose` unit — reported with one line. Two kinds:
 
 | kind | examples | what clears it | label written? |
 |---|---|---|---|

@@ -54,7 +54,11 @@ def facts_of(live_worker_pods: str) -> dict:
 @pytest.mark.parametrize(",".join(NAMES), [c.values for c in CASES], ids=[c.id for c in CASES])
 def test_wip_ceiling(tmp_path, world, the_unit_s_clause, the_unit_s_class, live_worker_pods, repo_max_wip, expected_line, expected_gh_calls, expected_exit):
     assert world == WORLD
-    line = UNIT.format(clause=ticks(the_unit_s_clause)[0], cls=ticks(the_unit_s_class)[0])
+    clause = ticks(the_unit_s_clause)[0]
+    if the_unit_s_class == "—":  # a unit with no class field; the `ci-red` unit's item is a pull request
+        line = f"unit {clause}|homelab|{'pr' if clause == 'ci-red' else 'issue'}-3887 goal/x\n"
+    else:
+        line = UNIT.format(clause=clause, cls=ticks(the_unit_s_class)[0])
     wip = None if repo_max_wip == "unset" else ticks(repo_max_wip)[0]
     r = run(tmp_path, line, facts_of(live_worker_pods), wip)
     assert r.rc == int(expected_exit)
