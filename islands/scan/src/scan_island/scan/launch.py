@@ -3,7 +3,7 @@
     python -m scan_island.scan.launch <owner/repo> --stack <s> --repos "<names>" --main-repo <name> --loop-ns <ns> --scan-start <epoch>
 
 Reads a pass's standard output on standard input and acts on it: one launcher call per `spawn <unit> <lane>` line (the last
-token `bump-class=<c>` becomes `--bump-class`; the two `assembly` tokens are dropped), the dispatch signal after each launch
+token `bump-class=<c>` becomes `--bump-class`, `work-branch=<b>` becomes `--work-branch`; the two `assembly` tokens are dropped), the dispatch signal after each launch
 that exited 0, one launcher-direct re-run per `report <clause>-noop-rerun <owner/repo>#<n> round=<k>` line (before the
 `spawn` lines, no lane), and one doorbell ring for a `ring <owner/repo>` line when no launch exited other than 0. Every other
 line is printed through. The three processes it starts are named by `SCAN_ISLAND_LAUNCHER` (default `bash
@@ -86,6 +86,8 @@ class Launch:
                             out += [f"--{k}", v]
         if last and last.startswith("bump-class="):
             out += ["--bump-class", last.removeprefix("bump-class=")]
+        if last and last.startswith("work-branch="):
+            out += ["--work-branch", last.removeprefix("work-branch=")]
         return out
 
     def stamp(self, unit: str, lane: str) -> None:

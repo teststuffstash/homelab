@@ -9,7 +9,7 @@ hold, the WIP ceiling, the item-session hold and the per-base PR cap (each fed t
 `changes-requested`, `unarmed-major`, `ci-red` and `arbitrate` entries' lines), the Renovate rebase tick and the marker stage (fed the goal
 entry's `report goal-checkpoint-due` lines, then the `spawn` lines).
 A second `unit` line of one clause and one item is dropped and printed as `report <clause>-doubled`. One last token of a unit
-(`bump-class=<c>`, `assembly=pr-<n>`, `assembly-ci-red=pr-<n>`) is the last token of its `spawn` line. An entry, the escalation or the tick that exits 4
+(`bump-class=<c>`, `assembly=pr-<n>`, `assembly-ci-red=pr-<n>`, `work-branch=<branch>`) is the last token of its `spawn` line. An entry, the escalation or the tick that exits 4
 with every `UNREADABLE:` line naming an item is skipped for that item (`report item-unreadable <owner/repo>#<n>`); any other stage that exits other
 than 0 stops the pass. `ring <owner/repo>` is the last line when the walk printed it or the escalation printed an `-arbitrated` line.
 """
@@ -21,8 +21,8 @@ import subprocess
 import sys
 
 UNIT = re.compile(r"unit (([^|\s]+)\|[^|\s]*\|((?:issue|pr)-[0-9]+)(?:\|\S*)?) ?(.*)$")
-TOKEN = re.compile(r"(.*?) ?(bump-class=(?:deps-review|automerge)|assembly(?:-ci-red)?=pr-[0-9]+)$")
-TOKEN_CLAUSE = {"bump-class": "unarmed-major", "assembly": "goal-checkpoint", "assembly-ci-red": "goal-checkpoint"}
+TOKEN = re.compile(r"(.*?) ?(bump-class=(?:deps-review|automerge)|assembly(?:-ci-red)?=pr-[0-9]+|work-branch=[A-Za-z0-9._/=-]+)$")
+TOKEN_CLAUSE = {"bump-class": "unarmed-major", "assembly": "goal-checkpoint", "assembly-ci-red": "goal-checkpoint", "work-branch": "c4c5-redispatch"}
 # The clause entries, in the walk's clause order; (module, takes the facts file).
 ENTRY_LIST = (
     ("scan_island.scan.clauses.c4c5_redispatch", True),
@@ -31,7 +31,7 @@ ENTRY_LIST = (
     ("scan_island.scan.prs.merge_conflict", True),
     ("scan_island.scan.prs.unarmed_major", True),
     ("scan_island.scan.prs.ci_red", True),
-    ("scan_island.scan.clauses.merged_closeout", False),
+    ("scan_island.scan.clauses.merged_closeout", True),
     ("scan_island.scan.prs.assembly", False),
     ("scan_island.scan.clauses.goal_lane", False),
     ("scan_island.scan.clauses.queued_dispatch", True),
