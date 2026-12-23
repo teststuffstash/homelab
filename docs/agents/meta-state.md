@@ -33,16 +33,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
   ghcr) reset or slow while pods reschedule onto empty image stores; the rule working as designed, the blob-warmer is
   the fix leg (dig 12-05/12-13/12-21, all explained)
 - **⚑ OPERATOR RULINGS OWED (2026-12-22 cleanup; evidence TICK-LOG 12-22 — recommendation first):**
-  1. Goal verdicts — 21 `goal/post-launch` open with no verdict: #818 (HELD, 4-clause verdict posted), #1302, #3118
-     #3300 #3305 #3384 #3389 #3390 #3480 #3482 #3574 #3586 #3803 #3874 #3959 #4140 #4305 #4409 #4465 #4571 #4714.
-     Rec: validate the ones whose Production leg is read (#3874 22 d clean, #4140, #3803 — 23 opencode sessions/7 d,
-     #3305 — tier evidence ~7.6 h, #4409 — publish age ≤29.5 min/7 d); #3389 waits on its child #3448; #4465 (gateway HA)
-     HOLD for a wk-01 full-node drain + a reviewer outcome row, then archive FU-271.
-     ⚠ Until #5042 is live and the old script's run is dropped, that run closes a validated Goal over open work: do NOT
-     validate #3390 (open #3409), #3384 (open #3442), #3389 or #1302 before their open issues are settled (12-23).
-  2. #4642 `agent/error` (Goal #4638's child) since 12-17: its cause #4657 was fixed by #4666 the same day — un-latch +
-     re-queue (rec) / close superseded / keep. The rule for this class is #4030 (unanswered, 12-01); class #3709.
-  3. 10 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #3409 #2182 #3772 #3967 (#4398 waits)
+  1. Goal verdicts — RULED 2026-12-23 (evidence: the sitting's live reads, TICK-LOG 12-23): 19 of 26 validated (10
+     nothing-deploys at assembly; #3874 #4140 #3574 #3118 #3300 #4571 #1302 #4409 #3803 on production reads). Seven stay
+     `goal/post-launch`: #818 and #3586 PARKED — each wants its own design sitting on why it never took off (818: teeth
+     never fired, dial never rendered; 3586: 3 experiments vs 300+ `Experiment: none`); #3305 waits for a dashboard of
+     its reads first (the policy.json list / benchmarks.json removal its Production-leg names also never shipped);
+     #4714 not ruled — "the agent dashboards need more work, maybe not with this goal"; #4465 HOLD for a full-node
+     drain of a node hosting a gateway pod (none on 12-23: no maintenance, agents busy), then archive FU-271; #4305
+     HOLD for its acid test, a live `noop-rerun --launch` dispatch; #4638 re-read `session-released` after
+     2026-12-30T14:40Z.
+  3. 9 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #2182 #3772 #3967 (#4398 waits)
      #4030 #3714 #4054 (#3145 waits) #4540 — a batch ruling sitting (rec) / back to intake / leave.
   4. openrouter-operator#110/#111 — armed security bumps red 46 d (`deps-pin-guard`: lock delta not pin-only;
      Renovate re-locks virtualenv every 1–3 d, now 21.19.0): admin-merge #111 under ADR-154 (rec) / `exclude-newer` +

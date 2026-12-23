@@ -16853,3 +16853,7 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Measured: the baked claude-code 2.1.347 runs `claude-opus-5-6` by exact id (1M context, 32k output).
 - nx-02: drive reseated, attended reboot 13:09–14:09Z, window seat-1798031352-982; record in the incident doc §Recurrence. ~6 s WAN gap twice,
   oracle-pg 3 min without writes, reviews and rides paused ~30 min for CPU.
+- Goal verdict sitting (evening): 26 `goal/post-launch` read live by three subagents + seat spot checks. `goal/validated` on 19: the 10
+  nothing-deploys (#3384 #3389 #3390 #3480 #3482 #3959 #4883 #4884 #4885 #4944; #3448 detached from #3389 and #3409 from #3392 first, both
+  deferred out of scope at checkpoint) and, on the operator's yes, #3874 #4140 #3574 #3118 #3300 #4571 #1302 (#1334 closed, FU-250 archived)
+  #4409 #3803. Held/parked: meta-state ruling 1. Dashboards → island Grafana folders: PR on `fix/dashboards-island-folders`.
