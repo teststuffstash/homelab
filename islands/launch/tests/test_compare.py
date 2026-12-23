@@ -28,20 +28,20 @@ STUB = "gw_preflight_caller() { return 0; }\ngw_admit() { return 0; }\ngw_releas
 Ruling = tuple[str, str, "re.Pattern[str]"]
 
 
-def ledger() -> dict[str, list[Ruling]]:
+def ledger(path: Path = LEDGER) -> dict[str, list[Ruling]]:
     """row id → its (ruling, line, pattern) triples: a row that differs in two ways has a line per way."""
     out: dict[str, list[Ruling]] = {}
-    for n, ln in enumerate(LEDGER.read_text(encoding="utf-8").splitlines(), 1):
+    for n, ln in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not ln.strip() or ln.startswith("#"):
             continue
         cells = ln.split("\t")
         assert len(cells) == 4 and cells[1] in RULINGS and cells[2].strip() and cells[3], (
-            f"{LEDGER.name}:{n}: want `id<TAB>spec|old|new<TAB>one line<TAB>pattern`"
+            f"{path.name}:{n}: want `id<TAB>spec|old|new<TAB>one line<TAB>pattern`"
         )
         try:
             pat = re.compile(cells[3])
         except re.error as e:
-            raise AssertionError(f"{LEDGER.name}:{n}: pattern does not compile: {e}") from e
+            raise AssertionError(f"{path.name}:{n}: pattern does not compile: {e}") from e
         out.setdefault(cells[0], []).append((cells[1], cells[2], pat))
     return out
 

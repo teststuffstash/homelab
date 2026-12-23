@@ -103,7 +103,31 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   runs page-sourced `rule()`-labelled cases (`LAUNCH-ADMIT-*`, `-PREFLIGHT-*`, `-DISPATCH-*`, `-BUNDLE-*`,
   `-CARD-*`) over the worlds under `specs/worlds/`, and the `gateway-admit` replay
   family as a comparison (`tests/compare/`) between `agents/gateway-admit.sh` and that component,
-  every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`;
+  every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`, and the `argv-max-turns`
+  family as a comparison between the old launcher's `REPLAY:argv-parse` clause and `argv.py`, every difference
+  ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal), and the
+  `preflight-malformed-block` and `base-arm-authoring` families as a comparison between the old launcher's
+  `REPLAY:preflight-body-parser` and `REPLAY:base-declared-read` clauses and `base_read.py`, every difference
+  ruled in `tests/compare/preflight-malformed-block.rulings.tsv` and `tests/compare/base-arm-authoring.rulings.tsv`, and the nine
+  `env-card-*` fixtures (`env-card-ground-rules`, `-issue-context-gate`, `-machine-markers`, `-docker-buildkit`,
+  `-context-repos`, `-mcp-present`) as a comparison between the old launcher's `REPLAY:render_env_card` clause and
+  `card.py` over `card_facts.py` and `ground_rules.py`, every difference ruled in the family's
+  `tests/compare/<family>.rulings.tsv` (none today: all nine are equal), and the eight `base-arm-master`,
+  `base-arm-nonprotected`, `base-arm-research-goal`, `base-arm-research-master`, `major-arm-guard-ordinary`,
+  `-armed-major`, `-unarmed-major` and `-unreadable` fixtures as a comparison between the old launcher's
+  `REPLAY:base-arm-guard`, `REPLAY:research-arm-guard` and `REPLAY:major-arm-guard` clauses and `arm.py`, every difference
+  ruled in the fixture's `tests/compare/<fixture>.rulings.tsv` (one today: the backticks around `major` in
+  `major-arm-guard-unarmed-major`; the adapter makes the old launcher's `gh pr list --head` call, so the comparison
+  does not show which call the island makes), and the two fixtures of `image-volumes` (`resolve`, `absent`) as a
+  comparison between the old launcher's `REPLAY:image-volumes` clause and `image_volumes.py` with the image-volume
+  lines of `card_facts.py`, every difference ruled in `tests/compare/image-volumes-resolve.rulings.tsv` and
+  `tests/compare/image-volumes-absent.rulings.tsv` (the adapter asks the fixture's `iv_probe` stub, so the comparison
+  does not show how the island asks the registry), and
+  the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
+  between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
+  every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
+  old launcher's `--jq` tail of the `gh pr list` call, which the adapter does not make, and the pod read's `project`
+  label, the fixture's `PROJECT` against the namespace);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —

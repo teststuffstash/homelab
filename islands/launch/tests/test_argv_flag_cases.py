@@ -31,6 +31,8 @@ def parse_params_cell(cell: str) -> dict[str, object]:
             out[name] = value.split(", ")
         elif value == "true":
             out[name] = True
+        elif value == "''":
+            out[name] = ""
         else:
             out[name] = value
     return out
@@ -64,7 +66,7 @@ def test_an_argument_the_parse_refuses(case_id: str) -> None:
         result = parse_argv(shlex.split(row["argv"]))
     with allure.step(f"then exit {row['rc?']} and the one line {row['stderr?']}"):
         assert isinstance(result, Refusal)
-        assert result.rc == int(row["rc?"]) and result.stderr == row["stderr?"]
+        assert result.rc == int(row["rc?"]) and result.stderr == row["stderr?"].replace("<empty>", "")
     with allure.step("then no dispatch param and no cap is answered"):
         assert not isinstance(result, Params) and not hasattr(result, "goose_max_turns")
         assert not hasattr(result, "task") and not hasattr(result, "round")

@@ -129,7 +129,7 @@ on one (project, base) lane in 24 h — a dead doorbell edge, with an id. The la
 (`coordinator-session.sh`) publishes `agent_dispatch_phase_seconds{phase="coordinator-spinup"}` (from the start of the gate's read, before the pod's `create`, to `condition=Ready`) and `{phase="coordinator-session"}` (Ready to the end of the headless
 tick's log stream) to `job=agent_dispatch_phase/project/<main-repo>/role/coordinator`, the family
 re-pushed whole each time; a detached pod pushes its `coordinator-session` row into its own group
-`role/coordinator-pod`. ⚖ The `scan` sample then includes the wait for Ready, at most 180 s, which the launcher's own `coordinator-spinup` row counts too; the alternative stamps before the launch, a wake for a dispatch that may be refused.
+`role/coordinator-pod`. ⚖ The `scan` sample then includes the wait for Ready, at most 180 s, which the launcher's own `coordinator-spinup` row counts too (unverified — expected to hold, no row); the alternative stamps before the launch, a wake for a dispatch that may be refused.
 
 > **External:** MUST — [Argo Workflows · CronWorkflow](https://argo-workflows.readthedocs.io/en/latest/cron-workflows/) (page and anchor not read this session — verify during implementation) — the controller labels a submitted Workflow `workflows.argoproj.io/cron-workflow`; observed in the recorded world `kube-workflows`: its 6 cron-submitted Workflows (`probe-platform-*`, `review-platform-*`) carry the label with their CronWorkflow's name, and its 28 Sensor-submitted ones (`coordinate-perstack-*`, `review-perstack-*`) carry `events.argoproj.io/sensor` and no such label.
 

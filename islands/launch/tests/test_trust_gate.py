@@ -17,8 +17,8 @@ def _world():
 
 
 def test_every_trust_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(ROWS) == 6
-    assert len({r.id for r in ROWS}) == 6
+    assert len(ROWS) == 13
+    assert len({r.id for r in ROWS}) == 13
     assert set(ITEM) == {r.id for r in ROWS}
     params = test_trust_cases.test_who_reaches_the_worker.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in ROWS]
@@ -71,3 +71,15 @@ def test_read_for_varies_a_copy_only() -> None:
     assert varied[3]["author_association"] == "NONE"
     assert own[3]["user"]["type"] == BOT
     assert [e for i, e in enumerate(varied) if i != 3] == [e for i, e in enumerate(own) if i != 3]
+
+
+def test_a_removing_row_runs_with_the_key_absent() -> None:
+    w = _world()
+    call = comments_call(REPO, ISSUE)
+    varied = read_for("an item with no user and an outsider's association", w)(call)
+    assert "user" not in varied[2]
+    assert varied[2]["author_association"] == "NONE"
+    varied = read_for("a user whose answer has no association", w)(call)
+    assert "author_association" not in varied[2]
+    assert varied[2]["user"]["type"] == "User"
+    assert "user" in w.answer(call)[2] and "author_association" in w.answer(call)[2]
