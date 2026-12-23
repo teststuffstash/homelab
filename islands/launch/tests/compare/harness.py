@@ -23,38 +23,39 @@ FAMILY = "gateway-admit"
 OLD_MEMBER = "agents/gateway-admit.sh"
 COMPARE = Path(__file__).resolve().parent
 
-def row_ids() -> list[str]:
-    psv = REPLAY / "fixtures" / FAMILY / "rows.psv"
+def row_ids(family: str = FAMILY) -> list[str]:
+    psv = REPLAY / "fixtures" / family / "rows.psv"
     return [ln.split("|", 1)[0].strip() for ln in psv.read_text(encoding="utf-8").splitlines()
             if ln.strip() and not ln.startswith("#")]
 
 
-def streams(target: Path, extra_env: dict[str, str] | None = None) -> dict[str, list[str]]:
+def streams(target: Path, extra_env: dict[str, str] | None = None, family: str = FAMILY,
+            member: str = OLD_MEMBER) -> dict[str, list[str]]:
     import os
 
     with tempfile.TemporaryDirectory(prefix="launch-compare-") as tmp:
         root = Path(tmp)
         (root / "agents").mkdir()
         shutil.copytree(REPLAY, root / "agents" / "replay", symlinks=True)
-        shutil.copyfile(target, root / OLD_MEMBER)
-        fx = root / "agents" / "replay" / "fixtures" / FAMILY
+        shutil.copyfile(target, root / member)
+        fx = root / "agents" / "replay" / "fixtures" / family
         for tpl in (fx / "expected").glob("*.txt"):
             tpl.write_text("", encoding="utf-8")
         env = {**os.environ, "LAUNCH_COMPARE_DIR": str(COMPARE), "LAUNCH_PYTHON": sys.executable, "PYTHONPATH": str(ISLAND / "src"),
                **(extra_env or {})}
         proc = subprocess.run(["bash", str(root / "agents" / "replay" / "run.sh"), str(fx)],
                               cwd=root, capture_output=True, text=True, check=False, env=env)
-    return parse(proc.stdout + proc.stderr)
+    return parse(proc.stdout + proc.stderr, family)
 
 
-def parse(out: str) -> dict[str, list[str]]:
+def parse(out: str, family: str = FAMILY) -> dict[str, list[str]]:
     """run.sh prints a block per row (header, then the diff of an empty expectation against what the
     target did): the `+` lines of a block are that row's action stream."""
     result: dict[str, list[str]] = {}
     current: list[str] | None = None
     for line in out.splitlines():
         plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
-        m = re.match(rf"^\s*\S+ {FAMILY}/(?P<id>[A-Za-z0-9_-]+) ", plain)
+        m = re.match(rf"^\s*\S+ {family}/(?P<id>[A-Za-z0-9_-]+) ", plain)
         if m:
             current = result.setdefault(m["id"], [])
         elif current is not None and re.match(r"^ {8}\+(?!\+\+)", plain):
