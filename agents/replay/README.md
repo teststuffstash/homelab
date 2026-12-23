@@ -303,6 +303,10 @@ is stale, so it cannot drift the way the prose register did.
 | `corpus-dispatch-allowlist` | table | - | `agents/coordinator/corpus-dispatch-argo.yaml` | - |
 | `cr-merge-conflict-deadlock/changes-requested-side` | actions | - | `agents/coordinator-scan.sh` | - |
 | `cr-merge-conflict-deadlock/merge-conflict-side` | actions | - | `agents/coordinator-scan.sh` | - |
+| `cred-inject-unconditional/broker-503` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-disabled` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-down` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-healthy` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/claude-opt-out-ignored` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/gateway` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/no-proxy-breakglass` | actions | - | `agents/agent-session.sh` | - |
@@ -420,6 +424,8 @@ is stale, so it cannot drift the way the prose register did.
 | `lens-posture/lens-posture` | suite | - | `-` | - |
 | `live-worker-pod` | table | - | `agents/kube.sh` | - |
 | `loop-clone` | suite | - | `-` | - |
+| `loop-fetch-guard/broker-fallback` | actions | - | `agents/coordinator-session.sh` | - |
+| `loop-fetch-guard/broker-first-sites` | suite | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/loop-fetch-guard` | actions | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/reviewer-fetch-retry` | actions | - | `agents/reviewer-session.sh` | - |
 | `major-arm-guard-armed-major` | actions | - | `agents/agent-session.sh` | - |
