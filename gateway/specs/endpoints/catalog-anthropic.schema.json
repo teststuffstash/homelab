@@ -12,7 +12,8 @@
       "additionalProperties": false,
       "required": [
         "id",
-        "aa_id"
+        "aa_id",
+        "held"
       ],
       "properties": {
         "id": {
@@ -24,10 +25,37 @@
           "type": "string",
           "minLength": 1,
           "description": "the benchmark row (`anthropic/claude-opus-5.6`)"
+        },
+        "held": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "cli_version",
+            "since"
+          ],
+          "properties": {
+            "cli_version": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "the Claude Code version that was refused (from its `User-Agent`); null = it named none"
+            },
+            "since": {
+              "type": "string",
+              "format": "date-time",
+              "description": "when the vendor's 404 came"
+            }
+          },
+          "description": "null = not held; else the hold ([GW-MODEL-REFUSAL](catalog-anthropic.md#gw-model-refusal))"
         }
       },
       "x-requirements": [
-        "GW-MODEL-VERSION"
+        "GW-MODEL-VERSION",
+        "GW-MODEL-REFUSAL"
       ]
     },
     "not_run_entry": {

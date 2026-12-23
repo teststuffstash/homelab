@@ -529,6 +529,9 @@ class FakeUpstream:
             return JSONResponse({"error": {"message": "Provider returned error", "code": 400,
                                            "metadata": {"raw": "tool_choice is not supported by this endpoint", "provider_name": served or "Unknown"}}},
                                 status_code=400)
+        if behaviour == "upstream-404":  # the anthropic rail's answer to an id it does not have (the seat's measurement, homelab#2977)
+            return JSONResponse({"type": "error", "error": {"type": "not_found_error",
+                                                            "message": f"model: {((call or {}).get('body') or {}).get('model')}"}}, status_code=404)
         if behaviour == "upstream-500":
             return JSONResponse({"error": {"message": "Internal Server Error", "code": 500,
                                            **({"metadata": {"provider_name": served}} if served else {})}}, status_code=500)

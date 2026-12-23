@@ -59,6 +59,7 @@ from .pull import (
 from .ridecache import FLUSH_S, RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
+from .versions import active_holds, dispatch_version
 
 log = logging.getLogger("gateway.sessions")
 
@@ -857,7 +858,9 @@ class SessionService:
         if rail != "anthropic" or self.tier_derivation is None:
             return None
         vs = self.tier_derivation.versions(model)
-        return vs[0][0] if vs else None
+        if not vs:
+            return None
+        return dispatch_version(vs, active_holds(self.store, self.clock(), self.policy.session_ttl_s))  # GW-MODEL-REFUSAL
 
     def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None,
                   on_dispatch: Callable[[], None] | None = None) -> JSONResponse:

@@ -35,7 +35,7 @@ from .metrics import Metrics
 from .providers import UNATTRIBUTED, Endpoint, attribute, limit_source, pin, provider_error
 from .sessions import STORE_RETRY_AFTER, SessionService, error
 from .store import Session, Usage
-from .versions import named_version
+from .versions import cli_version, family_of, named_version, observe
 from .wire import RELAY_HEADER, WireRecorder
 
 log = logging.getLogger("gateway.proxy")
@@ -350,6 +350,9 @@ class Proxy:
                     # the last provider failed the same way: its answer passes through as the typed outcome
             break
         provider = ep.slug if ep is not None else ""
+        cli = cli_version(request.headers.get("user-agent")) if row.rail == "anthropic" else None
+        if cli is not None:  # GW-MODEL-REFUSAL: the Claude Code versions the rail sees, read off its traffic
+            self._side("a Claude Code reading", None, self.sessions.store.cli_seen_set, cli, self.sessions.clock())
         if status in (401, 403):
             try:
                 raw_err = await resp.aread()
@@ -392,6 +395,12 @@ class Proxy:
             # GW-MODEL-VERSION: the family's first 2xx request judges whether the session ran what was dispatched
             if (ran := named_version(row.model[len("claude/"):], asked_model)) is not None:
                 self._side("a version reading", None, self.sessions.store.set_version_ran, row.id, ran)
+        if (row.rail == "anthropic" and asked_model is not None and relayed_as == row.model and (fam := family_of(row.model))
+                and (named := named_version(fam, asked_model)) is not None
+                and (status == 404 and row.model not in self.sessions.policy.rails["anthropic"].side_models or 200 <= status < 300)):
+            # GW-MODEL-REFUSAL: a 404 on the dispatched version holds it; a 2xx rescues the ride and ends the same Claude Code's hold
+            self._side("a version hold", None, observe, self.sessions.store, row, named, status, cli, self.sessions.clock(),
+                       self.sessions.policy.session_ttl_s)
         if row.rail == "anthropic" and status == 200 and self.wire is not None:
             self.wire.record_relayed(wire_model(row.rail, relayed_as), url, status, resp.headers.get(RELAY_HEADER))
         out_headers = rails.response_headers(resp.headers.multi_items())
