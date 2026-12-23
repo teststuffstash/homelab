@@ -1,7 +1,7 @@
-"""The 20 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of the WIP cap.
+"""The 27 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of the WIP cap.
 
 The 2 `launcher-vars` rows of "Duplicates and the cap" (the count of live agent pods and the limit) and the
-18 rows of "Which pods hold a slot" (one pod each), against `launch.wip_cap`.
+25 rows of "Which pods hold a slot" (one pod each), against `launch.wip_cap`.
 """
 
 from __future__ import annotations
@@ -28,7 +28,11 @@ _UNIT = {"s": 1, "min": 60, "h": 3600}
 
 def pod_of(row) -> dict:
     meta: dict = {}
-    if row["age"] != "(unreadable)":
+    if row["age"] == "(not a time)":
+        meta["creationTimestamp"] = "yesterday"
+    elif row["age"] == "in 5 min":
+        meta["creationTimestamp"] = (NOW + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    elif row["age"] != "(unreadable)":
         n, unit = row["age"].split(" ")
         created = NOW - timedelta(seconds=int(n) * _UNIT[unit])
         meta["creationTimestamp"] = created.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -36,7 +40,13 @@ def pod_of(row) -> dict:
     if row["phase"] != "(none)":
         status["phase"] = row["phase"]
     scheduled = row["scheduled"]
-    if scheduled == "True":
+    unsched = {"type": "PodScheduled", "status": "False", "reason": "Unschedulable"}
+    ok = {"type": "PodScheduled", "status": "True"}
+    if scheduled == "True, Unschedulable":
+        status["conditions"] = [ok, unsched]
+    elif scheduled == "Unschedulable, True":
+        status["conditions"] = [unsched, ok]
+    elif scheduled == "True":
         status["conditions"] = [{"type": "PodScheduled", "status": "True"}]
     elif scheduled == "Unschedulable":
         status["conditions"] = [{"type": "PodScheduled", "status": "False", "reason": "Unschedulable"}]
@@ -54,6 +64,10 @@ def pod_of(row) -> dict:
             {"name": "agent", "state": {"running": {}}},
             {"name": "agent", "state": {"terminated": {}}},
         ]
+    elif container == "terminated null":
+        status["containerStatuses"] = [{"name": "agent", "state": {"terminated": None}}]
+    elif container == "— (init agent terminated)":
+        status["initContainerStatuses"] = [{"name": "agent", "state": {"terminated": {}}}]
     elif container != "—":
         pytest.fail(f"unknown agent_container cell {container!r}")
     return {"metadata": meta, "status": status}
