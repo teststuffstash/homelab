@@ -1,0 +1,13 @@
+{
+  "recorded_at": "2026-12-23T19:40:13Z",
+  "source": "api.github.com via gh api, a read of the public repo teststuffstash/homelab, made by islands/launch/scripts/record_gh_world.py",
+  "credentials": "none: the answers of a public repo's issues and pull requests carry no credential",
+  "recorder": "islands/launch/scripts/record_gh_world.py",
+  "calls": [
+    {
+      "call": "GET /repos/teststuffstash/homelab/contents/gateway/scripts/lib/snippets.sh?ref=4906c99ceafc07312a01aa9b40f06fb1690cb921",
+      "file": "contents.gateway.scripts.lib.snippets.sh@ref=4906c99ceafc07312a01aa9b40f06fb1690cb921.json",
+      "sha256": "2c3f3e722545bddd454052c695ed892aa812c41f67c45e40d019d0485408abca"
+    }
+  ]
+}

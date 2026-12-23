@@ -30,7 +30,7 @@ def digest(value) -> str:
 
 
 def test_the_world_ids() -> None:
-    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-3147-ci-red", "homelab-3480-sub-issues", "homelab-4193-fix-round", "homelab-open-prs"]
+    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-3147-ci-red", "homelab-3480-sub-issues", "homelab-4193-fix-round", "homelab-open-prs", "homelab-snippets-pin"]
 
 
 def test_the_answers_match_the_recorded_digests() -> None:
