@@ -71,7 +71,10 @@ def state(unit_ring_state: str) -> tuple[World, KubeWorld, KubeWorld, str, dict[
     if "the session-pod probe fails" in unit_ring_state:
         k.fault(SESSIONS, "fail")
     if "`REPO_MAX_WIP` set to " in unit_ring_state:
-        env["REPO_MAX_WIP"] = unit_ring_state.split("`REPO_MAX_WIP` set to ")[1].split(" ")[0]
+        env["REPO_MAX_WIP"] = unit_ring_state.split("`REPO_MAX_WIP` set to ")[1].split(" ")[0].rstrip(";")
+    if "a copy of it named" in unit_ring_state:
+        name = ticks(unit_ring_state.split("a copy of it named")[1])[0]
+        w.add(WORKERS, ("items",), copy_of=0, changes={("metadata", "name"): name})
     if "blocked-on: human" in unit_ring_state:
         g.add(COMMENTS, (), copy_of=0, source=OTHER_COMMENTS, changes={("body",): "blocked-on: human"})
     return g, w, k, f"{clause}|homelab|pr-3557", env

@@ -1,7 +1,7 @@
-"""The 13 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of the WIP cap.
+"""The 20 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of the WIP cap.
 
 The 2 `launcher-vars` rows of "Duplicates and the cap" (the count of live agent pods and the limit) and the
-11 rows of "Which pods hold a slot" (one pod each), against `launch.wip_cap`.
+18 rows of "Which pods hold a slot" (one pod each), against `launch.wip_cap`.
 """
 
 from __future__ import annotations
@@ -27,8 +27,11 @@ _UNIT = {"s": 1, "min": 60, "h": 3600}
 
 
 def pod_of(row) -> dict:
-    n, unit = row["age"].split(" ")
-    created = NOW - timedelta(seconds=int(n) * _UNIT[unit])
+    meta: dict = {}
+    if row["age"] != "(unreadable)":
+        n, unit = row["age"].split(" ")
+        created = NOW - timedelta(seconds=int(n) * _UNIT[unit])
+        meta["creationTimestamp"] = created.strftime("%Y-%m-%dT%H:%M:%SZ")
     status: dict = {}
     if row["phase"] != "(none)":
         status["phase"] = row["phase"]
@@ -37,14 +40,23 @@ def pod_of(row) -> dict:
         status["conditions"] = [{"type": "PodScheduled", "status": "True"}]
     elif scheduled == "Unschedulable":
         status["conditions"] = [{"type": "PodScheduled", "status": "False", "reason": "Unschedulable"}]
+    elif scheduled == "False (SchedulerError)":
+        status["conditions"] = [{"type": "PodScheduled", "status": "False", "reason": "SchedulerError"}]
     elif scheduled != "—":
         pytest.fail(f"unknown scheduled cell {scheduled!r}")
     container = row["agent_container"]
     if container in ("running", "waiting", "terminated"):
         status["containerStatuses"] = [{"name": "agent", "state": {container: {}}}]
+    elif container == "— (sidecar terminated)":
+        status["containerStatuses"] = [{"name": "sidecar", "state": {"terminated": {}}}]
+    elif container == "running, terminated":
+        status["containerStatuses"] = [
+            {"name": "agent", "state": {"running": {}}},
+            {"name": "agent", "state": {"terminated": {}}},
+        ]
     elif container != "—":
         pytest.fail(f"unknown agent_container cell {container!r}")
-    return {"metadata": {"creationTimestamp": created.strftime("%Y-%m-%dT%H:%M:%SZ")}, "status": status}
+    return {"metadata": meta, "status": status}
 
 
 @pytest.mark.parametrize(

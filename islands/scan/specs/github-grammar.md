@@ -23,10 +23,10 @@ its writers, the machine block keys, and the marker shapes.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-GH-LABELS](#scan-gh-labels) | `labels` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: the `*-graphql-drained` rows) |
-| [SCAN-GH-BODY](#scan-gh-body) | `machine_block` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `body-block-malformed`, `queued-body-tsv`, `touches-malformed`) |
-| [SCAN-GH-MARKERS](#scan-gh-markers) | `markers` | 🚧 WIP → #3448 — no evidence pipeline yet (fixture: `blocked-on-anchor`, `c4c5-infeasible`, `state-fp`) |
-| [SCAN-GH-ONE-BLOCK](#scan-gh-one-block) | `item_facts`, `issue_read` | 🚧 WIP → #3490 — rule-labelled tests in islands/scan/tests/test_item_facts.py over recorded world `goal-checkpoint`; no evidence publisher for this root (comparison: none — no replay family holds this requirement) |
+| [SCAN-GH-LABELS](#scan-gh-labels) | `labels` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_gh_labels.py` over recorded worlds `pr-board` and `pr-handoff`; no evidence publisher for this root (comparison: the `*-graphql-drained` rows of `updater`, `major-handoff`, `reflex-breaker` and `fleet-reader-rekey`; fixture: `parks-graphql-drained` of `c4c5-infeasible`, not compared yet) · the four rows whose world is `—` (the two reflex breakers', the park's, the fleet latch's) → #3448 |
+| [SCAN-GH-BODY](#scan-gh-body) | `machine_block` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_grammar.py` over recorded world `goal-checkpoint`; no evidence publisher for this root (comparison: `queued-body-tsv`, through the queued clause's entry; fixture: `body-block-malformed`, `touches-malformed`, `issue-body`, `depends-on-retired-format`, not compared yet) |
+| [SCAN-GH-MARKERS](#scan-gh-markers) | `markers` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_grammar.py` over recorded world `goal-checkpoint`; no evidence publisher for this root (fixture: `blocked-on-anchor`, `c4c5-infeasible`, `state-fp`, not compared yet) · the `AGENT_INFEASIBLE:` read and the phantom audits' `agent-event` lines → #3448 |
+| [SCAN-GH-ONE-BLOCK](#scan-gh-one-block) | `item_facts`, `issue_read` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_item_facts.py` over recorded world `goal-checkpoint`; no evidence publisher for this root (comparison: none — no replay family holds this requirement) |
 
 ### SCAN-GH-LABELS
 
@@ -54,7 +54,7 @@ precondition (ADR-122 (2), ADR-109).
 
 > **External:** MUST — [GitHub REST · Issues › Labels § Add labels to an issue](https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue) (page and anchor not read this session — verify during implementation) — the endpoint auto-creates a missing label grey; the island creates it first with its colour (`gh label create --force`) — verify during implementation.
 
-**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here) (the updater's rows) and [`pr-handoff`](worlds/README.md#recorded-worlds-worldsname--here) (the handoff's row). The four rows whose world is — have no writer on the island yet: the reflex breakers, the park and the fleet latch (🚧 WIP → #3448, the Interface table).
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here) (the updater's rows) and [`pr-handoff`](worlds/README.md#recorded-worlds-worldsname--here) (the handoff's row). The four rows whose world is — have no row test: the park has no writer on the island yet, and the reflex breakers' writes (the review reflex, `review_reflex.py`) and the fleet latch's (the fleet strike reader, `scan/fleet/strike.py`) are tested under their own requirements, not here (🚧 WIP → #3448, the Interface table).
 
 The updater creates `merge-conflict` idempotently before every add ([SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict)); the major handoff adds `major/awaiting-human` with no create, after its evidence check ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)). A GraphQL write is never issued: the fault of these rows is one no call of the island can meet.
 
@@ -85,7 +85,7 @@ the body, flat `key: value`, the 13 ADR-122 keys case-sensitive. The scan reads 
 (the latter through `goal-budget.sh`). A key absent from the block is read from its legacy
 line-anchored form when the body has one, and each key read that way prints one `LEGACY-GRAMMAR <key> <ref>` line on stderr — the transition's only
 progress meter; a key found in neither prints nothing. The footprint keys (`Touches`, `Base`, `Revert`) are read by `python -m scan_island.grammar body`, through the same issue read and the same parser run as [SCAN-GH-ONE-BLOCK](#scan-gh-one-block)'s reader, with its hold and unreadable lines and exits. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
-key, unterminated fence: exit 2) **holds** the issue, reported once with the parser's own message
+key, unterminated fence: exit 2) **holds** the issue, reported once with the parser's own message. A refused block prints the one line `HELD: <owner/repo>#<n> <the parser's message>` on standard output, no object, and exits 3
 (rule #6 — every caller treats exit 2 as a hold, never as "absent"). An issue is **exclusive** exactly when the parser answers no `Touches` and the body has a line that begins, after optional spaces and any run of the characters `*`, `_`, `#`, `>`, `-` and space, with `Touches` in any letter case and then an optional run of `*` or `_` before the colon (a bold, bulleted, quoted or heading form the parser cannot read); the reader then reports that line verbatim on standard error as `TOUCHES-MALFORMED <owner/repo>#<n> <the line>`. The scan never guesses a footprint. Bodies the scan *writes* (the
 `post-launch:` bucket) are stamped through `issue_body.py set` and must survive their own re-read
 before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 — native

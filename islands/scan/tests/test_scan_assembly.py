@@ -140,7 +140,7 @@ def _debounce_world(state: str) -> tuple[World, str]:
     if "REVIEW_REQUIRED and red" in state or "`⚖ assembly-ci-red-marker-equal`" in state:
         derived(w, "REVIEW_REQUIRED")
         red(w)
-        if state.startswith("A REVIEW_REQUIRED and red; a fourth comment") or "`⚖ assembly-ci-red-marker-equal`" in state:
+        if state.startswith("A REVIEW_REQUIRED and red; a comment added after the 19 recorded") or "`⚖ assembly-ci-red-marker-equal`" in state:
             marker_comment(w, ci_fingerprint(w), "2026-12-22T10:00:00Z", "assembly-ci-red")
         if "one hour later" in state:
             ci = next(k for k, r in enumerate(w.get(CHECKS, ("check_runs",))) if r["name"] == "ci")
@@ -148,7 +148,7 @@ def _debounce_world(state: str) -> tuple[World, str]:
         return w, ci_fingerprint(w)
     derived(w, "CHANGES_REQUESTED")
     fp = fingerprint(w, "CHANGES_REQUESTED")
-    if state.startswith("A CHANGES_REQUESTED; a fourth comment"):
+    if state.startswith("A CHANGES_REQUESTED; a comment added after the 19 recorded"):
         marker_comment(w, fp, "2026-12-22T10:00:00Z")
     elif state.startswith("as `assembly-cr-marker-equal`, then a CHANGES_REQUESTED review"):
         marker_comment(w, fp, "2026-12-22T10:00:00Z")
