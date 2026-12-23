@@ -11,7 +11,8 @@ it owns lives one level up ([../README.md](../README.md)); the design rulings an
 > to be written under `islands/retro/`; the "code" a row cites is the OLD member it replaces, read
 > to explain a difference, never as the source ([Built from the specs](../../README.md#built-from-the-specs-never-copied)). Line citations (`file:<n>`) are against the spike's base `c34535a5`
 > (2026-11-07) and have drifted on master — the `REPLAY:` sentinels and fixture dirs are the stable
-> anchors. Nothing live reads this directory.
+> anchors. Of the code built from these pages, the daily `reconcile` run is live
+> ([switch-over.md](switch-over.md)); it reads `findings.schema.json` here at start.
 
 ## Rules — the pinned process, and what this island adds
 
