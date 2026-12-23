@@ -1,7 +1,7 @@
 # The git credential broker (ADR-139 step 1, #5025/#5039): GET /git-token and /loop-git-token as a process of
 # its own (`python -m agent_gateway git-broker`), on the agent-gateway image and pin (kustomization.yaml
 # images:). Mounts no Secret, no ConfigMap, no volume but /tmp; its environment holds no credential — it reads
-# the 21 git-token Secrets through the SA's Role (git-broker-rbac.yaml). No caller uses it until part 3 (#5025);
+# the named git-token Secrets through the SA's Role (git-broker-rbac.yaml). No caller uses it until part 3 (#5025);
 # the old proxy serves on. Two replicas + maxUnavailable 0: a roll leaves nobody unserved.
 apiVersion: v1
 kind: ServiceAccount

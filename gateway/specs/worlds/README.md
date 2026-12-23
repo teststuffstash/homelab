@@ -49,8 +49,7 @@ answer with `devbox run wire-quarry -- cut <source> --path <a.b.c> --out tests/f
 ([GW-WIRE-QUARRY](../endpoints/wire.md#gw-wire-quarry)). The sidecar it writes beside the fixture
 (`<name>.provenance.json`: source, class, url, sha256, fetched_at, path) is committed with it. A shape no source
 has recorded is not written: a missing record is the finding (the tool exits `4`), and the fixture waits for the
-gateway to record it. The fixtures cut by hand before the tool have no sidecar (the gap in the
-[index](../README.md#index)); they are not re-cut here.
+gateway to record it. A fixture with no sidecar has a line in `scripts/fixture-provenance-baseline.json` — `world` for a file that is the gateway's own and no vendor shape (the policy and declarations worlds above), `gap` for a vendor shape with no sidecar (the gap in the [index](../README.md#index), #5091) — and `wire-quarry.py lint` refuses any other ([GW-WIRE-QUARRY](../endpoints/wire.md#gw-wire-quarry)).
 
 Recorded fixtures cut with the tool: `tests/fixtures/codex-catalog/models.json` is the `models` list of the
 `codex-models` record (wire source `codex-models`, class `account`: the sanitised structure the door serves, the
