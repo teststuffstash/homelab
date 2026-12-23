@@ -143,7 +143,8 @@ def ci_red_fingerprint(pr: dict, checks: tuple[dict, dict]) -> str:
     """The `ci-red` entry's state fingerprint, 12 hex characters; `checks` is the answer of `checks_read` for the head. The text is
     `head=<headRefOid>|review=<reviewDecision>|checks=<name>=<CONCLUSION>@<started_at>,…|verdict=<newest bot review's submittedAt, or empty>`: a check run
     folds its `started_at` (empty when null; `PENDING` while it has no conclusion), a status its `created_at`, names sorted — so a rerun of the same head
-    moves it. The verdict is the newest review whose author is the bot reviewer, whatever its state."""
+    moves it. The verdict is the newest review whose author is the bot reviewer, whatever its state. The `assembly-ci-red` leg's fingerprint is this one
+    (`assembly.ci_red_fp`), over the PR view's reviews."""
     runs, statuses = checks
     folded = [f"{r['name']}={'PENDING' if r['conclusion'] is None else r['conclusion'].upper()}@{r['started_at'] or ''}" for r in runs["check_runs"]]
     folded += [f"{s['context']}={s['state'].upper()}@{s['created_at']}" for s in statuses["statuses"]]

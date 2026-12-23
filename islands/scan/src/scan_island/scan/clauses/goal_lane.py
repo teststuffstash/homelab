@@ -208,6 +208,30 @@ def theme_complete(slug: str, g: int, tree: Tree, store: Store, member: int) -> 
     return not prs
 
 
+def member_sets(tree: Tree, g: int, store: Store | None) -> tuple[list[int], list[int], list[int]]:
+    """(the open members of Goal `g` but its `post-launch:` bucket, those counted, those undispositioned); without a store every open member counts."""
+    opened = [n for n in tree.descendants(g) if tree.is_open(n) and not tree.is_bucket(n)]
+    if store is None:  # no disposition read: every open member counts
+        return opened, opened, []
+    counted = [n for n in opened if n in store.adopted or (n not in store.deferred and tree.labelled(n))]
+    undisposed = [n for n in opened if n not in store.adopted and n not in store.deferred and not tree.labelled(n)]
+    return opened, counted, undisposed
+
+
+def members_digest(undisposed: list[int]) -> str:
+    """The set marker's hash of trigger (c): the first 12 hex characters of the SHA-256 of `members=<n1>,<n2>,…`, the numbers ascending."""
+    return hashlib.sha256(("members=" + ",".join(str(n) for n in sorted(undisposed))).encode()).hexdigest()[:12]
+
+
+def undispositioned(slug: str, g: int) -> list[int]:
+    """The Goal's undispositioned members as the entry reads them (tree and comments read again); raises `Held(<what>)` when a read fails."""
+    tree = Tree.read(slug)
+    comments, why = _paged(slug, f"repos/{slug}/issues/{g}/comments?per_page=100", COMMENTS_SHAPE)
+    if comments is None:
+        raise Held(f"the comments read {why}")
+    return member_sets(tree, g, parse_store(comments))[2]
+
+
 def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tuple[Goal, list[str], Store | None] | None:
     """The reasons that wake the Goal's checkpoint, in the order (a), (b), (c), (e); None when the Goal gets no decision this pass."""
     g = issue["number"]
@@ -224,12 +248,7 @@ def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tupl
     goal = Goal(slug, g, goal_base(slug, g))
 
     members = tree.descendants(g)
-    opened = [n for n in members if tree.is_open(n) and not tree.is_bucket(n)]
-    if store is None:  # no disposition read: every open member counts
-        counted, undisposed = opened, []
-    else:
-        counted = [n for n in opened if n in store.adopted or (n not in store.deferred and tree.labelled(n))]
-        undisposed = [n for n in opened if n not in store.adopted and n not in store.deferred and not tree.labelled(n)]
+    opened, counted, undisposed = member_sets(tree, g, store)
     reasons: list[str] = []
     if store is not None and store.total - store.dispositioned >= threshold():
         reasons.append(f"findings {store.total - store.dispositioned} undispositioned")
@@ -241,7 +260,7 @@ def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tupl
         elif decision.eligible:
             reasons.append("child-set complete pre-launch")
     if store is not None and undisposed:
-        digest = hashlib.sha256(("members=" + ",".join(str(n) for n in sorted(undisposed))).encode()).hexdigest()[:12]
+        digest = members_digest(undisposed)
         if digest == store.c_marker:
             print(f"report goal-checkpoint-c-held {slug}#{g} {digest}")
         else:

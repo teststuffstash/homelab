@@ -10,8 +10,10 @@ Takes the open pull requests whose head is a `goal/**` branch, in number order, 
   (`agent/error`, `agent/blocked`), or `report assembly-cr-debounced <owner/repo>#<n> <fp>` while the newest `state-fp:assembly-cr:`
   marker of the pull request equals the state fingerprint.
 - `assembly-ci-red` (only when `assembly-cr` printed no unit; the repository the checkout guards): a `ci` check run of the head
-  concluded `failure` or `timed_out`, every changed file `machine-merge`. `unit goal-checkpoint|<repo>|issue-<g> <base>`, or
-  `report assembly-ci-red-settling <owner/repo>#<n>` while a check run is in flight, or `report assembly-ci-red-no-trailer <owner/repo>#<n>`.
+  concluded `failure` or `timed_out`, every changed file `machine-merge`. `unit goal-checkpoint|<repo>|issue-<g> <base> assembly-ci-red=pr-<n>`, or
+  `report assembly-ci-red-settling <owner/repo>#<n>` while a check run is in flight, or `report assembly-ci-red-no-trailer <owner/repo>#<n>`, or
+  `report assembly-ci-red-debounced <owner/repo>#<n> <fp>` while the newest `state-fp:assembly-ci-red:` marker of the pull request equals the
+  `ci-red` fingerprint of the head (`ci_red_fp`; a re-run of a check moves it) — tested after the settle test and the changed-files test.
 
 A read of a pull request that fails prints one `UNREADABLE: <owner/repo>#<n> …` line on standard error, gives that pull request no line, and
 makes the exit 4 (an unreadable open list stops the entry). Writes nothing to GitHub.
@@ -31,7 +33,7 @@ from ...grammar import state_fps
 from ...strict import Nullable, lacking
 from ..holds.footprint import footprint_script
 from ..holds.structural import HOMELAB, bash
-from . import marker
+from . import currency, marker
 
 NAME = "goal-checkpoint"
 CLAUSE = "assembly-cr"
@@ -52,6 +54,7 @@ ENTRY = {
     "labels": [{"name": str}],
 }
 VIEW = {"reviews": [{"state": str, "submittedAt": str}]}
+RED_VIEW = {"reviews": currency.REVIEWS_BY}  # the `assembly-ci-red` fingerprint also reads who wrote a review
 CHECKS = {"check_runs": [{"name": str, "status": str, "conclusion": Nullable(str)}]}
 
 
@@ -99,6 +102,15 @@ def state_fp(repo: str, pr: dict, runs: list[dict]) -> str:
 def fingerprint(repo: str, pr: dict) -> str:
     """`state_fp` with the check runs read here; raises `LookupError(<what>)`."""
     return state_fp(repo, pr, checks_read(repo, pr))
+
+
+def ci_red_fp(repo: str, pr: dict) -> str:
+    """The `ci-red` fingerprint (§SCAN-CLAUSE-DEBOUNCE) of the pull request, which the `assembly-ci-red` leg's gate and marker share; the reviews are
+    the PR view's (the open list holds none). Raises `LookupError(<what>)` when the reviews, check runs or status read is unreadable."""
+    view = renovate.read("pr", "view", str(pr["number"]), "--repo", repo, "--json", VIEW_FIELDS, shape=RED_VIEW)
+    if view is None:
+        raise LookupError("the reviews read")
+    return currency.ci_red_fingerprint({**pr, "reviews": view["reviews"]}, currency.checks_read(repo, pr["headRefOid"]))
 
 
 def changed_files(repo: str, n: int) -> list[str]:
@@ -157,7 +169,11 @@ def red_leg(repo: str, pr: dict) -> str | None:
         return f"report {RED_CLAUSE}-no-trailer {item}"
     if any(r["conclusion"] is None for r in runs):
         return f"report {RED_CLAUSE}-settling {item}"
-    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']}"
+    fp = ci_red_fp(repo, pr)
+    recorded = [m["hash"] for m in state_fps([c["body"] or "" for c in marker.read(repo, pr["number"])]) if m["clause"] == RED_CLAUSE]
+    if recorded and recorded[-1] == fp:
+        return f"report {RED_CLAUSE}-debounced {item} {fp}"
+    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']} {RED_CLAUSE}=pr-{pr['number']}"
 
 
 def main(argv: list[str]) -> int:
