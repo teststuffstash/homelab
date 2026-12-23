@@ -14,12 +14,13 @@ run is reported to the Pushgateway, so the series present name the member that r
 ## Interface — the machine half
 
 **[`switch-over.schema.json`](switch-over.schema.json)** holds the invocation of each entry point, the flag,
-the two variables a test sets, and the `scan_island_member` family.
+the two variables a test sets, the `scan_island_member` family, and the shadow run, which is not a member and does not run in production.
 
 | Requirement | Governs (schema) | What it pins | Status |
 |---|---|---|---|
 | [SCAN-SWITCH-SELECT](#scan-switch-select) | `entry`, `flag` | an entry point runs the island's member, or the old script when `SCAN_ISLAND_FALLBACK` selects it; arguments, output and exit code pass through | 🚧 WIP → #3874 — rule-labelled tests in islands/scan/tests/test_switch.py; no evidence publisher for this root · ⚑ gap (2026-11-30, PR #3900 → work #3448): no recorded world — the selected member is a stand-in process |
 | [SCAN-SWITCH-REPORT](#scan-switch-report) | `scan_island_member`, `test_seams` | each run is pushed to the Pushgateway — which member ran, its exit code, whether it erred; `ScanIslandMemberErred` fires on a new member that errs for 45 minutes | 🚧 WIP → #3874 — rule-labelled tests in islands/scan/tests/test_switch.py; the alert's rows are proven by argocd/resources/pushgateway/scan-island-member.promtool-test; no evidence publisher for this root · ⚑ gap (2026-11-30, PR #3900 → work #3448): no recorded Pushgateway world — its answer is a stand-in status |
+| [SCAN-SWITCH-SHADOW](#scan-switch-shadow) | `shadow` | the island's pass and the old member's report mode run on one live board behind a write guard; each item they decide differently is one line | 🚧 WIP → #3448 — rule-labelled tests in islands/scan/tests/test_shadow.py; no evidence publisher for this root · ⚑ gap (2026-12-22 → work #3448): no recorded world — both members are stand-in processes |
 
 ### SCAN-SWITCH-SELECT
 
@@ -162,3 +163,125 @@ Proven by the promtool fixture `argocd/resources/pushgateway/scan-island-member.
 | read-failures-quiet | promtool | `impl="new",member="dispatch",repo="platform"` | 4 throughout | minutes 30, 60, 90 and 120 | 121 minutes | no |
 | refusing-old-impl-quiet | promtool | `impl="old",member="dispatch",repo="platform"` | 3 throughout | minutes 30, 60, 90 and 120 | 121 minutes | no |
 | another-member-quiet | promtool | `impl="new",member="major-handoff",repo="homelab"` | 3 throughout | minutes 30, 60, 90 and 120 | 121 minutes | no |
+
+### SCAN-SWITCH-SHADOW
+
+World: none recorded.
+
+- `shadow.sh <owner/repo> <dir>` is run by the island drive at each wake, from a jail or a pod. It is not an [entry point](glossary.md#entry-point): it replaces nothing, reads no `SCAN_ISLAND_FALLBACK`, and pushes no report. The stack is the one whose `repos` in `agents/stacks.json` hold the repository's name. Other arguments, a repository in no stack, or no `gh` or `kubectl` to be found exit 2 before anything starts; `kubectl` is looked for on the caller's `PATH`, then at `.devbox/nix/profile/default/bin/kubectl` of the checkout (a jail has it only there). (Unverified — expected to hold; no row.)
+- **The two calls.** The old member is started as `bash agents/coordinator-scan.sh` with no argument, `SCAN_STACK=<stack>` and `LOOP_NS=<stack>-agents`: without the first it skips the stack, without the second it reads session pods from another namespace than the pass. The pass's `--default-branch`, and the walk's, is the `default_branch` of `gh api repos/<owner/repo>`.
+- **The guard.** Both members run with a `PATH` whose first directory holds a `gh`, a `kubectl` and a `curl` that let a read through to the real tool and refuse everything else: exit 1, one stderr line, nothing sent. A read is `gh issue|pr|run|label|repo` with `list`, `view`, `diff` or `checks`; `gh api` with the method GET, given or implied (no field and no `--input`); `gh api graphql` whose query holds no `mutation`; `kubectl get` or `logs`; `curl` with no method but GET, no data, no form and no upload. ⚖ An allowlist, so an unknown call is refused; the alternative, a list of known writes, lets the next one through. ⚖ The old script is not edited and `--spawn` is not used with stubs; both change what is compared.
+- The members' own environment holds no `GH_TOKEN` or `GITHUB_TOKEN`, a `HOME` that is an empty directory, and `AGENT_PUSHGATEWAY_URL` set and empty. Only the guard's `gh` holds the token, so a call that goes round the guard has no GitHub credential. Both sides read one cluster: a `kubectl` call that names a `--kubeconfig` keeps it (the old member names `tofu/kubeconfig` of the checkout when that file exists), and the guard adds the same file to a call that names none; without the file, `kubectl` takes the caller's own configuration or the pod's identity (unverified — expected to hold; no row).
+- Each refused call is one `would-write` line. ⚖ It does not count as a difference: the old member's writes for clauses the pass lacks would hide every `match`. ⚖ A refused write answers failure; the alternative, a made-up success, needs an answer for each write. A member then prints its "failed" line, and the second table gives that line the same kind as the "done" line.
+- **One board.** The order is: facts and pass, old member, facts and pass again. ⚖ An item whose kinds differ between the two pass runs is `moved` and is not compared; the alternative, one pass run, reports every change of the old member's three minutes as a difference. A first pass run that fails ends the shadow without starting the old member.
+- **What is compared** is, per item (`issue-<n>` or `pr-<n>`), the set of kinds each side gives it. A report or hold line has the kind of the second table; an entry of the old member's `noop_units` gives its pull request the kind `changes-requested-noop-rerun`. A unit has the kind `spawn <clause>[|<class>] <base>`. ⚖ The parent and the pass's `bump-class=` token are left out: the old `c4c5-redispatch` unit never carries a parent and no old unit carries the class, so keeping them reports the same difference on every run. The old member's stdout is read up to its line `stack <name>: ACTIONABLE —`; what follows repeats the units. ⚖ The old units of the clauses the pass carries first go through the island's own walk (`python3 -m scan_island.scan.walk`), since the old list holds every unit and the pass prints one winner per lane; the alternative reports each loser. The walk itself is therefore not compared here ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk) has its own comparison), and one extra winner on one side can show as two differences.
+- **Not built.** An old unit whose clause no entry of the pass answers for prints `not-built <clause> <item>`; an old line of the repository that no row of the second table names prints `not-built report "<its first 120 characters>"`. ⚖ Neither is a difference, and neither is dropped. A queued Goal is a difference until the goal lane is in the pass: the pass spawns it as `queued-dispatch|goal`, and the old unit is `goal-decompose`, not built.
+- **New only.** A pass line that no row of the second table names gives no kind and prints `new-only <item> <the line's second word>`: for example `report <clause>-blocked`, `report merge-conflict-session-in-flight`, and the `-marked` or `-unmarked` line the pass prints beside each `merge-conflict` and `unarmed-major` spawn. ⚖ It never makes a difference by itself; where the old member decides something else for the item, its own kind does.
+- A member that exits non-zero prints `unreadable <new|old> exit=<code> <its first stderr line>`. ⚖ Then nothing is compared: the run prints its `would-write` and `unreadable` lines and the result line, with both counts 0. A second pass run that fails is treated the same (unverified — expected to hold; no row).
+- Output on stdout, in this order: `would-write <new|old> <argv>`; `not-built …`; `moved <item>`; `new-only …`; `unreadable …`; `difference <item> new=<kinds> old=<kinds>` (kinds sorted and joined with `,`; `none` for a side without one); last, `result <match|differences|unreadable> compared=<n> differences=<n>`. `compared` counts the items that have a kind on either side and did not move. (Unverified — expected to hold; no row: the two counts, and two kinds joined with `,`.)
+- Exit: 0 `match`, 3 `differences`, 4 `unreadable`, 2 usage.
+- `<dir>` is created when missing and receives `new-before.txt`, `old.txt`, `old-units.txt` and `new-after.txt`: each member's stdout as printed, and the old units with their bases. The drive's `shadow` log record names them. (Unverified — expected to hold; no row.)
+
+**World:** none recorded. The two members are stand-in processes at the members' own paths in a copy of the checkout's layout — `agents/coordinator-scan.sh` for the old member, the island's `scan.facts` and `scan.run` for the pass — and the real `gh`, `kubectl` and `curl` behind the guard are recording stand-ins first on `PATH`; the walk and the guard are the island's own. The pass's `scan.walk` runs as shipped.
+
+#### What does a shadow run print?
+
+Legend: every row runs `shadow.sh teststuffstash/homelab <dir>`; the members are stand-ins at the members' own paths. `pass, first run` and `pass, second run` are the pass's stdout, `same` the first run's. `old lines` are the old member's lines and `old units` its unit list, each unit with its base; `—` is none. `H` is `hold transient footprint teststuffstash/homelab#42 overlaps=#41`; `F` is the old line `[homelab] ⏳ footprint held (ADR-097: overlaps an in-progress issue's Touches):` followed by `  issue #42 — t (declared: x)`. `lines?` is stdout without its last line; `result?` is the last line's second word. In every row the old stand-in exits 1 unless it is started with no argument, with `SCAN_STACK=platform`, `LOOP_NS=platform-agents` and `AGENT_PUSHGATEWAY_URL` empty, and without `GH_TOKEN` and `GITHUB_TOKEN`.
+
+| description | world | pass, first run | old lines | old units | pass, second run | lines? | result? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| same-hold | stand-in | `H` | `F` | — | same | none | `match` | 0 |
+| both-silent | stand-in | — | — | — | same | none | `match` | 0 |
+| old-only | stand-in | — | `F` | — | same | `difference issue-42 new=none old=footprint` | `differences` | 3 |
+| new-only-hold | stand-in | `H` | — | — | same | `difference issue-42 new=footprint old=none` | `differences` | 3 |
+| hold-against-unit | stand-in | `H` | — | `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | `difference issue-42 new=footprint old=spawn queued-dispatch\|build master` | `differences` | 3 |
+| same-unit | stand-in | `spawn queued-dispatch\|homelab\|issue-42\|build master` | — | `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | none | `match` | 0 |
+| unit-base-differs | stand-in | `spawn queued-dispatch\|homelab\|issue-42\|build goal/x` | — | `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | `difference issue-42 new=spawn queued-dispatch\|build goal/x old=spawn queued-dispatch\|build master` | `differences` | 3 |
+| ⚖ bump-class-left-out | stand-in | `spawn unarmed-major\|homelab\|pr-43 master bump-class=automerge` | — | `unarmed-major\|homelab\|pr-43` base `master` | same | none | `match` | 0 |
+| ⚖ lane-loser-not-compared | stand-in | `spawn changes-requested\|homelab\|pr-43 master` | — | `changes-requested\|homelab\|pr-43` base `master`; `queued-dispatch\|homelab\|issue-42\|build` base `master` | same | none | `match` | 0 |
+| ⚖ moved-not-compared | stand-in | — | `F` | — | `H` | `moved issue-42` | `match` | 0 |
+| ⚖ clause-not-built | stand-in | — | — | `goal-checkpoint\|homelab\|issue-44` base `master` | same | `not-built goal-checkpoint issue-44` | `match` | 0 |
+| ⚖ unknown-line-not-built | stand-in | — | `[homelab] ⚠ direction-change — human sweep needed BEFORE dispatch:`, then `  issue #42 — t` | — | same | `not-built report "[homelab] ⚠ direction-change — human sweep needed BEFORE dispatch:"` | `match` | 0 |
+| ⚖ new-only-kind | stand-in | `report changes-requested-blocked teststuffstash/homelab#43` | — | — | same | `new-only pr-43 changes-requested-blocked` | `match` | 0 |
+| ⚖ marker-beside-agreed-spawn | stand-in | `report merge-conflict-unmarked teststuffstash/homelab#43`, then `spawn merge-conflict\|homelab\|pr-43 master` | — | `merge-conflict\|homelab\|pr-43` base `master` | same | `new-only pr-43 merge-conflict-unmarked` | `match` | 0 |
+| ⚖ parent-left-out | stand-in | `spawn c4c5-redispatch\|homelab\|issue-42\|build\|9 master` | — | `c4c5-redispatch\|homelab\|issue-42\|build` base `master` | same | none | `match` | 0 |
+| other-repo-ignored | stand-in | — | `F` with `[agent-runtime]` in place of `[homelab]` | — | same | none | `match` | 0 |
+| ⚖ pass-fails | stand-in | exits 4, stderr `UNREADABLE: x` | not started | not started | not started | `unreadable new exit=4 UNREADABLE: x` | `unreadable` | 4 |
+| ⚖ old-fails | stand-in | `H` | exits 1, stderr `boom` | — | same | `unreadable old exit=1 boom` | `unreadable` | 4 |
+
+In `clause-not-built` the clause is one that no entry of the pass answers for at the pull request's base; the row takes another such clause when `goal-checkpoint` is carried by then.
+
+#### Which old line and which pass line are one decision?
+
+Legend: every row runs `shadow.sh teststuffstash/homelab <dir>` twice. With the pass printing `pass line` and the old member printing `[homelab] ` and `old line`, the run is a `match`; with the pass silent, it prints `difference <item> new=none old=<kind?>`. `…` is any text. In the row `cr-noop-rerun` the old member prints no line and its `noop_units` holds the entry. `/` separates a line from the item line under it, which starts with two spaces. `R` is `teststuffstash/homelab`. An old line is recognised by its start, never by a text inside an item's title.
+
+| description | world | old line | pass line | item | kind? |
+|---|---|---|---|---|---|
+| body-block | stand-in | `⛔ BODY-BLOCK MALFORMED: …` / `⛔ issue #42 — …` | `hold fail-closed body-block-malformed R#42` | issue-42 | `body-block-malformed` |
+| queued-blocked | stand-in | `⏳ queued-blocked (…` / `issue #42 — …` | `hold transient queued-blocked R#42 waiting=#41` | issue-42 | `queued-blocked` |
+| ghost | stand-in | `⏳ queued-held-by-ghost — …` / `issue #42 — …` | `hold transient queued-held-by-ghost R#42 ghost=#41` | issue-42 | `queued-held-by-ghost` |
+| guarded-unread | stand-in | `⛔ GUARDED-SET PROBE-FAILED — …` / `issue #42 — …` | `hold structural guarded-set-unreadable R#42` | issue-42 | `guarded-set-unreadable` |
+| pin-only-guarded | stand-in | `⛔ pin-only GUARDED path — …` / `issue #42 — …` | `hold structural pin-only-guarded R#42 guarded=a` | issue-42 | `pin-only-guarded` |
+| operator-lane | stand-in | `⛔ operator-lane path — …` / `issue #42 — …` | `hold structural operator-lane R#42` | issue-42 | `operator-lane` |
+| governance-unread | stand-in | `⛔ GOVERNANCE-SET PROBE-FAILED — …` / `issue #42 — …` | `hold structural governance-set-unreadable R#42` | issue-42 | `governance-set-unreadable` |
+| governance | stand-in | `⛔ GOVERNANCE path — …` / `issue #42 — …` | `hold structural governance R#42 governance=a` | issue-42 | `governance` |
+| footprint | stand-in | `⏳ footprint held (…` / `issue #42 — …` | `hold transient footprint R#42 overlaps=#41` | issue-42 | `footprint` |
+| footprint-released | stand-in | `⏳ footprint NOT holding siblings — in-progress issue #42 …` | `report footprint-released R#42` | issue-42 | `footprint-released` |
+| wip-ceiling | stand-in | `⏳ project WIP at ceiling (…` / `issue #42 — …` | `hold transient wip-ceiling R#42 live=3 ceiling=3` | issue-42 | `wip-ceiling` |
+| item-session | stand-in | `⏳ held (item session in flight) — …` / `issue #42 — …` | `hold transient item-session-in-flight R#42` | issue-42 | `item-session-in-flight` |
+| pr-cap | stand-in | `⏳ PR budget (…` / `issue #42 — …` | `hold transient pr-cap-per-base R#42 base=master armed=3 cap=3` | issue-42 | `pr-cap-per-base` |
+| c4c5-malformed | stand-in | `⛔ issue #42 — machine block MALFORMED …` | `report c4c5-block-malformed R#42` | issue-42 | `c4c5-block-malformed` |
+| c4c5-undecidable | stand-in | `⛔ goal child in an undecidable state — …` / `issue #42 — …` | `report c4c5-undecidable R#42` | issue-42 | `c4c5-undecidable` |
+| cr-worker-live | stand-in | `⏳ changes-requested held — a worker is already riding issue #42 …` / `PR #43` | `report changes-requested-worker-live R#43 source=#42` | pr-43 | `changes-requested-worker-live` |
+| cr-session | stand-in | `⏳ changes-requested held (item session in flight) — …` / `PR #43` | `report changes-requested-session-in-flight R#43 source=#42` | pr-43 | `changes-requested-session-in-flight` |
+| cr-source-blocked | stand-in | `⏳ changes-requested held — source issue #42 …` / `PR #43` | `report changes-requested-source-blocked R#43 source=#42` | pr-43 | `changes-requested-source-blocked` |
+| cr-blocked-on | stand-in | `⏳ changes-requested BLOCKED-ON — PR #43: …` | `report changes-requested-blocked-on R#43 human` | pr-43 | `changes-requested-blocked-on` |
+| cr-rereview | stand-in | `⏳ changes-requested held (re-review pending — …` / `PR #43` | `report changes-requested-rereview-pending R#43` | pr-43 | `changes-requested-rereview-pending` |
+| cr-noop-rerun | stand-in | none; `noop_units` holds `noop-rerun\|homelab\|pr-43\|…` | `report changes-requested-noop-rerun R#43 round=2` | pr-43 | `changes-requested-noop-rerun` |
+| ⚖ cr-noop-escalated | stand-in | `⚠ changes-requested NO-OP round → agent/arbitrate: PR #43 …` | `report changes-requested-arbitrated R#43` | pr-43 | `changes-requested-escalated` |
+| ⚖ cr-noop-write-refused | stand-in | `⚠ changes-requested no-op arbitrate FAILED to label PR #43 …` | `report changes-requested-arbitrate-failed R#43` | pr-43 | `changes-requested-escalated` |
+| ⚖ cr-noop-reason | stand-in | `changes-requested no-op on PR #43 is not a re-run case — …` | `report changes-requested-noop-round R#43` | pr-43 | `changes-requested-escalated` |
+| mc-worker-live | stand-in | `⏳ merge-conflict held — a worker is already riding issue #42 …` / `PR #43` | `report merge-conflict-worker-live R#43 source=#42` | pr-43 | `merge-conflict-worker-live` |
+| mc-source-blocked | stand-in | `⏳ merge-conflict held — source issue #42 …` / `PR #43` | `report merge-conflict-source-blocked R#43 source=#42` | pr-43 | `merge-conflict-source-blocked` |
+| mc-blocked-on | stand-in | `⏳ merge-conflict held — PR #43 is blocked-on: …` | `report merge-conflict-blocked-on R#43 human` | pr-43 | `merge-conflict-blocked-on` |
+| mc-debounced | stand-in | `⏳ merge-conflict DEBOUNCED — PR #43: …` | `report merge-conflict-debounced R#43 abc` | pr-43 | `merge-conflict-debounced` |
+| mc-seat | stand-in | `⚠ merge-conflict PR #43 is seat-authored …` | `report merge-conflict-seat-authored R#43` | pr-43 | `merge-conflict-seat-authored` |
+| mc-null-author | stand-in | `⚠ merge-conflict PR #43 has a NULL author …` | `report merge-conflict-null-author R#43` | pr-43 | `merge-conflict-null-author` |
+| tick-adapted | stand-in | `⏳ merge-conflict Renovate PR #43 carries a non-Renovate commit …` | `report renovate-rebase-adapted R#43` | pr-43 | `renovate-rebase-adapted` |
+| tick-already | stand-in | `⏳ merge-conflict Renovate PR #43: rebase already requested …` | `report renovate-rebase-requested R#43` | pr-43 | `renovate-rebase-requested` |
+| tick-no-checkbox | stand-in | `⚠ merge-conflict Renovate PR #43 has no rebase checkbox …` | `report renovate-rebase-no-checkbox R#43` | pr-43 | `renovate-rebase-no-checkbox` |
+| ⚖ tick-now | stand-in | `✓ merge-conflict Renovate PR #43: rebase requested …` | `report renovate-rebase-ticked R#43` | pr-43 | `renovate-rebase-tick` |
+| ⚖ tick-write-refused | stand-in | `⚠ merge-conflict Renovate PR #43: could not tick …` | `report renovate-rebase-tick-failed R#43` | pr-43 | `renovate-rebase-tick` |
+| um-blocked-on | stand-in | `⏳ unarmed-major held — PR #43 is blocked-on: …` | `report unarmed-major-blocked-on R#43 human` | pr-43 | `unarmed-major-blocked-on` |
+| um-settling | stand-in | `⏳ unarmed-major SETTLING — PR #43: …` | `report unarmed-major-settling R#43 pending=1` | pr-43 | `unarmed-major-settling` |
+| um-debounced | stand-in | `⏳ unarmed-major DEBOUNCED — PR #43: …` | `report unarmed-major-debounced R#43 abc` | pr-43 | `unarmed-major-debounced` |
+| ⚖ um-exhausted | stand-in | `⚠ unarmed-major RIDES EXHAUSTED → agent/arbitrate: PR #43 …` | `report unarmed-major-arbitrated R#43` | pr-43 | `unarmed-major-escalated` |
+| ⚖ um-exhausted-reason | stand-in | `⚠ unarmed-major RIDES EXHAUSTED → agent/arbitrate: PR #43 …` | `report unarmed-major-rides-exhausted R#43` | pr-43 | `unarmed-major-escalated` |
+| ⚖ um-exhausted-refused | stand-in | `⚠ unarmed-major rides exhausted on PR #43 …` | `report unarmed-major-arbitrate-failed R#43` | pr-43 | `unarmed-major-escalated` |
+| ⚖ um-noop | stand-in | `⚠ unarmed-major RIDE CHANGED NOTHING → agent/arbitrate: PR #43 …` | `report unarmed-major-noop-ride R#43` | pr-43 | `unarmed-major-escalated` |
+| ⚖ um-noop-refused | stand-in | `⚠ unarmed-major ride changed nothing on PR #43 …` | `report unarmed-major-arbitrate-failed R#43` | pr-43 | `unarmed-major-escalated` |
+
+⚖ The `-escalated` and `renovate-rebase-tick` kinds hold a reason, a done write and a refused write together: behind the guard no write succeeds, and the decision to escalate is what is compared. The alternative keeps them apart and reports the guard's own effect.
+
+The old member's `⏳ changes-requested trigger held (project WIP …` and `⏳ BLOCKPARK budget (…` have no pass line and stay `not-built`.
+
+#### Which calls does the guard let through?
+
+Legend: a member stand-in issues the one call, then exits 0 and prints nothing. `reaches the tool?` says whether the recording stand-in behind the guard received it. A refused call exits 1 for the member and is the run's one `would-write` line; every row's shadow exits 0.
+
+| description | world | the member's call | reaches the tool? |
+|---|---|---|---|
+| list-read | stand-in | `gh issue list --repo teststuffstash/homelab` | yes |
+| api-get | stand-in | `gh api repos/teststuffstash/homelab/issues/42` | yes |
+| api-get-with-field | stand-in | `gh api -X GET search/issues -f q=x` | yes |
+| graphql-query | stand-in | `gh api graphql -f query='query { viewer { login } }'` | yes |
+| pods-read | stand-in | `kubectl --kubeconfig k -n homelab get pods -o json` | yes |
+| http-get | stand-in | `curl -fsS --max-time 5 http://gateway.example/metrics` | yes |
+| label-write | stand-in | `gh issue edit 42 --repo teststuffstash/homelab --add-label agent/arbitrate` | no |
+| body-write | stand-in | `gh pr edit 43 --repo teststuffstash/homelab --body x` | no |
+| api-put | stand-in | `gh api -X PUT repos/teststuffstash/homelab/pulls/43/update-branch` | no |
+| api-implied-post | stand-in | `gh api repos/teststuffstash/homelab/issues/42/comments -f body=x` | no |
+| graphql-mutation | stand-in | `gh api graphql -f query='mutation { x }'` | no |
+| pod-delete | stand-in | `kubectl -n homelab delete pod x` | no |
+| push | stand-in | `curl -fsS --data-binary @- http://gateway.example/metrics/job/x` | no |
+| ⚖ unknown-verb | stand-in | `gh workflow run x.yaml` | no |
