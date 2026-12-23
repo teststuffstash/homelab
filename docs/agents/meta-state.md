@@ -17,9 +17,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **🔴 PICKUP (2026-12-23 04:08Z — nx-02's boot SSD left the bus AGAIN; needs hands).** Do NOT reboot nx-02 before the drive
-  enumerates. VMs, the router and all nodes are up; no backups are written. The kernel capture says drive, not bay: reseat to recover,
-  then REPLACE it. State, sequence and steps: `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
+- **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
+  same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
+  `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
 - **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
