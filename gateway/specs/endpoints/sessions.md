@@ -1956,7 +1956,7 @@ ServiceAccount` = the same, as `system:serviceaccount:platform-agents:default`; 
 `[https://kubernetes.default.svc]`; `no bearer` = no `Authorization` header; `(the review raises)` =
 the API is away. The body is a platform worker bound to `{platform-agents, agentstack-worker, fixer-1}`
 unless a cell says otherwise. `counted?` = the `gateway_control_plane_unauthenticated_total{route,reason}`
-series that moved, as `route/reason +1` (`none` = no series moved). `route` = `admit` (`POST /sessions`), `lookup` (`GET /sessions/{id}`), `release` (`DELETE /sessions/{id}`), `outcome` (`POST /sessions/{id}/outcome`) or `list` (`GET /sessions?task=`); `reason` = `absent` (no bearer), `invalid` (a token the review does not authenticate for audience `agent-gateway`) or `review-transient` (the review raises). `code?` = the refusal's error code (`—` = the call is not refused). `caller?` = the row's stored `caller` (`null` = stored with no caller; `—` = no row was written).
+series that the request under test moved, as `route/reason +1` (`none` = no series moved). `route` = `admit` (`POST /sessions`), `lookup` (`GET /sessions/{id}`), `release` (`DELETE /sessions/{id}`), `outcome` (`POST /sessions/{id}/outcome`) or `list` (`GET /sessions?task=`); `reason` = `absent` (no bearer), `invalid` (a token the review does not authenticate for audience `agent-gateway`) or `review-transient` (the review raises). `code?` = the refusal's error code (`—` = the call is not refused). `caller?` = the row's stored `caller` (`null` = stored with no caller; `—` = no row was written).
 
 #### Who may call, under enforce
 
@@ -2026,7 +2026,7 @@ reviewer admits it unbound as `reviewer`. Legend: `admitted_by` = the task's ses
 admitter, oldest first (`(released)` = that admitter DELETEd its own; `an oracle dispatcher` = a
 session of stack `oracle` recorded as admitted by `system:serviceaccount:oracle-agents:agentstack-loop`
 — stored directly, since no fixture caller may admit that stack; `—` = none); `task` = the query
-(`(none)` = no `task` parameter); `rows?` = the listed `(caller, state)` pairs, oldest first, or the
+(`(none)` = no `task` parameter); `rows?` = the listed `(caller, state)` pairs (`state` = `active` until the session is released or expires, then `released` or `expired`), oldest first, or the
 error code of a refused list.
 
 | description | world | admitted_by | presented | task | status? | rows? | counted? |
@@ -2055,13 +2055,13 @@ admission as in the table above (round 0); `binds?` = the listed rows' `bind`, o
 
 | description | world | sequence | result? |
 |---|---|---|---|
-| the caller's token is reviewed by the pull's reviewer, for audience agent-gateway | policy-enforce | the gateway's reviewer is the kube one on a fake API that answers the platform loop's username; POST /sessions with the loop's bearer | 200 dispatch; one TokenReview, spec.audiences [agent-gateway], sent with the gateway's own ServiceAccount token |
+| the caller's token is reviewed by the pull's reviewer, for audience agent-gateway | policy-enforce | the gateway's reviewer is the kube one on a fake API that answers authenticated, audiences [agent-gateway], the platform loop's username; POST /sessions with the loop's bearer | 200 dispatch; one TokenReview, spec.audiences [agent-gateway], sent with the gateway's own ServiceAccount token |
 | the env pull is not caller-checked | policy-enforce | the platform loop admits a bound worker; the bound pod (not in callers) pulls | 200 {id, expires_at, env} |
 
 #### The policy shape
 
 Legend: `policy` = the one change to `policy-default`'s control-plane keys, or the deployed document
-`argocd/resources/agent-gateway/policy.json`; `load?` = `PolicyError`, or what loads. In the deployed row a caller's name stands for the entry the paragraph under the table gives it, not for a fixture caller of the same name: `the platform loop` = `platform-agents:agentstack-loop`, `the oracle loop` = `oracle-agents:agentstack-loop`, `the oracle workbench prober` = `oracle-agents:agentstack-workbench-run`, `the specs-review tick` = `agent-coordinator:specs-review`, `the coordinator namespace's shared SA` = `agent-coordinator:agent-coordinator`, `the island intake sitting` = `agent-coordinator:island-intake`, `the responder` = `agent-coordinator:responder`, `the outcome judge` = `agent-coordinator:outcome-judge`; the deployed document's `stacks` are `platform`, `oracle`, `sleep`, `circles` and its `roles` are all seven, so every deployed entry names only stacks and roles the document holds.
+`argocd/resources/agent-gateway/policy.json`; `load?` = `PolicyError`, or what loads. In the deployed row a caller's name stands for the entry the paragraph under the table gives it, not for a fixture caller of the same name: `the platform loop` = `platform-agents:agentstack-loop`, `the oracle loop` = `oracle-agents:agentstack-loop`, `the circles loop` = `circles-agents:agentstack-loop`, `the sleep loop` = `sleep-agents:agentstack-loop`, `the oracle workbench prober` = `oracle-agents:agentstack-workbench-run`, `the specs-review tick` = `agent-coordinator:specs-review`, `the coordinator namespace's shared SA` = `agent-coordinator:agent-coordinator`, `the island intake sitting` = `agent-coordinator:island-intake`, `the responder` = `agent-coordinator:responder`, `the outcome judge` = `agent-coordinator:outcome-judge`; the deployed document's `stacks` are `platform`, `oracle`, `sleep`, `circles` and its `roles` are all seven, so every deployed entry names only stacks and roles the document holds.
 
 | description | world | policy | load? |
 |---|---|---|---|
@@ -2070,18 +2070,18 @@ Legend: `policy` = the one change to `policy-default`'s control-plane keys, or t
 | a caller entry missing a key refuses the load | policy-default | the platform loop without bind_namespaces | PolicyError |
 | a policy without control_plane_auth refuses the load ⚖ | policy-default | control_plane_auth absent | PolicyError |
 | a policy without callers refuses the load ⚖ | policy-default | callers absent | PolicyError |
-| the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
+| the deployed callers are eight dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the circles loop, the sleep loop, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
 
 The deployed entries are today's in-cluster callers, named by the SA they run as, and the deployed
 row holds exactly: `system:serviceaccount:platform-agents:agentstack-loop` (stacks `[platform]`, roles
 `[coordinator, prober, researcher, reviewer, worker]`, bind namespaces `[agent-runtime, homelab,
 openrouter-operator, platform-agents]`, outcome `own`), `system:serviceaccount:oracle-agents:agentstack-loop`
-(`[oracle]`, `[coordinator, prober, researcher, reviewer, worker]`, `[oracle-agents, oracle-fleet, oracle-iac]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
+(`[oracle]`, `[coordinator, prober, researcher, reviewer, worker]`, `[oracle-agents, oracle-fleet, oracle-iac]`, `own`), `system:serviceaccount:circles-agents:agentstack-loop` (`[circles]`, `[coordinator, prober, researcher, reviewer, worker]`, `[circles, circles-agents]`, `own`), `system:serviceaccount:sleep-agents:agentstack-loop` (`[sleep]`, `[coordinator, prober, researcher, reviewer, worker]`, `[sleep-agents, sleep-iac, sleep-tracking, snore-recorder]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
 (`[oracle]`, `[prober]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:specs-review`
-(`[oracle, platform]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
-(`[oracle, platform]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
-`system:serviceaccount:agent-coordinator:island-intake` (`[oracle, platform]`, `[coordinator]`, `[]`, `own`),
-`system:serviceaccount:agent-coordinator:responder` (`[oracle, platform]`, `[responder]`, `[]`, `own`) and
+(`[circles, oracle, platform, sleep]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
+(`[circles, oracle, platform, sleep]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
+`system:serviceaccount:agent-coordinator:island-intake` (`[circles, oracle, platform, sleep]`, `[coordinator]`, `[]`, `own`),
+`system:serviceaccount:agent-coordinator:responder` (`[circles, oracle, platform, sleep]`, `[responder]`, `[]`, `own`) and
 `system:serviceaccount:agent-coordinator:outcome-judge` (`[platform]`, `[]`, `[]`, outcome **`any`**).
 **The oracle workbench prober** is `oracle-agents:agentstack-workbench-run`: the identity the
 oracle stack jail's hand-driven prober sessions run as. ⚖ It gets `prober` only and no bind
@@ -2120,9 +2120,11 @@ kube identity, homelab#3577): its entry holds `coordinator` only, no bind — th
 and hand each cell to the worker launcher, whose ride pod lives in the platform retro's ride
 namespace (`agents/retro-project.sh`) — so the shared grant now reaches a bind there too. Being shared, the grant reaches every
 workflow on that SA; a per-workflow SA (the specs reviewer's #2685 split) is the narrower
-alternative, deferred until a lane needs to be told apart from the others at the gateway. ⚖ The **oracle loop** `oracle-agents:agentstack-loop` holds what the platform loop holds, for stack `oracle` only (operator ruling 2026-12-21, homelab#4746: every stack's LLM consumers move to `/sessions`, oracle first; the ruling of 2026-10-24 had granted `prober` alone): `prober` for the `probe-oracle` CronWorkflow's pod, which admits ONE unbound session for its own nested mission child (`rail: codex`) and holds the answer's token itself, the specs reviewer's shape — its projected token is pod-bound, so the reaper knows the pod ([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)); `worker` and `researcher` for the rides it dispatches; `coordinator` and `reviewer` for the loop's own pods. It binds into `oracle-agents` (its own namespace) and the oracle repo namespaces `oracle-fleet` and `oracle-iac`. ⚖ These two are granted as the oracle repos that have a namespace, not on a read of an `agentstack-worker` SA in each, which is the platform loop's rule above: worker pods ran in `oracle-fleet` in the 14 d to 2026-12-21, and whether `oracle-iac` holds the SA is unverified — expected, no row; a bind into a namespace without the SA is admitted and can never be pulled. The alternative not taken is to grant `oracle-iac` only once its SA is read, one more policy change. ⚖ The alternative not taken to the whole grant is one role per launcher PR, as the platform lanes moved; the grant is made whole instead, ahead of the launchers that will use it, and until they ask the grant admits nothing new — as the platform loop's `coordinator` and `reviewer` were granted on 2026-11-01. `allure-behavior-snippets` is an oracle repo with no namespace in the cluster, so no bind is granted there.
+alternative, deferred until a lane needs to be told apart from the others at the gateway. ⚖ The **oracle loop** `oracle-agents:agentstack-loop` holds what the platform loop holds, for stack `oracle` only (operator ruling 2026-12-21, homelab#4746: every stack's LLM consumers move to `/sessions`, oracle first; the ruling of 2026-10-24 had granted `prober` alone): `prober` for the `probe-oracle` CronWorkflow's pod, which admits ONE unbound session for its own nested mission child (`rail: codex`) and holds the answer's token itself, the specs reviewer's shape — its projected token is pod-bound, so the reaper knows the pod ([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)); `worker` and `researcher` for the rides it dispatches; `coordinator` and `reviewer` for the loop's own pods. It binds into `oracle-agents` (its own namespace) and the oracle repo namespaces `oracle-fleet` and `oracle-iac`. Both repo namespaces hold an `agentstack-worker` ServiceAccount, the platform loop's rule above. ⚖ The alternative not taken to the whole grant is one role per launcher PR, as the platform lanes moved; the grant is made whole instead, ahead of the launchers that will use it, and until they ask the grant admits nothing new — as the platform loop's `coordinator` and `reviewer` were granted on 2026-11-01. `allure-behavior-snippets` is an oracle repo with no namespace in the cluster, so no bind is granted there.
 
-⚖ The four coordinator-namespace dispatchers (`specs-review`, `agent-coordinator`, `island-intake`, `responder`) hold stack `oracle` beside `platform` under the same ruling, with their roles and bind namespaces unchanged: each serves every stack's work from one namespace, and which stack an admission names is the launcher's to send. The alternative not taken is one ServiceAccount per stack in that namespace. ⚖ An entry's stacks, roles and bind namespaces are checked one by one, not as pairs, so the shared SA's entry now also admits `oracle` `retro` bound into `openrouter-operator`, the platform retro's ride namespace: a known consequence, taken because the pod such a bind reaches is one this SA already binds for `platform`, and no oracle bind namespace is granted to it. The alternative not taken is a second entry shape that pairs a stack with its binds. The judge keeps `[platform]`: it admits nothing, and it lists only the review sessions of merges the deploy-revert chain reverted. The specs-review
+⚖ The **circles loop** `circles-agents:agentstack-loop` and the **sleep loop** `sleep-agents:agentstack-loop` hold what the oracle loop holds, each for its own stack only (the same ruling: circles and sleep after oracle). The roles are granted whole, ahead of the launchers, as oracle's were; neither stack declares a prober today, so that role admits nothing until one does. The alternative not taken is to leave `prober` out, one more policy change on the day a prober is declared. Each binds into its own loop namespace and into the repo namespaces of its stack that hold an `agentstack-worker` ServiceAccount: `circles` for circles; `sleep-iac`, `sleep-tracking` and `snore-recorder` for sleep. ⚖ `circles-iac` holds none (its repo has no fixer), so a bind there could never be pulled and is not granted, as `agent-coordinator` is not for the platform loop. The alternative not taken is to grant it ahead of a fixer nobody has declared.
+
+⚖ The four coordinator-namespace dispatchers (`specs-review`, `agent-coordinator`, `island-intake`, `responder`) hold every stack (`circles`, `oracle`, `platform`, `sleep`) under the same ruling, with their roles and bind namespaces unchanged: each serves every stack's work from one namespace, and which stack an admission names is the launcher's to send. The alternative not taken is one ServiceAccount per stack in that namespace. ⚖ An entry's stacks, roles and bind namespaces are checked one by one, not as pairs, so the shared SA's entry also admits a `circles`, `oracle` or `sleep` `retro` bound into `openrouter-operator` (unverified — expected, no row), the platform retro's ride namespace: a known consequence, taken because the pod such a bind reaches is one this SA already binds for `platform`, and no bind namespace of another stack is granted to it. The alternative not taken is a second entry shape that pairs a stack with its binds. The judge keeps `[platform]`: it admits nothing, and it lists only the review sessions of merges the deploy-revert chain reverted. The specs-review
 tick and its shadow cells run as their own SA `specs-review` (`agents/coordinator/specs-review-argo.yaml`;
 homelab#2685 — `callers` is per SA, and `agent-coordinator` is the SA every other workflow in that
 namespace shares): role `reviewer`, plus ⚖ `worker` for the goose@openrouter shadow cell, which rode `--role worker`
@@ -2133,6 +2135,17 @@ judge** `agent-coordinator:outcome-judge` admits nothing (roles `[]`, no bind): 
 deploy-revert chain's judge step (`agents/coordinator/deploy-revert-argo.yaml`, FU-270 (b)) —
 `outcome: any` lets it list a reverted merge's review sessions and report `wrong-verdict` on them
 ([GW-SESSIONS-OUTCOME §Who may report](#who-may-report)).
+
+#### The reaper's Role
+
+The reaper reads a session's pod with a namespaced Role ([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)); a namespace without it leaves a dead pod's session to its TTL. ⚖ So the deployed entries and the deployed Roles are checked against each other here, where a caller is granted. The alternative not taken is to find out from a slot that stays held.
+
+Legend: `policy` = the deployed document `argocd/resources/agent-gateway/policy.json`, with the one change the cell names; `roles` = the manifest read for Roles; `missing?` = the namespaces, sorted, that a `callers` entry of `policy` runs in (the namespace of its ServiceAccount) or lists in `bind_namespaces`, and for which `roles` holds no `agent-gateway-session-pods` Role with `pods: get` bound to `agent-egress/agent-gateway` (`none` = every one has it).
+
+| description | world | policy | roles | missing? |
+|---|---|---|---|---|
+| the gateway may read pods in every namespace a deployed caller runs in or binds into ⚖ | policy-default | as deployed | argocd/resources/agent-gateway/rbac.yaml | none |
+| a bind namespace without the Role is named | policy-default | the circles loop also binds circles-iac | argocd/resources/agent-gateway/rbac.yaml | circles-iac |
 
 #### What the log says
 
