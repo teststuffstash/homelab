@@ -131,7 +131,7 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
         assert printed == ([] if expected_lines == "none" else ticks(expected_lines))
         assert run.returncode == int(expected_exit), run.stderr
         warnings = [x for x in run.stderr.splitlines() if x.startswith("scan-island: stack:")]
-        assert len(warnings) == (claim == "unreadable") + fault.startswith("dead("), run.stderr
+        assert len(warnings) == (claim == "unreadable") + fault.startswith(("dead(", "fast exits")), run.stderr
     with allure.step("And each process is given what the page says"):
         for c in calls:
             if c["key"] == "collapse":

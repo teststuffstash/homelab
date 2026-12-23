@@ -4,7 +4,7 @@
 
 The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`. A full run (`SCAN_UNIT` empty or `-`) starts with
 the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line goes to the launch and the run ends, a `fast-path-held`
-line ends it, a `fast-path-fallthrough` line goes on to the full run). Then, for each repository of the stack's claim in order, the
+line ends it, a `fast-path-fallthrough` line or a failed fast path goes on to the full run). Then, for each repository of the stack's claim in order, the
 dead-ride record, the default branch, the facts, the pass and the launch; then the old script in report mode, once. A stack whose claim
 does not enable the coordinator runs the collapse and the reconcile leg only. The run exits with the first code other than 0 it met: a
 stopped repository's, a launch's, else the reconcile leg's.
@@ -143,6 +143,9 @@ class Run:
         """(whether the run ends here, its exit)."""
         p = subprocess.run([*py("scan_island.scan.wake.fast_path"), OWNER, unit], capture_output=True, text=True, check=False)
         sys.stderr.write(p.stderr)
+        if p.returncode:
+            warn(f"the fast path exited {p.returncode}; going on to the full run")
+            return False, 0
         lines = [x for x in p.stdout.splitlines() if x]
         for line in lines:
             if line.startswith("spawn "):
