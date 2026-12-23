@@ -317,6 +317,80 @@ async def test_the_strongest_is_the_highest_score(codex_app, codex_gw, clock, wo
     shape(doc)
 
 
+# -- a role's score axis (world policy-codex; the anthropic heavy derivations of both axes are arranged by the row) --
+def _derivations(cell: str) -> dict[str | None, list[tuple[str, float | None]]]:
+    """`intelligence: a 59, b 65 · coding_agent: b 55, c 58 · no coding_agent list` → {axis | None (the block's): [(id, score)]}."""
+    out: dict[str | None, list[tuple[str, float | None]]] = {}
+    for part in cell.split(" · "):
+        if part.startswith("no "):
+            continue
+        axis, _, ids = part.partition(": ")
+        out[None if axis == "intelligence" else axis] = _derivation(ids)
+    return out
+
+
+AXIS_WALK = [
+    pytest.param("policy-codex", "reviewer", DASH, "heavy", POLICY, "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/sonnet", id="a role with no axis walks the block axis's list ⚖"),
+    pytest.param("policy-codex", "reviewer", "coding_agent", "heavy", POLICY, "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/opus", id="a role naming an axis walks that axis's list ⚖"),
+    pytest.param("policy-codex", "reviewer", "coding_agent", "heavy", "strongest", "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/fable", id="strongest orders by the role's axis ⚖"),
+    pytest.param("policy-codex", "reviewer", DASH, "heavy", "strongest", "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/opus", id="strongest with no axis orders by the block's ⚖"),
+    pytest.param("policy-codex", "reviewer", "coding_agent", "heavy", POLICY, "intelligence: claude/sonnet 59, claude/opus 65 · no coding_agent list",
+                 "dispatch", "anthropic", "claude/sonnet", id="the role's axis not derived yet: the block axis's list is walked ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "role_score", "tier", "prefer", "derivation", "expected_decision", "expected_rail", "expected_model"), AXIS_WALK)
+async def test_a_roles_score_axis(codex_app, codex_gw, codex_policy, clock, world, role, role_score, tier, prefer, derivation,
+                                  expected_decision, expected_rail, expected_model):
+    import dataclasses
+
+    enter_world(world)
+    inputs(role=role, role_score=role_score, tier=tier, prefer=prefer, derivation=derivation)
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, "0/0/0", CODEX_RAILS)
+    if role_score != DASH:
+        codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], score=role_score)
+    for axis, scored in _derivations(derivation).items():
+        arrange_derivation("anthropic", tier, scored, axis)
+    asked = {"stack": "platform", "task": REVIEW_TASK, **body_of(role=role, tier=tier, prefer=prefer)}
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model)
+    shape(doc)
+
+
+AXIS_LOAD = [
+    pytest.param("policy-codex", "coding_agent", "loads; the loaded policy's roles.reviewer.score = coding_agent", id="a role's axis loads"),
+    pytest.param("policy-codex", "vibes", "PolicyError, naming roles.reviewer.score", id="a role's axis that is not an axis refuses the load ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role_score", "expected_load"), AXIS_LOAD)
+def test_a_roles_score_axis_load(world, role_score, expected_load):
+    import json
+
+    from agent_gateway.config import Policy, PolicyError
+
+    from ._codex_world import CODEX_POLICY
+
+    enter_world(world)
+    inputs(role_score=role_score)
+    doc = json.loads(CODEX_POLICY.read_text(encoding="utf-8"))
+    doc["roles"]["reviewer"]["score"] = role_score
+    with when(f"Policy.from_dict loads the world's policy with roles.reviewer.score = {role_score}"):
+        try:
+            actual = f"loads; the loaded policy's roles.reviewer.score = {Policy.from_dict(doc).roles['reviewer'].score}"
+        except PolicyError as e:
+            actual = "PolicyError, naming roles.reviewer.score" if "roles.reviewer.score" in str(e) else f"PolicyError: {e}"
+    expect({"load": actual}, load=expected_load)
+
+
 # `body` cell → the request: a well-formed body with the named keys set.
 CANARY_CELL = {"model": "deepseek/deepseek-v4.1-flash", "provider": "deepinfra"}
 PREFER_BODIES = {
