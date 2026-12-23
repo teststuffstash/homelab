@@ -202,6 +202,17 @@ class World:
             self.set(file, (*list_path, len(items) - 1, *sub), value)
         return self
 
+    def copy_read(self, source: str, argv: Sequence[str], file: str, changes: dict[Path_, object] | None = None) -> World:
+        """Serve one more read, `argv`, from `file`: a copy of the recorded answer `source` with value overrides applied
+        (worlds/README.md: a read made once for each branch, which the world records for one)."""
+        if file in self._answers or self._path(file).exists() or any(r["file"] == file for r in self.provenance.get("reads", [])):
+            raise OverrideRefused(f"{self.name}: {file} is already an answer file")
+        self._answers[file] = copy.deepcopy(self._answer(source))
+        for sub, value in (changes or {}).items():
+            self.set(file, sub, value)
+        self.provenance = {**self.provenance, "reads": [*self.provenance.get("reads", []), {"argv": list(argv), "file": file, "auth": "token"}]}
+        return self
+
     def fault(
         self, target: str, kind: str, *, occurrence: int | None = 1, field: Path_ = (), status: int | None = None, stderr: str | None = None
     ) -> World:
