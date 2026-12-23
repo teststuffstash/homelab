@@ -19,12 +19,18 @@ from conftest import rule
 from gh_worlds import load_gh_world
 from launch.arm import base_and_no_arm
 from launch.card import HEADING
+from launch.directive import Deferral
 from launch.duplicate import open_prs_call
-from launch.ride_card import Dispatch, Others, ride_card
+from launch.goal_walk import UNREADABLE_LINE, parent_call
+from launch.ground_rules import UNAVAILABLE
+from launch.ride_card import NOT_SET, Dispatch, ride_card
 from page import table_under
+from test_base_read_cases import parse_in_place
 from test_card_cases import DEFAULT_RIDE, DEFAULT_RULES, card_of, ended
 from test_card_facts_cases import inputs_of
 from test_docker_daemon_cases import fp_conflict as _docker_fp
+from test_goal_walk_chain_cases import answers_of
+from test_ground_rules_cases import CASES as GROUND_CASES
 from test_specs_process_cases import WHEEL, fp_conflict
 
 CONTEXT = Path(__file__).resolve().parent.parent / "specs" / "context.md"
@@ -34,14 +40,18 @@ Z = "sha256:" + "0" * 64
 DEFAULT_DISPATCH = inputs_of(
     "docker_flag: not passed; claim_read: answers; fixer_docker: (not declared); docker_paths: (not declared); "
     "image_volumes: (not declared); egress_enforce: true; egress_profile: (not declared); mcp_endpoint: (not declared); specs_field: absent; extra_specs: (not declared); readme: —; pin: —; not_served: —; task: (not set); preflight: on; touches: —; reach: —; "
-    "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —; context_repos: none; round: —; rounds_max: 3; proxy_vars: (not set)")
+    "ref: —; declared: —; recipe: fix; no_arm_flag: —; work_branch: —; work_branch_pr: —; context_repos: none; round: —; rounds_max: 3; proxy_vars: (not set); harness: claude; model: m1; ground_rules_file: present; parent_reads: no parent")
 REPO = "teststuffstash/homelab"
+RULES_PATH = "agents/ground-rules.md"
+TASK = re.compile(r"(?:issue-([0-9]+)|research-([0-9]+)-[a-z0-9-]+)")
+TITLE = "Goal: a goal"
+BODY = "## Acceptance\na"
 MAJOR = "#3056 with its labels replaced by the one label major, not armed (auto_merge null)"
 LISTED = {"#4226, as recorded: no label, auto-merge armed", MAJOR, "the list read fails", "none"}
 # The default ride's list, in its order (the names `ride?` may use).
 ORDER = ["docker", "docker_paths", "context_repos", "task", "preflight", "mcp_endpoint", "harness", "model",
          "base_image", "egress", "profile", "round", "rounds_max", "recipe", "base", "armed", "proxy_vars",
-         "image_volumes", "specs_process"]
+         "image_volumes", "ground_rules", "goal", "specs_process"]
 PIN_PATH = "gateway/scripts/lib/snippets.sh"
 LINK = ("[RULES.md @ v{v}](https://github.com/teststuffstash/allure-behavior-snippets/blob/v{v}/"
         "allure_behavior_snippets/process/RULES.md)\n")
@@ -77,8 +87,12 @@ def _digests(text: str) -> str:
 
 
 def _launcher_vars(cells: dict[str, str]) -> dict[str, str]:
-    """The launcher's variables as one set: `ROUNDS_MAX` beside the proxy variables, in the cell's order."""
+    """The launcher's variables as one set: `ROUNDS_MAX`, `AGENT_BASE_IMAGE` and `GROUND_RULES_FILE` beside the proxy variables."""
     out = {} if cells["rounds_max"] == "(not set)" else {"ROUNDS_MAX": cells["rounds_max"]}
+    if cells.get("base_image", "(not set)") != "(not set)":
+        out["AGENT_BASE_IMAGE"] = cells["base_image"]
+    if cells["ground_rules_file"] != "(not set)":
+        out["GROUND_RULES_FILE"] = RULES_PATH
     if cells["proxy_vars"] != "(not set)":
         for item in cells["proxy_vars"].split(", "):
             name, sep, value = item.partition("=")
@@ -135,6 +149,26 @@ def _dispatch(cells: dict[str, str]) -> tuple[Dispatch, set[str], str]:
     return dispatch, not_served, cells["reach"], base_image
 
 
+def _parent_answers(cells: dict[str, str]) -> tuple[list, list[str]]:
+    """The parent reads the row states and the calls the walk must make; none when the task names no issue."""
+    m = TASK.fullmatch("" if cells["task"] == "(not set)" else cells["task"])
+    if m is None:
+        return [], []
+    n = int(m.group(1) or m.group(2))
+    answers = answers_of(cells["parent_reads"])
+    for a in answers:
+        if isinstance(a, dict):
+            a["title"] = TITLE
+            a["body"] = a["body"].removesuffix("x\n") + BODY
+    calls: list[str] = []
+    at = n
+    for a in answers:
+        calls.append(parent_call(REPO, at))
+        if isinstance(a, dict):
+            at = a["number"]
+    return answers, calls
+
+
 @pytest.mark.parametrize("row", [pytest.param(r, marks=rule("LAUNCH-CARD-FACTS"), id=r.id) for r in ROWS])
 def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
     allure.dynamic.title(row.id)
@@ -174,9 +208,44 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
             return reach == "reaches"
         return fp_conflict(touches, paths)  # a spec-root reach: the scan's own predicate decides, in place
 
+    answers, want_calls = _parent_answers(cells)
+    remaining = list(answers)
+    parent_calls: list[str] = []
+
+    def read_parent(call: str):
+        parent_calls.append(call)
+        if not remaining:
+            pytest.fail(f"a parent read the row does not state: {call}")
+        a = remaining.pop(0)
+        if a == "the read fails":
+            raise RuntimeError("the read fails")
+        return a
+
+    rule_reads: list[str] = []
+    state = cells["ground_rules_file"]
+
+    def read_rules(path: str) -> bytes:
+        rule_reads.append(path)
+        assert state != "(not set)"
+        if state == "absent":
+            raise FileNotFoundError(path)
+        if state == "unreadable (read refused)":
+            raise PermissionError(path)
+        return b"" if state == "zero bytes" else DEFAULT_RULES.encode()
+
+    admission = {"GW_HARNESS": cells["harness"], "GW_MODEL": cells["model"], "GW_WIRE_MODEL": "unused"}
     with allure.step("when the dispatch's ride and card are derived"):
-        result = ride_card(dispatch, Others(base_image="" if base_image == "(not set)" else base_image), reaches, served, read,
+        result = ride_card(dispatch, admission, reaches, served, read_parent, read_rules, parse_in_place, read,
                            _read_file(cells), lambda image: DIGEST)
+
+    with allure.step("then the parent reads made are the ones the row states, each once"):
+        assert parent_calls == want_calls
+    if row["ride?"] == "no card: the dispatch defers":
+        assert row["card?"] == row["ride?"]
+        failed = parent_calls[-1]
+        assert result == Deferral(0, UNREADABLE_LINE.format(call=failed))
+        return
+    assert not isinstance(result, Deferral)
 
     want = {} if row["ride?"] == "—" else inputs_of(_digests(row["ride?"]))
     with allure.step("then the ride differs from the default ride in the row's inputs, in the default's order"):
@@ -185,13 +254,20 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
         assert list(differs) == list(want)
         assert differs == want
 
-    ground = DEFAULT_RULES
-    _, texts = card_of({**DEFAULT_RIDE, **want}, ground, False, want.get("specs_process", ""))
+    ground = UNAVAILABLE if "ground_rules" in want else DEFAULT_RULES
+    inputs = {k: v for k, v in {**DEFAULT_RIDE, **want}.items() if k not in ("ground_rules", "goal")}
+    _, texts = card_of(inputs, ground, "goal" in want, want.get("specs_process", ""))
     expected = HEADING + "\n\n" + "".join(
         ended(texts[name]) for name in row["card?"].split(" + ") if name != "heading")
     with allure.step("then the card is the row's parts, each ended by one line break"):
         assert result.card == expected
         assert result.card.endswith("\n") and not result.card.endswith("\n\n")
+
+    template = GROUND_CASES["env-card-ground-rules/missing"]["stderr?"]
+    path = NOT_SET if state == "(not set)" else RULES_PATH
+    with allure.step("then the answer carries the ground-rules line the row's file state gives, and the file is read once"):
+        assert result.stderr == (None if state == "present" else template.replace("<path>", path))
+        assert rule_reads == ([] if state == "(not set)" else [RULES_PATH])
 
     # the list is read once for a row whose arming it can change, never otherwise
     no_read = dispatch.work_branch == "" or base_and_no_arm(
