@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/ledger.schema.json",
+  "$comment": "MACHINE half of the spend ledger read (ledger.md is the human half): the one request, the metrics and labels it reads, the entry it answers. The old reader is gb_ledger in agents/goal-budget.sh.",
+  "x-interface": "ledger",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "x-requirements": {
+    "/properties/request": ["LAUNCH-PREFLIGHT-LEDGER"],
+    "/properties/metrics": ["LAUNCH-PREFLIGHT-LEDGER"],
+    "/properties/entry": ["LAUNCH-PREFLIGHT-LEDGER"]
+  },
+  "properties": {
+    "request": {
+      "description": "the one call of a read: GET <address>/metrics, once per dispatch",
+      "type": "object",
+      "properties": {
+        "method": {"const": "GET"},
+        "path": {"const": "/metrics"},
+        "address_variable": {"const": "AGENT_PUSHGATEWAY_URL"},
+        "default_address": {"const": "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"},
+        "timeout_seconds": {"const": 30}
+      }
+    },
+    "metrics": {
+      "description": "the sample lines read, and the labels that place a line on an issue",
+      "type": "object",
+      "properties": {
+        "cost": {"const": "agent_run_cost_usd"},
+        "ride": {"enum": ["agent_run_tokens_in", "agent_run_turns"]},
+        "repo_label": {"const": "project"},
+        "issue_label": {"const": "issue", "$comment": "decimal digits equal to the asked issue's number"}
+      }
+    },
+    "entry": {
+      "description": "what the ledger holds for one asked issue; keyed <owner>/<repo>#<n>",
+      "type": "object",
+      "required": ["spend", "subscription"],
+      "properties": {
+        "spend": {"type": "string", "description": "decimal USD, the sum of the issue's cost lines; 0 or more"},
+        "subscription": {"type": "boolean", "description": "tokens or turns lines and no cost line"}
+      }
+    }
+  }
+}
