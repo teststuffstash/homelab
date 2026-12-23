@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # new-agent-repo — scaffold a new agent/stack repo into tofu/github/ (FU-039 ergonomics).
 #
-# "Add a repo" touches three files that must stay in lockstep (repos.tf, variables.tf's
-# protected_repos, labels.tf's label_repos). This turns that tribal sequence into one command:
-# it edits all three (idempotently) and prints the two steps that CANNOT be codified — the GitHub
+# "Add a repo" touches two files that must stay in lockstep (repos.tf, variables.tf's
+# protected_repos; the agent/* labels are claim-owned, FU-068). This turns that tribal sequence into
+# one command: it edits both (idempotently) and prints the two steps that CANNOT be codified — the GitHub
 # App installs (a click, see docs/github-setup.md §"click-only") and the out-of-jail `apply`.
 #
 #   scripts/new-agent-repo.sh <repo-name> [--public|--private] [--no-labels] [--description "..."]
@@ -135,18 +135,20 @@ Next (in order):
   1. Review the generated HCL:   git -C "$ROOT" diff tofu/github/
      (run \`tofu -chdir=tofu/github fmt\` if the spacing needs tidying)
   2. Apply OUTSIDE the jail (admin-PAT wallet):   devbox run github-tofu apply
-     → creates/adopts the repo, its ruleset, and (if labels) the agent/* labels.
+     → creates/adopts the repo and its rulesets.
      ⚠ Known 422 on CREATING a --private repo: the org disallows private-repo forking, so the
        provider's create-time PATCH fails ("This organization does not allow private repository
        forking") AFTER the repo is already fully created+configured — and leaves the resource
        TAINTED. Do NOT re-apply while tainted (archive_on_destroy would archive it, then the
-       recreate name-collides). Instead:  tofu -chdir=tofu/github untaint github_repository.$RES
-       then re-plan (expect no repo diff; ordinary later updates PATCH fine — seen 2026-07-08 on
-       oracle-fleet/oracle-iac).
+       recreate name-collides). Instead:  devbox run github-tofu untaint github_repository.$RES
+       then re-plan (expect no repo diff, plus any ruleset the failed apply did not reach; ordinary
+       later updates PATCH fine — seen 2026-07-08 on oracle-fleet/oracle-iac).
   3. CLICK-ONLY — install the Apps on '$NAME' (App scopes need NO change; you only add the repo to
      each installation's repository access). docs/github-setup.md §"click-only":
        https://github.com/organizations/$ORG/settings/installations
-       → homelab-agents, homelab-reviewer, homelab-merge → Configure → Repository access → add '$NAME'
+       → homelab-renovate (dependency PRs — docs/renovate.md §Scope); for a repo joining an AgentStack
+         claim also homelab-agents, homelab-reviewer, homelab-merge → Configure → Repository access → add '$NAME'
+       With no claim there is no reviewer bot: set require_approval = false in protected_repos.
   4. Forgejo copy target teststuffstash-mirror/$NAME (from the jail, after step 1 is on master): tofu/forgejo parses
      tofu/github/repos.tf, so no edit is needed —   devbox run forgejo-tofu plan   shows
      forgejo_repository.mirror_target["$NAME"] to add; apply it (ADR-173, tofu/forgejo/README.md).

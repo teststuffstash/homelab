@@ -8,7 +8,9 @@ request referencing it, prints `unit merged-closeout|<repo>|issue-<n> <Base>`; a
 <owner/repo>#<n> pr=<m>`. Leg 1: a closed issue still carrying `agent/in-progress` or `agent/review`, neither `agent/error` nor `agent/done`,
 updated in the last 21 days, prints the unit. `<Base>` is the issue's `Base:`, `master` when it declares none. A list read that fails or answers
 a shape the entry does not read prints nothing on standard output, one `UNREADABLE: <owner/repo> …` line on standard error, and exits 4.
-Writes nothing to GitHub. The goal-child leg (SCAN-CLAUSE-GOAL, world `closeout`): an open issue labelled `agent/review`,
+Writes nothing to GitHub. After its other lines it prints, for a closed issue of leg 1 that does not carry `agent/blocked`, that no live worker or item session
+runs on and that a pull request of `master`'s merged list strongly links, `report merged-closeout-done <owner/repo>#<n> pr=<m>` (`<m>` the one merged
+last), the line the relabel stage acts on (SCAN-CLAUSE-PHANTOM). The goal-child leg (SCAN-CLAUSE-GOAL, world `closeout`): an open issue labelled `agent/review`,
 `agent/in-progress` or `agent/blocked` whose `Base:` is `goal/<x>` and that no live worker (the facts file) runs on gets the unit when a pull request
 merged into that base delivers it, or the one `report merged-closeout-…` line that says why not; see `goal_leg`.
 """
@@ -220,12 +222,17 @@ def run(slug: str, facts: dict) -> list[str]:
         elif not hits and (held := [p for p in recent if mentions(p["body"] or "", n)]):
             lines.append(f"report merged-closeout-mention-held {slug}#{n} pr={held[0]['number']}")
     lines += goal_leg(slug, facts, list(children.values()), open_prs)  # the goal-child leg
+    done: list[str] = []
     for n in sorted(closed, reverse=True):  # leg 1
         issue, names = closed[n], label_names(closed[n])
         if names & {"agent/error", "agent/done"} or _stamp(issue["updatedAt"]) < cutoff:
             continue
         lines.append(f"unit {NAME}|{repo}|issue-{n} {base_of(slug, issue)}")
-    return lines
+        if "agent/blocked" in names or n in facts["live_workers"] or n in facts["session_pods"]:
+            continue
+        if hits := [p for p in merged if p["baseRefName"] == BASE and strongly_links(p, n)]:
+            done.append(f"report merged-closeout-done {slug}#{n} pr={newest(hits)['number']}")
+    return lines + done
 
 
 def main(argv: list[str]) -> int:
