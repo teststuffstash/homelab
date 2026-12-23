@@ -3,7 +3,7 @@ CALL claude -p --model opus --append-system-prompt-file /work/homelab/agents/coo
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-1 [auth: Bearer fake-caller-token-projected]
 OUT GW_COORD='1'
 OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts
-OUT → gateway(sessions): dispatch claude/opus [rail=anthropic,harness=claude,session=s-coord-1,context_tokens=200000] (task=coordinator-homelab-issue-2700, round=0) — unbound; env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL written to $TMP/coordinator-gateway-session.oracle-stack.fx/world/pod/tmp/coord-gw.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT → gateway(sessions): dispatch claude/opus [rail=anthropic,harness=claude,session=s-coord-1,context_tokens=200000] (task=coordinator-homelab-issue-2700, round=0) — unbound; env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL written to $TMP/coordinator-gateway-session.sleep-stack.fx/world/pod/tmp/coord-gw.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
 OUT → gateway(sessions): released s-coord-1
 OUT rc=0 CS_DEFERRED='' MODEL='claude/opus' env file left: no
 OUT REACHED: end
