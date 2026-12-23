@@ -41,7 +41,10 @@ class FakeMcp:
     """`mcp` = ok | 503 | down (the transport) | malformed (a tool result that is not JSON) |
     rankings-undated (rows without `date`) | benchmarks-empty | benchmarks-no-family (the `:free` id's family row withheld) |
     ranking-without-one (the ranking served without UNRANKED_ID: a benched id outside the ranking) |
-    benchmarks-malformed (a `list-benchmarks` answer whose `data` is not a list; the rankings answer as usual)."""
+    benchmarks-malformed (a `list-benchmarks` answer whose `data` is not a list; the rankings answer as usual) |
+    benchmarks-no-agent-keys (`coding_agent_index` and `coding_agent_name` removed from every row) |
+    benchmarks-no-agent-name (`coding_agent_name` removed from every row) |
+    benchmarks-agent-keys-mistyped (the UNRANKED_ID row's index a string, its name a number)."""
 
     def __init__(self):
         self.mcp = "ok"
@@ -80,6 +83,12 @@ class FakeMcp:
             doc = fixture("benchmarks-aa.json")
             if self.mcp == "benchmarks-malformed":
                 doc = {"data": {"not": "a list"}, "meta": doc["meta"]}
+            if self.mcp in ("benchmarks-no-agent-keys", "benchmarks-no-agent-name"):
+                drop = {"coding_agent_name"} | ({"coding_agent_index"} if self.mcp == "benchmarks-no-agent-keys" else set())
+                doc = {"data": [{k: v for k, v in r.items() if k not in drop} for r in doc["data"]], "meta": doc["meta"]}
+            if self.mcp == "benchmarks-agent-keys-mistyped":
+                doc = {"data": [{**r, "coding_agent_index": "37", "coding_agent_name": 37} if r["model_permaslug"].startswith(f"{UNRANKED_ID}-") else r
+                                for r in doc["data"]], "meta": doc["meta"]}
             if self.mcp == "benchmarks-empty":
                 doc = {"data": [], "meta": doc["meta"]}
             if self.mcp == "benchmarks-no-family":  # the nemotron:free family does not bench (GW-CATALOG-OR `:free` row)

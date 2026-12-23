@@ -1,0 +1,36 @@
+{
+  "source": {
+    "len": 19
+  },
+  "model_permaslug": {
+    "len": 34
+  },
+  "display_name": {
+    "len": 39
+  },
+  "intelligence_index": 65,
+  "coding_index": null,
+  "agentic_index": null,
+  "finance_and_accounting_index": 70,
+  "strategy_and_ops_index": 74,
+  "legal_index": 69,
+  "healthcare_and_medical_index": 70,
+  "engineering_index": 69,
+  "economics_index": 69,
+  "cyber_index": null,
+  "openness_index": null,
+  "multilingual_index": null,
+  "decision_index": null,
+  "coding_agent_index": 60,
+  "coding_agent_name": {
+    "len": 11
+  },
+  "pricing": {
+    "prompt": {
+      "len": 9
+    },
+    "completion": {
+      "len": 8
+    }
+  }
+}
