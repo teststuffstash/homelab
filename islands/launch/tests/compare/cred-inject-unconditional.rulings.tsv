@@ -1,0 +1,14 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# WHAT THIS COMPARISON CANNOT SEE: each fixture's post.sh prints only whether GIT_CRED_BROKER_URL is set ("GIT_BROKER: set" or "unset"), never which address. That the island's address is the git broker's, where the old launcher's is the old proxy's, is a difference these fixtures do not show; the address is proven by the rows of LAUNCH-POD-CRED "What the pod holds for git and for the model". #5040 changes the old side (the git broker, new fixtures, the wording of the "→ cred-inject" line), so the log-line patterns match the start of that line only.
+# The three fixtures that are rides of the old path are handed to the island as gateway rides of their harness and namespace.
+cred-inject-unconditional/gateway	spec	LAUNCH-POD-CRED pins no launcher log line: the old launcher's "→ cred-inject" line has no counterpart	^-OUT → cred-inject
+cred-inject-unconditional/claude-opt-out-ignored	spec	LAUNCH-POD-CRED pins no launcher log line: the old launcher's "→ cred-inject" line has no counterpart	^-OUT → cred-inject
+cred-inject-unconditional/opt-out-ignored	spec	LAUNCH-POD-CRED pins no launcher log line: the old launcher's "→ cred-inject" line has no counterpart	^-OUT → cred-inject
+cred-inject-unconditional/opt-out-ignored	old	LAUNCH-POD-CRED "It has no OPENROUTER_API_KEY, neither a key nor a reference to one": the old launcher's reference to the OpenRouter key is not held	^-OUT OR_KEY: ref \(ref:
+cred-inject-unconditional/opt-out-ignored	old	LAUNCH-POD-CRED rows "openrouter? none": the island holds no OpenRouter entry, which the fixture prints as no key at all	^\+OUT OR_KEY: none 
+cred-inject-unconditional/no-proxy-breakglass	old	LAUNCH-POD-CRED "It has no OPENROUTER_API_KEY, neither a key nor a reference to one": the old launcher's real key (a secretKeyRef) is not held	^-OUT OR_KEY: REAL \(secretKeyRef\)
+cred-inject-unconditional/no-proxy-breakglass	old	LAUNCH-POD-CRED rows "openrouter? none": the island holds no OpenRouter entry, which the fixture prints as no key at all	^\+OUT OR_KEY: none 
+cred-inject-unconditional/no-proxy-breakglass	old	LAUNCH-POD-CRED "For git it holds an address": the island gives the broker's address and does not ask first whether one is set, where the old launcher with no proxy has no git broker	^-OUT GIT_BROKER: unset
+cred-inject-unconditional/no-proxy-breakglass	old	LAUNCH-POD-CRED "For git it holds an address": the island's pod holds the broker's address	^\+OUT GIT_BROKER: set
