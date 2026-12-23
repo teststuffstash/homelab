@@ -211,12 +211,15 @@ class World:
             self.set(file, (*list_path, at, *sub), value)
         return self
 
-    def copy_read(self, source: str, argv: Sequence[str], file: str, changes: dict[Path_, object] | None = None) -> World:
+    def copy_read(
+        self, source: str, argv: Sequence[str], file: str, changes: dict[Path_, object] | None = None, *, answer: object = None
+    ) -> World:
         """Serve one more read, `argv`, from `file`: a copy of the recorded answer `source` with value overrides applied
-        (worlds/README.md: a read made once for each branch, which the world records for one)."""
+        (worlds/README.md: a read made once for each branch, which the world records for one). `answer`, when given, is the
+        whole answer of the new read in place of the copy (a list read of an element the recorded one does not hold)."""
         if file in self._answers or self._path(file).exists() or any(r["file"] == file for r in self.provenance.get("reads", [])):
             raise OverrideRefused(f"{self.name}: {file} is already an answer file")
-        self._answers[file] = copy.deepcopy(self._answer(source))
+        self._answers[file] = copy.deepcopy(self._answer(source) if answer is None else answer)
         for sub, value in (changes or {}).items():
             self.set(file, sub, value)
         self.provenance = {**self.provenance, "reads": [*self.provenance.get("reads", []), {"argv": list(argv), "file": file, "auth": "token"}]}
