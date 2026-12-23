@@ -158,4 +158,8 @@ spec:
   selector: { app: mirror-docker-io }
   ports:
     - { name: http, port: 80, targetPort: 5000 }
+    # :443 answers in PLAIN HTTP on purpose (homelab#3712). dockerd tries HTTPS first against an
+    # `insecure-registries` host; a VIP port nobody serves blackholes the SYN, so every pull waited
+    # out a ~15 s dial timeout. An HTTP answer makes it fall back to :80 at once (0.24 s measured).
+    - { name: http-on-443, port: 443, targetPort: 5000 }
     - { name: debug, port: 5001, targetPort: 5001 }
