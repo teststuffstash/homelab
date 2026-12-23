@@ -685,7 +685,7 @@ def decode_entries(cell: str) -> dict[str, dict]:
 
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(",".join(HS_NAMES), [c.values for c in HS_CASES], ids=[c.id for c in HS_CASES])
-def test_one_pass_hands_its_stages(tmp_path, world, entries_print, expected_lines, expected_stage_input, expected_exit):
+def test_one_pass_hands_its_stages(tmp_path, world, entries_print, aging_reads_answer, expected_lines, expected_stage_input, expected_exit):
     assert world == "stand-in"
     entries = decode_entries(entries_print)
     spec = {m: {"echo": True} for m in HOLD_MODULES}
