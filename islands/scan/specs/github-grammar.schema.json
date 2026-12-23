@@ -30,7 +30,7 @@
       "examples": [{
         "agent/queued": {"island_writes": ["coordinator-scan.sh"], "op": "add", "transport": "REST"},
         "agent/in-progress": {"island_writes": ["coordinator-scan.sh", "major-handoff.sh"], "op": "remove", "transport": "REST"},
-        "agent/review": {"island_writes": ["coordinator-scan.sh"], "op": "remove", "transport": "REST"},
+        "agent/review": {"island_writes": ["coordinator-scan.sh"], "op": "add+remove", "transport": "REST"},
         "agent/blocked": {"island_writes": ["coordinator-scan.sh"], "op": "add", "transport": "REST"},
         "agent/done": {"island_writes": ["coordinator-scan.sh"], "op": "add", "transport": "REST"},
         "agent/error": {"island_writes": ["coordinator-scan.sh", "review-reflex.sh"], "op": "add+remove", "transport": "REST"},
