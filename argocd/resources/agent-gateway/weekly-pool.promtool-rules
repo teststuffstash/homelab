@@ -1,0 +1,25 @@
+# The `agent-gateway-weekly-pool` group, lifted VERBATIM out of prometheusrule.yaml (comments
+# stripped — the manifest is their one home) — the rules file weekly-pool.promtool-test loads.
+# Not a manifest: `promtool test rules` needs upstream-format rules (top-level `groups:`), and a
+# PrometheusRule keeps them under `.spec`. Named .promtool-rules rather than .yaml because
+# manifest-lint kubeconforms every *.yaml under argocd/resources.
+#
+# DRIFT-PINNED by prometheus-rules-lint (expr + for per alert name, both directions). RE-COPY AFTER EVERY EXPR EDIT, then re-attach this header:
+#
+#   yq -o=json '{"groups":[{"name":"agent-gateway-weekly-pool","rules":[.spec.groups[] | select(.name == "agent-gateway-weekly-pool") | .rules[]]}]}' argocd/resources/agent-gateway/prometheusrule.yaml | yq -P '.'
+groups:
+  - name: agent-gateway-weekly-pool
+    rules:
+      - alert: GatewayWeeklyPoolLow
+        expr: |
+          (max(max_over_time(gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}[6m])) > 0.90)
+          and
+          ((max(max_over_time(gateway_subscription_reset_seconds{job="agent-gateway",rail="anthropic",window="7d"}[6m])) - time()) > 86400)
+        for: 30m
+        labels:
+          severity: warning
+          triage: none
+          rail: anthropic
+        annotations:
+          summary: The Claude subscription weekly pool is above 90 % with more than a day to its reset
+          description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads {{ $value | humanizePercentage }} (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
