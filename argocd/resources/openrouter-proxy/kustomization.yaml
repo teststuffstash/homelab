@@ -6,11 +6,8 @@ kind: Kustomization
 namespace: agent-egress
 
 resources:
-  - namespace.yaml
   - rbac.yaml
   - pvc.yaml
-  - openrouterkey.yaml
-  - externalsecret.yaml
   - ingest-token.yaml
   - deployment.yaml
   - service.yaml

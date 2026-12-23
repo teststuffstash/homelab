@@ -30,7 +30,7 @@ What this island adds, by rule:
   The specs reviewer reads this root: homelab's claim lists it under `extraSpecs` (#3379), a rows
   review with no tests root declared and no evidence — an unproven row carries its `🚧 WIP` / `⚑ gap` mark.
 - **Rule 3 (IDs):** the prefix is `LAUNCH-`; areas are `DISPATCH`, `PREFLIGHT`, `ADMIT`, `POD`,
-  `BUNDLE`, `CARD`, `OUTCOME`, `BUDGET`.
+  `BUNDLE`, `CARD`, `OUTCOME`, `BUDGET`, `SWITCH`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/launch/tests/` (run by
   `islands/launch/scripts/ci.sh`, gated at the worker's `pr-open` through `diff-ci` and in required
   `ci` (#3391)). A labelled case is one row of a page's table, run over the
@@ -96,7 +96,7 @@ Legend: …
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
 spine) → [dispatch.md](dispatch.md) (what the scan calls) → [admission.md](admission.md) (what the
 launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [context.md](context.md) (what
-the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) ·
+the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins |
@@ -110,8 +110,11 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe) | dispatch | `task/<class>` selects the recipe; the recipe must parse; the card is spliced at its marker |
 | [LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper) | admission | `gw_admit` / `gw_admit_lane`: the return-code vocabulary and the `GW_*` outputs |
 | [LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound) | admission | a bound dispatch is checked before use; an unusable one is released, never dispatched |
-| [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) | admission | the launcher's admission: the knob, the bind, the refusals, the already-riding report, the fallback exit · ⚑ gap: platform only |
+| [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) | admission | the launcher's admission: the knob, the bind, the refusals, the already-riding report, the fallback exit · ⚑ gap: the /sessions set only |
 | [LAUNCH-ADMIT-NO-MODEL](admission.md#launch-admit-no-model) | admission | the launcher names no model and holds no latch · ⚑ gap: the old self-routing path, counted |
+| [LAUNCH-SWITCH-SELECT](switch-over.md#launch-switch-select) | switch-over | which admission a launcher runs, and what it hands back |
+| [LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow) | switch-over | the island's admission run beside the old one, sending nothing |
+| [LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report) | switch-over | the three Pushgateway groups |
 | [LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity) | pod | the pod's name is the bind's name; (task, round) is the idempotency key |
 | [LAUNCH-POD-ENV-PULL](pod.md#launch-pod-env-pull) | pod | a gateway ride's pod carries a pull URL, the keys and a projected token — no credential |
 | [LAUNCH-POD-CRED](pod.md#launch-pod-cred) | pod | which credential (or reference) each ride shape carries |

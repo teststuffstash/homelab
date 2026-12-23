@@ -27,7 +27,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
 | [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) strongest first, by the derivation's score; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
-| [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
+| [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1), `held` (a re-admission whose earlier session's bound pod is live or unknown, or that is bound, unpulled and under 300 s old) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
 | [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks and readings shared across replicas and kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
 | [GW-SESSIONS-TOKEN](#gw-sessions-token) | `POST /sessions`, `GET /sessions/{id}` | `post.output.dispatch.session`, `get.output` | `session-not-found` | v0 |
@@ -206,7 +206,7 @@ that speaks that cell's dialect. An explicit `rail` the role is allowed is taken
 later in the list, as an override (logged as one: unverified — no row reads the line). An explicit
 `prefer: strongest` walks each rail's tier list strongest first, by the derivation's score on the role's axis ([§A role's score axis](#a-roles-score-axis)), instead of from its head
 ([§The preferred end of the list](#the-preferred-end-of-the-list)). `defer` is HTTP 200 — a normal answer the caller
-polls after `retry_after_s`; only a malformed body or a transient credential fault is an HTTP
+polls after `retry_after_s`; only a malformed body, a transient credential fault or a held re-admission (409 `held`, [GW-SESSIONS-RETRY](#gw-sessions-retry)) is an HTTP
 error. ⚖ The gateway admits on count, capacity, strikes and credential: no labels, no urgency, no
 budget class — the rest of the ADR-096 ladder is a gap, rendered as rows, not omitted. The
 transport facts the gateway sees FIRST-HAND (a 429, a 401/403, a stream's end) are its own and are
@@ -355,9 +355,8 @@ explicit `harness` keeps its meaning above: it filters CELLS — a cell it canno
 `harness` × `rail` pair none of whose tier cells speak it is a 400 `harness-rail-mismatch`; an
 explicit `rail` without a harness takes the picked cell's.
 
-**World: [policy-codex](../worlds/README.md#policy-worlds)** — roles shaped as the 2026-10-23 ruling (every role lists
-`anthropic`, `opencode` and `codex`; codex `max_sessions` 2; the opencode standard list carries both
-dialect shapes, `deepseek-v4.1-flash` openai first, `claude-haiku-5-5` anthropic second; the `reviewer`'s tier is `heavy` and its harness `claude`, the `worker`'s tier is `standard` and its harness `opencode`; the `worker` walks `opencode`, `codex`, `anthropic`, `openrouter` in that order, the `reviewer` `anthropic`, `opencode`, `codex`) with codex
+**World: [policy-codex](../worlds/README.md#policy-worlds)** — roles shaped as the 2026-10-23 ruling (the `reviewer` walks `anthropic`, `opencode`, `codex`; the `worker` `opencode`, `codex`, `anthropic`, `openrouter`; the `prober` `anthropic`, `codex`; codex `max_sessions` 2; the opencode standard list carries both
+dialect shapes, `deepseek-v4.1-flash` openai first, `claude-haiku-5-5` anthropic second; the `reviewer`'s tier is `heavy` and its harness `claude`, the `worker`'s tier is `standard` and its harness `opencode`) with codex
 [headroom](../glossary.md#headroom) fresh at 20 % / 64 %; the task `homelab-2588-r1`. Legend: `active` = the active
 sessions per rail as `anthropic/opencode/codex`.
 
@@ -519,8 +518,8 @@ drops it; `not JSON` = the raw bytes `not json` under `content-type: application
 #### An explicit harness and rail pair
 
 An explicit `harness` × `rail` pair none of whose tier cells speak the harness is a 400
-`harness-rail-mismatch`, never a silent skip; a pair some cell does speak dispatches. `codex` with no
-allowed rail serving responses is a `defer` `role-rail-denied` (a walk with nothing to walk), while
+`harness-rail-mismatch`, never a silent skip; a pair some cell does speak dispatches. An explicit `harness` that no tier cell of any allowed rail speaks — `codex` with no
+allowed rail serving responses among them — is a `defer` `role-rail-denied` (a walk with nothing to walk), while
 `codex` against a named rail that does not serve responses is the 400. **World: [policy-default](../worlds/README.md#policy-worlds)**
 (no codex rail). Legend: `code?` = the error envelope's code; `decision?` / `reason?` = the 200
 answer's.
@@ -635,15 +634,12 @@ session of the same task, and a `clean` outcome on the same cell, model or harne
 
 `POST /sessions` carries **`attempt`** (default 1; below 1 is `400 malformed-body`; `GET /sessions/{id}` shows it): the consumer's automatic re-admission counter at
 this round. Strikes are keyed by TASK, not by attempt, so the exclusion holds however the attempt is
-counted. `attempt` is what makes a re-run **detectable**. ⚖ The same caller re-admitting the same
-(stack, task, round, attempt) for the same bound pod (both unbound counts as the same pod) while the
-earlier session is still **active** is a re-run of that admission: a killed pod's re-run, or a slot
-leaked by a SIGKILL (the 2026-10-17 experiment's probe left one active until its TTL). The earlier
-session is **superseded**: it is released, and its token is refused from then on (401 `session-released`). Then this
-admission proceeds. Never two live sessions for one attempt. Refusing would wedge the re-run until
-the TTL; answering the old session again cannot work, because an unbound session's token exists only
-as a hash. **What the gateway cannot detect:** a re-run that restarts at attempt 1 after the earlier
-session was released or expired. The experiment saw Argo re-run a review as a fresh round-0
+counted. `attempt` is what makes a re-run **detectable**. ⚖ The same caller re-admitting the same (stack, task, round, attempt) for the same bound pod (both unbound counts as the same pod) while the earlier session is still **active** is a **re-admission**. The caller alone cannot tell a re-run from a second, concurrent dispatcher of the same key: both review dispatchers admit as one ServiceAccount (PR #4525, 2026-12-14). So the earlier session's pod decides (operator ruling, homelab#4622):
+- a **bound** earlier session whose pod has pulled its env ([GW-SESSIONS-PULL](#gw-sessions-pull)) is checked with one `pods get`, as the reaper checks it ([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)). A pod that is **gone** — 404, `Succeeded` / `Failed`, or another uid under the same name — means a killed pod's re-run: the earlier session is **superseded**. A pod that runs is a live session, and a pod the API cannot answer for (5xx, unreachable, no Role) is treated the same ⚖ — an unknown is never a reap, and superseding a live session is the fault this rule removes: the admission is a **409 `held`**;
+- a **bound** earlier session not yet pulled is judged by its age: admitted **under 300 s** ago ⚖, it is a dispatcher that has not created its pod yet — **409 `held`**; 300 s old or older, it is a slot leaked before its pod pulled — **superseded**;
+- an **unbound** earlier session (dispatched without `bind`) is **superseded**, as before ⚖.
+
+**Superseded**: the earlier session is released (`release_reason: superseded`), and its token is refused from then on (401 `session-released`); then this admission proceeds. **409 `held`**: nothing is released and no session is minted — the key is being served, and waiting does not free it. **What the gateway cannot detect:** two first admissions of one key in flight at the same instant — the duplicate check and the session insert are separate steps, so both can be admitted; and a re-run that restarts at attempt 1 after the earlier session was released or expired. The experiment saw Argo re-run a review as a fresh round-0
 admission. It is admitted as new, but it meets the task's strikes all the same.
 The consumers' side: report the outcome before the DELETE, and on a strike re-admit at the SAME
 round with `attempt + 1`, at most 2 automatic attempts (`agents/agent-session.sh`,
@@ -693,7 +689,7 @@ model's own fault, not the cell's, so the twin — the same model under another 
 
 Legend: `strikes` as above, plus `a 429 cooled (openrouter, deepseek/deepseek-v4-flash)` = a worker
 standard ride on openrouter answered 429, so the light list's first cell is cooled, and `…; opencode at
-its 3` = the opencode rail at its cap; `(absent)` = the defer carries no `retry_after_s` at all; `T`
+its 3` = the opencode rail at its cap, which defers `rail-capacity` and frees after the policy's `defer_retry_s`, 60 s; the prober walks `anthropic` alone at tier `light` (`claude/haiku`), the reviewer `anthropic`, then `opencode`, at tier `heavy`; `(absent)` = the defer carries no `retry_after_s` at all; `T`
 is the task of every row.
 
 **World:** [policy-default](../worlds/README.md#policy-worlds); after the `·`, the fake upstream's behaviour ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)). The prober walks `anthropic` alone, on the light tier, `claude/haiku`; the reviewer walks `anthropic`, then `opencode`; a rail at its cap defers `rail-capacity`, `retry_after_s` = the policy's `defer_retry_s`, 60.
@@ -723,8 +719,8 @@ walking its other-dialect cells while `opencode` is struck — its Claude-dialec
 `claude`. With an explicit `harness` that is not struck, the struck harness's own cells stay
 admissible to it: the strike names no model and no cell.
 
-**World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 %; the
-worker task `homelab-2867-r1`, round 1, whose rails are `opencode`, `codex`, `anthropic`, `openrouter` on the standard tier (harness `opencode` by policy), whose attempt 1 rode (opencode, `opencode-go/deepseek-v4.1-flash`)
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 %; the worker walks `opencode`, `codex`, `anthropic`, `openrouter` at tier `standard` (opencode's list `[opencode-go/deepseek-v4.1-flash, opencode-go/claude-haiku-5-5]`, the first openai, the second anthropic) with harness `opencode`; no rail holds a session; the
+worker task `homelab-2867-r1`, round 1, whose attempt 1 rode (opencode, `opencode-go/deepseek-v4.1-flash`)
 on the `opencode` harness. Legend: `strikes` = what that attempt reported (`harness-fault on harness
 opencode`; `…, then clean on attempt 2's opencode session` = attempt 2, admitted before the strike on
 the same harness, standard tier, then reported `clean`); `harness` = the body's, `(policy)` when absent.
@@ -740,7 +736,7 @@ the same harness, standard tier, then reported `clean`); `harness` = the body's,
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**; `T` = the reviewer task `specs-review homelab#2700`,
 round 0, unbound and with no caller token (`observe`) unless the sequence binds it; the reviewer walks `anthropic` (heavy list `[claude/sonnet, claude/opus]`), then `opencode`. Legend: `sequence`
-= the admissions in order; `result?` = what the rows and the data plane show afterwards.
+= the admissions in order; `result?` = what the rows and the data plane show afterwards. `bound to fixer-1` = admitted with `bind: platform-agents/agentstack-worker/fixer-1`; `fixer-1 pulls` = fixer-1 pulls the first session's env, its TokenReview naming pod `fixer-1`, uid `uid-1`; `fixer-1: <answer>` = the pods API's answer for fixer-1 at the second admission (`running, uid-1`, `running, uid-2`, `404`, `phase Failed`, `phase Succeeded`, `unknown (5xx / unreachable / no Role)` — the pods API answers 5xx or 403, or does not answer); `never pulled` = no pull made; `+n s` = the second admission's clock, n seconds after the first admission (the world's `session_ttl_s` is 14400, so the first is still active); `409 held` = the second admission's answer, HTTP 409 with error code `held`, no session minted; `superseded` = released with `release_reason: superseded`.
 
 | description | world | sequence | result? |
 |---|---|---|---|
@@ -749,6 +745,14 @@ round 0, unbound and with no caller token (`observe`) unless the sequence binds 
 | a re-admission of the same attempt supersedes the active one ⚖ | policy-default | admit T attempt 1 twice (the same caller, unbound) | the first released, its token 401 session-released; the second active |
 | the next attempt does not supersede | policy-default | admit T attempt 1, then attempt 2 | both active |
 | another pod's same attempt is not superseded | policy-default | admit T attempt 1 bound to fixer-1, then bound to fixer-2 | both active |
+| a re-admission while the bound pod runs is held ⚖ | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: running, uid-1; +400 s admit T attempt 1 bound to fixer-1 again | the second 409 held; the first active |
+| a re-admission whose bound pod is gone supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: 404; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a re-admission whose bound pod is terminal supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: phase Failed; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a re-admission whose bound pod Succeeded supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: phase Succeeded; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a re-admission whose pod was re-created under the same name supersedes | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: running, uid-2; +10 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
+| a pod the API cannot answer for holds the key ⚖ | policy-default | admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: unknown (5xx / unreachable / no Role); +400 s admit T attempt 1 bound to fixer-1 again | the second 409 held; the first active |
+| an unpulled bound session under 300 s old holds the key ⚖ | policy-default | admit T attempt 1 bound to fixer-1, never pulled; +299 s admit T attempt 1 bound to fixer-1 again | the second 409 held; the first active |
+| an unpulled bound session 300 s old is superseded ⚖ | policy-default | admit T attempt 1 bound to fixer-1, never pulled; fixer-1: running, uid-1; +300 s admit T attempt 1 bound to fixer-1 again | the first superseded; the second active |
 | a re-run that restarts at attempt 1 still meets the task's strikes ⚖ | policy-default | attempt 1 struck no-verdict on claude/sonnet and released; admit T attempt 1 again | dispatch claude/opus |
 
 #### Named gaps — retry
@@ -932,7 +936,7 @@ The reviewer's body with `rail: anthropic`; its heavy list is `claude/sonnet`, t
 
 The reviewer's body with `rail: anthropic`. Legend: `arrange` = the rides before the ask and what the
 fake answered them (`upstream-429` sends `retry-after: 30`; `no retry-after` = `upstream-429-no-header`;
-`the same session → 200` = that session's next request answered 200); `then` = seconds that pass.
+`the same session → 200` = that session's next request answered 200); `then` = seconds that pass (`—` = none).
 
 | description | world | arrange | then | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|
@@ -961,7 +965,7 @@ Legend: `arrange` = the rides before the ask and what the fake answered them (`�
 `upstream-429-reset`, OpenRouter's shape: `x-ratelimit-reset` in epoch milliseconds, no `retry-after`;
 `the same, plus retry-after: 30` = both headers; `no header` = `upstream-429-no-header`; `the same
 session → 200` = that session's next request answered 200; `(the heavy cell)` = the researcher's
-heavy tier on openrouter); `then` = seconds that pass; `role` / `rail` / `tier` = the body's.
+heavy tier on openrouter); `then` = seconds that pass (`—` = none); `role` / `rail` / `tier` = the body's.
 A worker on openrouter rides the standard tier's `deepseek/deepseek-v4-flash`; its heavy tier is
 `deepseek/deepseek-v4.1-flash`.
 
@@ -981,8 +985,8 @@ A worker on openrouter rides the standard tier's `deepseek/deepseek-v4-flash`; i
 Legend: `arrange` = one ride answered an upstream 401 (`upstream-401`, or the Go vendor's
 `upstream-401-key-expired`) or OpenRouter's harness-gate 403 (`upstream-403-refused`), with what the
 Secret source then holds (`oracle's key differs` = the oracle stack's OpenRouter Secret holds its own
-value; `the Secret then holds a new key` = the platform key is rotated); `then` = seconds that pass
-(`+301 s (the ref cache)` = past [GW-CRED-RESOLVE](#gw-cred-resolve)'s 300 s positive TTL);
+value; `the Secret then holds a new key` = the platform key is rotated); `then` = seconds that pass (`—` = none;
+`+301 s (the ref cache)` = past [GW-CRED-RESOLVE](#gw-cred-resolve)'s 300 s positive TTL);
 `stack` / `role` / `rail` = the body's.
 
 | description | world | arrange | then | stack | role | rail | decision? | rail? | reason? | retry_after_s? |
@@ -998,7 +1002,7 @@ value; `the Secret then holds a new key` = the platform key is rotated); `then` 
 
 The probe pass is the app's background loop. `policy-default`'s opencode probe is `POST
 /v1/chat/completions` (1 token, backoff `[60, 3600]`); anthropic declares none (hold 900 s). Legend:
-`arrange` as above (`upstream-403-edge` = the upstream answers 403 `text/plain` `error code: 1010`, an edge's refusal that names no credential reason); `then` = seconds that pass before the probe pass; `probe_answers` = what the
+`arrange` as above (`upstream-403-edge` = the upstream answers 403 `text/plain` `error code: 1010`, an edge's refusal that names no credential reason); `then` = seconds that pass before the probe pass (`—` = none); `probe_answers` = what the
 upstream answers the probe (`—` = no pass runs); `probes_sent?` = the probes the pass sent (`—` = no pass ran).
 
 | description | world | arrange | then | role | rail | probe_answers | probes_sent? | decision? | rail? | reason? | retry_after_s? |
@@ -1022,7 +1026,7 @@ $80, thresholds $12.80 / $32 / $64. A reviewer ride (or a worker's `tier: heavy`
 0.50 / 2.50 / 0.05 / 0.625, no peak row, $15 a month → 5h threshold $2.40. Legend: `ride` = the
 arranged ride's role and the usage its answer carried (`in` / `out` / `cache_read` / `cache_write`,
 `M` = 10⁶, `K` = 10³); `at` = when it rode (`T0` = a peak hour, `T0 + 2 h` = off-peak); `then` =
-seconds that pass before the ask; `rail` / `tier` = the body's, a worker's (the asking role in every
+seconds that pass before the ask (`—` = none); `rail` / `tier` = the body's, a worker's (the asking role in every
 row, whichever role the arranged ride had). The draws: 30M in + 3.2M out at
 peak = $12.84 (≥ $12.80), 3.1M out = $12.72, off-peak = $6.42; 1000M cache_read = $6.00 (not the
 input rate's $300); 1000M cache_write = $0; haiku 4M in + 0.2M out = $2.50 at the tier row (≥ $2.40;
@@ -1058,7 +1062,7 @@ T0 + 2518200.
 
 The worker's body. Legend: `refresh` = the world's Go catalog refreshed against the fake vendor before the ask
 (`catalog-retired` = the catalog, models.dev, without `deepseek-v4.1-flash` — §F3 replayed;
-`docs-retired` = the limits answer without `claude-haiku-5-5`'s row; `none (a fresh store)` = no
+`docs-retired` = the limits answer without `claude-haiku-5-5`'s row; `none (a fresh store)` = the world's seeded Go catalog left out: no
 snapshot exists and no refresh has run); `retry_after_s?` = the next scheduled refresh, 21600 s
 after the one just run, or `defer_retry_s` (60) when none is scheduled yet (or the scheduled one is already due).
 
@@ -1395,9 +1399,11 @@ same strip `agents/agent-session.sh` performs today. `context_tokens` is the har
 launcher hands the CLI: on the Go rail it is the Go catalog's `context` for the wire model (models.dev's
 `limit.context` under the console's overlay — [GW-CATALOG-GO](catalog.md#gw-catalog-go) ruling 5: the
 vendor's fact lives in the snapshot, and a policy `context_tokens` entry for an `opencode-go/*` model
-refuses the load, so a stale hand copy can never shadow the catalog); on every other rail it is the
+refuses the load, naming `context_tokens`, so a stale hand copy can never shadow the catalog); on every other rail it is the
 policy's declared per-model window (the openrouter rail has no catalog context yet). `null` is "no
 catalog row" / "not declared", never a guess.
+
+In `policy-default` the worker's rails are `[opencode, openrouter]` at tier `standard`, the reviewer's `[anthropic, opencode]` at tier `heavy`; a tier that names a list takes its head. The tiers read here: anthropic heavy `[claude/sonnet, claude/opus]`; opencode standard `opencode-go/deepseek-v4.1-flash`, heavy `opencode-go/claude-haiku-5-5`; openrouter standard `deepseek/deepseek-v4-flash`, heavy `deepseek/deepseek-v4.1-flash`. opencode names the model `gateway/<bare id>` (its provider key is `gateway`).
 
 **`codex`** ([world](../glossary.md#world) `policy-codex`; the deployed rail lit 2026-10-22, every role lists it since 2026-10-23): the pinned CLI reads its provider from
 config, not from env — observed with codex-cli 0.161.0 (`experiments/codex-rail/compat.py`):
@@ -1410,7 +1416,7 @@ only var the CLI itself reads is the `env_key` one, the token. The compat harnes
 that block from a real dispatch answer; its run is recorded under [§Evidence outside CI](#evidence-outside-ci).
 
 Legend, every env table: `value?` = the var's value in the dispatch's `env` (`the session token` = equal
-to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway; this gateway is `http://agent-gateway.agent-egress.svc.cluster.local:8080`, its anthropic base `…:8080/anthropic`, its openai-dialect base `…:8080/openai/v1`.
+to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway, its anthropic base `…:8080/anthropic`, its openai-dialect base `…:8080/openai/v1`.
 
 #### The claude env
 
@@ -1461,6 +1467,8 @@ A prober with `harness: codex`, on fresh headroom.
 
 Legend: `present?` = the env's keys, in order; `absent?` = names and prefixes (`X_*`) no key matches.
 
+The env's keys are written in this order: claude `ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL`; goose `OPENAI_BASE_URL, OPENAI_API_KEY, GOOSE_PROVIDER, GOOSE_MODEL`; codex `OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL`.
+
 | description | world | harness | present? | absent? |
 |---|---|---|---|---|
 | claude's env is exactly three vars | policy-default | claude | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL | ANTHROPIC_API_KEY, OPENAI_*, OPENROUTER_* |
@@ -1480,6 +1488,8 @@ patterns would catch. Legend: `credential_shaped_values?` = how many values are 
 | no env value is a real key | policy-default | claude, claude on Go, opencode, goose | 0 |
 
 #### context_tokens
+
+`policy-default` declares `context_tokens` for `deepseek/deepseek-v4.1-flash` (163840) and for no other model; its Go catalog gives `deepseek-v4.1-flash` a `context` of 1000000. An opencode-rail admission whose wire model has no Go catalog row defers with reason `not-in-catalog`.
 
 Legend: `world` `policy-default · catalog-retired` = the Go catalog refreshed against the fake vendor
 without `deepseek-v4.1-flash`; `context_tokens?` = the dispatch's, or the catalog read for the wire
@@ -1580,6 +1590,7 @@ that audience, names the user `system:serviceaccount:<bind.namespace>:<bind.serv
 and — when the bind names a pod — carries the extra `authentication.kubernetes.io/pod-name`
 equal to exactly that pod. Then it **mints the token** (GW-SESSIONS-TOKEN's shape; only the
 sha256 is stored) and answers `{id, expires_at, env}`, the `env` exactly GW-SESSIONS-ENV's.
+The minted token rides the data plane as any session token: each request is counted on the row's `requests`.
 The checks run in a fixed order — the id (404 `session-not-found`), the identity (403
 `pull-identity-refused`; a review the API cannot answer is 503 `tokenreview-transient`,
 retriable — also when the API refuses the GATEWAY's review with 401/403 ⚖: that is the gateway's own
@@ -1605,6 +1616,7 @@ so a codex harness can point that command at this endpoint after its initial ful
 
 Legend, this rule: `platform-agents/agentstack-worker/fixer-1` = `bind: {namespace: platform-agents,
 serviceaccount: agentstack-worker, pod: fixer-1}`; `«id»` = the session's id.
+`http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway (`…` in a cell). In `policy-default` the env GW-SESSIONS-ENV hands over is, in order: worker · opencode (rail opencode) `OPENCODE_CONFIG_CONTENT` (`baseURL` `…/openai/v1`, `model` `gateway/deepseek-v4.1-flash`); reviewer · claude (rail anthropic) `ANTHROPIC_BASE_URL` `…/anthropic`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` `sonnet`; worker · goose · openrouter `OPENAI_BASE_URL` `…/openai/v1`, `OPENAI_API_KEY`, `GOOSE_PROVIDER` `openai`, `GOOSE_MODEL` `deepseek/deepseek-v4-flash`.
 
 #### The bound answer
 
@@ -1718,7 +1730,7 @@ answering the bound identity for the pod's token and `pod-name fixer-2` for a se
 
 | description | world | sequence | status? | code? |
 |---|---|---|---|---|
-| a second pull by the same pod is refused ⚖ | policy-default · upstream-ok | pull, pull again (the same identity) | 409 | env-already-delivered |
+| a second pull by the same pod is refused ⚖ | policy-default | pull, pull again (the same identity) | 409 | env-already-delivered |
 | a second pull by another pod is refused by identity first ⚖ | policy-default | pull, then a pull whose token reviews as pod-name fixer-2 | 403 | pull-identity-refused |
 | a released session is refused as the data plane refuses it | policy-default | DELETE, then pull | 401 | session-released |
 | an expired session is refused as the data plane refuses it | policy-default | the clock past expires_at, then pull | 401 | session-expired |
@@ -1814,7 +1826,7 @@ row says otherwise); the pass is the reaper's, the app's background loop in prod
 #### The reaper pass
 
 Legend: `session` = how it was admitted (`bound, pulled by fixer-1` = bound to `platform-agents/agentstack-worker/fixer-1`
-and pulled by a token the TokenReview names pod `fixer-1`, uid `uid-1`; `unbound, the caller's token
+and pulled by a token the TokenReview names pod `fixer-1`, uid `uid-1`; `bound, never pulled` = bound to `platform-agents/agentstack-worker/fixer-1`, no pull made; `unbound, the caller's token
 pod-bound to specs-review-tick` = admitted by the specs reviewer with a token naming that pod, uid
 `uid-c`; `minted` = a caller token with no pod extra); `pods_api` = the pods API's answer for that pod
 (`—` = no pod to ask for); `calls?` = the pods API calls the pass made; `bound, never pulled` = bound to `platform-agents/agentstack-worker/fixer-1`, no pull yet.
@@ -1886,7 +1898,7 @@ flowchart LR
 `GET /sessions/{id}`, `DELETE /sessions/{id}` and `GET /sessions?task=` carries **`Authorization:
 Bearer <the caller's projected ServiceAccount token>`**, audience **`agent-gateway`**. The gateway reviews it through the
 **same** TokenReview path as [the env pull](#gw-sessions-pull) (`TokenReviewer`, `spec.audiences:
-[agent-gateway]`, one implementation, the review sent with the gateway's own ServiceAccount token) and reads the reviewed username,
+[agent-gateway]`, one implementation, one review per call, sent with the gateway's own ServiceAccount token) and reads the reviewed username,
 `system:serviceaccount:<ns>:<sa>`, as the caller. The policy's **`callers`** map, keyed by that
 username, says what the caller may ask for: its admissions' `stacks` and `roles`, and the
 `bind_namespaces` a [`bind`](../glossary.md#bind) may name. Exact values only, every key required, a
@@ -1898,7 +1910,7 @@ owner to check against: any listed caller may read it and may release it. The en
 GW-SESSIONS-PULL checks against the bind; a bound pod absent from `callers` pulls 200 `{id, expires_at, env}`.
 
 **`GET /sessions?task=<exact task key>`** (route `list`, FU-270 (b)) is the [judge](../glossary.md#judge)'s
-lookup: `{"sessions": [<the GET /sessions/{id} row, `outcome` included>…]}`, ordered by
+lookup: `{"sessions": [<the GET /sessions/{id} row — `caller`, `state` (`active` | `released` | `expired`), `bind` and `outcome` included>…]}`, ordered by
 `created_at`, released and expired sessions INCLUDED — a judge reads a verdict's fate after
 release ([GW-SESSIONS-OUTCOME](#gw-sessions-outcome)). A missing or empty `task` is 400
 `malformed-body`. ⚖ Visibility is GET's owner rule, never a refusal: a caller whose entry says
@@ -2124,6 +2136,8 @@ deploy-revert chain's judge step (`agents/coordinator/deploy-revert-argo.yaml`, 
 
 #### What the log says
 
+A dispatch's log line names its caller as `caller=<username>`, never the presented token.
+
 Legend: `lines?` = how many log lines of the call name the route (`—` = not counted); `holds?` = a
 fragment some log line of the call holds; `never_holds?` = a value no line holds (`—` in `never_holds?` = none named).
 
@@ -2169,12 +2183,12 @@ class again is a replay (200, `replay: true`, nothing new stored); a different c
 reporter is 409 `outcome-conflict`; a judge's outcome is another reporter's and supersedes on
 `GET` (`outcome` = the latest). The checks run in a fixed order: the caller (401 `caller-unauthenticated` / 403 / 503), the
 id (404 `session-not-found`), owner or judge (403 `caller-not-owner`), the body (400), a judge-only class (403 `outcome-judge-only`), the
-window (409 `outcome-window-closed`), the reporter's earlier class (409 `outcome-conflict`). A body that is not `{class, subclass?, evidence?}` — no `class`, or a key outside the three — is 400 `malformed-body`. `evidence` is any JSON of at most 4096 bytes — a larger one is 400 `malformed-body` — and an `evidence` or `subclass` value a [GW-REDACT](#gw-redact) pattern matches is 400 `outcome-evidence-refused`, never stored.
+window (409 `outcome-window-closed`), the reporter's earlier class (409 `outcome-conflict`). A body that is not `{class, subclass?, evidence?}` — no `class`, or a key outside the three — is 400 `malformed-body`. `evidence` is any JSON of at most 4096 bytes — a larger one is 400 `malformed-body` — and an `evidence` or `subclass` value a [GW-REDACT](#gw-redact) pattern matches (a bearer value, `gws_…`, `sk-ant-oat…`, `sk-or-v1-…`, a JWT) is 400 `outcome-evidence-refused`, never stored.
 
 **Rounds ≠ strikes** ([model-routing.md §The design's three rules](../../../docs/agents/model-routing.md#the-designs-three-rules)):
 a logic failure, a reviewer's `CHANGES_REQUESTED` or CI red on the change, is a ROUND, owned by
 the consumer's round counter. It is **no class here**, and saying one is 400
-`outcome-class-unknown`. An infra or serving failure is a [STRIKE](../glossary.md#strike).
+`outcome-class-unknown`. An infra or serving failure is a [STRIKE](../glossary.md#strike). A `class` outside the vocabulary — a round's name included — is 400 `outcome-class-unknown`.
 
 #### The vocabulary — one home
 
@@ -2379,7 +2393,7 @@ unreachable — nothing is known about the ref). Resolved values are cached 300 
 Per rail: `anthropic` → `stacks.<stack>.anthropic_ref`, key `AUTH_TOKEN`; `openrouter` →
 `stacks.<stack>.openrouter_ref`, key `OPENROUTER_API_KEY`; `opencode` → the gateway's **own**
 mounted Secret (`agent-egress/opencode-go-key`, key `api-key`, env `OPENCODE_GO_API_KEY`) — no
-kube read, no per-stack ref. The precedent is the old proxy's `_resolve_ref` (homelab#1004
+kube read, no per-stack ref; an empty mount (`OPENCODE_GO_API_KEY` unset) is a definitive miss. The precedent is the old proxy's `_resolve_ref` (homelab#1004
 negative TTL, homelab#1620 transient class); RBAC is a Role per loop namespace granting `get`
 on secrets to the gateway SA. A definitive miss skips the rail on admission (`defer
 credential-unresolved` when it was the last) and refuses the data plane 401 `credential-unresolved`;
@@ -2460,7 +2474,7 @@ returned); `never_logged?` = fragments separated by `, `, none of which appears 
 | an upstream 401 body is summarised, not copied | policy-default · upstream-401 | upstream-401 on openrouter | upstream-auth openrouter 401 | LEAK, sk-ant-oat, invalid x-api-key |
 | a bad inbound header is logged by shape | policy-default | POST /openai/v1/chat/completions with Authorization: Bearer notatoken | session-unknown | notatoken |
 | a dispatch line names the session id, never the token | policy-default | POST /sessions | id=… | gws_ |
-| a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
+| a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
 | a refused pull never logs the presented token | policy-default | a pull whose token reviews as another ServiceAccount | pull-identity-refused | eyJ |
 
 <details markdown="1"><summary>Evidence — latest run</summary>

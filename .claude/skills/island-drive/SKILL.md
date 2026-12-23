@@ -106,6 +106,8 @@ A drive sitting is three background subagents, and the main thread reads only th
 2. **The two lenses**, in parallel, once the sitting returns `## Review units`: one subagent per
    `unit:` line on `intake-review-unit.md`, one per `rows:` line on `intake-review-rows.md`, each
    writing a findings file in the scratchpad. Never the sitting's own agent.
+   The rows lens's `process/` and `masked/<n>.md` come from `devbox run -- bash
+   .claude/skills/island-drive/prep-rows.sh <dir> <issue>…`, run before the lens starts.
 3. **The repair pass** — SendMessage to the SAME sitting agent with both findings paths: answer
    every finding by id, post the `intake: review` comment, then the labels, then the outcome
    comment; read the labels back.

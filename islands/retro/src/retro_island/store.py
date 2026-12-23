@@ -1,4 +1,4 @@
-"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)` and `put(key, value)` over the
+"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)` and `put(key, value)` and `publications(series)` over the
 bucket (`BucketStore`) and over a directory (`DirStore`).
 
 A key nobody wrote reads as the default (a first run); any other failure raises `StoreError`, so a fault never
@@ -70,6 +70,20 @@ class BucketStore:
             raise StoreError(f"read of {obj} failed ({code}): {err}")
         return _parse(out or "", obj)
 
+    def publications(self, series: str) -> list[str]:
+        """The keys `<series>/runs/<until>/publication.json` the bucket holds, in ascending order."""
+        pattern = f"{self.prefix}{series}/runs/*/publication.json"
+        answer = self.run(["ls", pattern], "reader")
+        if answer is None:
+            raise StoreError(f"list of {pattern} gave no answer")
+        code, out, err = answer
+        if code != 0:
+            if "no object found" in (err or ""):
+                return []
+            raise StoreError(f"list of {pattern} failed ({code}): {err}")
+        runs = f"{series}/runs/"
+        return sorted(runs + line.split()[-1] for line in (out or "").splitlines() if line.strip())
+
     def put(self, key: str, value) -> None:
         obj = self.prefix + key
         try:
@@ -99,6 +113,14 @@ class DirStore:
         except (OSError, UnicodeDecodeError) as e:
             raise StoreError(f"read of {p} failed: {e}") from e
         return _parse(text, str(p))
+
+    def publications(self, series: str) -> list[str]:
+        """The keys `<series>/runs/<until>/publication.json` the directory holds, in ascending order."""
+        try:
+            found = (self.root / series / "runs").glob("*/publication.json")
+            return sorted(p.relative_to(self.root).as_posix() for p in found if p.is_file())
+        except OSError as e:
+            raise StoreError(f"list of {self.root / series} failed: {e}") from e
 
     def put(self, key: str, value) -> None:
         p = self.root / key

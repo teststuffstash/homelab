@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/switch-over.schema.json",
+  "$comment": "MACHINE half of the switch-over (switch-over.md is the human half): the three functions of islands/launch/bin/member.sh, the variables they read, and the three Pushgateway groups. The gw_admit argv is admission.schema.json's, never re-declared here.",
+  "x-interface": "switch-over",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "x-requirements": {
+    "/properties/impl": ["LAUNCH-SWITCH-SELECT"],
+    "/properties/admit": ["LAUNCH-SWITCH-SELECT"],
+    "/properties/flag": ["LAUNCH-SWITCH-SELECT"],
+    "/properties/shadow": ["LAUNCH-SWITCH-SHADOW"],
+    "/properties/launch_island_member": ["LAUNCH-SWITCH-REPORT"],
+    "/properties/launch_island_shadow": ["LAUNCH-SWITCH-REPORT"],
+    "/properties/test_variables": ["LAUNCH-SWITCH-REPORT"]
+  },
+  "$defs": {
+    "gauge": {
+      "type": "object",
+      "required": ["type", "value"],
+      "properties": {
+        "type": {"const": "gauge"},
+        "labels": {"type": "array", "items": {"type": "string"}},
+        "value": {"type": "string"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["grouping", "metrics"],
+      "properties": {
+        "grouping": {"type": "string"},
+        "metrics": {"type": "object", "additionalProperties": {"$ref": "#/$defs/gauge"}}
+      }
+    },
+    "gw_argv": {"description": "the argv of the call, as gw_admit takes it (admission.schema.json gw_admit.args)", "type": "array", "items": {"type": "string"}}
+  },
+  "properties": {
+    "impl": {
+      "description": "launch_island_impl <gw_admit argv…>: prints which admission answers the call",
+      "type": "object",
+      "properties": {
+        "arguments": {"$ref": "#/$defs/gw_argv"},
+        "prints": {"enum": ["new", "old"]},
+        "rc": {"enum": [0]}
+      }
+    },
+    "admit": {
+      "description": "launch_island_admit <gw_admit argv…>: the island's admission, with the python3 on PATH; sets every GW_* output in the caller's shell (empty when not given)",
+      "type": "object",
+      "properties": {
+        "arguments": {"$ref": "#/$defs/gw_argv"},
+        "rc": {
+          "enum": [0, 1, 2, 3],
+          "x-meaning": {"0": "dispatch — the caller owns the release", "1": "defer — the gateway's", "2": "refused before any request (no caller token included)", "3": "fail closed, including a process that ended without its verdict (GW_DEFER_REASON=island-member-failed)"}
+        },
+        "outputs": {
+          "const": ["GW_SESSION_ID", "GW_RAIL", "GW_HARNESS", "GW_MODEL", "GW_WIRE_MODEL", "GW_CONTEXT_TOKENS", "GW_EXPIRES_AT", "GW_ENV_KEYS", "GW_PULL_URL", "GW_PULL_PRELUDE", "GW_DEFER_REASON", "GW_RETRY_AFTER"]
+        }
+      }
+    },
+    "flag": {
+      "type": "object",
+      "properties": {
+        "LAUNCH_ISLAND_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/member.sh: LAUNCH_ISLAND_FALLBACK_DEFAULT=1); 0 selects the island's admission for a bound call, any other value the old one", "type": "string"},
+        "LAUNCH_ISLAND_SHADOW": {"description": "0 turns the shadow comparison off; any other value, or none, leaves it on", "type": "string"},
+        "AGENT_GATEWAY_URL": {"type": "string", "default": "http://agent-gateway.agent-egress.svc.cluster.local:8080"},
+        "AGENT_GATEWAY_CALLER_TOKEN_FILE": {"description": "read per request, never on argv", "type": "string", "default": "/var/run/secrets/agent-gateway/token"},
+        "AGENT_GATEWAY_CALLER_SA": {"description": "set (a jail canary): the old admission answers", "type": "string"}
+      }
+    },
+    "shadow": {
+      "description": "launch_island_shadow <rc> <request file> <http status> <reply file> <gw_admit argv…>: always returns 0; reads the old GW_* outputs from the caller's shell",
+      "type": "object",
+      "properties": {
+        "arguments": {"const": ["<rc>", "<request file>", "<http status>", "<reply file>", "<gw_admit argv…>"]},
+        "rc": {"enum": [0]},
+        "line": {"description": "stderr: launch-shadow: admit stack=<stack> role=<role> task=<task> result=<result>", "enum": ["match", "differs", "unreadable"]},
+        "fields": {"description": "in this order", "const": ["request", "rc", "GW_SESSION_ID", "GW_RAIL", "GW_HARNESS", "GW_MODEL", "GW_WIRE_MODEL", "GW_CONTEXT_TOKENS", "GW_ENV_KEYS", "GW_PULL_URL", "GW_DEFER_REASON", "GW_RETRY_AFTER"]},
+        "not_compared": {"const": ["GW_PULL_PRELUDE", "GW_EXPIRES_AT"]}
+      }
+    },
+    "launch_island_member": {
+      "$ref": "#/$defs/group",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/admit/stack/<stack>/role/<role>",
+          "metrics": {
+            "launch_island_member_last_run_timestamp_seconds": {"type": "gauge", "labels": ["impl"], "value": "unix time of the push"},
+            "launch_island_member_last_exit_code": {"type": "gauge", "labels": ["impl"], "value": "the admission's rc"},
+            "launch_island_member_erred": {"type": "gauge", "labels": ["impl"], "value": "1 for an island run with rc 2 or 3, else 0 (an old run is 0)"}
+          }
+        }
+      ]
+    },
+    "launch_island_shadow": {
+      "type": "object",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/admit-shadow/stack/<stack>/role/<role>",
+          "metrics": {
+            "launch_island_shadow_last_run_timestamp_seconds": {"type": "gauge", "value": "unix time of the push"},
+            "launch_island_shadow_differences": {"type": "gauge", "value": "the number of fields that differ"},
+            "launch_island_shadow_unreadable": {"type": "gauge", "value": "1 | 0"}
+          }
+        },
+        {
+          "grouping": "/metrics/job/launch_island_member/member/admit-shadow-miss/stack/<stack>/role/<role>",
+          "metrics": {
+            "launch_island_shadow_last_miss_timestamp_seconds": {"type": "gauge", "value": "unix time of a comparison that differed or was unreadable"}
+          }
+        }
+      ]
+    },
+    "test_variables": {
+      "type": "object",
+      "properties": {
+        "AGENT_PUSHGATEWAY_URL": {"description": "the Pushgateway; set and empty turns the report off; unset: the default in a pod, nothing outside one", "type": "string"},
+        "LAUNCH_ISLAND_PUSHGATEWAY_DEFAULT": {"type": "string", "default": "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"},
+        "LAUNCH_ISLAND_POD_NAMESPACE_FILE": {"description": "the file whose existence means 'in a pod'", "type": "string", "default": "/var/run/secrets/kubernetes.io/serviceaccount/namespace"}
+      }
+    }
+  }
+}

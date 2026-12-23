@@ -46,7 +46,7 @@ for _gw_k in $(printf '%s' "$AGENT_GATEWAY_ENV_KEYS" | tr ',' ' '); do
   export "$_gw_k=$_gw_v"
 done
 unset _gw_ans _gw_k _gw_v
-""".strip()
+""".strip() + "; "  # ends in a separator: a caller writes its command directly after it
 
 
 class TransportError(Exception):
@@ -105,6 +105,9 @@ def _parse_args(argv: list[str]) -> dict[str, Any]:
             given[name] = next(it)
         except StopIteration:
             raise _Refused(f"--{name} needs a value") from None
+    for name in ("tier", "harness", "rail", "canary"):
+        if name in given and not given[name]:
+            del given[name]  # an empty option is not given: a launcher passes its unset knobs as empty words
     for name in ("stack", "role", "task"):
         if not given.get(name):
             raise _Refused(f"--{name} is required")
@@ -124,6 +127,8 @@ def _parse_args(argv: list[str]) -> dict[str, Any]:
     unknown = [h for h in out["harnesses"] if h not in HARNESSES]
     if unknown:
         raise _Refused(f"--harnesses: unknown {', '.join(unknown)}")
+    if "harness" not in out and "harnesses" in given and len(out["harnesses"]) == 1:
+        out["harness"] = out["harnesses"][0]  # a caller that runs one harness asks for it
     return out
 
 
@@ -237,11 +242,13 @@ class GatewayAdmit:
         return self._dispatch(answer, a)
 
     def _fail(self, reason: str) -> Admission:
+        shown = reason.split(": {")[0] if reason.startswith("gateway-http ") else reason  # the envelope stays out of the line
         return Admission(3, {"GW_DEFER_REASON": reason, "GW_RETRY_AFTER": "?"},
-                         [f"→ gateway(sessions): fail closed — {reason.split(':')[0]}"])
+                         [f"→ gateway(sessions): defer — [{shown}] retry_after=?s — FAIL CLOSED, not dispatching."])
 
     def _defer(self, answer: dict[str, Any]) -> Admission:
-        reason, retry = str(answer.get("reason", "")), str(answer.get("retry_after_s", ""))
+        reason = str(answer.get("reason", ""))
+        retry = str(answer["retry_after_s"]) if "retry_after_s" in answer else "?"
         return Admission(1, {"GW_DEFER_REASON": reason, "GW_RETRY_AFTER": retry},
                          [f"→ gateway(sessions): defer — [{reason}] retry_after={retry}s"])
 
@@ -254,7 +261,7 @@ class GatewayAdmit:
         if failed:
             adm = self._fail("dispatch-unusable: " + ", ".join(failed))
             adm.outputs["GW_SESSION_ID"] = session_id
-            adm.stderr.append("→ gateway(sessions): dispatch unusable, FAIL CLOSED, releasing and not dispatching.")
+            adm.stderr[-1] = adm.stderr[-1].replace("FAIL CLOSED, not dispatching.", "FAIL CLOSED, releasing and not dispatching.")
             self.release(adm)
             adm.outputs.pop("GW_SESSION_ID")
             return adm
@@ -286,7 +293,7 @@ class GatewayAdmit:
                 self.release(adm)
                 adm.outputs.pop("GW_SESSION_ID")
                 return adm
-        return Admission(0, out, [f"→ gateway(sessions): dispatch {model} on {out['GW_RAIL']} ({out['GW_HARNESS']})"])
+        return Admission(0, out, [f"→ gateway(sessions): dispatch {model} [rail={out['GW_RAIL']},harness={out['GW_HARNESS']}]"])
 
     def release(self, admission: Admission) -> None:
         """One DELETE for the session, however often it is called; a failed one warns and leaves the
