@@ -22,4 +22,34 @@ reads:
   - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--limit", "100", "--json", "number,body"]
     file: "pr-list.json"
     auth: "token"
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--label", "agent/in-progress", "--limit", "200", "--json", "number,title,labels,updatedAt,body"]
+    file: "issue-list.open.agent.in-progress.json"
+    auth: "token"
+    recorded_at: "2026-12-23T03:07:17Z"
+    recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
+  - argv: ["issue", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--label", "agent/blocked", "--limit", "200", "--json", "number,title,labels,updatedAt,body"]
+    file: "issue-list.open.agent.blocked.json"
+    auth: "token"
+    recorded_at: "2026-12-23T03:07:18Z"
+    recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "merged", "--base", "goal/4885-scan-wake", "--limit", "100", "--json", "number,body,baseRefName,headRefName,mergedAt"]
+    file: "pr-list.merged.goal.4885-scan-wake.json"
+    auth: "token"
+    recorded_at: "2026-12-23T03:07:19Z"
+    recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4932/comments?per_page=100"]
+    file: "api.issues.4932.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T03:07:19Z"
+    recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4892/events?per_page=100"]
+    file: "api.issues.4892.events@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T03:07:20Z"
+    recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4891"]
+    file: "api.issues.4891.json"
+    auth: "token"
+    recorded_at: "2026-12-23T03:07:20Z"
+    recorder_commit: "c348b9dbb2c22ca419266955af234eb43d4e240c-dirty"
 writes:

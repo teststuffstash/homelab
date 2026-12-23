@@ -63,7 +63,7 @@ def decide(repo: str, issue: dict) -> str:
     missing = lacking(data, ISSUE_SHAPE) or parent_lacking(data)
     if missing:
         raise Unreadable(f"the issue read answered {missing}")
-    base = keys.get("Base") or ""
+    base = (keys.get("Base") or "").split()[0] if (keys.get("Base") or "").strip() else ""  # the value ends at its first blank
     if base.startswith("goal/") and len(base) > len("goal/"):
         return f"report c4c5-undecidable {item}"
     unit = f"{NAME}|{repo.split('/')[-1]}|issue-{n}|{_class(keys, issue)}"

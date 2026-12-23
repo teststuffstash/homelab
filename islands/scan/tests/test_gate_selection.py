@@ -11,11 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from . import compare_closeout
 from .replay import FIXTURES, ROOT
 
 TESTS = Path(__file__).resolve().parent
 ROW = '"-- bash islands/scan/scripts/ci.sh:'
-FAMILIES = sorted({m for f in TESTS.glob("*.py") for m in re.findall(r'FIXTURES / "([a-z0-9-]+)"', f.read_text("utf-8"))})
+FAMILIES = sorted(
+    {m for f in TESTS.glob("*.py") for m in re.findall(r'FIXTURES / "([a-z0-9-]+)"', f.read_text("utf-8"))}
+    | {i.split("/")[0] for i in compare_closeout.IDS}  # the closeout comparison names its families through constants, not literals
+)
 
 
 def trigger() -> re.Pattern[str]:
@@ -33,6 +37,7 @@ def sources(family: str) -> set[str]:
 
 def test_the_suite_reads_replay_families():
     assert {"updater", "major-handoff", "review-pick"} <= set(FAMILIES)
+    assert {"fu143-goal-child-closeout", "merged-closeout-label-free", "merged-closeout-default-branch"} <= set(FAMILIES)
 
 
 @pytest.mark.parametrize("family", FAMILIES)

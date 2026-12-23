@@ -10,6 +10,7 @@ rows of leg 3 override that reference away and the issue's `Base: goal/…` bloc
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sys
 
 import allure
@@ -23,6 +24,8 @@ TABLES = tables(SPECS / "scan-decision.md")
 WORLD = "closeout"
 REPO = World(WORLD).provenance["repo"]
 ENTRY = [sys.executable, "-m", "scan_island.scan.clauses.merged_closeout", REPO]
+FACTS = {"live_workers": [], "session_pods": [], "live_worker_pods": 0, "pr_session_pods": []}
+OPEN_LISTS = ("issue-list.open.agent.review.json", "issue-list.open.agent.in-progress.json", "issue-list.open.agent.blocked.json")
 CLOSED = "issue-list.closed.agent.review.json"
 OPEN = "issue-list.open.agent.review.json"
 MERGED = "pr-list.merged.master.json"
@@ -42,8 +45,23 @@ def label(w: World, file: str, name: str) -> None:
     w.add(file, (0, "labels"), copy_of=0, changes={("name",): name})
 
 
+def neutral(w: World, keep: int | None = None) -> None:
+    """Every recorded child of a Goal in the three open lists but `keep` is based on `master` (the recording's own `Base: goal/…` blocks are replaced)."""
+    for file in OPEN_LISTS:
+        for i, issue in enumerate(w.get(file, ())):
+            if issue["number"] != keep and "Base: goal/" in issue["body"]:
+                w.set(file, (i, "body"), "An issue of the default branch: no `Base:` line.")
+
+
+def run_entry(w: World, tmp_path, facts: dict = FACTS):
+    f = tmp_path / "facts.json"
+    f.write_text(json.dumps(facts))
+    return w.run([*ENTRY, "--facts", str(f)])
+
+
 def build(issue: str, merged: str) -> tuple[World, int]:
     w = World(WORLD)
+    neutral(w)
     assert w.get(CLOSED, (0, "number")) == CLOSED_N and w.get(OPEN, (0, "number")) == OPEN_N and w.get(MERGED, (0, "number")) == M
     if issue.startswith("closed"):
         n = CLOSED_N
@@ -70,13 +88,13 @@ def build(issue: str, merged: str) -> tuple[World, int]:
 
 @rule("SCAN-CLAUSE-GOAL")
 @pytest.mark.parametrize(", ".join(NAMES), ROWS)
-def test_the_merged_closeout_entry(world, issue, merged_pull_request, expected_expect, expected_exit):
+def test_the_merged_closeout_entry(tmp_path, world, issue, merged_pull_request, expected_expect, expected_exit):
     assert world == WORLD
     w, n = build(issue, merged_pull_request)
     with allure.step(f"Given the recorded world with the issue state {issue!r} and the pull request {merged_pull_request!r}"):
         pass
     with allure.step("When the merged-closeout entry runs"):
-        r = w.run(ENTRY)
+        r = run_entry(w, tmp_path)
     with allure.step(f"Then the line is {expected_expect} and the exit {expected_exit}"):
         assert r.rc == int(expected_exit), r.stdout + r.stderr
         assert [c for c in r.calls if c["kind"] == "write"] == []
