@@ -15,6 +15,9 @@ Takes the open pull requests whose head is a `goal/**` branch, in number order, 
   `report assembly-ci-red-debounced <owner/repo>#<n> <fp>` while the newest `state-fp:assembly-ci-red:` marker of the pull request equals the
   `ci-red` fingerprint of the head (`ci_red_fp`; a re-run of a check moves it) — tested after the settle test and the changed-files test.
 
+Before either leg prints a unit it reads the Goal's issue: a Goal that carries `goal/validated`, `goal/reverted` or `goal/abandoned` is ruled, and
+`report assembly-goal-ruled <owner/repo>#<n> goal=#<g>` takes the unit's place.
+
 A read of a pull request that fails prints one `UNREADABLE: <owner/repo>#<n> …` line on standard error, gives that pull request no line, and
 makes the exit 4 (an unreadable open list stops the entry). Writes nothing to GitHub.
 """
@@ -55,6 +58,7 @@ ENTRY = {
 }
 VIEW = {"reviews": [{"state": str, "submittedAt": str}]}
 RED_VIEW = {"reviews": currency.REVIEWS_BY}  # the `assembly-ci-red` fingerprint also reads who wrote a review
+RULED = frozenset(f"goal/{x}" for x in ("validated", "reverted", "abandoned"))
 CHECKS = {"check_runs": [{"name": str, "status": str, "conclusion": Nullable(str)}]}
 
 
@@ -137,6 +141,14 @@ def machine_merged(repo: str, names: list[str]) -> bool:
     return r.stdout.strip() == "machine-merge"
 
 
+def goal_ruled(repo: str, goal: int) -> bool:
+    """Whether the Goal's issue carries a verdict label; raises `LookupError(<what>)` when the read is unreadable."""
+    read = renovate.read("api", f"repos/{repo}/issues/{goal}", shape={"labels": [{"name": str}]})
+    if read is None:
+        raise LookupError("the Goal's issue read")
+    return bool({x["name"] for x in read["labels"]} & RULED)
+
+
 def cr_leg(repo: str, pr: dict) -> tuple[str | None, bool]:
     """(the line of the `assembly-cr` leg, whether the pull request has no more lines)."""
     n, item = pr["number"], f"{repo}#{pr['number']}"
@@ -151,6 +163,8 @@ def cr_leg(repo: str, pr: dict) -> tuple[str | None, bool]:
     recorded = [m["hash"] for m in state_fps([c["body"] or "" for c in marker.read(repo, n)]) if m["clause"] == CLAUSE]
     if recorded and recorded[-1] == fp:
         return f"report {CLAUSE}-debounced {item} {fp}", False
+    if goal_ruled(repo, goal):
+        return f"report assembly-goal-ruled {item} goal=#{goal}", True
     return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']} assembly=pr-{n}", True
 
 
@@ -173,6 +187,8 @@ def red_leg(repo: str, pr: dict) -> str | None:
     recorded = [m["hash"] for m in state_fps([c["body"] or "" for c in marker.read(repo, pr["number"])]) if m["clause"] == RED_CLAUSE]
     if recorded and recorded[-1] == fp:
         return f"report {RED_CLAUSE}-debounced {item} {fp}"
+    if goal_ruled(repo, goal):
+        return f"report assembly-goal-ruled {item} goal=#{goal}"
     return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']} {RED_CLAUSE}=pr-{pr['number']}"
 
 
