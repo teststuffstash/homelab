@@ -1,0 +1,63 @@
+"""One GitHub read through the `gh` on PATH — LAUNCH-CARD-RUN, "The reads" (specs/card-run.md).
+
+`gh_get(call)` runs `gh api --include <path>` for a call of the form `GET <path>` and answers
+`(status, body)`: the status of the first line (`HTTP/2.0 404 Not Found` → 404) and the text after the
+first empty line, whatever `gh` exits with — `gh` exits 1 on a 404 that is an answer. A call that prints
+no status line, that cannot be started or that takes longer than `TIMEOUT` seconds got no answer, and
+the read raises `ReadFailed`. `gh` carries the pod's own token, so none is on an argv or in a variable
+here. The module sends no write: the method is GET and the call is the only argument but the fixed ones.
+
+Standard library only; it parses at Python 3.11's grammar (the launcher pods' `python3`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable
+from typing import Any
+
+TIMEOUT = 10
+_STATUS = re.compile(r"HTTP/[0-9.]+ ([0-9]{3})(?: |$)")
+
+
+class ReadFailed(Exception):
+    pass
+
+
+def split_answer(text: str) -> tuple[int, str]:
+    """`(status, body)` of the text `gh api --include` printed; raises `ReadFailed` for no status line."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    found = _STATUS.match(lines[0]) if lines else None
+    if found is None:
+        raise ReadFailed("no status line")
+    for i, line in enumerate(lines):
+        if line == "":
+            return int(found.group(1)), "\n".join(lines[i + 1:])
+    return int(found.group(1)), ""
+
+
+def gh_get(call: str, timeout: float = TIMEOUT) -> tuple[int, str]:
+    verb, _, path = call.partition(" ")
+    if verb != "GET" or not path.startswith("/"):
+        raise ReadFailed("not a GET call: " + call)
+    try:
+        done = subprocess.run(["gh", "api", "--include", path], capture_output=True, text=True,
+                              check=False, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ReadFailed("gh did not answer: " + call) from exc
+    return split_answer(done.stdout)
+
+
+def json_reader(get: Callable[[str], tuple[int, str]] = gh_get) -> Callable[[str], Any]:
+    """The `read(call)` of a REST call: the parsed JSON of a 200 answer; raises `ReadFailed` for any other."""
+    def read(call: str) -> Any:
+        status, body = get(call)
+        if status != 200:
+            raise ReadFailed(f"{call} answered {status}")
+        try:
+            return json.loads(body)
+        except ValueError as exc:
+            raise ReadFailed(f"{call} answered no JSON") from exc
+    return read
