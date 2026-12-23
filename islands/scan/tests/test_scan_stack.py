@@ -100,10 +100,12 @@ def decode_starts(cell: str) -> list[str]:
 
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(ARGS, ROWS)
-def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_lines, expected_exit, tmp_path):
+def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_lines, expected_warnings, expected_exit, tmp_path):
     with allure.step(f"Given {world}: unit {scan_unit}, claim {claim}, fault {fault}"):
         assert world == "stand-in"
         [unit] = ticks(scan_unit)
+        claim, _, mirror_state = claim.partition("; mirror ")
+        assert claim in ("enabled", "off", "unreadable") and mirror_state in ("", "enabled")
         root = copy()
         spec, log, bindir = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin"
         spec.write_text(json.dumps(decode_faults(fault)), "utf-8")
@@ -113,7 +115,7 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
         gh = bindir / "gh"
         gh.write_text("#!/bin/sh\necho master\n", "utf-8")
         mirror = tmp_path / "stacks.json"
-        mirror.write_text(json.dumps({"stacks": [{"name": "platform", "repos": ["homelab", "agent-runtime"], "mainRepo": "homelab", "coordinatorEnabled": True}]}), "utf-8")
+        mirror.write_text(json.dumps({"stacks": [{"name": "platform", "repos": ["homelab", "agent-runtime"], "mainRepo": "homelab", "coordinatorEnabled": mirror_state in ("", "enabled")}]}), "utf-8")
         for f in (kube, gh):
             f.chmod(0o755)
         env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
@@ -125,13 +127,14 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                              capture_output=True, text=True, cwd=tmp_path, check=False)
         allure.attach(run.stdout + run.stderr, "output", allure.attachment_type.TEXT)
     calls = [json.loads(x) for x in log.read_text("utf-8").splitlines()] if log.exists() else []
-    with allure.step(f"Then it starts {expected_starts}, prints {expected_lines}, exits {expected_exit}"):
+    with allure.step(f"Then it starts {expected_starts}, prints {expected_lines}, warns {expected_warnings}, exits {expected_exit}"):
         assert [c["key"] for c in calls] == decode_starts(expected_starts), run.stderr
         printed = [x for x in run.stdout.splitlines() if x not in {s.get("stdout", "").strip() for s in decode_faults(fault).values()}]
         assert printed == ([] if expected_lines == "none" else ticks(expected_lines))
         assert run.returncode == int(expected_exit), run.stderr
-        warnings = [x for x in run.stderr.splitlines() if x.startswith("scan-island: stack:")]
-        assert len(warnings) == (claim == "unreadable") + fault.startswith(("dead(", "fast exits")), run.stderr
+        prefix = "scan-island: stack: "
+        warnings = [x.removeprefix(prefix) for x in run.stderr.splitlines() if x.startswith(prefix)]
+        assert warnings == ([] if expected_warnings == "none" else ticks(expected_warnings)), run.stderr
     with allure.step("And each process is given what the page says"):
         for c in calls:
             if c["key"] == "collapse":

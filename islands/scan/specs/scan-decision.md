@@ -1813,24 +1813,24 @@ The reconcile leg's writes after the launches are read in the old script at the 
 
 #### What does one run of a stack start?
 
-Legend: every row runs `python -m scan_island.scan.stack --spawn` with `SCAN_STACK=platform`, `LOOP_NS=platform-agents`, a claims answer in which the stack has the two repositories `homelab` and `agent-runtime` and `coordinator.enabled` as the `claim` cell says (`unreadable`: the read fails), and a stacks file with the same two and `coordinatorEnabled` true. `starts?` names the processes in order: `collapse`, `fast` (the fast path), `dead(<name>)`, `facts(<name>)`, `pass(<name>)`, `launch(<name>)`, and `old` (`bash agents/coordinator-scan.sh`, no argument); `repo(<name>)` is `dead`, `facts`, `pass`, `launch` of that repository. Every process exits 0 and every default branch read answers `master` unless `fault` says otherwise. `lines?` is standard output without the lines the stand-ins print; a warning is one line on standard error. On `unit-ring-falls-through`, `unit-ring-fast-fails ⚖` and `paused-unit-ring ⚖` the collapse is given the unit and deletes nothing, as [SCAN-WAKE-DOORBELL](#scan-wake-doorbell) states since pull request #4938.
+Legend: every row runs `python -m scan_island.scan.stack --spawn` with `SCAN_STACK=platform`, `LOOP_NS=platform-agents`, a claims answer in which the stack has the two repositories `homelab` and `agent-runtime` and `coordinator.enabled` as the `claim` cell says (`unreadable; mirror enabled`: the read fails, and the stacks file decides), and a stacks file with the same two and `coordinatorEnabled` true. `starts?` names the processes in order: `collapse`, `fast` (the fast path), `dead(<name>)`, `facts(<name>)`, `pass(<name>)`, `launch(<name>)`, and `old` (`bash agents/coordinator-scan.sh`, no argument); `repo(<name>)` is `dead`, `facts`, `pass`, `launch` of that repository. Every process exits 0 and every default branch read answers `master` unless `fault` says otherwise. `lines?` is standard output without the lines the stand-ins print; `warnings?` is the text after `scan-island: stack: ` of each warning, one line on standard error. On `unit-ring-falls-through`, `unit-ring-fast-fails ⚖` and `paused-unit-ring ⚖` the collapse is given the unit and deletes nothing, as [SCAN-WAKE-DOORBELL](#scan-wake-doorbell) states since pull request #4938.
 
 **World:** none recorded; every process the run starts is a stand-in at its own path in a copy of the checkout, which records its arguments and exits as the row says.
 
-| description | world | `SCAN_UNIT` | claim | fault | starts? | lines? | exit? |
-|---|---|---|---|---|---|---|---|
-| full-run ⚖ | stand-in | `-` | enabled | none | collapse, repo(homelab), repo(agent-runtime), old | none | 0 |
-| one-repo-stops-alone ⚖ | stand-in | `-` | enabled | pass(homelab) exits 4 | collapse, dead(homelab), facts(homelab), pass(homelab), repo(agent-runtime), old | `report repo-stopped teststuffstash/homelab exit=4` | 4 |
-| failed-launch-ends-launching ⚖ | stand-in | `-` | enabled | launch(homelab) exits 2 | collapse, repo(homelab), old | none | 2 |
-| dead-ride-record-fails ⚖ | stand-in | `-` | enabled | dead(homelab) exits 1 | collapse, repo(homelab), repo(agent-runtime), old | none | 0 |
-| reconcile-fails ⚖ | stand-in | `-` | enabled | old exits 1 | collapse, repo(homelab), repo(agent-runtime), old | none | 1 |
-| unit-ring-spawns | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast prints a `spawn` line | fast, launch(homelab) | none | 0 |
-| unit-ring-held | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast prints `report fast-path-held …` | fast | none | 0 |
-| unit-ring-falls-through | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast prints `report fast-path-fallthrough …` | fast, collapse, repo(homelab), repo(agent-runtime), old | none | 0 |
-| unit-ring-fast-fails ⚖ | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast exits 1 | fast, collapse, repo(homelab), repo(agent-runtime), old | none | 0 |
-| coordinator-off ⚖ | stand-in | `-` | off | none | collapse, old | none | 0 |
-| paused-unit-ring ⚖ | stand-in | `changes-requested\|homelab\|pr-3147` | off | none | collapse, old | none | 0 |
-| claim-unreadable-mirror-used ⚖ | stand-in | `-` | unreadable | none | collapse, repo(homelab), repo(agent-runtime), old | none | 0 |
+| description | world | `SCAN_UNIT` | claim | fault | starts? | lines? | warnings? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| full-run ⚖ | stand-in | `-` | enabled | none | collapse, repo(homelab), repo(agent-runtime), old | none | none | 0 |
+| one-repo-stops-alone ⚖ | stand-in | `-` | enabled | pass(homelab) exits 4 | collapse, dead(homelab), facts(homelab), pass(homelab), repo(agent-runtime), old | `report repo-stopped teststuffstash/homelab exit=4` | none | 4 |
+| failed-launch-ends-launching ⚖ | stand-in | `-` | enabled | launch(homelab) exits 2 | collapse, repo(homelab), old | none | none | 2 |
+| dead-ride-record-fails ⚖ | stand-in | `-` | enabled | dead(homelab) exits 1 | collapse, repo(homelab), repo(agent-runtime), old | none | `the dead-ride record of homelab failed; the next pass retries` | 0 |
+| reconcile-fails ⚖ | stand-in | `-` | enabled | old exits 1 | collapse, repo(homelab), repo(agent-runtime), old | none | none | 1 |
+| unit-ring-spawns | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast prints a `spawn` line | fast, launch(homelab) | none | none | 0 |
+| unit-ring-held | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast prints `report fast-path-held …` | fast | none | none | 0 |
+| unit-ring-falls-through | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast prints `report fast-path-fallthrough …` | fast, collapse, repo(homelab), repo(agent-runtime), old | none | none | 0 |
+| unit-ring-fast-fails ⚖ | stand-in | `changes-requested\|homelab\|pr-3147` | enabled | fast exits 1 | fast, collapse, repo(homelab), repo(agent-runtime), old | none | `the fast path exited 1; going on to the full run` | 0 |
+| coordinator-off ⚖ | stand-in | `-` | off | none | collapse, old | none | none | 0 |
+| paused-unit-ring ⚖ | stand-in | `changes-requested\|homelab\|pr-3147` | off | none | collapse, old | none | none | 0 |
+| claim-unreadable-mirror-used ⚖ | stand-in | `-` | unreadable; mirror enabled | none | collapse, repo(homelab), repo(agent-runtime), old | none | `the claim of platform was not read; using its entry in agents/stacks.json` | 0 |
 
 #### What does a pass dispatch?
 
