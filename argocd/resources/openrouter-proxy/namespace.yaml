@@ -5,6 +5,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: agent-egress
+  annotations:
+    # Prune=false: the agent-gateway needs this object; keep it if the app stops listing it (#5032).
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     # Pinned explicitly (oracle-namespaces.yaml shape): openrouter-proxy + agent-gateway pass
     # baseline (live check 2026-10-25); warn/audit restricted report, never block.
