@@ -52,3 +52,5 @@ dispatch-oracle                |       |       | AGENT_GATEWAY=sessions | dispat
 oracle-refused-fail-closed     |       |       | AGENT_GATEWAY=sessions | oracle-refused-fail-closed |
 holder-session-oracle          |       |       | AGENT_GATEWAY=sessions | holder-session-oracle |
 holder-session-other-stack     |       |       | AGENT_GATEWAY=sessions | holder-session-other-stack |
+dispatch-circles              |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
+dispatch-sleep                |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |

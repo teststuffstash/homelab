@@ -57,7 +57,7 @@ cat > "$BIN/kubectl" <<'EOF'
 #!/bin/bash
 printf '%s\n' "kubectl $*" >> "$H/calls.log"
 case "$*" in
-  *agentstacks*)                     exit 1 ;;                       # denied → stacks.json belt
+  *agentstacks*)                     [ -f "$H/claims.json" ] && { cat "$H/claims.json"; exit 0; }; exit 1 ;;  # denied → stacks.json belt (a scenario may serve claims)
   *"get applications.argoproj.io"*)  printf '{"items":[]}'; exit 0 ;; # no observation window open
   # The ledger read the FU-149 budget counts from: empty (budget clear) unless the scenario
   # serves one — the budget scenarios need a real ledger shape to count against.
@@ -1186,12 +1186,27 @@ wantcall "oracle route → POST /sessions as the responder, stack oracle (the /s
 wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
 wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 
+scenario gw-circles-stack
+gw_dispatch_reply
+go_gw "$(alert gwc1 '{"alertname":"AgentWorkerEgressDropped","source":"circles"}')"
+wantcall "circles route → POST /sessions as the responder, stack circles (the /sessions set, #4823)" '"stack":"circles","role":"responder","task":"alert-gwc1"'
+wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
+wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
+
+scenario gw-sleep-stack
+gw_dispatch_reply
+go_gw "$(alert gws1 '{"alertname":"AgentWorkerEgressDropped","source":"sleep-tracking"}')"
+wantcall "sleep route → POST /sessions as the responder, stack sleep (the /sessions set, #4823)" '"stack":"sleep","role":"responder","task":"alert-gws1"'
+wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
+wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
+
 scenario gw-other-stack
 gw_dispatch_reply
-go_gw "$(alert gwo2 '{"alertname":"AgentWorkerEgressDropped","source":"circles"}')"
-wantnocall "circles route → NO /sessions call (not in the /sessions set)" "/sessions"
+printf '%s' '{"items":[{"metadata":{"name":"legacy"},"spec":{"repos":[{"name":"legacy-app"},{"name":"legacy-iac"}]}}]}' > "$H/claims.json"
+go_gw "$(alert gwo2 '{"alertname":"AgentWorkerEgressDropped","source":"legacy-app"}')"
+wantnocall "a route to a stack outside the /sessions set (a claim not in the set) → NO /sessions call (not in the /sessions set)" "/sessions"
 wantcall "…the triage runs on the old proxy" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
-wanterr "…and says why, naming the stack" "stack 'circles' stays on the old proxy"
+wanterr "…and says why, naming the stack" "stack 'legacy' stays on the old proxy"
 
 scenario gw-fallback-503
 gw_dispatch_reply; printf '503' > "$H/gw-http"; printf '{"error":"tokenreview-transient"}' > "$H/gw-reply.json"

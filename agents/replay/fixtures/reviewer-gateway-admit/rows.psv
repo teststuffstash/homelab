@@ -25,3 +25,5 @@ holder-list-503          |       |       | AGENT_GATEWAY=sessions               
 dispatch-oracle          |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
 holder-session-oracle    |       |       | AGENT_GATEWAY=sessions | holder-session-oracle |
 holder-session-other-stack |       |       | AGENT_GATEWAY=sessions | holder-session-other-stack |
+dispatch-circles        |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
+dispatch-sleep          |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
