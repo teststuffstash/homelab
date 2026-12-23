@@ -899,8 +899,9 @@ STOPGAP_LOAD = [
     pytest.param("policy-codex", "the specs reviewer → claude/fable + _comment", "loads; stopgap_first_model = the specs reviewer → claude/fable",
                  id="a comment key in the block is no caller ⚖"),
     pytest.param("policy-codex", DEPLOYED_POLICY_PATH,
-                 "loads; stopgap_first_model = system:serviceaccount:agent-coordinator:island-intake → claude/fable",
-                 id="the deployed policy loads the island intake sitting's block, mapped to Fable ⚖"),
+                 "loads; stopgap_first_model = system:serviceaccount:agent-coordinator:island-intake → claude/fable, "
+                 "system:serviceaccount:agent-coordinator:specs-review → claude/opus",
+                 id="the deployed policy maps the island intake sitting to Fable and the specs-review tick to Opus ⚖"),
 ]
 
 
@@ -920,7 +921,7 @@ def test_the_stopgap_block_load(world, policy, expected_load):
         with when(f"Policy.from_dict({policy}) — the DEPLOYED policy, not the world's"):
             loaded = Policy.from_dict(json.loads((Path(__file__).resolve().parents[2] / policy).read_text(encoding="utf-8")))
         got = loaded.stopgap_first_model
-        actual = "loads; stopgap_first_model = " + " ".join(f"{k} → {v}" for k, v in got.items()) if got else "loads: no block"
+        actual = "loads; stopgap_first_model = " + ", ".join(f"{k} → {v}" for k, v in got.items()) if got else "loads: no block"
         expect({"load": actual}, load=expected_load)
         return
     names = {"an unlisted ServiceAccount": STOP_UNLISTED, "the specs reviewer": STOP_SPECS}
