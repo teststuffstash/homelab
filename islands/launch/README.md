@@ -118,7 +118,11 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   `REPLAY:base-arm-guard`, `REPLAY:research-arm-guard` and `REPLAY:major-arm-guard` clauses and `arm.py`, every difference
   ruled in the fixture's `tests/compare/<fixture>.rulings.tsv` (one today: the backticks around `major` in
   `major-arm-guard-unarmed-major`; the adapter makes the old launcher's `gh pr list --head` call, so the comparison
-  does not show which call the island makes);
+  does not show which call the island makes), and the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
+  between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
+  every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
+  old launcher's `--jq` tail of the `gh pr list` call, which the adapter does not make, and the pod read's `project`
+  label, the fixture's `PROJECT` against the namespace);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
