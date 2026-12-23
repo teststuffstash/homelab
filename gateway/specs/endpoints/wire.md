@@ -53,7 +53,7 @@ flowchart LR
 | [GW-WIRE-RECORD](#gw-wire-record) | the recorder | v0 |
 | [GW-WIRE-VIEW](#gw-wire-view) | the door | v0 |
 | [GW-WIRE-PROBE](#gw-wire-probe) | the declared probe | — |
-| [GW-WIRE-QUARRY](#gw-wire-quarry) | the quarry tool | ⚑ gap (2026-12-23, PR #5138 → work #5091): ten vendor-shaped fixtures carry no provenance sidecar — the `gap` lines of `scripts/fixture-provenance-baseline.json`; `lint` refuses a fixture with neither a sidecar nor a baseline line |
+| [GW-WIRE-QUARRY](#gw-wire-quarry) | the quarry tool | ⚑ gap (2026-12-23, PR #5147 → work #5091): ten vendor-shaped fixtures carry no provenance sidecar — the `gap` lines of `scripts/fixture-provenance-baseline.json`; `lint` refuses a fixture with neither a sidecar nor a baseline line |
 
 ## GW-WIRE-RECORD
 
