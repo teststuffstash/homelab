@@ -6,7 +6,9 @@ no open PR that strongly links it.
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PHANTOM) prints, per abandoned issue in number order, one line:
 `unit <unit> <base>` (a goal child that resumes a pushed branch: `unit <unit> <base> work-branch=<branch>`), or
 `report c4c5-undecidable <owner/repo>#<n> <cause>` (a goal child held) or `report c4c5-block-malformed <owner/repo>#<n>`, or, for a goal child
-the `merged-closeout` entry owns, no line. A read that fails or
+the `merged-closeout` entry owns, no line. Before the unit an in-progress issue that no worker or session runs on gets, when it is quiet, the one line
+`report c4c5-infeasible <owner/repo>#<n> comment=<id> error=<e>` (the ended ride's `AGENT_INFEASIBLE:` verdict) or `report c4c5-in-review <owner/repo>#<n> pr=<m>`
+(an open pull request links it); the relabel stage (`relabel.py`) acts on them. A read that fails or
 answers with a `parent_issue_url` that is neither text nor null prints `UNREADABLE: …` on standard error, no line for that issue, and the
 exit is 4 at the end. Writes nothing to GitHub.
 """
@@ -19,6 +21,7 @@ import re
 import sys
 
 from ... import renovate
+from ...grammar import events
 from ...item_facts import Refusal, read_and_parse
 from ...strict import Nullable, lacking
 from ..snapshot import Unreadable as SnapshotUnreadable
@@ -41,7 +44,9 @@ def owns(issue, snapshot, facts) -> bool:
 PERSIST_S = 900  # C4C5_PERSIST_S
 BRANCH_NAME = re.compile(r"[A-Za-z0-9._/=-]+")
 RESUMABLE = re.compile(r"(?m)^[ \t]*(?:\*\*)?Resumable branch pushed:(?:\*\*)?[ \t]*`?([^\s`]+)`?")
-COMMENTS_SHAPE = [{"body": Nullable(str), "created_at": str, "user": Nullable({"type": str})}]
+COMMENTS_SHAPE = [{"id": int, "body": Nullable(str), "created_at": str, "user": Nullable({"type": str})}]
+VERDICT = "AGENT_INFEASIBLE:"
+LATCH = "AGENT_ERROR:"
 REFS_SHAPE = [{"ref": str}]
 COMPARE_SHAPE = {"ahead_by": int}
 ISSUE_SHAPE: dict = {}  # `parent_issue_url` is optional: absent or null is no parent
@@ -67,12 +72,26 @@ class Read(Exception):
     """One of the five reads of a goal child failed; the argument names it."""
 
 
-class Goal:
-    """The decision for an abandoned goal child (SCAN-CLAUSE-PHANTOM); one merged read for each base."""
+class Comments:
+    """The comments read of each issue (`issues/<n>/comments?per_page=100`), made once: the verdict and a goal child's terminal comment read the same list."""
 
     def __init__(self, repo: str) -> None:
         self.repo = repo
+        self.cache: dict[int, list[dict] | None] = {}
+
+    def get(self, n: int) -> list[dict] | None:
+        if n not in self.cache:
+            self.cache[n] = renovate.read("api", f"repos/{self.repo}/issues/{n}/comments?per_page=100", shape=COMMENTS_SHAPE)
+        return self.cache[n]
+
+
+class Goal:
+    """The decision for an abandoned goal child (SCAN-CLAUSE-PHANTOM); one merged read for each base."""
+
+    def __init__(self, repo: str, comments: Comments | None = None) -> None:
+        self.repo = repo
         self.merged: dict[str, list[dict]] = {}
+        self.comments = comments or Comments(repo)
 
     def merged_of(self, base: str) -> list[dict]:
         if base not in self.merged:
@@ -90,7 +109,9 @@ class Goal:
         return data
 
     def newest_terminal(self, n: int) -> str | None:
-        comments = self.read("comments", f"issues/{n}/comments?per_page=100", COMMENTS_SHAPE)
+        comments = self.comments.get(n)
+        if comments is None:
+            raise Read("comments")
         terminal = [c for c in comments if (c["body"] or "").startswith(("AGENT_STRIKE:", "AGENT_REPORT:")) and c["user"] is not None and c["user"]["type"] == "Bot"]
         if not terminal:
             return None
@@ -141,6 +162,63 @@ class Goal:
         return "unit", branch
 
 
+def newest(comments: list[dict]) -> dict:
+    """The comment created last; a tie names the later of the list."""
+    last = comments[0]
+    for c in comments[1:]:
+        if closeout._stamp(c["created_at"]) >= closeout._stamp(last["created_at"]):
+            last = c
+    return last
+
+
+def by_app(c: dict) -> bool:
+    return c["user"] is not None and c["user"]["type"] == "Bot"
+
+
+def verdict_of(comments: list[dict]) -> dict | None:
+    """The ended ride's verdict: the newest comment by an App that starts `AGENT_INFEASIBLE:` and was created after the newest `dispatch` event of the
+    `agent-summary` comment (any such comment when there is no dispatch event)."""
+    dispatched = [closeout._stamp(ts) for c in comments for kind, ts in events(c["body"] or "") if kind == "dispatch"]
+    found = [c for c in comments if by_app(c) and (c["body"] or "").startswith(VERDICT) and (not dispatched or closeout._stamp(c["created_at"]) > max(dispatched))]
+    return newest(found) if found else None
+
+
+def latch_of(comments: list[dict]) -> str:
+    """`error=` of a park: the id of the newest comment that starts `AGENT_ERROR:`, `none` when there is none."""
+    found = [c for c in comments if (c["body"] or "").startswith(LATCH)]
+    return str(newest(found)["id"]) if found else "none"
+
+
+def quiet(issue: dict, snapshot, facts: dict) -> bool:
+    """Updated at least `PERSIST_S` ago, and no open pull request that strongly links the issue has a session."""
+    if not isinstance(issue.get("updatedAt"), str):
+        raise Unreadable("the issue list entry has no `updatedAt`")
+    age = (dt.datetime.now(dt.UTC) - closeout._stamp(issue["updatedAt"])).total_seconds()
+    n = issue["number"]
+    return age >= PERSIST_S and not any(strongly_links(pr, n) and pr["number"] in facts["pr_session_pods"] for pr in snapshot.prs)
+
+
+def move_of(repo: str, issue: dict, snapshot, facts: dict, comments: Comments) -> tuple[str | None, bool]:
+    """(the report line of a verdict or an open pull request, whether the issue is decided here): `(None, False)` goes on to the unit."""
+    n = issue["number"]
+    names = label_names(issue)
+    read = comments.get(n)
+    if read is None:
+        print(f"warning: {repo}#{n}: the comments read failed — decided as if the issue had no verdict", file=sys.stderr)
+    verdict = verdict_of(read) if read is not None else None
+    if verdict is not None:
+        if not quiet(issue, snapshot, facts):
+            return None, True
+        error = latch_of(read) if "agent/error" in names else "-"
+        return f"report c4c5-infeasible {repo}#{n} comment={verdict['id']} error={error}", True
+    if "agent/error" in names:
+        return None, True
+    linking = [pr for pr in snapshot.prs if strongly_links(pr, n)]
+    if linking:
+        return (f"report c4c5-in-review {repo}#{n} pr={linking[0]['number']}" if quiet(issue, snapshot, facts) else None), True
+    return None, False
+
+
 def decide(repo: str, issue: dict, goal: Goal | None = None) -> str | None:
     """The one line for an abandoned issue, None when it has none; raises `Unreadable`."""
     n = issue["number"]
@@ -174,21 +252,26 @@ def decide(repo: str, issue: dict, goal: Goal | None = None) -> str | None:
 
 
 def main(argv: list[str]) -> int:
-    from ..__main__ import read_facts  # the facts file is read as the ownership pass reads it
+    from ..__main__ import FACTS_SHAPE, read_facts  # the facts file is read as the ownership pass reads it
 
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.clauses.c4c5_redispatch")
     ap.add_argument("repo")
     ap.add_argument("--facts", required=True)
     args = ap.parse_args(argv)
-    facts = read_facts(args.facts)
+    facts = read_facts(args.facts, {**FACTS_SHAPE, "pr_session_pods": [int]})
     snap = read_or_exit(args.repo)
     rc = 0
-    goal = Goal(args.repo)
+    comments = Comments(args.repo)
+    goal = Goal(args.repo, comments)
     for issue in sorted(snap.issues, key=lambda i: i["number"]):
-        if not owns(issue, snap, facts):
+        n = issue["number"]
+        names = label_names(issue)
+        if "agent/in-progress" not in names or "agent/blocked" in names or n in facts["live_workers"] or n in facts["session_pods"]:
             continue
         try:
-            line = decide(args.repo, issue, goal)
+            line, decided = move_of(args.repo, issue, snap, facts, comments)
+            if not decided:
+                line = decide(args.repo, issue, goal) if owns(issue, snap, facts) else None
             if line is not None:
                 print(line)
         except Unreadable as e:
