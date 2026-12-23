@@ -34,14 +34,15 @@ metadata:
   name: review-reflex
   namespace: agent-coordinator
 spec:
-  # RETIRED 2026-08-06 (operator): every stack is graduated (sleep, platform, oracle, circles), so
-  # the FU-080 cutover filters this reflex's repo set to EMPTY every tick — it reviewed nothing and
-  # cost a pod per 15 min. The per-stack review-<stack> CronWorkflows (AgentStack Composition) own
-  # all reviews now. ⚠ RESURRECTION CONDITION: a NEW stack lands UNGRADUATED with no per-stack
-  # reflex → its PRs sit green+armed+unapproved FOREVER unless this is unsuspended (or the stack
-  # graduates). Nothing checks that automatically — flip suspend back when onboarding an
-  # ungraduated stack. (Was: RESUMED 2026-07-28, meta-15 "enable the world".)
-  suspend: true
+  # RESUMED 2026-12-23 (operator): the `idp` stack is UNGRADUATED (coordinator off, so the XRD
+  # refuses `loop.graduated`), so it has no per-stack review-<stack> CronWorkflow and this is its
+  # only backstop for a lost ring. Graduated stacks are filtered out of the repo set each tick
+  # (the FU-080 cutover); their review-<stack> crons own them.
+  # Suspend again ONLY when every stack is graduated: the set is then EMPTY every tick and the pod
+  # reviews nothing (why it was suspended 2026-08-06). Nothing checks either direction
+  # automatically: an ungraduated stack with this suspended leaves PRs green+armed+unapproved
+  # forever.
+  suspend: false
   schedules:
     # HOURLY since 2026-08-20 (operator: the sensors do the heavy lifting; the cron only
     # rescues a dropped ring — worst wait for a lost ring = 1h on an unattended lane, and the
