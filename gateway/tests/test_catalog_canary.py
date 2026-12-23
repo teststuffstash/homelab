@@ -222,7 +222,7 @@ BACKOFF_ROWS = [
                  id="a cell back from exclusion backs off the same way"),
     pytest.param("four 429'd canaries, each at the previous horizon", "candidate", "T0 + 39600 s", "3600, 7200, 14400, 14400", UPS, "no-verdict 4", "none", 0,
                  id="a consecutive 429'd canary doubles the horizon; the policy caps it ⚖"),
-    pytest.param("two 429'd canaries at their horizons, then a clean canary", "eligible", "none", "3600, 7200, none", "none", "no-verdict 2, eligible 1", "none", 1,
+    pytest.param("a 429'd canary at T0, a second at its horizon (T0 + 3600 s), then a clean canary at the second one's horizon (T0 + 10800 s)", "eligible", "none", "3600, 7200, none", "none", "no-verdict 2, eligible 1", "none", 1,
                  id="a verdict resets the backoff ⚖"),
     pytest.param("a 429'd canary at T0, then its consumer reports harness-gave-up", "candidate", "T0 + 3600 s", "3600", UPS, "no-verdict 1", "harness-gave-up, scope cell", 0,
                  id="a strike on a ride that saw a 429 is not the cell's verdict ⚖"),
@@ -260,7 +260,7 @@ async def test_429_is_no_verdict(gw, app, store, upstreams, clock, rides, expect
                 note_backoff()
                 clock.advance(horizon(store)["backoff_s"])
             clock.t -= horizon(store)["backoff_s"]  # the row reads the cell at the fourth ride's time
-        elif rides.startswith("two 429'd canaries"):
+        elif rides.startswith("a 429'd canary at T0, a second at its horizon"):
             for _ in range(2):
                 await canary_ride(gw, upstreams, behaviour=THROTTLED, outcome=None)
                 note_backoff()

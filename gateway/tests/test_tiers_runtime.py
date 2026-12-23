@@ -11,6 +11,7 @@ tier derivation world). The tables are the spec's, verbatim (the header is the p
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -55,10 +56,15 @@ WALKED = {
 AS_OF = "2027-01-14T00:00:00Z"
 
 
-def hand_view(*, glm_intelligence="30", priced=True, at: float = T0, as_of: str | None = AS_OF) -> dict:
+def hand_view(*, glm_intelligence="30", priced=True, at: float = T0, as_of: str | None = AS_OF, agent: bool = False) -> dict:
     """The OpenRouter leg's evidence as `GET /catalog/openrouter` carries it (the hand-written world)."""
     bench = {mid: {"intelligence": v, "coding": None, "agentic": None} for mid, v in BENCH.items()}
     bench[GLM]["intelligence"] = None if glm_intelligence == "null" else float(glm_intelligence)
+    for mid in bench:  # the feed's coding-agent index; the four aliases are measured in Claude Code (FXA … FXD 80 / 60 / 40 / 20)
+        bench[mid] |= {"coding_agent": None, "coding_agent_name": None}
+    if agent:
+        for c, v in zip("abcd", (80, 60, 40, 20), strict=True):
+            bench[f"anthropic/claude-fx{c}-1.0"] |= {"coding_agent": v, "coding_agent_name": "Claude Code"}
     if glm_intelligence == "null":
         bench[GLM]["coding"] = 70
     models = {mid: {"selected": "p", "endpoints": [{"slug": "p", "service_tier": None, "in_price": 0.05, "uptime_1d": 100.0,
@@ -176,6 +182,53 @@ async def test_derivation_at_a_refresh(gw, app, policy, clock, store_before, ref
             expected_unscored={"expected": expected_unscored, "actual": _abbr(r["unscored"])},
             expected_equals_walked={"expected": expected_equals_walked, "actual": _flags(r)},
             store_before={"actual": store_before}, refresh={"actual": refresh}, rail={"actual": rail})
+
+
+# ── An axis a role names ─────────────────────────────────────────────────────────────────────
+AXIS_ROWS = [
+    pytest.param("policy rails.anthropic.models naming four aliases", "ok",
+                 "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD", "{}", id="no role names an axis: axes is empty ⚖"),
+    pytest.param("policy rails.anthropic.models naming four aliases", "reviewer coding_agent, FXA … FXD 80 / 60 / 40 / 20 in Claude Code",
+                 "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD",
+                 "coding_agent: heavy FXA · standard FXA, FXB · light FXA, FXB, FXC; unscored none; equals_walked true on every tier",
+                 id="a role's axis is derived beside the block's ⚖"),
+    pytest.param("policy rails.anthropic.models naming four aliases", "reviewer intelligence",
+                 "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD", "{}", id="a role naming the block's own axis adds nothing ⚖"),
+]
+
+
+@pytest.mark.parametrize(("store_before", "refresh", "expected_lists", "expected_axes"), AXIS_ROWS, ids=[p.id for p in AXIS_ROWS])
+async def test_an_axis_a_role_names(gw, app, policy, clock, store_before, refresh, expected_lists, expected_axes):
+    world(note=f"{WORLD}; a hand-written openrouter view")
+    td = app.state.tier_derivation
+    with given(f"store_before = {store_before}"):
+        _walk(policy, "openrouter")
+        _walk(policy, "anthropic")
+        td.list_prices = lambda: HAND_LIST_PRICES
+        td.or_view = lambda: hand_view()
+        clock.advance(21600)
+        agent = refresh.startswith("reviewer coding_agent")
+        if refresh.startswith("reviewer"):
+            axis = "coding_agent" if agent else "intelligence"
+            policy.roles["reviewer"] = dataclasses.replace(policy.roles["reviewer"], score=axis)
+        td.or_view = lambda: hand_view(at=clock(), agent=agent)
+    with when(f"the OpenRouter leg's good refresh at T0 + 21600 s ({refresh}) fires its hook"):
+        app.state.orcatalog.on_refresh()
+    v = await tiers_view(gw)
+    attach_json("GET /catalog/tiers", v)
+    r = v["rails"]["anthropic"]
+    axes = r["axes"]
+    if not axes:
+        got = "{}"
+    else:
+        got = "; ".join(f"{a}: " + " · ".join(f"{t} {_abbr(b['tiers'][t]['list'])}" for t in TIERS)
+                        + f"; unscored {_abbr(b['unscored'])}; equals_walked "
+                        + ("true on every tier" if all(b["tiers"][t]["equals_walked"] for t in TIERS) else "false somewhere")
+                        for a, b in axes.items())
+    verdict(f"lists = {expected_lists} · axes = {expected_axes}",
+            expected_lists={"expected": expected_lists, "actual": _lists(r)},
+            expected_axes={"expected": expected_axes, "actual": got},
+            store_before={"actual": store_before}, refresh={"actual": refresh})
 
 
 # ── What a failed input leaves ───────────────────────────────────────────────────────────────
