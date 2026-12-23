@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # the GW_* globals are this glue's OUTPUTS — read by the sourcing launcher
 # The launch island's switch-over glue (LAUNCH-SWITCH-SELECT, -SHADOW, -REPORT; specs/switch-over.md):
 # the ONE place that holds which admission answers a call, the island's run, the shadow comparison
 # and the report to the Pushgateway. SOURCED by a launcher (an admission sets variables in its
