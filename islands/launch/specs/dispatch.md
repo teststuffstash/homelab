@@ -17,7 +17,7 @@ launcher-owned).
 
 | requirement | schema path | exit codes | stderr verdict line |
 |---|---|---|---|
-| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | `argv` | 2 | `unknown arg: <flag>`, `missing value for <flag>`, `bad value for <flag>: <value>` |
+| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | `argv` | 2 | `missing repo`, `unknown arg: <flag>`, `missing value for <flag>`, `bad value for <flag>: <value>`, `--recipe and --run are mutually exclusive` |
 | [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | `exit` | 0 · 1 · 2 · 3 | `PREFLIGHT REFUSED: …`, `FATAL: …`, `→ dispatch deferred — …` |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | `argv.task`, `exit` | 1 | `PREFLIGHT REFUSED: malformed machine block on <ref> …` |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | `derived.arm` | — | `→ Base: …`, `→ research recipe into …`, `→ --no-arm derived …` |
@@ -29,7 +29,7 @@ launcher-owned).
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (the 4 rows of "What the parse leaves behind", the 9 rows of "What each flag leaves" and the 11 rows of "An argument the parse refuses" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; a value that is the empty text, a `--task` that starts with `adhoc`, a `--round` or a `--max-turns` written with a leading zero or a sign, a value that starts with `--` and is no flag of the grammar, `--recipe` beside `--run`, the old launcher's `--repo` flag, an argv with no repo, and the task of a dispatch that passes no `--task` have no row; the `argv-max-turns` family is not run as a comparison) |
+| [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv) | the call | 🚧 WIP → #3861 (the 9 rows of "The repo", the 5 rows of "What the parse leaves behind", the 13 rows of "What each flag leaves", the 18 rows of "An argument the parse refuses" and the 4 rows of "The task of a dispatch" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/argv.py`; nothing published; the `argv-max-turns` family runs as a comparison between the old launcher's `REPLAY:argv-parse` clause and `argv.py`, every difference ruled in `islands/launch/tests/compare/argv-max-turns.rulings.tsv`; nothing prints the parse's line or ends a process with its code, and nothing takes the time of a dispatch from a clock — the parse answers the line and the code, and is given the time; that a parse which refuses answers no dispatch param and exports no cap is in no cell of a row, and a repo that no claim lists has no row) |
 | [LAUNCH-DISPATCH-EXIT](#launch-dispatch-exit) | the call | 🚧 WIP → #3861 (7 of the 8 rows of "Which code a verdict carries" are cases sourced from this page, passing locally in `islands/launch/tests` against the components that meet each verdict — `argv.py`, `base_read.py` with `agents/issue_body.py` called in place, `directive.py` over the recorded world `homelab-1622-issue`, `launcher_admission.py` over `stack-platform` and `gw-defer`, and `duplicate.py` over the recorded world `homelab-open-prs`; nothing published; "the ride ran" has no case — no pod create or follow is built in the island; the `pod?` column is not asserted; the codes of the prose's other verdicts have no row) · ⚖ the two defer conventions |
 | [LAUNCH-PREFLIGHT-BODY](#launch-preflight-body) | preflight | 🚧 WIP → #3861 (its 3 rows are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/base_read.py`, with `agents/issue_body.py` called in place; nothing published; the unreachable-parser degrade, the other malformed shapes and the `Touches:` / `Budget:` reads have no row; the `preflight-malformed-block` and `base-arm-authoring` families are not run as a comparison) |
 | [LAUNCH-PREFLIGHT-ARM](#launch-preflight-arm) | preflight | 🚧 WIP → #3861 (the 8 rows of "The base and the overrides", the 4 rows of "Arming by base and recipe" and the 7 rows of "A fix round's open PR" are cases sourced from this page, passing locally in `islands/launch/tests` against `islands/launch/src/launch/arm.py` — the 8 with `islands/launch/src/launch/argv.py` parsing the flags, the 7 over the recorded world `homelab-open-prs`, each with the line its `line?` cell states; the 11 rows of "What the arming says" are cases sourced from this page, passing locally against the same `arm.py`, with `argv.py` parsing the flags as for the 8; the 11 rows of "The lines of a fix round" are cases sourced from this page over the recorded world `homelab-open-prs`, passing locally against the same `arm.py`, with `argv.py` parsing the flags as for the 8; nothing published; the stream the lines are printed on has no row; the line of a work-branch PR whose `labels` is not a list and the line of a list whose answer is not a list have no row; a research ride on a passed `--ref` that is not a `goal/**` branch, `--no-arm` beside a passed `--ref`, a research ride with `--no-arm`, a research ride on a declared base that is not protected, and which `NOT armed` reason is named when two hold have no line row; a passed `--ref` that names `master` or a `goal/**` branch on a work-branch round and a `--ref` with an empty value have no row; an answer that is not a list, a second page of the list, two open PRs of one head branch and a PR whose `labels` is not a list have no row; the `base-arm-*` and `major-arm-guard-*` families are not run as a comparison) |
@@ -47,15 +47,36 @@ argument is a flag (`agents/agent-session.sh` `REPLAY:argv-parse`, :100–123): 
 launcher builds the harness command — never `--run` with it), `--work-branch <b>` (a fix round
 resumes that PR branch), `--ref <base>`, `--max-turns <n>`, `--context-repo <url>` (repeatable),
 and the operator overrides `--harness`, `--model`, `--docker`, `--size`, `--no-arm`,
-`--openrouter-secret`, `--no-attach`. A flag the grammar does not know is a usage refusal, never
-swallowed — a bare `--help` used to become the repo name: the parse exits 2 with the one stderr line `unknown arg: <flag>`. A parse that meets no unknown flag, no flag without its value and no value outside its flag's type refuses nothing and prints nothing. `--max-turns` sets both harnesses' caps
+`--openrouter-secret`, `--no-attach`. A flag after the repo that the grammar does not know is a usage refusal, never swallowed: the parse exits 2 with the one stderr line `unknown arg: <flag>`. A parse that is given a repo and meets no unknown flag, no flag without its value, no value outside its flag's type and not both `--recipe` and `--run` refuses nothing and prints nothing. `--max-turns` sets both harnesses' caps
 at once (`GOOSE_MAX_TURNS` and `CLAUDE_MAX_TURNS`), because the harness is decided after the parse. Without `--max-turns` neither cap is exported.
 `--model` is an override on the old path and a refusal on a gateway ride
 ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)).
 
 ⚖ **A flag's value.** `--docker`, `--no-arm` and `--no-attach` take no value. Every other flag takes one, the argument that follows it. When no argument follows it, or the argument that follows is itself a flag of the grammar, the parse exits 2 with the one stderr line `missing value for <flag>`. A value is checked against its flag's type in `dispatch.schema.json` `argv`: a `--task` is `issue-<N>`, `pr-<N>`, `research-<N>-<slug>` (`<N>` in decimal digits, `<slug>` in lower-case letters, digits and `-`) or a text that starts with `adhoc`; a `--round` and a `--max-turns` are each a whole number of 1 or more, written in decimal digits and nothing else, and the value is the number the digits spell (`02` is 2, and leaves the same param or caps as `2`); a `--harness` is one of `goose`, `opencode`, `claude`, `codex`; a `--size` is `standard` or `large`; a `--context-repo` starts with `https://`; and the value of `--recipe`, `--run`, `--work-branch`, `--ref`, `--model` or `--openrouter-secret` is any text. A value outside its type exits 2 with the one stderr line `bad value for <flag>: <value>`. The parse reads the arguments from left to right and stops at the first one it refuses: it prints the line of that refusal only, answers no dispatch param and exports no cap. A flag passed twice keeps its last value, but `--context-repo` keeps every value, in the flags' order. Not taken: the old launcher's three answers — a value-taking flag at the end of the argv ends the launcher on an unbound variable, with exit 1 and no line of its own; a flag where a value should stand is taken as the value (`--ref --no-arm` would ride the base `--no-arm`, armed); and no value is checked at the parse; `unknown arg: <flag>` as the line of all three refusals — a caller could not tell a misspelt flag from a value it left out; a `--round 0`, which the schema allowed until now — the grammar's default is 1, and the card counts its rounds from 1; a `--round 02` as a refusal, or as a param other than that of `--round 2`; and a second pass of a flag as a refusal.
 
-**World:** `launcher-vars` — the argv is the row's whole condition.
+⚖ **The repo.** The launcher's first argument is the repo, and the flags follow it. When the launcher is given no argument, or its first argument is the empty text or starts with `-`, the parse exits 2 with the one stderr line `missing repo`: it reads no flag, answers no repo and no dispatch param and exports no cap. Not taken: the old launcher's three answers — with no argument it ends on the shell's own error for an unset parameter, with exit 1 and that shell's line; a first argument `--help` or `-h` prints a usage text and exits 0, which a caller reads as a ride that ran or was deferred; and any other first argument is taken as the repo, so that a call that left the repo out rides a repo named `--task`; and a usage text under `--help` — this page is the grammar. The old launcher's `--repo <url>` flag is not in the grammar and is refused as any unknown flag ⚖: the repo's URL follows from the repo's name, and no caller in this repository passes the flag; not taken: the flag kept as an override of that URL.
+
+⚖ **`--recipe` beside `--run`.** An argv passes one of the two or neither. When the parse meets `--recipe` after a `--run`, or `--run` after a `--recipe`, it refuses at that flag, before it looks for the flag's value, and exits 2 with the one stderr line `--recipe and --run are mutually exclusive`. Not taken: the old launcher's place for the same line and code — its parse takes both, and the refusal comes later, in the step that builds the harness command; the second flag's missing or ill-typed value reported in place of the pair; and the later of the two flags winning, as a flag passed twice does.
+
+⚖ **The task of a dispatch that passes no `--task`.** The parse answers no task for it. Its task is `adhoc-<stamp>`, where `<stamp>` is the UTC time the launcher takes once for the dispatch, written `YYYYMMDDTHHMMSSZ`; every later step names the dispatch by that task. A passed `--task` is the task as passed, whatever the time. Not taken: the old launcher's two names for one dispatch — the bare `adhoc` in its admission request and its session name, the stamped task after them; and a refusal of a dispatch with no `--task` — a drill passes none.
+
+**World:** `launcher-vars` — the argv is the row's whole condition; in "The repo" it is the launcher's whole argument list, and in "The task of a dispatch" the row states the time with it.
+
+#### The repo
+
+Legend: `args` = every argument of the launcher, the repo among them (`(none)` = no argument; `''` = an argument that is the empty text). `repo?` = the repo the parse answers (`—` = none: the parse refused). `rc?` = the parse's own exit (0 = it refused nothing, and the launch goes on). `stderr?` = the line the parse prints (`—` = none). In a row whose `rc?` is 2 the parse answers no dispatch param and exports no cap.
+
+| description | world | args | repo? | rc? | stderr? |
+|---|---|---|---|---|---|
+| the first argument is the repo | launcher-vars | `homelab --task issue-42` | `homelab` | 0 | — |
+| a repo and no flag | launcher-vars | `homelab` | `homelab` | 0 | — |
+| no argument at all ⚖ | launcher-vars | (none) | — | 2 | `missing repo` |
+| a flag where the repo should stand ⚖ | launcher-vars | `--task issue-42` | — | 2 | `missing repo` |
+| `--help` is no repo ⚖ | launcher-vars | `--help` | — | 2 | `missing repo` |
+| a repo that is the empty text ⚖ | launcher-vars | `'' --task issue-42` | — | 2 | `missing repo` |
+| a single `-` starts no repo ⚖ | launcher-vars | `-h` | — | 2 | `missing repo` |
+| no repo beside a flag the grammar does not know: no flag is read ⚖ | launcher-vars | `--bogus-flag` | — | 2 | `missing repo` |
+| a flag the parse refuses after the repo | launcher-vars | `homelab --bogus-flag` | — | 2 | `unknown arg: --bogus-flag` |
 
 #### What the parse leaves behind
 
@@ -68,10 +89,11 @@ exported caps (`<unset>` = not exported). `—` in a cap cell = the parse refuse
 | documented-claude | launcher-vars | `--max-turns 80` | 80 | 80 | 0 | — |
 | no-flag | launcher-vars | (none) | `<unset>` | `<unset>` | 0 | — |
 | unknown-flag | launcher-vars | `--bogus-flag` | — | — | 2 | `unknown arg: --bogus-flag` |
+| a turn cap written with a leading zero ⚖ | launcher-vars | `--max-turns 080` | 80 | 80 | 0 | — |
 
 #### What each flag leaves
 
-Legend: `argv` = the flags after the repo, as in "What the parse leaves behind"; an argument that holds a space is written in single quotes. `params?` = the dispatch params the parse answers that differ from those of a parse of no flag, joined by `; `, each as `<name>: <value>` under its name in `dispatch.schema.json` `argv` (`true` = the flag was passed, for a flag that takes no value; the values of `context_repo` are joined by `, `, in the order the parse keeps them). A parse of no flag answers `round: 1`, no `context_repo`, `docker`, `no_arm` and `no_attach` not passed, and no other param but the repo; a param the cell does not name is as in that parse. `--max-turns` leaves no param a `params?` cell names: what it leaves is the two caps, the rows of "What the parse leaves behind", and no row of this table passes it. `rc?` and `stderr?` as in "What the parse leaves behind".
+Legend: `argv` = the flags after the repo, as in "What the parse leaves behind"; an argument that holds a space is written in single quotes, and `''` is an argument that is the empty text. `params?` = the dispatch params the parse answers that differ from those of a parse of no flag, joined by `; `, each as `<name>: <value>` under its name in `dispatch.schema.json` `argv` — the flag's own name without its `--` and with each `-` written `_`: `task`, `round`, `recipe`, `run`, `work_branch`, `ref`, `harness`, `model`, `size`, `openrouter_secret`, `context_repo`, `docker`, `no_arm`, `no_attach` — (`true` = the flag was passed, for a flag that takes no value; `''` = the empty text; the values of `context_repo` are joined by `, `, in the order the parse keeps them). A parse of no flag answers `round: 1`, no `context_repo`, `docker`, `no_arm` and `no_attach` not passed, and no other param but the repo; a param the cell does not name is as in that parse. `--max-turns` leaves no param a `params?` cell names: what it leaves is the two caps, the rows of "What the parse leaves behind", and no row of this table passes it. `rc?` and `stderr?` as in "What the parse leaves behind".
 
 | description | world | argv | params? | rc? | stderr? |
 |---|---|---|---|---|---|
@@ -84,10 +106,14 @@ Legend: `argv` = the flags after the repo, as in "What the parse leaves behind";
 | the three flags that take no value | launcher-vars | `--docker --no-arm --no-attach` | `docker: true; no_arm: true; no_attach: true` | 0 | — |
 | two context repos keep the flags' order | launcher-vars | `--context-repo https://github.com/teststuffstash/homelab.git --context-repo https://github.com/teststuffstash/circles-iac` | `context_repo: https://github.com/teststuffstash/homelab.git, https://github.com/teststuffstash/circles-iac` | 0 | — |
 | a flag passed twice keeps its last value ⚖ | launcher-vars | `--round 2 --round 3` | `round: 3` | 0 | — |
+| an adhoc task | launcher-vars | `--task adhoc-drill-1` | `task: adhoc-drill-1` | 0 | — |
+| a round written with a leading zero ⚖ | launcher-vars | `--round 02` | `round: 2` | 0 | — |
+| a value that starts with `--` and is no flag of the grammar ⚖ | launcher-vars | `--ref --weird` | `ref: --weird` | 0 | — |
+| an any-text flag takes the empty text ⚖ | launcher-vars | `--model ''` | `model: ''` | 0 | — |
 
 #### An argument the parse refuses
 
-Legend: `argv`, `rc?` and `stderr?` as in "What the parse leaves behind", and an argument that holds a space is written in single quotes. In every row the parse answers no dispatch param and exports no cap.
+Legend: `argv`, `rc?` and `stderr?` as in "What the parse leaves behind", and an argument that holds a space is written in single quotes; `''` is an argument that is the empty text. `<empty>` at the end of a `stderr?` cell stands for no text: the line ends with the space after the colon. In every row the parse answers no dispatch param and exports no cap.
 
 | description | world | argv | rc? | stderr? |
 |---|---|---|---|---|
@@ -102,6 +128,24 @@ Legend: `argv`, `rc?` and `stderr?` as in "What the parse leaves behind", and an
 | a size the grammar does not list ⚖ | launcher-vars | `--size huge` | 2 | `bad value for --size: huge` |
 | a context repo that is no https URL ⚖ | launcher-vars | `--context-repo git@github.com:teststuffstash/circles.git` | 2 | `bad value for --context-repo: git@github.com:teststuffstash/circles.git` |
 | the first refused argument is the one reported ⚖ | launcher-vars | `--round two --bogus-flag` | 2 | `bad value for --round: two` |
+| an empty text where a typed value should stand ⚖ | launcher-vars | `--round ''` | 2 | `bad value for --round: <empty>` |
+| a round written with a sign ⚖ | launcher-vars | `--round +2` | 2 | `bad value for --round: +2` |
+| a turn cap written with a sign ⚖ | launcher-vars | `--max-turns -5` | 2 | `bad value for --max-turns: -5` |
+| a typed value that starts with `--` and is no flag of the grammar ⚖ | launcher-vars | `--task --bogus` | 2 | `bad value for --task: --bogus` |
+| the old launcher's `--repo` flag ⚖ | launcher-vars | `--repo https://github.com/teststuffstash/homelab.git` | 2 | `unknown arg: --repo` |
+| `--run` after a `--recipe` ⚖ | launcher-vars | `--recipe .agents/fix.yaml --run 'goose run'` | 2 | `--recipe and --run are mutually exclusive` |
+| `--recipe` after a `--run`, before its value is looked for ⚖ | launcher-vars | `--run 'goose run' --recipe` | 2 | `--recipe and --run are mutually exclusive` |
+
+#### The task of a dispatch
+
+Legend: `argv` = the flags after the repo, as in "What the parse leaves behind". `now` = the UTC time the launcher takes for the dispatch. `task?` = the task every later step names the dispatch by.
+
+| description | world | argv | now | task? |
+|---|---|---|---|---|
+| no `--task`: an adhoc task stamped with the time ⚖ | launcher-vars | (none) | 2026-12-23T00:10:52Z | `adhoc-20261223T001052Z` |
+| flags but no `--task` ⚖ | launcher-vars | `--round 2 --no-arm` | 2026-01-02T03:04:05Z | `adhoc-20260102T030405Z` |
+| a passed task is the task | launcher-vars | `--task issue-42` | 2026-12-23T00:10:52Z | `issue-42` |
+| a passed adhoc task is kept as passed | launcher-vars | `--task adhoc-drill-1` | 2026-12-23T00:10:52Z | `adhoc-drill-1` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -117,7 +161,7 @@ launcher could not make (the issue, its comments, the newest review, the CI log,
 on the old path, by a capacity gate (the Go window, both subscription rails latched, the account
 credit floor); or the (task, round) is already riding — a live holder of the same key found before the admission request ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher), "A live same-key holder"): one `→ already riding — …` line, no request, no new pod. **1** — a refusal about the work: a malformed machine block, a goal over budget, a
 chainless stack without a routed verdict; and a capacity defer from the gateway or the old router.
-**2** — a usage refusal: an argv the parse refuses (a flag the argv grammar does not know, a flag without its value, a value outside its flag's type — [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv)), a `--recipe` that does not exist or does not parse, `--model` or an
+**2** — a usage refusal: an argv the parse refuses (no repo, a flag the argv grammar does not know, a flag without its value, a value outside its flag's type, `--recipe` beside `--run` — [LAUNCH-DISPATCH-ARGV](#launch-dispatch-argv)), a `--recipe` that does not exist or does not parse, `--model` or an
 interactive ride under the gateway, an argv over the 128 KiB element ceiling. **3** — a refusal
 about the cluster: a duplicate PR for the issue, a pod of this (task, round) that is live at the pod create or wins the create race ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)), the WIP cap, a poisoned
 `devbox.lock`, a session key expiring within 30 minutes, `pr-open.sh` missing
@@ -560,7 +604,7 @@ Legend: every row dispatches homelab#509 — issue 509 of `teststuffstash/homela
 
 #### The descendants the walk gives
 
-Legend: every row walks the descendants of the goal homelab#600 — issue 600 of `teststuffstash/homelab`. `sub_issue_reads` = the answers of the sub-issue reads, which the row states, joined by `; `, each as `<repo>#<k> → <answer>`: the answer of `GET /repos/teststuffstash/<repo>/issues/<k>/sub_issues?per_page=100`, where `<answer>` is the items of the list it answers, in the list's order, joined by `, `, each as `<repo>#<n> (<state>, <labels>)` — an object whose `number` is `<n>`, whose `repository_url` is `https://api.github.com/repos/teststuffstash/<repo>`, whose `state` is `<state>` (`open`; `closed`), and whose `labels` is a list of one object for each label name `<labels>` gives, joined by ` + ` (`no label` = an empty list; `labels not a list` = its `labels` is `null`) — or `none` = an empty list, or `the read fails` = the read fails; an answer followed by ` (next page)` carries a `Link` header that names a `rel="next"` page, and every other answer carries no `Link` header that names one. The row states every read the walk makes and no other. `descendants?` = the descendants the walk gives, in their order, joined by `; `, each as `<repo>#<n> <state>, <labels>`, as the `descendants` cell of "Which descendants the gate counts" gives a descendant without what the ledger holds (`—` = it gives none); `failed_read?` = `none` = every sub-issue read answers; `a descendant fetch` = a sub-issue read below the goal fails; `the goal's own read` = the read of the goal's own sub-issues fails, and the dispatch defers ("The goal's own sub-issue read"): the walk gives the gate no descendant and no degraded path, since the gate is not called.
+Legend: every row walks the descendants of the goal homelab#600 — issue 600 of `teststuffstash/homelab`. `sub_issue_reads` = the answers of the sub-issue reads, which the row states, joined by `; `, each as `<repo>#<k> → <answer>`: the answer of `GET /repos/teststuffstash/<repo>/issues/<k>/sub_issues?per_page=100`, where `<answer>` is the items of the list it answers, in the list's order, joined by `, `, each as `<repo>#<n> (<state>, <labels>)` — an object whose `number` is `<n>`, whose `repository_url` is `https://api.github.com/repos/teststuffstash/<repo>`, whose `state` is `<state>` (`open`; `closed`), and whose `labels` is a list of one object for each label name `<labels>` gives, joined by ` + ` (`no label` = an empty list; `labels not a list` = its `labels` is `null`) — or `none` = an empty list, or `the read fails` = the read fails; an answer followed by ` (next page)` carries a `Link` header that names a `rel="next"` page, and every other answer carries no `Link` header that names one. The row states every read the walk makes and no other. `descendants?` = the descendants the walk gives, in their order, joined by `; `, each as `<repo>#<n> <state>, <labels>`, as the `descendants` cell of "Which descendants the gate counts" gives a descendant without what the ledger holds (`—` = it gives none; a descendant's labels are read as a set, and their order in the cell says nothing); `failed_read?` = `none` = every sub-issue read answers; `a descendant fetch` = a sub-issue read below the goal fails; `the goal's own read` = the read of the goal's own sub-issues fails, and the dispatch defers ("The goal's own sub-issue read"): the walk gives the gate no descendant and no degraded path, since the gate is not called.
 
 | description | world | sub_issue_reads | descendants? | failed_read? |
 |---|---|---|---|---|

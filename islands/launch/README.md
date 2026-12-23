@@ -103,7 +103,9 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   runs page-sourced `rule()`-labelled cases (`LAUNCH-ADMIT-*`, `-PREFLIGHT-*`, `-DISPATCH-*`, `-BUNDLE-*`,
   `-CARD-*`) over the worlds under `specs/worlds/`, and the `gateway-admit` replay
   family as a comparison (`tests/compare/`) between `agents/gateway-admit.sh` and that component,
-  every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`;
+  every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`, and the `argv-max-turns`
+  family as a comparison between the old launcher's `REPLAY:argv-parse` clause and `argv.py`, every difference
+  ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
