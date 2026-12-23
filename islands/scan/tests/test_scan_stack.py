@@ -102,7 +102,7 @@ def decode_starts(cell: str) -> list[str]:
 @pytest.mark.parametrize(ARGS, ROWS)
 def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_lines, expected_warnings, expected_exit, tmp_path):
     with allure.step(f"Given {world}: unit {scan_unit}, claim {claim}, fault {fault}"):
-        assert world == "stand-in"
+        assert world == "none"
         [unit] = ticks(scan_unit)
         claim, _, mirror_state = claim.partition("; mirror ")
         assert claim in ("enabled", "off", "unreadable") and mirror_state in ("", "enabled")
