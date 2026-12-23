@@ -113,10 +113,11 @@ def newest(prs: list[dict]) -> dict:
 
 
 def claimed_later(slug: str, n: int, merged_at: dt.datetime) -> bool | None:
-    """The child's newest `agent/in-progress` label event is later than the merge; None when the events cannot be read."""
-    events = renovate.read("api", f"repos/{slug}/issues/{n}/events?per_page=100", shape=EVENTS_SHAPE)
-    if events is None:
+    """The child's newest `agent/in-progress` label event (every page of its events) is later than the merge; None when the events cannot be read."""
+    pages = renovate.read("api", "--paginate", "--slurp", f"repos/{slug}/issues/{n}/events?per_page=100", shape=[EVENTS_SHAPE])
+    if pages is None:
         return None
+    events = [e for page in pages for e in page]  # every page: GitHub answers oldest first, so the newest claim is on the last
     stamps = []
     for e in events:
         if e["event"] != "labeled":
