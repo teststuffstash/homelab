@@ -29,6 +29,8 @@ ROWS = [
     ("the Go key's value", f"go key {GO_KEY} in use", "go key <redacted> in use", GO_KEY),
     ("a ref is not a credential", "ref platform-agents/claude-session unresolved", "ref platform-agents/claude-session unresolved", REDACTED),
     ("a model id is not a credential", "model opencode-go/deepseek-v4.1-flash", "model opencode-go/deepseek-v4.1-flash", REDACTED),
+    ("a GitHub token, whatever its length and characters", "push ghs_fake.x-1_y then ghp_f", "push <redacted> then <redacted>", "ghs_"),
+    ("every GitHub token prefix", "gho_a ghu_b ghr_c github_pat_d.e-f_g", "<redacted> <redacted> <redacted> <redacted>", "github_pat_"),
     ("a projected ServiceAccount token (a JWT)", f"review {JWT}", "review <redacted>", "eyJ"),
 ]
 

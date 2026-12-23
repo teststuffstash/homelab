@@ -346,7 +346,10 @@ run_actions() {   # run_actions <fixture-dir> <name>
         "$(cat "$scrubbed")"
     return 0
   fi
-  detail="$(diff -u "$dir/expected/actions.txt" "$scrubbed" 2>&1)"
+  # The expectation takes the same $ROOT scrub: a clause's own literal (review_codex's /work/repo
+  # fallback) equals the checkout root in every ride pod, and would red there and nowhere else.
+  detail="$(diff -u --label expected/actions.txt --label actual \
+    <(sed "s#${ROOT//#/\\#}#\$ROOT#g" "$dir/expected/actions.txt") "$scrubbed" 2>&1)"
   [ -z "$detail" ] && ok "$name (actions) — $(grep -c . "$scrubbed") actions match" \
                    || bad "$name (actions): the action stream moved" "$detail"
   [ "$VERBOSE" = 1 ] && sed 's/^/    /' "$scrubbed"
