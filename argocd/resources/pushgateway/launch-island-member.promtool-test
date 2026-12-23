@@ -1,0 +1,114 @@
+# BEHAVIOUR fixture for LaunchIslandMemberErred (#5024): fires when every sampled run of the new
+# admission in two hours erred and three or more runs were sampled; quiet for one erred run, a good
+# run in the range, and the old admission.
+#
+#   devbox run -- promtool test rules argocd/resources/pushgateway/launch-island-member.promtool-test
+#   (and in CI: `devbox run prometheus-rules-lint` runs every *.promtool-test under argocd/)
+rule_files:
+  - launch-island-member.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - name: three-erred-runs-fires
+    interval: 1m
+    input_series:
+      - series: 'launch_island_member_erred{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x120'
+      - series: 'launch_island_member_last_run_timestamp_seconds{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: LaunchIslandMemberErred
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: LaunchIslandMemberErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: admit
+              role: worker
+              stack: platform
+              job: launch_island_member
+  - name: healthy-then-failing
+    interval: 1m
+    input_series:
+      - series: 'launch_island_member_erred{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '0+0x59 1+0x180'
+      - series: 'launch_island_member_last_run_timestamp_seconds{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x29 4+0x29 5+0x29 6+0x90'
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: LaunchIslandMemberErred
+        exp_alerts: []
+      - eval_time: 181m
+        alertname: LaunchIslandMemberErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: admit
+              role: worker
+              stack: platform
+              job: launch_island_member
+  - name: a-good-run-between-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_member_erred{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x29 0+0x29 1+0x60'
+      - series: 'launch_island_member_last_run_timestamp_seconds{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: LaunchIslandMemberErred
+        exp_alerts: []
+  - name: one-erred-run-held-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_member_erred{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x180'
+      - series: 'launch_island_member_last_run_timestamp_seconds{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x180'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: LaunchIslandMemberErred
+        exp_alerts: []
+  - name: a-later-good-run-clears
+    interval: 1m
+    input_series:
+      - series: 'launch_island_member_erred{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x89 0+0x60'
+      - series: 'launch_island_member_last_run_timestamp_seconds{impl="new",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x29 4+0x60'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: LaunchIslandMemberErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              impl: new
+              member: admit
+              role: worker
+              stack: platform
+              job: launch_island_member
+      - eval_time: 95m
+        alertname: LaunchIslandMemberErred
+        exp_alerts: []
+  - name: old-admission-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_member_erred{impl="old",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x120'
+      - series: 'launch_island_member_last_run_timestamp_seconds{impl="old",member="admit",role="worker",stack="platform",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: LaunchIslandMemberErred
+        exp_alerts: []
