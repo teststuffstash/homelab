@@ -11,6 +11,8 @@ old member's unit does not carry, nor the numbers of a theme, which the lift ren
 - **c held** (trigger rows) — trigger (c) is held by its set marker (old: a `goal-checkpoint-c … HELD` orphan line; new: `report goal-checkpoint-c-held`);
 - **adopted orphan** (trigger rows) — a line names an `adopted` open member without a state label;
 - **held** (trigger rows) — a read that failed held a trigger (old: a `⚠ … HELD` line; new: a `warning:` line);
+- **assembled** (trigger rows) — the Goal is announced assembly-complete (old: the `ADR-102 midpoint: goal #… → assembly-complete` line of the
+  midpoint block; new: `report goal-assembly-complete`, whose label and comment are the midpoint stage's);
 - **refused** (decompose rows) — the queued Goal was refused (old: the `⛔` orphan line; new: `report goal-decompose-refused`).
 
 old — the old member run on the family's own world through the replay adapter (`old_subjects.old_goal`). new — `scan_island.scan.clauses.goal_lane`
@@ -18,7 +20,9 @@ over the recorded world `goal-tree` (trigger rows) or `issue-board` (decompose r
 the family's Goal #29 is #4884; the answer lists the family holds (its open list, its all-states list, its comments of #29, the theme's issue read,
 the list of pull requests of a head) REPLACE the recorded lists' contents (a recorded list cannot hold a family's element otherwise), every
 element carrying the fields the recorded read has; a theme branch `goal/29-<slug>` is `goal/4884-x`, the one branch the world records; the
-family's injected `STUB_GH_<call>=fail` is a fault of the fake on the same read.
+family's injected `STUB_GH_<call>=fail` is a fault of the fake on the same read; the Goal's `Base:` is lifted onto the one of the two recorded
+merged lists that holds the family's merged pull requests of that branch (a Goal that declares none takes the head of its assembly pull request,
+if the family holds one), `goal/4884-scan-goal-lane`, or the recorded empty one, `goal/4884-x`, the trailer `Assembly-for: #29` becoming `#4884`.
 """
 
 from __future__ import annotations
@@ -34,12 +38,15 @@ from .replay import ReplayRed, Row, load_family, load_rows, materialise, run_row
 from .test_scan_goal_lane import (
     BOARD_LIST,
     BOARD_WORLD,
+    BUILT_BRANCH,
     COMMENTS,
     COMPONENT,
+    EMPTY_BRANCH,
     EVENTS,
     GOAL_READ,
     ISSUE_URL,
     LIST,
+    MERGED,
     QUEUED_GOAL,
     SOURCE,
     THEME,
@@ -69,6 +76,11 @@ TRIGGER_IDS = [
     "theme-complete-deferred-pruned",
     "theme-complete-open-grandchild-holds",
     "theme-complete-store-unreadable",
+    "assembly-complete",
+    "nonassembly-merge-inert",
+    "goal-branch-tree-empty-unchanged",
+    "master-goal-tree-empty",
+    "master-goal-post-launch-quiet",
 ]
 DECOMPOSE_IDS = ["base-master-pass", "base-required"]
 IDS = [*TRIGGER_IDS, *DECOMPOSE_IDS]
@@ -85,14 +97,15 @@ class Facts:
     held: bool
     refused: bool
     note: str = ""  # why a side could not decide
+    assembled: bool = False
 
     def key(self) -> tuple:
-        return (self.units, self.reasons, self.c_held, self.adopted_orphan, self.held, self.refused)
+        return (self.units, self.reasons, self.c_held, self.adopted_orphan, self.held, self.refused, self.assembled)
 
     def describe(self) -> str:
         return (
             f"units {sorted(self.units)}, reasons {list(self.reasons)}, c held {self.c_held}, adopted orphan {self.adopted_orphan}, "
-            f"held {self.held}, refused {self.refused}" + (f" ({self.note})" if self.note else "")
+            f"held {self.held}, refused {self.refused}, assembled {self.assembled}" + (f" ({self.note})" if self.note else "")
         )
 
 
@@ -141,6 +154,7 @@ def old_facts(row_id: str) -> tuple[Facts, bool]:
                 "adopted-open member(s)" in orphans,
                 bool(re.search(r"⚠ .*HELD this pass", text)),
                 "⛔ goal #" in orphans,
+                assembled="ADR-102 midpoint: goal #" in text and "→ assembly-complete" in text,
             ),
             actual == expected,
         )
@@ -165,6 +179,7 @@ def lift_trigger(fam, row: Row) -> World:
         comments = read("gh/api-repos-teststuffstash-circles-issues-29-comments-per-page-100.json")
         theme_views = {p.name: read(f"gh/{p.name}") for p in (synth / "gh").glob("issue-view-*.json")}
         heads = read("gh/pr-list-all.json") if (synth / "gh" / "pr-list-all.json").exists() else []
+        merged = read("gh/pr-list-merged.json") if (synth / "gh" / "pr-list-merged.json").exists() else []
     w = World(TREE_WORLD)
     goal = next(e for e in openall if e["number"] == FAMILY_GOAL)
     open_entry = w.get(LIST, (next(i for i, e in enumerate(w.get(LIST, ())) if e["number"] == G),))
@@ -172,7 +187,7 @@ def lift_trigger(fam, row: Row) -> World:
     # the open list: the recorded list with the Goal's entry carrying the family's labels (everything else of the family's open list is not read)
     i = next(i for i, e in enumerate(w.get(LIST, ())) if e["number"] == G)
     w.set(LIST, (i, "labels"), labelled(open_entry, [x["name"] for x in goal["labels"]]))
-    w.set(GOAL_READ, ("body",), goal["body"])
+    w.set(GOAL_READ, ("body",), lift_base(w, goal["body"], merged))
     # the tree: the family's all-states list under the recorded element shape
     template = w.get(TREE, (0,))
     tree = []
@@ -206,6 +221,27 @@ def lift_trigger(fam, row: Row) -> World:
     if "STUB_GH_api_repos_teststuffstash_circles_issues_29_comments_per_page_100=fail" in env:
         w.fault(COMMENTS, "fail", occurrence=None)
     return w
+
+
+def lift_base(w: World, body: str, merged: list) -> str:
+    """The Goal's body with its `Base:` lifted onto a recorded branch, the merged list of that branch filled with the family's (see the module text)."""
+    trailer = re.compile(rf"(?m)^Assembly-for: #{FAMILY_GOAL}[ \t]*$")
+    declared = re.search(r"(?m)^Base:[ \t]*(\S+)[ \t]*$", body)
+    assembly = [p["headRefName"] for p in merged if trailer.search(p["body"] or "")]
+    if declared and declared[1].startswith("goal/"):
+        branch = declared[1]
+    elif not declared and assembly:
+        branch = assembly[0]
+    else:
+        return body  # no `goal/**` base: the entry reads no merged list
+    items = [
+        {"number": p["number"], "body": re.sub(rf"(?m)^(Assembly-for: #){FAMILY_GOAL}\b", rf"\g<1>{G}", p["body"] or ""), "mergedAt": p["mergedAt"]}
+        for p in merged
+        if p["headRefName"] == branch
+    ]
+    lifted = BUILT_BRANCH if items else EMPTY_BRANCH
+    _replace(w, MERGED[lifted], items)
+    return re.sub(r"(?m)^Base:.*$", f"Base: {lifted}", body) if declared else f"{body}Base: {lifted}\n"
 
 
 def _theme_number(w: World, n: int) -> None:
@@ -255,6 +291,7 @@ def new_facts(row_id: str) -> Facts:
         False,  # the orphan line of an `adopted` open member without a state label is not built (the page's 🚧 WIP)
         any(x.startswith("warning:") for x in run.stderr.splitlines()),
         any(line.startswith("report goal-decompose-refused ") for line in out),
+        assembled=any(line.startswith("report goal-assembly-complete ") for line in out),
     )
 
 
@@ -264,7 +301,7 @@ def compared(row_id: str) -> tuple[Facts, Facts]:
     if row_id in DECOMPOSE_IDS:
         pick = lambda f: Facts(f.units & {"goal-decompose"}, (), False, False, False, f.refused, f.note)  # noqa: E731
     else:
-        pick = lambda f: Facts(f.units & {"goal-checkpoint"}, f.reasons, f.c_held, f.adopted_orphan, f.held, False, f.note)  # noqa: E731
+        pick = lambda f: Facts(f.units & {"goal-checkpoint"}, f.reasons, f.c_held, f.adopted_orphan, f.held, False, f.note, f.assembled)  # noqa: E731
     return pick(old), pick(new)
 
 

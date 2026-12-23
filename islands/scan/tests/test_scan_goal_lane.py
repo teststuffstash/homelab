@@ -9,6 +9,8 @@ the recorded Goal is #4884, its members #4888 (open, `agent/in-progress`), #4889
 #4889 and #4890 beside a `post-launch:` bucket and leaves the counted open member #4888 for the rows that name one, which is
 closed in the rows that do not. Every other open Goal of the recorded list reads as `task/build` (the entry reads the tree of one Goal).
 `issue-board` rows (`#### Does a queued Goal decompose?`): #3461 is added to the open list as a queued Goal.
+`goal-tree` rows of `#### When is a Goal assembly-complete?` (the goal entry on the Goal's `Base:`, whose merged list is recorded) and of
+`#### What does the midpoint stage write?` (`python -m scan_island.scan.clauses.goal_midpoint`, standard input from the row).
 """
 
 from __future__ import annotations
@@ -40,6 +42,8 @@ LIST, TREE, COMMENTS, GOAL_READ, THEME_READ = (
 COMMENT_SOURCE = 2  # a recorded prose comment, the element a derived marker comment is copied from
 STORE = 1  # the recorded findings store comment
 ISSUE_URL = f"https://github.com/{REPO}/issues/"
+BUILT_BRANCH, EMPTY_BRANCH = "goal/4884-scan-goal-lane", "goal/4884-x"  # the two recorded merged lists: one assembly pull request (#4940), none
+MERGED = {b: f"pr-list.head.{b.replace('/', '.')}.merged.json" for b in (BUILT_BRANCH, EMPTY_BRANCH)}
 
 
 def labelled(entry: dict, names: list[str]) -> list[dict]:
@@ -151,6 +155,11 @@ def decode_members(w: World, cell: str) -> dict:
     return out
 
 
+def set_base(w: World, base: str) -> None:
+    """The Goal's issue read declares `Base: <base>`."""
+    w.set(GOAL_READ, ("body",), re.sub(r"(?m)^Base:.*$", f"Base: {base}", w.get(GOAL_READ, ("body",))))
+
+
 def lines(text: str) -> list[str]:
     return text.splitlines()
 
@@ -167,7 +176,9 @@ def test_does_the_goals_tree_wake_its_checkpoint(world, members, findings_store,
     only_goal(w, G)
     row = decode_members(w, members)
     findings(w, findings_store)
-    base = row.get("base") or "goal/4884-scan-goal-lane"
+    if "base" not in row:  # the legend: a branch whose merged pull request list is recorded and empty
+        set_base(w, EMPTY_BRANCH)
+    base = row.get("base") or EMPTY_BRANCH
     run = w.run(COMPONENT)
     assert run.rc == 0, run.stderr
     assert "UNREADABLE" not in run.stderr, run.stderr
@@ -268,3 +279,99 @@ def test_a_queued_issue_of_class_goal_gets_no_line_from_the_queued_clauses_entry
     run = w.run([sys.executable, "-m", "scan_island.scan.clauses.queued_dispatch", REPO, "--facts", str(facts)])
     assert run.rc == 0, run.stderr
     assert run.stdout == ""
+
+
+# ── the assembled Goal ───────────────────────────────────────────────────────────────────────────────
+
+MIDPOINT = [sys.executable, "-m", "scan_island.scan.clauses.goal_midpoint", REPO]
+ASSEMBLY_PR = 4940
+TRAILER = f"Assembly-for: #{G}"
+
+
+def with_label(w: World, name: str) -> None:
+    """The Goal's entry of the open list carries `name` beside `task/goal`: a copy of a recorded `goal/post-launch` label, its name replaced."""
+    template = next(x for e in w.get(LIST, ()) for x in e["labels"] if x["name"] == "goal/post-launch")
+    entry = next(i for i, e in enumerate(w.get(LIST, ())) if e["number"] == G)
+    w.set(LIST, (entry, "labels"), [*w.get(LIST, (entry, "labels")), {**template, "name": name}])
+
+
+def merged_reads(argvs: list[list[str]]) -> list[list[str]]:
+    return [a for a in argvs if a[:2] == ["pr", "list"] and "merged" in a]
+
+
+ASSEMBLED_ARGS, ASSEMBLED_ROWS = params(TABLES, "When is a Goal assembly-complete?")
+
+
+@rule("SCAN-CLAUSE-GOAL")
+@pytest.mark.parametrize(ASSEMBLED_ARGS, ASSEMBLED_ROWS)
+def test_when_is_a_goal_assembly_complete(world, goal_s_base, members, findings_store, verdict_or_midpoint_label, merged_pull_request, expected_lines, expected_warnings):
+    assert world == TREE_WORLD
+    [base] = ticks(goal_s_base)
+    w = World(TREE_WORLD)
+    only_goal(w, G)
+    decode_members(w, members)
+    findings(w, findings_store)
+    set_base(w, base)
+    if verdict_or_midpoint_label != "none":
+        [label] = ticks(verdict_or_midpoint_label)
+        with_label(w, label)
+    if merged_pull_request == "read fails":
+        w.fault(MERGED[base], "fail", occurrence=None)
+    elif merged_pull_request == f"#{ASSEMBLY_PR}, no trailer":
+        body = w.get(MERGED[base], (0, "body"))
+        assert TRAILER in body
+        w.set(MERGED[base], (0, "body"), "\n".join(x for x in body.splitlines() if x != TRAILER))
+    else:
+        assert merged_pull_request in (f"#{ASSEMBLY_PR}", "none", "—")
+    run = w.run(COMPONENT)
+    assert run.rc == 0, run.stderr
+    held = int(findings_store.split()[2]) if findings_store != "—" else 0
+    names = {"complete": f"report goal-assembly-complete {REPO}#{G} pr={ASSEMBLY_PR}", "unit": f"unit goal-checkpoint|homelab|issue-{G} {base}"}
+    expected: list[str] = []
+    for t in ticks(expected_lines):
+        if t.startswith("due("):
+            expected.append(f"report goal-checkpoint-due {REPO}#{G} {t.removeprefix('due(').removesuffix(')')}; store 6 total / {held} dispositioned")
+        else:
+            expected.append(names.get(t) or t.replace("<r>", REPO).replace("<g>", str(G)))
+    assert sorted(run.stdout.splitlines()) == sorted(expected), run.stdout
+    err = run.stderr.splitlines()
+    assert len(err) == int(expected_warnings) and all(x.startswith("warning:") for x in err), err
+    assert (len(merged_reads(run.argvs)) == 0) == (merged_pull_request == "—"), run.argvs  # a row of no merged read makes none
+    assert not [c for c in run.calls if c["kind"] == "write"]
+
+
+# ── the midpoint stage ───────────────────────────────────────────────────────────────────────────────
+
+MIDPOINT_ARGS, MIDPOINT_ROWS = params(TABLES, "What does the midpoint stage write?")
+
+
+@rule("SCAN-CLAUSE-GOAL")
+@pytest.mark.parametrize(MIDPOINT_ARGS, MIDPOINT_ROWS)
+def test_what_the_midpoint_stage_writes(world, standard_input, fault, expected_writes, expected_lines, expected_warnings):
+    assert world == TREE_WORLD
+    w = World(TREE_WORLD)
+    if fault == "the label add":
+        w.fault("add-labels", "fail", occurrence=None)
+    elif fault == "the comment create":
+        w.fault("create-comment", "status", occurrence=None, status=403)
+    else:
+        assert fault == "none"
+    [line] = ticks(standard_input)
+    run = w.run(MIDPOINT, stdin=line.replace("<r>", REPO) + "\n")
+    assert run.rc == 0, run.stderr
+    issued = []
+    for c in (c for c in run.calls if c["kind"] == "write"):
+        argv = c["argv"]
+        assert argv[:3] == ["api", "-X", "POST"] and argv[3].startswith(f"repos/{REPO}/issues/{G}/"), argv
+        if c["op"] == "add-labels":
+            assert argv[4:] == ["-f", "labels[]=goal/post-launch"], argv
+            issued.append("label")
+        else:
+            assert c["op"] == "create-comment", c
+            [field] = [a for a in argv[4:] if a.startswith("body=")]
+            issued.append("comment(" + field.removeprefix("body=").splitlines()[0].removeprefix("🤖 **assembly-complete** — ") + ")")
+            assert field.startswith("body=🤖 **assembly-complete** — assembly PR #"), field
+    assert issued == ([] if expected_writes == "none" else expected_writes.split("; ")), issued
+    assert run.stdout.splitlines() == [t.replace("<r>", REPO) for t in ticks(expected_lines)]
+    err = run.stderr.splitlines()
+    assert len(err) == int(expected_warnings) and all(x.startswith("warning:") for x in err), err

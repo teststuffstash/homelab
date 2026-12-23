@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from scan_island.scan.run import ENTRIES, ESCALATE, MARKER, TICK
+from scan_island.scan.run import ENTRIES, ESCALATE, MARKER, MIDPOINT, TICK
 
 from . import pass_standin
 from .page import params, tables, ticks
@@ -661,7 +661,7 @@ SHORT = {
     "c4": "scan_island.scan.clauses.c4c5_redispatch",
 }
 HOLD_MODULES = tuple(f"scan_island.scan.holds.{h}" for h in ("structural", "footprint", "wip", "item_session", "pr_cap"))
-EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, TICK, MARKER)
+EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, MIDPOINT, TICK, MARKER)
 DUE = f"report goal-checkpoint-due {REPO}#3118 child-set complete pre-launch; store 6 total / 6 dispositioned"
 ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4) `|$)")
 
@@ -701,13 +701,15 @@ def test_one_pass_hands_its_stages(tmp_path, world, entries_print, expected_line
     calls = pass_standin.calls(log)
     if expected_lines == "none":
         want: list[str] = []
+    elif expected_lines == "that line":  # the one line the goal entry printed
+        want = entries[SHORT["goal"]]["stdout"].splitlines()
     elif expected_lines.startswith("the `arb`"):
         want = [ln for m in (SHORT["arb"], SHORT["cr"], SHORT["um"], SHORT["ci"]) for ln in entries[m]["stdout"].splitlines()]
     else:
         want = decode_texts(expected_lines)
     assert r.stdout.splitlines() == want
     stage, _, what = expected_stage_input.partition(": ")
-    module = {"marker": MARKER, "escalation": ESCALATE}[stage]
+    module = {"marker": MARKER, "escalation": ESCALATE, "midpoint": MIDPOINT}[stage]
     seen = [c for c in calls if c["module"] == module]
     if what == "not started":
         assert seen == []
@@ -716,6 +718,8 @@ def test_one_pass_hands_its_stages(tmp_path, world, entries_print, expected_line
     spawn = next((ln for ln in want if ln.startswith("spawn ")), "")
     if what.startswith("that `spawn`"):
         text = spawn + "\n"
+    elif what == "that line":
+        text = "".join(f"{ln}\n" for ln in want)
     elif what.startswith("`due`"):
         text = DUE + "\n" + spawn + "\n"
     else:

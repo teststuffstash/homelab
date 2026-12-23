@@ -26,9 +26,9 @@ PAGE_TRIGGER = {r.id.removeprefix("⚖ ") for r in params(PAGE, "Does the Goal's
 PAGE_DECOMPOSE = {r.id.removeprefix("⚖ ") for r in params(PAGE, "Does a queued Goal decompose?")[1]}
 
 
-def test_the_comparison_holds_sixteen_rows():
-    assert len(IDS) == 16 and len(set(IDS)) == 16
-    assert len(TRIGGER_IDS) == 14 and DECOMPOSE_IDS == ["base-master-pass", "base-required"]
+def test_the_comparison_holds_twenty_one_rows():
+    assert len(IDS) == 21 and len(set(IDS)) == 21
+    assert len(TRIGGER_IDS) == 19 and DECOMPOSE_IDS == ["base-master-pass", "base-required"]
 
 
 @pytest.mark.parametrize("row_id", IDS)

@@ -6,8 +6,9 @@ Runs, each as its own process: the ownership entry, then the clause entries in t
 `changes-requested`, `merge-conflict`, `unarmed-major`, `ci-red`, `merged-closeout`, the assembly entry, the goal entry, the queued clause;
 the facts file goes to the ones that read it, `<owner/repo>` alone to the others), the structural hold (fed every entry's lines), the footprint
 hold, the WIP ceiling, the item-session hold and the per-base PR cap (each fed the one before), the walk, then the escalation (fed the
-`changes-requested`, `unarmed-major`, `ci-red` and `arbitrate` entries' lines), the Renovate rebase tick and the marker stage (fed the goal
-entry's `report goal-checkpoint-due` lines, then the `spawn` lines).
+`changes-requested`, `unarmed-major`, `ci-red` and `arbitrate` entries' lines), the midpoint stage (fed the goal entry's
+`report goal-assembly-complete` lines), the Renovate rebase tick and the marker stage (fed the goal entry's `report goal-checkpoint-due` lines, then
+the `spawn` lines).
 A second `unit` line of one clause and one item is dropped and printed as `report <clause>-doubled`. One last token of a unit
 (`bump-class=<c>`, `assembly=pr-<n>`, `assembly-ci-red=pr-<n>`, `work-branch=<branch>`) is the last token of its `spawn` line. An entry, the escalation or the tick that exits 4
 with every `UNREADABLE:` line naming an item is skipped for that item (`report item-unreadable <owner/repo>#<n>`); any other stage that exits other
@@ -48,6 +49,7 @@ CLOSEOUT = "scan_island.scan.clauses.merged_closeout"
 GOAL = "scan_island.scan.clauses.goal_lane"
 ESCALATED = (CHANGES_REQUESTED, UNARMED_MAJOR, CI_RED, ARBITRATE)  # the escalation's feed, in this order
 ESCALATE = "scan_island.scan.prs.escalate"
+MIDPOINT = "scan_island.scan.clauses.goal_midpoint"
 TICK = "scan_island.scan.prs.renovate_tick"
 MARKER = "scan_island.scan.prs.conflict_marker"
 HOLDS = (
@@ -58,6 +60,7 @@ HOLDS = (
     ("scan_island.scan.holds.pr_cap", "branch"),
 )
 DUE = "report goal-checkpoint-due "
+ASSEMBLED = "report goal-assembly-complete "
 
 
 def stage(module: str, args: list[str], stdin: str) -> subprocess.CompletedProcess:
@@ -146,9 +149,10 @@ def main(argv: list[str] | None = None) -> int:
             spawns.append(f"spawn {unit} {m[3]}{token}")
     printed += doubled + [f"report item-unreadable {x}" for x in dict.fromkeys(skipped)]
     due = "".join(f"{x}\n" for x in out[GOAL].splitlines() if x.startswith(DUE))
+    assembled = "".join(f"{x}\n" for x in out[GOAL].splitlines() if x.startswith(ASSEMBLED))
     fed_escalation = "".join(out[m] for m in ESCALATED)
     marker_in = due + "".join(f"{x}\n" for x in spawns)
-    for module, fed in ((ESCALATE, fed_escalation), (TICK, ""), (MARKER, marker_in)):
+    for module, fed in ((ESCALATE, fed_escalation), (MIDPOINT, assembled), (TICK, ""), (MARKER, marker_in)):
         last = stage(module, [repo], fed)
         items = unreadable_items(last) if module != MARKER else None
         if last.returncode != 0 and items is None:
