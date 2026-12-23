@@ -406,7 +406,7 @@ round: a logic failure is the consumer's round counter's, never a class here.
 
 ## held version
 
-A [version](#family-and-version) the vendor answered 404, not dispatched until the images' Claude Code changes
+A [version](#family-and-version) the vendor answered 404, not dispatched until the rail has seen another Claude Code and the refusing one has been silent for `session_ttl_s`, or the refusing one gets a 2xx on it
 ([GW-MODEL-REFUSAL](endpoints/catalog-anthropic.md#gw-model-refusal)). Not a [cooldown](#cooldown), which ends at a time
 the vendor names, and not a [strike](#strike), which is one task's.
 
