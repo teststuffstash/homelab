@@ -419,18 +419,18 @@ def test_join(policy_id, aa_ids, expected_joins):
 OPUS_56 = "anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55"
 FABLE_2 = "anthropic/claude-fable-5.2 = 62, anthropic/claude-fable-5.1 = —"
 HELD_ROWS = [
-    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-6", "anthropic/claude-opus-5.5", "55",
+    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-6", "anthropic/claude-opus-5.5", "55", "—",
                  id="a held version is passed over: the family is scored as the one before ⚖"),
-    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-5", "anthropic/claude-opus-5.6", "65",
+    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-5", "anthropic/claude-opus-5.6", "65", "—",
                  id="a hold on an older version changes nothing"),
-    pytest.param("claude/fable", "intelligence", FABLE_2, "claude-fable-5-2", "anthropic/claude-fable-5.2", "62",
+    pytest.param("claude/fable", "intelligence", FABLE_2, "claude-fable-5-2", "anthropic/claude-fable-5.2", "62", "—",
                  id="the version before has no score: the family keeps its newest row ⚖"),
-    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-6, claude-opus-5-5", "anthropic/claude-opus-5.6", "65",
+    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-6, claude-opus-5-5", "anthropic/claude-opus-5.6", "65", "—",
                  id="every version held: the family keeps its newest row ⚖"),
     pytest.param("claude/opus", "intelligence", "anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 (no price)", "claude-opus-5-6",
-                 "anthropic/claude-opus-5.6", "65", id="the version before has no list price: the family keeps its newest row ⚖"),
+                 "anthropic/claude-opus-5.6", "65", "—", id="the version before has no list price: the family keeps its newest row ⚖"),
     pytest.param("claude/fable", "intelligence, coding_agent", "anthropic/claude-fable-5.2 = 62, 58; anthropic/claude-fable-5.1 = —, 52",
-                 "claude-fable-5-2", "anthropic/claude-fable-5.2", "62", id="a value on one of two axes is not enough: one row serves both ⚖"),
+                 "claude-fable-5-2", "anthropic/claude-fable-5.2", "62", "58", id="a value on one of two axes is not enough: one row serves both ⚖"),
 ]
 
 
@@ -449,8 +449,8 @@ def _held_world(axes: str, benched: str) -> tuple[list, dict]:
     return cap, {"anthropic": prices}
 
 
-@pytest.mark.parametrize(("policy_id", "axes", "benched", "held", "expected_joins", "expected_score"), HELD_ROWS, ids=[p.id for p in HELD_ROWS])
-def test_held_version(policy_id, axes, benched, held, expected_joins, expected_score):
+@pytest.mark.parametrize(("policy_id", "axes", "benched", "held", "expected_joins", "expected_score", "expected_coding_agent"), HELD_ROWS, ids=[p.id for p in HELD_ROWS])
+def test_held_version(policy_id, axes, benched, held, expected_joins, expected_score, expected_coding_agent):
     world(note="a hand-written benched set and list prices; no gateway")
     cap, prices = _held_world(axes, benched)
     with given(f"policy_id = {policy_id} · axes = {axes} · benched = {benched} · held = {held}"):
@@ -461,9 +461,10 @@ def test_held_version(policy_id, axes, benched, held, expected_joins, expected_s
                               held=[h.strip() for h in held.split(",")], axes=[a.strip() for a in axes.split(",")])
         row = snap["rails"]["anthropic"][policy_id]
         attach_json("snapshot row", row)
-    verdict(f"joins = {expected_joins} · score = {expected_score}",
+    verdict(f"joins = {expected_joins} · score = {expected_score} · coding_agent = {expected_coding_agent}",
             expected_joins={"expected": expected_joins, "actual": row["aa_id"]},
             expected_score={"expected": expected_score, "actual": num(row["intelligence"])},
+            expected_coding_agent={"expected": expected_coding_agent, "actual": "—" if row["coding_agent"] is None else num(row["coding_agent"])},
             policy_id={"actual": policy_id}, axes={"actual": axes}, benched={"actual": benched}, held={"actual": held})
 
 
