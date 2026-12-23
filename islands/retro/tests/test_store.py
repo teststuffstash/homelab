@@ -99,3 +99,49 @@ def test_dir_store(tmp_path, world, held, call, key, value, expected_result, exp
         assert after.read_text(encoding="utf-8") == "not json"
     else:
         assert json.loads(after.read_text(encoding="utf-8")) == json.loads(expected_holds)
+
+
+LIST = f"ls s3://{BUCKET}/_retro/platform/runs/*/publication.json"
+PLATFORM = ["platform/runs/20261214T000000Z/publication.json", "platform/runs/20261221T000000Z/publication.json"]
+LISTING = "2026/12/21 05:47:08             88607  20261221T000000Z/publication.json\n2026/12/14 05:40:56             61828  20261214T000000Z/publication.json"
+
+LIST_ROWS = [
+    pytest.param("—", "0", LISTING, "—", LIST, "reader", PLATFORM, id="the publications of a series are listed in order"),
+    pytest.param("—", "1", "—", f'ERROR "{LIST}": no object found', LIST, "reader", [], id="a series with no publication"),
+    pytest.param("—", "1", "—", "AccessDenied", LIST, "reader", "raises", id="⚖ a list the bucket refuses is never an empty one"),
+    pytest.param("—", "none", "—", "—", LIST, "reader", "raises", id="⚖ a list with no answer raises"),
+]
+
+LIST_DIR_ROWS = [
+    pytest.param("—", PLATFORM[::-1] + ["feedback-triage/runs/20261214T000000Z/publication.json"], PLATFORM, id="a directory lists its publications in order"),
+    pytest.param("—", ["platform/runs/20261221T000000Z/bundle.json"], [], id="a run that was not published is not listed"),
+]
+
+
+@pytest.mark.parametrize("world, exit, stdout, stderr, expected_command, expected_key_used, expected_publications", LIST_ROWS)
+def test_bucket_publications(world, exit, stdout, stderr, expected_command, expected_key_used, expected_publications):
+    allure.dynamic.parameter("world", world)
+    runs = []
+
+    def run(args, key_used):
+        runs.append((" ".join(args), key_used))
+        if exit == "none":
+            return None
+        return int(exit), "" if stdout == "—" else stdout, "" if stderr == "—" else stderr
+
+    store = BucketStore(BUCKET, run)
+    if expected_publications == "raises":
+        with pytest.raises(StoreError):
+            store.publications("platform")
+    else:
+        assert store.publications("platform") == expected_publications
+    assert runs == [(expected_command, expected_key_used)]
+
+
+@pytest.mark.parametrize("world, held, expected_publications", LIST_DIR_ROWS)
+def test_dir_publications(tmp_path, world, held, expected_publications):
+    allure.dynamic.parameter("world", world)
+    for key in held:
+        (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / key).write_text("{}", encoding="utf-8")
+    assert DirStore(tmp_path).publications("platform") == expected_publications
