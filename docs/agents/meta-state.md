@@ -96,7 +96,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `ScanIslandMemberErred{member="scan"}` and `scan_island_member_*{member="scan"}`. **Revert**: `SCAN_ISLAND_FALLBACK` to
   `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. When it closes
   clean: a log record, then a sitting re-reads #3891 (its detector query: that issue's facts) and #3448.
-  - **In the lane**: PR #5006 (#5001) approved, in ci → unblocks **#5013** (the pass sets `goal/post-launch` itself; until
+  - **In the lane**: PR #5006 (#5001) merged 10:59Z → **#5013** is free (the pass sets `goal/post-launch` itself; until
     it lands an assembled Goal can cost one extra `goal-checkpoint` session — open Goal at risk: #4638).
   - **Then**: retire the old script. It ends every full run in report mode and still WRITES; the table of those writes,
     marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
@@ -107,6 +107,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
     issue has one; cheapest as a refusal in `agents/issue_body.py`).
   - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
   - Later topics (operator 12-23): Python 3.15 + dropping the Node base of `agent-coordinator`; specs-review split FU-334.
+- **Worker egress alert (12-23, #4167 / #3712):** cause 1 = Claude Code's plugin auto-update, forced on by nixpkgs' wrapper →
+  PR #5017 (armed) sets `FORCE_AUTOUPDATE_PLUGINS=0` on rides. Check: `hubble_drop_total` for `api.anthropic.com` flat over
+  five new rides over 10 min (`oracle-fleet` and `openrouter-operator` drop on the same host, their rides not read), then
+  close #4167. Cause 2 = image pulls from the registry mirror `192.168.40.31`: #3712, 486 drops in 7 days, no longer low urgency.
 - **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
 - **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
   `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
