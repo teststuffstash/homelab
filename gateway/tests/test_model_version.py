@@ -144,7 +144,7 @@ async def _run(gw, role: str, models: list[str]) -> None:
 
 
 @pytest.mark.parametrize(("sessions", "expected_not_run"), RUN_ROWS, ids=[p.id for p in RUN_ROWS])
-async def test_who_did_not_run_the_dispatched_version(gw, app, store, tmp_path, sessions, expected_not_run):
+async def test_who_did_not_run_the_dispatched_version(gw, app, store, clock, tmp_path, sessions, expected_not_run):
     enter_world("policy-default")
     inputs(sessions=sessions)
     with given(f"benched = {BENCHED}; the world observes and no token is presented"):
@@ -154,6 +154,7 @@ async def test_who_did_not_run_the_dispatched_version(gw, app, store, tmp_path, 
         with quiet():  # the rides' own requests are not the row's evidence: the view below is
             for one in sessions.removeprefix("prober: ").split("; then a second session: "):  # each is one session's requests
                 await _run(gw, role, one.split(", "))
+                clock.advance(1)  # sessions are ordered by their admission time
     r = await gw.get("/catalog/anthropic")
     doc = r.json()
     attach_json("the view", doc)
