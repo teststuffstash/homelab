@@ -30,3 +30,5 @@
 {"ts": "2026-12-23T12:48:05Z", "kind": "expect", "item": "#5054", "event": "repair pass, labels", "deadline": "2026-12-23T13:15Z"}
 {"ts": "2026-12-23T12:49:52Z", "kind": "moved", "item": "#5054", "from": "held", "to": "queued", "evidence": "15 findings, all changed"}
 {"ts": "2026-12-23T12:49:52Z", "kind": "wake", "n": "5", "did": "all sittings and repairs done; no new sittings until the operator uses the anthropic reset (7d 0.95)", "open_expects": "#5018 #5037 merge, then push #5038; #3712 #4167 closes; flip watch 12-24T07:33Z"}
+{"ts": "2026-12-23T12:50:37Z", "kind": "stall", "item": "19 queued, 0 riding", "state": "queued", "age_m": "45", "read": "Loki, coordinate-perstack-2skdh: pr-cap-per-base armed=3 for the master items; footprint overlaps=#4642 for #4751 #5025 #5027", "cause": "merge train (now 2 armed) and #4642's PR #5052 holding gateway/specs/endpoints/sessions.md + conftest", "act": "none: #5052 is green and in review; the running scan sees 2 armed"}
+{"ts": "2026-12-23T12:50:37Z", "kind": "expect", "item": "#5052", "event": "bot verdicts, merge to goal/4638; then #4751 and #5025 ride", "deadline": "2026-12-23T13:25Z"}
