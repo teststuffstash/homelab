@@ -29,6 +29,23 @@ echo '{}' > "$TMP/refs-none.json"; export INTAKE_REFS_JSON="$TMP/refs-none.json"
 ok()  { PASS=$((PASS+1)); printf '  \033[32m✓\033[0m %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); printf '  \033[31m✗\033[0m %s\n       %s\n' "$1" "$2"; }
 section() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+# Parts (the mgmt-policy-test shape): deep-dig-test.sh runs this file three times side by side, once per
+# part, and every section names the parts that run it. A section runs in `main` unless it is one of
+# the two slow leaves (the review stage, the stack islands), which have a part each; a part also
+# runs the earlier sections its leaf reads variables and stubs from, so those appear in several
+# parts. No INTAKE_TEST_PART = every section, in one process. A new section starts as `in_part main`;
+# a part that loses a section it needs stops on the unbound variable (`set -u`).
+PART="${INTAKE_TEST_PART:-}"
+case "$PART" in ""|main|review|stack) ;; *) echo "island-intake-test: INTAKE_TEST_PART must be main, review or stack (got '$PART')"; exit 2 ;; esac
+in_part() { # <part…> — a name that is no part would leave its section out of every part: stop instead
+  local p hit=1
+  for p in "$@"; do
+    case "$p" in main|review|stack) ;; *) echo "island-intake-test: in_part: '$p' is not a part (main, review, stack)"; exit 2 ;; esac
+    [ "$p" = "$PART" ] && hit=0
+  done
+  [ $# -gt 0 ] || { echo "island-intake-test: in_part needs a part"; exit 2; }
+  [ -z "$PART" ] || return $hit
+}
 
 # ── the clock: 2026-10-27T05:00:00Z ─────────────────────────────────────────────────────────────
 NOW=1793077200
@@ -48,6 +65,7 @@ receipt() { # <day> <run> <mode> <ts> <ruled-json>
 sel() { INTAKE_TS_DIR="$TS" INTAKE_NOW="$NOW" bash "$SEL" --source dig --island gateway --out "$TMP/sel.json" 2>"$TMP/sel.err"; }
 ids() { jq -r '[.inputs[].id] | join(" ")' "$TMP/sel.json"; }
 
+if in_part main review stack; then
 section "selector --source dig"
 R1=dig-r1-20261025T033020Z; R2=dig-r1-20261026T033005Z
 finding 2026-10-25 $R1 1 cause-found "make gateway/src/agent_gateway/catalog.py skip an unknown dialect"
@@ -132,6 +150,8 @@ INTAKE_TS_DIR="$TS" bash "$SEL" --source dig --island nosuch --out "$TMP/sel.jso
 # Expected islands are derived from the selector's header contract: the FIRST ISLANDS row
 # (gateway, router-pair, mgmt-box, dependency-upgrades, substrate, agent-loop) whose title regex
 # matches or that owns EVERY Touches entry, each path going to its LONGEST matching prefix.
+fi
+if in_part main review stack; then
 section "selector issues — the island table"
 ISS="$TMP/issues.json"
 iss() { # <n> <title> <touches|-> [labels-json] [first-comment-line] [author-json]
@@ -206,6 +226,8 @@ INTAKE_ISSUES_JSON="$ISS" bash "$SEL" --island nosuch 2>/dev/null; rc=$?
 INTAKE_ISSUES_JSON="$TMP/nowhere.json" bash "$SEL" --island substrate 2>/dev/null; rc=$?
 [ "$rc" = 2 ] && ok "issues mode: an unreadable issue list is a probe failure (exit 2)" || bad "issues rule #6" "rc=$rc"
 
+fi
+if in_part main; then
 section "selector --source dig — island precedence"
 TS2="$TMP/ts2"; mkdir -p "$TS2/homelab/dig-2026-10-26/r"
 # Owner per the selector's header contract: (1) the first ISLANDS row whose alert-rule file defines one
@@ -241,6 +263,8 @@ done
 # defined in the gateway's rule file and neither finding cites a gateway/ path, so by the header
 # contract they are not the gateway's; the three on GoCatalogParseFailed / GoCatalogStale /
 # TierEvidenceStale (all defined in argocd/resources/agent-gateway/prometheusrule.yaml) are.
+fi
+if in_part main stack; then
 section "selector --source dig — real findings"
 FX="$REPO/islands/intake/tests/fixtures"; FXNOW=1794286800   # 2026-11-10T05:00:00Z; lookback 14 d reaches 10-29
 realsel() { INTAKE_TS_DIR="$FX" INTAKE_NOW="$FXNOW" INTAKE_DIG_LOOKBACK_D=14 bash "$SEL" --source dig --island "$1" --out "$TMP/sel3.json" 2>/dev/null
@@ -268,6 +292,8 @@ got="$(realsel agent-loop)"
 #     remediation_would (the scratch-quota class: 1414…, 3c86…, 4123…×2, 7a7e…, cc93…) → ONE gateway input;
 #   529d… KubePodNotReady on arc-runners with a remediation_would — a ONE-OFF in its class → nothing;
 #   5647… (arc-runners) and a564… (AgentReviewLoop, repo:homelab) carry an EMPTY remediation_would → never.
+fi
+if in_part stack; then
 section "selector --source dig — recurring responder findings"
 RNOW=1795064400   # 2026-11-19T05:00:00Z; lookback 7 d reaches 2026-11-12, every real record
 RISS="$FX/ride-issues.json"
@@ -385,6 +411,8 @@ chmod +x "$GHB/gh"
 # wait ≥ INTAKE_REREAD_AGE_D (3) days old — dated by the latest `intake:` / `blocked-on:` comment, else
 # updatedAt — ∧ not listed (outcome ≠ deferred) by an APPLY receipt of the last INTAKE_REREAD_EVERY_D
 # (7) days. Never a Goal/container; any OTHER agent/* label = the loop's. Clock: 2026-10-27T05:00Z.
+fi
+if in_part main review stack; then
 section "selector --source pile"
 PISS="$TMP/pile.json"; rm -f "$PISS.rows"; TSP="$TMP/tsp"; mkdir -p "$TSP/homelab"
 piss() { # <n> <title> <labels-json> <comments-json> [updatedAt] [author-json]
@@ -596,6 +624,8 @@ fwd gateway
   || bad "experiment fail unrules" "$(jq -c '.inputs' "$TMP/fwd-sel.json") $(cat "$TMP/fwd.err")"
 
 # ── the CronWorkflow, structurally (the dig's FU-198 pins) ──────────────────────────────────────
+fi
+if in_part main review stack; then
 section "island-intake-argo.yaml — shape"
 CW='select(.kind == "CronWorkflow" and .metadata.name == "island-intake")'
 # the file's second CronWorkflow: the Islands dashboard's publisher (Goal #4409's production leg)
@@ -650,6 +680,8 @@ grep -qx '  - island-intake-argo.yaml' "$REPO/agents/coordinator/kustomization.y
   && ok "kustomization ships it" || bad "kustomization" "island-intake-argo.yaml not listed"
 
 # ── its identity, its image, its toolchain (homelab#3577) ───────────────────────────────────────
+fi
+if in_part main; then
 section "island-intake-argo.yaml — identity, image, toolchain"
 CDIR="$REPO/agents/coordinator"; KZ="$CDIR/kustomization.yaml"; SA=island-intake
 nb() { grep -v -e '^---$' -e '^$' || true; }
@@ -704,6 +736,8 @@ n="$(jq -rn --slurpfile i "$DL" --slurpfile r "$REPO/devbox.lock" '[$i[0].packag
 { [ -z "$got" ] && [ "$n" -ge 3 ]; } && ok "the lock's entries are the repo-root devbox.lock's wherever the root has the package ($n of them)" || bad "lock vs root" "differs: $got (shared: $n)"
 
 # ── the workflow's own script, end to end, stubbed ──────────────────────────────────────────────
+fi
+if in_part main review stack; then
 section "island-intake-argo.yaml — the script, run"
 # the launcher script, from its FILE; the manifest's bootstrap (clone → exec the script) runs it, its exec
 # pointed at this redirected copy (the clone stub's tree holds the unredirected one)
@@ -900,6 +934,8 @@ rm -f "$TMP/pgw.body" "$TMP/s5.dest"; PILE_JSON="$TMP/pile-rp.json" RUN_ENV="ISL
 cp "$TMP/claude.out.keep" "$TMP/claude.out"; rm -rf "$TS/homelab/intake-gateway-2026-10-27" "$TMP/s5.dest"; rm -f "$TMP/pgw.body"
 
 # the island LIST: the selector's --list-islands, and the workflow's list step that turns it into the walk's withParam
+fi
+if in_part main stack; then
 section "island-intake-argo.yaml — the island list (homelab#3579)"
 # expected = the selector's ISLANDS row (gateway first) — every one of the ten has a membership row and docs/intake/<island>.md
 ALL_ISLANDS='gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop'
@@ -1000,6 +1036,8 @@ rm -rf "$TS/homelab/alert-dd"*
 # 1 member + 5 rereads. Per the header's machinery inventory either source firing starts the ONE
 # sitting over both input sets, and the receipt's ruled lines carry issue ids with the brief's
 # outcomes, `requeue` and `unchanged` included (`requeue` queues work, so it rings).
+fi
+if in_part main; then
 section "island-intake-argo.yaml — the pile source rides the same sitting"
 cat > "$TMP/claude.out" <<EOF
 INTAKE-RULED: $H#101 seat $H#101
@@ -1061,6 +1099,8 @@ PILE_JSON="$TMP/pile-bad.json" run_script apply; rc=$?
   && ok "a pile selection that fails is a failure for Argo to retry — the dig's hold does not mask it" || bad "pile fail-open" "rc=$rc $(tail -2 "$TMP/run.log")"
 
 # ── FU-270: the sitting is admitted by the agent-gateway (gateway rollout, #1640/#1769) ──────────
+fi
+if in_part main review; then
 section "island-intake-argo.yaml — the gateway admits the sitting (FU-270)"
 # Rulings 2026-11-01: intake acts for the platform (platform islands; the bell rings platform), so
 # its ONE sitting admits as stack platform, role coordinator, tier heavy (the goal-decompose sitting
@@ -1157,6 +1197,8 @@ gw_intake_run dispatch ""; rc=$?
 # Expected from the header contract: a title `<island> island:` or every Touches entry under
 # islands/<island>/; the three rows sit after gateway and before agent-loop, so "scan island: …"
 # is scan's though agent-loop's title row matches `^scan`; spanning two islands is nobody's.
+fi
+if in_part main; then
 section "selector issues — scan / launch / retro rows"
 rm -f "$ISS.rows"
 iss 41 "scan island: the doorbell row"           -                                              # scan title (not agent-loop's ^scan)
@@ -1196,6 +1238,8 @@ got="$(for i in scan agent-loop; do INTAKE_TS_DIR="$TS3" INTAKE_NOW="$NOW" bash 
 # the live gateway index. Expected from the header contract: rows with `⚑ gap` or `🚧` whose first
 # cell is `[REQ](page#…)`, minus APPLY-ruled ids and rows an open issue names (REQ in its
 # title/body at a word boundary, or the row's own `#<n>` open), first INTAKE_GAP_MAX in index order.
+fi
+if in_part main stack; then
 section "selector --source gaps"
 GT="$TMP/gtree"; mkdir -p "$GT/islands/intake/scripts" "$GT/gateway/specs" "$GT/agents"
 cp "$SEL" "$GT/islands/intake/scripts/"; cp "$REPO/agents/issue_body.py" "$GT/agents/"
@@ -1244,6 +1288,8 @@ gaps INTAKE_TS_DIR="$TMP/nowhere"; rc=$?
 # Expected from the header contract: issues of queue/goal/requeue lines (input or ref) in APPLY receipts
 # of the last 30 d; PRs OPEN|MERGED, linked (closing ref / head `issue-<n>` / `Fixes|Closes #<n>` in the
 # body), ≥ 1 CHANGES_REQUESTED, not already read by an APPLY receipt.
+fi
+if in_part main review; then
 section "selector --source escape"
 TSE="$TMP/tse"; mkdir -p "$TSE/homelab/intake-gateway-2026-10-20/a" "$TSE/homelab/intake-gateway-2026-10-21/b"
 jq -n --arg h "$H" '{schema:"island-intake-receipt/v1", island:"gateway", mode:"apply", ts:"2026-10-20T05:00:00Z", run:"intake-gateway-2026-10-20/a", session_ran:true,
@@ -1307,6 +1353,8 @@ INTAKE_PRS_JSON="$TMP/nowhere.json" INTAKE_TS_DIR="$TSE0" INTAKE_NOW="$NOW" bash
 # APPLY receipt after it ruled `unchanged`, or an agent/blocked item with no parking comment; minus ids a
 # receipt read; cap INTAKE_WAIT_MAX (6). stale = an OPEN item's marker target closed, or a `#<n>` its
 # unreleased parking names closed AFTER it, minus a receipt that listed the item after the close.
+fi
+if in_part main; then
 section "selector --source wait"
 WISS="$TMP/wait-items.json"; rm -f "$WISS.rows"; TSW2="$TMP/tsw2"; mkdir -p "$TSW2/homelab"
 wc_() { jq -nc --arg b "$1" --arg d "$2" --arg l "$3" --argjson bot "$4" '{id: 1, createdAt: $d, body: $b, author: {login: $l, is_bot: $bot}}'; }
@@ -1496,6 +1544,8 @@ npile
 
 # the workflow: the wait source rides the SAME sitting — wait inputs in the brief, INTAKE-WAIT lines joined
 # to their rows in the receipt, the ledger's bar decides which proposal is kept, and the gauges
+fi
+if in_part main; then
 section "island-intake-argo.yaml — the wait read rides the same sitting"
 KEY_WORDS="3. **Does it need a human fact?** The body"
 cat > "$TMP/claude.out" <<EOF
@@ -1569,6 +1619,8 @@ rm -rf "$TSW2/homelab/intake-gateway-2026-10-27"
 
 # the ledger and the recorded wait cases: each script's own self-test (planted defects through its real
 # functions), then the committed cases validated strictly, rules commits included
+fi
+if in_part main; then
 section "the wait ledger and the recorded wait cases"
 python3 -I "$REPO/islands/intake/scripts/intake-wait-ledger.py" --self-test > "$TMP/ledger-st.log" 2>&1 \
   && ok "intake-wait-ledger.py --self-test" || bad "ledger self-test" "$(grep -e FAIL "$TMP/ledger-st.log" | head -5)"
@@ -1580,6 +1632,8 @@ python3 -I "$REPO/islands/intake/scripts/intake-wait-cases.py" --git validate > 
 
 # the experiment block's loader (homelab#3602): its own self-test — the real command over the fixture bodies
 # in fixtures/experiment/, every expected exit, object and fault written by hand in expected.json
+fi
+if in_part main; then
 section "the experiment block's loader"
 python3 -I "$REPO/islands/intake/scripts/experiment.py" --self-test > "$TMP/experiment-st.log" 2>&1 \
   && ok "experiment.py --self-test" || bad "experiment self-test" "$(grep -e FAIL "$TMP/experiment-st.log" | head -5)"
@@ -1591,6 +1645,8 @@ python3 -I "$REPO/islands/intake/scripts/experiment.py" --self-test > "$TMP/expe
 # body.md has min_window 1h, max_window 7d, min_samples 20, pass "<= 3", guard errors "< 1"; t0 is
 # 2026-11-01T00:00:05Z = 1793491205; the stub's sample count is 3 before t0 + 2000m and 20 from it on, so the
 # deciding window is 2000m = 120000 s and the deciding instant 1793491205 + 120000 = 1793611205.
+fi
+if in_part main; then
 section "the experiment's verdict and its Prometheus read (experiment.py read, at)"
 EXP="$REPO/islands/intake/scripts/experiment.py"; EXPFX="$REPO/islands/intake/tests/fixtures/experiment-read"
 python3 -I "$REPO/islands/intake/tests/prom_stub.py" "$EXPFX/prom.json" "$TMP/prom.port" "$TMP/prom.log" > "$TMP/prom-stub.log" 2>&1 &
@@ -1654,6 +1710,8 @@ kill "$PROM_PID" 2>/dev/null; wait "$PROM_PID" 2>/dev/null
 # place — after the part that decides the means (`## Spec changes` / `## Decision`), before `## Out of scope` —
 # each with the one line telling the ride the section is not its to change; the `spec` template's example is a
 # section the loader accepts (exit 0, experiment.py's header). The `edit` template points at it and holds no block.
+fi
+if in_part main; then
 section "intake.md — both body templates carry \`## Experiment\`"
 EXPY="$REPO/islands/intake/scripts/experiment.py"; RULES="$REPO/islands/intake/rules/intake.md"
 tpl() { # <shape> → stdout: that shape's template (the fenced block under its `### The `<shape>` shape` heading)
@@ -1684,6 +1742,8 @@ python3 -I "$EXPY" load --check "$TMP/edit-no-exp.md"; rc=$?
 # leaves the input closed. The rule is per-session text: it cites its ADR and carries no date and no issue ref.
 # These rows read the rule text and the launcher's prompts — the close itself is the session's write, like
 # every `fold` and `split` close, so no shell seam exists that could show an issue ending closed.
+fi
+if in_part main; then
 section "intake.md — a \`goal\` closes its absorbed inputs, last"
 CONTRACT="$REPO/islands/intake/CONTRACT.md"
 grow="$(grep -E '^\| \*\*goal\*\* \|' "$RULES" | awk -F' \\| ' '{print $NF}')"   # the row's Writes cell
@@ -1713,6 +1773,8 @@ grep -E '^\| A close \|' "$CONTRACT" | grep -qF '`goal`: each input the Goal abs
 # Expected from homelab#3576 acceptance 5: `spec` for gateway, scan, launch, retro; `edit` for agent-loop,
 # substrate, mgmt-box, router-pair, dependency-upgrades — and every docs/intake/*.md carries exactly ONE
 # such line, so a new facts file without it fails here.
+fi
+if in_part main stack; then
 section "facts files — one \`Body shape:\` line each"
 shape_of() { grep -E '^Body shape: ' "$REPO/docs/intake/$1.md" 2>/dev/null | sed 's/^Body shape: //' | tr '\n' ' '; }
 for row in "gateway:spec" "scan:spec" "launch:spec" "retro:spec" "agent-loop:edit" "substrate:edit" "mgmt-box:edit" "router-pair:edit" "dependency-upgrades:edit"; do
@@ -1730,6 +1792,8 @@ nofile=""; for f in "$REPO"/docs/intake/*.md; do
 # (--list-islands), so an island gaining a facts file is checked without an edit here.
 # facts_sections <file> → one line per shortfall on stdout; nothing = the file has both sections.
 facts_sections() { bash "$REPO/islands/intake/scripts/facts-check.sh" --sections "$1"; }   # the ONE predicate — the launcher's too (homelab#3580)
+fi
+if in_part main stack; then
 section "facts files — \`## Sources\` and \`## What a ride can do\` (homelab#3578)"
 FACTS_ISLANDS="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>/dev/null)"
 # expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all ten
@@ -1793,6 +1857,8 @@ fx mention-only.md  'no `## Sources` heading;no `## What a ride can do` heading;
 # lenses run confined (env -i, Read scoped to the case dir, Write to one file), the rows lens sees
 # only masked/ + process/ on pass 1, an empty Pass 1 is re-run once, the repair answers by id, the
 # launcher's belt labels what the repair left unlabelled, a failed lens never holds the queue.
+fi
+if in_part review; then
 section "island-intake-argo.yaml — review and repair"
 RBIN="$TMP/rbin"; mkdir -p "$RBIN"
 cat > "$RBIN/claude" <<EOF
@@ -2113,6 +2179,8 @@ rm -f "$TMP/r.calls" "$TMP"/prompt-*.txt; RUN_PATH="$RBIN:$BIN" RUN_ENV="REVIEW=
 #   alpha: alpha-iac (no `intake`) → no island; alpha-app (intake.facts docs/intake.md, complete) → `alpha/alpha-app`
 #   beta:  beta-svc (facts path absent from its repo) → listed, its step fails; beta-web (facts file with no
 #          `Body shape:` line and no `## What a ride can do`) → listed, its step fails
+fi
+if in_part stack; then
 section "stack islands — the claim declares them (homelab#3580)"
 SFX="$REPO/islands/intake/tests/fixtures"; CLAIMS_FX="$SFX/stack-claims.json"
 got="$(bash "$SEL" --list-islands --claims "$CLAIMS_FX" 2>"$TMP/slist.err")"; rc=$?
@@ -2370,6 +2438,8 @@ done
   || bad "a stack name in the launcher, the selector or the manifest" "$hits"
 
 # ── the listed-islands gauge (the gate of IslandIntakeStale; the #3574 assembly review) ─────────
+fi
+if in_part main; then
 section "the list step says which islands it walks (listed-push.sh)"
 LP="$REPO/islands/intake/scripts/listed-push.sh"; LBIN="$TMP/lbin"; mkdir -p "$LBIN"
 cat > "$LBIN/curl" <<'LPEOF'
@@ -2402,6 +2472,8 @@ yq -r '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .conta
 # 2026-11-08T00:00:05Z. EXP_NOW 1794182405 (2026-11-09T00:00:05Z, a day past the bound) is past the bound: scenario pass → pass (value
 # 2), fail → fail (value 7), pending's samples never reach 20 → `no data`; EXP_NOW 1793577605 (2026-11-02T00:00:05Z)
 # is inside the window: pending.
+fi
+if in_part main; then
 section "the scheduled experiment read (experiment-read.sh)"
 ER="$REPO/islands/intake/scripts/experiment-read.sh"; EXPFX="$REPO/islands/intake/tests/fixtures/experiment-read"
 EH="$TMP/er"; export EH; mkdir -p "$EH/bin"
@@ -2725,6 +2797,7 @@ yq -r "$SPEC.templates[] | select(.name == \"experiments\") | .container.args[0]
   && ok "the step bootstraps like a sitting (clone, the island devbox) and runs experiment-read.sh through it, with PROMETHEUS set" || bad "step bootstrap" "$(grep -c . "$TMP/exp-step.sh") lines"
 [ "$(yq -r "$SPEC.templates[] | select(.name == \"experiments\") | .container.env[] | select(.name == \"PROMETHEUS\") | .value" "$YAML")" = "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" ] \
   && ok "…Prometheus is the in-cluster service" || bad "prometheus url" "$(yq -r "$SPEC.templates[] | select(.name == \"experiments\") | .container.env[].value" "$YAML" | grep prom)"
+fi
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi

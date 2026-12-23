@@ -12,14 +12,13 @@ there it reconciles this directory from git. Decision background: `docs/secrets.
 ```
 tofu/argocd.tf ──installs──► ArgoCD  +  seeds: infisical-secrets, infisical-db, infisical-pg-app,
        │                     repo-homelab-github, repo-oracle-iac-github (full set: `tofu/argocd.tf`)
-       └──applies──► FOUR root Applications (platform, sleep, oracle, circles — circles bootstrap 2026-08-03:
-`argocd/platform/circles-{project,namespaces}.yaml`) (helm: argocd-apps), source = GitHub (FU-007: Forgejo = outage fallback only)
+       └──applies──► FIVE root Applications (platform, sleep, oracle, circles, idp) (helm: argocd-apps), source = GitHub (FU-007: Forgejo = outage fallback only)
                           │
           "platform" ─► argocd/platform/*.yaml  (child Applications, ordered by sync-wave)
              Sync waves -1→6 — authoritative list = the `argocd.argoproj.io/sync-wave`
              annotations in `argocd/platform/*.yaml`.
-             agent-fixer = an ApplicationSet with four generators (homelab `agents/fixer/*`,
-             sleep-iac `*/agent`, oracle-iac `*/agent`, circles-iac `*/agent`)
+             agent-fixer = an ApplicationSet with five generators (homelab `agents/fixer/*`,
+             sleep-iac `*/agent`, oracle-iac `*/agent`, circles-iac `*/agent`, idp-iac `*/agent`)
           "sleep" ──► github.com/teststuffstash/sleep-iac//apps  (the sleep stack, EXTRACTED to its
                       own public IaC repo — app infra Workspaces/ESO + the OCI-chart ingester, each
                       project: sleep. ADR-084. The `sleep` AppProject + its namespaces live here in
@@ -31,6 +30,10 @@ tofu/argocd.tf ──installs──► ArgoCD  +  seeds: infisical-secrets, infi
           "circles" ► github.com/teststuffstash/circles-iac//apps  (the circles stack, same three-layer
                       shape; PUBLIC repo, no credential. AppProject + namespaces in
                       argocd/platform/circles-{project,namespaces}.yaml.)
+          "idp" ────► github.com/teststuffstash/idp-iac//apps  (the idp stack, oracle-shaped; PRIVATE
+                      → the repo-idp-iac-github credential. AppProject + namespaces in
+                      argocd/platform/idp-{project,namespaces}.yaml; the living reference's namespace
+                      and its bounds in idp-reference.yaml.)
 ```
 
 ## Secret flow

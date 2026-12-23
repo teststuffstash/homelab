@@ -65,6 +65,21 @@
       "routerMode": "authoritative",
       "graduated": true,
       "coordinatorEnabled": true
+    },
+    {
+      "_migrated": "MIRROR of the claim in idp-iac//idp-system/agent/agentstack.yaml (see _comment). Sync on claim changes.",
+      "name": "idp",
+      "repos": [
+        "idp-iac",
+        "idp-system"
+      ],
+      "mainRepo": "idp-system",
+      "coordinatorModel": "sonnet",
+      "routerMode": "authoritative",
+      "dockerRepos": [
+        "idp-system"
+      ],
+      "coordinatorEnabled": false
     }
   ]
 }

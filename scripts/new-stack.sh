@@ -347,7 +347,8 @@ Codifiable scaffolding done. The remainder, in order (then loop the lint):
          credential; skip the block and the ArgoCD PAT list entry entirely)
        - the root '$STACK' app-of-apps Application over $IAC//apps
   C. OUT-OF-JAIL applies:
-       devbox run github-tofu apply       (repos + rulesets + labels; untaint recipe in new-agent-repo output)
+       devbox run github-tofu apply       (repos; then step D; then again for the rulesets — see the
+                                           ⚠ and the untaint recipe in the new-agent-repo output)
        devbox run mgmt-tf -- plan         (argocd.tf; then: apply <plan-id> — main's state is on the box)
      ORDER (docs/oracle-iac.md §Bring-up record): the credential, the -iac content and the App installs
      come BEFORE the homelab merge that carries the root app, the agent-fixer generator, stacks.json and
