@@ -224,4 +224,6 @@ spec:
   selector: { app: mirror-ghcr }
   ports:
     - { name: http, port: 80, targetPort: 5000 }
+    # plain HTTP on :443 = dockerd's fast fallback (homelab#3712) — why: mirror-docker-io.yaml
+    - { name: http-on-443, port: 443, targetPort: 5000 }
     - { name: debug, port: 5001, targetPort: 5001 }
