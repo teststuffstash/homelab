@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/agent-gateway/specs/endpoints/git-broker.schema.json",
+  "$comment": "MACHINE half of the git broker (`python -m agent_gateway git-broker`); the HUMAN half is git-broker.md. The two token routes answer PLAIN TEXT, not JSON: 200 the token as stored; 403 `forbidden`, 404 `unresolvable`, 503 `unresolvable (transient)` with `Retry-After: 2` (the `errors` below). `probe` is the body of /healthz and /livez; `metric` the one family /metrics serves, with the bounded value set of its labels.",
+  "x-endpoint": "git-broker",
+  "x-use-cases": ["UC-1"],
+  "errors": {
+    "forbidden": { "status": 403, "x-requirements": ["GW-GIT-BROKER"] },
+    "unresolvable": { "status": 404, "x-requirements": ["GW-GIT-BROKER"] },
+    "unresolvable (transient)": { "status": 503, "headers": { "Retry-After": "2" }, "x-requirements": ["GW-GIT-BROKER"] }
+  },
+  "$defs": {
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": { "ok": { "const": true } },
+      "x-requirements": ["GW-GIT-BROKER"]
+    },
+    "metric": {
+      "type": "object",
+      "description": "git_broker_requests_total{route,outcome}: ten series (2 routes x 5 outcomes), all present from the start at 0",
+      "additionalProperties": false,
+      "required": ["route", "outcome"],
+      "properties": {
+        "route": { "enum": ["git-token", "loop-git-token"] },
+        "outcome": { "enum": ["served", "refused", "absent", "transient", "review-transient"] }
+      },
+      "x-requirements": ["GW-GIT-BROKER"]
+    }
+  }
+}
