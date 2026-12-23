@@ -1346,7 +1346,7 @@ price); `derived?` = the three derived lists; `undecided?` = `undecided()`.
 The join to the AA row is a rule, not a table ⚖: AA ids are `vendor/model` with dotted versions; Go
 ids are bare: join on the part after the vendor `/` with `-N-N` ↔ `-N.N` normalisation, a
 `:variant` suffix dropped, the vendor kept when the policy id names one; a `claude/<alias>` joins the
-NEWEST `anthropic/claude-<alias>-<version>` row by version, a held version passed over ([§The id join — a held version](#the-id-join--a-held-version)); no match, or more than one, =
+NEWEST `anthropic/claude-<alias>-<version>` row by version, a held version passed over ([§The id join — a held version](#the-id-join-a-held-version)); no match, or more than one, =
 unbenched. Legend: `aa_ids` = the AA ids present; `joins?` = the row joined (`none` = unbenched).
 
 | description | policy_id | aa_ids | joins? |
@@ -1547,7 +1547,7 @@ series).
 operator ruling 2026-11-12: "I am also leaning towards runtime"). After every good refresh of either
 catalog leg the derivation runs, with `agent_gateway.tiers`' own `derive`, `join_aa_id`,
 `cost_per_clean_ride`, `undecided` and `unscored` — no rule of it changes, only where its inputs come
-from and where its output goes. Its inputs are the gateway's own store: the held versions ([§The id join — a held version](#the-id-join--a-held-version)), the benched rows
+from and where its output goes. Its inputs are the gateway's own store: the held versions ([§The id join — a held version](#the-id-join-a-held-version)), the benched rows
 (`GET /catalog/openrouter` `benchmarks`), the Go price (`GET /catalog/opencode` `pricing`), the
 openrouter models' selected endpoints and rides, the manual benchmark rows when a file is mounted, and
 the policy's `tiers` block. **The candidates per rail** ⚖ are [§The rulings](#the-rulings)' for
