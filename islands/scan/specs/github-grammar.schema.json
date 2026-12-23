@@ -18,7 +18,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^(agent/[a-z-]+|agent-fix|agent-budget/(xs|sm|md|lg)|major|major/awaiting-human|merge-conflict|automerge|deps-review|direction-change|task/[a-z]+)$": {
+        "^(agent/[a-z-]+|agent-fix|agent-budget/(xs|sm|md|lg)|major|major/awaiting-human|merge-conflict|automerge|deps-review|direction-change|goal/post-launch|task/[a-z]+)$": {
           "type": "object",
           "properties": {
             "island_writes": {"type": "array", "items": {"enum": ["coordinator-scan.sh", "update-pr-branch.sh", "review-reflex.sh", "major-handoff.sh"]}},
@@ -35,6 +35,7 @@
         "agent/done": {"island_writes": ["coordinator-scan.sh"], "op": "add", "transport": "REST"},
         "agent/error": {"island_writes": ["coordinator-scan.sh", "review-reflex.sh"], "op": "add+remove", "transport": "REST"},
         "agent/arbitrate": {"island_writes": ["coordinator-scan.sh", "review-reflex.sh"], "op": "add", "transport": "REST"},
+        "goal/post-launch": {"island_writes": ["coordinator-scan.sh"], "op": "add", "transport": "REST"},
         "merge-conflict": {"island_writes": ["update-pr-branch.sh"], "op": "add+remove", "transport": "REST"},
         "major/awaiting-human": {"island_writes": ["major-handoff.sh"], "op": "add", "transport": "REST"},
         "agent-fix": {"island_writes": []},

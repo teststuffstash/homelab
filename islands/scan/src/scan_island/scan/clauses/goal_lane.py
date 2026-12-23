@@ -7,6 +7,10 @@ and no unit. An open Goal that is not queued gets, per Goal in number order, one
 <Base>` line when any trigger wakes its checkpoint — (a) findings, (b) the child set complete pre-launch (the hold of
 `scan_island.checkpoint_b`, reused), (c) undispositioned members, (e) a theme complete — and, apart from the unit, one
 `report goal-checkpoint-due …` line naming every reason that holds. A reason held by a marker is a `report` line of its own.
+A Goal whose `Base:` is a `goal/**` branch and that carries none of `goal/post-launch`, `goal/validated`, `goal/reverted` and
+`goal/abandoned` also gets one `report goal-assembly-complete <owner/repo>#<g> pr=<m>` line when a merged pull request of that branch
+carries the line `Assembly-for: #<g>` (and then (b) is no reason), or `report goal-assembly-no-trailer …` for a merged one without it;
+a Goal with a verdict label, or whose merged list cannot be read (one warning), has no reason (b).
 A read that fails is one `warning:` line on standard error and that trigger (or that Goal) is held this pass; a read the
 entry cannot continue without prints `UNREADABLE: …` and exits 4 at the end. Writes nothing to GitHub.
 """
@@ -41,6 +45,9 @@ ROW = re.compile(r"^#(?P<member>(?:[a-z][a-z0-9-]*#)?[0-9]+)[ \t]+(?P<dispositio
 C_MARKER = re.compile(r"state-fp:goal-checkpoint-c:([0-9a-f]{6,64})")
 THEME = re.compile(r"^theme:", re.I)
 BUCKET = "post-launch:"
+VERDICTS = frozenset(f"goal/{x}" for x in ("post-launch", "validated", "reverted", "abandoned"))
+MERGED_FIELDS = "number,body,mergedAt"
+MERGED_SHAPE = [{"number": int, "body": Nullable(str), "mergedAt": str}]
 
 
 class Held(Exception):
@@ -232,8 +239,31 @@ def undispositioned(slug: str, g: int) -> list[int]:
     return member_sets(tree, g, parse_store(comments))[2]
 
 
-def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tuple[Goal, list[str], Store | None] | None:
-    """The reasons that wake the Goal's checkpoint, in the order (a), (b), (c), (e); None when the Goal gets no decision this pass."""
+def assembly_state(slug: str, g: int, base: str) -> tuple[bool, list[str]]:
+    """(whether (b) stays a candidate reason, the report lines) of a Goal with no verdict label whose `Base:` is `base`.
+
+    A `goal/**` base: the merged pull requests of that branch are read; one with the line `Assembly-for: #<g>` is the assembly (the one merged
+    last) and (b) is no reason; none with it but some merged is `goal-assembly-no-trailer` and (b) stays; a failed read is one warning and (b)
+    is no reason this pass. Any other base is not read."""
+    if not base.startswith("goal/") or base == "goal/":
+        return True, []
+    data, why = _read_json("pr", "list", "--repo", slug, "--head", base, "--state", "merged", "--json", MERGED_FIELDS)
+    missing = lacking(data, MERGED_SHAPE) if data is not None else None
+    if data is None or missing:
+        warn(f"goal #{g}: the merged pull request list of {base} {why or f'answered {missing}'} — trigger (b) is no reason this pass")
+        return False, []
+    trailer = re.compile(rf"^Assembly-for: #{g}[ \t]*$", re.M)
+    newest = lambda prs: max(prs, key=lambda p: p["mergedAt"])  # noqa: E731
+    built = [p for p in data if trailer.search(p["body"] or "")]  # type: ignore[union-attr]
+    if built:
+        return False, [f"report goal-assembly-complete {slug}#{g} pr={newest(built)['number']}"]
+    if data:
+        return True, [f"report goal-assembly-no-trailer {slug}#{g} pr={newest(data)['number']}"]  # type: ignore[arg-type]
+    return True, []
+
+
+def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tuple[Goal, list[str], Store | None, list[str]] | None:
+    """The reasons that wake the Goal's checkpoint, in the order (a), (b), (c), (e), and the assembly report lines; None when the Goal gets no decision this pass."""
     g = issue["number"]
     if tree is None:
         warn(f"goal #{g}: {tree_why} — no unit this pass")
@@ -250,10 +280,15 @@ def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tupl
     members = tree.descendants(g)
     opened, counted, undisposed = member_sets(tree, g, store)
     reasons: list[str] = []
+    names = label_names(issue)
+    if names & VERDICTS:  # ruled, or built: (b) is no reason
+        b_open, report = False, []
+    else:
+        b_open, report = assembly_state(slug, g, goal.base)
     if store is not None and store.total - store.dispositioned >= threshold():
         reasons.append(f"findings {store.total - store.dispositioned} undispositioned")
     closed = [n for n in members if not tree.is_open(n)]
-    if "goal/post-launch" not in label_names(issue) and closed and not counted:
+    if b_open and closed and not counted:
         decision = decide_b(slug, str(g))
         if decision is None:
             warn(f"goal #{g}: trigger (b) has no decision this pass (the open pull request list is unreadable)")
@@ -269,7 +304,7 @@ def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tupl
         done = [n for n in sorted(opened) if THEME.match(tree.issues[n]["title"]) and theme_complete(slug, g, tree, store, n)]
         if done:
             reasons.append("theme " + " ".join(f"#{n}" for n in done) + " complete")
-    return goal, reasons, store
+    return goal, reasons, store, report
 
 
 def decompose(slug: str, issue: dict) -> str | None:
@@ -339,8 +374,11 @@ def main(argv: list[str]) -> int:
             print(f"UNREADABLE: {slug}#{issue['number']} {e}", file=sys.stderr)
             rc = 4
             continue
+        if decided:
+            for line in decided[3]:
+                print(line)
         if decided and decided[1]:
-            goal, reasons, store = decided
+            goal, reasons, store, _report = decided
             print(f"unit {goal.unit} {goal.base}")
             counts = f"{store.total} total / {store.dispositioned} dispositioned" if store else "? total / ? dispositioned"
             print(f"report goal-checkpoint-due {slug}#{goal.number} {' + '.join(reasons)}; store {counts}")

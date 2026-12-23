@@ -41,6 +41,7 @@ session's, the worker launcher's or a human's):
 | `agent/done` | the scan | the done-phantom reconcile |
 | `agent/error` | the scan (fleet latch), the review reflex (impossible verdict state) | added; the scan removes it in two cases only: releasing its own fleet latch, and parking an issue on an `AGENT_INFEASIBLE:` verdict |
 | `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted |
+| `goal/post-launch` | the scan | added when a Goal's assembly pull request has merged ([SCAN-CLAUSE-GOAL](scan-decision.md#scan-clause-goal)) |
 | `merge-conflict` | the updater | added on armed ∧ DIRTY, removed when no longer |
 | `major/awaiting-human` | `major-handoff.sh` ONLY | added after the evidence check |
 
@@ -104,7 +105,7 @@ before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 �
 | touches-malformed | goal-checkpoint | none | `**Touches:** a.md` | `Touches` = null, `exclusive` true; one line `TOUCHES-MALFORMED <ref> **Touches:** a.md`; exit 0 |
 | depends-on-retired-format | goal-checkpoint | `Touches: a.md` | `Depends-on: #5` | `Touches` = `a.md`, `exclusive` false; standard error empty; exit 0 |
 
-`<ref>` is `teststuffstash/homelab#3118`; in `read?` an unnamed key of `Touches`, `Base`, `Revert` is null.
+`<ref>` is `teststuffstash/homelab#3118`; in `read?` an unnamed key of `Touches`, `Base`, `Revert` is null; `—` in `other body lines` means that the body has no other line that starts with a key.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
