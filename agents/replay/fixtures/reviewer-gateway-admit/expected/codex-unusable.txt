@@ -1,5 +1,3 @@
-CALL kubectl -n platform-agents get pod reviewer-homelab-42-0a1b2c3d --ignore-not-found -o jsonpath={.status.phase}
-CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions?task=review-homelab-42 [auth: Bearer fake-caller-token-projected]
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"reviewer","task":"review-homelab-42","round":1,"bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"reviewer-homelab-42-0a1b2c3d"}}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/c0dex456 [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): released c0dex456
