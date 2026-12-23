@@ -105,7 +105,11 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   family as a comparison (`tests/compare/`) between `agents/gateway-admit.sh` and that component,
   every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`, and the `argv-max-turns`
   family as a comparison between the old launcher's `REPLAY:argv-parse` clause and `argv.py`, every difference
-  ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal);
+  ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal), and the nine
+  `env-card-*` fixtures (`env-card-ground-rules`, `-issue-context-gate`, `-machine-markers`, `-docker-buildkit`,
+  `-context-repos`, `-mcp-present`) as a comparison between the old launcher's `REPLAY:render_env_card` clause and
+  `card.py` over `card_facts.py` and `ground_rules.py`, every difference ruled in the family's
+  `tests/compare/<family>.rulings.tsv` (none today: all nine are equal);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
