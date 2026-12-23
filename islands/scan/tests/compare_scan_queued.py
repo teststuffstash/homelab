@@ -212,6 +212,8 @@ def new_walk_decision(run, units_text: str) -> str | None:
         items[(clause, item.rsplit("-", 1)[1])] = item
     wins = []
     for ln in run.stdout.splitlines():
+        if ln.startswith("ring "):  # a `ring` line is no decision of its own (SCAN-LANE-WALK)
+            continue
         m = re.fullmatch(r"spawn (\S+) \S+#(\d+) base=\S+", ln)
         if not m or (m[1], m[2]) not in items:
             return None
