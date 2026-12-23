@@ -1374,16 +1374,16 @@ Legend: as §The id join — Go ids; no version is held.
 
 ⚖ The lists follow a hold at the next good refresh, not at once (unverified — expected; the rows show the state after one). `GET /catalog/anthropic` shows the version that is dispatched meanwhile. The clean-ride evidence stays the family's, whichever version rode (unverified — expected, no row).
 
-Legend: `benched` = the family's rows as `id = intelligence` (`—` = no value); `held` = the held versions; `joins?` = the row joined; `score?` = the candidate's score on `intelligence`. Every row has a list price unless its cell says `no price`. `axes` = the axes the derivation runs on; a row's `coding_agent` value, where it matters, follows its id after a comma.
+Legend: `benched` = the family's rows as `id = intelligence` (`—` = no value); `held` = the held versions; `joins?` = the row joined; `score?` = the candidate's score on `intelligence`; `coding_agent?` = the candidate row's `coding_agent` value (`—` = the row does not read it). Every row has a list price unless its cell says `no price`. `axes` = the axes the derivation runs on; a row's `coding_agent` value, where it matters, follows its id after a comma, and both rows that carry one carry the feed's `coding_agent_name` `Claude Code`.
 
-| description | policy_id | axes | benched | held | joins? | score? |
-|---|---|---|---|---|---|---|
-| a held version is passed over: the family is scored as the one before ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-6 | anthropic/claude-opus-5.5 | 55 |
-| a hold on an older version changes nothing | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-5 | anthropic/claude-opus-5.6 | 65 |
-| the version before has no score: the family keeps its newest row ⚖ | claude/fable | intelligence | anthropic/claude-fable-5.2 = 62, anthropic/claude-fable-5.1 = — | claude-fable-5-2 | anthropic/claude-fable-5.2 | 62 |
-| every version held: the family keeps its newest row ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-6, claude-opus-5-5 | anthropic/claude-opus-5.6 | 65 |
-| the version before has no list price: the family keeps its newest row ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 (no price) | claude-opus-5-6 | anthropic/claude-opus-5.6 | 65 |
-| a value on one of two axes is not enough: one row serves both ⚖ | claude/fable | intelligence, coding_agent | anthropic/claude-fable-5.2 = 62, 58; anthropic/claude-fable-5.1 = —, 52 | claude-fable-5-2 | anthropic/claude-fable-5.2 | 62 |
+| description | policy_id | axes | benched | held | joins? | score? | coding_agent? |
+|---|---|---|---|---|---|---|---|
+| a held version is passed over: the family is scored as the one before ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-6 | anthropic/claude-opus-5.5 | 55 | — |
+| a hold on an older version changes nothing | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-5 | anthropic/claude-opus-5.6 | 65 | — |
+| the version before has no score: the family keeps its newest row ⚖ | claude/fable | intelligence | anthropic/claude-fable-5.2 = 62, anthropic/claude-fable-5.1 = — | claude-fable-5-2 | anthropic/claude-fable-5.2 | 62 | — |
+| every version held: the family keeps its newest row ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-6, claude-opus-5-5 | anthropic/claude-opus-5.6 | 65 | — |
+| the version before has no list price: the family keeps its newest row ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 (no price) | claude-opus-5-6 | anthropic/claude-opus-5.6 | 65 | — |
+| a value on one of two axes is not enough: one row serves both ⚖ | claude/fable | intelligence, coding_agent | anthropic/claude-fable-5.2 = 62, 58; anthropic/claude-fable-5.1 = —, 52 | claude-fable-5-2 | anthropic/claude-fable-5.2 | 62 | 58 |
 
 #### Manual benchmark rows
 
