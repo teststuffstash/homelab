@@ -162,9 +162,11 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+      annotations:
+        grafana_folder: gateway # the island that owns it (docs/patterns/observability.md §2)
   # The model-health pivot (uid agent-model-health) and the cost board (uid agent-cost) — grouped
   # with the gateway by what they are about (2026-12-14; they came from pushgateway/ and the main
-  # tofu root's tofu/dashboards/). Same folder as agent-gateway (General: no grafana_folder). The
+  # tofu root's tofu/dashboards/). Same folder as agent-gateway (`gateway`). The
   # data keys carry a `gateway-` prefix on purpose: the sidecar (UNIQUE_FILENAMES=false) writes a
   # CM's key as the file name, so reusing the old CMs' keys would let the old CM's deletion remove
   # the new one's file (docs/sleep-iac.md op note). Their queries read the gateway's and the harness's series
@@ -176,6 +178,8 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1"
+      annotations:
+        grafana_folder: gateway # the island that owns it (docs/patterns/observability.md §2)
   - name: grafana-dashboard-agent-cost
     namespace: agent-egress
     files:
@@ -183,6 +187,8 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1"
+      annotations:
+        grafana_folder: gateway # the island that owns it (docs/patterns/observability.md §2)
 
 # The image pin — the ONLY line .github/workflows/gateway-image.yaml's deploy/agent-gateway pin PR
 # edits (calver-gsha, `2026.<m>.<d>-g<sha12>`). 0.0.0-pending = no build has landed yet: the
