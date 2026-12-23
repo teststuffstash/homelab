@@ -16,8 +16,8 @@
 # through the gateway's POST /sessions — this fixture pins the flip as much as the mount (an env
 # line gone = the loop silently back on /route). Any other STACK renders no such entry (the
 # GW_KNOB_ENV gate in the block), which is the launcher's own set guard made visible. The rows
-# (#4749): platform and oracle (both in the /sessions set, agents/gateway-admit.sh) carry the knob;
-# circles (outside it) renders none, so its brief still mints the key its rides need (PR#2788).
+# (#4749, #4823): platform, oracle, circles and sleep (the /sessions set, agents/gateway-admit.sh) carry the knob;
+# an unresolved stack (outside it) renders none, so its brief still mints the key its rides need (PR#2788).
 #
 # One per-stack item dispatch (`--loop-ns`: POD_SA=agentstack-loop, CREATE_CMD=create) is the
 # rendered shape; the bridge pins every variable the heredoc expands so the recording is

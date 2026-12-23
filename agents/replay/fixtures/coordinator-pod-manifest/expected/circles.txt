@@ -37,7 +37,8 @@ STDIN         - name: AGENT_WIP_LIMIT
 STDIN           value: "2"
 STDIN         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
 STDIN         # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
-STDIN 
+STDIN         - name: AGENT_GATEWAY
+STDIN           value: "sessions"
 STDIN         # Provenance for the transcript manifest (docs/agents/observability-and-retro.md §A1).
 STDIN         - name: MODEL
 STDIN           value: "fable"

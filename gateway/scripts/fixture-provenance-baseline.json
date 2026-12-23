@@ -1,0 +1,19 @@
+{
+  "codex-canary.json": "world",
+  "codex-live/turn-2026-10-23.json": "gap",
+  "codex-usage-observed.json": "gap",
+  "git-broker.json": "world",
+  "go-catalog/config.json": "gap",
+  "go-catalog/go.mdx": "gap",
+  "openrouter-catalog/benchmarks-aa.json": "gap",
+  "openrouter-catalog/deepseek-v4.1-flash.json": "gap",
+  "openrouter-catalog/glm-5.3-flash.json": "gap",
+  "openrouter-catalog/rankings-programming.json": "gap",
+  "openrouter-catalog/rankings-tool_calling.json": "gap",
+  "openrouter-endpoints/deepseek-v4.1-flash.json": "gap",
+  "policy-codex.json": "world",
+  "policy-default.json": "world",
+  "policy-enforce.json": "world",
+  "policy-go.json": "world",
+  "wire-codex.json": "world"
+}
