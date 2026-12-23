@@ -27,11 +27,14 @@ scan_island_run() {
     updater)       module=scan_island.updater;       script=update-pr-branch.sh ;;
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
     review-reflex) module=scan_island.review_tick;   script=review-reflex.sh ;;
+    scan)          module=scan_island.scan.stack;    script=coordinator-scan.sh ;;
     *) echo "scan-island: unknown member $member" >&2; return 2 ;;
   esac
 
   # Selection: scan_island_impl (above), the one home of the flag's reading.
   impl="$(scan_island_impl)"
+  # The stack's run serves the platform stack only, and never a janitor call: one Sensor serves every stack (SCAN-SWITCH-SELECT).
+  if [ "$member" = scan ] && { [ "${SCAN_STACK:-}" != platform ] || [ "${SCAN_JANITOR:-}" = 1 ]; }; then impl=old; fi
   echo "scan-island: member=$member impl=$impl" >&2
 
   if [ "$impl" = new ]; then
