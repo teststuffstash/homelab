@@ -101,11 +101,13 @@ The floor prepare applies, over the window's ledger tasks (`min_tasks` 8, the de
 
 A named series may guard on its own gauge instead of the ledger: `guardExpr` is one PromQL instant
 query, written to yield a single 0/1 sample (`max(<gauge>) > bool <threshold>`). The guard queries
-Prometheus once and [`retro_guard_expr.py`](../../../agents/retro_guard_expr.py) rules: any sample > 0 fires
+Prometheus once and the command `python3 -m retro_island.guard_expr` rules on the answer, given on stdin (the old member is [`retro_guard_expr.py`](../../../agents/retro_guard_expr.py), the comparison): any sample > 0 fires
 (then `prepare --no-ledger` freezes the run's coordinates only); every sample 0 is a quiet week; no
 sample, a non-`success` status, unparsable JSON, a malformed or NaN sample, or an unreachable
 Prometheus fails the run. ⚖ An absent gauge is a broken exporter, never a quiet week — the same
 reasoning as the ledger guard's zero-task rule, so `RetroReportOverdue` still pages.
+
+The command reads its whole stdin as the answer's body and exits with the verdict: `0` fire, `3` a quiet week, `1` fail. ⚖ A `scalar` answer is read as its one sample (the option not taken: a `scalar` answer fails as an answer of the wrong shape). Stdin that holds nothing is unparsable, so a caller that pipes no answer gets a failure, never a quiet week. A fire prints one stdout line starting `guard: FIRE`; a quiet week one stdout line starting `GUARD REFUSED: quiet week`; a failure prints nothing on stdout and one stderr line starting `GUARD FAILED: `. ⚖ A fire and a quiet week report on stdout and a failure on stderr (the option not taken: every verdict on stderr — the guard step's log reads the same either way, and stdout carries no data a caller parses). The guard step branches on the exit code: a fire whose freeze (`prepare --no-ledger`) exits 0 writes the `quiet` output `false` and the step exits 0; a quiet week whose quiet push succeeds on its first attempt writes `quiet` `true` and exits 0 (the push and its retry are [RETRO-GUARD-QUIET](#retro-guard-quiet)'s); a failing verdict, and an answer that never arrives or arrives with an HTTP error status (`curl -sf` fails before the command is started), exits the step 1 before the freeze, and no `quiet` output is written. Unverified — expected to hold; no row reads it: an answer of several samples (one sample > 0 among zeros fires); a malformed sample and a non-empty stdin that is not JSON (each fails); a `scalar` `0` (a quiet week); a `matrix` or `string` answer (fails); that the line a verdict prints is the only line on its stream.
 
 **World: [prom-instant](worlds/README.md)** — `PROM_VALUE` names the recorded answer (`1`, `0`, `absent`, `error`: a Prometheus answer; `down`: no answer); `PREP_RC` and `CURL_RC_1` are the exit codes of the two steps that follow a verdict, the freeze and the first attempt of the quiet push; `prepare_called?` is the argument `prepare` was called with, or `no`; `—` is a step not reached (an input cell) or an output not written (`QUIET?`).
 
@@ -116,6 +118,22 @@ reasoning as the ledger guard's zero-task rule, so `RetroReportOverdue` still pa
 | ⚖ expr-absent | prom-instant | absent | — | — | — | no | 1 |
 | expr-error | prom-instant | error | — | — | — | no | 1 |
 | expr-prom-down | prom-instant | down | — | — | — | no | 1 |
+
+> Legend: `QUIET?` = the `quiet` output the guard step writes, `true` or `false`; `—` = none written. `prepare_called?` = as the World line says. `rc?` = the guard step's exit code (`exit` of [`guard.schema.json`](guard.schema.json)): `0` = continue, `1` = failed.
+
+#### Which verdict does the command exit with?
+
+| description | world | PROM_VALUE | stdin | exit? | stdout_starts? | stderr_starts? |
+|---|---|---|---|---|---|---|
+| cmd-fires | prom-instant | 1 | the entry's body | 0 | `guard: FIRE…` | — |
+| cmd-quiet | prom-instant | 0 | the entry's body | 3 | `GUARD REFUSED: quiet week…` | — |
+| ⚖ cmd-absent | prom-instant | absent | the entry's body | 1 | — | `GUARD FAILED: …` |
+| cmd-error | prom-instant | error | the entry's body | 1 | — | `GUARD FAILED: …` |
+| ⚖ cmd-scalar-fires | — | — | `{"status":"success","data":{"resultType":"scalar","result":[0,"1"]}}` | 0 | `guard: FIRE…` | — |
+| cmd-nan | — | — | `{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[0,"NaN"]}]}}` | 1 | — | `GUARD FAILED: …` |
+| ⚖ cmd-empty-stdin | — | — | nothing | 1 | — | `GUARD FAILED: …` |
+
+> Legend: every row runs `python3 -m retro_island.guard_expr` once with the row's stdin and no arguments. `world`: `prom-instant` = stdin is the `body` of the recorded entry `PROM_VALUE` names ([worlds](worlds/README.md)); `—` = the row runs in no world and stdin is the `stdin` cell, `nothing` = an empty stdin; `—` in `PROM_VALUE` = no entry is read (`down`, which has no body, is the guard step's, in the table above). `exit?` = the command's exit code: `0` fire, `3` a quiet week, `1` fail (the three values of `$defs.verdict` of [`guard.schema.json`](guard.schema.json)). `stdout_starts?` and `stderr_starts?` = the start of the one line the command writes to that stream (`…` = any text follows); `—` = it writes nothing there.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
