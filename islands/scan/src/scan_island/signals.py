@@ -1,7 +1,7 @@
 """The scan's signals to the pushgateway: the phase marker, the board and the dispatch (specs/signals.md).
 
     python -m scan_island.signals phase <dispatch|deterministic>
-    python -m scan_island.signals board          # class rows on standard input: `<repo> <item> <class> <who> <base>`
+    python -m scan_island.signals board [--reads-ok]  # class rows on standard input: `<repo> <item> <class> <who> <base>`
     python -m scan_island.signals dispatch <project> --scan-start <epoch> [--mark <epoch>] [--clause <clause>] [--unit <unit>] [--base <base>]
 
 Standard library only. Every push is a report, never a gate: the exit is 0 in every case (`dispatch` exits 2
@@ -73,8 +73,8 @@ def block(name: str, samples: list[str]) -> str:
     return f"# TYPE {name} gauge\n# HELP {name} {HELP[name]}\n" + "".join(s + "\n" for s in samples)
 
 
-def push(gateway: str, path: str, body: str, report: bool = True) -> None:
-    req = urllib.request.Request(gateway.rstrip("/") + path, data=body.encode("utf-8"), method="POST")
+def push(gateway: str, path: str, body: str, report: bool = True, method: str = "POST") -> None:
+    req = urllib.request.Request(gateway.rstrip("/") + path, data=body.encode("utf-8"), method=method)
     try:
         with _OPENER.open(req, timeout=TIMEOUT):
             pass
@@ -125,14 +125,18 @@ def previous_since(gateway: str, ns: str) -> dict[tuple[str, ...], str]:
     return out
 
 
-def board() -> int:
+def board(argv: list[str] | None = None) -> int:
     rows: list[tuple[str, ...]] = []
     for line in sys.stdin.read().splitlines():
         f = line.split()
         if len(f) >= 5 and tuple(f[:5]) not in rows:
             rows.append(tuple(f[:5]))
     gateway, pod, ns = surroundings()
-    if not rows or gateway is None or pod is None:
+    if gateway is None or pod is None:
+        return 0
+    if not rows:
+        if "--reads-ok" in (argv or []):  # the caller vouches for every read: the board is empty, not unread
+            push(gateway, f"/metrics/job/agent_board/namespace/{ns}", "", method="PUT")
         return 0
     prev = previous_since(gateway, ns)
     now = str(int(time.time()))
@@ -222,7 +226,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["phase"]:
         return phase(argv[1:])
     if argv[:1] == ["board"]:
-        return board()
+        return board(argv[1:])
     if argv[:1] == ["dispatch"]:
         return dispatch(argv[1:])
     print(

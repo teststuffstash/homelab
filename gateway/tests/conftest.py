@@ -453,6 +453,8 @@ class FakeUpstream:
         # subscription rail's `anthropic-ratelimit-unified-*` set; `usage` replaces the anthropic-dialect
         # `usage` object of a 200 (the window-draw rows' token counts).
         self.rate_headers: dict[str, str] | None = None
+        # GW-WIRE-RECORD: the subscription rail's `anthropic-ratelimit-unified-usage-scopes` header value (None = no such header).
+        self.scopes_header: str | None = None
         self.usage: dict[str, int] | None = None
         # `upstream-429-reset` (specs/worlds/): OpenRouter's rate-limit shape — `x-ratelimit-*` with the
         # reset in epoch MILLISECONDS and no `retry-after`; `retry_after` adds one when a row needs both.
@@ -573,7 +575,8 @@ class FakeUpstream:
         """The subscription upstream's `anthropic-ratelimit-unified-*` set (live values, 2026-10-16);
         the pay-per-token fakes send none."""
         rate = (self.rate_headers if self.rate_headers is not None else SUBSCRIPTION_HEADERS) if self.rail == "anthropic" else {}
-        return {"x-fake-rail": self.rail, **rate}
+        scopes = {"anthropic-ratelimit-unified-usage-scopes": self.scopes_header} if self.rail == "anthropic" and self.scopes_header is not None else {}
+        return {"x-fake-rail": self.rail, **rate, **scopes}
 
     async def _messages(self, request: Request) -> Response:
         call = await self._record(request)
@@ -859,9 +862,16 @@ def seed_go_catalog(store: Store, fetched_at: float = 1_800_000_000.0) -> Store:
     snapshots a gateway starts from — the `catalog-ok` + `config-ok` fixtures merged (models.dev's
     rows under the console's overrides) and `docs-ok` + `limits-ok`, parsed by the leg's own parsers and stored as
     one refresh would store them (GW-CATALOG-GO). Admission reads them."""
-    from agent_gateway.catalog import build_docs, merge, parse_catalog, parse_config, parse_limits, parse_page
+    from agent_gateway.catalog import (
+        build_docs,
+        merge,
+        parse_catalog_read,
+        parse_config,
+        parse_limits,
+        parse_page,
+    )
 
-    cat, cat_dropped = parse_catalog(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
+    cat, cat_dropped = parse_catalog_read(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
     store.snapshot_save("config", fetched_at, merge(
         cat, parse_config(json.loads((GO_CATALOG_FIXTURES / "config.json").read_text(encoding="utf-8")))[0],
         {d["model"] for d in cat_dropped}))
@@ -904,18 +914,46 @@ def _default_derivation(request, monkeypatch):
     derivation itself keeps its table: a rail with no stored derivation walks the policy's list. A test marked
     `real_walk` walks the derivation only (the rows of §Where a tier's list comes from)."""
     if request.node.get_closest_marker("real_walk"):
+        yield
         return
     from agent_gateway.tierview import TierDerivation
 
     real = TierDerivation.walk
+    real_scores = TierDerivation.scores
 
-    def walk(self, rail, tier):
-        got = real(self, rail, tier)
+    def _arranged(rail, tier, axis):
+        # a role's axis not arranged = the axis not derived yet: the block axis's list is walked (§A role's score axis)
+        got = ARRANGED_DERIVATION.get((rail, tier, axis))
+        return got if got is not None or axis is None else ARRANGED_DERIVATION.get((rail, tier, None))
+
+    def scores(self, rail, tier, axis=None):
+        arranged = _arranged(rail, tier, axis)
+        return dict(arranged) if arranged is not None else real_scores(self, rail, tier, axis)
+
+    def walk(self, rail, tier, axis=None):
+        arranged = _arranged(rail, tier, axis)
+        if arranged is not None:
+            return tuple(arranged)
+        got = real(self, rail, tier, axis)
         if got is None and rail in self.policy.rails and self.policy.rails[rail].models:
             return tuple(self.policy.rails[rail].models.get(tier, ()))
         return got
 
     monkeypatch.setattr(TierDerivation, "walk", walk)
+    monkeypatch.setattr(TierDerivation, "scores", scores)
+    ARRANGED_DERIVATION.clear()
+    yield
+    ARRANGED_DERIVATION.clear()
+
+
+# A row's arranged derivation (GW-SESSIONS-ADMIT §The strongest is the highest score): (rail, tier, axis) → {id: score | None},
+# in the derived list's order. The walk reads it in place of the policy's bare ids.
+ARRANGED_DERIVATION: dict[tuple[str, str, str | None], dict[str, float | None]] = {}
+
+
+def arrange_derivation(rail: str, tier: str, scored: list[tuple[str, float | None]], axis: str | None = None) -> None:
+    """`axis` None = the block's axis; else a role's axis the derivation also holds (GW-SESSIONS-ADMIT §A role's score axis)."""
+    ARRANGED_DERIVATION[(rail, tier, axis)] = dict(scored)
 
 
 def walk_policy_lists(app) -> None:

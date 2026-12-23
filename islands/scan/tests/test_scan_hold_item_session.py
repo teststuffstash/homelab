@@ -42,8 +42,8 @@ def numbers(cell: str) -> list[int]:
     return [] if cell in ("empty", "absent") else [int(x) for x in cell.split(",")]
 
 
-def facts_of(session_pods: str, live_workers: str) -> dict:
-    facts = {"live_workers": numbers(live_workers), "session_pods": numbers(session_pods)}
+def facts_of(session_pods: str, live_workers: str, pr_session_pods: str = "empty") -> dict:
+    facts = {"live_workers": numbers(live_workers), "session_pods": numbers(session_pods), "pr_session_pods": numbers(pr_session_pods)}
     if session_pods == "absent":
         del facts["session_pods"]
     if live_workers == "absent":
@@ -69,7 +69,7 @@ def test_item_session(tmp_path, world, the_unit_s_clause, the_unit_s_class, sess
         assert r.stdout == f"hold transient item-session-in-flight {REPO}#3887\n"
 
 
-FACTS = {"live_workers": [], "session_pods": [3887]}
+FACTS = {"live_workers": [], "session_pods": [3887], "pr_session_pods": []}
 
 
 def test_other_lines_pass_unchanged_in_order(tmp_path):
@@ -93,11 +93,26 @@ def test_five_field_unit_is_held(tmp_path):
 
 @pytest.mark.parametrize(
     "facts",
-    [None, "not json {", {"session_pods": [3887]}],
-    ids=["missing-file", "not-json", "without-live-workers"],
+    [None, "not json {", {"session_pods": [3887], "pr_session_pods": []}, {"live_workers": [], "session_pods": [3887]}],
+    ids=["missing-file", "not-json", "without-live-workers", "without-pr-session-pods"],
 )
 def test_unreadable_facts(tmp_path, facts):
     r = run(tmp_path, UNIT.format(clause="queued-dispatch", cls="build"), facts)
     assert r.rc == 4
     assert r.stdout == ""
     assert r.stderr.startswith("UNREADABLE: ")
+
+
+NAMES2, CASES2 = params(TABLES, "Does an item session hold a closing or a goal unit?")
+
+
+@rule("SCAN-HOLD-TRANSIENT")
+@pytest.mark.parametrize(",".join(NAMES2), [c.values for c in CASES2], ids=[c.id for c in CASES2])
+def test_item_session_holds_a_closing_or_a_goal_unit(tmp_path, world, unit, session_pods, pr_session_pods, expected_line, expected_exit):
+    assert world == WORLD
+    names, _, token = unit.partition(", token ")
+    line = f"unit {ticks(names)[0]} master" + (f" {ticks(token)[0]}" if token else "") + "\n"
+    r = run(tmp_path, line, facts_of(session_pods, "empty", pr_session_pods))
+    assert r.rc == int(expected_exit), r.stderr
+    assert r.stdout == (line if expected_line == "the unit" else f"hold transient item-session-in-flight {REPO}#3887\n")
+    assert len(r.argvs) == 0

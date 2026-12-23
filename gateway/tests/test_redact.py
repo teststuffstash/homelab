@@ -71,7 +71,7 @@ LOG_ROWS = [
                  id="a bad inbound header is logged by shape"),
     pytest.param("policy-default", "POST /sessions", "id=…", "gws_",
                  id="a dispatch line names the session id, never the token"),
-    pytest.param("policy-default", "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity", "env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker", "eyJ, gws_",
+    pytest.param("policy-default", "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity", "env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker", "eyJ, gws_",
                  id="a pull line names the session and the identity, never either token"),
     pytest.param("policy-default", "a pull whose token reviews as another ServiceAccount", "pull-identity-refused", "eyJ",
                  id="a refused pull never logs the presented token"),
@@ -100,7 +100,7 @@ async def test_what_the_log_holds_and_never_holds(world, path, expected_log_line
         with when(f"path = {path} (platform worker) → dispatch"):
             doc = await open_session(gw)
         session_id = doc["session"]["id"]
-    elif path == "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity":
+    elif path == "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity":
         user = "system:serviceaccount:platform-agents:agentstack-worker"
         with given("a session bound to platform-agents/agentstack-worker pod fixer-1; the fake TokenReview answers that identity"):
             reviews.tokens[JWT] = Review(True, user, ("agent-gateway",), {POD_NAME_EXTRA: ("fixer-1",)})

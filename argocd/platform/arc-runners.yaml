@@ -139,7 +139,7 @@ spec:
                     actions.github.com/scale-set-name: homelab-ephemeral
             initContainers:
               - name: init-dind-externals
-                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.15-gfbc7201274f7
+                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.21-g8825128b6992
                 command: ["cp"]
                 args: ["-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
                 volumeMounts:
@@ -181,7 +181,7 @@ spec:
                     mountPath: /home/runner/externals
             containers:
               - name: runner
-                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.15-gfbc7201274f7
+                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.21-g8825128b6992
                 command: ["/home/runner/run.sh"]
                 resources:
                   requests:
@@ -195,6 +195,19 @@ spec:
                     value: "120"
                   - name: UV_CACHE_DIR
                     value: /uv-cache
+                  # Package caches, the rides' shape (agents/agent-session.sh; SERVICES.md rows):
+                  # npm → the npm pull-through cache BY NAME (Deno cannot use an IP registry,
+                  # ADR-143; a package-lock keeps its canonical registry.npmjs.org URLs, npm swaps
+                  # the host at fetch time); pip → the PyPI cache. uv gets NO index here: under
+                  # UV_FROZEN a locked install fetches the lock's own URLs regardless, and the two
+                  # are one decision (docs/patterns/python-stack.md §caches, FU-220) — the
+                  # arc-uv-cache PVC below already serves locked wheels from the LAN.
+                  - name: NPM_CONFIG_REGISTRY
+                    value: http://npm-cache.teststuff.net/
+                  - name: PIP_INDEX_URL
+                    value: http://192.168.40.34/simple/
+                  - name: PIP_TRUSTED_HOST
+                    value: 192.168.40.34
                 volumeMounts:
                   - name: work
                     mountPath: /home/runner/_work

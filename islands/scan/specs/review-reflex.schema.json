@@ -11,6 +11,7 @@
     "/properties/breaker": ["SCAN-REFLEX-BREAKER"],
     "/properties/rearm": ["SCAN-REFLEX-REARM"],
     "/properties/reads": ["SCAN-REFLEX-PICK"],
+    "/properties/reads/properties/body_edits": ["SCAN-REFLEX-BREAKER"],
     "/properties/run": ["SCAN-REFLEX-RUN"]
   },
   "properties": {
@@ -58,7 +59,7 @@
     },
     "breaker": {
       "oneOf": [
-        {"type": "object", "properties": {"label": {"const": "agent/error"}, "comment_prefix": {"const": "AGENT_ERROR: "}, "when": {"const": "approved-at-head >= 1 or verdicts-at-head >= 2"}}},
+        {"type": "object", "properties": {"label": {"const": "agent/error"}, "comment_prefix": {"const": "AGENT_ERROR: "}, "when": {"const": "approved-at-head >= 1 or a verdict at head with no body edit later than it and earlier than the next verdict at head"}}},
         {"type": "object", "properties": {"label": {"const": "agent/arbitrate"}, "event_kind": {"const": "arbitrate"}, "when": {"const": "issue-keyed bot verdicts >= REVIEW_ROUNDS_MAX"}}}
       ]
     },
@@ -72,7 +73,7 @@
       }
     },
     "reads": {
-      "description": "The fields the pick reads of each answer; an answer lacking one is unreadable (SCAN-REFLEX-PICK).",
+      "description": "The fields the pick reads of each answer; an answer lacking one is unreadable (SCAN-REFLEX-PICK). `body_edits` is the breakers' read (SCAN-REFLEX-BREAKER).",
       "type": "object",
       "properties": {
         "open_list_entry": {"type": "object", "required": ["number", "createdAt", "mergeStateStatus", "autoMergeRequest", "reviewDecision", "labels", "headRefOid", "baseRefName", "headRefName"], "properties": {"number": {"type": "integer"}, "createdAt": {"type": "string"}, "mergeStateStatus": {"type": "string"}, "autoMergeRequest": {"type": ["object", "null"]}, "reviewDecision": {"type": "string"}, "labels": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}, "headRefOid": {"type": "string"}, "baseRefName": {"type": "string"}, "headRefName": {"type": "string"}}},
@@ -82,6 +83,7 @@
         "check_runs": {"type": "object", "required": ["check_runs"], "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"]}}}}}},
         "status": {"type": "object", "required": ["statuses"], "properties": {"statuses": {"type": "array", "items": {"type": "object", "required": ["context", "state"], "properties": {"context": {"type": "string"}, "state": {"type": "string"}}}}}},
         "last_edited": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["repository"], "properties": {"repository": {"type": "object", "required": ["pullRequest"], "properties": {"pullRequest": {"type": "object", "required": ["number", "lastEditedAt"], "properties": {"number": {"type": "integer"}, "lastEditedAt": {"type": ["string", "null"]}}}}}}}}},
+        "body_edits": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["repository"], "properties": {"repository": {"type": "object", "required": ["pullRequest"], "properties": {"pullRequest": {"type": "object", "required": ["number", "userContentEdits"], "properties": {"number": {"type": "integer"}, "userContentEdits": {"type": "object", "required": ["nodes"], "properties": {"nodes": {"type": "array", "items": {"type": "object", "required": ["editedAt"], "properties": {"editedAt": {"type": "string"}}}}}}}}}}}}}},
         "branch_rules": {"type": "array", "items": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string"}, "parameters": {"type": "object", "properties": {"required_status_checks": {"type": "array", "items": {"type": "object", "required": ["context"], "properties": {"context": {"type": "string"}}}}}}}}}
       }
     }

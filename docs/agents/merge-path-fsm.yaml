@@ -152,8 +152,28 @@ transitions:
       - agents/replay/fixtures/review-pick/behind-cr-no-content-held
       - agents/replay/fixtures/review-pick/behind-first-review-admitted
       - agents/replay/fixtures/review-pick/blocked-cr-rebased-held
+      - agents/replay/fixtures/review-pick/rebased-same-patch-held
+      - agents/replay/fixtures/review-pick/rebased-changed-patch-admitted
       - agents/replay/fixtures/reviewer-currency/behind-proceeds
       - agents/replay/fixtures/reviewer-currency/dirty-skips
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-at-head-skips
+      - agents/replay/fixtures/reviewer-own-verdict/merge-after-verdict-skips
+      - agents/replay/fixtures/reviewer-own-verdict/verdict-before-new-commit-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/dismissed-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/other-identity-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/two-live-own-verdicts-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/read-error-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-edited-before-verdict-skips
+      - agents/replay/fixtures/reviewer-own-verdict/last-edited-unread-skips
+      - agents/replay/fixtures/reviewer-own-verdict/cr-edit-approved-skips
+      - agents/replay/fixtures/reviewer-own-verdict/cr-edit-cr-skips
+      - agents/replay/fixtures/reviewer-own-verdict/probe-unreadable-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/approved-then-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/cr-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-skips
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-changed-patch-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-body-edited-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane
@@ -192,11 +212,27 @@ transitions:
           shipped scripts, no cluster): with reviewer.enabled=false NEITHER the tick NOR the perstack
           path dispatches, and a PROBE-FAILed claims read skips rather than proceeds"
         anchor: { file: agents/reviewer-optout-replay.sh, pattern: "NEITHER PATH DISPATCHES" }
+      - desc: "OWN-VERDICT GATE (PR#4673, 2026-12-18): STEP-0's own-verdict-at-head precondition
+          run in SHELL after the currency gate and before gateway admission, the latch and the pod —
+          a live (APPROVED/CHANGES_REQUESTED, never DISMISSED) verdict of the reviewer's own
+          identity submitted at or after the newest non-merge commit skips the dispatch (one line,
+          exit 0), UNLESS the newest one is CHANGES_REQUESTED and the PR body was edited after it
+          (homelab#4679: the body-edit leg of MP-T04 — then one log line and the dispatch goes
+          through; lastEditedAt is one GraphQL read by agents/pr-last-edited.sh, made only under a
+          live own CHANGES_REQUESTED or an unreadable probe; unread re-opens nothing). An EARLIER live own verdict left
+          unanswered (an APPROVED, or a CHANGES_REQUESTED the body was not edited after) falls
+          through so STEP-0's ANOMALY arm still trips the breaker; an unreadable probe fails OPEN
+          (STEP-0 stays the belt; the one lastEditedAt read is still attempted and handed to STEP-0 —
+          homelab#4703). It reads the currency probe's JSON (widened to reviews,commits).
+          Born of PR#4673: a body-edit re-pick (MP-T04) dispatched 8 sessions in 07:15→09:00Z that
+          all stood aside at STEP-0"
+        anchor: { file: agents/reviewer-session.sh, pattern: "THE OWN-VERDICT GATE" }
     belts:
       - desc: "reviewer STEP-0 self-guard, PRECONDITION arm (homelab#122 / PR #123, master 11c2045,
           2026-08-08): a premise true when the reviewer was QUEUED and false when it EXECUTED —
           mergeStateStatus DIRTY/UNKNOWN, checks not concluded at head, or one LIVE (non-DISMISSED)
-          verdict of its own identity already at this exact commit — is ordinary semaphore
+          verdict of its own identity already at this exact commit (not answered by a later PR
+          body edit when it is CHANGES_REQUESTED — homelab#4679) — is ordinary semaphore
           contention, NOT an anomaly: one standing-aside comment, NO label, NO verdict, and the
           level-triggered path re-dispatches when the state settles. homelab#556 (2026-08-18):
           the at-head count filters on review state APPROVED/CHANGES_REQUESTED exactly as the
@@ -214,7 +250,9 @@ transitions:
         anchor: { file: agents/reviewer-session.sh, pattern: "IDEMPOTENT ASIDE" }
       - desc: "reviewer STEP-0 self-guard, ANOMALY arm — only a state re-dispatch CANNOT resolve
           trips the breaker (agent/error + one AGENT_ERROR: comment): MORE THAN ONE LIVE
-          (non-DISMISSED) verdict at head, a pile of near-identical bot reviews or comments, a review
+          (non-DISMISSED) verdict at head with an earlier one unanswered (an earlier APPROVED, or an
+          earlier CHANGES_REQUESTED the PR body was not edited after — homelab#4679), a pile of
+          near-identical bot reviews or comments, a review
           history irreconcilable with the commit history, contradictory labels; an agent/error already
           present still means touch nothing and stop silently"
         anchor: { file: agents/reviewer-session.sh, pattern: "GENUINE ANOMALY" }
@@ -241,8 +279,10 @@ transitions:
           fail-closed. The trap preserves the pre-trap exit; the launcher propagates the pod's
           terminated exitCode so a dead/terminal-less session reds the Argo workflow. The three
           legitimate quiet exits (standing-aside posted / agent/error already present / opt-out skip
-          before pod creation) stay 0. Pinned by an executed replay (agents/replay/fixtures/
-          reviewer-exit-contract, six rows)"
+          before pod creation) stay 0. On a body-edit re-review (homelab#4679) the verdict terminal
+          counts only a verdict submitted at or after the body edit (pod env REVIEW_VERDICT_FLOOR),
+          so a re-review that posts nothing is FINAL=10, not a green on the earlier verdict. Pinned
+          by an executed replay (agents/replay/fixtures/reviewer-exit-contract)"
         anchor: { file: agents/reviewer-session.sh, pattern: "EXIT CONTRACT" }
       - desc: "VERDICT PIN (homelab#3444): a verdict is filed on the commit that was REVIEWED. The
           pod puts a shim first on PATH as `gh`; an --approve/--request-changes re-reads the PR and
@@ -270,7 +310,12 @@ transitions:
           agents/pr-last-edited.sh (≤1 one-point query per repo per tick, none without a
           CHANGES_REQUESTED PR) and merged by number; a failed read WARNs and degrades to the
           commit leg, never aborts. The exporter edge does NOT carry this leg — the backstop
-          CronWorkflow owns body-edit re-reviews (≤15 min)"
+          CronWorkflow owns body-edit re-reviews (≤15 min). HONOURED DOWNSTREAM (homelab#4679,
+          the ruling on homelab#4677: STEP-0 moves, the pick keeps the leg): the launcher's
+          OWN-VERDICT GATE (MP-T03) and STEP-0 both re-open an own CHANGES_REQUESTED on a PR body
+          edited after it, so a body-edit pick ends in a re-review. Until homelab#4680 lands, a
+          SECOND body-edit round at one commit (two bot verdicts at head) still trips the reflex
+          breaker to agent/error before the gate runs"
         anchor: { file: agents/review-reflex.sh, pattern: "REPLAY:last-edited-merge" }
       - desc: "the exporter edge carries the SAME arm — the edge must not re-POST a just-verdicted
           head at all. Until homelab#122 / PR #123 (master 11c2045, 2026-08-08) delegating the check

@@ -11,6 +11,8 @@ defer                    |       |       | AGENT_GATEWAY=sessions               
 unreachable              |       |       | AGENT_GATEWAY=sessions                | unreachable            |
 no-caller-token          |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | no-caller-token |
 harness-unrunnable       |       |       | AGENT_GATEWAY=sessions                | harness-unrunnable     |
+dispatch-codex           |       |       | AGENT_GATEWAY=sessions                | dispatch-codex         |
+codex-unusable           |       |       | AGENT_GATEWAY=sessions                | codex-unusable         |
 holder-running           |       |       | AGENT_GATEWAY=sessions                | holder-running         |
 holder-pending           |       |       | AGENT_GATEWAY=sessions                | holder-pending         |
 holder-succeeded         |       |       | AGENT_GATEWAY=sessions                | holder-succeeded       |
@@ -20,3 +22,6 @@ holder-session-300       |       |       | AGENT_GATEWAY=sessions               
 holder-session-other-bind |       |       | AGENT_GATEWAY=sessions                | holder-session-other-bind |
 holder-session-released  |       |       | AGENT_GATEWAY=sessions                | holder-session-released |
 holder-list-503          |       |       | AGENT_GATEWAY=sessions                | holder-list-503        |
+dispatch-oracle          |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
+holder-session-oracle    |       |       | AGENT_GATEWAY=sessions | holder-session-oracle |
+holder-session-other-stack |       |       | AGENT_GATEWAY=sessions | holder-session-other-stack |

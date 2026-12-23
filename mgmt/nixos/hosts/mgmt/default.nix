@@ -806,19 +806,22 @@ in
   # flock (one VM). Its one CARP-node write is each node's firmware.mirror setting (policy
   # `router_firmware.mirror`). Then the BACKUP leg (`router_firmware.backup.mode`, §MB3 "Router firmware —
   # the BACKUP leg"): the live CARP BACKUP takes exactly the baseline's version under a window + lease,
-  # snapshot first, rolled back on a bad confirm. Same detached-worktree shape as the verdict. An offered
+  # snapshot first, rolled back on a bad confirm. Then the MASTER leg (`router_firmware.master.mode`, §MB3
+  # "Router firmware — the MASTER leg"): once the BACKUP runs that version, the MASTER takes it through CARP
+  # maintenance. Same detached-worktree shape as the verdict. An offered
   # MAJOR (mode on) runs the major trial instead: the rebuild drill's VM with `--major`, report-only.
   #   restartIfChanged = false — an activation must not kill a pass between candidate and promote (the
   #     next pass's offer rolls back to the untouched baseline anyway).
   systemd.services.mgmt-router-firmware = {
-    description = "router firmware: the test-VM leg (candidate, harness, promote), then the BACKUP leg (the judged version onto the CARP BACKUP)";
+    description = "router firmware: the test-VM leg (candidate, harness, promote), then the BACKUP leg (the judged version onto the CARP BACKUP), then the MASTER leg (through CARP maintenance)";
     after = [ "mgmt-checkout.service" "network-online.target" ];
     wants = [ "mgmt-checkout.service" "network-online.target" ];
     path = boxTools ++ (with pkgs; [ bash git devbox nix curl jq openssl openssh util-linux coreutils findutils gnugrep gawk gnused ]);
     restartIfChanged = false;
     serviceConfig = {
       Type = "oneshot";
-      TimeoutStartSec = "3h";
+      # the test-VM leg + the BACKUP leg (lease ≤120 min) + the MASTER leg (lease ≤150 min) in one pass
+      TimeoutStartSec = "6h";
       Environment = [
         "HOME=/root"
         "MGMT_BOX=1"
@@ -827,7 +830,8 @@ in
         "MGMT_ROUTER_RUN_AS=mgmt-opnsense-test"
         "MGMT_ROUTER_FIRMWARE_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_leg.prom"
         "MGMT_ROUTER_FIRMWARE_BACKUP_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_backup.prom"
-        "PVE_SSH_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"   # the BACKUP leg: the node check + the hypervisor verbs
+        "MGMT_ROUTER_FIRMWARE_MASTER_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_master.prom"
+        "PVE_SSH_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"   # the CARP legs: the node check + the hypervisor verbs + the MASTER's maintenance toggle (root ssh)
         "OPN_DRILL_LOCK=/var/lib/mgmt/opnsense-drill.lock"   # the major trial's drill = the weekly drill's VM + lock
       ];
       EnvironmentFile = [ "-/var/lib/mgmt/env" ];
@@ -842,6 +846,8 @@ in
       bash "$src/mgmt/scripts/mgmt-router-firmware.sh" || rc=$?
       # the BACKUP leg after it, whatever its outcome: it installs only what the test VM's baseline holds
       bash "$src/mgmt/scripts/mgmt-router-firmware-backup.sh" || rc=$?
+      # the MASTER leg last: it runs only once the live BACKUP already holds the judged version
+      bash "$src/mgmt/scripts/mgmt-router-firmware-master.sh" || rc=$?
       exit "$rc"
     '';
   };

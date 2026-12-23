@@ -238,7 +238,7 @@ def _graphql_reads() -> list[dict]:
 def test_a_graphql_query_is_a_read_answered_with_its_recorded_file():
     w = World("pr-board")
     reads = _graphql_reads()
-    assert len(reads) == 2 and len({r["file"] for r in reads}) == 2
+    assert len(reads) == 4 and len({r["file"] for r in reads}) == 4  # per recorded item: the last-edited read and the body-edits read
     for read in reads:
         run = w.run(["gh", *read["argv"]])
         assert run.rc == 0, run.stderr
@@ -303,3 +303,31 @@ def test_a_write_op_both_worlds_declare_is_refused(tmp_path):
     (tmp_path / "second" / "provenance.yaml").write_text(text[: text.index("reads:\n")] + text[text.index("writes:\n") :], "utf-8")
     with pytest.raises(ValueError, match="both declare the write"):
         World("first", root=tmp_path, also="second")
+
+
+# the fill of a recorded empty list from another item's read of the same list (worlds/README.md, "Where the world records a list empty")
+COMMENTS_3557 = "api.issues.3557.comments@per_page=100.json"
+COMMENTS_3147 = "api.issues.3147.comments@per_page=100.json"
+
+
+def test_an_empty_recorded_whole_answer_list_is_filled_with_copies_of_another_items_elements():
+    w = World("pr-board")
+    assert w.get(COMMENTS_3557, ()) == []
+    w.add(COMMENTS_3557, (), copy_of=0, source=COMMENTS_3147, changes={("body",): "blocked-on: human"})
+    w.add(COMMENTS_3557, (), copy_of=0, source=COMMENTS_3147)
+    filled = w.get(COMMENTS_3557, ())
+    recorded = w.get(COMMENTS_3147, ())
+    assert len(filled) == 2 and filled[0] == {**recorded[0], "body": "blocked-on: human"} and filled[1] == recorded[0]
+    assert w.get(COMMENTS_3147, ()) == recorded and len(recorded) == 1
+
+
+def test_the_fill_still_refuses_a_removed_or_unrecorded_field_and_an_element_the_source_lacks():
+    w = World("pr-board")
+    with pytest.raises(OverrideRefused, match="has no field"):
+        w.add(COMMENTS_3557, (), copy_of=0, source=COMMENTS_3147, changes={("nope",): 1})
+    with pytest.raises(OverrideRefused, match="removes"):
+        World("pr-board").add(COMMENTS_3557, (), copy_of=0, source=COMMENTS_3147, changes={("user",): {"type": "User"}})
+    with pytest.raises(OverrideRefused):
+        World("pr-board").add(COMMENTS_3557, (), copy_of=1, source=COMMENTS_3147)
+    with pytest.raises(OverrideRefused):
+        World("pr-board").add(COMMENTS_3557, (), copy_of=0)

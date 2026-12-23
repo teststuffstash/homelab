@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from agent_gateway import __version__
+from agent_gateway.providers import SNAPSHOT_SOURCE
 from agent_gateway.store import iso
 
 from ._catalog_rows import (
@@ -210,11 +211,11 @@ async def test_other_bucket_never_ranked(gw, app, mcp, upstreams, rankings, benc
 
 # ── A failed read keeps the last good ─────────────────────────────────────────────────────────
 FAIL_ROWS = [
-    pytest.param("2", "503", "ok", "present", "fetch-failed", 2, "1 (the first initialize, which ends the refresh)", id="the MCP answers an error: fetch-failed, the last good kept"),
-    pytest.param("2", "down", "ok", "present", "fetch-failed", 2, "0", id="the MCP is unreachable: fetch-failed"),
-    pytest.param("2", "malformed", "ok", "present", "parse-failed", 2, "2 (initialize + the first tools/call, whose result ends the refresh)", id="a tool result that is not JSON is a parse failure ⚖"),
-    pytest.param("2", "rankings-undated", "ok", "present", "parse-failed", 2, "2 (initialize + the first list-daily-model-rankings, parsed as it arrives)", id="rankings without dates are a parse failure"),
-    pytest.param("2", "ok", "endpoints-503 for M and G", "present", "implausible", 2, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="every endpoints read failing keeps the last good"),
+    pytest.param("2 (M, G)", "503", "ok", "present", "fetch-failed", 2, "1 (the first initialize, which ends the refresh)", id="the MCP answers an error: fetch-failed, the last good kept"),
+    pytest.param("2 (M, G)", "down", "ok", "present", "fetch-failed", 2, "0", id="the MCP is unreachable: fetch-failed"),
+    pytest.param("2 (M, G)", "malformed", "ok", "present", "parse-failed", 2, "2 (initialize + the first tools/call, whose result ends the refresh)", id="a tool result that is not JSON is a parse failure ⚖"),
+    pytest.param("2 (M, G)", "rankings-undated", "ok", "present", "parse-failed", 2, "2 (initialize + the first list-daily-model-rankings, parsed as it arrives)", id="rankings without dates are a parse failure"),
+    pytest.param("2 (M, G)", "ok", "endpoints-503 for M and G", "present", "implausible", 2, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="every endpoints read failing keeps the last good"),
     pytest.param("none", "benchmarks-empty", "ok", "present", "implausible", 0, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="no benched candidate: implausible, nothing taken ⚖"),
     pytest.param("none", "ok", "ok", "absent", "fetch-failed", 0, "0", id="no account key: fetch-failed, no MCP call"),
 ]
@@ -344,13 +345,15 @@ async def test_metrics(gw, app, mcp, clock, refreshes, read_at, series, expected
 # ── The benched set is kept whole (GW-CATALOG-OR §The benched set is kept whole) ──────────────
 def _recorded() -> dict[str, dict]:
     """The recorded AA answer's rows by id, read straight from the fixture (the stamp stripped)."""
-    return {re.sub(r"-\d{8}$", "", r["model_permaslug"]): {"intelligence": r["intelligence_index"], "coding": r["coding_index"], "agentic": r["agentic_index"]}
+    return {re.sub(r"-\d{8}$", "", r["model_permaslug"]): {"intelligence": r["intelligence_index"], "coding": r["coding_index"], "agentic": r["agentic_index"],
+                                                                            "coding_agent": r["coding_agent_index"], "coding_agent_name": r["coding_agent_name"]}
             for r in fixture("benchmarks-aa.json")["data"]}
 
 
 def _indices_cell(model: str, row: dict) -> str:
-    """A benched row as the page spells it: the id and its three indices, a null as `null`."""
-    return f"`{model}`: " + ", ".join(f"`{k}` {'null' if row[k] is None else row[k]}" for k in ("intelligence", "coding", "agentic"))
+    """A benched row as the page spells it: the id, its indices and its harness name, a null as `null`."""
+    return f"`{model}`: " + ", ".join(f"`{k}` {'null' if row[k] is None else '`' + row[k] + '`' if isinstance(row[k], str) else row[k]}"
+                                      for k in ("intelligence", "coding", "agentic", "coding_agent", "coding_agent_name"))
 
 
 def _candidates_cell(v: dict) -> str:
@@ -361,12 +364,21 @@ def _candidates_cell(v: dict) -> str:
 BENCHED_ROWS = [
     pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "8 ids, the unranked one among them",
                  id="every benched row is kept, ranked or not ⚖"),
-    pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8",
-                 id="a benched row outside the ranking is served with its three indices ⚖"),
-    pytest.param("ok", "8 (13 ranked, 8 benched)", "`deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null",
-                 id="an index the feed does not give stays null, never 0 ⚖"),
+    pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent`",
+                 id="a benched row outside the ranking is served with its indices and its harness name ⚖"),
+    pytest.param("ok", "8 (13 ranked, 8 benched)", "`deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null, `coding_agent` null, `coding_agent_name` null",
+                 id="an index or a name the feed does not give stays null, never 0 ⚖"),
     pytest.param("ok", "8 (13 ranked, 8 benched)", "no dated permaslug and no `:variant` among the keys",
                  id="a row is keyed as the candidates are — the stamp stripped, a `:variant` under its family ⚖"),
+    pytest.param("benchmarks-no-agent-keys", "8 (13 ranked, 8 benched)",
+                 "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` null, `coding_agent_name` null",
+                 id="a feed row without the coding-agent keys is kept with both null ⚖"),
+    pytest.param("benchmarks-no-agent-name", "8 (13 ranked, 8 benched)",
+                 "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` null",
+                 id="a feed row with the index and without the name keeps the index, the name null ⚖"),
+    pytest.param("benchmarks-agent-keys-mistyped", "8 (13 ranked, 8 benched)",
+                 "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` null, `coding_agent_name` null",
+                 id="a coding-agent key of the wrong type is kept as null and the refresh lands ⚖"),
 ]
 
 
@@ -374,14 +386,17 @@ BENCHED_ROWS = [
 async def test_benched_set_kept_whole(gw, app, mcp, mcp_answer, expected_candidates, expected_benchmarks):
     world(note=f"{WORLD}; mcp {mcp_answer}")
     with given(f"mcp_answer = {mcp_answer}"):
-        mcp.mcp = "ranking-without-one" if "without one" in mcp_answer else "ok"
+        mcp.mcp = "ranking-without-one" if "without one" in mcp_answer else mcp_answer
     await or_refresh(app)
     v = await or_view(gw)
     got, rec = v["benchmarks"], _recorded()
     if expected_benchmarks.startswith("8 ids"):
         actual = "8 ids, the unranked one among them" if len(got) == 8 and UNRANKED_ID in got and UNRANKED_ID not in v["models"] else f"{sorted(got)}"
     elif expected_benchmarks.startswith(f"`{UNRANKED_ID}`"):
-        actual = _indices_cell(UNRANKED_ID, got[UNRANKED_ID]) if got.get(UNRANKED_ID) == rec[UNRANKED_ID] else f"{got.get(UNRANKED_ID)} vs {rec[UNRANKED_ID]}"
+        if mcp_answer.startswith("benchmarks-"):  # the fake rewrote the answer: the row is judged by its cell, the rest of the set must be intact
+            actual = _indices_cell(UNRANKED_ID, got[UNRANKED_ID]) if set(got) == set(rec) else f"keys {sorted(got)}"
+        else:
+            actual = _indices_cell(UNRANKED_ID, got[UNRANKED_ID]) if got.get(UNRANKED_ID) == rec[UNRANKED_ID] else f"{got.get(UNRANKED_ID)} vs {rec[UNRANKED_ID]}"
     elif expected_benchmarks.startswith("`deepseek/deepseek-v4.1-flash`"):
         named = "deepseek/deepseek-v4.1-flash"
         nulled = [m for m, r in rec.items() if None in r.values()]  # every recorded row with a null index is kept as given; the cell names one
@@ -420,7 +435,11 @@ async def test_failed_read_keeps_benched_set(gw, app, mcp, last_good, mcp_answer
             last_good={"actual": last_good}, mcp_answer={"actual": mcp_answer})
 
 
-RESTART_SET_ROWS = [pytest.param("fetched T0, 8 ids", "none (restart at T0 + 3600 s)", "the 8 ids of T0", id="the set survives a restart")]
+RESTART_SET_ROWS = [
+    pytest.param("fetched T0, 8 ids", "none (restart at T0 + 3600 s)", "the 8 ids of T0", id="the set survives a restart"),
+    pytest.param("stored before the coding-agent keys, 8 ids", "none (restart at T0 + 3600 s)", "the 8 ids of T0, each with coding_agent null and coding_agent_name null",
+                 id="a set stored with three indices per row is served with the two keys null ⚖"),
+]
 
 
 @pytest.mark.parametrize(("last_good", "mcp_answer", "expected_benchmarks"), RESTART_SET_ROWS, ids=[p.id for p in RESTART_SET_ROWS])
@@ -430,6 +449,11 @@ async def test_benched_set_survives_restart(gw, app, clock, settings, policy, se
     with given(f"last_good = {last_good}; mcp_answer = {mcp_answer}"):
         await or_refreshed(app)
         before = (await or_view(gw))["benchmarks"]
+        if last_good.startswith("stored before"):  # the snapshot as an older gateway wrote it: three keys per benchmarks row
+            at, body = app.state.store.snapshot_load(SNAPSHOT_SOURCE)
+            body["benchmarks"] = {m: {k: r[k] for k in ("intelligence", "coding", "agentic")} for m, r in body["benchmarks"].items()}
+            app.state.store.snapshot_save(SNAPSHOT_SOURCE, at, body)
+            before = {m: {**r, "coding_agent": None, "coding_agent_name": None} for m, r in before.items()}
     clock.advance(3600)
     with when("gateway #2 starts on the same DB; GET /catalog/openrouter before any refresh"):
         second = SecondGateway(settings, policy, secrets, mcp_transport, reviews, pods, clock)

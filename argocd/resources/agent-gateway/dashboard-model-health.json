@@ -36,7 +36,7 @@
     "to": "now"
   },
   "refresh": "5m",
-  "description": "The FU-057 model-health pivot, v2 (2026-08-26): the TIME PICKER drives every panel \u2014 pushgateway groups are joined on their push_time_seconds, so 'last 24h' means rides pushed in the last 24h (v1 was lifetime-only). Sources: pushgateway agent_run_* (the dispatched/requested view, per ride) + the egress proxy's router store (served providers, strikes, serving quality). Known blind spots, by design of the sources: a ride that dies before agent-finalize pushes nothing (FU-131); strikes carry no model/provider dimension on this surface (#783); subscription rides carry no USD cost (homelab#348 \u2014 absent, never zero).",
+  "description": "The FU-057 model-health pivot, v2 (2026-08-26): the TIME PICKER drives the pushgateway-joined panels (pushgateway groups are joined on their push_time_seconds, so 'last 24h' means rides pushed in the last 24h) and the '(window)' gateway panels ($__range); the other gateway panels use fixed windows (7d ratios, [1h] increases) or are instant snapshots. Sources: pushgateway agent_run_* (the dispatched/requested view, per ride) + the agent-gateway gateway_* series (sessions, tokens, 7d ratios, tier cells, cooldowns) + ALERTS. Known blind spots, by design of the sources: a ride that dies before agent-finalize pushes nothing (FU-131); subscription rides carry no USD cost (homelab#348 \u2014 absent, never zero).",
   "templating": {
     "list": [
       {
@@ -70,8 +70,8 @@
   "panels": [
     {
       "type": "stat",
-      "title": "Worker rides (window)",
-      "description": "Rides whose stats were pushed inside the picked time range. The range picker drives EVERY panel on this page (the pushgateway join). A ride that died before agent-finalize pushed nothing and is invisible here \u2014 the strike comment on its issue is the only record (FU-131 class).",
+      "title": "Worker rides the launcher reported (window)",
+      "description": "Rides whose stats were pushed inside the picked time range. The range picker drives the pushgateway-joined panels (not the fixed 7d / [1h] / instant gateway panels). A ride that died before agent-finalize pushed nothing and is invisible here \u2014 the strike comment on its issue is the only record (FU-131 class).",
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -242,116 +242,6 @@
         "h": 4,
         "w": 5,
         "x": 10,
-        "y": 0
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "OpenRouter spend (window)",
-      "description": "\u03a3 agent_run_cost_usd over rides pushed in the window. OPENROUTER RAIL ONLY: subscription and Go-rail rides push no USD cost \u2014 absent is not zero (homelab#348); window-draw is the claude-subscription dashboard's.",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 1,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "graphMode": "none",
-        "colorMode": "value"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(agent_run_cost_usd{model=~\"$model\"} and on(project, issue, round, role) (time() - push_time_seconds{job=\"agent_run\"} < $__range_s)) or vector(0)",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "editorMode": "code"
-        }
-      ],
-      "id": 4,
-      "gridPos": {
-        "h": 4,
-        "w": 5,
-        "x": 15,
-        "y": 0
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Strikes (window)",
-      "description": "Router-store strikes (all models \u2014 the store's Prometheus surface carries error_class only, no model dimension until the #783 provider-attribution leg). Per-model strike evidence = the harness-death rows below + AGENT_STRIKE comments on the issues.",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 1,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "graphMode": "none",
-        "colorMode": "value"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(increase(router_strikes_total[$__range])) or vector(0)",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "editorMode": "code"
-        }
-      ],
-      "id": 5,
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 20,
         "y": 0
       },
       "datasource": {
@@ -972,58 +862,18 @@
       }
     },
     {
-      "type": "table",
-      "title": "Served providers per model (router store, window)",
-      "description": "The egress proxy's /generation harvest: what actually SERVED each OpenRouter completion. This is where requested\u2260served and provider skew become visible. Strikes carry NO provider yet (#783) \u2014 a model whose deaths cluster here on one provider is the re-open signal that ruling named. Tool-call error rates per provider exist only on OpenRouter's website (Auto Exacto signal \u2014 no API; probed 2026-08-26).",
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "filterable": true
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "cost"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "generations"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 0
-              }
-            ]
-          }
-        ]
+      "id": 20,
+      "type": "stat",
+      "title": "Gateway sessions dispatched (window)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "options": {
-        "sortBy": [
-          {
-            "displayName": "generations",
-            "desc": true
-          }
-        ],
-        "cellHeight": "sm",
-        "footer": {
-          "show": false
-        }
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 5,
+        "h": 4
       },
       "targets": [
         {
@@ -1032,105 +882,64 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, provider) (increase(router_generations_total{model=~\"$model\"}[$__range])) > 0",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "editorMode": "code"
+          "expr": "sum(increase(gateway_sessions_total{job=\"agent-gateway\",decision=\"dispatch\"}[$__range])) or vector(0)",
+          "legendFormat": "dispatched",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
+        "overrides": []
+      }
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "Gateway sessions deferred (window)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
         {
-          "refId": "B",
+          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, provider) (increase(router_generation_cost_usd_total{model=~\"$model\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "editorMode": "code"
+          "expr": "sum(increase(gateway_sessions_total{job=\"agent-gateway\",decision=\"defer\"}[$__range])) or vector(0)",
+          "legendFormat": "deferred",
+          "instant": true
         }
       ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
-        {
-          "id": "organize",
-          "options": {
-            "renameByName": {
-              "Value #A": "generations",
-              "Value #B": "cost"
-            }
-          }
-        }
-      ],
-      "id": 9,
+        "overrides": []
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Gateway sessions per hour by role, rail and decision",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "gridPos": {
-        "h": 10,
-        "w": 12,
         "x": 0,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      }
-    },
-    {
-      "type": "table",
-      "title": "Serving quality per model (router store, live gauges)",
-      "description": "Decode tokens/sec is the tie-break metric cache cannot flatter (\u00a7M9: cache accelerates prefill only \u2014 laguna's 306s turns rode a 94% cache hit). Cache-hit is the measured h behind effective pricing.",
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "filterable": true
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "cache hit"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percentunit"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "decode tok/s"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "sortBy": [
-          {
-            "displayName": "decode tok/s",
-            "desc": true
-          }
-        ],
-        "cellHeight": "sm",
-        "footer": {
-          "show": false
-        }
+        "y": 28,
+        "w": 12,
+        "h": 10
       },
       "targets": [
         {
@@ -1139,181 +948,212 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "router_observed_decode_tps{model=~\"$model\"}",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "editorMode": "code"
+          "expr": "sum by (role, rail, decision) (increase(gateway_sessions_total{job=\"agent-gateway\"}[1h]))",
+          "legendFormat": "{{role}} {{rail}} {{decision}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
+        "overrides": []
+      }
+    },
+    {
+      "id": 23,
+      "type": "bargauge",
+      "title": "Gateway defers by role and stack (window)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
         {
-          "refId": "B",
+          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "router_observed_cache_hit{model=~\"$model\"}",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "editorMode": "code"
+          "expr": "sum by (role, stack) (increase(gateway_sessions_total{job=\"agent-gateway\",decision=\"defer\"}[$__range])) > 0",
+          "legendFormat": "{{role}} {{stack}}",
+          "instant": true
         }
       ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "names": [
-                "model",
-                "Value #A",
-                "Value #B"
-              ]
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "renameByName": {
-              "Value #A": "decode tok/s",
-              "Value #B": "cache hit"
-            }
-          }
-        }
-      ],
-      "id": 10,
-      "gridPos": {
-        "h": 10,
-        "w": 6,
-        "x": 12,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "overrides": []
       }
     },
     {
+      "id": 24,
       "type": "bargauge",
-      "title": "Strikes by error_class (window)",
-      "description": "increase(router_strikes_total) over the picked range. error_class only \u2014 the store records (task, model) rows but its Prometheus surface aggregates them (#783 adds the model/provider dims). The fleet rule (same class on \u22652 issues in 24h \u2192 ONE AGENT_ERROR) reads the comment channel, not this.",
+      "title": "Gateway sessions by role, rail and decision (window)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (role, rail, decision) (increase(gateway_sessions_total{job=\"agent-gateway\"}[$__range])) > 0",
+          "legendFormat": "{{role}} {{rail}} {{decision}}",
+          "instant": true
+        }
+      ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Gateway tokens per hour by role, rail and class (real traffic)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (role, rail, class) (increase(gateway_tokens_total{job=\"agent-gateway\",traffic=\"real\"}[1h]))",
+          "legendFormat": "{{role}} {{rail}} {{class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Gateway tokens per hour by role, rail and class (synthetic: the prober and the entry canary)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 47,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (role, rail, class) (increase(gateway_tokens_total{job=\"agent-gateway\",traffic=\"synthetic\"}[1h]))",
+          "legendFormat": "{{role}} {{rail}} {{class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Sessions dispatched, share of those asked for (7 d) \u2014 the alert fires below 0.90",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "gateway:sessions_dispatched:ratio_7d",
+          "legendFormat": "dispatched share"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "red",
                 "value": null
               },
               {
-                "color": "yellow",
-                "value": 1
-              },
-              {
-                "color": "red",
-                "value": 3
+                "color": "green",
+                "value": 0.9
               }
             ]
           }
         },
         "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (error_class) (increase(router_strikes_total[$__range])) > 0",
-          "instant": true,
-          "range": false,
-          "format": "time_series",
-          "editorMode": "code",
-          "legendFormat": "{{error_class}}"
-        }
-      ],
-      "id": 11,
-      "gridPos": {
-        "h": 10,
-        "w": 6,
-        "x": 18,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
       }
     },
     {
-      "type": "table",
-      "title": "Cost by rail \u00d7 project (accumulated)",
-      "description": "agent_run_cost_usd_by_rail \u2014 the #278/FU-131 rail-typed accounting leg. USD is the OpenRouter rail's currency; subscription/Go rides draw WINDOWS, not dollars (see the 'Agent subscriptions \u2014 headroom' dashboard, uid claude-subscription). Accumulated since last pushgateway restart, not windowed.",
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "filterable": true
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "cost"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "rides"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 0
-              }
-            ]
-          }
-        ]
+      "id": 28,
+      "type": "timeseries",
+      "title": "Real requests answered without a 5xx (7 d) \u2014 the alert fires below 0.99",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
       },
-      "options": {
-        "sortBy": [
-          {
-            "displayName": "cost",
-            "desc": true
-          }
-        ],
-        "cellHeight": "sm",
-        "footer": {
-          "show": false
-        }
+      "gridPos": {
+        "x": 12,
+        "y": 55,
+        "w": 12,
+        "h": 8
       },
       "targets": [
         {
@@ -1322,50 +1162,137 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (project, rail) (agent_run_cost_usd_by_rail)",
-          "instant": true,
-          "range": false,
-          "format": "table",
-          "editorMode": "code"
+          "expr": "gateway:real_requests_success:ratio_7d",
+          "legendFormat": "success share"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          }
         },
+        "overrides": []
+      }
+    },
+    {
+      "id": 29,
+      "type": "table",
+      "title": "Tier walk \u2014 what each rail and tier resolves to, in walk order",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
         {
-          "refId": "B",
+          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (project, rail) (agent_run_count_by_rail)",
+          "expr": "max by (rail, tier, position, model) (gateway_tier_cell{job=\"agent-gateway\"})",
+          "legendFormat": "",
           "instant": true,
-          "range": false,
-          "format": "table",
-          "editorMode": "code"
+          "format": "table"
         }
       ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
-        {
-          "id": "organize",
-          "options": {
-            "renameByName": {
-              "Value #A": "cost",
-              "Value #B": "rides"
-            }
-          }
-        }
-      ],
-      "id": 12,
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 38
-      },
+        "overrides": []
+      }
+    },
+    {
+      "id": 30,
+      "type": "table",
+      "title": "Cooled cells \u2014 seconds until each cooldown ends",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (rail, model, provider) (gateway_cell_cooled_until_seconds{job=\"agent-gateway\"}) - time()",
+          "legendFormat": "",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 190,
+      "type": "table",
+      "title": "Firing alerts \u2014 the gateway and the agent loop",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 73,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (alertname, severity) (ALERTS{alertstate=\"firing\",alertname=~\"Gateway.*|GoRailCredentialRejected|GoCatalog.*|GoUsagePoll.*|TierEvidenceStale|OpenRouterCatalog.*|CodexUsagePoll.*|Agent.*|DispatchClauseStorm|Intake.*|IslandIntake.*|RetroReportOverdue|ScanIsland.*|CiDispatchStalled|WorkerPrNoActorStalled|ResponderTriageBudgetExhausted|SubscriptionDispatchLimited|RouterRun.*\"})",
+          "legendFormat": "",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
       }
     }
   ]

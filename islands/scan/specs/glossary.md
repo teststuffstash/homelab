@@ -27,7 +27,7 @@ harness runs the real code. The clause *priority* is the order in [SCAN-LANE-WAL
 
 ## hold
 
-A queued unit the scan does not dispatch this pass, reported with one line. Two kinds:
+A unit the scan does not dispatch this pass — a queued one or, for the item-session hold, an `arbitrate`, `merged-closeout`, `goal-checkpoint` or `goal-decompose` unit — reported with one line. Two kinds:
 
 | kind | examples | what clears it | label written? |
 |---|---|---|---|
@@ -56,8 +56,8 @@ a closed issue) that no live pod, open PR or merged PR backs, persisted past `C4
 ## state fingerprint
 
 The hash of the PR state a clause's ride will read — `head`, `reviewDecision`, every check's
-conclusion, the newest verdict time (`STATE_FP_JQ`; the `ci-red` variant folds each check's
-`startedAt`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
+conclusion, the newest verdict time (`STATE_FP_JQ`; the clauses that fold each check's
+`startedAt` are `ci-red` and `assembly-ci-red`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
 condition holds over an unchanged fingerprint emits a report line, not a unit
 ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce)).
 
@@ -95,8 +95,12 @@ A pull request's red that is its base's, not its own: the newest `ci` check run 
 
 ## entry point
 
-A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)).
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)). `member.sh` (the shared glue) and `shadow.sh` (the shadow run) are not entry points.
 
 ## erred
 
 A run whose exit code is outside its member's contract: the major handoff anything but 0, 3, 4 or 5; the dispatch anything but 0 or 3; every other member anything but 0 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
+
+## shadow run
+
+One run of `islands/scan/bin/shadow.sh`: the island's pass and the old member's report mode on the same live board, behind a guard that refuses every write, compared item by item ([SCAN-SWITCH-SHADOW](switch-over.md#scan-switch-shadow)).

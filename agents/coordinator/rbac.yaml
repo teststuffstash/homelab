@@ -62,7 +62,9 @@ rules:
   # pod-create (dispatch-gate defers and refusals), where no owner exists yet.
   - apiGroups: [""]
     resources: [configmaps]
-    verbs: [create, delete, patch]
+    # `get` (homelab#4712): `kubectl patch` reads the object before it patches, and the launcher reads an
+    # existing bundle's owner and age; without it no owner patch ever landed.
+    verbs: [get, create, delete, patch]
   # Mint / observe / clean up ephemeral per-session budget keys. status: wait for the minted hash
   # instead of reading the Secret value.
   - apiGroups: [openrouter.teststuff.net]

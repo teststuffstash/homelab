@@ -106,7 +106,7 @@ chosen rail: an ORDERED list — the rail's last good derivation's list for the 
 no longer order the walk; they declare the subscription rails' candidates) — the walk takes the first admissible
 model of (not struck by this task, not cooled; a bare string = a one-item list —
 [§The retry contract](endpoints/sessions.md#gw-sessions-retry)). The role's default comes from the policy; the caller
-may override it, and may ask for the list to be walked from its END (`prefer: strongest` —
+may override it, and may ask for the list to be walked strongest first, by the derivation's score (`prefer: strongest` —
 [§The preferred end of the list](endpoints/sessions.md#the-preferred-end-of-the-list)). Not the ADR-096 model tier (`cheap`/`large`/`premium`), which is a gap. The
 derived lists come from the [tier evidence](#tier-evidence).
 
@@ -164,6 +164,10 @@ by a strictly newer valid report. Its verdict (`admit`, `quota-unknown`, `quota-
 ([GW-CODEX-HEADROOM](endpoints/openai-responses.md#gw-codex-headroom)); Prometheus observes it,
 never decides it.
 
+## usage scope
+
+A line of the Claude subscription that the vendor meters apart from the account's windows — the plan caps one model at a share of the week. It is named by the vendor's opaque id and read from the `anthropic-ratelimit-unified-usage-scopes` header of a relayed answer: its utilization, its reset and whether it is at its limit. A model is tied to a scope only by its own answer claiming it ([GW-METRICS](endpoints/metrics.md#gw-metrics)).
+
 ## Go catalog
 
 The opencode rail's vendor facts as the gateway last read them: two **snapshots**, one per
@@ -181,7 +185,7 @@ The evidence the [tier](#tier) lists the admission walks are derived from
 ([GW-MODEL-TIERS](endpoints/catalog.md#gw-model-tiers)), read by the gateway from its own store at
 every good catalog refresh: every candidate policy id per rail with its Artificial Analysis row
 (the benched rows the OpenRouter leg keeps, joined by rule, never a table), its price (the
-openrouter model's SELECTED endpoint's; the [Go price](#go-price)), its clean-ride evidence and its
+openrouter model's SELECTED endpoint's; the [Go price](#go-price); a subscription model's list price), its clean-ride evidence and its
 Go monthly limit, under the policy's `tiers` block — the score axis, the per-tier **score bands** as
 fractions of the rail's top score, the cap, the `cost` terms. The lists are the derivation's output, each ordered by [cost per clean ride](#cost-per-clean-ride),
 shown on `GET /catalog/tiers` with the evidence behind each id. A tier with no priced candidate (the
@@ -199,9 +203,9 @@ The one number a [cell](#cell) is ordered and chosen by ([GW-MODEL-TIERS §Cost 
 what one ride that ENDS CLEAN costs, counting the rides that did not — the cell's price for a
 ride's output tokens over its **clean-ride rate**, plus the strike overhead on every failed ride
 in between. The price is the cell's own: on the openrouter rail the SELECTED endpoint's (never
-the headline), on the Go rail the plan's fee over what the plan bought ([Go price](#go-price)).
+the headline), on the Go rail the plan's fee over what the plan bought ([Go price](#go-price)); on a subscription rail the vendor's list price.
 The clean-ride rate is measured from the outcome store once the cell has `tiers.cost.min_rides`
-judged rides, a prior before (the selected endpoint's uptime; 1.0 on the Go rail). The terms are
+judged rides, a prior before (the selected endpoint's uptime; 1.0 on the Go and subscription rails). The terms are
 the policy's `tiers.cost`. Operator ruling 2026-10-19 (homelab#2718): per-token prices are not
 the tier order.
 
@@ -337,12 +341,12 @@ admission defers `store-unavailable` and the control plane's other store readers
 
 A Prometheus label whose value set `metrics.schema.json` declares in full
 ([GW-METRICS](endpoints/metrics.md#gw-metrics)): a value outside the set renders as `other`, so a
-task key, a session id, a token or a model that neither the policy nor the stored tier derivation names can never create a series — cardinality is a property of the policy and the catalogs, not of traffic. The exception is `release`: the one label whose
+task key, a session id, a token or a model that neither the policy nor the stored tier derivation names can never create a series — cardinality is a property of the policy and the catalogs, not of traffic. One exception is `release`: the one label whose
 value comes from the deploy, one value per process, bounded by the pattern `^[A-Za-z0-9._-]{1,64}$`, never
 by traffic; it is fixed once at start by [GW-HEALTH](endpoints/health.md#gw-health)'s clause, where anything
 not tag-shaped is already `unknown`, so `other` never appears on it. `model` is bounded to the policy's
 openrouter ids — on the two routing-state gauges (`gateway_cell_cooled_until_seconds`, `gateway_tier_cell`) to the ids the stored tier derivation lists or the policy names on that rail — and `provider` to the endpoint snapshot's slugs (`none` on a cooled cell that names no provider); `task`, `session`, `id` and `token`
-are no label on any family.
+are no label on any family. The other exception is `scope` on the four `gateway_subscription_scope_*` gauges: the vendor's id of a [usage scope](#usage-scope), bounded by the pattern `^[A-Za-z0-9._-]{1,64}$`, by eight scopes to a header and by the scope's reset; on `gateway_subscription_scope_claimed`, `model` is bounded to the ids the policy names on that rail.
 
 ## access inventory
 
@@ -430,7 +434,7 @@ gateway prunes at start only what the admission would already have let go
 One vendor read the gateway makes, named (`go-models-dev`, `codex-usage`, …) and classed `public`
 (the read sent no credential and no account header — its bytes are kept verbatim) or `account`
 (anything else — kept as structure with every string not under an allowlisted key
-([GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe)'s `keep_keys`; a credential-shaped value stays a length, and so does a value equal to the rail's account id) reduced to its length). Each source has one
+([GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe)'s `keep_keys`; a credential-shaped value stays a length, and so does a value equal to the rail's account id) reduced to its length, or kept as `{"json": …}`, its sanitised structure, when the string is itself a JSON object or array). Each source has one
 [wire record](#wire-record)
 ([GW-WIRE-RECORD](endpoints/wire.md#gw-wire-record)).
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -67,13 +68,14 @@ class TierDerivation:
     """Runs `derive` over the store's evidence, keeps the last good result, serves the view."""
 
     def __init__(self, policy: Policy, store: Store, go_view: Callable[[], dict], or_view: Callable[[], dict] | None,
-                 clock, manual_path: str = ""):
+                 clock, manual_path: str = "", list_prices: Callable[[], dict | None] | None = None):
         self.policy = policy
         self.store = store
         self.go_view = go_view
         self.or_view = or_view
         self.clock = clock
         self.manual_path = manual_path
+        self.list_prices = list_prices  # the subscription list prices (GW-MODEL-TIERS §The list price); None = none read
         # GW-LEADER §A follower reads the leader's results: the derivation is the store's row, re-read whenever
         # its version moved — the leader derives at its refreshes, every replica's walk reads the result.
         self._cache = SnapshotCache(store, SOURCE, _parse_derivation, "tierview")
@@ -161,31 +163,42 @@ class TierDerivation:
         go_held = (gov.get("sources") or {}).get("config", {}).get("fetched_at") is None
         manual, refused = self._manual()
         now = self.clock()
-        capability = [[mid, AA_SOURCE, r.get("intelligence"), r.get("coding"), r.get("agentic"), None] for mid, r in benched.items()]
+        capability = [[mid, AA_SOURCE, r.get("intelligence"), r.get("coding"), r.get("agentic"), None,
+                       r.get("coding_agent"), r.get("coding_agent_name")] for mid, r in benched.items()]
         snap = build_snapshot(
             capability=capability,
             go_catalog=gov if not go_held else {"models": {}, "sources": {"config": {"fetched_at": None}}},
             openrouter_catalog=orv,
             anthropic_aliases=self._subscription("anthropic"),
             codex_candidates=self._subscription("codex"),
-            snapshot_at=_iso(now) or "", manual=manual)
+            snapshot_at=_iso(now) or "", manual=manual,
+            list_prices=self.list_prices() if self.list_prices is not None else None)
         held = {r for r in RAILS if r not in self.policy.rails or (r == "opencode" and go_held)}
         snap["rails"] = {r: rows for r, rows in snap["rails"].items() if r not in held}
-        lists = derive(snap, tiers)
-        undec = undecided(snap, tiers)
-        unsc = unscored(snap, tiers)
         prev = self.body.get("rails") or {}
         rails: dict[str, dict] = {}
-        for rail, per_tier in lists.items():
-            rows = snap["rails"][rail]
-            out_tiers: dict[str, dict] = {}
-            for tier in TIERS:
-                ids = per_tier[tier]
-                if ids:
-                    out_tiers[tier] = {"list": ids, "evidence": {pid: self._evidence(rows[pid], tiers.score) for pid in ids}}
-                else:  # undecided: the last derived list stands, never an empty one
-                    out_tiers[tier] = (prev.get(rail, {}).get("tiers", {}).get(tier)) or {"list": [], "evidence": {}}
-            rails[rail] = {"tiers": out_tiers, "undecided": undec.get(rail, []), "unscored": unsc.get(rail, [])}
+        # GW-MODEL-TIERS §An axis a role names: the block's axis, then one more run per other axis a role names
+        for axis in (tiers.score, *self.policy.role_axes()):
+            ax_tiers = replace(tiers, score=axis)
+            lists = derive(snap, ax_tiers)
+            undec = undecided(snap, ax_tiers)
+            unsc = unscored(snap, ax_tiers)
+            for rail, per_tier in lists.items():
+                rows = snap["rails"][rail]
+                prev_rail = prev.get(rail, {})
+                prev_tiers = prev_rail.get("tiers", {}) if axis == tiers.score else ((prev_rail.get("axes") or {}).get(axis) or {}).get("tiers", {})
+                out_tiers: dict[str, dict] = {}
+                for tier in TIERS:
+                    ids = per_tier[tier]
+                    if ids:
+                        out_tiers[tier] = {"list": ids, "evidence": {pid: self._evidence(rows[pid], axis) for pid in ids}}
+                    else:  # undecided: the last derived list stands, never an empty one
+                        out_tiers[tier] = prev_tiers.get(tier) or {"list": [], "evidence": {}}
+                block = {"tiers": out_tiers, "undecided": undec.get(rail, []), "unscored": unsc.get(rail, [])}
+                if axis == tiers.score:
+                    rails[rail] = {**block, "axes": {}}
+                else:
+                    rails[rail]["axes"][axis] = block
         cap = snap["sources"]["capability"]
         body = {
             "stamps": {"benchmarks_as_of": (orv.get("sources") or {}).get("benchmarks", {}).get("as_of"),
@@ -208,13 +221,34 @@ class TierDerivation:
                 "score_source": row.get("score_source", "feed"),
                 "rides": {"clean": rides.get("clean", 0), "judged": rides.get("judged", 0), "prior": rides.get("prior", 1.0)}}
 
-    def walk(self, rail: str, tier: str) -> tuple[str, ...] | None:
-        """The list the admission walks (GW-SESSIONS-ADMIT): the derivation's (last good) list for (rail, tier).
-        None = the rail has no derivation; () = derived, nothing for this tier."""
+    def _lists(self, rail: str, axis: str | None) -> dict | None:
+        """The stored lists block a walk on `axis` reads for `rail` (GW-SESSIONS-ADMIT §A role's score axis): the
+        axis's own when the derivation holds it, else the block axis's (an axis named after the last derivation ran).
+        None = the rail has no derivation."""
         v = (self.body.get("rails") or {}).get(rail)
         if v is None:
             return None
+        block = self.policy.tiers.score if self.policy.tiers is not None else None
+        if axis is not None and axis != block:
+            held = (v.get("axes") or {}).get(axis)
+            if held is not None:
+                return held
+        return v
+
+    def walk(self, rail: str, tier: str, axis: str | None = None) -> tuple[str, ...] | None:
+        """The list the admission walks (GW-SESSIONS-ADMIT): the derivation's (last good) list for (rail, tier) on the
+        role's `axis` (None = the block's). None = the rail has no derivation; () = derived, nothing for this tier."""
+        v = self._lists(rail, axis)
+        if v is None:
+            return None
         return tuple(((v.get("tiers") or {}).get(tier) or {}).get("list") or ())
+
+    def scores(self, rail: str, tier: str, axis: str | None = None) -> dict[str, float | None]:
+        """The `score` each id of the walked (rail, tier) list carries in the derivation's evidence (GW-SESSIONS-ADMIT
+        §The strongest is the highest score); None = an evidence row with no score; an id with no row is absent."""
+        v = self._lists(rail, axis) or {}
+        ev = ((v.get("tiers") or {}).get(tier) or {}).get("evidence") or {}
+        return {mid: (row or {}).get("score") for mid, row in ev.items()}
 
     def cells(self) -> list[tuple[str, str, str, int]]:
         """`gateway_tier_cell`: (rail, tier, model, position from 1) for every model of the STORED derivation's walked
@@ -239,6 +273,14 @@ class TierDerivation:
             at = _ts(stamps.get("openrouter_fetched_at"))
         return None if at is None else max(0.0, now - at)
 
+    def _block_view(self, rail: str, axis: str | None, v: dict) -> dict:
+        tiers = {}
+        for tier in TIERS:
+            t = (v.get("tiers") or {}).get(tier) or {"list": [], "evidence": {}}
+            walked = self.walk(rail, tier, axis)  # the cut-over: the admission walks the derivation itself
+            tiers[tier] = {"list": t["list"], "evidence": t["evidence"], "equals_walked": walked is not None and list(walked) == t["list"]}
+        return {"tiers": tiers, "undecided": v.get("undecided", []), "unscored": v.get("unscored", [])}
+
     # -- the view ---------------------------------------------------------------------------------
     def view(self) -> dict:
         """`GET /catalog/tiers`: the derivation beside the lists the admission walks. No derivation =
@@ -247,10 +289,6 @@ class TierDerivation:
         manual = self.body.get("manual") or {"used": [], "retired": [], "refused": None}
         rails: dict[str, dict] = {}
         for rail, v in (self.body.get("rails") or {}).items():
-            tiers = {}
-            for tier in TIERS:
-                t = (v.get("tiers") or {}).get(tier) or {"list": [], "evidence": {}}
-                walked = self.walk(rail, tier)  # the cut-over: the admission walks the derivation itself
-                tiers[tier] = {"list": t["list"], "evidence": t["evidence"], "equals_walked": walked is not None and list(walked) == t["list"]}
-            rails[rail] = {"tiers": tiers, "undecided": v.get("undecided", []), "unscored": v.get("unscored", [])}
+            axes = {axis: self._block_view(rail, axis, b) for axis, b in (v.get("axes") or {}).items()}  # {} for a derivation stored before `axes`
+            rails[rail] = {**self._block_view(rail, None, v), "axes": axes}
         return {"derived_at": _iso(self.derived_at), **stamps, "manual": manual, "rails": rails}

@@ -111,13 +111,18 @@ def model_matches(rail: str, policy_id: str, asked: str, side_models: tuple[str,
     (policy, never code) are admitted the same way on every session of that rail — a harness's
     small side-calls (claude-code's `ANTHROPIC_SMALL_FAST_MODEL`) ride the session's token under
     another family (⚖ GW-MODEL-RESOLVE)."""
+    return matched_model(rail, policy_id, asked, side_models) is not None
+
+
+def matched_model(rail: str, policy_id: str, asked: str, side_models: tuple[str, ...] = ()) -> str | None:
+    """The policy model (the session's, else the first side model) a body's `model` names — None if none."""
     for candidate in (policy_id, *side_models):
         wire = wire_model(rail, candidate)
         if asked == wire:
-            return True
+            return candidate
         if rail == "anthropic" and wire in asked.split("-"):
-            return True
-    return False
+            return candidate
+    return None
 
 
 @dataclass(frozen=True)
@@ -134,6 +139,7 @@ class RolePolicy:
     rails: tuple[str, ...]
     tier: str
     harness: str
+    score: str | None = None  # GW-SESSIONS-ADMIT §A role's score axis: the axis its lists are derived on; None = the block's
 
 
 @dataclass(frozen=True)
@@ -581,7 +587,10 @@ def _opencode_headroom(r: dict) -> HeadroomPolicy | None:
     return _headroom("opencode", r["headroom"]) if "headroom" in r else None
 
 
-SCORE_AXES = ("intelligence", "coding", "agentic")  # the AA capability row's three indices (GW-MODEL-TIERS)
+# the AA capability row's three indices, and the coding-agent index (GW-MODEL-TIERS §The coding-agent axis)
+SCORE_AXES = ("intelligence", "coding", "agentic", "coding_agent")
+# the name the feed spells for each harness's `coding_agent_name`; `goose` has none (GW-MODEL-TIERS §The coding-agent axis)
+HARNESS_AGENT_NAME = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
 
 
 @dataclass(frozen=True)
@@ -710,6 +719,26 @@ def _callers(d, stacks: dict, roles: dict) -> dict[str, CallerPolicy]:
     return out
 
 
+def _stopgap_first_model(d, callers: dict[str, CallerPolicy], rails: dict) -> dict[str, str]:
+    """GW-SESSIONS-ADMIT §A caller's stopgap first model: `{caller: model id}`. A `_`-prefixed key is a comment. A key that
+    is no caller, or a model no rail's tier list names, refuses the load: a typo must never be a silent no-op."""
+    if d is None:
+        return {}
+    if not isinstance(d, dict):
+        raise PolicyError("policy: stopgap_first_model must be an object {caller: model id}")
+    named = {m for r in rails.values() for ids in r.models.values() for m in ids}
+    out: dict[str, str] = {}
+    for ident, model in d.items():
+        if ident.startswith("_"):
+            continue
+        if ident not in callers:
+            raise PolicyError(f"policy: stopgap_first_model.{ident} is not a key of callers")
+        if not isinstance(model, str) or model not in named:
+            raise PolicyError(f"policy: stopgap_first_model.{ident} names {model!r}, which no rails.<rail>.models tier names")
+        out[ident] = model
+    return out
+
+
 @dataclass(frozen=True)
 class Policy:
     stacks: dict[str, StackPolicy]
@@ -726,6 +755,17 @@ class Policy:
     outcome_window_s: int = 86400  # GW-SESSIONS-OUTCOME: how long after a session ends an outcome is accepted
     liveness_check_s: float = 60.0  # GW-SESSIONS-LIVENESS: the reaper's interval (0 = off)
     tiers: TiersPolicy | None = None  # GW-MODEL-TIERS: the derivation's rules; None = the policy carries none
+    # GW-SESSIONS-ADMIT §A caller's stopgap first model: caller identity -> the one model id its admissions walk first.
+    # A STOPGAP for homelab#2977 part D, removed with it.
+    stopgap_first_model: dict[str, str] = field(default_factory=dict)
+
+    def role_axes(self) -> tuple[str, ...]:
+        """The score axes a role names other than the block's `tiers.score` (GW-MODEL-TIERS §An axis a role names),
+        in `SCORE_AXES` order; empty without a block or when no role names another axis."""
+        if self.tiers is None:
+            return ()
+        named = {r.score for r in self.roles.values() if r.score is not None}
+        return tuple(a for a in SCORE_AXES if a in named and a != self.tiers.score)
 
     def context_tokens_for(self, model: str) -> int | None:
         """The declared window for a policy model id, or None. Never asked for a Go model: the
@@ -809,7 +849,10 @@ class Policy:
                 raise PolicyError(f"policy: roles.{name}.tier {tier!r} unknown")
             if harness not in HARNESSES:
                 raise PolicyError(f"policy: roles.{name}.harness {harness!r} unknown")
-            roles[name] = RolePolicy(name, rl, tier, harness)
+            score = ro.get("score")
+            if score is not None and score not in SCORE_AXES:
+                raise PolicyError(f"policy: roles.{name}.score must be one of {', '.join(SCORE_AXES)}")
+            roles[name] = RolePolicy(name, rl, tier, harness, score)
         # Both control-plane keys are REQUIRED: a policy that says nothing about its callers must
         # not quietly mean "anyone" (or "no one").
         mode = d.get("control_plane_auth")
@@ -818,6 +861,7 @@ class Policy:
         if "callers" not in d:
             raise PolicyError("policy: callers is required ({} = no caller is authorized)")
         callers = _callers(d["callers"], stacks, roles)
+        stopgap = _stopgap_first_model(d.get("stopgap_first_model"), callers, rails)
         return Policy(
             stacks=stacks,
             roles=roles,
@@ -831,6 +875,7 @@ class Policy:
             outcome_window_s=int(d.get("outcome_window_s", 86400)),
             liveness_check_s=float(d.get("liveness_check_s", 60)),
             tiers=tiers_policy(d.get("tiers")),
+            stopgap_first_model=stopgap,
         )
 
     @staticmethod
@@ -879,6 +924,8 @@ class Settings:
     # GW-WIRE-PROBE: the declarations file (probes + the account class's key allowlist). Unset or empty = no
     # probe goes out and no account string is kept. Its own file, never the policy.
     wire_path: str = ""
+    # GW-WIRE-RECORD: the span (seconds) within which a relayed answer's header is not recorded again, per source and process.
+    wire_relay_min_s: float = 300.0
     # GW-CATALOG-CODEX-CANARY: the codex rail's entry-canary declaration. Unset, absent or empty = none loaded:
     # every codex canary defers `canary-budget`. Its own file, never the policy.
     codex_canary_path: str = ""
@@ -920,6 +967,7 @@ class Settings:
             release=release_of(e.get("GATEWAY_RELEASE")),
             wire_max_bytes=int(e.get("GATEWAY_WIRE_MAX_BYTES", "1048576")),
             wire_path=e.get("GATEWAY_WIRE", "").strip(),
+            wire_relay_min_s=float(e.get("GATEWAY_WIRE_RELAY_MIN_S", "300")),
             codex_canary_path=e.get("GATEWAY_CODEX_CANARY", "").strip(),
             leader_retry_s=float(e.get("GATEWAY_LEADER_RETRY_S", "10")),
         )

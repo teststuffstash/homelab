@@ -26,7 +26,7 @@ response and error shapes; the service **imports it**. Coupling is enforced by
 
 | Requirement | operation | Governs (schema) | Error codes | Status |
 |---|---|---|---|---|
-| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) its end; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
+| [GW-SESSIONS-ADMIT](#gw-sessions-admit) | `POST /sessions` | `post.input` (incl. `prefer` — [§The preferred end of the list](#the-preferred-end-of-the-list) — and `canary` — [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s entry canary, whose rows live there: the defers `canary-not-due`, `canary-budget`, `not-in-catalog`), `post.output` (`dispatch` / `defer`; `dispatch.rail_choice` — [GW-RAIL-CHOICE](catalog.md#gw-rail-choice)'s rail choice, whose rows live there; `defer.reason` `tiers-underived` and `draining` — [§A draining gateway admits nothing](#a-draining-gateway-admits-nothing) — and `store-unavailable` — [§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer)) | `malformed-body`, `harness-rail-mismatch`, `credential-transient` | v0: the walk — rails in the role's order, the twin's cheaper rail first, the harness taken from the cell, each tier list from its head or (`prefer: strongest`) strongest first, by the derivation's score; `⚑ gap`: `/route` is not served (consumers move to this endpoint) and the ADR-096 ladder's labels / urgency / budget inputs are not read ([§Named gaps — admission](#named-gaps-admission)) |
 | [GW-SESSIONS-RETRY](#gw-sessions-retry) | `POST /sessions` | `post.input.attempt`, `get.output.attempt`, `post.output.defer.reason` (`cells-exhausted`, the one defer with no `retry_after_s`) | `malformed-body` (`attempt` < 1) | v0 — the walk reads [GW-SESSIONS-OUTCOME](#gw-sessions-outcome)'s counted strikes, tier lists are ordered, `attempt` makes a re-run detectable |
 | [GW-SESSIONS-CAPACITY](#gw-sessions-capacity) | `POST /sessions` | `post.output.defer.reason` (`rail-window`, `rail-latched`, `cell-cooled`, `credential-rejected`, `not-in-catalog`, `no-eligible-provider`; the Go account headroom's `quota-unknown`, `quota-stale`, `quota-limited`), `post.output.defer.retry_after_s` | — | v0 + the ladder's capacity half (window utilization, the 429 latch, the Go window draw, the Go account headroom ([§Go account headroom](#go-account-headroom)), the per-cell 429 cooldown, the rejected credential and its recovery, the marks and readings shared across replicas and kept across a restart) + the openrouter provider axis (the cell is (rail, model, provider), `no-eligible-provider`; homelab#2741); `⚑ gap`: FU-109 tier thresholds, the OpenRouter account latch, the free-tier key budget, a Go 402 and the capacity doorbell are rows under [§Named gaps — capacity](#named-gaps-capacity) |
 | [GW-SESSIONS-ENV](#gw-sessions-env) | `POST /sessions` | `post.output.dispatch.env`, `post.output.dispatch.context_tokens` | — | v0 for `claude` / `opencode` / `goose` / `codex` (the codex rail lit 2026-10-22 — [openai-responses.md](openai-responses.md)); `⚑ gap (2026-10-17, PR #2656 → work #2650)`: the goose/opencode wire evidence is a one-off in-cluster probe, not CI, and opencode's provider-package fetch under enforced egress is unobserved ([§Evidence outside CI](#evidence-outside-ci)) |
@@ -145,7 +145,7 @@ flowchart TD
   ST -->|yes| RL["the next rail in the role's order\n(a twin's cheaper rail first)"]
   RL --> CAP{"slots · window · latch\n· credential marks"}
   CAP -->|held| NX["skip the rail;\nremember what frees first"]
-  CAP -->|free| ML["the tier's ordered model list\n(from its end under prefer: strongest)"]
+  CAP -->|free| ML["the tier's ordered model list\n(strongest first under prefer: strongest)"]
   ML --> STR{"struck for the task?\ncooled? held?"}
   STR -->|yes| ML
   STR -->|no| CR{"the stack's credential\nresolves?"}
@@ -188,10 +188,10 @@ and picking the **first rail** whose `active_sessions < rails.<rail>.max_session
 capacity-blocked — the rail, or the [cell](../glossary.md#cell) its tier's model makes on it
 ([GW-SESSIONS-CAPACITY](#gw-sessions-capacity)) — AND whose credential for the stack resolves
 ([GW-CRED-RESOLVE](#gw-cred-resolve)) and has not been rejected upstream. None → [`defer`](../glossary.md#defer), whose `reason` and
-`retry_after_s` are those of the blocked rail that frees **first** (a full rail defers `rail-capacity` and frees after the
+`retry_after_s` are those of the blocked rail that frees **first** (a full rail's reason is `rail-capacity`; it frees after the
 policy's `defer_retry_s`, 60 s; ties go to walk order — ⚖ a gateway choice, the old proxy has no multi-rail answer); a walk blocked only on credentials
 defers `credential-unresolved`, or `credential-rejected` when any of its credentials was rejected
-upstream (⚖ the rejection outranks: it names the operator act, a rotation). A `stack` the policy does not declare is a `defer` `stack-unknown`: no rail is walked. An **explicit**
+upstream (⚖ the rejection outranks: it names the operator act, a rotation). A `stack` the policy does not hold is a `defer` `stack-unknown`; no walk runs. An **explicit**
 `harness` filters the walk to the **cells** that serve its dialect: `claude` speaks the anthropic
 dialect; `opencode` / `goose` speak openai; `codex` speaks responses (rail `codex` only — gated by
 account headroom, [GW-CODEX-HEADROOM](openai-responses.md#gw-codex-headroom), whose admission rows
@@ -199,12 +199,12 @@ live there). A cell's dialect is its rail's — except a Go cell, which is its m
 ([GW-CATALOG-GO-PARSE §The model's dialect](catalog.md#the-models-dialect)): a cell the harness cannot speak
 is skipped, a rail none of whose tier cells speak it is passed over, and an explicit `harness` ×
 `rail` pair none of whose tier cells speak it is a 400 `harness-rail-mismatch`, never a silent
-skip. Without one, **the harness follows the cell**
+skip. An explicit `harness` that leaves the role no rail to walk, and an explicit `rail` the role's list does not hold, are each a `defer` `role-rail-denied`; a rail the policy does not declare holds no cell, so it is that defer, never the 400. Without one, **the harness follows the cell**
 ([§The harness follows the cell](#the-harness-follows-the-cell)): every allowed rail is walked in
 the role's order, the first cell its tier list admits is picked, and the dispatch names the harness
 that speaks that cell's dialect. An explicit `rail` the role is allowed is taken even when it is
-later in the list, as an override (logged as one: unverified — no row reads the line). An explicit `rail` the role is not allowed, or that the policy does not declare, is a `defer` `role-rail-denied`. An explicit
-`prefer: strongest` walks each rail's tier list from its end instead of its head
+later in the list, as an override (logged as one: unverified — no row reads the line). An explicit
+`prefer: strongest` walks each rail's tier list strongest first, by the derivation's score on the role's axis ([§A role's score axis](#a-roles-score-axis)), instead of from its head
 ([§The preferred end of the list](#the-preferred-end-of-the-list)). `defer` is HTTP 200 — a normal answer the caller
 polls after `retry_after_s`; only a malformed body or a transient credential fault is an HTTP
 error. ⚖ The gateway admits on count, capacity, strikes and credential: no labels, no urgency, no
@@ -236,7 +236,7 @@ defer `store-unavailable`, `retry_after_s` the policy's `defer_retry_s` (60) ⚖
 its rail's cap or minted without the store; the wait is the one knob every gateway-wide defer uses (the
 alternative, the outage loop's 5 s, has every waiting caller ask twelve times a minute for an outage a CNPG
 switchover measures at 16–17 s). The walk that first finds the store gone defers this way; while the gateway's
-outage flag is set no walk runs at all. After the caller and body checks, as the drain: a refusal stays a refusal.
+outage flag is set no walk runs at all. The flag clears once the outage loop's flush finds the store answering and its buffer empty; admissions walk again from then. After the caller and body checks, as the drain: a refusal stays a refusal.
 
 #### The policy walk
 
@@ -298,7 +298,7 @@ once, even on an OpenRouter snapshot younger than `refresh_s` (the leg that carr
 The verdict step and attachment of each row carry the seconds compared: the delay the second gateway returned and the
 bound it is checked against.
 
-A boot refresh that does not come back `ok` still derives from the stored snapshots — a derivation needs benched rows: a stored OpenRouter snapshot with none derives nothing — and while no derivation exists the loop retries after a short wait (60 s), not `refresh_s` (21600 s).
+A boot refresh that does not come back `ok` still derives from the stored snapshots — only where the stored OpenRouter snapshot holds benched rows; with none no derivation can run — and while no derivation exists the loop retries after a short wait (60 s), not `refresh_s` (21600 s).
 
 | description | world | store_state | boot_refresh | derivation? | next_sleep_s? |
 |---|---|---|---|---|---|
@@ -318,7 +318,7 @@ The subscription rail's list stays required: its derivation candidates are the p
 #### Explicit tier, harness and rail
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**, a platform body, no rail holds a session.
-Legend: `tier` / `harness` / `rail` = what the body names, `(policy)` when it does not. The light tier's twin (`opencode-go/deepseek-v4.1-flash` / `deepseek/deepseek-v4.1-flash`) moves nothing: no openrouter cell of this world has passed the entry canary, so the rail choice keeps the role's order and both lists' heads (`no-eligible-endpoint`).
+Legend: `tier` / `harness` / `rail` = what the body names, `(policy)` when it does not; at tier `light` the opencode cell `opencode-go/deepseek-v4.1-flash` twins openrouter's `deepseek/deepseek-v4.1-flash`; with no endpoint snapshot the openrouter twin is unpriced (`no-eligible-endpoint`), so the role's order stands and openrouter's list is walked from its head.
 
 | description | world | role | tier | harness | rail | decision? | rail? | model? | reason? |
 |---|---|---|---|---|---|---|---|---|---|
@@ -372,7 +372,7 @@ sessions per rail as `anthropic/opencode/codex`.
 
 The env is the picked harness's, never the role's: a worker whose walk lands on the anthropic rail is
 handed claude's three vars, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` in that order ([GW-SESSIONS-ENV](#gw-sessions-env)), nothing of its policy harness's.
-Legend: `env_keys?` = the dispatch's `env` keys, in order.
+Legend: `env_keys?` = the dispatch's `env` keys, in order; `active` = the active sessions per rail as `anthropic/opencode/codex`, as the table above.
 
 | description | world | role | active | harness? | env_keys? |
 |---|---|---|---|---|---|
@@ -380,25 +380,14 @@ Legend: `env_keys?` = the dispatch's `env` keys, in order.
 
 #### The preferred end of the list
 
-A tier's list is ordered cheapest first ([GW-MODEL-TIERS](catalog.md#gw-model-tiers): by cost per
-clean ride on a priced rail, by score ascending on a subscription rail, which has no price), so the
-walk's first admissible model is the cheapest the tier names. A body may carry **`prefer`**:
-`cheapest` — the default, the walk as every table above has it — or `strongest`. ⚖ Under `strongest`
-every rail's tier list is walked from its END: the last model first, then the one before it, so a
-strongest model the task has struck gives way to the next-strongest, never to the list's head (a
-cooled or held strongest model: unverified — expected to behave like the struck row). The
-preference names an ORDER, never an id: no caller names a model, and "strongest" is whatever the
-policy's list ends with — ⚖ on a subscription rail the highest score of the tier's band, on a priced
-rail the band's most expensive model per clean ride, which the derivation does not promise is its
-highest score. ⚖ It reverses the list inside each rail and nothing else: the role's rail order, the
+A tier's list is ordered cheapest first ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), so the walk's first admissible model is the cheapest the tier names. A body may carry **`prefer`**: `cheapest` — the default, the walk as every table above has it — or `strongest`. ⚖ Under `strongest` every rail's tier list is walked strongest first: by the score the derivation's evidence gives each id on the role's score axis ([§A role's score axis](#a-roles-score-axis); `tiers.score` when the role names none; the `score` of the id's row in the evidence of the list the walk reads), highest first. So a strongest model the task has struck gives way to the next score down, never to the list's head (a cooled or held strongest model: unverified — expected to behave like the struck row; a scored list on a later rail of the role's order: unverified — expected to be walked by score as the first rail's is). The alternative not taken is the list's END. On a list ordered by cost per clean ride, the end is the band's most expensive model, which the derivation does not promise is its highest score (the operator's design of 2026-12-21, homelab#2977). ⚖ Ids of equal score keep the list's order from its end. An id the evidence gives no score is walked after every scored one, from the list's end. So a list that carries no score at all is walked from its end, the last model first. The preference names an ORDER, never an id: no caller names a model, and "strongest" is what the evidence scores highest. ⚖ It reorders the list inside each rail and nothing else: the role's rail order, the
 slot count, capacity, the task's strikes, the credential and the harness rules stand, and the
 harness still follows the picked cell. ⚖ It makes no rail choice: the choice puts a twin's CHEAPER
 rail first, which is the other preference, so the role's order stands, the answer's `rail_choice` is
 `null` and nothing is counted ([GW-RAIL-CHOICE §A preference for the
 strongest](catalog.md#a-preference-for-the-strongest)). ⚖ Any role may ask: the policy carries no
 per-role grant. An admission under `strongest` is logged as one (unverified — no row reads the
-line); neither the answer nor a metric carries the preference — the answer's `model` says which end
-was taken.
+line); neither the answer nor a metric carries the preference — the answer's `model` says which model the order took.
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 % —
 `rails.anthropic.models.heavy` = `[claude/sonnet, claude/opus, claude/fable]`, its `standard` the
@@ -407,7 +396,7 @@ opencode-go/claude-haiku-5-5]`; the reviewer task `specs-review homelab#2700`, r
 `prefer` = the body's, `(policy)` when it carries none; `active` = the active sessions per rail as
 `anthropic/opencode/codex`; `strikes` = what the task's attempt 1 — admitted with the row's own
 preference — reported through the outcome endpoint, as `class on (rail, model)` (the row then asks
-as attempt 2; `—` = none, attempt 1).
+as attempt 2; `—` = none, attempt 1); `harness-gave-up` is a cell-scoped class: it excludes that (rail, model) for the task, nothing else; the world's derivation is its policy lists (no refresh runs), which carry no score, so under `strongest` each list is walked from its end.
 
 | description | world | role | tier | prefer | active | strikes | decision? | rail? | model? |
 |---|---|---|---|---|---|---|---|---|---|
@@ -417,6 +406,18 @@ as attempt 2; `—` = none, attempt 1).
 | the strongest is struck: the next-strongest is taken, not the cheapest ⚖ | policy-codex | reviewer | heavy | strongest | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | dispatch | anthropic | claude/opus |
 | the role's rail order stands: the next rail's list is walked from its end too ⚖ | policy-codex | reviewer | standard | strongest | 5/0/0 | — | dispatch | opencode | opencode-go/claude-haiku-5-5 |
 | a one-model list is the same from either end | policy-codex | reviewer | standard | strongest | 0/0/0 | — | dispatch | anthropic | claude/sonnet |
+
+#### The strongest is the highest score
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, as above, except that the walk reads a derivation the row arranges. Legend: `derivation` = the anthropic rail's derived `heavy` list, in its order, each id with the `score` its evidence row carries (`no score` = an evidence row with a null `score`); every other rail and tier as the world's policy lists; `prefer`, `active`, `strikes` as the table above.
+
+| description | world | role | tier | prefer | derivation | active | strikes | decision? | rail? | model? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| strongest takes the highest score, not the list's end ⚖ | policy-codex | reviewer | heavy | strongest | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | dispatch | anthropic | claude/opus |
+| the highest score struck: the next score down, not the list's head or its end ⚖ | policy-codex | reviewer | heavy | strongest | claude/haiku 40, claude/fable 62, claude/opus 65, claude/sonnet 59 | 0/0/0 | harness-gave-up on (anthropic, claude/opus) | dispatch | anthropic | claude/fable |
+| cheapest still takes the head | policy-codex | reviewer | heavy | cheapest | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | dispatch | anthropic | claude/sonnet |
+| equal scores keep the list's order from its end ⚖ | policy-codex | reviewer | heavy | strongest | claude/sonnet 59, claude/opus 65, claude/fable 65 | 0/0/0 | — | dispatch | anthropic | claude/fable |
+| an id with no score is walked after every scored one ⚖ | policy-codex | reviewer | heavy | strongest | claude/sonnet 59, claude/opus 65, claude/fable no score | 0/0/0 | — | dispatch | anthropic | claude/opus |
 
 A `prefer` outside the enum is a 400 `malformed-body`. ⚖ A `canary` body names its own cell
 ([GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)) — there is no list to walk from either
@@ -434,12 +435,76 @@ error envelope's code; `decision?` = the 200 answer's.
 | a canary names its own cell: a preference with it is refused ⚖ | policy-default | prober, canary: {deepseek/deepseek-v4.1-flash, deepinfra}, prefer: strongest | 400 | malformed-body | — |
 | the default spelled on a canary is refused too ⚖ | policy-default | prober, canary: {deepseek/deepseek-v4.1-flash, deepinfra}, prefer: cheapest | 400 | malformed-body | — |
 
+#### A role's score axis
+
+A role may name the score axis its lists are derived on: **`roles.<role>.score`**. It is optional, and it is one of the axes of `tiers.score` (`catalog.schema.json` `$defs.score_axis`: `intelligence`, `coding`, `agentic`, `coding_agent`). ⚖ When it is absent, the role takes the block's `tiers.score`, so a policy that names none walks exactly as above (the operator's design of 2026-12-21, homelab#2977 part D: "a role may name its axis and falls back to the block's"). On each rail, the role's admissions walk the tier list derived on that axis ([GW-MODEL-TIERS §An axis a role names](catalog.md#an-axis-a-role-names)). That is `rails.<rail>.axes.<axis>.tiers.<tier>` of `GET /catalog/tiers` when the axis is not the block's, and `rails.<rail>.tiers.<tier>` when it is. `prefer: strongest` orders that list by the scores on the same axis. Everything else about the walk stands. ⚖ A rail whose derivation holds no list on the role's axis (the axis was named after the last derivation ran) is walked on the block axis's list until a derivation on the role's axis lands (unverified: no row drives the walk moving to the axis's list at that derivation; expected to read it from the next admission on). Once the axis is derived, a tier it holds no list for is passed over on that rail, as on any derived rail ([§Where a tier's list comes from](#where-a-tiers-list-comes-from)); that is the live case for a role naming `coding_agent` on a rail whose candidates are measured in other harnesses (unverified: no row drives it; expected to go on to the role's next rail, and not to fall back to the block axis's list). Two alternatives were not taken. Holding the rail (`tiers-underived`) would defer that role on every rail until the next good catalog refresh, which can be a whole refresh interval after the policy changed. Deriving at load would add a trigger the derivation does not have. A role's `score` that is not one of the axes refuses the load, naming `roles.<role>.score`. The deployed policy names no axis on any role (the operator's rulings 2 and 3 of 2026-12-21 on homelab#2977), so no deployed role changes model.
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 %, as in §The preferred end of the list. The reviewer walks `anthropic`, `opencode`, `codex` at tier `heavy` with harness `claude`, and the world's `tiers.score` is `intelligence`. No rail holds a session (`active` 0/0/0). The task is `specs-review homelab#2700`, round 0, attempt 1, with no strike. Two things differ from the world: the walk reads a derivation the row arranges, and the policy carries the reviewer's `score` the row adds. Legend: `role_score` = the `roles.reviewer.score` the row adds (`—` = none). `derivation` = the anthropic rail's derived heavy lists, each in its order, each id with its `score`: `intelligence:` = `rails.anthropic.tiers.heavy`; `coding_agent:` = `rails.anthropic.axes.coding_agent.tiers.heavy`; `no coding_agent list` = `axes` is `{}`. Every other rail and tier is as the world's policy lists. `prefer` is as in §The preferred end of the list (`(policy)` = the body carries none, the walk from the list's head).
+
+| description | world | role | role_score | tier | prefer | derivation | decision? | rail? | model? |
+|---|---|---|---|---|---|---|---|---|---|
+| a role with no axis walks the block axis's list ⚖ | policy-codex | reviewer | — | heavy | (policy) | intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58 | dispatch | anthropic | claude/sonnet |
+| a role naming an axis walks that axis's list ⚖ | policy-codex | reviewer | coding_agent | heavy | (policy) | intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58 | dispatch | anthropic | claude/opus |
+| strongest orders by the role's axis ⚖ | policy-codex | reviewer | coding_agent | heavy | strongest | intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58 | dispatch | anthropic | claude/fable |
+| strongest with no axis orders by the block's ⚖ | policy-codex | reviewer | — | heavy | strongest | intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58 | dispatch | anthropic | claude/opus |
+| the role's axis not derived yet: the block axis's list is walked ⚖ | policy-codex | reviewer | coding_agent | heavy | (policy) | intelligence: claude/sonnet 59, claude/opus 65 · no coding_agent list | dispatch | anthropic | claude/sonnet |
+
+Legend: `role_score` as above. `load?` = the policy load's answer (`loads; … = V` = the load succeeds and the loaded policy holds V there; `PolicyError, naming X` = the load is refused, and its error names X).
+
+| description | world | role_score | load? |
+|---|---|---|---|
+| a role's axis loads | policy-codex | coding_agent | loads; the loaded policy's roles.reviewer.score = coding_agent |
+| a role's axis that is not an axis refuses the load ⚖ | policy-codex | vibes | PolicyError, naming roles.reviewer.score |
+
+#### A caller's stopgap first model
+
+A stopgap, ordered by the operator on 2026-12-22 ("Stopgap: intake on Fable now."), kept until the operator removes it on homelab#2977: deleting the block restores the walk above. Part D (a role names its score axis, [§A role's score axis](#a-roles-score-axis)) landed without removing it: on the evidence of 2026-12-23 both the `intelligence` and the `coding_agent` axis rank `claude/opus` above `claude/fable`, so no axis a role could name puts Fable first. The policy's optional top-level block **`stopgap_first_model`** maps a caller (a key of `callers`, [GW-SESSIONS-AUTH](#gw-sessions-auth)) to one model id. A `_`-prefixed key inside the block is a comment, as everywhere in the policy. On an admission by that caller, each rail's tier list that holds the id is walked with that id first, then the rest of the list in the order the body's `prefer` gives it ([§The preferred end of the list](#the-preferred-end-of-the-list)). ⚖ It reorders, never adds: a tier list that does not hold the id is walked as before, so the dispatched id still comes from the tier's derived list (`sessions.schema.json`'s `model`: "the only place a model id comes from"). The alternative not taken is to put the id on every list, which would admit a model the derivation left out of the tier. A stopgap id the walk cannot take is passed over like any model the walk cannot take: the walk goes on to the list's next model in the preference's order, then to the role's next rail. That covers an id struck for the task, an id held by its usage scope ([GW-SESSIONS-CAPACITY](#gw-sessions-capacity)) and a rail that is full. A cooled stopgap cell and a rail blocked by its window or credential are unverified: they are expected to behave like the struck and full rows. The role's rail order, the slot count, capacity, strikes, credentials and the harness rule stand. ⚖ The first place goes to the stopgap whatever the body's `prefer`, and the preference orders the rest. The alternative not taken, applying it only under `strongest`, would make the policy's order depend on what the caller sends. ⚖ Where the twin rail choice puts a twin at a list's head, the stopgap id still goes first on that list, and the twin rule's rail order stands (unverified: no row drives it). ⚖ It is keyed by caller, never by role or task. The island intake sitting and the platform coordinate lane both admit as role `coordinator`, so a role key would move both. A new role would change every caller entry, rail list and cost attribution that reads the role. A task is a string the caller writes, so a task key would let the caller choose the model. The load refuses a block that has a non-`_` key that is not a key of `callers`, or whose value no `rails.<rail>.models` tier names, with a `PolicyError` naming `stopgap_first_model`.
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 %, except that the walk reads a derivation the row arranges and the policy carries the stopgap block the row adds; the `arrange` row runs on `upstream-ok-usage`, as §A usage scope holds its model. The task is `specs-review homelab#2700`, round 0. The rows read these values of the world:
+- the `reviewer` walks `anthropic`, `opencode`, `codex` at tier `heavy` with harness `claude`;
+- the `worker` walks `opencode`, `codex`, `anthropic`, `openrouter` at tier `standard` with harness `opencode`;
+- `max_sessions` is 5 on `anthropic`, 3 on `opencode` and 2 on `codex`;
+- the anthropic `light` list is `claude/haiku`;
+- the opencode `heavy` list is the one model `opencode-go/claude-haiku-5-5` (anthropic dialect);
+- the codex `heavy` list is `codex/fixture-model`.
+
+Legend:
+- `role` = the body's role.
+- `presented` = the caller whose token the body carries, as GW-SESSIONS-AUTH's legend. `the specs reviewer` = `system:serviceaccount:agent-coordinator:agent-coordinator`, roles `[reviewer, worker]`. `the platform loop` = `system:serviceaccount:platform-agents:agentstack-loop`, roles `[worker]`.
+- `stopgap` = the `stopgap_first_model` block the row adds, as `<caller> → <model>` (`none` = no block).
+- `tier` = the body's tier.
+- `derivation` = the anthropic rail's derived `heavy` list, in its order, each id with its `score`. Every other rail and tier is as the world's policy lists above.
+- `prefer`, `active`, `strikes` are as in §The preferred end of the list. `active` = `anthropic/opencode/codex`. `strikes` = what the task's attempt 1, admitted the same way as the row, reported.
+- `arrange` = rides of the presented caller before the ask, each released before the ask, as `<model>: <what the usage-scopes header of its answer said>` in the grammar of §A usage scope holds its model. `claims a at 0.50, at_limit` = `claimed` names scope `a` with utilization 0.50, `at_limit` true, its reset at T0 + 3600, and every answer's `5h / 7d` reading is 0.10 / 0.10; a model whose answer claimed a scope with `at_limit` true is held by that scope until the scope's reset, and the ask comes before T0 + 3600, so at the ask `claude/fable` is held and no other model is. `—` = none.
+
+| description | world | presented | role | tier | prefer | stopgap | derivation | active | strikes | arrange | decision? | rail? | model? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| the caller's stopgap model is walked first, over the highest score ⚖ | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/fable |
+| no block: the highest score, as before | policy-codex | the specs reviewer | reviewer | heavy | strongest | none | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/opus |
+| the block's caller gets the stopgap model in any role it asks as ⚖ | policy-codex | the specs reviewer | worker | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/3/2 | — | — | dispatch | anthropic | claude/fable |
+| another caller asking as the same role is not moved ⚖ | policy-codex | the platform loop | worker | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/3/2 | — | — | dispatch | anthropic | claude/opus |
+| the stopgap model struck: the next in the preference's order ⚖ | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | — | dispatch | anthropic | claude/opus |
+| the stopgap model held by its usage scope: the next in the preference's order ⚖ | policy-codex · upstream-ok-usage | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | claude/fable: claims a at 0.50, at_limit | dispatch | anthropic | claude/opus |
+| the stopgap's rail is full: the role's next rail, as before | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 5/0/0 | — | — | dispatch | opencode | opencode-go/claude-haiku-5-5 |
+| a stopgap model the tier's list does not hold is not added ⚖ | policy-codex | the specs reviewer | reviewer | heavy | strongest | the specs reviewer → claude/haiku | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/opus |
+| the stopgap leads under cheapest too ⚖ | policy-codex | the specs reviewer | reviewer | heavy | cheapest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | — | — | dispatch | anthropic | claude/fable |
+| the stopgap struck under cheapest: the list's head | policy-codex | the specs reviewer | reviewer | heavy | cheapest | the specs reviewer → claude/fable | claude/sonnet 59, claude/opus 65, claude/fable 62 | 0/0/0 | harness-gave-up on (anthropic, claude/fable) | — | dispatch | anthropic | claude/sonnet |
+
+Legend: `policy` = the `stopgap_first_model` block added to the world's policy, as `<caller> → <model>` (`an unlisted ServiceAccount` = `system:serviceaccount:platform-agents:default`, as GW-SESSIONS-AUTH's legend; `+ _comment` = the block also holds a `_comment` key with a string value); or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is (its `callers` hold `system:serviceaccount:agent-coordinator:island-intake`, its `rails.anthropic.models` name `claude/fable`, and its `stopgap_first_model` block holds a `_comment` key and maps `system:serviceaccount:agent-coordinator:island-intake` to `claude/fable`); `load?` = `PolicyError, naming stopgap_first_model`, or what loads.
+
+| description | world | policy | load? |
+|---|---|---|---|
+| a block keyed by a caller the policy does not list refuses the load ⚖ | policy-codex | an unlisted ServiceAccount → claude/fable | PolicyError, naming stopgap_first_model |
+| a block naming a model no rail's list names refuses the load ⚖ | policy-codex | the specs reviewer → claude/nope | PolicyError, naming stopgap_first_model |
+| a comment key in the block is no caller ⚖ | policy-codex | the specs reviewer → claude/fable + _comment | loads; stopgap_first_model = the specs reviewer → claude/fable |
+| the deployed policy loads the island intake sitting's block, mapped to Fable ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; stopgap_first_model = system:serviceaccount:agent-coordinator:island-intake → claude/fable |
+
 #### A malformed body
 
 A body the schema refuses is the one 400 `malformed-body`: a missing required field, a value outside an
 enum, a negative `round`, a body that is not JSON. **World: [policy-default](../worlds/README.md#policy-worlds)**.
 Legend: `body` = the one change to a well-formed platform worker body (`k: v` sets the key; `no task`
-drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`).
+drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}; the required fields: `stack`, `role`, `task` (non-empty strings).
 
 | description | world | body | status? | code? |
 |---|---|---|---|---|
@@ -453,7 +518,7 @@ drops it; `not JSON` = the raw bytes `not json` under `content-type: application
 #### An explicit harness and rail pair
 
 An explicit `harness` × `rail` pair none of whose tier cells speak the harness is a 400
-`harness-rail-mismatch`, never a silent skip; a pair some cell does speak dispatches. an explicit `harness` that no tier cell of any allowed rail speaks — `codex` with no
+`harness-rail-mismatch`, never a silent skip; a pair some cell does speak dispatches. An explicit `harness` that no tier cell of any allowed rail speaks — `codex` with no
 allowed rail serving responses among them — is a `defer` `role-rail-denied` (a walk with nothing to walk), while
 `codex` against a named rail that does not serve responses is the 400. **World: [policy-default](../worlds/README.md#policy-worlds)**
 (no codex rail). Legend: `code?` = the error envelope's code; `decision?` / `reason?` = the 200
@@ -474,7 +539,7 @@ resolved is a 503 `credential-transient` with a `retry-after` header — the cre
 (the [GW-CRED-RESOLVE](#gw-cred-resolve) miss TTL, reused rather than a separate transient value) ⚖ — the only transient HTTP error
 of admission ([GW-CRED-RESOLVE](#gw-cred-resolve)). **World: [policy-default](../worlds/README.md#policy-worlds)**.
 Legend: `active`, `credential` as in [§The policy walk](#the-policy-walk) (`anthropic_ref transient fault`
-= the Secret source answers 5xx / unreachable); `retry_after_header?` = the response's `retry-after`.
+= the Secret source answers 5xx / unreachable); `retry_after_header?` = the response's `retry-after`; a `defer` carries its wait in the body's `retry_after_s` only, never a `retry-after` header.
 
 | description | world | role | active | credential | status? | code? | decision? | retry_after_header? |
 |---|---|---|---|---|---|---|---|---|
@@ -567,7 +632,7 @@ with the strike list"). ⚖ Model identity for a strike is the policy id and its
 `opencode-go/claude-haiku-5-5`. A strike is the task's: it comes from an earlier
 session of the same task, and a `clean` outcome on the same cell, model or harness refutes it.
 
-`POST /sessions` carries **`attempt`** (default 1; below 1 is a 400 `malformed-body`): the consumer's automatic re-admission counter at
+`POST /sessions` carries **`attempt`** (default 1; below 1 is `400 malformed-body`; `GET /sessions/{id}` shows it): the consumer's automatic re-admission counter at
 this round. Strikes are keyed by TASK, not by attempt, so the exclusion holds however the attempt is
 counted. `attempt` is what makes a re-run **detectable**. ⚖ The same caller re-admitting the same
 (stack, task, round, attempt) for the same bound pod (both unbound counts as the same pod) while the
@@ -588,9 +653,9 @@ the specs review).
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**: `rails.anthropic.models.heavy` = `[claude/sonnet, claude/opus]` (the
 reviewer's tier), `rails.openrouter.models.light` = `[deepseek/deepseek-v4-flash, deepseek/deepseek-v4.1-flash]`,
-every other tier a bare string; the reviewer walks `anthropic`, then `opencode` (its `opencode` `heavy` = `opencode-go/claude-haiku-5-5`); the reviewer's body, round 0. Legend: `T` = the task
+every other tier a bare string; the reviewer's body, round 0. The reviewer walks `anthropic` (heavy list `[claude/sonnet, claude/opus]`), then `opencode` (whose heavy tier is `opencode-go/claude-haiku-5-5`). Legend: `T` = the task
 `specs-review homelab#2700`, `another task` = `specs-review homelab#2701`; `strikes` = what the task's earlier
-sessions reported through the outcome endpoint, as `class on (rail, model)` (`for T` = reported for T,
+sessions reported through the outcome endpoint, as `class on (rail, model)`, or `class on model` for a model strike (`for T` = reported for T,
 whatever task now asks; `provider-5xx (gateway) on claude/sonnet, then clean` = the gateway's own
 transport strike on that session, refuted by its `clean` outcome; `—` = none); `attempt` = the body's.
 
@@ -629,6 +694,8 @@ Legend: `strikes` as above, plus `a 429 cooled (openrouter, deepseek/deepseek-v4
 standard ride on openrouter answered 429, so the light list's first cell is cooled, and `…; opencode at
 its 3` = the opencode rail at its cap, which defers `rail-capacity` and frees after the policy's `defer_retry_s`, 60 s; the prober walks `anthropic` alone at tier `light` (`claude/haiku`), the reviewer `anthropic`, then `opencode`, at tier `heavy`; `(absent)` = the defer carries no `retry_after_s` at all; `T`
 is the task of every row.
+
+**World:** [policy-default](../worlds/README.md#policy-worlds); after the `·`, the fake upstream's behaviour ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)). The prober walks `anthropic` alone, on the light tier, `claude/haiku`; the reviewer walks `anthropic`, then `opencode`; a rail at its cap defers `rail-capacity`, `retry_after_s` = the policy's `defer_retry_s`, 60.
 
 | description | world | role | tier | rail | strikes | attempt | decision? | rail? | model? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -671,7 +738,7 @@ the same harness, standard tier, then reported `clean`); `harness` = the body's,
 #### The attempt counter
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**; `T` = the reviewer task `specs-review homelab#2700`,
-round 0 — the reviewer walks `anthropic` (`heavy` = `[claude/sonnet, claude/opus]`), then `opencode` — unbound and with no caller token (`observe`) unless the sequence binds it. Legend: `sequence`
+round 0, unbound and with no caller token (`observe`) unless the sequence binds it; the reviewer walks `anthropic` (heavy list `[claude/sonnet, claude/opus]`), then `opencode`. Legend: `sequence`
 = the admissions in order; `result?` = what the rows and the data plane show afterwards.
 
 | description | world | sequence | result? |
@@ -697,7 +764,7 @@ No named gap.
 
 ### GW-SESSIONS-CAPACITY
 
-Four per-rail checks and three per-cell checks after the slot count ([model-routing.md §The ladder](../../../docs/agents/model-routing.md#the-ladder--rail--class--tier--cell)'s
+Four per-rail checks and four per-cell checks after the slot count ([model-routing.md §The ladder](../../../docs/agents/model-routing.md#the-ladder--rail--class--tier--cell)'s
 capacity facts, moved from the old proxy's two limit endpoints into the admission answer). Every
 threshold, hold and anchor is policy data under `rails.<rail>.admission` — none is a code literal —
 and each is ⚖ **copied** from the old proxy, which keeps serving its own copy until it retires
@@ -720,6 +787,7 @@ blocks lifts. When every rail of the walk is blocked or full, the defer carries 
   `reading_stale_s` (**900 s**) is no reading either — an unavailable reading admits, never blocks.
   ⚖ The 900 s bound has **no** old-proxy precedent (it sees every subscription ride; this gateway
   sees only its own, so its reading ages out) — a guess the operator may tune.
+- **Scope utilization** (`anthropic`, per cell): ⚖ a model whose latest answer claimed a [usage scope](../glossary.md#usage-scope) — the stored claim and the scope's stored reading, [GW-METRICS §The usage scopes are read](metrics.md#the-usage-scopes-are-read) — is held while that scope's reading says `at_limit`, or its utilization is at/over `utilization_thresholds.7d`; the stored claim is the one GW-METRICS keeps, so a later answer of the model that claims nothing leaves it standing. The threshold is the rail's weekly threshold applied to the scope, which is a weekly line of the same subscription (the alternative, a threshold of its own, waits for a week of readings to say the scope needs one). ⚖ With no `utilization_thresholds.7d` above 0 in the rail's `admission` the utilization leg is off and `at_limit` alone holds the model (the alternative, no scope check without a threshold, lets the vendor's own word pass unread). The model is held until the scope's reset: the walk skips it for the tier's next model, and when every model of the list is held by its scope the rail defers `rail-window`, with `retry_after_s` = the reset of the hold that lifts first; where the list's models are held by different checks — one by its scope, one by a cooldown — the defer carries the reason and the reset of the hold that lifts first, as this section's first paragraph has it. ⚖ The reason is `rail-window`, not a reason of its own and not `cell-cooled`: the hold is a window's utilization at its threshold; a new reason is a word every caller of `POST /sessions` would have to learn; and a cooldown is cleared by a 2xx on its cell, which a session of the held model admitted earlier still earns. A model with no stored claim is gated by no scope. A scope reading whose reset has passed is no reading. ⚖ `reading_stale_s` does not age a scope reading out: a scope's utilization only rises until its reset, so an old reading at its threshold is still true (the alternative, the windows' 900 s, re-admits a capped model after every quiet quarter of an hour, for the vendor to refuse). The windows' own block is unchanged and is checked first: it blocks the rail, whatever the scopes say.
 - **Cell [cooldown](../glossary.md#cooldown)** (every rail): an upstream 429 cools the **cell** — (rail, the session's policy
   model, provider) — until its reset, read from the wire: `retry-after` (delta seconds) first, then
   `x-ratelimit-reset` (OpenRouter sends the reset as epoch **milliseconds** and no `retry-after`),
@@ -815,7 +883,7 @@ blocks lifts. When every rail of the walk is blocked or full, the defer carries 
 
 **Worlds** (the `world` column): `policy-default` with the fake upstream's behaviour after the `·`
 ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)); the [Go account headroom](#go-account-headroom) rows and [§The Go account reading across replicas](#the-go-account-reading-across-replicas) name [policy-go](../worlds/README.md#policy-worlds) instead; in [§Not in the catalog](#not-in-the-catalog) the half after the `·` is the Go catalog fake's behaviour ([worlds/README.md §The Go catalog's fakes](../worlds/README.md#the-go-catalogs-fakes)); `T0` = Fri 2027-01-15 08:00:00Z, the clock every
-row starts at (a Go peak hour); every `then` / `roll` cell is seconds that pass before the ask.
+row starts at (a Go peak hour); every `then` / `roll` cell is seconds that pass before the ask (`—` = none pass).
 
 #### The subscription's windows
 
@@ -842,6 +910,22 @@ the body's rail, `(policy)` = the policy walk (the reviewer's rails: anthropic, 
 | a reading older than reading_stale_s is no reading ⚖ | policy-default · upstream-ok-usage | 0.90 / 0.10 | +901 s | anthropic | dispatch | anthropic | — | — |
 | a reading just inside reading_stale_s still defers | policy-default · upstream-ok-usage | 0.90 / 0.10 | +900 s | anthropic | defer | — | rail-window | 2700 |
 | the walk continues past a blocked subscription | policy-default · upstream-ok-usage | 0.90 / 0.10 | — | (policy) | dispatch | opencode | — | — |
+
+#### A usage scope holds its model
+
+The reviewer's body with `rail: anthropic`; its heavy list is `claude/sonnet`, then `claude/opus`, and the world's 7d threshold is 0.95. Legend: `arrange` = the reviewer rides before the ask, in order, each as `<model>: <what the usage-scopes header of its answer said>` — `claims a at 0.95` = `claimed` names scope `a` with that utilization, `at_limit` false, its reset at T0 + 3600 unless the cell gives another; `, at_limit` = with `at_limit` true; `lists a at 0.99` = scope `a` under `others` with that utilization, `at_limit` false, reset T0 + 3600, and nothing claimed; a ride on `claude/opus` is the reviewer's with `prefer: strongest`, which in this world takes the list's last model; every answer's `5h / 7d` reading is 0.10 / 0.10; `then` = seconds that pass before the ask (`—` = none pass); `model?` = the dispatch answer's `model`. The usage-scopes header a row arranges is the one the worlds page gives `upstream-ok-usage` ([GW-METRICS](metrics.md#the-usage-scopes-are-read); `FakeUpstream.scopes_header`).
+
+| description | world | arrange | then | decision? | rail? | model? | reason? | retry_after_s? |
+|---|---|---|---|---|---|---|---|---|
+| a scope at the weekly threshold holds its model: the walk takes the next ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 | — | dispatch | anthropic | claude/opus | — | — |
+| under the threshold the model is walked | policy-default · upstream-ok-usage | sonnet: claims a at 0.94 | — | dispatch | anthropic | claude/sonnet | — | — |
+| at_limit holds the model whatever the utilization ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.50, at_limit | — | dispatch | anthropic | claude/opus | — | — |
+| every model held: the hold that lifts first names the defer ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 (reset T0 + 7200); opus: claims b at 0.97 | — | defer | — | — | rail-window | 3600 |
+| a scope reading does not age out ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 | +901 s | dispatch | anthropic | claude/opus | — | — |
+| the hold lifts at the scope's reset | policy-default · upstream-ok-usage | sonnet: claims a at 0.95 | +3600 s | dispatch | anthropic | claude/sonnet | — | — |
+| a model that claimed no scope is gated by none | policy-default · upstream-ok-usage | sonnet: lists a at 0.99 | — | dispatch | anthropic | claude/sonnet | — | — |
+| another model's answer moves the scope's reading | policy-default · upstream-ok-usage | sonnet: claims a at 0.50; opus: lists a at 0.96 | — | dispatch | anthropic | claude/opus | — | — |
+| a later answer that claims nothing leaves the claim standing ⚖ | policy-default · upstream-ok-usage | sonnet: claims a at 0.50; sonnet: lists a at 0.96 | — | dispatch | anthropic | claude/opus | — | — |
 
 #### The subscription's 429 latch
 
@@ -888,7 +972,7 @@ A worker on openrouter rides the standard tier's `deepseek/deepseek-v4-flash`; i
 | another model on the rail is not cooled | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | — | worker | openrouter | heavy | dispatch | openrouter | — | — |
 | the cell admits again at its reset | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | +42 s | worker | openrouter | (policy) | dispatch | openrouter | — | — |
 | a 2xx on the cell clears it | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s, the same session → 200 | — | worker | openrouter | (policy) | dispatch | openrouter | — | — |
-| a cooled cell is skipped, the walk continues | policy-default · upstream-429-reset | researcher ride on openrouter → 429 (the heavy cell) | — | researcher | (policy) | (policy) | dispatch | anthropic | — | — |
+| a cooled cell is skipped, the walk continues | policy-default · upstream-429-reset | researcher ride on openrouter → 429, reset T0 + 42 s (the heavy cell) | — | researcher | (policy) | (policy) | dispatch | anthropic | — | — |
 | a subscription 429 latches the rail and cools the cell: the latch names the defer ⚖ | policy-default · upstream-429 | reviewer ride on anthropic → 429 (retry-after: 30) | — | reviewer | anthropic | (policy) | defer | — | rail-latched | 30 |
 
 #### A rejected credential
@@ -914,7 +998,7 @@ value; `the Secret then holds a new key` = the platform key is rotated); `then` 
 The probe pass is the app's background loop. `policy-default`'s opencode probe is `POST
 /v1/chat/completions` (1 token, backoff `[60, 3600]`); anthropic declares none (hold 900 s). Legend:
 `arrange` as above (`upstream-403-edge` = the upstream answers 403 `text/plain` `error code: 1010`, an edge's refusal that names no credential reason); `then` = seconds that pass before the probe pass (`—` = none); `probe_answers` = what the
-upstream answers the probe (`—` = no pass runs); `probes_sent?` = the probes the pass sent.
+upstream answers the probe (`—` = no pass runs); `probes_sent?` = the probes the pass sent (`—` = no pass ran).
 
 | description | world | arrange | then | role | rail | probe_answers | probes_sent? | decision? | rail? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1071,7 +1155,7 @@ A failed poll is counted. Legend: `last_reading` = the snapshot before the poll 
 | a JSON answer that is no reading is refused as a reading, not as a content type ⚖ | policy-go · upstream-ok | none | 200 application/json `[]` / 200 application/json `{"usage": []}` | quota-invalid | quota-unknown |
 | an empty Go key mount is counted, the endpoint never contacted ⚖ | policy-go · upstream-ok | none | (the key) the Go key mount is empty | credential-unresolved | quota-unknown |
 
-The poll counter. Legend: `policies` = the world(s) `GET /metrics` is read under; `usage_url`, `polls` as above (`unset` = `OPENCODE_USAGE_URL` is not set, so no poll ever runs; `—` = none); `series?` = the `gateway_opencode_usage_poll_total` series rendered and their values.
+The poll counter. Legend: `policies` = the world(s) `GET /metrics` is read under; `usage_url`, `polls` as above (`unset` = `OPENCODE_USAGE_URL` is not set, so no poll ever runs; `—` = none); `series?` = the `gateway_opencode_usage_poll_total` series rendered and their values; `the 10 outcomes` = `accepted`, `credential-unresolved`, `upstream-auth`, `upstream-http-error`, `upstream-content-type`, `quota-invalid`, `quota-out-of-order`, `quota-time-invalid`, `upstream-unreachable`, `upstream-timeout`; `the other eight` = those ten less the two the cell names.
 
 | description | policies | usage_url | polls | series? |
 |---|---|---|---|---|
@@ -1198,8 +1282,8 @@ a worker ask on openrouter.
 | description | world | arrange | roll | read | observed? |
 |---|---|---|---|---|---|
 | an expired mark is not reloaded | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s | +42 s | the marks table, then a worker ask on openrouter | capacity_marks holds no row; worker, rail openrouter → dispatch openrouter |
-| the gauges show the reloaded counts on the first scrape ⚖ | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s; worker ride on opencode → upstream-401-key-expired | +10 s | the first scrape | gateway_cells_cooled{rail="openrouter"} 1 · gateway_credentials_rejected{rail="opencode"} 1 |
-| the reload is logged | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s; worker ride on opencode → upstream-401-key-expired | +10 s | the reload line | capacity: reloaded 3 marks from the store (1 cooled, 0 latched, 1 rejected, 1 holds; 0 dropped as expired) |
+| the gauges show the reloaded counts on the first scrape ⚖ | policy-default · upstream-429-reset · upstream-401-key-expired | worker ride on openrouter → 429, reset T0 + 42 s; worker ride on opencode → upstream-401-key-expired | +10 s | the first scrape | gateway_cells_cooled{rail="openrouter"} 1 · gateway_credentials_rejected{rail="opencode"} 1 |
+| the reload is logged | policy-default · upstream-429-reset · upstream-401-key-expired | worker ride on openrouter → 429, reset T0 + 42 s; worker ride on opencode → upstream-401-key-expired | +10 s | the reload line | capacity: reloaded 3 marks from the store (1 cooled, 0 latched, 1 rejected, 1 holds; 0 dropped as expired) |
 | the memory store keeps no mark ⚖ | policy-default · upstream-429-reset | worker ride on openrouter → 429, reset T0 + 42 s, on a :memory: gateway | +10 s, a new :memory: store | a worker ask on openrouter | dispatch openrouter |
 
 #### The provider axis (openrouter)
@@ -1212,14 +1296,14 @@ provider remains; the model is **exhausted** for the task (a defer `cells-exhaus
 **`no-eligible-provider`** (a typed defer, `retry_after_s` = `defer_retry_s`) when the snapshot
 covers the model but no endpoint clears the policy floors — the model is not ridden, the walk
 continues. ⚖ A provider-scoped strike on a model the snapshot does NOT cover excludes the model's
-cell: nothing can route around it. The rails that pin no provider keep provider `''`.
+cell (the same `cells-exhausted` defer, no `retry_after_s`): nothing can route around it. The rails that pin no provider keep provider `''`.
 
 Worlds: `policy-default · openrouter-endpoints` (the snapshot of `deepseek/deepseek-v4.1-flash` = M, the
 openrouter heavy tier; `deepseek/deepseek-v4-flash` = the standard tier has no entry);
 `openrouter-endpoints-ineligible` = the snapshot trimmed to open-inference/fp4, alibaba and
 parasail/fp8, none of which clears the floors ([worlds/README.md](../worlds/README.md#the-openrouter-endpoints-world)).
 Legend: `arrange` = the task's earlier rides and their outcomes (`T` = the row's task; `struck` =
-reported `harness-gave-up`; `—` = none); `role` / `rail` / `tier` / `attempt` = the body's; `(absent)` in `retry_after_s?` = the defer carries no `retry_after_s` key: an exhausted task waits on no clock.
+reported `harness-gave-up`, a cell-scoped class: it strikes the provider cell the ride rode (provider `''` when unpinned); `—` = none); `role` / `rail` / `tier` / `attempt` = the body's; `(absent)` in `retry_after_s?` = the defer carries no `retry_after_s` key: an exhausted task waits on no clock.
 
 | description | world | arrange | role | rail | tier | attempt | decision? | rail? | model? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1293,7 +1377,7 @@ pod (goose 1.49.0, opencode 1.18.35), with a loopback listener standing in for t
 recording each request's path, `Authorization` and body `model`. A harness that ignores a var the
 gateway hands it is a failed requirement, not a passed one:
 
-- **goose** reads `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `GOOSE_MODEL` only when
+- **goose** reads `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `GOOSE_PROVIDER` / `GOOSE_MODEL`, in this order, only when
   `GOOSE_PROVIDER=openai`. Without it the run exits `No provider configured` before any request.
   With it: `GET <base>/models`, then `POST <base>/chat/completions` with `Bearer <key>` and
   `model` = `GOOSE_MODEL` (title side-calls included).
@@ -1327,11 +1411,11 @@ only var the CLI itself reads is the `env_key` one, the token. The compat harnes
 that block from a real dispatch answer; its run is recorded under [§Evidence outside CI](#evidence-outside-ci).
 
 Legend, every env table: `value?` = the var's value in the dispatch's `env` (`the session token` = equal
-to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway; its anthropic-dialect path is `/anthropic`, its openai-dialect path `/openai/v1`.
+to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway, its anthropic base `…:8080/anthropic`, its openai-dialect base `…:8080/openai/v1`.
 
 #### The claude env
 
-A reviewer with `harness: claude`. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic).
+A reviewer with `harness: claude`. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
 
 | description | world | rail | var | value? |
 |---|---|---|---|---|
@@ -1343,7 +1427,7 @@ A reviewer with `harness: claude`. Legend: `rail` = the body's rail, `(policy)` 
 #### The opencode env
 
 A worker with `harness: opencode`: ONE var, `OPENCODE_CONFIG_CONTENT`, holding a JSON config. Legend:
-`path` = the JSON path read inside it.
+`path` = the JSON path read inside it; the worker's rail is `opencode`, tier `standard` (`opencode-go/deepseek-v4.1-flash`); `.model` / `.small_model` = `gateway/<the bare id>`.
 
 | description | world | path | value? |
 |---|---|---|---|
@@ -1355,7 +1439,7 @@ A worker with `harness: opencode`: ONE var, `OPENCODE_CONFIG_CONTENT`, holding a
 
 #### The goose env
 
-A worker with `harness: goose` and `rail: openrouter`.
+A worker with `harness: goose` and `rail: openrouter`, tier standard (openrouter standard `deepseek/deepseek-v4-flash`).
 
 | description | world | var | value? |
 |---|---|---|---|
@@ -1404,7 +1488,7 @@ patterns would catch. Legend: `credential_shaped_values?` = how many values are 
 
 Legend: `world` `policy-default · catalog-retired` = the Go catalog refreshed against the fake vendor
 without `deepseek-v4.1-flash`; `context_tokens?` = the dispatch's, or the catalog read for the wire
-model when the admission defers; `reason?` = the defer's.
+model when the admission defers; `reason?` = the defer's; `(policy)` = the role's own rail walk and tier (worker: opencode, standard; reviewer: anthropic, heavy); the seeded Go catalog's `context` for `deepseek-v4.1-flash` is 1000000; a Go model with no catalog row defers the admission, reason `not-in-catalog`; `policy-default` declares `context_tokens` {`deepseek/deepseek-v4.1-flash` (openrouter heavy): 163840} and nothing else.
 
 | description | world | role | harness | rail | tier | context_tokens? | decision? | reason? |
 |---|---|---|---|---|---|---|---|---|
@@ -1532,7 +1616,7 @@ serviceaccount: agentstack-worker, pod: fixer-1}`; `«id»` = the session's id.
 #### The bound answer
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**, a platform worker. Legend: `bind` = the body's bind (`—` = none);
-`answer?` = what the dispatch answer, or the row, holds.
+`answer?` = what the dispatch answer, or the row, holds; `http://agent-gateway.agent-egress.svc.cluster.local:8080` is this gateway.
 
 | description | world | bind | answer? |
 |---|---|---|---|
@@ -1543,7 +1627,7 @@ serviceaccount: agentstack-worker, pod: fixer-1}`; `«id»` = the session's id.
 
 #### env_keys names the harness's env
 
-Legend: `role` / `harness` / `rail` = the body's, bound to fixer-1; `env_keys?` = the answer's `env_keys`, in order.
+Legend: `role` / `harness` / `rail` = the body's, bound to fixer-1; `env_keys?` = the answer's `env_keys`, in order; `(policy)` = the role's first rail (worker opencode, reviewer anthropic); each harness's env names, in order: opencode `OPENCODE_CONFIG_CONTENT`; claude `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`; goose `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `GOOSE_PROVIDER`, `GOOSE_MODEL`.
 
 | description | world | role | harness | rail | env_keys? |
 |---|---|---|---|---|---|
@@ -1598,7 +1682,7 @@ own TokenReview (its RBAC).
 #### What a pull returns
 
 Legend: `role` / `harness` / `rail` = the body's, bound to fixer-1 and pulled by it; `pulled?` = what
-the pulled `env`, the data plane, or the row then shows (`…` = this gateway's base URL).
+the pulled `env`, the data plane, or the row then shows (`…` = this gateway's base URL); `(policy)` and the tiers as §env_keys names the harness's env; `…/anthropic` and `…/openai/v1` are this gateway's bases; models: worker opencode `gateway/deepseek-v4.1-flash`, reviewer claude `sonnet`, worker goose (openrouter standard) `deepseek/deepseek-v4-flash`.
 
 | description | world | role | harness | rail | pulled? |
 |---|---|---|---|---|---|
@@ -1635,7 +1719,7 @@ session's state); `answer?` = the 200 body and its effects (`—` = an error env
 
 #### Only once, and in order
 
-**World: [policy-default](../worlds/README.md#policy-worlds)**, a platform worker bound to fixer-1, the TokenReview
+**World: [policy-default](../worlds/README.md#policy-worlds)** (· upstream-ok for the first row), a platform worker bound to fixer-1, the TokenReview
 answering the bound identity for the pod's token and `pod-name fixer-2` for a second token. Legend:
 `sequence` = what happens before the pull under test, and which token that pull presents.
 
@@ -1670,7 +1754,7 @@ rail slot, and from that moment the token is refused on the data plane with 401
 `session-released`. An expired session is refused with 401 `session-expired` without any
 DELETE, and its slot counts as free. Release is idempotent — a second DELETE answers 200 with the
 same `released_at`. ⚖ A DELETE of an already expired session stamps `released_at` too, but the data
-plane keeps saying `session-expired`: expiry is the older fact. A `DELETE` whose id names no session is 404 `session-not-found`.
+plane keeps saying `session-expired`: expiry is the older fact. A DELETE whose id names no session is 404 `session-not-found`.
 
 #### Release and expiry
 
@@ -1740,7 +1824,7 @@ Legend: `session` = how it was admitted (`bound, pulled by fixer-1` = bound to `
 and pulled by a token the TokenReview names pod `fixer-1`, uid `uid-1`; `bound, never pulled` = bound to `platform-agents/agentstack-worker/fixer-1`, no pull made; `unbound, the caller's token
 pod-bound to specs-review-tick` = admitted by the specs reviewer with a token naming that pod, uid
 `uid-c`; `minted` = a caller token with no pod extra); `pods_api` = the pods API's answer for that pod
-(`—` = no pod to ask for); `calls?` = the pods API calls the pass made.
+(`—` = no pod to ask for); `calls?` = the pods API calls the pass made; `bound, never pulled` = bound to `platform-agents/agentstack-worker/fixer-1`, no pull yet.
 
 | description | world | session | pods_api | calls? | state? | release_reason? |
 |---|---|---|---|---|---|---|
@@ -1815,10 +1899,10 @@ username, says what the caller may ask for: its admissions' `stacks` and `roles`
 `bind_namespaces` a [`bind`](../glossary.md#bind) may name. Exact values only, every key required, a
 key that is not a ServiceAccount username refuses the policy load, and so does an entry naming a stack
 or role the policy does not hold. So a wildcard can never be
-written. The caller is stored on the session row (`caller`, returned by `GET`), and `GET` / `DELETE`
+written. The caller is stored on the session row (`caller`, returned by `GET`, and named on the dispatch log line as `caller=<username>`, never with its token), and `GET` / `DELETE`
 belong to that caller. ⚖ A row stored with no caller (admitted with no bearer under `observe`) has no
 owner to check against: any listed caller may read it and may release it. The env pull is NOT caller-checked here: its caller is the bound pod, which
-GW-SESSIONS-PULL checks against the bind, and a served pull answers `{id, expires_at, env}`.
+GW-SESSIONS-PULL checks against the bind; a bound pod absent from `callers` pulls 200 `{id, expires_at, env}`.
 
 **`GET /sessions?task=<exact task key>`** (route `list`, FU-270 (b)) is the [judge](../glossary.md#judge)'s
 lookup: `{"sessions": [<the GET /sessions/{id} row — `caller`, `state` (`active` | `released` | `expired`), `bind` and `outcome` included>…]}`, ordered by
@@ -1833,15 +1917,16 @@ never a 403, since a list reveals nothing. The caller check is every control-pla
 403 / 503 under `enforce`; counted under `observe`, `{route="list"}`).
 
 ⚖ The checks run in a fixed order (an alternative would read the body first, or answer 404 before the caller check): the caller's token (401 / 503), its `callers` entry (403
-`caller-unknown`), the body (400 `malformed-body`, as [GW-SESSIONS-ADMIT](#gw-sessions-admit)), then the body against
-the entry: stack, role, bind namespace (403 `caller-stack-denied`, `caller-role-denied`, `caller-bind-denied`). For `GET` / `DELETE` the order is the
+`caller-unknown`), the body (400 with the code [GW-SESSIONS-ADMIT](#gw-sessions-admit) gives that miss: `malformed-body` for a shape miss, and that requirement's own codes otherwise, such as `harness-rail-mismatch`), then the body against
+the entry: stack, role, bind namespace (403: `caller-stack-denied`, `caller-role-denied`, `caller-bind-denied`). For `GET` / `DELETE` the order is the
 token, the entry, the id (404 `session-not-found`), the owner (403 `caller-not-owner`). A caller without a valid token
 therefore learns nothing about a body or an id.
 
 **`control_plane_auth`** is the rollout knob. ⚖ It and `callers` are REQUIRED in the policy: a policy silent about its callers must not default to "anyone" (or to `observe`). **`enforce`**: a call with no
 bearer, or one the review does not authenticate for audience `agent-gateway`, is 401
 `caller-unauthenticated`; a review the API cannot answer is 503 `tokenreview-transient` with
-`retry-after: 5`, as on the pull. **`observe`**: that same call is **admitted**. The gateway writes one log line, `control-plane: <route> unauthenticated (<reason>) — ADMITTED under control_plane_auth=observe`, and counts it on
+`retry-after: 5`, as on the pull. **`observe`**: that same call is **admitted**. The gateway writes one log line naming the
+route and the reason, `control-plane: <route> unauthenticated (<reason>) — ADMITTED under control_plane_auth=observe`, and counts it on
 **`gateway_control_plane_unauthenticated_total{route,reason}`** ([GW-METRICS](metrics.md#gw-metrics)).
 It counts in both modes. The deployed policy ran in `observe` until every caller sent its token
 and the series stayed flat, then flipped to `enforce` (2026-10-17); `observe` stays the rollback knob. ⚖ **A VALID token is checked against `callers`
@@ -1866,11 +1951,9 @@ ServiceAccount` = the same, as `system:serviceaccount:platform-agents:default`; 
 `[https://kubernetes.default.svc]`; `no bearer` = no `Authorization` header; `(the review raises)` =
 the API is away. The body is a platform worker bound to `{platform-agents, agentstack-worker, fixer-1}`
 unless a cell says otherwise. `counted?` = the `gateway_control_plane_unauthenticated_total{route,reason}`
-series that moved, as `route/reason +1` (`none` = no series moved). `route` = `admit` (`POST /sessions`), `lookup` (`GET /sessions/{id}`), `release` (`DELETE /sessions/{id}`), `outcome` (`POST /sessions/{id}/outcome`) or `list` (`GET /sessions?task=`); `reason` = `absent` (no bearer), `invalid` (a token the review does not authenticate for audience `agent-gateway`) or `review-transient` (the review raises).
+series that moved, as `route/reason +1` (`none` = no series moved). `route` = `admit` (`POST /sessions`), `lookup` (`GET /sessions/{id}`), `release` (`DELETE /sessions/{id}`), `outcome` (`POST /sessions/{id}/outcome`) or `list` (`GET /sessions?task=`); `reason` = `absent` (no bearer), `invalid` (a token the review does not authenticate for audience `agent-gateway`) or `review-transient` (the review raises). `code?` = the refusal's error code (`—` = the call is not refused). `caller?` = the row's stored `caller` (`null` = stored with no caller; `—` = no row was written).
 
 #### Who may call, under enforce
-
-Legend: `caller?` = the row's stored `caller` (`—` = no row was written).
 
 | description | world | presented | status? | code? | caller? | counted? |
 |---|---|---|---|---|---|---|
@@ -1899,7 +1982,7 @@ Legend: `body` = the admission body as `<stack> <role>, bind <namespace>/<servic
 
 | description | world | presented | body | status? | code? |
 |---|---|---|---|---|---|
-| a stack outside the caller's entry | policy-default | the platform loop | stack oracle, worker, bind platform-agents/agentstack-worker | 403 | caller-stack-denied |
+| a stack outside the caller's entry | policy-default | the platform loop | oracle worker, bind platform-agents/agentstack-worker | 403 | caller-stack-denied |
 | a role outside the caller's entry | policy-default | the platform loop | platform reviewer, bind platform-agents/agentstack-worker/fixer-1 | 403 | caller-role-denied |
 | the entry canary's role is inside the dispatcher's entry ⚖ | policy-default | the platform loop | platform prober, no bind | 200 | — |
 | a bind namespace outside the caller's entry | policy-default | the platform loop | platform worker, bind oracle-agents/agentstack-worker | 403 | caller-bind-denied |
@@ -1923,6 +2006,8 @@ Legend: `admitter` = who admitted the session (`no bearer` = admitted with no ca
 | a session admitted with no caller is released by any listed caller ⚖ | policy-default | no bearer | DELETE | the specs reviewer | 200 | — | none |
 
 #### An unknown id
+
+Legend: every row is `GET /sessions/nope`, an id no session holds.
 
 | description | world | presented | status? | code? |
 |---|---|---|---|---|
@@ -1971,7 +2056,7 @@ admission as in the table above (round 0); `binds?` = the listed rows' `bind`, o
 #### The policy shape
 
 Legend: `policy` = the one change to `policy-default`'s control-plane keys, or the deployed document
-`argocd/resources/agent-gateway/policy.json`; `load?` = `PolicyError`, or what loads.
+`argocd/resources/agent-gateway/policy.json`; `load?` = `PolicyError`, or what loads. In the deployed row a caller's name stands for the entry the paragraph under the table gives it, not for a fixture caller of the same name: `the platform loop` = `platform-agents:agentstack-loop`, `the oracle loop` = `oracle-agents:agentstack-loop`, `the oracle workbench prober` = `oracle-agents:agentstack-workbench-run`, `the specs-review tick` = `agent-coordinator:specs-review`, `the coordinator namespace's shared SA` = `agent-coordinator:agent-coordinator`, `the island intake sitting` = `agent-coordinator:island-intake`, `the responder` = `agent-coordinator:responder`, `the outcome judge` = `agent-coordinator:outcome-judge`; the deployed document's `stacks` are `platform`, `oracle`, `sleep`, `circles` and its `roles` are all seven, so every deployed entry names only stacks and roles the document holds.
 
 | description | world | policy | load? |
 |---|---|---|---|
@@ -1986,12 +2071,12 @@ The deployed entries are today's in-cluster callers, named by the SA they run as
 row holds exactly: `system:serviceaccount:platform-agents:agentstack-loop` (stacks `[platform]`, roles
 `[coordinator, prober, researcher, reviewer, worker]`, bind namespaces `[agent-runtime, homelab,
 openrouter-operator, platform-agents]`, outcome `own`), `system:serviceaccount:oracle-agents:agentstack-loop`
-(`[oracle]`, `[prober]`, `[]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
+(`[oracle]`, `[coordinator, prober, researcher, reviewer, worker]`, `[oracle-agents, oracle-fleet, oracle-iac]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
 (`[oracle]`, `[prober]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:specs-review`
-(`[platform]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
-(`[platform]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
-`system:serviceaccount:agent-coordinator:island-intake` (`[platform]`, `[coordinator]`, `[]`, `own`),
-`system:serviceaccount:agent-coordinator:responder` (`[platform]`, `[responder]`, `[]`, `own`) and
+(`[oracle, platform]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
+(`[oracle, platform]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
+`system:serviceaccount:agent-coordinator:island-intake` (`[oracle, platform]`, `[coordinator]`, `[]`, `own`),
+`system:serviceaccount:agent-coordinator:responder` (`[oracle, platform]`, `[responder]`, `[]`, `own`) and
 `system:serviceaccount:agent-coordinator:outcome-judge` (`[platform]`, `[]`, `[]`, outcome **`any`**).
 **The oracle workbench prober** is `oracle-agents:agentstack-workbench-run`: the identity the
 oracle stack jail's hand-driven prober sessions run as. ⚖ It gets `prober` only and no bind
@@ -2030,14 +2115,9 @@ kube identity, homelab#3577): its entry holds `coordinator` only, no bind — th
 and hand each cell to the worker launcher, whose ride pod lives in the platform retro's ride
 namespace (`agents/retro-project.sh`) — so the shared grant now reaches a bind there too. Being shared, the grant reaches every
 workflow on that SA; a per-workflow SA (the specs reviewer's #2685 split) is the narrower
-alternative, deferred until a lane needs to be told apart from the others at the gateway. ⚖ The **oracle
-loop** `oracle-agents:agentstack-loop` (operator ruling 2026-10-24, FU-270) is the `probe-oracle`
-CronWorkflow's pod (the AgentStack Composition's prober template, `prober.childRail: codex`): role
-`prober` only, stack `oracle` only, **no bind** — the pod admits ONE unbound session for its own
-nested mission child (`rail: codex`) and holds the answer's token itself, the specs reviewer's
-shape; its projected token is pod-bound, so the reaper knows the pod
-([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)). Every other oracle role stays on the old proxy's
-`/route`. The specs-review
+alternative, deferred until a lane needs to be told apart from the others at the gateway. ⚖ The **oracle loop** `oracle-agents:agentstack-loop` holds what the platform loop holds, for stack `oracle` only (operator ruling 2026-12-21, homelab#4746: every stack's LLM consumers move to `/sessions`, oracle first; the ruling of 2026-10-24 had granted `prober` alone): `prober` for the `probe-oracle` CronWorkflow's pod, which admits ONE unbound session for its own nested mission child (`rail: codex`) and holds the answer's token itself, the specs reviewer's shape — its projected token is pod-bound, so the reaper knows the pod ([GW-SESSIONS-LIVENESS](#gw-sessions-liveness)); `worker` and `researcher` for the rides it dispatches; `coordinator` and `reviewer` for the loop's own pods. It binds into `oracle-agents` (its own namespace) and the oracle repo namespaces `oracle-fleet` and `oracle-iac`. ⚖ These two are granted as the oracle repos that have a namespace, not on a read of an `agentstack-worker` SA in each, which is the platform loop's rule above: worker pods ran in `oracle-fleet` in the 14 d to 2026-12-21, and whether `oracle-iac` holds the SA is unverified — expected, no row; a bind into a namespace without the SA is admitted and can never be pulled. The alternative not taken is to grant `oracle-iac` only once its SA is read, one more policy change. ⚖ The alternative not taken to the whole grant is one role per launcher PR, as the platform lanes moved; the grant is made whole instead, ahead of the launchers that will use it, and until they ask the grant admits nothing new — as the platform loop's `coordinator` and `reviewer` were granted on 2026-11-01. `allure-behavior-snippets` is an oracle repo with no namespace in the cluster, so no bind is granted there.
+
+⚖ The four coordinator-namespace dispatchers (`specs-review`, `agent-coordinator`, `island-intake`, `responder`) hold stack `oracle` beside `platform` under the same ruling, with their roles and bind namespaces unchanged: each serves every stack's work from one namespace, and which stack an admission names is the launcher's to send. The alternative not taken is one ServiceAccount per stack in that namespace. ⚖ An entry's stacks, roles and bind namespaces are checked one by one, not as pairs, so the shared SA's entry now also admits `oracle` `retro` bound into `openrouter-operator`, the platform retro's ride namespace: a known consequence, taken because the pod such a bind reaches is one this SA already binds for `platform`, and no oracle bind namespace is granted to it. The alternative not taken is a second entry shape that pairs a stack with its binds. The judge keeps `[platform]`: it admits nothing, and it lists only the review sessions of merges the deploy-revert chain reverted. The specs-review
 tick and its shadow cells run as their own SA `specs-review` (`agents/coordinator/specs-review-argo.yaml`;
 homelab#2685 — `callers` is per SA, and `agent-coordinator` is the SA every other workflow in that
 namespace shares): role `reviewer`, plus ⚖ `worker` for the goose@openrouter shadow cell, which rode `--role worker`
@@ -2054,7 +2134,7 @@ deploy-revert chain's judge step (`agents/coordinator/deploy-revert-argo.yaml`, 
 A dispatch's log line names its caller as `caller=<username>`, never the presented token.
 
 Legend: `lines?` = how many log lines of the call name the route (`—` = not counted); `holds?` = a
-fragment some log line of the call holds; `never_holds?` = a value no line holds.
+fragment some log line of the call holds; `never_holds?` = a value no line holds (`—` in `never_holds?` = none named).
 
 | description | world | sequence | lines? | holds? | never_holds? |
 |---|---|---|---|---|---|
@@ -2167,7 +2247,7 @@ judge's token; every other call presents none). Legend, every table of this rule
 the platform loop admitted `{platform, worker, task homelab-2700, round 1}` on the policy walk
 (opencode, `opencode-go/deepseek-v4.1-flash`, harness opencode); a strike cell reads
 `{rail, model, harness, class, scope, source}`, `none` = no counted strike on the task; `series?` =
-the `gateway_strikes_total` series and its value.
+the `gateway_strikes_total` series and its value (`—` = no strike was written, so no series is read).
 
 #### Who may report
 
@@ -2185,7 +2265,7 @@ an unknown id); `result?` = the 200 answer's `strike` as `{class, scope}`, or th
 
 #### What an outcome may say
 
-Legend: `body` = the outcome body (`5000 × x` = a 5000-byte value).
+Legend: `body` = the outcome body (`5000 × x` = a 5000-byte value); `sk-or-v1-…` (an OpenRouter key) is one of the [GW-REDACT](#gw-redact) patterns.
 
 | description | world | body | status? | code? |
 |---|---|---|---|---|
@@ -2264,7 +2344,7 @@ afterwards; `refuted?` = the outcome answer's `refuted` count (`—` = no outcom
 
 #### One vocabulary, one view
 
-Legend: `sequence` as in §When; `result?` = the `outcome` object `GET /sessions/{id}` shows — `{class, subclass, reporter}`, `reporter` = the reporting caller's name, `null` for a report that presented no caller token (`policy-default` observes).
+Legend: `sequence` as in §When; `result?` = the `outcome` object `GET /sessions/{id}` shows — `{class, subclass, reporter}`, `reporter` = the reporting caller's name, `null` for a report that presented no caller token (`policy-default` observes); on the vocabulary row, `sequence` = the two sets compared and `result?` = whether they are equal, by class and by scope.
 
 | description | world | sequence | result? |
 |---|---|---|---|
@@ -2314,6 +2394,8 @@ on secrets to the gateway SA. A definitive miss skips the rail on admission (`de
 credential-unresolved` when it was the last) and refuses the data plane 401 `credential-unresolved`;
 a transient is 503 `credential-transient` on both; `gateway_credential_resolve_total{rail,outcome}`
 counts each verdict.
+
+**Worlds** (the `world` column): [`policy-default`](../worlds/README.md#policy-worlds), with the fake upstream's behaviour after the `·` where the row sends a data-plane request; the Secret source is the worlds page's [credential source (`FakeSecrets`)](../worlds/README.md#the-credential-source-fakesecrets).
 
 #### The read's verdict
 
@@ -2374,20 +2456,20 @@ the line is written, whatever the call site passed — the precedent is the old 
 `_looks_like_credential`. A ref or a model id is not a credential and is logged verbatim
 (unverified — expected to be logged verbatim).
 
-The lines this rule reads: an upstream refusal logs `<code> <rail> <status>` (`upstream-auth openrouter 401`) and never the upstream body's text; a data-plane bearer that names no session logs `session-unknown`, never its value; a dispatch logs `id=<session id>`; a pull logs `env pulled id=<session id> by <the reviewed username>`; a refused pull logs its code (`pull-identity-refused`).
+**Worlds** (the `world` column): [`policy-default`](../worlds/README.md#policy-worlds), with the fake upstream's behaviour after the `·` where the row sends a data-plane request.
 
 #### What the log holds, and never holds
 
 Legend: `path` = the request path that writes the lines; `log_line_contains?` = a fragment some log
 line of that path holds (a containment check — `…` stands for the session id the row's own admission
-returned); `never_logged?` = fragments separated by `, `, none of which appears on any log line. For the `upstream-401` row, the upstream fake's 401 body is `invalid x-api-key sk-ant-oat-LEAK` (gateway/tests/conftest.py), so `LEAK`, `sk-ant-oat` and `invalid x-api-key` are fragments of the upstream body's text and none may appear on any log line.
+returned); `never_logged?` = fragments separated by `, `, none of which appears on any log line. For the `upstream-401` row, the upstream fake's 401 body is `invalid x-api-key sk-ant-oat-LEAK` (gateway/tests/conftest.py), so `LEAK`, `sk-ant-oat` and `invalid x-api-key` are fragments of the upstream body's text and none may appear on any log line; the lines these paths write: an upstream 401/403 on rail R is one line `upstream-auth <R> <upstream status>`, summarised, never the upstream body; an unknown inbound bearer on the data plane is logged as `session-unknown` with its value absent; a dispatch line holds `id=<session id>`; a successful pull holds `env pulled id=<session id> by <reviewed username>`; a refused pull logs its code `pull-identity-refused`.
 
 | description | world | path | log_line_contains? | never_logged? |
 |---|---|---|---|---|
 | an upstream 401 body is summarised, not copied | policy-default · upstream-401 | upstream-401 on openrouter | upstream-auth openrouter 401 | LEAK, sk-ant-oat, invalid x-api-key |
 | a bad inbound header is logged by shape | policy-default | POST /openai/v1/chat/completions with Authorization: Bearer notatoken | session-unknown | notatoken |
 | a dispatch line names the session id, never the token | policy-default | POST /sessions | id=… | gws_ |
-| a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull by a token reviewing as that identity | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
+| a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
 | a refused pull never logs the presented token | policy-default | a pull whose token reviews as another ServiceAccount | pull-identity-refused | eyJ |
 
 <details markdown="1"><summary>Evidence — latest run</summary>

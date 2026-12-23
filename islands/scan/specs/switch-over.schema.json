@@ -7,7 +7,8 @@
     "/properties/entry": ["SCAN-SWITCH-SELECT"],
     "/properties/flag": ["SCAN-SWITCH-SELECT"],
     "/properties/scan_island_member": ["SCAN-SWITCH-REPORT"],
-    "/properties/test_seams": ["SCAN-SWITCH-REPORT"]
+    "/properties/test_seams": ["SCAN-SWITCH-REPORT"],
+    "/properties/shadow": ["SCAN-SWITCH-SHADOW"]
   },
   "$defs": {
     "family": {
@@ -28,7 +29,8 @@
         "dispatch.sh": {"type": "object", "properties": {"arguments": {"const": "<create> [args…]"}, "member": {"const": "python3 -m scan_island.dispatch"}, "old": {"const": ""}}},
         "update-pr-branch.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo>"}, "member": {"const": "python3 -m scan_island.updater"}, "old": {"const": "bash agents/update-pr-branch.sh"}}},
         "review-reflex.sh": {"type": "object", "properties": {"arguments": {"const": ""}, "member": {"const": "python3 -m scan_island.review_tick"}, "old": {"const": "bash agents/review-reflex.sh"}}},
-        "major-handoff.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo> <pr>"}, "member": {"const": "python3 -m scan_island.major_handoff"}, "old": {"const": "bash agents/major-handoff.sh"}}}
+        "major-handoff.sh": {"type": "object", "properties": {"arguments": {"const": "<owner/repo> <pr>"}, "member": {"const": "python3 -m scan_island.major_handoff"}, "old": {"const": "bash agents/major-handoff.sh"}}},
+        "scan.sh": {"type": "object", "properties": {"arguments": {"const": "--spawn"}, "member": {"const": "python3 -m scan_island.scan.stack"}, "old": {"const": "bash agents/coordinator-scan.sh"}}}
       }
     },
     "flag": {
@@ -57,6 +59,17 @@
         "AGENT_PUSHGATEWAY_URL": {"description": "the gateway; set and empty turns the push off; unset: the default gateway in a pod, nothing outside one", "type": "string"},
         "SCAN_ISLAND_PUSHGATEWAY_DEFAULT": {"description": "the default gateway", "type": "string", "default": "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"},
         "SCAN_ISLAND_POD_NAMESPACE_FILE": {"description": "the file whose existence means 'in a pod'", "type": "string", "default": "/var/run/secrets/kubernetes.io/serviceaccount/namespace"}
+      }
+    },
+    "shadow": {
+      "description": "islands/scan/bin/shadow.sh: the island's pass and the old member's report mode on one board behind a write guard; it is not an entry point",
+      "type": "object",
+      "properties": {
+        "arguments": {"const": "<owner/repo> <dir>"},
+        "exit": {"description": "0 match, 2 usage, 3 differences, 4 unreadable", "enum": [0, 2, 3, 4]},
+        "output_lines": {"description": "the first word of each stdout line, in this order", "const": ["would-write", "not-built", "moved", "new-only", "unreadable", "difference", "result"]},
+        "result": {"description": "the last line is `result <word> compared=<n> differences=<n>`", "enum": ["match", "differences", "unreadable"]},
+        "files": {"description": "written to <dir>, created when missing", "const": ["new-before.txt", "old.txt", "old-units.txt", "new-after.txt"]}
       }
     }
   }

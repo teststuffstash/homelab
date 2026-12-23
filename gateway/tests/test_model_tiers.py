@@ -17,8 +17,10 @@ import math
 
 import pytest
 
+from agent_gateway.catalog import parse_list_prices
 from agent_gateway.config import CostPolicy, Policy, PolicyError, TiersPolicy
 from agent_gateway.tiers import (
+    AA_SOURCE,
     ManualError,
     build_snapshot,
     clean_rate,
@@ -28,11 +30,13 @@ from agent_gateway.tiers import (
     parse_manual,
     row_cost,
     undecided,
+    unscored,
 )
 from agent_gateway.tierview import TierDerivation
 
 from ._catalog_rows import joined, listed, num, verdict
 from .conftest import (
+    GO_CATALOG_FIXTURES,
     ISLAND,
     POLICY_FIXTURE,
     attach_json,
@@ -73,7 +77,7 @@ FX = {
     "fx/none": _row(None, 0.0, 0.0, aa=False),
 }
 FXT = {"fxt/a": _row(40, 0.5, 0.2), "fxt/b": _row(44, 0.5, 0.1), "fxt/c": _row(44, 0.5, 0.2)}
-SUB = {"claude/fx-a": _row(40), "claude/fx-b": _row(55), "claude/fx-c": _row(60)}
+SUB = {"claude/fx-a": _row(40, 5, 1), "claude/fx-b": _row(55, 40, 8), "claude/fx-c": _row(60, 20, 4)}
 RAILS = {
     "fx": ("fx", FX),
     "fxt": ("fxt", FXT),
@@ -199,8 +203,8 @@ BAND_ROWS = [
     pytest.param("fxt", "intelligence", "heavy", "fxt/b, fxt/c, fxt/a", id="a price tie breaks by input price, then score, then id ⚖"),
     pytest.param("fx", "coding", "heavy", "fx/mid, fx/near", id="the axis is the policy's: the same rail under `score: coding`"),
     pytest.param("anthropic", "intelligence", "light · standard · heavy",
-                 "claude/fx-a, claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c",
-                 id="the subscription rail orders by score ascending ⚖"),
+                 "claude/fx-a, claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b",
+                 id="the subscription rail is priced at list: cheapest per clean ride first ⚖"),
     pytest.param("fx + fx/mid rides 2 / 6", "intelligence", "standard", "fx/near, fx/mid, fx/top", id="a measured clean rate reorders a list ⚖"),
 ]
 
@@ -219,6 +223,123 @@ def test_bands(rail, score, tier, expected_list):
     got = " · ".join(joined(lists[name][t]) for t in tier.split(" · "))
     verdict(f"list = {expected_list}", expected_list={"expected": expected_list, "actual": got},
             rail={"actual": rail}, score={"actual": score}, tier={"actual": tier})
+
+
+# ── The coding-agent axis ────────────────────────────────────────────────────────────────────
+def _agent_rows(world_name: str) -> dict:
+    """The T6 rail through `build_snapshot`: each candidate's `coding_agent` · name · out / in price, joined to the feed."""
+    cand = {  # rail: [(policy id, coding_agent, coding_agent_name, out, in, dialect)]
+        "anthropic-ca": [("fx-a", 53, "Claude Code", 5, 1), ("fx-b", 58, "Claude Code", 40, 8), ("fx-c", 60, "Codex", 20, 4)],
+        "codex-ca": [("fx-d", 55, "Codex", 10, 2), ("fx-e", 52, "Claude Code", 5, 1)],
+    }
+    rail = world_name.split(" + ")[0]
+    cap: list = []
+    if rail in ("anthropic-ca", "codex-ca"):
+        vendor, prefix = ("anthropic", "claude-") if rail == "anthropic-ca" else ("openai", "")
+        rows = list(cand[rail]) + ([("fx-i", 62, "claude code", 10, 2)] if world_name == "anthropic-ca + fx-i" else [])
+        prices: dict = {vendor: {}}
+        ids = []
+        for alias, ca, name, out, inp in rows:
+            suffix = "-1" if rail == "anthropic-ca" else ""
+            model = f"{prefix}{alias}{suffix}"
+            cap.append([f"{vendor}/{model}", AA_SOURCE, 60, None, None, None, ca, name])
+            prices[vendor][model] = {"in": inp, "out": out}
+            ids.append(f"codex/{alias}" if rail == "codex-ca" else f"claude/{alias}")
+        snap = build_snapshot(capability=cap, go_catalog={"models": {}, "sources": {"config": {"fetched_at": None}}},
+                              openrouter_catalog={}, anthropic_aliases=ids if rail == "anthropic-ca" else [],
+                              codex_candidates=ids if rail == "codex-ca" else [], snapshot_at="2027-01-15T08:00:00Z", list_prices=prices)
+        return {"rails": {rail.split("-")[0]: snap["rails"][rail.split("-")[0]]}}
+    if rail == "opencode-ca":
+        go = {"models": {"fx-f": {"listed": True, "monthly_limit_usd": 10, "dialect": "openai"},
+                         "fx-g": {"listed": True, "monthly_limit_usd": 10, "dialect": "anthropic"},
+                         "fx-h": {"listed": True, "monthly_limit_usd": 10, "dialect": "openai"}},
+              "pricing": {"models": {"fx-f": {"out": 1, "in": 0.2}, "fx-g": {"out": 2, "in": 0.4}, "fx-h": {"out": 0.5, "in": 0.1}}},
+              "sources": {"config": {"fetched_at": "2027-01-15T08:00:00Z"}}}
+        cap = [["go/fx-f", AA_SOURCE, 60, None, None, None, 40, "OpenCode"], ["go/fx-g", AA_SOURCE, 60, None, None, None, 45, "Claude Code"],
+               ["go/fx-h", AA_SOURCE, 60, None, None, None, 44, "Claude Code"]]
+        snap = build_snapshot(capability=cap, go_catalog=go, openrouter_catalog={}, anthropic_aliases=[], snapshot_at="2027-01-15T08:00:00Z")
+        return {"rails": {"opencode": snap["rails"]["opencode"]}}
+    cap = [["or/fx-j", AA_SOURCE, 60, None, None, None, 40, "OpenCode"], ["or/fx-k", AA_SOURCE, 60, None, None, None, 50, "Claude Code"]]
+    ep = {"slug": "p", "service_tier": None, "uptime_1d": 100}
+    orv = {"models": {"or/fx-j": {"selected": "p", "endpoints": [{**ep, "out_price": 1, "in_price": 0.2}]},
+                      "or/fx-k": {"selected": "p", "endpoints": [{**ep, "out_price": 0.5, "in_price": 0.1}]}}}
+    snap = build_snapshot(capability=cap, go_catalog={"models": {}, "sources": {"config": {"fetched_at": None}}}, openrouter_catalog=orv,
+                          anthropic_aliases=[], snapshot_at="2027-01-15T08:00:00Z")
+    return {"rails": {"openrouter": snap["rails"]["openrouter"]}}
+
+
+AGENT_ROWS = [
+    pytest.param("anthropic-ca", "coding_agent", "standard", "claude/fx-a, claude/fx-b", "claude/fx-c",
+                 id="a candidate measured in its rail's harness is scored, one measured in another is unscored ⚖"),
+    pytest.param("anthropic-ca", "coding_agent", "heavy", "claude/fx-a, claude/fx-b", "claude/fx-c",
+                 id="the band is of the top scored candidate, not of an unscored one ⚖"),
+    pytest.param("anthropic-ca + fx-i", "coding_agent", "heavy", "claude/fx-a, claude/fx-b", "claude/fx-c, claude/fx-i",
+                 id="a name spelled otherwise than the harness's is unscored ⚖"),
+    pytest.param("codex-ca", "coding_agent", "heavy", "codex/fx-d", "codex/fx-e", id="the codex rail's harness is Codex"),
+    pytest.param("opencode-ca", "coding_agent", "standard", "opencode-go/fx-f, opencode-go/fx-g", "opencode-go/fx-h",
+                 id="a Go cell runs its model's dialect's harness ⚖"),
+    pytest.param("openrouter-ca", "coding_agent", "heavy", "or/fx-j", "or/fx-k", id="an openrouter cell is scored in OpenCode ⚖"),
+]
+
+
+@pytest.mark.parametrize(("rail", "score", "tier", "expected_list", "expected_unscored"), AGENT_ROWS, ids=[p.id for p in AGENT_ROWS])
+def test_coding_agent_axis(rail, score, tier, expected_list, expected_unscored):
+    world(note=f"a hand-written snapshot: rail {rail}")
+    with given(f"rail = {rail} · score = {score}; bands 0.9 / 0.75 / 0.5, cap 3, tiers.cost 0.01 · 0 · 5"):
+        snap = _agent_rows(rail)
+        attach_json("snapshot", snap)
+    rules = TiersPolicy(score, RULES.bands, RULES.cap, COST)
+    with when(f"derive(snapshot, tiers) and unscored(snapshot, tiers) → {tier}"):
+        name = next(iter(snap["rails"]))
+        got = derive(snap, rules)[name][tier]
+        unsc = unscored(snap, rules).get(name, [])
+    verdict(f"list = {expected_list} · unscored = {expected_unscored}",
+            expected_list={"expected": expected_list, "actual": joined(got)},
+            expected_unscored={"expected": expected_unscored, "actual": joined(unsc)},
+            rail={"actual": rail}, score={"actual": score}, tier={"actual": tier})
+
+
+# ── The list price ───────────────────────────────────────────────────────────────────────────
+# the world's list prices = what the Go leg keeps from `catalog-ok` (tests/fixtures/go-catalog/models-dev.json)
+WORLD_LIST_PRICES = parse_list_prices(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
+AA_ROWS = ("anthropic/claude-opus-5.6", "anthropic/claude-fable-5.2", "anthropic/claude-haiku-5.5", "openai/gpt-6.3-astra")
+LIST_ROWS = [
+    pytest.param("anthropic", "claude/opus", "anthropic/claude-opus-5.6", "the world's", "20", "4", "list",
+                 id="a subscription candidate is priced at its list price ⚖"),
+    pytest.param("anthropic", "claude/fable", "anthropic/claude-fable-5.2", "the world's", "40", "8", "list",
+                 id="a dotted version joins the dashed registry id ⚖"),
+    pytest.param("codex", "codex/gpt-6.3-astra", "openai/gpt-6.3-astra", "the world's", "40", "8", "list",
+                 id="a codex candidate is priced at the openai provider's list price"),
+    pytest.param("anthropic", "claude/haiku", "anthropic/claude-haiku-5.5", "the world's", "none", "none", "none",
+                 id="an id the registry does not list is unpriced ⚖"),
+    pytest.param("anthropic", "claude/opus", "anthropic/claude-opus-5.6", "none", "none", "none", "none",
+                 id="no config snapshot: every subscription candidate is unpriced"),
+]
+
+
+@pytest.mark.parametrize(("rail", "policy_id", "aa_id", "list_prices", "expected_price", "expected_in", "expected_basis"), LIST_ROWS,
+                         ids=[p.id for p in LIST_ROWS])
+def test_list_price(rail, policy_id, aa_id, list_prices, expected_price, expected_in, expected_basis):
+    world(note="hand-written AA rows; the Go catalog's list prices as `catalog-ok` keeps them")
+    prices = WORLD_LIST_PRICES if list_prices == "the world's" else None
+    capability = [[i, "artificial-analysis", 50, None, None, 1_800_000_000.0] for i in AA_ROWS]
+    with given(f"rail = {rail} · policy_id = {policy_id} · list_prices = {list_prices}"):
+        attach_json("list_prices", prices)
+    with when("build_snapshot(capability, …, list_prices) → the candidate's row, and derive over it"):
+        snap = build_snapshot(capability=capability, go_catalog={"models": {}, "sources": {"config": {"fetched_at": None}}}, openrouter_catalog={},
+                              anthropic_aliases=[policy_id] if rail == "anthropic" else [], codex_candidates=[policy_id] if rail == "codex" else [],
+                              snapshot_at="2027-01-15T08:00:00Z", list_prices=prices)
+        row = snap["rails"][rail][policy_id]
+        attach_json("snapshot row", row)
+        listed_in = {pid for ids in derive(snap, RULES)[rail].values() for pid in ids}
+    cell = lambda v: "none" if v is None else num(v)  # noqa: E731
+    verdict(f"aa_id = {aa_id} · price = {expected_price} · in = {expected_in} · basis = {expected_basis}",
+            expected_aa_id={"expected": aa_id, "actual": row["aa_id"]},
+            expected_price={"expected": expected_price, "actual": cell(row["out_price"])},
+            expected_in={"expected": expected_in, "actual": cell(row["in_price"])},
+            expected_basis={"expected": expected_basis, "actual": row["price_basis"] or "none"},
+            rail={"actual": rail}, policy_id={"actual": policy_id}, list_prices={"actual": list_prices})
+    assert (policy_id in listed_in) == (expected_basis == "list"), "a candidate with no list price is in no list"
 
 
 HOLD_ROWS = [
@@ -409,6 +530,7 @@ BLOCK_ROWS = [
     pytest.param('score = "vibes"', "refused, naming tiers.score", id="an unknown score axis refuses the load"),
     pytest.param("bands.light dropped", "refused, naming light", id="a missing tier band refuses the load"),
     pytest.param("cap = 0", "refused, naming tiers.cap", id="a non-positive cap refuses the load"),
+    pytest.param('score = "coding_agent"', "loads; Policy.tiers.score = coding_agent", id="the coding-agent axis loads"),
     pytest.param("bands.heavy = 1.5", "refused, naming tiers.bands.heavy", id="a band above 1 refuses the load"),
     pytest.param("bands.light = 0", "refused, naming tiers.bands.light", id="a zero band refuses the load"),
     pytest.param("bands.standard = 0.95", "refused, naming heavy >= standard >= light", id="bands out of order refuse the load"),
@@ -462,8 +584,14 @@ def test_tiers_block(tiers, expected_load):
     with when("the policy loads"):
         loaded, error = _load(doc)
         attach_json("load result", {"loaded": loaded is not None, "error": error})
-    loads_text = "loads; Policy.tiers = the world's block" if loaded is not None and loaded.tiers == TiersPolicy(BLOCK["score"], BLOCK["bands"], BLOCK["cap"], COST) \
-        else f"loads; Policy.tiers = {loaded.tiers!r}" if loaded is not None else ""
+    if loaded is None:
+        loads_text = ""
+    elif loaded.tiers == TiersPolicy(BLOCK["score"], BLOCK["bands"], BLOCK["cap"], COST):
+        loads_text = "loads; Policy.tiers = the world's block"
+    elif expected_load.startswith("loads; Policy.tiers.score = "):
+        loads_text = f"loads; Policy.tiers.score = {loaded.tiers.score}"
+    else:
+        loads_text = f"loads; Policy.tiers = {loaded.tiers!r}"
     verdict(f"load = {expected_load}", expected_load={"expected": expected_load, "actual": _load_cell(error, expected_load, loads_text)}, tiers={"actual": tiers})
 
 

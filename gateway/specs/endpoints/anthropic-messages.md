@@ -388,7 +388,7 @@ there ([`policy-default`'s roles](../worlds/README.md#policy-worlds)).
 Legend: `session_model` = the policy id the session pins (the dispatch answer's `model`);
 `body_model` = the body's `model` (`(absent)` = no key); `code?` = the error envelope's code
 (`(none)` on a 200); `upstream_model?` = the `model` the upstream received (`(no upstream call)` on
-a refusal).
+a refusal); a body names the session's model by its wire id; the prefixed policy id does not name it.
 
 | description | rail | session_model | body_model | status? | code? | upstream_model? |
 |---|---|---|---|---|---|---|
@@ -478,7 +478,7 @@ Pods never see a real key. Inbound, the only credential is the
 `x-api-key: gws_…` (claude-code sends the former through `ANTHROPIC_AUTH_TOKEN`; some SDKs the
 latter); when both are sent the bearer is consulted ⚖. The inbound auth header **never** reaches
 upstream; the upstream credential is injected from the session's rail
-([GW-CRED-RESOLVE](sessions.md#gw-cred-resolve)) and hop-by-hop headers are stripped. An
+([GW-CRED-RESOLVE](sessions.md#gw-cred-resolve)) — on the openrouter rail as `Authorization: Bearer <OPENROUTER_API_KEY>` — and hop-by-hop headers are stripped; every other inbound header the gateway does not rewrite is forwarded unchanged. An
 unknown token, or no session token at all, is 401 `session-unknown`; an expired one 401 `session-expired`; a released one 401 `session-released`; a resolvable session whose credential
 cannot be read is 401 `credential-unresolved` (definitive) or 503 `credential-transient`.
 Upstream 401/403 never relays its body — a key hint never crosses back — and is told apart by
@@ -896,7 +896,7 @@ read` = the database answers the route's session read, then refuses every connec
 `code?` = the error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none);
 `flag_after?` = this pod's outage flag right after the call (`set` / `clear`); `ride_after?` =
 the status of one `POST /openai/v1/chat/completions` of the session made right after, the store as at the call
-(`200` = it still rides, `401` = `session-released`).
+(`200` = it still rides, `401` = `session-released`); a route the store answers answers as it always does — a lookup 200, a release 200.
 
 | description | route | store | status? | code? | retry_after? | flag_after? | ride_after? |
 |---|---|---|---|---|---|---|---|

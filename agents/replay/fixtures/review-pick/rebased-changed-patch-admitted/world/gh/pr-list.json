@@ -1,0 +1,16 @@
+[
+  {"number": 4687, "createdAt": "2026-12-19T06:00:00Z", "isDraft": false, "mergeStateStatus": "CLEAN",
+   "reviewDecision": "CHANGES_REQUESTED", "autoMergeRequest": {"enabledAt": "2026-12-19T06:00:05Z"},
+   "statusCheckRollup": [{"name": "ci", "conclusion": "SUCCESS"}],
+   "reviews": [{"author": {"login": "homelab-reviewer"}, "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-19T11:27:53Z", "commit": {"oid": "fd3da0d0f70ecfb37f47735c3a41c02f8671f4ff"}}],
+   "commits": [{"oid": "1d860ca4c2f49ccf3c55ba55e4634556c9507333", "messageHeadline": "Update Helm release argo-events to v2.4.29", "committedDate": "2026-12-20T11:32:02Z"}],
+   "labels": [{"name": "deps-review"}], "author": {"login": "app/renovate"},
+   "headRefName": "renovate/argo-events-2.x", "baseRefName": "master", "body": ""},
+  {"number": 4700, "createdAt": "2026-12-20T09:00:00Z", "isDraft": false, "mergeStateStatus": "CLEAN",
+   "reviewDecision": "REVIEW_REQUIRED", "autoMergeRequest": {"enabledAt": "2026-12-20T09:00:05Z"},
+   "statusCheckRollup": [{"name": "ci", "conclusion": "SUCCESS"}],
+   "reviews": [],
+   "commits": [{"oid": "4700aaaa00000000000000000000000000000000", "messageHeadline": "fix: first cut", "committedDate": "2026-12-20T08:55:00Z"}],
+   "labels": [], "author": {"login": "app/homelab-agents"},
+   "headRefName": "fix/first-review", "baseRefName": "master", "body": ""}
+]

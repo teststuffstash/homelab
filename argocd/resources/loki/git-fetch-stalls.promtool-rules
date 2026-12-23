@@ -1,0 +1,35 @@
+# witness-only: GitFetchStallsPlainIncrease
+# HAND COPY of the git-fetch-stalls group in prometheusrule.yaml (this dir) — the drift pin in
+# scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name against the CR. The
+# rationale and the description annotation live only with the CR. Re-render with:
+#   devbox run -- yq '{"groups": [.spec.groups[] | select(.name == "git-fetch-stalls") | del(.rules[].annotations.description)]} | ... comments=""' argocd/resources/loki/prometheusrule.yaml
+# then re-append the witness group below. Loaded by git-fetch-stalls.promtool-test.
+groups:
+  - name: git-fetch-stalls
+    rules:
+      - alert: GitFetchStalls
+        expr: |
+          sum(
+            (loki_process_custom_git_fetch_tail_stall_lines_total
+               unless loki_process_custom_git_fetch_tail_stall_lines_total offset 3h)
+            or increase(loki_process_custom_git_fetch_tail_stall_lines_total[3h])
+          ) >= 6
+        for: 0m
+        labels:
+          severity: warning
+          # triage: the stalls are in Loki and the router's pf counters are one read-only ssh away
+          triage: dig
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} agent-loop git fetches from GitHub stalled at the tail in the last 3 h"
+  # WITNESS (not in the CR): the plain `sum(increase(…[3h])) >= 6` form. The fixture asserts it stays
+  # SILENT through the 12-21 burst, because every series is born at 1 and never moves — the reason the
+  # CR's expr counts born series instead. If this witness ever fires there, the premise changed.
+  - name: git-fetch-stalls-witness
+    rules:
+      - alert: GitFetchStallsPlainIncrease
+        expr: |
+          sum(increase(loki_process_custom_git_fetch_tail_stall_lines_total[3h])) >= 6
+        for: 0m
+        labels:
+          severity: warning
+          triage: dig

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -53,7 +54,7 @@ MESSAGES = "/anthropic/v1/messages"
 OR_M = "deepseek/deepseek-v4.1-flash"
 OR_M2 = "deepseek/deepseek-v4-flash"
 MODEL_FAMILIES = ("gateway_provider_requests_total", "gateway_provider_failovers_total", "gateway_rail_choice_total",
-                  "gateway_cell_cooled_until_seconds", "gateway_tier_cell")
+                  "gateway_cell_cooled_until_seconds", "gateway_tier_cell", "gateway_subscription_scope_claimed")
 LABEL_RE = re.compile(r'^(gateway_[a-z_]+)\{([^}]*)\} ')
 
 
@@ -279,6 +280,7 @@ async def _drive(fx: Fixtures, event: str, behaviour: str | None, act: bool) -> 
 
 # -- the series tables: description | world | event | series | value? -----------------------------
 SERIES_ARGS = ("world", "event", "series", "expected_value")
+USAGE = "policy-default · upstream-ok-usage"
 OK, S429, S401, DOWN, CACHED = ("policy-default · upstream-ok", "policy-default · upstream-429", "policy-default · upstream-401",
                                 "policy-default · upstream-down", "policy-default · upstream-ok-cached")
 BASE, OR_WORLD = "policy-default", "policy-default · openrouter-endpoints"
@@ -377,6 +379,85 @@ async def test_the_subscription_windows_are_read(fx, world, event, series, expec
     await _series_row(fx, world, event, series, expected_value)
 
 
+# -- The usage scopes are read: description | world | event | scopes | series | value? ---------------------
+# The header's member keys are the recorded ones — the `claimed` member of the anthropic-usage-scopes-fable record
+# (tests/fixtures/anthropic-usage-scopes/claimed.json, cut with `wire-quarry cut`); the ids and values are synthetic.
+RECORDED_CLAIMED = json.loads((Path(__file__).parent / "fixtures" / "anthropic-usage-scopes" / "claimed.json").read_text(encoding="utf-8"))
+SCOPES_ARGS = ("world", "event", "scopes", "series", "expected_value")
+SCOPE_MEMBERS = tuple(RECORDED_CLAIMED)  # usage_scope, utilization, resets_at, at_limit
+
+
+def _entry(utilization: float, resets_at: float, at_limit: bool, usage_scope: str | None = None) -> dict:
+    values = {"utilization": utilization, "resets_at": resets_at, "at_limit": at_limit, "usage_scope": usage_scope}
+    assert set(SCOPE_MEMBERS) == set(values), "the recorded member keys are the header's"
+    return {k: values[k] for k in SCOPE_MEMBERS if k != "usage_scope" or usage_scope is not None}
+
+
+def _scopes_header(name: str, t: float) -> str | None:
+    """The legend's S1 / S2 / S-past / S-bad-id / S-no-reset / not-json; None = no such header."""
+    if name == "no such header":
+        return None
+    if name == "not-json":
+        return "not-json"
+    a = _entry(0.39, t + 3600, False, "scope-a")
+    b = {k: v for k, v in _entry(1.0, t + 7200, True).items()}
+    doc = {"claimed": a, "others": {"scope-b": b}}
+    if name == "S2":
+        doc = {"others": {"scope-a": _entry(0.41, t + 3600, False)}}
+    elif name == "S-past":
+        doc["claimed"] = _entry(0.39, t - 1, False, "scope-a")
+    elif name == "S-bad-id":
+        doc["others"] = {"scope b/2": b}
+    elif name == "S-no-reset":
+        doc["others"] = {"scope-b": {k: v for k, v in b.items() if k != "resets_at"}}
+    else:
+        assert name == "S1", name
+    return json.dumps(doc)
+
+
+def _expected(value: str, t: float) -> float | str:
+    return value if value == "absent" else float(t + 3600) if value == "T + 3600" else float(value)
+
+
+USAGE_SCOPE_ROWS = [
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "0.39", id="a claimed scope's utilization is served under the vendor's id ⚖"),
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_reset_seconds{rail="anthropic",scope="scope-a"}', "T + 3600", id="its reset is the header's second"),
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-b"}', "1", id="a scope the answer lists under others is read too"),
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_at_limit{rail="anthropic",scope="scope-b"}', "1", id="a scope at its limit serves 1 ⚖"),
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_at_limit{rail="anthropic",scope="scope-a"}', "0", id="a scope under its limit serves 0"),
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_claimed{rail="anthropic",model="claude/sonnet",scope="scope-a"}', "1", id="the model whose answer claimed the scope is named ⚖"),
+    pytest.param(USAGE, ANTHROPIC, "S1", 'gateway_subscription_scope_claimed{rail="anthropic",model="claude/sonnet",scope="scope-b"}', "absent", id="a scope listed under others is claimed by no model"),
+    pytest.param(USAGE, ANTHROPIC, "S2", 'gateway_subscription_scope_claimed{rail="anthropic",model="claude/sonnet",scope="scope-a"}', "absent", id="an answer that claims nothing names no model"),
+    pytest.param(OK, ANTHROPIC, "no such header", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "absent", id="an answer without the header reads nothing"),
+    pytest.param(USAGE, ANTHROPIC, "not-json", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "absent", id="a header that is no JSON object reads nothing"),
+    pytest.param(USAGE, ANTHROPIC, "S-past", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "absent", id="a scope whose reset has passed has no series ⚖"),
+    pytest.param(USAGE, ANTHROPIC, "S-past", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-b"}', "1", id="a passed reset is not a fault of the header: its other scope is read ⚖"),
+    pytest.param(USAGE, ANTHROPIC, "S-bad-id", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "absent", id="an id outside the pattern: nothing of the header is read ⚖"),
+    pytest.param(USAGE, ANTHROPIC, "S-no-reset", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "absent", id="an entry lacking a reading: nothing of the header is read ⚖"),
+    pytest.param(BASE, "none", "—", 'gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}', "absent", id="a fresh gateway names no scope"),
+]
+
+
+@pytest.mark.parametrize(SCOPES_ARGS, USAGE_SCOPE_ROWS)
+async def test_the_usage_scopes_are_read(fx, world, event, scopes, series, expected_value):
+    behaviour = _world(world, event)
+    if event != "none":
+        header = _scopes_header(scopes, fx.clock())
+        fx.upstreams["anthropic"].scopes_header = header
+        with given(f"the anthropic fake sends the usage-scopes header: {header if header is not None else 'no such header'}"):
+            pass
+    else:
+        with given("a fresh gateway: no call is made, so no answer carries a usage-scopes header"):
+            pass
+    await _drive(fx, event, behaviour, act=True)
+    expected = _expected(expected_value, fx.clock())
+    with when("GET /metrics on the leader"):
+        text = await _metrics(fx.gw)
+    with then(f"{series} = {expected_value}"):
+        attach_json("sample: the usage-scope lines", _lines(text, "gateway_subscription_scope_"))
+        check("expected_value", _value(text, series), None if expected == "absent" else expected)
+
+
 VERDICT_ROWS = [
     pytest.param(OK, "the anthropic ref is a definitive miss, a prober asks", 'gateway_credential_resolve_total{rail="anthropic",outcome="definitive"}', 1,
                  id="a resolution verdict is counted"),
@@ -457,6 +538,33 @@ async def test_every_rail_renders_from_0(fx, world, family, expected_value):
     with then(f"{family}{{rail=<r>}} = {expected_value} for every rail {', '.join(RAILS)}"):
         got = {rail: _value(text, f'{family}{{rail="{rail}"}}') for rail in RAILS}
         check("expected_value", got, dict.fromkeys(RAILS, float(expected_value)))
+
+
+# -- The session and token counters render from 0: description | world | event | series | value? ---
+_ZS = 'gateway_sessions_total{rail="%s",role="%s",stack="%s",decision="%s"}'
+_ZT = 'gateway_tokens_total{rail="anthropic",class="%s",traffic="%s",role="%s",stack="platform"}'
+RENDER_FROM_0_ROWS = [
+    pytest.param(BASE, "none", _ZS % ("opencode", "worker", "platform", "dispatch"), 0, id="a role's dispatch on one of its rails renders from 0 ⚖"),
+    pytest.param(BASE, "none", _ZS % ("none", "reviewer", "oracle", "defer"), 0, id="a defer renders from 0 for a role and a stack ⚖"),
+    pytest.param(BASE, "none", _ZS % ("anthropic", "worker", "platform", "dispatch"), "absent", id="a rail outside the role's list has no dispatch series"),
+    pytest.param(BASE, "none", _ZS % ("none", "worker", "other", "defer"), "absent", id="the stack other is not rendered from 0 ⚖"),
+    pytest.param(BASE, "none", _ZT % ("out", "real", "reviewer"), 0, id="a token class renders from 0 on a role's rail"),
+    pytest.param(BASE, "none", _ZT % ("in", "synthetic", "prober"), 0, id="a prober's token series is synthetic from 0"),
+    pytest.param(BASE, "none", _ZT % ("in", "real", "prober"), "absent", id="a prober has no real token series"),
+    pytest.param(BASE, "none", REQUESTS_TOTAL % ("opencode", "openai", "200", "real", "worker", "platform"), "absent",
+                 id="a request series is not rendered from 0 ⚖"),
+]
+
+
+@pytest.mark.parametrize(SERIES_ARGS, RENDER_FROM_0_ROWS)
+async def test_the_session_and_token_counters_render_from_0(fx, world, event, series, expected_value):
+    _world(world, event)
+    family = series.split("{")[0]
+    with when(f"GET /metrics on a fresh gateway: the {family} lines"):
+        text = await _metrics(fx.gw)
+        attach_json(f"sample: {family} lines", _lines(text, family))
+    with then(f"{series} = {expected_value}"):
+        check("expected_value", _value(text, series), None if expected_value == "absent" else float(expected_value))
 
 
 # -- Labels are bounded: description | world | event | family | label | values_within? ------------

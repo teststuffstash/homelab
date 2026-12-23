@@ -59,8 +59,8 @@
       "oneOf": [
         {"const": 0, "description": "pod created (and Ready under --detach) — the lane counts as dispatched"},
         {"const": 2, "description": "usage refusal — no pod (missing repo=/item=, non-inert --launch token, mutually exclusive modes)"},
-        {"const": 3, "description": "a racing dispatcher holds the (repo, item) key — the scan marks the unit tried and walks on"},
-        {"type": "integer", "minimum": 1, "description": "any other failure — the scan flushes class rows and exits with this code"}
+        {"const": 3, "description": "a racing dispatcher holds the (repo, item) key — the old member marks the unit tried and walks on; the island's launch entry reports `launch-refused`, stamps nothing and dispatches nothing more in that lane this pass"},
+        {"type": "integer", "minimum": 1, "description": "any other failure — the old member flushes class rows and exits with this code; the island's launch entry reports `launch-failed`, launches no further, rings nothing and exits with this code"}
       ]
     },
     "admission": {

@@ -616,17 +616,19 @@ yqw() { yq -r "$CW | $1" "$YAML" | grep -v -e '^---$' -e '^$'; }
 [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .retryStrategy // "none"')" = none ] \
   && ok "the leaf carries no retryStrategy" || bad "FU-198" "leaf retries"
 # homelab#3579: the entrypoint is the WALK (the island list, then the retry wrapper once per name); the retry
-# wrapper still calls the leaf, once per invocation. homelab#3604 (a deliberate change of this pinned shape, stated
+# wrapper still calls the leaf (through `intake-locked`, the per-attempt sitting mutex), once per invocation. homelab#3604 (a deliberate change of this pinned shape, stated
 # in its PR): the experiment read is the walk's first step and a closing `experiments-failed` group ends the
 # workflow Failed when it failed — the pinned list below gained exactly those two names, nothing else moved.
 [ "$(yqw '.spec.workflowSpec.entrypoint')" = intake-islands ] \
   && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-islands") | [.steps[][] | .name + "=" + .template] | join(" ")')" = "experiments=experiments islands=list-islands sitting=intake-retry experiments-failed=experiments-failed" ] \
-  && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-retry") | .steps[][] | .template')" = intake ] \
-  && ok "entrypoint = the walk (the island list, then the retry wrapper per island), and the retry wrapper calls the leaf" || bad "caller edge" "entrypoint/steps"
+  && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-retry") | .steps[][] | .template')" = intake-locked ] \
+  && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-locked") | .steps[][] | .template')" = intake ] \
+  && ok "entrypoint = the walk (the island list, then the retry wrapper per island), and the retry wrapper calls the leaf through intake-locked (the sitting mutex)" || bad "caller edge" "entrypoint/steps"
 WALK='.spec.workflowSpec.templates[] | select(.name == "intake-islands") | .steps[][] | select(.name == "sitting")'
 { [ "$(yqw "$WALK | .withParam")" = '{{steps.islands.outputs.parameters.islands}}' ] \
     && [ "$(yqw "$WALK | .arguments.parameters[] | select(.name == \"island\") | .value")" = '{{item}}' ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-retry") | .steps[][] | .arguments.parameters[] | select(.name == "island") | .value')" = '{{inputs.parameters.island}}' ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-locked") | .steps[][] | .arguments.parameters[] | select(.name == "island") | .value')" = '{{inputs.parameters.island}}' ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .container.env[] | select(.name == "ISLAND") | .value')" = '{{inputs.parameters.island}}' ]; } \
   && ok "the walk fans out over the list step's output; each name reaches the leaf's ISLAND env as an input parameter" || bad "fan-out" "$(yqw "$WALK")"
 [ "$(yqw '.spec.workflowSpec.arguments.parameters[] | select(.name == "island") | .value')" = all ] \
@@ -940,10 +942,18 @@ SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
 { [ "$(yqw '.spec.schedules | join("|")')" = '0 5 * * *|0 0-4,8-23 * * *' ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .container.env[] | select(.name == "SCHEDULED") | .value')" = '{{workflow.scheduledTime}}' ] \
     && [ "$(yqw '.spec.concurrencyPolicy')" = Allow ] \
-    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-locked") | .synchronization.mutexes[].name')" = island-intake-sitting ] \
     && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "experiments") | .synchronization.mutexes[].name')" = island-intake-experiments ] \
-    && [ "$(yqw '[.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name] | join(" ")')" = "experiments intake" ]; } \
+    && [ "$(yqw '[.spec.workflowSpec.templates[] | select(.synchronization.mutexes != null) | .name] | join(" ")')" = "experiments intake-locked" ]; } \
   && ok "schedules: the 05Z full walk + the hourly ticks; Allow, so no live run skips the full walk, and two mutexes keep sittings, and experiment reads, one at a time across runs; the list step reads the scheduled instant" || bad "schedules" "$(yqw '.spec.schedules')"
+# the sitting mutex is taken per ATTEMPT by `intake-locked`, before its leaf queues for the semaphore
+# (a mutex-waiting leaf must never head the subscription-capacity queue — #4838 fan-out starved
+# review-*), and never by the retry wrapper (it would be held through the backoff)
+{ [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake") | .synchronization.mutexes // "none"')" = none ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-retry") | .synchronization // "none"')" = none ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-locked") | .retryStrategy // "none"')" = none ] \
+    && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "intake-locked") | .steps[0][0].template')" = intake ]; } \
+  && ok "retry wrapper (no lock) → intake-locked (the mutex, no retry) → the intake leaf (the semaphore only)" || bad "sitting mutex" "lock layering"
 run_list scan; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ]; } \
   && ok "island=scan: that one name, no clone (\`-p island=scan\` keeps working)" || bad "list step, named" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
@@ -2032,7 +2042,7 @@ review_run dry-run
 { ! grep -qE 'issue comment|/labels' "$TMP/gh.calls" 2>/dev/null && grep -q 'would carry +agent-fix,task/fix,agent/queued' "$TMP/run.log" && grep -q '^repair ' "$TMP/r.calls"; } \
   && ok "dry-run: lenses and repair run, nothing is written to GitHub" || bad "review dry-run" "$(cat "$TMP/gh.calls" 2>/dev/null)"
 
-# an `edit` body (intake.md §A queue-ready body: exact replacements + check commands, `## Decision`, no rows
+# an `edit` body (intake.md §A queue-ready body: checkable outcomes + commands, `## Decision`, no rows
 # table) goes through the unit lens ONLY. The fixture is homelab#3563's queued body with its `## Key rows`
 # section rewritten as `## Decision` (homelab#3576 acceptance 6). §Review and repair step 1: the author writes
 # a `rows:` line for a `spec` body only — so the units are one `unit:` line, and the launcher, which runs the

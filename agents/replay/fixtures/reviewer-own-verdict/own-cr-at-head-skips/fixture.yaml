@@ -1,0 +1,25 @@
+# reviewer-own-verdict/own-cr-at-head-skips (2026-12-18, PR#4673) — the OWN-VERDICT GATE skips a
+# dispatch whose content head already carries this identity's live CHANGES_REQUESTED.
+#
+# WHY. A dispatch onto a content head that already carries this identity's live verdict pays a
+# gateway admission + pod + session only to stand aside in STEP 0 (own-verdict-at-head); #4673
+# (2026-12-18) burned 8 sessions that way. The world is #4673's commit and reviews — one content
+# commit, two empty COMMENTED inline carriers, then the verdict — with a NEVER-EDITED body
+# (world/gh/graphql-last-edited.json: lastEditedAt null). #4673's own case, a body edited after
+# the verdict, is the sibling row own-cr-body-edited-dispatches (homelab#4679).
+#
+# THE CONTRACT (the REAL currency-gate + own-verdict-gate blocks via sentinels):
+#   1. One probe (the currency gate's, widened to reviews+commits), then — because an own
+#      CHANGES_REQUESTED is live at the content commit — the one lastEditedAt GraphQL read.
+#   2. Own CHANGES_REQUESTED submitted after the newest non-merge commit, body not edited after
+#      it ⇒ ONE skip line, exit 0.
+#   3. post.sh is NOT a part: the absence of anything after the skip line is the assertion.
+name: reviewer-own-verdict-own-cr-at-head-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate

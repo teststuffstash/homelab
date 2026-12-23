@@ -43,7 +43,7 @@ answer 200 (no snapshot = empty rows, never an error) and carry no credential, l
 | [GW-CATALOG-GO-PARSE](#gw-catalog-go-parse) | `output` (the view, its model rows), `$defs.config_snapshot.models[].dialect`, `$defs.docs_snapshot` (`plans`, `plan_fees`, `peak_*`, `window_shares`); the policy's `rails.opencode.plan` and the vendor facts a policy may no longer hold | — (the loader refuses a policy without a plan, or carrying a vendor fact) | v0 — split from GW-CATALOG-GO 2026-11-06 ⚖: what the two reads SAY (the dialect, the limits, the fees, the cost rows, the view's shape) and the policy's plan declaration |
 | [GW-CATALOG-OR](#gw-catalog-or) | `openrouter_output`, `$defs.openrouter_snapshot`, `$defs.catalog_block`; metrics `families.gateway_openrouter_catalog_*` | — | v0 — the registry (ranking ∩ benched → endpoints per candidate, the persisted snapshot, the view with its `pinnable` / `floor` verdict per harness — homelab#2791, the families, the stale alert) |
 | [GW-CATALOG-OR-CANARY](#gw-catalog-or-canary) | `$defs.canary_block`, `$defs.cell_state`, `openrouter_output.canary`, `openrouter_output.models[].endpoints[].state`; sessions.schema.json `post.input.canary` + the defer reasons `canary-budget`, `canary-not-due`; metrics `families.gateway_openrouter_cells`, `gateway_canary_*` | — (`not-in-catalog` / `canary-not-due` / `canary-budget` are defers, never HTTP errors) | v0 — split from GW-CATALOG-OR 2026-11-06 ⚖: the entry canary and its cap; the canary RIDE's launcher is the jail's `gateway/scripts/canary-entrants.sh` (`⚑ gap` rows below: no in-cluster trigger, the Go rail's canary); a 429'd canary is NO verdict — the cell backs off exponentially, the admission is not consumed, the walk moves on (operator ruling 2026-10-22, homelab#2775 closed) |
-| [GW-MODEL-TIERS](#gw-model-tiers) | `tiers_output` (`GET /catalog/tiers`, the runtime derivation — [§The derivation at a refresh](#the-derivation-at-a-refresh)), `$defs.derived_tier`, `$defs.candidate_row` (the evidence the derivation assembles from the store), `$defs.tiers_block` (the policy's `tiers`, incl. `cost` — the only numbers git keeps), `$defs.manual_benchmarks` (the optional `GATEWAY_BENCHMARKS_MANUAL` file), `$defs.price_basis`, `$defs.rides`; `output.pricing` (the Go price on `GET /catalog/opencode`); metrics `families.gateway_tier_evidence_age_seconds` | — (the loader refuses a malformed `tiers` block; the derivation refuses a malformed manual benchmark file whole and runs without it) | v0 — the derivation by COST PER CLEAN RIDE, run by the gateway at each good catalog refresh over its own store and shown on `GET /catalog/tiers` (homelab#3307), the lists the admission walks (homelab#3308) (the openrouter model's selected endpoint, the Go plan's discounted price, the cell's clean-ride rate), the evidence age and its staleness alert, undecided tiers keeping their last derived list; no committed snapshot (homelab#3309); `⚑ gap (2026-10-18, PR #2716 → work #2977)`: no price for the subscription rail (score ascending is the proxy), the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured (the "⚑ gap" rows below) |
+| [GW-MODEL-TIERS](#gw-model-tiers) | `tiers_output` (`GET /catalog/tiers`, the runtime derivation — [§The derivation at a refresh](#the-derivation-at-a-refresh)), `$defs.derived_tier`, `$defs.candidate_row` (the evidence the derivation assembles from the store), `$defs.tiers_block` (the policy's `tiers`, incl. `cost` — the only numbers git keeps), `$defs.manual_benchmarks` (the optional `GATEWAY_BENCHMARKS_MANUAL` file), `$defs.price_basis`, `$defs.rides`; `output.pricing` (the Go price on `GET /catalog/opencode`); metrics `families.gateway_tier_evidence_age_seconds` | — (the loader refuses a malformed `tiers` block; the derivation refuses a malformed manual benchmark file whole and runs without it) | v0 — the derivation by COST PER CLEAN RIDE, run by the gateway at each good catalog refresh over its own store and shown on `GET /catalog/tiers` (homelab#3307), the lists the admission walks (homelab#3308) (the openrouter model's selected endpoint, the Go plan's discounted price, the cell's clean-ride rate), the evidence age and its staleness alert, undecided tiers keeping their last derived list; no committed snapshot (homelab#3309); `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured (the "⚑ gap" rows below) |
 | [GW-RAIL-CHOICE](#gw-rail-choice) | sessions.schema.json `$defs.rail_choice` (the dispatch answer's `rail_choice`); metrics `families.gateway_rail_choice_total`; `$defs.rides` (the cell's clean-ride evidence the choice reads) | — | v0 — split from GW-MODEL-TIERS 2026-11-06 ⚖: the admission's rail choice between a model's twin cells on two rails (homelab#2743); `⚑ gap (2026-10-20, homelab#2743)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior (the "⚑ gap" row below) |
 
 ## Flow overview
@@ -98,7 +98,7 @@ Every requirement of this page, in reading order; the section flowcharts below l
 | [GW-CATALOG-GO-PARSE](#gw-catalog-go-parse) | the Go catalog | |
 | [GW-CATALOG-OR](#gw-catalog-or) | the OpenRouter catalog | — |
 | [GW-CATALOG-OR-CANARY](#gw-catalog-or-canary) | the OpenRouter catalog | `⚑ gap` rows below: no in-cluster canary trigger, the Go rail's canary |
-| [GW-MODEL-TIERS](#gw-model-tiers) | the tier evidence | `⚑ gap (2026-10-18, PR #2716 → work #2977)`: no price for the subscription rail, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured |
+| [GW-MODEL-TIERS](#gw-model-tiers) | the tier evidence | `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured |
 | [GW-RAIL-CHOICE](#gw-rail-choice) | the tier evidence | `⚑ gap (2026-10-20, homelab#2743)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior |
 
 ## The Go catalog — the opencode rail's vendor facts (`GW-CATALOG-GO`, `GW-CATALOG-GO-PARSE`)
@@ -148,7 +148,7 @@ each with its own snapshot:
   `tiers[]` row with its `tier: {type: context, size}` as the rate above that many tokens; the
   legacy `context_over_200k` spelling is not read, and alone it is a shape the parser does not
   know) and the **dialect** — the wire the model is served on, read from the per-model `provider`
-  override ([GW-CATALOG-GO-PARSE §The model's dialect](#the-models-dialect)). A row whose `status`
+  override ([GW-CATALOG-GO-PARSE §The model's dialect](#the-models-dialect): `npm: "@ai-sdk/anthropic"` is the anthropic dialect, no `npm` the openai one, any other `npm` a dialect the parser does not know). From the same answer the leg keeps the **subscription list prices**: per id of `anthropic.models` and `openai.models`, `cost.input` and `cost.output` ($ per 1M tokens), into the config snapshot's `list_prices` ([GW-MODEL-TIERS](#gw-model-tiers) prices the subscription rails' candidates from them). ⚖ They are not the Go listing. They are never listed, never a Go model, and count toward neither the source's model count nor the half rule. A provider object that is absent, or a row whose `input` or `output` is not a number, keeps no price for that provider or that id, and the refresh's outcome is the Go listing's alone. ⚖ A row's `status` is not read for a price: the policy names the subscription candidates, not the registry. A row whose `status`
   is `deprecated` is not listed — the vendor's loader (`plugin/models-dev.ts`) drops it before any
   overlay. Then the **console read**: `GET https://opencode.ai/console/api/v2/config`, the
   console's V2 config, which any Go key can read — since 2026-10-20 it carries the WORKSPACE'S
@@ -164,7 +164,7 @@ each with its own snapshot:
   bare client — and no `x-opencode-session` ⚖: the console answers this key 403
   `{"_tag":"Forbidden"}` when the header is present and 200 without it (the operator's probe of
   2026-11-25, homelab#3538); the catalog read carries no credential. With no Go key (`OPENCODE_GO_API_KEY` unset) the source sends no request at all
-  and its refresh is `fetch-failed`. The two reads are one source: the first that fails ends the refresh with its
+  and its refresh is `fetch-failed`. The key is never written to a `gateway.catalog` log line, raw or formatted, whatever the vendor answers — a body that echoes it included. The two reads are one source: the first that fails ends the refresh with its
   outcome (the log line names the read: unverified — expected, no row), and the merged listing is
   the one snapshot admission reads.
 - **`docs`** — the vendor's Go page source, `go.mdx` on the vendor repo's default branch
@@ -209,11 +209,11 @@ pay-as-you-go row is not a Go price.
 models.dev's `opencode-go` — five listed models and one `status: deprecated` row), the `config` knob
 what the console answers (`config-ok` = the override-only answer, `opencode-go.models: {}`), the
 `docs` knob the Go page (`docs-ok` = `go.mdx`, the recorded page: the Plan table and the share bullets, no model table), the `limits` knob what the limits read answers (`limits-ok` = five rows derived from `limits.json`, the same five models); the first two trimmed from the live answers of 2026-10-20, the page and the limits fixture cut from the gateway's wire record (their provenance: worlds/README.md §The Go catalog's fakes). T0 = 2027-01-15T08:00:00Z; a refresh runs at
-T0 unless an `at` cell says otherwise. Legend, every table below: `last_good` = the snapshot before
+T0 unless an `at` cell says otherwise. `OPENCODE_GO_API_KEY` is set (the fixture's Go key) unless a `key` cell says otherwise; a knob a table has no column for answers its `-ok` behaviour (`catalog-ok`, `config-ok`, `docs-ok`, `limits-ok`). Legend, every table below: `last_good` = the snapshot before
 the refresh (`none`; `5, fetched T0` = one good refresh at T0, five models); `outcome?` = the
 refresh's outcome; `fetched_at?` = the snapshot's `fetched_at` after it; `models?` = the snapshot's
 model count; `listed?` = the listed ids (`the five` = the fixture's five; `the five minus X` / `the
-five + X`); `unlisted?` = ids either read carries that the listing lacks.
+five + X`); `unlisted?` = `opencode-go` ids either read carries that the listing lacks (the console's other providers are not read); with no snapshot after the refresh, `fetched_at?` and `listed?` are `none` and `models?` is 0; `outcome?` is `ok` when the refresh landed, else `fetch-failed` / `parse-failed` / `implausible`; `outcome?`, `fetched_at?` and `models?` are the `config` source's refresh and snapshot, and in a table whose knob columns are `docs` / `limits` the `docs` source's.
 
 #### A good fetch lands
 
@@ -244,12 +244,23 @@ Rows run with no last good snapshot. Legend: `config-disables` = `deepseek-v4-pr
 #### An override's fields win
 
 Legend: `cost?` = the row's cost rows as `in / out / cache_read / cache_write` per 1M tokens (`—` =
-none), `; above N:` the tier above N tokens; `config-reprices` = for `claude-haiku-5-5` two `cost` rows (0.2 / 1 / 0.02 / 0.25, and above 200000 tokens 1 / 5 / 0.1 / 1.25) and `limit.context` 200000; the catalog's row for that model carries `family` `claude-haiku`, `tool_call` true and `limit.output` 128000, which no override replaces.
+none), `; above N:` the tier above N tokens; `config-reprices` = for `claude-haiku-5-5` two `cost` rows (0.2 / 1 / 0.02 / 0.25, and above 200000 tokens 1 / 5 / 0.1 / 1.25) and `limit.context` 200000; the catalog's row for that model carries `family` `claude-haiku`, `tool_call` true and `limit.output` 128000, which no override replaces; `config-adds` = as in §Which rows the merged listing holds.
 
 | description | config | model | family? | tools? | cost? | context? | output? |
 |---|---|---|---|---|---|---|---|
 | a cost or limit override wins | config-reprices | claude-haiku-5-5 | claude-haiku | true | 0.2 / 1 / 0.02 / 0.25; above 200000: 1 / 5 / 0.1 / 1.25 | 200000 | 128000 |
 | a console-only row's fields are the override's ⚖ | config-adds | deepseek-v4-flash | deepseek-flash | true | 0.14 / 0.28 / 0.028 / — | 1000000 | 384000 |
+
+#### The subscription list prices
+
+Legend: `catalog` = what models.dev answers: `catalog-ok`, or an edit to it (`anthropic dropped` = no `anthropic` object; `x = v` sets a field of `anthropic.models.claude-opus-5-6`); `list_price?` = the config snapshot's `list_prices` entry for the id the cell names, as `in / out` (`none` = no entry); `outcome?` / `models?` as above.
+
+| description | catalog | outcome? | models? | list_price? |
+|---|---|---|---|---|
+| a good fetch keeps a subscription model's list price ⚖ | catalog-ok | ok | 5 | anthropic claude-opus-5-6: 4 / 20 |
+| a codex model's list price is the openai provider's | catalog-ok | ok | 5 | openai gpt-6.3-astra: 8 / 40 |
+| no anthropic provider: the Go listing lands, no anthropic price is kept ⚖ | anthropic dropped | ok | 5 | anthropic claude-opus-5-6: none |
+| a price that is not a number keeps no price for that id, the Go listing lands ⚖ | cost.output = "20" | ok | 5 | anthropic claude-opus-5-6: none |
 
 #### A failed read keeps the last good
 
@@ -289,7 +300,7 @@ Legend: `catalog-shrunk` = two listed models; `catalog-trimmed` = three; `catalo
 
 #### The Go page lands or the last good stands
 
-The `docs` source keeps its snapshot by the same rules; its model count is the number of rows the limits answer holds. Legend, the docs tables: `last_good` = `none` or `5` (one good refresh at T0, five models); the refresh runs at T0 + 60 s; `docs` = what the fake answers on the page read (`docs-ok` = the recorded page (`tests/fixtures/go-catalog/go.mdx`; it carries the **Go Teams** Plan row and the share bullets, no model table); `docs-404` = 404; `docs-no-shares` = the page without its two share bullets; `docs-no-plan-table` = the page without its Plan table; `docs-no-go-plus` = the Plan table without its Go Plus row); `limits` = what it answers on the limits read (`limits-ok` = 200, `{"object": "list", "data": [five rows]}` derived in memory from the recorded fixture `limits.json` as the other knobs derive from theirs: the fixture's rows of `claude-haiku-5-5`, `deepseek-v4-pro`, `deepseek-v4.1-flash` and `step-5-preview`, plus the fixture's row of `beam-free` (a `monthly_usage: null` row) under the id `longcat-2.5-preview-free`, with the world's limits written into `go.monthly_usage` (`go` / `go-plus`): `deepseek-v4.1-flash` 80 / 160, `step-5-preview` 60 / 240, `deepseek-v4-pro` 15 / 60, `claude-haiku-5-5` 15 / 60 — and, on the two DeepSeek rows, the peak inputs written in as the record of 2026-11-23T00:05:52Z holds them: `cost.text` `input.price` / `output.price` / `input.cache.read` = 0.15 / 0.6 / 0.003 on `deepseek-v4.1-flash` (whose `input.cache.write` is written as `null`) and 0.66 / 1.98 / 0.022 on `deepseek-v4-pro`, and on both `cost.multipliers` = `[{"when": {"utc_days": {"in": ["mon", "tue", "wed", "thu", "fri"]}, "any": [{"all": [{"utc_hours": {"gte": "01:00"}}, {"utc_hours": {"lt": "04:00"}}]}, {"all": [{"utc_hours": {"gte": "06:00"}}, {"utc_hours": {"lt": "10:00"}}]}]}, "factor": 2}]`; the other three rows carry no `cost.multipliers`; every other field as recorded; `limits-recorded` = 200, the fixture's `data[]` whole and untouched under `{"object": "list", "data": …}` (its length is the row's `models?`: 30 in the record of 2026-11-23T00:05:52Z); `limits-503` / `limits-down` = 503 / a connect failure on that read; `limits-shrunk` = `limits-ok` cut to the two DeepSeek rows; `limits-no-data` = `{"object": "list"}`; `limits-no-go-plus` = `limits-ok` with `go-plus` removed from `deepseek-v4-pro`'s `monthly_usage`; `limits-odd-when` = `limits-ok` with `deepseek-v4-pro`'s multiplier `when` replaced by `{"region": {"in": ["eu"]}}`; `limits-two-windows` = `limits-ok` with `deepseek-v4-pro`'s second hour range moved to 07:00–10:00; `limits-no-peak` = `limits-ok` with `cost.multipliers` removed from both DeepSeek rows; `limits-dated` = `limits-ok` plus a sixth row, `limits-ok`'s `step-5-preview` row under the id `gemini-4-argon` with `cost.multipliers` = `[{"when": {"date": {"gte": "2026-12-01"}}, "factor": 2}]` (the shape the vendor's own `gemini-4-argon` row carries in the record of 2026-11-23T00:05:52Z, written here so the knob does not depend on the record at the cut); `docs-retired` = `limits-ok` without `claude-haiku-5-5`'s row).
+The `docs` source keeps its snapshot by the same rules; its model count is the number of rows the limits answer holds. Legend, the docs tables: `last_good` = `none` or `5` (one good refresh at T0, five models); the refresh runs at T0 + 60 s; `docs` = what the fake answers on the page read (`docs-ok` = the recorded page (`tests/fixtures/go-catalog/go.mdx`; it carries the **Go Teams** Plan row and the share bullets, no model table); `docs-404` = 404; `docs-no-shares` = the page without its two share bullets; `docs-no-plan-table` = the page without its Plan table; `docs-no-go-plus` = the Plan table without its Go Plus row); `limits` = what it answers on the limits read (`limits-ok` = 200, `{"object": "list", "data": [five rows]}` derived in memory from the recorded fixture `limits.json` as the other knobs derive from theirs: the fixture's rows of `claude-haiku-5-5`, `deepseek-v4-pro`, `deepseek-v4.1-flash` and `step-5-preview`, plus the fixture's row of `beam-free` (a `monthly_usage: null` row) under the id `longcat-2.5-preview-free`, with the world's limits written into `go.monthly_usage` (`go` / `go-plus`): `deepseek-v4.1-flash` 80 / 160, `step-5-preview` 60 / 240, `deepseek-v4-pro` 15 / 60, `claude-haiku-5-5` 15 / 60 — and, on the two DeepSeek rows, the peak inputs written in as the record of 2026-11-23T00:05:52Z holds them: `cost.text` `input.price` / `output.price` / `input.cache.read` = 0.15 / 0.6 / 0.003 on `deepseek-v4.1-flash` (whose `input.cache.write` is written as `null`) and 0.66 / 1.98 / 0.022 on `deepseek-v4-pro`, and on both `cost.multipliers` = `[{"when": {"utc_days": {"in": ["mon", "tue", "wed", "thu", "fri"]}, "any": [{"all": [{"utc_hours": {"gte": "01:00"}}, {"utc_hours": {"lt": "04:00"}}]}, {"all": [{"utc_hours": {"gte": "06:00"}}, {"utc_hours": {"lt": "10:00"}}]}]}, "factor": 2}]`; the other three rows carry no `cost.multipliers`; every other field as recorded; `limits-recorded` = 200, the fixture's `data[]` whole and untouched under `{"object": "list", "data": …}` (its length is the row's `models?`: 30 in the record of 2026-11-23T00:05:52Z; its only peak multipliers are the two DeepSeek rows', on `limits-ok`'s one window, `gemini-4-argon`'s is date-only, and every `monthly_usage` holds `go` and `go-plus` or is `null` — it parses); `limits-503` / `limits-down` = 503 / a connect failure on that read; `limits-shrunk` = `limits-ok` cut to the two DeepSeek rows; `limits-no-data` = `{"object": "list"}`; `limits-no-go-plus` = `limits-ok` with `go-plus` removed from `deepseek-v4-pro`'s `monthly_usage`; `limits-odd-when` = `limits-ok` with `deepseek-v4-pro`'s multiplier `when` replaced by `{"region": {"in": ["eu"]}}`; `limits-two-windows` = `limits-ok` with `deepseek-v4-pro`'s second hour range moved to 07:00–10:00; `limits-no-peak` = `limits-ok` with `cost.multipliers` removed from both DeepSeek rows; `limits-dated` = `limits-ok` plus a sixth row, `limits-ok`'s `step-5-preview` row under the id `gemini-4-argon` with `cost.multipliers` = `[{"when": {"date": {"gte": "2026-12-01"}}, "factor": 2}]` (the shape the vendor's own `gemini-4-argon` row carries in the record of 2026-11-23T00:05:52Z, written here so the knob does not depend on the record at the cut); `docs-retired` = `limits-ok` without `claude-haiku-5-5`'s row).
 
 | description | last_good | docs | limits | outcome? | models? |
 |---|---|---|---|---|---|
@@ -327,7 +338,7 @@ Legend: `promotion?` = the snapshot's `promotion` map and `plan_fees?` = the sna
 #### What a fetch sends
 
 Legend: `read` = which of the four reads (`config` = the console, `catalog` = models.dev, `docs` =
-the page, `limits` = the Go models list); `x_opencode_session?` = the `x-opencode-session` header over two fetches.
+the page, `limits` = the Go models list); `x_opencode_session?` = the `x-opencode-session` header over two fetches (no read sends one: the console read carries none, and the catalog, docs and limits reads carry none either).
 
 | description | read | authorization? | user_agent? | x_opencode_session? |
 |---|---|---|---|---|
@@ -364,7 +375,7 @@ reads; `log_lines_with_key?` = `gateway.catalog` lines carrying the key, raw or 
 
 Legend: `stored` = what the store holds when gateway #2 starts (`both snapshots at T0` = gateway #1
 refreshed both sources at T0; `a config row that is not JSON, no docs row`); `restart_at` = when #2 starts;
-`age_s?` = the view's `age_s`, config · docs; `startup_delay?` = the seconds the loop waits before
+`age_s?` = the view's `age_s`, config · docs, and `models?` = the view's model count, both read on #2 before any refresh; `startup_delay?` = the seconds the loop waits before
 its first refresh; `retry_after_s?` = a `not-in-catalog` defer's `retry_after_s` on #2 before any
 refresh ([sessions.md §Not in the catalog](sessions.md#not-in-the-catalog): the next scheduled
 refresh — the latest recorded attempt (#1's, at T0: the store keeps the [leader](health.md#gw-leader)'s
@@ -390,8 +401,8 @@ promtool fixture `go-catalog.promtool-test` beside it. The **drop counter**
 fault (the rest of the source landed) — it is the visible trace of a dialect the parser cannot
 speak, read when a model wanted on a new wire goes missing.
 
-Legend: `refreshes` = the config source's refreshes before the read, in order; `read_at` = when
-`/metrics` is read; `series` = the series sampled (two, `/`-separated, give two values).
+Legend: `refreshes` = the config source's refreshes before the read, in order (`none` = no refresh and no stored snapshot: the world's seeded catalog is not loaded); `read_at` = when
+`/metrics` is read; `series` = the series sampled (two, `/`-separated, give two values); `gateway_go_catalog_models{source}` = models in the source's last good snapshot (0 = none yet); `gateway_go_catalog_last_outcome{source,outcome}` = 1 for the outcome of the source's latest refresh, 0 for the others. `gateway_go_catalog_age_seconds{source}` = seconds since the source's last good snapshot's `fetched_at` (`absent` = no snapshot); `gateway_go_catalog_refresh_total{source,outcome}` = the source's refreshes with that outcome (`ok` = landed); `gateway_go_catalog_models_dropped_total{source,reason}` = the rows the source's refreshes dropped for that reason (`unknown-dialect` = a dialect the parser does not know), 0 on a source that dropped none.
 
 | description | refreshes | read_at | series | value? |
 |---|---|---|---|---|
@@ -446,8 +457,7 @@ from it ([GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harn
 
 **The docs source's facts.** The view `GET /catalog/opencode` shows, per model, the monthly limit under
 the policy's plan, the `bonus` multiplier, the `(Peak)` price row and the model's windows (its
-monthly limit × the page's 5-hour / weekly / monthly shares); the docs snapshot keeps both plans'
-limits, the plan fees, the peak hours and weekdays and the shares; the config snapshot keeps each
+monthly limit × the page's 5-hour / weekly / monthly shares); the docs snapshot keeps both plans' limits, the fees of the two plans the policy can name (`go`, `go-plus`; the page's **Go Teams** row is not kept), the peak hours and weekdays and the shares; the config snapshot keeps each
 model's cost rows (the base rate and each context tier above N tokens). A model the limits answer holds
 that the config does not list is shown with `listed: false` and its limit — the limit is the
 page's fact, the listing the catalog's.
@@ -462,11 +472,11 @@ page gives a share — `5h`, `7d`, `30d`, the snapshot's `window_shares` — and
 `account` (the default) or `model` ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)). The same rule holds a Go model's harness window:
 the dispatch answer's `context_tokens` is the snapshot's `context`, and a policy `context_tokens`
 entry for an `opencode-go/*` model refuses the load — the rows live on
-[GW-SESSIONS-ENV](sessions.md#gw-sessions-env).
+[GW-SESSIONS-ENV](sessions.md#gw-sessions-env). A refused load names the key it refuses (the `load?` cell gives the tail of its path); the vendor facts are `window_draw.prices`, `window_draw.fallback` and a window's `budget_usd`.
 
 **World: [`policy-default`](../worlds/README.md#policy-worlds) · the fake vendor** as above:
 `catalog-ok` + `config-ok` + `docs-ok` + `limits-ok` unless a cell names another knob; a `$` cell is a monthly
-limit in USD, `unlimited` = a `monthly_usage` of `null`.
+limit in USD, `unlimited` = a `monthly_usage` of `null`; in `catalog-ok`, `claude-haiku-5-5`'s `provider` carries `npm: "@ai-sdk/anthropic"` and `deepseek-v4.1-flash`'s no `npm`; in `limits-ok` only the two DeepSeek rows carry `cost.multipliers`; `docs-ok`'s Plan table prices `**Go**` $10/month and `**Go Plus**` $40/month, and its share bullets give the 5-hour limit 20 % and the weekly 50 % of the monthly allowance (the monthly share is 1).
 
 #### The model's dialect
 
@@ -479,8 +489,7 @@ limit in USD, `unlimited` = a `monthly_usage` of `null`.
 #### What the limits answer says, per model
 
 Legend: `go?` = the view's `monthly_limit_usd` (plan `go`); `go_plus?` = the docs snapshot's
-`go-plus` row; `bonus?` = the Nx multiplier (`—` = none); `peak?` = the `(Peak)` row as `in / out /
-cache_read / cache_write` (`—` = none).
+`go-plus` row; `bonus?` = the Nx multiplier (`—` = none; the limits answer carries no usage bonus, so no model has one); `peak?` = the `(Peak)` row as `in / out / cache_read / cache_write` (`—` = none): the model's `cost.text` prices and its `input.cache.write`, each times the factor of its `cost.multipliers` peak window; a null price has no peak price, and a model with no multiplier has no row. In `limits-ok`, `deepseek-v4.1-flash` is the row whose `cost.text` is 0.15 / 0.6 / 0.003.
 
 | description | model | go? | go_plus? | bonus? | peak? |
 |---|---|---|---|---|---|
@@ -506,7 +515,7 @@ Legend: `field` = the view's key (`plan_fees` = the docs snapshot's); `peak_hour
 #### The model's cost rows
 
 Legend: `cost?` = the view's cost rows as `in / out / cache_read / cache_write` per 1M tokens, `;
-above N:` the tier above N tokens (models.dev's `cost` + its `tiers[0]`).
+above N:` the tier above N tokens (models.dev's `cost` + its `tiers[0]`); `catalog-ok`'s `claude-haiku-5-5` costs 0.1 / 0.5 / 0.01 / 0.125, and above 100000 tokens (`tiers[0]`) 0.5 / 2.5 / 0.05 / 0.625.
 
 | description | catalog | model | cost? |
 |---|---|---|---|
@@ -521,6 +530,8 @@ Legend: `catalog-trimmed` = three listed models, no `step-5-preview`.
 | a model the limits answer holds but the config does not list is shown unlisted | catalog-trimmed | docs-ok | limits-ok | step-5-preview | false | $60 |
 
 #### The view's shape (Go)
+
+The view carries exactly the keys `catalog.schema.json` requires: `output`'s, its model row's and `$defs.source_state`'s `required` sets, no key more and none fewer.
 
 Legend: `shape?` = `exactly the schema's required keys` when the view's keys, each model row's and
 each source state's equal the `required` sets of `output`, of its model row and of
@@ -620,10 +631,9 @@ good snapshot kept on any failure and persisted in the store, shown on `/metrics
   (⚖ their tokens summed — both are the model's traffic).
 - **The benched set** — the MCP `list-benchmarks`, source `artificial-analysis`, keyed the same
   way; ⚖ a `:variant` id joins its family's row, as [GW-MODEL-TIERS](#gw-model-tiers)'s join does.
-  Both MCP calls ride the openrouter ACCOUNT key (`catalog.account_ref`, a labelled Secret — the
+  Both MCP calls ride the openrouter ACCOUNT key (`Authorization: Bearer <key>`) (`catalog.account_ref`, a labelled Secret — the
   old proxy's `ROUTER_ACCOUNT_REF`; the gateway's own namespace gains the one get-secrets Role,
-  `argocd/resources/agent-gateway/rbac.yaml`) over the MCP's JSON-RPC (`initialize`, then
-  `tools/call`; a real User-Agent, `agent-gateway/<version> (openrouter-catalog)` — Cloudflare 403s a bare client).
+  `argocd/resources/agent-gateway/rbac.yaml`) over the MCP's JSON-RPC (the rankings calls first, one per slice in the order `ranking_slices` lists them, then `list-benchmarks`; `initialize` before each `tools/call`, each answer parsed as it arrives — the first call that fails or cannot be read ends the refresh, no later call is sent; a real User-Agent, `agent-gateway/<version> (openrouter-catalog)` — Cloudflare 403s a bare client).
 - **Candidates** = ranked ∩ benched. Per candidate, `GET <openrouter>/v1/models/<id>/endpoints`
   (public, unauthenticated), parsed by GW-RAIL-OPENROUTER's `parse_endpoints` into the
   [endpoint snapshot](../glossary.md#endpoint-snapshot) (`$defs.openrouter_snapshot`: the rows plus
@@ -635,13 +645,22 @@ good snapshot kept on any failure and persisted in the store, shown on `/metrics
   than half the last good one's, is `implausible` — the last good snapshot stands.
 - **The whole benched set is kept** ⚖ (the runtime-tiers Goal, [#3305](https://github.com/teststuffstash/homelab/issues/3305)):
   the snapshot carries every benched row the answer holds — ranked or not, the candidates' or not —
-  as `benchmarks`, per id its `intelligence`, `coding`, `agentic` (an index the feed does not give
-  stays `null`, never 0), keyed as the candidates are; `GET /catalog/openrouter` serves it. The
+  as `benchmarks`, per id its `intelligence`, `coding`, `agentic` and `coding_agent` (the feed's `intelligence_index`, `coding_index`, `agentic_index` and `coding_agent_index`) and its `coding_agent_name` (the feed's string of that name: the feed's own name for the harness the coding-agent index was measured in, kept as the feed spells it; it is not one of this gateway's [harness](../glossary.md#harness) ids, and no rule matches the two yet). An index the feed does not give stays `null`, never 0. A name the feed does not give stays `null`, never an empty string. Each of the two coding-agent keys is decided on its own: a feed row that lacks `coding_agent_index`, or carries one that is not a number, is kept with `coding_agent` `null`, and a feed row that lacks `coding_agent_name`, or carries one that is not a string, is kept with `coding_agent_name` `null`. The rows are keyed as the candidates are; `GET /catalog/openrouter` serves it. The
   candidate set (ranked ∩ benched) is unchanged by it. ⚖ On the existing view, not a view of its
   own (`GET /catalog/benchmarks` rejected): one snapshot, one refresh, one failure rule — the set
   rides the last good snapshot and survives a restart with it. It is the evidence the tier
   derivation of the next children reads for all rails (the `anthropic/…` and `openai/…` ids their
   candidates join).
+
+  ⚖ The index is kept as `coding_agent`, the feed's name without `_index`, as the three indices beside it are named. The alternative, the feed's own `coding_agent_index`, was not taken: one set would then spell its indices two ways.
+
+  ⚖ `coding_agent` and `coding_agent_name` are kept as evidence, and no rule reads them yet: the score axes of [GW-MODEL-TIERS](#gw-model-tiers) stay `intelligence`, `coding` and `agentic`, a model row's `aa` keeps its three indices, and no list moves. Two alternatives were not taken. Keeping the index without the name loses what the number means, because the feed scores a model inside one named harness. Keeping the feed's other indices as well (`engineering_index` and the rest) keeps numbers no design names.
+
+  ⚖ A feed row without the two coding-agent keys is kept with both `null` and the refresh lands. The alternative, a parse failure, was not taken: the feed gained these keys between 2026-10-19 and the record of 2026-12-23 with no notice, and a feed that drops them again would otherwise hold the whole benched set at its last good answer. ⚖ A set stored before the keys existed (three indices per row) is served with both `null` until the next good refresh. The alternative, discarding the stored set at start, was not taken: the derivation would lose its evidence until the MCP next answers.
+
+  ⚖ A `coding_agent_index` that is not a number, or a `coding_agent_name` that is not a string, is kept as `null` and the refresh lands, as a missing key is. Two alternatives were not taken. A parse failure would hold the whole benched set at its last good answer for a field no rule reads. Keeping the value as the feed gives it would serve a row the view's schema forbids.
+
+  ⚖ The name is served on the credential-free view as the feed spells it. It is a column of the vendor's benchmark table, as the model ids of the same answer are, and the view already serves those ids as the keys of `benchmarks`. The alternative, the rule of [GW-WIRE-RECORD](wire.md#gw-wire-record) (a string of an `account` answer is kept as its length unless `keep_keys` names its key), was not taken: that rule covers a payload no parser has read, and this is one field the leg reads by name.
 
 **The floors' verdict on the view** ⚖ (operator ruling 2026-10-21, homelab#2775 — a bug, not a
 design question: the first canary admission of 2026-10-20 went to `deepseek-v4.1-flash@open-inference`,
@@ -671,17 +690,17 @@ serves `/v1/models/<id>/endpoints` for `deepseek/deepseek-v4.1-flash` (**M**) an
 the fixture Secret `agent-egress/router-account-key`. Legend, every table below: `mcp_answer` = what the
 fake MCP answers (`ok`, `503`, `down` = a connect failure, `malformed` = a tool result that is not
 JSON, `rankings-undated`, `benchmarks-empty`, `benchmarks-no-family`, `ranking-without-one` = the
-ranking served without one benched id, `benchmarks-malformed` = a benchmarks answer whose `data` is not a list); `endpoints` = the endpoints route's behaviour per
+ranking served without one benched id, `benchmarks-malformed` = a benchmarks answer whose `data` is not a list, `benchmarks-no-agent-keys` = the benchmarks answer with `coding_agent_index` and `coding_agent_name` removed from every row, the answer's shape of 2026-10-19, `benchmarks-no-agent-name` = the benchmarks answer with `coding_agent_name` removed from every row and `coding_agent_index` left as it is, `benchmarks-agent-keys-mistyped` = the benchmarks answer whose `xiaomi/mimo-v2.5` row carries `coding_agent_index` as the string `"37"` and `coding_agent_name` as the number 37); `endpoints` = the endpoints route's behaviour per
 model (`ok`; `endpoints-503 for G`; `endpoints-null-uptime for G` = G's first endpoint's
 `uptime_last_1d` null; `endpoints-null-uptime@<provider>/<quantization> for M` = M's endpoint on
-that provider at that quantization, `uptime_last_1d` null); `last_good` = the models in the snapshot before the refresh (`none`, `2`);
+that provider at that quantization, `uptime_last_1d` null); `last_good` = the models in the snapshot before the refresh (`none`, `2 (M, G)`);
 `models?` = the snapshot's models after it; `cells?` = its candidate cells.
 
 #### A refresh builds the snapshot
 
 Legend: `candidates?` = ranked ∩ benched, with the slices' ranked ids and the benched rows;
 `unreadable?` = candidates whose endpoints could not be read; `uptime_null?` = endpoint rows in the
-snapshot whose `uptime_1d` is null.
+snapshot whose `uptime_1d` is null; G's fixture = seven endpoints, one per provider (open-inference fp4, reka unknown, near-ai fp8, inceptron fp8, atlas-cloud fp8, z-ai fp8, morph fp8), every `uptime_last_1d` a number; M's fixture = ten endpoints on eight providers (DeepInfra serves three — `deepinfra/fp8`, `deepinfra/fp8/flex`, `deepinfra/fp8/priority` — as one provider cell), so M has 8 cells and the snapshot 15.
 
 | description | mcp_answer | endpoints | outcome? | models? | candidates? | unreadable? | cells? | uptime_null? |
 |---|---|---|---|---|---|---|---|---|
@@ -691,7 +710,7 @@ snapshot whose `uptime_1d` is null.
 
 #### A dated permaslug joins its id
 
-Legend: `rankings` = the stamps of M the latest week's rows carry; `programming_tokens?` /
+Legend: `rankings` = the stamps of M the latest week's rows carry (their `total_tokens`, programming · tool_calling: M-20260910 8550881819200 · 32832415061947; M-20261017 1354041462400 · 3723484472816); `programming_tokens?` /
 `tool_calling_tokens?` = M's `ranking` tokens per slice in the snapshot.
 
 | description | rankings | models? | programming_tokens? | tool_calling_tokens? |
@@ -718,7 +737,7 @@ carries none of the family row's indices.
 
 Legend: **the `other` row** is the rankings' `other` permaslug in both slices' latest week.
 `candidates?` = as in §A (`other` is not one of the 13 ranked).
-`other_read?` = whether the refresh asked the rail for an `other` id's endpoints.
+`benchmarks` = the AA answer, as in the table above (`ok`: the fixture). `other_read?` = whether the refresh asked the rail for an `other` id's endpoints (`requested` / `absent`, as `free_read?` above).
 
 | description | rankings | benchmarks | candidates? | other_read? |
 |---|---|---|---|---|
@@ -727,16 +746,19 @@ Legend: **the `other` row** is the rankings' `other` permaslug in both slices' l
 #### The benched set is kept whole
 
 Legend: `candidates?` = as in §A; `benchmarks?` = the view's `benchmarks` object. The unranked id is
-`xiaomi/mimo-v2.5`, which `ranking-without-one` leaves out of both slices (it has no endpoint
+`xiaomi/mimo-v2.5` (its fixture row: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent`), which `ranking-without-one` leaves out of both slices (it has no endpoint
 fixture, so no model row changes). The null row is a recorded one: `deepseek/deepseek-v4.1-flash`
-carries `coding` and `agentic` as null in the fixture.
+carries `intelligence` 24.7 and `coding` and `agentic` as null in the fixture; its `coding_agent` and `coding_agent_name` are null too, and those two are the world's synthetic values, not recorded ones. Under `benchmarks-no-agent-keys` no row of the answer has the two coding-agent keys, and under `benchmarks-no-agent-name` no row of the answer has `coding_agent_name`.
 
 | description | mcp_answer | candidates? | benchmarks? |
 |---|---|---|---|
 | every benched row is kept, ranked or not ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | 8 ids, the unranked one among them |
-| a benched row outside the ranking is served with its three indices ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8 |
-| an index the feed does not give stays null, never 0 ⚖ | ok | 8 (13 ranked, 8 benched) | `deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null |
+| a benched row outside the ranking is served with its indices and its harness name ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent` |
+| an index or a name the feed does not give stays null, never 0 ⚖ | ok | 8 (13 ranked, 8 benched) | `deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null, `coding_agent` null, `coding_agent_name` null |
 | a row is keyed as the candidates are — the stamp stripped, a `:variant` under its family ⚖ | ok | 8 (13 ranked, 8 benched) | no dated permaslug and no `:variant` among the keys |
+| a feed row without the coding-agent keys is kept with both null ⚖ | benchmarks-no-agent-keys | 8 (13 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` null, `coding_agent_name` null |
+| a feed row with the index and without the name keeps the index, the name null ⚖ | benchmarks-no-agent-name | 8 (13 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` null |
+| a coding-agent key of the wrong type is kept as null and the refresh lands ⚖ | benchmarks-agent-keys-mistyped | 8 (13 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` null, `coding_agent_name` null |
 
 #### A failed read keeps the last good benched set
 
@@ -749,11 +771,12 @@ Legend: `last_good` here = `fetched T0, 8 ids`: one good refresh at T0 (`mcp_ans
 
 #### The benched set is kept across a restart
 
-Legend: `last_good` as in the table above; `mcp_answer` `none (restart at T0 + 3600 s)` = gateway #2 starts on the same store at T0 + 3600 s and the view is read before any refresh, so the MCP is not asked.
+Legend: `last_good` as in the table above; `mcp_answer` `none (restart at T0 + 3600 s)` = gateway #2 starts on the same store at T0 + 3600 s and the view is read before any refresh, so the MCP is not asked. `last_good` `stored before the coding-agent keys, 8 ids` = the T0 snapshot with each `benchmarks` row holding `intelligence`, `coding` and `agentic` only. `the 8 ids of T0, each with coding_agent null and coding_agent_name null` = the same ids, their three indices unchanged, and the two keys served as null.
 
 | description | last_good | mcp_answer | benchmarks? |
 |---|---|---|---|
 | the set survives a restart | fetched T0, 8 ids | none (restart at T0 + 3600 s) | the 8 ids of T0 |
+| a set stored with three indices per row is served with the two keys null ⚖ | stored before the coding-agent keys, 8 ids | none (restart at T0 + 3600 s) | the 8 ids of T0, each with coding_agent null and coding_agent_name null |
 
 #### A failed read keeps the last good (OpenRouter)
 
@@ -763,11 +786,11 @@ fails before any request reaches it, so none is counted).
 
 | description | last_good | mcp_answer | endpoints | account_key | outcome? | models? | mcp_calls? |
 |---|---|---|---|---|---|---|---|
-| the MCP answers an error: fetch-failed, the last good kept | 2 | 503 | ok | present | fetch-failed | 2 | 1 (the first initialize, which ends the refresh) |
-| the MCP is unreachable: fetch-failed | 2 | down | ok | present | fetch-failed | 2 | 0 |
-| a tool result that is not JSON is a parse failure ⚖ | 2 | malformed | ok | present | parse-failed | 2 | 2 (initialize + the first tools/call, whose result ends the refresh) |
-| rankings without dates are a parse failure | 2 | rankings-undated | ok | present | parse-failed | 2 | 2 (initialize + the first list-daily-model-rankings, parsed as it arrives) |
-| every endpoints read failing keeps the last good | 2 | ok | endpoints-503 for M and G | present | implausible | 2 | 6 (3 × initialize + tools/call: two rankings slices, one benchmarks) |
+| the MCP answers an error: fetch-failed, the last good kept | 2 (M, G) | 503 | ok | present | fetch-failed | 2 | 1 (the first initialize, which ends the refresh) |
+| the MCP is unreachable: fetch-failed | 2 (M, G) | down | ok | present | fetch-failed | 2 | 0 |
+| a tool result that is not JSON is a parse failure ⚖ | 2 (M, G) | malformed | ok | present | parse-failed | 2 | 2 (initialize + the first tools/call, whose result ends the refresh) |
+| rankings without dates are a parse failure | 2 (M, G) | rankings-undated | ok | present | parse-failed | 2 | 2 (initialize + the first list-daily-model-rankings, parsed as it arrives) |
+| every endpoints read failing keeps the last good | 2 (M, G) | ok | endpoints-503 for M and G | present | implausible | 2 | 6 (3 × initialize + tools/call: two rankings slices, one benchmarks) |
 | no benched candidate: implausible, nothing taken ⚖ | none | benchmarks-empty | ok | present | implausible | 0 | 6 (3 × initialize + tools/call: two rankings slices, one benchmarks) |
 | no account key: fetch-failed, no MCP call | none | ok | ok | absent | fetch-failed | 0 | 0 |
 
@@ -797,8 +820,8 @@ refresh — #1's recorded attempt at T0 + 21600, the store keeping the [leader](
 
 #### What /metrics says about the OpenRouter catalog
 
-Legend: `refreshes` = the refreshes before the read, in order; `read_at` = when `/metrics` is read;
-`series` = the series sampled (two, `/`-separated, give two values).
+Legend: `refreshes` = the refreshes before the read, in order, each run at T0; `read_at` = when `/metrics` is read;
+`series` = the series sampled (two, `/`-separated, give two values); `gateway_openrouter_catalog_age_seconds` = seconds since the last good refresh; `_models` = the last good snapshot's model count; `_refresh_total{outcome}` = refreshes by outcome; `_last_outcome{outcome}` = 1 for the last refresh's outcome, 0 for every other.
 
 | description | refreshes | read_at | series | value? |
 |---|---|---|---|---|
@@ -808,6 +831,8 @@ Legend: `refreshes` = the refreshes before the read, in order; `read_at` = when 
 | the last outcome is 1, the others 0 | ok, then mcp 503 | T0 | gateway_openrouter_catalog_last_outcome{outcome="fetch-failed"} / gateway_openrouter_catalog_last_outcome{outcome="ok"} | 1 / 0 |
 
 #### The view's shape (OpenRouter)
+
+The view carries exactly the keys `catalog.schema.json` requires of `openrouter_output`: its own, each model row's, each endpoint row's, each `benchmarks` row's and `canary`'s `required` sets, no key more and none fewer.
 
 Legend: `shape?` = `exactly the schema's required keys` when the view's keys (`benchmarks` among
 them), each model row's, each endpoint row's, each benchmarks row's and `canary`'s equal the `required` sets of `openrouter_output`; else the
@@ -880,7 +905,7 @@ gateway; its model is the catalog's, not the policy's (⚖
 entry gate the policy's lists are derived from). A `canary` body from any role but
 the policy's is a 400 `malformed-body` — the admission's own check, before any of the cell's. The
 checks, in order: the cell is in the snapshot
-(`not-in-catalog`, `retry_after_s` = the next refresh), it is a candidate (`canary-not-due` —
+(a defer `not-in-catalog`, `retry_after_s` = the next refresh), it is a candidate (`canary-not-due` —
 already eligible, or excluded inside its cooldown: `retry_after_s` = the cooldown's end, and for an
 already-eligible cell, which has no cooldown, the seconds to the next catalog refresh — 21600 at T0, the refresh interval), the
 budget, then the rail's slot count and credential as any admission.
@@ -910,15 +935,14 @@ the catalog's stale horizon); the 429 body's `limit_source` rides onto the cell 
 stays telling. Inside the horizon a canary on the cell defers **`canary-not-due`** (`retry_after_s`
 = the horizon's end) and the launcher skips it, naming it in a `== throttled` banner section; at
 the horizon it is due again — judged whenever the provider serves our traffic, never escalated.
-Any verdict (a clean ride, a strike) resets the horizon and the step; a strike reported on a ride
+Any verdict (a clean ride, a strike) resets the horizon and the step and clears the cell's `limit_source`; a strike reported on a ride
 that saw a 429 on its cell is the task's strike as ever but **not** the cell's verdict — the 429 is
 the likelier cause. The capacity half's own 30/60 s cell cooldown
 ([sessions.md §Capacity](sessions.md#gw-sessions-capacity)) is untouched by this:
-that is selection's signal, this is the entry gate's. `gateway_canary_rides_total{outcome}` counts each canary ride by what it judged: `eligible` (clean), `excluded` (a strike), `no-verdict` (a 429 with no verdict after it).
+that is selection's signal, this is the entry gate's. `gateway_canary_rides_total{outcome}` counts each canary ride by what it judged: `eligible` (clean), `excluded` (a strike), `no-verdict` (a 429'd ride, counted even when the same session later finishes clean).
 
 **The budget cap** ⚖ — policy knobs, never code constants (`rails.openrouter.canary`):
-**`max_per_refresh`** canary admissions between two catalog refreshes (3), and **`usd_per_day`** of
-metered canary spend (1.0 — the gateway's own token accounting on canary sessions, priced at the
+**`max_per_refresh`** canary admissions between two catalog refreshes (3), and **`usd_per_day`** of canary spend metered over the trailing 86400 s, a ride metered exactly 86400 s earlier being outside it (1.0 — the gateway's own token accounting on canary sessions, priced at the
 cell's endpoint rates: uncached input and cache reads at `in`, output at `out`, ⚖ an upper bound).
 Over either → the canary defers **`canary-budget`** (`retry_after_s` = the next refresh or the hour,
 whichever first ⚖) and entrants stay `candidate`; `gateway_canary_budget_exhausted` reads 1 while
@@ -936,7 +960,7 @@ process, as any Prometheus counter — `increase()` absorbs it; they gate nothin
 as above, after one good refresh at T0 (M and G, 15 candidate cells); the policy's canary block:
 `max_per_refresh` 3, `usd_per_day` 1.0, `cooldown_s` 86400, `backoff_s` 3600, `backoff_max_s`
 14400. Legend, every table below: a *canary* = `POST /sessions {role: prober, canary: {M,
-<provider>}}`; a *429'd canary* = a canary whose ride deepinfra answered `upstream-429-shared-pool`
+<provider>}}`; a *429'd canary* = a canary whose ride deepinfra answered `upstream-429-shared-pool` (a 429 whose body's `error.metadata.limit_source` is `upstream_provider_shared_pool`)
 and whose consumer reported no outcome; a *struck canary* = one whose ride answered 500
 (`provider-5xx`), no outcome; a *clean canary* = one whose ride answered 200 and whose consumer
 reported `clean`; `decision?` / `reason?` / `retry_after_s?` = the admission answer (`none` in any `?` cell of the tables below = absent / null: no `provider` block, no `canary_provider`, no `retry_at`, no `limit_source`, no strike, an empty banner section; a pin, a canary's or selection's, is `order <slug>, allow_fallbacks false`); times are `T0 + N s`; a canary is asked at T0 unless a row's `at` says otherwise.
@@ -947,7 +971,7 @@ Legend: `session` = the session whose ride pins — a canary, or a worker whose 
 body names `rail` and `tier` (the world's worker order walks opencode first; the body's `rail`
 is what puts the session on openrouter, whose heavy model is M); `cell_before` = (M, deepinfra)'s state
 when it is admitted; `pin?` = the `provider` block of the body the upstream received;
-`canary_provider?` = the session row's `canary_provider`.
+`canary_provider?` = the session row's `canary_provider`; a pin, the canary's or selection's, is `provider: {order: [<the one slug>], allow_fallbacks: false}`; selection pins the eligible cell, here the only one.
 
 | description | session | cell_before | pin? | canary_provider? |
 |---|---|---|---|---|
@@ -991,7 +1015,7 @@ gateway; `upstream_pins?` = the providers the upstream calls pinned, in order; `
 Legend: `rides` = the canary rides on (M, deepinfra), in order; `state?` / `retry_at?` /
 `limit_source?` = the cell's row after (the view's row reads the same); `backoff_s?` = the cell's
 `backoff_s` after each 429'd ride, then after any verdict (`none` = cleared); `counted?` =
-`gateway_canary_rides_total` by outcome; `strike?` = the last outcome answer's `strike` as `<class>, scope <scope>` (a canary session's strike is scoped to its cell: `scope cell`);
+`gateway_canary_rides_total{outcome}`: `eligible` per clean canary, `excluded` per struck one, `no-verdict` per 429'd ride, counted even when the same session later finishes clean; `strike?` = the last outcome answer's `strike` as `<class>, scope <scope>` (`harness-gave-up` is cell-scoped, [GW-SESSIONS-OUTCOME](sessions.md#gw-sessions-outcome));
 `admitted?` = the view's `canary.admitted_this_refresh`.
 
 | description | rides | state? | retry_at? | backoff_s? | limit_source? | counted? | strike? | admitted? |
@@ -999,16 +1023,15 @@ Legend: `rides` = the canary rides on (M, deepinfra), in order; `state?` / `retr
 | a 429'd canary is no verdict: the cell backs off ⚖ | a 429'd canary at T0 | candidate | T0 + 3600 s | 3600 | upstream_provider_shared_pool | no-verdict 1 | none | 0 |
 | a cell back from exclusion backs off the same way | a struck canary at T0; a 429'd canary at T0 + 86400 s; no refresh between | candidate | T0 + 90000 s | 3600 | upstream_provider_shared_pool | no-verdict 1, excluded 1 | none | 1 |
 | a consecutive 429'd canary doubles the horizon; the policy caps it ⚖ | four 429'd canaries, each at the previous horizon | candidate | T0 + 39600 s | 3600, 7200, 14400, 14400 | upstream_provider_shared_pool | no-verdict 4 | none | 0 |
-| a verdict resets the backoff ⚖ | two 429'd canaries at their horizons, then a clean canary | eligible | none | 3600, 7200, none | none | no-verdict 2, eligible 1 | none | 1 |
+| a verdict resets the backoff ⚖ | a 429'd canary at T0, a second at its horizon (T0 + 3600 s), then a clean canary at the second one's horizon (T0 + 10800 s) | eligible | none | 3600, 7200, none | none | no-verdict 2, eligible 1 | none | 1 |
 | a strike on a ride that saw a 429 is not the cell's verdict ⚖ | a 429'd canary at T0, then its consumer reports harness-gave-up | candidate | T0 + 3600 s | 3600 | upstream_provider_shared_pool | no-verdict 1 | harness-gave-up, scope cell | 0 |
 | a clean finish after a 429 on the same ride: the cell enters | a 429'd canary at T0; the same session then 200, outcome clean | eligible | none | 3600, none | none | no-verdict 1, eligible 1 | none | 1 |
 
 #### The budget cap
 
-Legend: `canaries_before` = the canaries admitted this refresh before the next one (`2` =
+Legend: `canaries_before` = the canaries admitted this refresh before the next one, which is on a candidate cell none of them rode (`2` =
 deepinfra, atlas-cloud; `3` = + morph; `3, the first 429'd` = deepinfra's ride 429'd with no
-outcome, the other two clean); `then` = what happens before it (`a pod roll +N s` = a new gateway on
-the same DB at T0 + N s); `admitted?` = `canary.admitted_this_refresh` after it; `exhausted?` =
+outcome, the other two clean); `then` = what happens before it (`—` = nothing: no refresh and no roll; `a pod roll +N s` = a new gateway on the same DB at T0 + N s); `admitted?` = `canary.admitted_this_refresh` after it; `exhausted?` =
 `gateway_canary_budget_exhausted` after it (1 once the cap is reached — the next entrant waits).
 
 | description | canaries_before | then | decision? | reason? | retry_after_s? | admitted? | exhausted? |
@@ -1036,6 +1059,8 @@ One canary ride on (M, deepinfra) with the claude harness, metered `usage` at de
 
 #### Cells and verdicts are counted
 
+Legend: `gateway_openrouter_cells{state}` = the snapshot's cells in that state (15 after the world's refresh); `gateway_canary_rides_total{outcome}` as §A 429'd canary is no verdict.
+
 | description | rides | series | value? |
 |---|---|---|---|
 | cells are counted by state | a clean canary on (M, deepinfra), a struck one on (M, atlas-cloud) | gateway_openrouter_cells{state="candidate"} / gateway_openrouter_cells{state="eligible"} / gateway_openrouter_cells{state="excluded"} | 13 / 1 / 1 |
@@ -1047,12 +1072,12 @@ One canary ride on (M, deepinfra) with the claude harness, metered `usage` at de
 script needs only `bash`, `curl`, `jq` and a gateway URL; `--dry-run` rides nothing). Legend:
 `view` = the view it is handed; `g_cells` = G's endpoints in it; `floors` = the view's pinning floors (`the same` = as the row above); `walk?` = the `== canary n/N: <cell>` lines in order (cheapest first
 by output price, then input price, then model id; `$/M out` in parentheses here only); `skipped?` =
-the `== skipped` banner section, each cell with its floor; `throttled?` = the `== throttled` section.
+the `== skipped` banner section, each cell with its floor (the view's floors here: quantization `fp8`, `uptime_1d` 95; an unknown quantization clears none); `throttled?` = the `== throttled` section; the first row's view, a cell at a time — the view's 15 candidate cells (out · in $/M, the floor if any): M@open-inference 0.08·0.028 fp4; M@deepinfra 0.42·0.14; M@atlas-cloud 0.54·0.135; M@morph 0.60·0.035; M@alibaba 0.66·0.165 quantization unknown; M@inference-net 0.715·0.103; M@baidu 1.20·0.30; M@parasail 1.20·0.30 uptime 77.4359; G@open-inference 0.16·0.048 fp4; G@reka 1.6·0.06 quantization unknown; G@near-ai 0.50·0.08; G@inceptron 0.69·0.10; G@atlas-cloud 0.50·0.15 uptime 77.8199; G@z-ai 0.50·0.15; G@morph 0.65·0.161; 9 of the 15 pinnable for opencode.
 
 | description | view | g_cells | floors | walk? | skipped? | throttled? |
 |---|---|---|---|---|---|---|
 | the launcher walks pinnable candidate cells cheapest-first; the skipped cells and their floor are in the banner ⚖ | after a refresh: 15 candidate cells — M's eight (the openrouter-endpoints world's, parasail's uptime_1d 77.4359) and G = z-ai/glm-5.3-flash's seven (the `g_cells` column) — 9 pinnable for opencode | quantization · uptime_1d · in / out $/M, each supporting tool_choice auto: open-inference fp4 · 100 · 0.048 / 0.16; reka unknown · 100 · 0.06 / 1.6; near-ai fp8 · 99.5139 · 0.08 / 0.50; inceptron fp8 · 99.4441 · 0.10 / 0.69; atlas-cloud fp8 · 77.8199 · 0.15 / 0.50; z-ai fp8 · 99.8611 · 0.15 / 0.50; morph fp8 · 99.7917 · 0.161 / 0.65 | quantization ≥ fp8, uptime_1d ≥ 95, opencode's tool_choice auto | M@deepinfra, G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | M@alibaba (quantization unknown), M@open-inference (quantization fp4 < fp8), M@parasail (uptime_1d 77.4359 < 95), G@atlas-cloud (uptime_1d 77.8199 < 95), G@open-inference (quantization fp4 < fp8), G@reka (quantization unknown) | none |
-| the launcher skips a backed-off cell and names it in `== throttled` | the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s — T0 is 2027-01-15T08:00:00Z, ahead of the wall clock) | the same | the same | G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | the same six | M@deepinfra (upstream_provider_shared_pool; candidate again at 2027-01-15T09:00:00Z, backoff 3600 s) |
+| the launcher skips a backed-off cell and names it in `== throttled` | the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock, ahead of the wall clock) | the same | the same | G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | the same six | M@deepinfra (upstream_provider_shared_pool; candidate again at 2027-01-15T09:00:00Z, backoff 3600 s) |
 
 #### Named gaps — the entry canary
 
@@ -1117,7 +1142,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
 2026-11-12); nothing re-cuts a committed snapshot. Three parts, each with one home:
 
 - **The rules** (git) — the policy's top-level `tiers` block (`$defs.tiers_block`), which the loader
-  validates: `score` (one of `intelligence` | `coding` | `agentic`), `bands` (every tier, a
+  validates: `score` (one of `intelligence` | `coding` | `agentic` | `coding_agent`; [§The coding-agent axis](#the-coding-agent-axis)), `bands` (every tier, a
   fraction in (0, 1], `heavy ≥ standard ≥ light`), `cap` (a positive integer), and **`cost`** —
   the cost-per-clean-ride terms (`ride_tokens_out_m`, `strike_overhead_usd`, `min_rides`;
   [§Cost per clean ride](#cost-per-clean-ride)); the `cost` block is required, `ride_tokens_out_m` a
@@ -1132,7 +1157,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
   (`GET /catalog/openrouter` `selected`: after the floors and the entry canary,
   [§Selection](openai-chat.md#selection--the-gateways-own-evidence-never-exacto); **null until a
   cell passed the canary — never the headline**), the Go model's
-  [Go price](../glossary.md#go-price) (`GET /catalog/opencode` `pricing`) — its clean-ride
+  [Go price](../glossary.md#go-price) (`GET /catalog/opencode` `pricing`), the subscription model's **list price** (basis `list` — [§The list price](#the-list-price)) — its clean-ride
   evidence (`rides`: the cell's clean and judged rides from the outcome store, and the prior) and
   its Go monthly limit (`$defs.candidate_row`). The derivation's age is
   `gateway_tier_evidence_age_seconds` ([§The evidence age](#the-evidence-age)), and
@@ -1159,8 +1184,7 @@ gateway derives the lists itself, at each good catalog refresh, from evidence in
 - **The derivation** (the store, on `GET /catalog/tiers`) — `agent_gateway.tiers` (`derive`,
   `join_aa_id`, `same_model`, `cost_per_clean_ride`, `undecided`, `unscored`), run by the gateway
   at each good catalog refresh ([§The derivation at a refresh](#the-derivation-at-a-refresh)); the
-  last good derivation is kept and is the list the admission walks. A list is ordered by cost per
-  clean ride; ties break by input price, then score descending, then id. ⚖ A subscription rail (`PRICELESS_RAILS` = `anthropic`, `codex`) has no price: every benched candidate with a value on the score axis is in its pool unpriced, and each of its lists is ordered by score ascending — the cost proxy — then id, under the same bands and cap. ⚖ A tier whose derivation is
+  last good derivation is kept and is the list the admission walks. A list is ordered by cost per clean ride; ties break by input price, then score descending, then id. It keeps its first `cap` ids in that order and drops the rest. ⚖ A subscription rail (`anthropic`, `codex`) is priced at the vendor's list price and ordered like every other rail, by cost per clean ride ([§The list price](#the-list-price)). A candidate with no list price is unpriced and in no list, as on every priced rail. ⚖ A tier whose derivation is
   **empty** — no benched, priced candidate reaches its band (the openrouter rail before its first
   eligible cell) — is **undecided**: its last derived list stands and the view names it. ⚖ A
   benched candidate with **no value on the score axis** — the feed scores a row on some axes and
@@ -1193,6 +1217,10 @@ the draw is the gateway's own ledger at the catalog's list rates, the window dra
 windows stay the gate — a window at its threshold holds the cell whatever its price. Shown on
 `GET /catalog/opencode` `pricing` (`output.pricing`), read by the derivation and the rail choice.
 
+**The list price** ⚖ (the operator's design of 2026-12-21, homelab#2977 part C). A subscription's fee buys no listed allowance to divide, so its candidate is priced at its vendor's LIST price. That price is read from the `list_prices` the Go leg keeps from models.dev ([GW-CATALOG-GO](#gw-catalog-go)), and shown with basis `list`. The join is a rule, never a table: the candidate's AA id `<vendor>/<model>` names the models.dev provider `<vendor>`. The id is `<model>` as it is, or else `<model>` with every `.` read as `-`. One match prices the candidate; none leaves it unpriced. `out_price` / `in_price` = the row's `output` / `input`. ⚖ Cache reads cost nothing on a subscription rail, the design's reading of the vendor's window, and no term of the cost per clean ride reads a cache price. ⚖ The clean-rate prior is 1.0, as on the Go rail: one vendor, no endpoint uptime. ⚖ The list price orders the subscription rail's own lists and nothing else. A subscription cell is never a priced twin, so [GW-RAIL-CHOICE](#gw-rail-choice) prices the Go and openrouter cells only (a list dollar on a subscription is not a dollar spent, the design's F5: unverified — expected, no row drives a codex twin). Not built: a per-model multiplier on top of the list price. The design measures it at the seat from a week of usage-scope readings ([GW-METRICS](metrics.md#the-usage-scopes-are-read)).
+
+**The coding-agent axis** ⚖ (the operator's design of 2026-12-21, homelab#2977 part D). `coding_agent` is the benched set's `coding_agent` ([GW-CATALOG-OR §The benched set is kept whole](#the-benched-set-is-kept-whole)). The feed scores a model once, inside the harness its `coding_agent_name` names. A candidate takes that value only when the name is the name of the candidate's cell's harness. Otherwise its value on the axis is null, and it is `unscored` there, like a row the feed does not score. ⚖ The cell's harness, for this axis, is the default harness of the cell's dialect (the one harness per dialect of [GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harness-follows-the-cell): anthropic → `claude`, openai → `opencode`, responses → `codex`), not the harness a session on the cell ends up running. That section keeps a role's own harness wherever the cell speaks it, so a `goose` role on an openai cell runs `goose` and a `claude` role on an `openrouter` cell runs `claude`; such a cell is still scored by its dialect's default (unverified: no row drives such a role; the deployed policy has none on those cells). So a cell of the `anthropic` rail is scored as `claude`, a cell of `codex` as `codex`, a Go cell as its model's dialect's harness, and ⚖ an `openrouter` cell as `opencode`. That rail serves both dialects, and every role the deployed policy lets walk it declares `opencode`. The harnesses' names, as the feed spells them (read on `GET /catalog/openrouter`, 2026-12-23), are: `claude` = `Claude Code`, `codex` = `Codex`, `opencode` = `OpenCode`; `goose` has none, and no dialect's default is `goose`. They are the harnesses' own names, not an alias of any model id. ⚖ The name is compared exactly as the feed spells it. If the feed respells a harness, that harness's rows are unscored on the axis and `unscored` names them; nothing is guessed. Two alternatives were not taken. Matching the role's harness would make one rail's list differ by role, but the derivation runs per rail. A normalised comparison (case and spaces ignored) would match spellings nobody has read.
+
 **World:** the hand-written cells and rails each table names (no gateway, no upstream) for the
 arithmetic; [`policy-default` · `openrouter-endpoints`](../worlds/README.md#the-openrouter-endpoints-world)
 with the Go catalog (`catalog-ok` + `docs-ok`, plan `go`: fee $10/month; `deepseek-v4.1-flash`
@@ -1220,7 +1248,7 @@ prior rate; `terms` = `tiers.cost` as `T · o · min_rides`; `rate?` = the clean
 Legend: `ledger` = the rail's trailing-30-day ledger (`nothing`; `one ride at T0 + 2 h: in 1000M,
 out 100M` = $210 at list, off-peak; `the docs snapshot without plan_fees` = written before the Plan
 table was read); `discount?` / `basis?` / `out?` / `in?` = the model's row of `go_pricing`
-(`out` / `in` in $/M).
+(`out` / `in` in $/M); `none` = null (the model's row carries no discount, basis or price).
 
 | description | ledger | model | discount? | basis? | out? | in? |
 |---|---|---|---|---|---|---|
@@ -1232,9 +1260,23 @@ table was read); `discount?` / `basis?` / `out?` / `in?` = the model's row of `g
 
 #### The price on the view
 
+Legend: as §The Go price; `fee?` = `pricing.fee_usd_month` (the plan fee, $/month); `draw_30d?` = `pricing.draw_30d_usd`; the model cell = its `pricing.models` row, `rides` = clean / judged rides from the outcome store (none in this world).
+
 | description | ledger | fee? | draw_30d? | deepseek_v4_1_flash? |
 |---|---|---|---|---|
 | the price shows on GET /catalog/opencode ⚖ | nothing | 10 | 0 | out 0.075, in 0.01875, discount 0.125, basis promise, rides 0 / 0 |
+
+#### The list price
+
+Legend: `list_prices` = the config snapshot's (`the world's` = `catalog-ok`'s: anthropic `claude-opus-5-6` 4 / 20, `claude-fable-5-2` 8 / 40; openai `gpt-6.3-astra` 8 / 40; `none` = no config snapshot); `aa_id` = the candidate's joined AA row; `price?` / `in?` / `basis?` = its candidate row's `out_price`, `in_price`, `price_basis` (`none` = null); `rides` 0 / 0 and the prior 1.0 throughout.
+
+| description | rail | policy_id | aa_id | list_prices | price? | in? | basis? |
+|---|---|---|---|---|---|---|---|
+| a subscription candidate is priced at its list price ⚖ | anthropic | claude/opus | anthropic/claude-opus-5.6 | the world's | 20 | 4 | list |
+| a dotted version joins the dashed registry id ⚖ | anthropic | claude/fable | anthropic/claude-fable-5.2 | the world's | 40 | 8 | list |
+| a codex candidate is priced at the openai provider's list price | codex | codex/gpt-6.3-astra | openai/gpt-6.3-astra | the world's | 40 | 8 | list |
+| an id the registry does not list is unpriced ⚖ | anthropic | claude/haiku | anthropic/claude-haiku-5.5 | the world's | none | none | none |
+| no config snapshot: every subscription candidate is unpriced | anthropic | claude/opus | anthropic/claude-opus-5.6 | none | none | none | none |
 
 #### The bands, on a hand-written rail
 
@@ -1242,7 +1284,7 @@ Legend: `rail` = a hand-written rail — `fx` (priced; `fx/top` 50 · out 2.0 / 
 1.0 / 0.2, `fx/mid` 40 · 0.5 / 0.1, `fx/low` 26 · 0.1 / 0.05, `fx/far` 20 · 0.05 / 0.01, `fx/none`
 unbenched · 0 / 0; under `score: coding` `top` 10, `near` 60, `mid` 55, `low` 50, `far` 5), `fxt`
 (`fxt/a` 40 · 0.5 / 0.2, `fxt/b` 44 · 0.5 / 0.1, `fxt/c` 44 · 0.5 / 0.2), `anthropic` (`claude/fx-a`
-40, `claude/fx-b` 55, `claude/fx-c` 60, no prices), `fx + fx/mid rides 2 / 6` (fx with `fx/mid` at
+40 · out 5 / in 1, `claude/fx-b` 55 · 40 / 8, `claude/fx-c` 60 · 20 / 4, list prices), `fx + fx/mid rides 2 / 6` (fx with `fx/mid` at
 two clean of six judged rides); bands 0.9 / 0.75 / 0.5, cap 3, `tiers.cost` 0.01 · 0 · 5 and prior 1 throughout;
 under `intelligence` fx's top is 50 → heavy ≥ 45, standard ≥ 37.5, light ≥ 25. `list?` = the
 derived list of `tier` (several tiers: their lists in that order, `·`-separated).
@@ -1254,12 +1296,32 @@ derived list of `tier` (several tiers: their lists in that order, `·`-separated
 | light = within 0.50, the cap drops the 4th by price ⚖ | fx | intelligence | light | fx/low, fx/mid, fx/near |
 | a price tie breaks by input price, then score, then id ⚖ | fxt | intelligence | heavy | fxt/b, fxt/c, fxt/a |
 | the axis is the policy's: the same rail under `score: coding` | fx | coding | heavy | fx/mid, fx/near |
-| the subscription rail orders by score ascending ⚖ | anthropic | intelligence | light · standard · heavy | claude/fx-a, claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c · claude/fx-b, claude/fx-c |
+| the subscription rail is priced at list: cheapest per clean ride first ⚖ | anthropic | intelligence | light · standard · heavy | claude/fx-a, claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b · claude/fx-c, claude/fx-b |
 | a measured clean rate reorders a list ⚖ | fx + fx/mid rides 2 / 6 | intelligence | standard | fx/near, fx/mid, fx/top |
+
+#### The coding-agent axis
+
+Legend: `rail` = a hand-written rail of the policy rail its line names (the rail decides the harness its cells are scored in, [§The coding-agent axis](#the-coding-agent-axis)), every candidate benched and priced (out / in $ per 1M), with bands 0.9 / 0.75 / 0.5, cap 3, `tiers.cost` 0.01 · 0 · 5 and prior 1 throughout. Each candidate is listed as its `coding_agent` value, then the feed's `coding_agent_name` for it, then its price:
+- `anthropic-ca` = the `anthropic` rail (harness `claude`, named `Claude Code`): `claude/fx-a` 53 · `Claude Code` · 5 / 1; `claude/fx-b` 58 · `Claude Code` · 40 / 8; `claude/fx-c` 60 · `Codex` · 20 / 4. The top scored value is 58, so heavy ≥ 52.2 and standard ≥ 43.5; were the unscored 60 the top, heavy would be ≥ 54 and leave `claude/fx-a` out.
+- `anthropic-ca + fx-i`: the same, plus `claude/fx-i` 62 · `claude code` · 10 / 2 (were it scored, the top would be 62, heavy ≥ 55.8, and the list `claude/fx-i, claude/fx-b`).
+- `codex-ca` = the `codex` rail (harness `codex`, named `Codex`): `codex/fx-d` 55 · `Codex` · 10 / 2; `codex/fx-e` 52 · `Claude Code` · 5 / 1.
+- `opencode-ca` = the `opencode` rail (each cell its model's dialect's harness: openai → `opencode`, named `OpenCode`; anthropic → `claude`, named `Claude Code`): the Go models `opencode-go/fx-f` (openai dialect) 40 · `OpenCode` · 1 / 0.2; `opencode-go/fx-g` (anthropic dialect) 45 · `Claude Code` · 2 / 0.4; `opencode-go/fx-h` (openai dialect) 44 · `Claude Code` · 0.5 / 0.1.
+- `openrouter-ca` = the `openrouter` rail (every cell scored as `opencode`, named `OpenCode`; the rail gives a cell no dialect of its own): `or/fx-j` 40 · `OpenCode` · 1 / 0.2; `or/fx-k` 50 · `Claude Code` · 0.5 / 0.1.
+
+`score` = the policy's `tiers.score`. `list?` = the derived list of `tier`. `unscored?` = the view's `unscored` on that rail.
+
+| description | rail | score | tier | list? | unscored? |
+|---|---|---|---|---|---|
+| a candidate measured in its rail's harness is scored, one measured in another is unscored ⚖ | anthropic-ca | coding_agent | standard | claude/fx-a, claude/fx-b | claude/fx-c |
+| the band is of the top scored candidate, not of an unscored one ⚖ | anthropic-ca | coding_agent | heavy | claude/fx-a, claude/fx-b | claude/fx-c |
+| a name spelled otherwise than the harness's is unscored ⚖ | anthropic-ca + fx-i | coding_agent | heavy | claude/fx-a, claude/fx-b | claude/fx-c, claude/fx-i |
+| the codex rail's harness is Codex | codex-ca | coding_agent | heavy | codex/fx-d | codex/fx-e |
+| a Go cell runs its model's dialect's harness ⚖ | opencode-ca | coding_agent | standard | opencode-go/fx-f, opencode-go/fx-g | opencode-go/fx-h |
+| an openrouter cell is scored in OpenCode ⚖ | openrouter-ca | coding_agent | heavy | or/fx-j | or/fx-k |
 
 #### Which tiers hold a candidate
 
-Legend: `tiers?` = the tiers whose derived list holds `candidate`; `heavy?` = the rail's heavy list;
+Legend: the rail `fx` and its terms as in §The bands, on a hand-written rail (`score: intelligence`, bands 0.9 / 0.75 / 0.5, cap 3, `tiers.cost` 0.01 · 0 · 5, prior 1); `tiers?` = the tiers whose derived list holds `candidate` (`none` = no tier); `heavy?` = the rail's heavy list;
 `fx + fx/nopx` = fx plus a benched candidate at 49 with no price; `fx + fx/noscore` = fx plus a
 benched candidate with no `intelligence` (coding 70) · out 0.01 / in 0.01, the cheapest on the rail.
 
@@ -1298,6 +1360,8 @@ unbenched. Legend: `aa_ids` = the AA ids present; `joins?` = the row joined (`no
 
 #### The id join — aliases and openrouter ids
 
+Legend: as §The id join — Go ids.
+
 | description | policy_id | aa_ids | joins? |
 |---|---|---|---|
 | an alias joins the newest row of its family by version ⚖ | claude/opus | anthropic/claude-opus-5, anthropic/claude-opus-5.5, anthropic/claude-opus-4.1 | anthropic/claude-opus-5.5 |
@@ -1327,7 +1391,7 @@ the three keys, `feed` when it carries none of them; `retired?` = `tiers_output`
 Legend: `manual` = the file — `the committed file` (`benchmarks-manual.json`: a `_comment` string beside `rows`, and one row carrying exactly the row keys — `{id: anthropic/claude-fable-5.2, intelligence: 65, coding: null, agentic: null, source_url: https://artificialanalysis.ai/models/claude-fable-5-2, read_at: 2026-11-11, note: <non-empty>}`), or an edit to a
 one-row document `{rows: [{id: anthropic/claude-fx-5.2, intelligence: 65, coding: null, agentic:
 null, source_url: https://bench.example/fx, read_at: 2027-01-10, note: fx}]}` (`as is` = unchanged;
-`x = v` sets, `x dropped` deletes, `rows.0 twice` repeats the row); `load?` = `parse_manual`'s answer.
+`x = v` sets, `x dropped` deletes, `rows.0 twice` repeats the row); `load?` = `parse_manual`'s answer; `refused, naming X` = the load is refused and its error text contains X: a malformed value names its path (`rows[i].<key>`, `tiers.<key path>`); a dropped key names the key (`source_url`, `light`); a row with no score names `no score`; a repeated id `duplicate`; bands out of order `heavy >= standard >= light`; an unknown key in the manual file names the key (`weight`, `scores`); an unknown key in `tiers` names `tiers`.
 
 | description | manual | load? |
 |---|---|---|
@@ -1346,7 +1410,7 @@ null, source_url: https://bench.example/fx, read_at: 2027-01-10, note: fx}]}` (`
 
 Legend: `tiers` = the edit to `tiers` in an otherwise `policy-default` document (`the world's` =
 `{score: intelligence, bands: {heavy: 0.9, standard: 0.75, light: 0.5}, cap: 3, cost: {…}}`
-unchanged; `x = v` sets, `x dropped` deletes); `load?` = the policy load's answer.
+unchanged; `x = v` sets, `x dropped` deletes); `load?` = the policy load's answer; `refused, naming X` = the load is refused and its error text contains X: a malformed value names its path (`rows[i].<key>`, `tiers.<key path>`); a dropped key names the key (`source_url`, `light`), and a dropped `cost` block names its path, `tiers.cost`; a row with no score names `no score`; a repeated id `duplicate`; bands out of order `heavy >= standard >= light`; an unknown key in the manual file names the key (`weight`, `scores`); an unknown key in `tiers` names `tiers`.
 
 | description | tiers | load? |
 |---|---|---|
@@ -1355,8 +1419,11 @@ unchanged; `x = v` sets, `x dropped` deletes); `load?` = the policy load's answe
 | an unknown score axis refuses the load | score = "vibes" | refused, naming tiers.score |
 | a missing tier band refuses the load | bands.light dropped | refused, naming light |
 | a non-positive cap refuses the load | cap = 0 | refused, naming tiers.cap |
+| the coding-agent axis loads | score = "coding_agent" | loads; Policy.tiers.score = coding_agent |
 
 #### The tiers block's bands and cost terms
+
+Legend: as §The tiers block's shape.
 
 | description | tiers | load? |
 |---|---|---|
@@ -1369,7 +1436,7 @@ unchanged; `x = v` sets, `x dropped` deletes); `load?` = the policy load's answe
 
 #### Without a block
 
-Legend: `derived?` = the derivation's `derived_at` after a good refresh over a benched set (`none` =
+Legend: `tiers` = the policy document's `tiers` block (`absent` = the document carries none); `load?` = the policy load's answer; `derived?` = the derivation's `derived_at` after a good refresh over a benched set (`none` =
 no derivation).
 
 | description | tiers | load? | derived? |
@@ -1391,7 +1458,7 @@ provider) or unpriced — never the headline, never the old proxy's table; anthr
 the ids of the policy's `rails.<rail>.models` lists (the gateway adds no upstream read on a
 subscription credential; the codex candidate rule — the ENROLLED account's model evidence, 2026-10-29
 the newest of each family, [the spike §Account model evidence](../../../docs/spikes/codex-subscription-rail.md#account-model-evidence--2026-10-29-homelab3016)
-— stays #3145's), unpriced, a codex id joined to the AA row by tail (`codex/gpt-6-astra` ↔
+— stays #3145's), at their list price ([§The list price](#the-list-price)), a codex id joined to the AA row by tail (`codex/gpt-6-astra` ↔
 `openai/gpt-6-astra`). **The score axis** ⚖ is `intelligence` (operator ruling
 2026-10-18) and stays the knob whatever the feed covers: the feed does not score every row on it.
 Read on the 2026-11-08 pull (the snapshot of 2026-11-11): 46 of the 54 benched candidate rows carry
@@ -1419,10 +1486,12 @@ on; `violations?` = the ids or lists that break the invariant (`none`).
 | the score is the Artificial Analysis intelligence index ⚖ | every id of a derived list carries `intelligence`; a benched row without it is in no list and is named by `unscored` | tiers.score: intelligence | none |
 | a tier is a band of the rail's best ⚖ | within a rail, every id of a derived list scores ≥ its band × the rail's top score | tiers.bands | none |
 | each list is cheapest per clean ride first, capped ⚖ | every priced-rail list has ≤ cap ids with non-decreasing cost per clean ride | tiers.cap | none |
-| the subscription rail has no price: score ascending is its cost proxy ⚖ | every anthropic and codex row is unpriced and each of their lists is strictly score-ascending | PRICELESS_RAILS | none |
+| the subscription rail is priced at list ⚖ | every anthropic and codex row with a price carries basis `list`, and each of their lists has non-decreasing cost per clean ride | the list price | none |
 | the candidates per rail ⚖ | every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; anthropic and codex = the policy's ids; opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin | the sources | none |
 | the join to the AA row is a rule, not a table ⚖ | every evidence row's `aa_id` is what `join_aa_id` returns over the store's benched ids | the rule | none |
-| unbenched never tiers ⚖ | no id in a derived list has a null `aa_id`, nor a null price on a priced rail | derive | none |
+| unbenched never tiers ⚖ | no id in a derived list has a null `aa_id`, nor a null price | derive | none |
+
+Removed (homelab#4843): the rows "the subscription rail has no price: score ascending is its cost proxy ⚖" and "the subscription rail orders by score ascending ⚖", bound on PRICELESS_RAILS / score-ascending order; the proof is retired by the list-price design and carried by "the subscription rail is priced at list: cheapest per clean ride first ⚖" and "the subscription rail is priced at list ⚖".
 
 #### The deployed policy
 
@@ -1471,8 +1540,7 @@ the policy's `rails.<rail>.models` lists — the gateway adds no upstream read o
 credential. **A rail whose input is absent is held** ⚖: `opencode` while no Go catalog snapshot
 exists, and any rail the policy does not declare, is absent from the derivation and the view; the
 other rails derive. **When no derivation can run** — no benched rows, no `tiers` block, no OpenRouter
-leg — the last good derivation stands. **An undecided tier keeps its last derived list** ⚖ and is
-named `undecided`; with none yet its list is empty. The last good derivation is stored
+leg — the last good derivation stands. **An undecided tier keeps its last derived list** ⚖ and is named `undecided`; with none yet its list is empty. **An axis a role names is derived too** ⚖ ([GW-SESSIONS-ADMIT §A role's score axis](sessions.md#a-roles-score-axis)). The derivation runs once on the block's `score`, and once more on each other axis a role of the policy names (`roles.<role>.score`). Each run uses the same candidates, prices, bands, cap and cost terms; only the score it reads differs. The view keeps the block's axis where it is (`rails.<rail>.tiers`, `undecided`, `unscored`). Each other named axis is shown under `rails.<rail>.axes.<axis>`, with the same three keys. `axes` is `{}` when no role names another axis. Each axis's undecided tier keeps its own last derived list (unverified: no row drives it; expected to behave as the block axis's undecided tier). `equals_walked` under an axis reads as it does on the rail: whether the list is the same ids in the same order as the list the admission walks for a role on that axis, so it is true wherever the axis is derived. ⚖ A stored derivation whose rails carry no `axes` (one kept from before this key existed) is served with `axes: {}` on each rail until the next good refresh derives, so the view validates against `tiers_output` from the first read after a restart; the alternative, discarding such a stored derivation, would leave every rail underived until that refresh. ⚖ The alternative, putting every axis under `axes` (the block's too), was not taken: it would move every reader of `rails.<rail>.tiers` for a policy that names no other axis. ⚖ `gateway_tier_cell` renders the block axis's lists only (unverified: no row of this item drives the series with a role's axis named; expected to show the same cells as without it). The alternative, an `axis` label, would change the family's label set for lists no deployed role walks. The last good derivation is stored
 (`catalog_snapshots`, source `tier-derivation`) and a restart serves it. **The manual rows keep
 their rule** ⚖ ([§Manual benchmark rows](#manual-benchmark-rows)): the optional file
 `GATEWAY_BENCHMARKS_MANUAL` names — unset or absent, no manual rows — scores only an id the feed lacks;
@@ -1512,7 +1580,7 @@ declared (`store_before`) `anthropic` light `FXA, FXB`, standard `FXC`, heavy `F
 leg's good refresh at T0 + 21600 s over the store after the change it names (`ok` = no change;
 `GLM intelligence 30 → 48`; `every openrouter price null`; `GLM intelligence null` = its row keeps
 coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's derived list per tier;
-`undecided?` / `unscored?` / `equals_walked?` as the view says them.
+`undecided?` / `unscored?` / `equals_walked?` as the view says them; the policy's `tiers` block is `policy-default`'s: `score: intelligence`, bands 0.9 / 0.75 / 0.5, cap 3, `tiers.cost` 0.01 · 0 · 5, prior 1 (uptime 100).
 
 | description | store_before | refresh | rail | derived_at? | lists? | undecided? | unscored? | equals_walked? |
 |---|---|---|---|---|---|---|---|---|
@@ -1522,6 +1590,16 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 | a benched candidate with no value on the score axis is in no list and is named ⚖ | catalogs at T0 | GLM intelligence null | openrouter | T0 + 21600 s | heavy V4 · standard V41, V4 · light V41, V4 | none | GLM | heavy true · standard true · light true |
 | a subscription rail's candidates are the policy's ids ⚖ | policy rails.anthropic.models naming four aliases | ok | anthropic | T0 + 21600 s | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | none | none | heavy true · standard true · light true |
 
+#### An axis a role names
+
+Legend (the tier derivation world, as in §The derivation at a refresh): `store_before` = `policy rails.anthropic.models naming four aliases`, as in that table. `refresh` = the leg's good refresh at T0 + 21600 s, after the change it names. `ok` = no change, and no role names an axis. `reviewer coding_agent, FXA … FXD 80 / 60 / 40 / 20 in Claude Code` = the policy's `roles.reviewer.score` is `coding_agent`, and the hand-written view's rows for the four aliases carry `coding_agent` 80, 60, 40 and 20, each with `coding_agent_name` `Claude Code`. `reviewer intelligence` = the policy's `roles.reviewer.score` is `intelligence`, the block's own axis. The aliases' list prices are the world's (out $1 / 2 / 3 / 4). `lists?` = the rail's derived list per tier, as in that table (`rails.anthropic.tiers` as `heavy · standard · light`). `axes?` = `rails.anthropic.axes` (`{}` = empty; `coding_agent: <lists>` = that axis's `tiers` in the same order, with its `unscored` and its tiers' `equals_walked`).
+
+| description | store_before | refresh | lists? | axes? |
+|---|---|---|---|---|
+| no role names an axis: axes is empty ⚖ | policy rails.anthropic.models naming four aliases | ok | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | {} |
+| a role's axis is derived beside the block's ⚖ | policy rails.anthropic.models naming four aliases | reviewer coding_agent, FXA … FXD 80 / 60 / 40 / 20 in Claude Code | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | coding_agent: heavy FXA · standard FXA, FXB · light FXA, FXB, FXC; unscored none; equals_walked true on every tier |
+| a role naming the block's own axis adds nothing ⚖ | policy rails.anthropic.models naming four aliases | reviewer intelligence | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | {} |
+
 #### The walked list is the derived one
 
 | description | store_state | equals_walked? |
@@ -1530,7 +1608,7 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 
 #### The derivation as series
 
-Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `value?` = the line's value, `absent` = no such line.
+Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `gateway_tier_cell{rail,tier,model,position}` = `1` for each model of the rail's derived list for that tier, `position` from 1 in list order — a model in no list, and a rail with no derivation, has no line; `value?` = the line's value, `absent` = no such line.
 
 | description | store_before | refresh | series | value? |
 |---|---|---|---|---|
@@ -1547,7 +1625,7 @@ refresh at T0; `benched rows present, no Go catalog` = the same world with no Go
 `fetch-failed` = the MCP answers 503) at T0 + 21600 s, or, for the restart, none — a new gateway on
 the same store at T0 + 3600 s; `lists?` = the view's rails (`none` = no rail; `the T0 lists` = the
 rails as the derivation at T0 served them; `opencode: none; the other rails derived` = no `opencode`
-rail, the `anthropic` and `openrouter` rails present).
+rail, the `anthropic` and `openrouter` rails present); `derived_at?` = the view's `derived_at` (`none` = null: no derivation).
 
 | description | store_before | refresh | derived_at? | lists? |
 |---|---|---|---|---|
@@ -1558,7 +1636,7 @@ rail, the `anthropic` and `openrouter` rails present).
 
 #### The manual rows on the derivation
 
-Legend: `file` = the file `GATEWAY_BENCHMARKS_MANUAL` names (`none` = unset); `manual_row` = its one
+Legend: As §The derivation at a refresh; `file` = the file `GATEWAY_BENCHMARKS_MANUAL` names (`none` = unset); `manual_row` = its one
 row — `FXE = 90` is `{id: anthropic/claude-fxe-1.0, intelligence: 90, source_url: https://bench.example/fx,
 read_at: 2027-01-10, note: fx}`, `FXD = 95` the same for `anthropic/claude-fxd-1.0` (a row the feed
 carries), `no source` a row without its `source_url`; the policy declares the alias `claude/fxe`
@@ -1575,6 +1653,10 @@ derived heavy list with the score behind each id; `manual?` = the view's `manual
 
 #### The view's shape (tiers)
 
+The view carries exactly the keys `catalog.schema.json` requires of `tiers_output`, no key more and none fewer.
+
+Legend: `shape?` = `exactly the schema's required keys` when the view's top-level keys equal the `required` set of `tiers_output`; else what the cell says; `state` = the store when the view is read (`a derivation at T0` = a good refresh's derivation held; `empty store` = no OpenRouter snapshot and no derivation, and the view then answers with `derived_at` null and no rails).
+
 | description | state | shape? |
 |---|---|---|
 | the view's shape is the schema's | a derivation at T0 | exactly the schema's required keys |
@@ -1584,8 +1666,8 @@ derived heavy list with the score behind each id; `manual?` = the view's `manual
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: no price for the subscription rail | the `anthropic` and `codex` rails | score ascending as the cost proxy | a subscription's marginal cost per model is not a per-token price and the subscription's fee buys no listed allowance to divide (the Go rail's derivation needs one); the gateway has no ledger for it (the cost ledger is a gap on [GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit)) |
-| ⚑ gap: coding / agentic unused | `tiers.score: coding` | loads and derives — but most new rows carry null there (the ruling) | AA's task indices have no coverage on the newest models; revisit when they do. Since the 2026-11-08 pull the hole runs both ways: a previous-generation row carries `coding` / `agentic` and no `intelligence`, and so tiers nowhere (8 benched candidates, the ruling) — no single axis covers every benched row, and nothing combines them |
+| ⚑ gap: a list dollar is not a window dollar | the `anthropic` and `codex` rails | ordered at the list price | the vendor's window burns faster per list dollar on some models (the design's F5: Fable about 1.6–1.9× Opus); no per-model multiplier is built — the seat measures it from a week of usage-scope readings (#2977) |
+| ⚑ gap: coding / agentic unused | `tiers.score: coding`, or a role's `score: coding` | loads and derives over no value: the feed gives `coding` and `agentic` on none of its rows | Artificial Analysis retired its Coding and Agentic indices (null on all 274 rows of the feed's answer of 2026-12-23). The axis that measures code is `coding_agent` ([§The coding-agent axis](#the-coding-agent-axis)). It scores only rows measured in the cell's harness: 36 of the 269 benched ids carry a coding-agent score, and one of them (`z-ai/glm-5.3`) is measured in `OpenCode`. So no single axis covers every benched row, and nothing combines them. |
 | ⚑ gap: a Go-only id spelling joins nothing | `gemini-4-argon-contributor`, `muse-spark-1.3-contributor`, `hy3`, `hy4-preview`, `qwen3.8-flash`, `space-bunny` | unbenched (9 of 29 listed Go models) | the vendor's `-contributor` / `-preview` suffixes and bare family ids have no AA spelling; a per-id alias would be a table, which the ruling forbids |
 | ⚑ gap: the strike overhead is unmeasured | a failed ride | `tiers.cost.strike_overhead_usd` 0: the order is price over clean rate | the reviewer round + the coordinator re-entry a failed ride costs ride the subscription (no per-token price) — the term has a home and no measurement |
 
@@ -1627,8 +1709,7 @@ per clean ride and by price alone), `clean-rate` (the measured rate flipped the 
 ⚖ `order` — the two twin cells cost exactly the same per clean ride, so the role's rail order
 decides and the answer says so (unverified — expected: no row drives an exact tie; the sixth value
 of `RAIL_CHOICE_REASONS`, enumerated by both `metrics.schema.json`'s `gateway_rail_choice_total.reason`
-and `sessions.schema.json`'s `rail_choice.reason`). A failed-over request bills the serving provider: its row names that
-provider, its outcome judges that cell
+and `sessions.schema.json`'s `rail_choice.reason`). A failed-over request bills the serving provider: the failed attempt keeps a request row of its own, naming the provider that failed and its status; the serving attempt's row names the serving provider, and the ride's outcome judges the serving cell
 ([§Failover](openai-chat.md#failover--before-the-first-byte-only) — the choice does not change it).
 
 **World: [`policy-default` · `openrouter-endpoints`](../worlds/README.md#the-openrouter-endpoints-world)**
@@ -1653,14 +1734,14 @@ M and MG are twins. Go's promise $0.075/M vs deepinfra's $0.42/M, both at the pr
 #### The rail choice
 
 Legend: `arrange` = the standing before the admission (`the Go window near its share` = a worker
-ride on opencode drew in 30M / out 3.2M at T0: $12.84 ≥ 0.80 × $16; `six judged Go rides on MG, one
+ride on opencode drew in 30M / out 3.2M at T0, a peak hour: 30 × $0.15 × 2 + 3.2 × $0.60 × 2 = $9.00 + $3.84 = $12.84 ≥ the 5h window's threshold 0.80 × its share $16 (20 % of MG's $80 `go` monthly limit) — the window holds the Go cell; `six judged Go rides on MG, one
 clean` = rate ⅙: $0.075 ÷ 0.1667 = $0.45/M per clean ride, past deepinfra's $0.42; `the snapshot
 trimmed to the ineligible endpoints` = `openrouter-endpoints-ineligible`; `every cell of M candidate`
-= the production state of 2026-10-20); `tier` = the worker's tier (`standard` names MG and
+= every endpoint cell of M still `candidate`: none has passed the entry canary (the production state of 2026-10-20)); `the task's earlier ride struck no-verdict on deepseek/deepseek-v4-flash` = the task already carries a strike on `deepseek/deepseek-v4-flash`, the model beside M on the openrouter rail's light list, and the walk skips a model the task struck; `tier` = the worker's tier (`standard` names MG and
 `deepseek/deepseek-v4-flash` — no twin); `rail_choice?` = the answer's `{rail} over {over}:
 {reason}` (`null` = no twin; `none` = a defer); `counted?` = the `gateway_rail_choice_total{model=M,…}`
-series after (`none` = no series); `rail?` / `model?` = the answer's (`none` = a defer); `reason?` / `retry_after_s?` = the defer's `reason` and
-`retry_after_s` (`—` = a dispatch, which carries neither).
+series after (`none` = no series); `reason?` / `retry_after_s?` = the defer's `reason` and
+`retry_after_s` (`—` = a dispatch, which carries neither); an openrouter model the snapshot covers with no eligible endpoint defers `no-eligible-provider`, `retry_after_s` = the policy's `defer_retry_s` (60) — sooner than the Go 5h window's lift, and a walk that finds every cell held defers with the hold that lifts first; `decision?` / `rail?` / `model?` = the answer's `decision`, `rail`, `model` (`none` = a defer, which carries no rail or model); the worker's rail order = `opencode`, then `openrouter` (`policy-default`'s `roles.worker.rails`).
 
 | description | arrange | tier | decision? | rail? | model? | rail_choice? | counted? | reason? | retry_after_s? |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1674,7 +1755,7 @@ series after (`none` = no series); `rail?` / `model?` = the answer's (`none` = a
 
 #### The choice survives a failover
 
-Legend: `request_rows?` = the session's request rows as `provider status`; `rides?` = the view's
+Legend: as [§The rail choice](#the-rail-choice); `request_rows?` = the session's request rows as `provider status`; `rides?` = the view's
 `rides` of the two cells as `clean / judged`.
 
 | description | arrange | decision? | rail? | rail_choice? | request_rows? | rides? |
@@ -1686,7 +1767,7 @@ Legend: `request_rows?` = the session's request rows as `provider status`; `ride
 ⚖ An admission that carries `prefer: strongest`
 ([GW-SESSIONS-ADMIT §The preferred end of the list](sessions.md#the-preferred-end-of-the-list))
 makes no rail choice: the choice puts the CHEAPER twin first, and that body asked for the other end
-of the list. The role's rail order stands, each rail's list is walked from its end, `rail_choice` is
+of the list. The role's rail order stands, each rail's list is walked strongest first ([GW-SESSIONS-ADMIT §The preferred end of the list](sessions.md#the-preferred-end-of-the-list); this world's lists carry no score, so from their end), `rail_choice` is
 `null` and `gateway_rail_choice_total` counts nothing. Legend: as [§The rail choice](#the-rail-choice);
 `prefer` = the body's, `(policy)` when it carries none.
 

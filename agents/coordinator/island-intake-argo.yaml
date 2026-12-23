@@ -51,7 +51,8 @@
 #                ruled and re-presents tomorrow; a re-read ruled `unchanged` writes nothing to GitHub,
 #                so its receipt line is the only thing that keeps it from being re-read daily.
 #   capacity   = INTAKE_DAILY_MAX apply sittings per UTC day (the responder's daily-cap shape) + the
-#                subscription-capacity semaphore on the LEAF (FU-198 — the retry wrapper holds no slot)
+#                subscription-capacity semaphore on the LEAF (FU-198 — the retry wrapper holds no slot;
+#                the sitting mutex is `intake-locked`'s, taken per attempt before the leaf queues for it)
 #                + the leaf's activeDeadline (one sitting) inside the workflow's (the walk). The model is the goal-decompose class (authoring, not checking —
 #                coordinator-scan.sh's ruling for the same work one level later); it is not served on
 #                the Go rail, so a Go-only window defers to the retry.
@@ -162,7 +163,7 @@ spec:
   # Allow, not Forbid: `Forbid` skips a tick while a run is live, and nothing ends an hourly run (one
   # retried sitting is hours) before 05:00Z — the day's full walk would be skipped for every island,
   # unalerted for two days. Every tick starts; what must not overlap is two SITTINGS, and the mutex
-  # on the `intake` leaf holds that across runs (a hand-submitted run included).
+  # on `intake-locked` holds that across runs (a hand-submitted run included).
   concurrencyPolicy: Allow
   startingDeadlineSeconds: 3600
   workflowSpec:
@@ -170,14 +171,14 @@ spec:
     # THE WALK's deadline (homelab#3579): 23 h, so a full walk has ended before the next one starts;
     # no tick is ever skipped (`concurrencyPolicy: Allow`, above). One SITTING's deadline is the `intake` leaf's own
     # (14400 s, below). The walk is sequential, so 82800 s holds every island's bootstrap (≤ 600 s
-    # each) plus five sittings at the leaf's full 14400 s, less what its leaves wait on the sitting mutex
+    # each) plus five sittings at the leaf's full 14400 s, less what its islands wait on the sitting mutex
     # behind an hourly run's sitting; an island the walk does not reach is read
     # by the next run (no receipt line → its inputs re-present), and one that is not reached for two
     # days fires IslandIntakeStale with its own `island` label.
     activeDeadlineSeconds: 82800
     # One pod of this workflow at a time: the sittings run in sequence (the subscription rail latched
     # for 3.5 h on three concurrent heavy sessions, 2026-11-14); across workflows — an hourly run
-    # beside the full walk — the `intake` leaf's mutex holds the same. Workflow-level on purpose — a
+    # beside the full walk — the `intake-locked` mutex holds the same. Workflow-level on purpose — a
     # template-level `parallelism` does not count the pods of the steps templates it invokes.
     parallelism: 1
     ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
@@ -299,7 +300,10 @@ spec:
               rm -rf /work/homelab
               [ -n "${GH_TOKEN:-}" ] || { echo "island-intake: GH_TOKEN is empty — Secret intake-git (the homelab-intake App) absent or unsynced; no other identity is used (the experiment read)"; exit 1; }
               _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-              git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "island-intake: clone failed (the experiment read)"; exit 1; }
+              # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+              export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+              _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+              _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "island-intake: clone failed (the experiment read)"; exit 1; }
               cd /work/homelab || exit 1
               timeout 540 devbox install --config islands/intake || { echo "island-intake: the island's devbox did not install (islands/intake/devbox.json)"; exit 1; }
               cat > /tmp/experiment-read-launch.sh <<'LAUNCH'
@@ -346,9 +350,12 @@ spec:
             # The tick this run was started for: a scheduled run carries the schedule's own instant
             # (`…T<HH>:00:00Z`), a hand-submitted one the submit time (not on the hour, or with an offset).
             - { name: SCHEDULED, value: "{{workflow.scheduledTime}}" }
-            # A scheduled tick at any other hour walks only these islands (space-separated).
+            # A scheduled tick at any other hour walks only these islands (space-separated). Platform
+            # islands only — a stack island is never named here (the header's islands note). Widened
+            # from scan alone to spend an unused subscription week: the other islands' inputs waited
+            # up to a day for the 05:00Z walk; a tick with no input starts no session.
             - { name: INTAKE_FULL_WALK_HOUR, value: "05" }
-            - { name: INTAKE_HOURLY_ISLANDS, value: "scan" }
+            - { name: INTAKE_HOURLY_ISLANDS, value: "scan gateway agent-loop launch retro intake" }
             - name: GH_TOKEN
               valueFrom: { secretKeyRef: { name: intake-git, key: GH_TOKEN, optional: true } }
             - { name: PUSHGATEWAY, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
@@ -392,15 +399,16 @@ spec:
           resources:
             requests: { cpu: "50m", memory: "128Mi" }
             limits: { memory: "512Mi" }
-      # THE RETRY WRAPPER — no semaphore here; every attempt is a fresh `intake` node that acquires
-      # and releases the slot (FU-198, the dig's and the responder's split). One invocation per island.
+      # THE RETRY WRAPPER — no lock here; every attempt is a fresh `intake-locked` node that takes the
+      # sitting mutex, then its `intake` leaf the slot, and releases both before the backoff (FU-198,
+      # the dig's and the responder's split). One invocation per island.
       - name: intake-retry
         inputs:
           parameters:
             - { name: island }
         steps:
-          - - name: intake
-              template: intake
+          - - name: sitting
+              template: intake-locked
               arguments:
                 parameters:
                   - { name: island, value: "{{inputs.parameters.island}}" }
@@ -408,6 +416,25 @@ spec:
           limit: "3"
           retryPolicy: OnFailure
           backoff: { duration: "30m", factor: "2" }
+      # THE SITTING MUTEX — one attempt: the mutex FIRST, and only then does the leaf queue for the
+      # semaphore. On the leaf, a mutex-waiting leaf headed the claude semaphore queue and starved
+      # review-* (#4838 fan-out: 6–7 leaves per hourly run; 17 of 21 reviews waited > 15 min with 14/15
+      # slots free). Not on `intake-retry`: Argo takes a steps template's lock on its Retry node, so it
+      # would be held through the 30/60/120 m backoff and stall every other island. No retry here.
+      - name: intake-locked
+        inputs:
+          parameters:
+            - { name: island }
+        # one sitting at a time across every run of this CronWorkflow (ticks overlap: Allow)
+        synchronization:
+          mutexes:
+            - name: island-intake-sitting
+        steps:
+          - - name: intake
+              template: intake
+              arguments:
+                parameters:
+                  - { name: island, value: "{{inputs.parameters.island}}" }
       - name: intake
         inputs:
           parameters:
@@ -420,12 +447,10 @@ spec:
         # RUN_DEADLINE_S (= this, 14400) so the pod is never killed mid-review. A real unit lens explored
         # past 600 s and wrote nothing, twice (in-cluster dry-run 2026-11-15)
         activeDeadlineSeconds: 14400
+        # the sitting mutex is `intake-locked`'s (above) — held before this slot is asked for
         synchronization:
           semaphores:
             - configMapKeyRef: { name: subscription-capacity, key: claude }
-          # one sitting at a time across every run of this CronWorkflow (ticks overlap: Allow)
-          mutexes:
-            - name: island-intake-sitting
         # Live pages (ADR-171, docs/live-pages.md): the rendered pages (argocd/resources/live-pages/)
         # synced every 60 s into /work/homelab/live/, so the sitting's grep finds each requirement's
         # live numbers beside its template. Anonymous read of the Garage web endpoint — this pod
@@ -503,8 +528,10 @@ spec:
             - { name: ISLAND, value: "{{inputs.parameters.island}}" }
             - { name: REVIEW, value: "{{workflow.parameters.review}}" }
             # 6 since the hourly ticks (the edge note in the header): a slice is a sitting (~50 min) plus
-            # its ride (35–80 min), so an island on the hourly list can use about that many a day.
-            - { name: INTAKE_DAILY_MAX, value: "6" }
+            # its ride (35–80 min), so an island on the hourly list can use about that many a day. 12: scan
+            # met 6 by mid-morning on 4 of 8 days with input still waiting. The mutex (one sitting at a
+            # time, ~50 min) bounds the day's total across islands at ~24 regardless.
+            - { name: INTAKE_DAILY_MAX, value: "12" }
             # The pile's waits: re-read once the wait is this old, and the same wait at most this often.
             - { name: INTAKE_REREAD_AGE_D, value: "3" }
             - { name: INTAKE_REREAD_EVERY_D, value: "7" }
@@ -600,7 +627,10 @@ spec:
               rm -rf /work/homelab
               [ -n "${GH_TOKEN:-}" ] || _dead "GH_TOKEN is empty — Secret intake-git (the homelab-intake App) absent or unsynced; no other identity is used"
               _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-              git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || _dead "clone failed"
+              # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+              export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+              _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+              _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || _dead "clone failed"
               cd /work/homelab || _dead "clone failed (no /work/homelab)"
               # The image seeds claude's trust for a worker's /work/repo and its entrypoint re-seeds it for the
               # real workdir; that entrypoint does not run here, so this is its line, for this clone.

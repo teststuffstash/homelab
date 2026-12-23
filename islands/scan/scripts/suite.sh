@@ -7,10 +7,10 @@ echo "== scan island ci: $(pwd)"
 export UV_PYTHON_PREFERENCE="${UV_PYTHON_PREFERENCE:-only-system}"
 
 echo "== uv sync --frozen"
-uv sync --frozen --quiet
+bash ../../scripts/uv-sync-retry.sh --frozen --quiet   # one retry on the shared-cache lock race
 
 echo "== ruff check"
-uv run --frozen ruff check src tests scripts
+uv run --frozen --no-sync ruff check src tests scripts
 
 echo "== pytest"
-uv run --frozen pytest -q -n 4
+uv run --frozen --no-sync pytest -q -n 4

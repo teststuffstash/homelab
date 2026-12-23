@@ -179,15 +179,47 @@ class World:
         parent[path[-1]] = copy.deepcopy(value)  # type: ignore[index]
         return self
 
-    def add(self, file: str, list_path: Path_, copy_of: int, changes: dict[Path_, object] | None = None) -> World:
-        """Append a copy of a recorded element of the same list, then apply value overrides to the copy."""
+    def add(
+        self,
+        file: str,
+        list_path: Path_,
+        copy_of: int,
+        changes: dict[Path_, object] | None = None,
+        *,
+        source: str | None = None,
+        front: bool = False,
+    ) -> World:
+        """Append a copy of a recorded element of the same list, then apply value overrides to the copy.
+
+        `source` names the answer file of the same read of another item of the world (as `worlds/README.md` allows, where the
+        world records a list empty): the element copied is `copy_of` of the list at `list_path` in that file, as this case has overridden it.
+        The list in `file` may be the whole answer (`list_path` `()`) and may be recorded empty.
+        `front` puts the copy in front of the recorded elements instead of after them (a list a page long before the recorded ones)."""
         data = self._answer(file)
         items = _walk(data, list_path, file)
         if not isinstance(items, list):
             raise OverrideRefused(f"{file}:{list(list_path)} is not a list")
-        items.append(copy.deepcopy(_walk(items, (copy_of,), file)))
+        if source is None:
+            origin = items
+        else:
+            origin = _walk(self._answer(source), list_path, source)
+            if not isinstance(origin, list):
+                raise OverrideRefused(f"{source}:{list(list_path)} is not a list")
+        at = 0 if front else len(items)
+        items.insert(at, copy.deepcopy(_walk(origin, (copy_of,), source or file)))
         for sub, value in (changes or {}).items():
-            self.set(file, (*list_path, len(items) - 1, *sub), value)
+            self.set(file, (*list_path, at, *sub), value)
+        return self
+
+    def copy_read(self, source: str, argv: Sequence[str], file: str, changes: dict[Path_, object] | None = None) -> World:
+        """Serve one more read, `argv`, from `file`: a copy of the recorded answer `source` with value overrides applied
+        (worlds/README.md: a read made once for each branch, which the world records for one)."""
+        if file in self._answers or self._path(file).exists() or any(r["file"] == file for r in self.provenance.get("reads", [])):
+            raise OverrideRefused(f"{self.name}: {file} is already an answer file")
+        self._answers[file] = copy.deepcopy(self._answer(source))
+        for sub, value in (changes or {}).items():
+            self.set(file, sub, value)
+        self.provenance = {**self.provenance, "reads": [*self.provenance.get("reads", []), {"argv": list(argv), "file": file, "auth": "token"}]}
         return self
 
     def fault(

@@ -6,24 +6,30 @@ Reads `unit <unit> <base>` lines on standard input and prints each one unchanged
 unit whose footprint lands on the pin-only GUARDED set, is operator-lane, or lands on the GOVERNANCE set — the
 `hold structural <reason> <owner/repo>#<n>` line that replaces it. Overlap is `fp_conflict_strict` and the
 classification is `classify_touches_repo`, both of `agents/footprint.sh`, run in bash. Writes nothing to GitHub.
-Built for `teststuffstash/homelab` only. An unreadable read: nothing on standard output, `UNREADABLE: ` on
-standard error, exit 4.
+For another repository only the guarded set is tested: the `GUARD_SET:` line of its `.github/workflows/ci.yaml`,
+read through the contents API once, and only when a `queued-dispatch` unit is on standard input. An unreadable read:
+nothing on standard output, `UNREADABLE: ` on standard error, exit 4.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from ... import gh
 from ...strict import lacking
 from ..snapshot import read_or_exit
 from .footprint import CLAUSE, UNIT_ISSUE_SHAPE, footprint_of, footprint_script, unreadable
 
 HOMELAB = "teststuffstash/homelab"
+REMOTE_CI = ".github/workflows/ci.yaml"
 
 
 def unescape(part: str) -> str:
@@ -50,6 +56,29 @@ def guarded_set(root: Path) -> list[str] | None:
     if inner is None:
         return None
     return [p for p in (unescape(x) for x in inner.split("|")) if p] or None
+
+
+def remote_guarded_set(repo: str) -> list[str] | None:
+    """The paths of the first `GUARD_SET:` line of the repository's `ci.yaml`, read through the contents API.
+
+    [] when nothing is declared (no such line, a line with no path, or the file is missing: HTTP 404); None when the read fails
+    otherwise or answers something that is not a file's content.
+    """
+    r = gh.run("api", f"repos/{repo}/contents/{REMOTE_CI}")
+    if r.returncode:
+        return [] if "(HTTP 404)" in r.stderr else None
+    try:
+        answer = json.loads(r.stdout)
+        if not isinstance(answer, dict) or answer.get("type") != "file" or answer.get("encoding") != "base64":
+            return None
+        text = base64.b64decode(answer["content"]).decode("utf-8")
+    except (ValueError, KeyError, TypeError, binascii.Error):
+        return None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("GUARD_SET:"):
+            return stripped.removeprefix("GUARD_SET:").split()
+    return []
 
 
 def governance_set(root: Path) -> list[str] | None:
@@ -104,14 +133,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.holds.structural")
     ap.add_argument("repo")
     repo = ap.parse_args(argv).repo
-    if repo != HOMELAB:
-        raise unreadable(repo, f"the structural hold is built for {HOMELAB} only")
+    remote = repo != HOMELAB
     snapshot = read_or_exit(repo)
     by_number = {i["number"]: i for i in snapshot.issues}
     lines = sys.stdin.read().splitlines()
     fp_sh = footprint_script()
     root = fp_sh.parent.parent
-    guarded, governance = guarded_set(root), governance_set(root)
+    guarded, governance = (None, None) if remote else (guarded_set(root), governance_set(root))
+    read_remote = False
     out: list[str] = []
     for raw in lines:
         parts = raw.split(" ")
@@ -123,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         if not found:
             raise unreadable(repo, f"the unit {parts[1]!r} names no issue-<n>")
         n = int(found[1])
+        if remote and not read_remote:
+            guarded, read_remote = remote_guarded_set(repo), True
         issue = by_number.get(n)
         if issue is None:
             out.append(raw)
@@ -134,6 +165,9 @@ def main(argv: list[str] | None = None) -> int:
         ref = f"{repo}#{n}"
         if guarded is None:
             out.append(f"hold structural guarded-set-unreadable {ref}")
+        elif remote:
+            g = overlapping(repo, fp_sh, footprint, guarded)
+            out.append(f"hold structural pin-only-guarded {ref} guarded={','.join(g)}" if g else raw)
         elif governance is None:
             out.append(f"hold structural governance-set-unreadable {ref}")
         elif g := overlapping(repo, fp_sh, footprint, guarded):

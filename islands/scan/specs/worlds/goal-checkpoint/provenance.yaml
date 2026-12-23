@@ -26,9 +26,44 @@ reads:
   - argv: ["api", "repos/teststuffstash/homelab/issues/3270/comments?per_page=100"]
     file: "api.issues.3270.comments@per_page=100.json"
     auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3270/files?per_page=100&page=1"]
+    file: "api.pulls.3270.files@per_page=100&page=1.json"
+    auth: "token"
+    recorded_at: "2026-12-22T19:46:01Z"
+    recorder_commit: "bff76a4a5875ed7e2c7a547c2d43239640b38d7b"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/2c9b66f3a1925d96de3a8823e93e04d83443d752/check-runs?per_page=100"]
+    file: "api.commits.2c9b66f3a1925d96de3a8823e93e04d83443d752.check-runs@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T19:46:02Z"
+    recorder_commit: "bff76a4a5875ed7e2c7a547c2d43239640b38d7b"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3119"]
+    file: "api.issues.3119.json"
+    auth: "token"
+    recorded_at: "2026-12-22T21:45:47Z"
+    recorder_commit: "ce61bd0e5ee781afe97bcfa1cb5df487ae56538f"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3118/sub_issues"]
+    file: "api.issues.3118.sub_issues.json"
+    auth: "token"
+    recorded_at: "2026-12-22T21:45:49Z"
+    recorder_commit: "ce61bd0e5ee781afe97bcfa1cb5df487ae56538f"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/2c9b66f3a1925d96de3a8823e93e04d83443d752/status"]
+    file: "api.commits.2c9b66f3a1925d96de3a8823e93e04d83443d752.status.json"
+    auth: "token"
+    recorded_at: "2026-12-22T23:48:26Z"
+    recorder_commit: "02c9ebabb0c3e3de6f7871570b67e5cbab5fce96"
 writes:
   - op: "create-comment"
     method: "POST"
     path: "repos/teststuffstash/homelab/issues/{issue_number}/comments"
     operation_id: "issues/create-comment"
+    statuses: ["201", "403"]
+  - op: "create-issue"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues"
+    operation_id: "issues/create"
+    statuses: ["201"]
+  - op: "add-sub-issue"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/sub_issues"
+    operation_id: "issues/add-sub-issue"
     statuses: ["201", "403"]

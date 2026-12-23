@@ -11,7 +11,19 @@ import pytest
 
 from ._codex_world import fresh_report
 from ._rows import DASH, POLICY, body_of, enter_world, expect, inputs
-from .conftest import attach_json, check, err, given, open_session, quiet, rule, then, when
+from .conftest import (
+    arrange_derivation,
+    attach_json,
+    check,
+    err,
+    given,
+    open_session,
+    quiet,
+    rule,
+    then,
+    when,
+)
+from .test_sessions_capacity import _rate
 
 pytestmark = rule("GW-SESSIONS-ADMIT")
 
@@ -247,6 +259,136 @@ async def test_the_preferred_end_of_the_list(codex_app, codex_gw, clock, world, 
     doc = r.json()
     expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model)
     shape(doc)
+
+
+# -- the strongest is the highest score (world policy-codex; the anthropic heavy derivation is arranged by the row) --
+def _derivation(cell: str) -> list[tuple[str, float | None]]:
+    """`claude/sonnet 59, claude/opus 65, claude/fable no score` → [(id, score | None)] in the derived list's order."""
+    out: list[tuple[str, float | None]] = []
+    for part in cell.split(", "):
+        mid, _, score = part.rpartition(" ")
+        if score == "score":  # "no score"
+            mid = mid.removesuffix(" no")
+            out.append((mid, None))
+        else:
+            out.append((mid, float(score)))
+    return out
+
+
+HIGHEST = [
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/sonnet 59, claude/opus 65, claude/fable 62", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/opus", id="strongest takes the highest score, not the list's end ⚖"),
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/haiku 40, claude/fable 62, claude/opus 65, claude/sonnet 59", "0/0/0",
+                 "harness-gave-up on (anthropic, claude/opus)", "dispatch", "anthropic", "claude/fable",
+                 id="the highest score struck: the next score down, not the list's head or its end ⚖"),
+    pytest.param("policy-codex", "reviewer", "heavy", "cheapest", "claude/sonnet 59, claude/opus 65, claude/fable 62", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/sonnet", id="cheapest still takes the head"),
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/sonnet 59, claude/opus 65, claude/fable 65", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/fable", id="equal scores keep the list's order from its end ⚖"),
+    pytest.param("policy-codex", "reviewer", "heavy", "strongest", "claude/sonnet 59, claude/opus 65, claude/fable no score", "0/0/0", DASH,
+                 "dispatch", "anthropic", "claude/opus", id="an id with no score is walked after every scored one ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "tier", "prefer", "derivation", "active", "strikes",
+                          "expected_decision", "expected_rail", "expected_model"), HIGHEST)
+async def test_the_strongest_is_the_highest_score(codex_app, codex_gw, clock, world, role, tier, prefer, derivation, active, strikes,
+                                                  expected_decision, expected_rail, expected_model):
+    enter_world(world)
+    inputs(role=role, tier=tier, prefer=prefer, derivation=derivation, active=active, strikes=strikes)
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    arrange_derivation("anthropic", tier, _derivation(derivation))
+    asked = {"stack": "platform", "task": REVIEW_TASK, **body_of(role=role, tier=tier, prefer=prefer)}
+    with given(f"strikes = {strikes}"):
+        if strikes != DASH:  # attempt 1, admitted with the same preference, ends harness-gave-up (cell scope)
+            with quiet():
+                first = await open_session(codex_gw, **asked)
+                o = await codex_gw.post(f"/sessions/{first['session']['id']}/outcome", json={"class": "harness-gave-up"})
+                await codex_gw.delete(f"/sessions/{first['session']['id']}")
+            attach_json(f"arranged strike: harness-gave-up on ({first['rail']}, {first['model']})", o.json())
+            assert (first["rail"], first["model"]) == ("anthropic", "claude/opus"), first
+    body = {**asked, **({"attempt": 2} if strikes != DASH else {})}
+    with when(f"POST /sessions {body}"):
+        r = await codex_gw.post("/sessions", json=body)
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model)
+    shape(doc)
+
+
+# -- a role's score axis (world policy-codex; the anthropic heavy derivations of both axes are arranged by the row) --
+def _derivations(cell: str) -> dict[str | None, list[tuple[str, float | None]]]:
+    """`intelligence: a 59, b 65 · coding_agent: b 55, c 58 · no coding_agent list` → {axis | None (the block's): [(id, score)]}."""
+    out: dict[str | None, list[tuple[str, float | None]]] = {}
+    for part in cell.split(" · "):
+        if part.startswith("no "):
+            continue
+        axis, _, ids = part.partition(": ")
+        out[None if axis == "intelligence" else axis] = _derivation(ids)
+    return out
+
+
+AXIS_WALK = [
+    pytest.param("policy-codex", "reviewer", DASH, "heavy", POLICY, "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/sonnet", id="a role with no axis walks the block axis's list ⚖"),
+    pytest.param("policy-codex", "reviewer", "coding_agent", "heavy", POLICY, "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/opus", id="a role naming an axis walks that axis's list ⚖"),
+    pytest.param("policy-codex", "reviewer", "coding_agent", "heavy", "strongest", "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/fable", id="strongest orders by the role's axis ⚖"),
+    pytest.param("policy-codex", "reviewer", DASH, "heavy", "strongest", "intelligence: claude/sonnet 59, claude/opus 65 · coding_agent: claude/opus 55, claude/fable 58",
+                 "dispatch", "anthropic", "claude/opus", id="strongest with no axis orders by the block's ⚖"),
+    pytest.param("policy-codex", "reviewer", "coding_agent", "heavy", POLICY, "intelligence: claude/sonnet 59, claude/opus 65 · no coding_agent list",
+                 "dispatch", "anthropic", "claude/sonnet", id="the role's axis not derived yet: the block axis's list is walked ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "role_score", "tier", "prefer", "derivation", "expected_decision", "expected_rail", "expected_model"), AXIS_WALK)
+async def test_a_roles_score_axis(codex_app, codex_gw, codex_policy, clock, world, role, role_score, tier, prefer, derivation,
+                                  expected_decision, expected_rail, expected_model):
+    import dataclasses
+
+    enter_world(world)
+    inputs(role=role, role_score=role_score, tier=tier, prefer=prefer, derivation=derivation)
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, "0/0/0", CODEX_RAILS)
+    if role_score != DASH:
+        codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], score=role_score)
+    for axis, scored in _derivations(derivation).items():
+        arrange_derivation("anthropic", tier, scored, axis)
+    asked = {"stack": "platform", "task": REVIEW_TASK, **body_of(role=role, tier=tier, prefer=prefer)}
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model)
+    shape(doc)
+
+
+AXIS_LOAD = [
+    pytest.param("policy-codex", "coding_agent", "loads; the loaded policy's roles.reviewer.score = coding_agent", id="a role's axis loads"),
+    pytest.param("policy-codex", "vibes", "PolicyError, naming roles.reviewer.score", id="a role's axis that is not an axis refuses the load ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role_score", "expected_load"), AXIS_LOAD)
+def test_a_roles_score_axis_load(world, role_score, expected_load):
+    import json
+
+    from agent_gateway.config import Policy, PolicyError
+
+    from ._codex_world import CODEX_POLICY
+
+    enter_world(world)
+    inputs(role_score=role_score)
+    doc = json.loads(CODEX_POLICY.read_text(encoding="utf-8"))
+    doc["roles"]["reviewer"]["score"] = role_score
+    with when(f"Policy.from_dict loads the world's policy with roles.reviewer.score = {role_score}"):
+        try:
+            actual = f"loads; the loaded policy's roles.reviewer.score = {Policy.from_dict(doc).roles['reviewer'].score}"
+        except PolicyError as e:
+            actual = "PolicyError, naming roles.reviewer.score" if "roles.reviewer.score" in str(e) else f"PolicyError: {e}"
+    expect({"load": actual}, load=expected_load)
 
 
 # `body` cell → the request: a well-formed body with the named keys set.
@@ -599,4 +741,199 @@ def test_the_policy_without_the_priced_lists(policy, expected_load):
             actual = "ok"
         except PolicyError as e:
             actual = "refused, naming rails.anthropic.models" if "rails.anthropic.models" in str(e) else f"refused: {e}"
+    expect({"load": actual}, load=expected_load)
+
+
+# ── A caller's stopgap first model (world policy-codex, plus the block the row adds) ─────────────────────────────
+STOP_SPECS = "system:serviceaccount:agent-coordinator:agent-coordinator"  # the fixture world's specs reviewer
+STOP_LOOP = "system:serviceaccount:platform-agents:agentstack-loop"  # the fixture world's platform loop
+STOP_UNLISTED = "system:serviceaccount:platform-agents:default"  # a ServiceAccount the policy does not list
+STOP_CALLERS = {  # the `presented` cell → (the identity, its fixture token)
+    "the specs reviewer": (STOP_SPECS, "fake-caller-token-specs-reviewer"),
+    "the platform loop": (STOP_LOOP, "fake-caller-token-platform-loop"),
+}
+STOP_BLOCKS = {  # the `stopgap` cell → the block the row adds to the world's policy
+    "none": None,
+    "the specs reviewer → claude/fable": {STOP_SPECS: "claude/fable"},
+    "the specs reviewer → claude/haiku": {STOP_SPECS: "claude/haiku"},
+}
+DERIVED = "claude/sonnet 59, claude/opus 65, claude/fable 62"
+FABLE_ONLY_STRUCK = "harness-gave-up on (anthropic, claude/fable)"
+SCOPE_CLAIM = re.compile(r"claude/fable: claims (\w) at ([\d.]+)(, at_limit)?")
+
+
+@pytest.fixture
+async def stopgap_world(settings, secrets, store, codex_transport, clock, codex_store, exchange, reviews):
+    """`await stopgap_world(block)` → (app, client): the `policy-codex` world with the row's `stopgap_first_model` block, the
+    fixture callers' tokens reviewable."""
+    import dataclasses
+    import json
+    from contextlib import AsyncExitStack
+
+    import httpx
+
+    from agent_gateway.app import create_app
+    from agent_gateway.codex import CodexBackend
+    from agent_gateway.config import Policy
+    from agent_gateway.pull import Review
+
+    from ._codex_world import CODEX_BASE, CODEX_POLICY
+    from .conftest import ObservedAsyncClient
+
+    stack = AsyncExitStack()
+
+    async def build(block):
+        doc = json.loads(CODEX_POLICY.read_text(encoding="utf-8"))
+        if block is not None:
+            doc["stopgap_first_model"] = block
+        for ident, token in STOP_CALLERS.values():
+            reviews.tokens[token] = Review(True, ident, ("agent-gateway",), {})
+        client = httpx.AsyncClient(transport=codex_transport)
+        s = dataclasses.replace(settings, upstreams={**settings.upstreams, "codex": CODEX_BASE})
+        app = create_app(s, policy=Policy.from_dict(doc), source=secrets, store=store, client=client, clock=clock,
+                         reviewer=reviews, codex_backend=CodexBackend(codex_store, exchange))
+        stack.push_async_callback(client.aclose)
+        gw = await stack.enter_async_context(ObservedAsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gw"))
+        return app, gw
+
+    yield build
+    await stack.aclose()
+
+
+STOPGAP = [
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "strongest", "the specs reviewer → claude/fable", DERIVED,
+                 "0/0/0", DASH, DASH, "dispatch", "anthropic", "claude/fable",
+                 id="the caller's stopgap model is walked first, over the highest score ⚖"),
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "strongest", "none", DERIVED,
+                 "0/0/0", DASH, DASH, "dispatch", "anthropic", "claude/opus",
+                 id="no block: the highest score, as before"),
+    pytest.param("policy-codex", "the specs reviewer", "worker", "heavy", "strongest", "the specs reviewer → claude/fable", DERIVED,
+                 "0/3/2", DASH, DASH, "dispatch", "anthropic", "claude/fable",
+                 id="the block's caller gets the stopgap model in any role it asks as ⚖"),
+    pytest.param("policy-codex", "the platform loop", "worker", "heavy", "strongest", "the specs reviewer → claude/fable", DERIVED,
+                 "0/3/2", DASH, DASH, "dispatch", "anthropic", "claude/opus",
+                 id="another caller asking as the same role is not moved ⚖"),
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "strongest", "the specs reviewer → claude/fable", DERIVED,
+                 "0/0/0", FABLE_ONLY_STRUCK, DASH, "dispatch", "anthropic", "claude/opus",
+                 id="the stopgap model struck: the next in the preference's order ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "the specs reviewer", "reviewer", "heavy", "strongest",
+                 "the specs reviewer → claude/fable", DERIVED, "0/0/0", DASH, "claude/fable: claims a at 0.50, at_limit",
+                 "dispatch", "anthropic", "claude/opus",
+                 id="the stopgap model held by its usage scope: the next in the preference's order ⚖"),
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "strongest", "the specs reviewer → claude/fable", DERIVED,
+                 "5/0/0", DASH, DASH, "dispatch", "opencode", "opencode-go/claude-haiku-5-5",
+                 id="the stopgap's rail is full: the role's next rail, as before"),
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "strongest", "the specs reviewer → claude/haiku", DERIVED,
+                 "0/0/0", DASH, DASH, "dispatch", "anthropic", "claude/opus",
+                 id="a stopgap model the tier's list does not hold is not added ⚖"),
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "cheapest", "the specs reviewer → claude/fable", DERIVED,
+                 "0/0/0", DASH, DASH, "dispatch", "anthropic", "claude/fable",
+                 id="the stopgap leads under cheapest too ⚖"),
+    pytest.param("policy-codex", "the specs reviewer", "reviewer", "heavy", "cheapest", "the specs reviewer → claude/fable", DERIVED,
+                 "0/0/0", FABLE_ONLY_STRUCK, DASH, "dispatch", "anthropic", "claude/sonnet",
+                 id="the stopgap struck under cheapest: the list's head"),
+]
+
+
+@pytest.mark.parametrize(("world", "presented", "role", "tier", "prefer", "stopgap", "derivation", "active", "strikes", "arrange",
+                          "expected_decision", "expected_rail", "expected_model"), STOPGAP)
+async def test_a_callers_stopgap_first_model(stopgap_world, upstreams, clock, world, presented, role, tier, prefer, stopgap, derivation,
+                                             active, strikes, arrange, expected_decision, expected_rail, expected_model):
+    import json
+
+    enter_world(world)
+    inputs(presented=presented, role=role, tier=tier, prefer=prefer, stopgap=stopgap, derivation=derivation, active=active,
+           strikes=strikes, arrange=arrange)
+    app, gw = await stopgap_world(STOP_BLOCKS[stopgap])
+    await codex_ready(app, clock)
+    await fill_rails(gw, active, CODEX_RAILS)
+    arrange_derivation("anthropic", tier, _derivation(derivation))
+    auth = {"authorization": f"Bearer {STOP_CALLERS[presented][1]}"}
+    asked = {"stack": "platform", "task": REVIEW_TASK, **body_of(role=role, tier=tier, prefer=prefer)}
+
+    async def first_admission() -> dict:
+        with quiet():
+            r = await gw.post("/sessions", json=asked, headers=auth)
+        assert r.status_code == 200 and r.json()["decision"] == "dispatch", r.text
+        return r.json()
+
+    with given(f"strikes = {strikes}, arrange = {arrange}"):
+        if strikes != DASH:  # attempt 1, admitted the same way as the row, ends harness-gave-up (cell scope)
+            first = await first_admission()
+            with quiet():
+                o = await gw.post(f"/sessions/{first['session']['id']}/outcome", json={"class": "harness-gave-up"}, headers=auth)
+                await gw.delete(f"/sessions/{first['session']['id']}", headers=auth)
+            attach_json(f"arranged strike: harness-gave-up on ({first['rail']}, {first['model']})", o.json())
+            assert (first["rail"], first["model"]) == ("anthropic", "claude/fable"), first
+        if arrange != DASH:
+            scope, util, at_limit = SCOPE_CLAIM.fullmatch(arrange).groups()
+            first = await first_admission()
+            assert (first["rail"], first["model"]) == ("anthropic", "claude/fable"), first
+            header = json.dumps({"claimed": {"utilization": float(util), "resets_at": clock.t + 3600, "at_limit": bool(at_limit),
+                                             "usage_scope": scope}})
+            up = upstreams["anthropic"]
+            up.scopes_header, up.rate_headers = header, _rate(0.10, 0.10, clock.t + 3600, clock.t + 3 * 86400)
+            with quiet():
+                r = await gw.post("/anthropic/v1/messages", headers={"authorization": f"Bearer {first['session']['token']}"},
+                                  json={"max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]})
+                await gw.delete(f"/sessions/{first['session']['id']}", headers=auth)
+            up.scopes_header, up.rate_headers = None, None
+            attach_json("arranged ride: claude/fable answered with the usage-scopes header", {"header": header, "status": r.status_code})
+            assert r.status_code == 200, r.text
+    body = {**asked, **({"attempt": 2} if strikes != DASH else {})}
+    with when(f"POST /sessions {body} as {presented}"):
+        r = await gw.post("/sessions", json=body, headers=auth)
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    expect(doc, decision=expected_decision, rail=expected_rail, model=expected_model)
+    shape(doc)
+
+
+DEPLOYED_POLICY_PATH = "argocd/resources/agent-gateway/policy.json"
+STOP_INTAKE = "system:serviceaccount:agent-coordinator:island-intake"
+STOPGAP_LOAD = [
+    pytest.param("policy-codex", "an unlisted ServiceAccount → claude/fable", "PolicyError, naming stopgap_first_model",
+                 id="a block keyed by a caller the policy does not list refuses the load ⚖"),
+    pytest.param("policy-codex", "the specs reviewer → claude/nope", "PolicyError, naming stopgap_first_model",
+                 id="a block naming a model no rail's list names refuses the load ⚖"),
+    pytest.param("policy-codex", "the specs reviewer → claude/fable + _comment", "loads; stopgap_first_model = the specs reviewer → claude/fable",
+                 id="a comment key in the block is no caller ⚖"),
+    pytest.param("policy-codex", DEPLOYED_POLICY_PATH,
+                 "loads; stopgap_first_model = system:serviceaccount:agent-coordinator:island-intake → claude/fable",
+                 id="the deployed policy loads the island intake sitting's block, mapped to Fable ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "policy", "expected_load"), STOPGAP_LOAD)
+def test_the_stopgap_block_load(world, policy, expected_load):
+    import json
+
+    from agent_gateway.config import Policy, PolicyError
+
+    from ._codex_world import CODEX_POLICY
+
+    enter_world(world)
+    inputs(policy=policy)
+    if policy == DEPLOYED_POLICY_PATH:
+        from pathlib import Path
+
+        with when(f"Policy.from_dict({policy}) — the DEPLOYED policy, not the world's"):
+            loaded = Policy.from_dict(json.loads((Path(__file__).resolve().parents[2] / policy).read_text(encoding="utf-8")))
+        got = loaded.stopgap_first_model
+        actual = "loads; stopgap_first_model = " + " ".join(f"{k} → {v}" for k, v in got.items()) if got else "loads: no block"
+        expect({"load": actual}, load=expected_load)
+        return
+    names = {"an unlisted ServiceAccount": STOP_UNLISTED, "the specs reviewer": STOP_SPECS}
+    who, _, rest = policy.partition(" → ")
+    model, _, comment = rest.partition(" + ")
+    block = {names[who]: model, **({"_comment": "a stopgap"} if comment else {})}
+    doc = json.loads(CODEX_POLICY.read_text(encoding="utf-8"))
+    doc["stopgap_first_model"] = block
+    with when(f"Policy.from_dict loads the world's policy with stopgap_first_model = {block}"):
+        try:
+            loaded = Policy.from_dict(doc)
+            actual = "loads; stopgap_first_model = the specs reviewer → " + loaded.stopgap_first_model[STOP_SPECS] \
+                if loaded.stopgap_first_model == {STOP_SPECS: model} else f"loads: {loaded.stopgap_first_model}"
+        except PolicyError as e:
+            actual = "PolicyError, naming stopgap_first_model" if "stopgap_first_model" in str(e) else f"PolicyError: {e}"
     expect({"load": actual}, load=expected_load)

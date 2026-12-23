@@ -104,7 +104,7 @@
         "window": { "$ref": "#/$defs/window" },
         "report_pr": { "type": "string" },
         "published_at": { "type": "string" },
-        "reports": { "type": "object", "additionalProperties": { "type": "string" }, "description": "report filename → markdown" },
+        "reports": { "type": "object", "additionalProperties": { "type": "string" }, "description": "model → the report's markdown" },
         "findings": { "$ref": "findings.schema.json#/$defs/state" }
       },
       "x-requirements": ["RETRO-PUBLISH-CHECKPOINT"]

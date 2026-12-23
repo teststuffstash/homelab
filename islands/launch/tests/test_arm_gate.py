@@ -39,10 +39,10 @@ def test_every_arming_row_has_a_case_and_every_case_a_row() -> None:
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
 
 
-def test_the_open_pr_table_has_7_rows_and_their_cases() -> None:
+def test_the_open_pr_table_has_9_rows_and_their_cases() -> None:
     rows = table_under("A fix round's open PR", page=DISPATCH)
     ids = [r.id for r in rows]
-    assert len(rows) == 7 and len(set(ids)) == 7 and not set(ids) & set(CASES)
+    assert len(rows) == 9 and len(set(ids)) == 9 and not set(ids) & set(CASES)
     marks = test_arm_open_pr_cases.test_arm_open_pr.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]
@@ -51,7 +51,7 @@ def test_the_open_pr_table_has_7_rows_and_their_cases() -> None:
     assert {r["world"] for r in rows} == {"homelab-open-prs"}
     assert set(test_arm_open_pr_cases.MAJOR) | {test_arm_open_pr_cases.UNREADABLE} <= set(ids)
     assert test_arm_open_pr_cases.NOT_READ in ids
-    assert sum(1 for r in rows if r["line?"] != "—") == 2
+    assert sum(1 for r in rows if r["line?"] != "—") == 4
 
 
 def test_the_fix_round_lines_and_answers() -> None:
@@ -208,12 +208,12 @@ def test_no_arm_flag_reads_no_list() -> None:
     assert calls == []
 
 
-def test_the_lines_table_has_11_rows_and_their_cases() -> None:
+def test_the_lines_table_has_17_rows_and_their_cases() -> None:
     rows = table_under("What the arming says", page=DISPATCH)
     ids = [r.id for r in rows]
     other = {r.id for r in table_under("The base and the overrides", page=DISPATCH)}
     other |= set(CASES) | {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
-    assert len(rows) == 11 and len(set(ids)) == 11 and not set(ids) & other
+    assert len(rows) == 17 and len(set(ids)) == 17 and not set(ids) & other
     marks = test_arm_lines_cases.test_arm_lines.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]
@@ -249,22 +249,22 @@ def test_the_base_line_names_the_arming_the_ride_has() -> None:
                 assert ("auto-merge NOT armed (" in first) == (no_arm == "1")
 
 
-def test_the_round_lines_table_has_11_rows_and_their_cases() -> None:
+def test_the_round_lines_table_has_13_rows_and_their_cases() -> None:
     rows = table_under("The lines of a fix round", page=DISPATCH)
     ids = [r.id for r in rows]
     other = {r.id for r in table_under("The base and the overrides", page=DISPATCH)}
     other |= set(CASES) | {r.id for r in table_under("A fix round's open PR", page=DISPATCH)}
     other |= {r.id for r in table_under("What the arming says", page=DISPATCH)}
-    assert len(rows) == 11 and len(set(ids)) == 11 and not set(ids) & other
+    assert len(rows) == 13 and len(set(ids)) == 13 and not set(ids) & other
     marks = test_arm_round_lines_cases.test_arm_round_lines.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]
     assert [p.id for p in params] == ids == test_arm_round_lines_cases.CASE_IDS
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert {r["world"] for r in rows} == {"homelab-open-prs"}
-    assert sum(1 for r in rows if r["no_arm?"] == "1") == 8
+    assert sum(1 for r in rows if r["no_arm?"] == "1") == 9
     assert all(r["lines?"] == "—" or len(r["lines?"].split(" + ")) in (1, 2, 3) for r in rows)
-    assert sum(1 for r in rows if r["work_branch_pr"] == test_arm_round_lines_cases.MAJOR_CELL) == 7
+    assert sum(1 for r in rows if r["work_branch_pr"] == test_arm_round_lines_cases.MAJOR_CELL) == 8
     no_read = [r for r in rows if r["list_read?"] == "no"]
     assert len(no_read) == 4 and all(r["no_arm?"] == "1" for r in no_read)
 

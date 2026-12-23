@@ -258,8 +258,8 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # Under the knob the router consult, the #158 rail-degrade, the chainless guard, the model_id
 # parse and the FU-088 subscription/Go gates are all SKIPPED: the gateway's admission walk IS the
 # capacity answer (count + window + latch + credential), and a second launcher-side opinion would
-# re-introduce the self-routing UC-1 exists to delete. PLATFORM STACK ONLY: the gateway's policy
-# names its stacks, and the canary is platform's — any other stack keeps today's path, loudly.
+# re-introduce the self-routing UC-1 exists to delete. STACK SET ONLY: the gateway's policy
+# names its stacks — only the stacks in the /sessions set (agents/gateway-admit.sh) ride it; any other stack keeps today's path, loudly.
 # FAIL CLOSED: unreachable / non-200 / unparseable = the router-defer exit (no pod). It never falls
 # back onto the old proxy's rail by itself — only a wrapper's AGENT_GATEWAY_FALLBACK_EXIT (above)
 # hands the refusal back to a caller that keeps one (FU-270: transition fallback).
@@ -272,17 +272,17 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # >>>REPLAY:gateway-sessions>>>
 # The mechanics (caller token, POST /sessions, the answer's checks, the release, the in-pod pull
 # prelude) are the shared helper's — agents/gateway-admit.sh, one implementation for every launcher
-# the gateway admits; this block owns only what is THIS launcher's: the platform-only guard, the
+# the gateway admits; this block owns only what is THIS launcher's: the stack-set guard, the
 # --model / interactive refusals, the bind (its pod), and the harness invocation model.
 # A replay composition has no $HERE — $REPLAY_ROOT/agents covers it (coordinator-scan.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
 GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""
 if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   _gw_stack="$(printf '%s' "$_srow" | jq -r '.name // ""' 2>/dev/null)" || _gw_stack=""
-  if [ "$_gw_stack" = "platform" ]; then
+  if gw_stack_in_set "$_gw_stack"; then
     GW_SESSIONS=1
   else
-    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — the /sessions canary is platform-only (FU-270); this ride takes today's /route path" >&2
+    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — not in the /sessions set (FU-270); this ride takes today's /route path" >&2
   fi
 fi
 if [ -n "${GW_SESSIONS:-}" ]; then
@@ -346,9 +346,9 @@ if [ -n "${GW_SESSIONS:-}" ]; then
           -X GET "${GW_URL}/sessions?task=${TASK}" 2>/dev/null)" || _gw_lhttp="000"
       if [ "$_gw_lhttp" = "200" ]; then
         _gw_lhit="$(jq -r --arg task "$TASK" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-            --arg ns "$PROJECT" --arg pod "$GW_POD" --argjson now "$(date -u +%s)" '
+            --arg ns "$PROJECT" --arg pod "$GW_POD" --arg stack "$_gw_stack" --argjson now "$(date -u +%s)" '
           first(.sessions[]? | objects
-            | select(.state == "active" and .stack == "platform" and .task == $task
+            | select(.state == "active" and .stack == $stack and .task == $task
                      and .round == $round and .attempt == $attempt and (.id | type) == "string"
                      and .bind == {namespace: $ns, serviceaccount: "agentstack-worker", pod: $pod})
             | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
@@ -367,7 +367,7 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   # exit (stderr line, exit 1): the dispatcher's requeue path is unchanged, and an unusable
   # dispatch was released by the helper before it returned.
   _gw_rc=0
-  gw_admit --stack platform --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
+  gw_admit --stack "$_gw_stack" --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
       --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness "${HARNESS_SET:+$HARNESS}" --rail "${AGENT_GATEWAY_RAIL:-}" \
       --canary "${AGENT_GATEWAY_CANARY:-}" --bind "${PROJECT}/agentstack-worker/${GW_POD}" || _gw_rc=$?
   case "$_gw_rc" in 0) ;; 2) _gw_fallback 2; exit 2;; 3) _gw_fallback 3; exit 1;; *) exit 1;; esac
@@ -1789,7 +1789,14 @@ if [ -n "${RECIPE:-}" ]; then
     # the pod IS the sandbox, as for claude's --dangerously-skip-permissions. MCP (#1041): the stack knob
     # rides as CODEX_MCP_URL in the seam's env — agent-codex appends `[mcp_servers.stack-mcp] url` to the
     # provider block it renders (agent-runtime#180); no knob = no env = no block.
-    codex) RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${MCP_CODEX_ENV}agent-codex --dangerously-bypass-approvals-and-sandbox 'Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: '${ISSUE_N}'.'";;
+    # </dev/null: the opencode class above — `codex exec` reads a non-tty stdin as extra prompt input
+    # ("Reading additional input from stdin...") and waits for an EOF the pod's open pipe never sends
+    # (homelab#4657: two 4h timeouts on #4642).
+    # -c allow_login_shell=false: codex runs the model's commands in a LOGIN shell by default
+    # (`/bin/bash -lc`), and Debian's /etc/profile re-assigns PATH for uid 1000 — dropping the
+    # /work/bin the pr-open block below puts first, so `pr-open: not found` (homelab#4669). The
+    # reviewer's and the coordinator's codex arms pass the same flag for the same reason.
+    codex) RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${MCP_CODEX_ENV}agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox 'Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: '${ISSUE_N}'.' </dev/null";;
   esac
   # <<<REPLAY:harness-run-cmd<<<
 fi
@@ -2228,10 +2235,28 @@ $(printf '%s' "$PF_CI_FAILURE_MD" | sed 's/^/    /')"
           ""|Succeeded|Failed)
             # Pod absent is also what a CONCURRENT same-key launcher's fresh bundle looks like (its pod is
             # created ~1250 lines later). Only a bundle whose pod was created carries the Pod ownerReference
-            # (patched at pod-create), so require it to name ${POD}; unreadable/no owner = delete nothing.
-            PF_CM_OWNER="$("$KUBECTL" $KUBE -n "$NS" get configmap "${PF_CM_NAME}" --ignore-not-found -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Pod")].name}' 2>/dev/null)" || PF_CM_OWNER=""
+            # (patched at pod-create), so a bundle that names ${POD} is stale; unreadable = delete nothing; a
+            # bundle with no owner is deleted only past the age below.
+            # homelab#4712: a bundle with NO Pod owner is also what an orphan looks like — one whose owner patch
+            # never landed (every bundle written while the launcher's Role had no `get` on configmaps: `kubectl
+            # patch` reads the object first). The two are told apart by age: a concurrent launcher creates its
+            # pod within seconds of its bundle (the whole dispatch-gates phase: 76 s at most over 3698 rides,
+            # 30 d to 2026-12-21), so a bundle with no Pod owner older than PF_CM_ORPHAN_AGE_S is nobody's.
+            # One read answers both: `<owner>|<creationTimestamp>`. Unreadable, or no timestamp = delete nothing.
+            PF_CM_META="$("$KUBECTL" $KUBE -n "$NS" get configmap "${PF_CM_NAME}" --ignore-not-found -o jsonpath='{.metadata.ownerReferences[?(@.kind=="Pod")].name}{"|"}{.metadata.creationTimestamp}' 2>/dev/null)" || PF_CM_META=""
+            PF_CM_OWNER="${PF_CM_META%%|*}"; PF_CM_BORN=""
+            [ "${PF_CM_META#*|}" = "$PF_CM_META" ] || PF_CM_BORN="${PF_CM_META#*|}"
+            PF_CM_STALE=""
             if [ "$PF_CM_OWNER" = "$POD" ]; then
-              echo "→ context pre-fetch: ConfigMap ${PF_CM_NAME} already exists (same-key pod ${POD} ${PF_CM_PHASE:-absent}, bundle owned by it) — a stale bundle; deleting it and recreating once"
+              PF_CM_STALE="bundle owned by it"
+            elif [ -z "$PF_CM_OWNER" ] && [ -n "$PF_CM_BORN" ]; then
+              PF_CM_BORN_S="$(date -u -d "$PF_CM_BORN" +%s 2>/dev/null)" || PF_CM_BORN_S=""
+              if [ -n "$PF_CM_BORN_S" ] && [ "$(( $(date -u +%s) - PF_CM_BORN_S ))" -ge "${PF_CM_ORPHAN_AGE_S:-900}" ]; then
+                PF_CM_STALE="bundle has no Pod owner, created ${PF_CM_BORN}, older than ${PF_CM_ORPHAN_AGE_S:-900}s"
+              fi
+            fi
+            if [ -n "$PF_CM_STALE" ]; then
+              echo "→ context pre-fetch: ConfigMap ${PF_CM_NAME} already exists (same-key pod ${POD} ${PF_CM_PHASE:-absent}, ${PF_CM_STALE}) — a stale bundle; deleting it and recreating once"
               "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true
               PF_CM_ERR="$(pf_cm_create)" && PF_CM_OK=1
             fi;;
@@ -3333,6 +3358,11 @@ ${DIND_CONTAINER}
           value: "1"
         - name: DENO_NO_UPDATE_CHECK
           value: "1"
+        # nixpkgs' claude-code wrapper defaults FORCE_AUTOUPDATE_PLUGINS=1, which overrides
+        # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: once per session, up to ten minutes in, claude asks
+        # api.anthropic.com for plugin updates (DENIED by the egress CNP; a ride's model traffic is the gateway's).
+        - name: FORCE_AUTOUPDATE_PLUGINS
+          value: "0"
         # opencode-1.18.18: SDK init fetches to models.opencode.ai + registry.npmjs.org are
         # not suppressible on the pinned build (tested 2026-08-26: no knob found). OPENCODE_DISABLE_AUTOUPDATE
         # silences the periodic autoupdate check only, not one-time SDK init fetches. The CNP Policy DENY

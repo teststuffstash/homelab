@@ -109,7 +109,7 @@ spec:
                     actions.github.com/scale-set-name: homelab-ephemeral-large
             initContainers:
               - name: init-dind-externals
-                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.15-gfbc7201274f7
+                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.21-g8825128b6992
                 command: ["cp"]
                 args: ["-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
                 volumeMounts:
@@ -151,7 +151,7 @@ spec:
                     mountPath: /home/runner/externals
             containers:
               - name: runner
-                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.15-gfbc7201274f7
+                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.21-g8825128b6992
                 command: ["/home/runner/run.sh"]
                 resources:
                   requests:
@@ -166,6 +166,13 @@ spec:
                     value: "120"
                   - name: UV_CACHE_DIR
                     value: /uv-cache
+                  # Package caches — the same three as arc-runners.yaml (why uv gets none: there).
+                  - name: NPM_CONFIG_REGISTRY
+                    value: http://npm-cache.teststuff.net/
+                  - name: PIP_INDEX_URL
+                    value: http://192.168.40.34/simple/
+                  - name: PIP_TRUSTED_HOST
+                    value: 192.168.40.34
                 volumeMounts:
                   - name: work
                     mountPath: /home/runner/_work

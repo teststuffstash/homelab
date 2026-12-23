@@ -42,6 +42,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       findings) into the SHARED checkout as an untracked `lane/` dir (2026-10-31; the seat moved it
       out). The gather step names no destination — it should say "the scratchpad, never the tree".
 
+- [ ] board-sweep-G4 — the gather step's org-wide `gh search issues` with a slashed label
+      (`label:"agent/blocked"`) returns 0 while 44 are open (2026-12-22, a sweep subagent's positive
+      control caught it). Read agent/* labels per repo (`gh issue list --label`) or GraphQL `labels:`
+      filters, never the search qualifier.
+
 ## handoff
 
 - [x] handoff-G1 — a stack's DIAGNOSIS of a platform fault was acted on as a diagnosis (09-08
@@ -158,6 +163,22 @@ bounded build); handoff-G4 waits on claude-jail#11.
       strike the scan HOLDS every pass (the #3774 class) — the stall table's "riding, no pod" row should say: read
       the gateway log for `superseded`, re-queue by hand (in-progress → queued) with the cause, as on #4095. The
       supersede's admit-to-create window was closed by PR #4161 the same night.
+- [ ] island-drive-G17 — 2026-12-23 (fourth drive, log `island-drive/logs/scan-2026-12-22.jsonl`), what the switch-over
+      section lacks: (a) read an assembly's evidence size before opening it — over ~1 MB the specs reviewer reads it in
+      part and holds it; land the Goal in parts, then label `goal/post-launch` by hand (FU-334); (b) check a PR's
+      `Spec changes:` list against every ⚖ row before the specs verdict (cost a round on four PRs); (c) a flip PR edits a
+      clause file, so it needs a replay fixture (ADR-103) from its first push; (d) arm the flip only after a shadow run
+      in which both sides print the same `spawn`; (e) a ring made before the caller syncs starts the OLD scan and
+      absorbs later rings — ring once after the sync; (f) finished scan pods go quickly: read their log in Loki
+      (tenant `platform-agents`). G5 re-sighted.
+- [ ] island-drive-G18 — 2026-12-23: seat clones. A clone OF a clone has the first clone as `origin`, so its
+      `origin/master` is stale and a push goes nowhere (card's rename rule, unmet); two clones share one uv environment,
+      so tests ran the other clone's code — one `UV_PROJECT_ENVIRONMENT` per clone. Both gave a green or red that meant nothing.
+- [ ] island-drive-G19 — 2026-12-23: (a) an intake sitting's cause can be wrong while its numbers are right — #5011 named
+      the scan as the label's writer, the worker is; the unit lens found it, so give the unit lens the claim to refute, not
+      only the body; (b) a change that makes an old member run LESS needs the full list of what that member WRITES first;
+      (c) before calling a PR wedged, read when its last ci ended: the reflexes look every 5–15 min (#5006, a false alarm);
+      (d) the drive's own grant ("while the island is not live") lapses at its flip — the brief must say what holds after.
 
 ## onboard-metal-node
 
@@ -265,6 +286,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
       daily cap"), and a sitting that rules nothing (scan's 0 of 2) still spends one. Step 4 names the hand submit,
       not the cap. Improvised: waited for 00:00Z, submitted per island. Fix shape: one clause on that line — the
       cap, how to read today's count, "a hand run spends one of today's two".
+- [ ] intake-G3 — sighted 2026-12-21 (second jail, #4767): a sitting wrote a `spec` body's new rows under Acceptance,
+      not `## Spec changes`; the rows lens's mask keys only that section, so the masked pass had nothing to read (a
+      scheduled run records it `skipped: nothing to mask`). Improvised: the seat's repair prompt moved the rows under
+      `## Spec changes`. Fix home is likely the island rules (`islands/intake/rules/intake.md` §A queue-ready body,
+      spec shape: "new rows live under `## Spec changes`"), not this skill's text.
 
 ## maintenance-window
 

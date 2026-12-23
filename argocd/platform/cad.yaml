@@ -1,0 +1,39 @@
+# cad.homelab.teststuff.net — the family's 3D-printing site (Forgejo rasmus/cad, web/): cookie
+# cutters from photographed drawings. The photos live only on its volume, never in git. The repo's
+# `ship` workflow pushes registry.teststuff.net/cad:main and rolls deploy/cad by patching its pod
+# template annotations; those annotations are ignored here so selfHeal does not revert (and re-roll)
+# every release. ArgoCD never reads Forgejo (FU-007) — only these manifests, from GitHub.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cad
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # after gateway-api-crds (ReferenceGrant)
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/teststuffstash/homelab.git
+    targetRevision: master
+    path: argocd/resources/cad
+    directory: { recurse: false }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cad
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: cad
+      jsonPointers:
+        - /spec/template/metadata/annotations
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 5
+      backoff: { duration: 15s, factor: 2, maxDuration: 5m }

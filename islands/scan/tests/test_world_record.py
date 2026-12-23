@@ -505,6 +505,42 @@ def test_add_source_comments_names_an_issue_and_refuses_one_already_recorded(tmp
     assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
 
 
+def _with_files_pages(rw, src, sizes):
+    """The fake gh of `_issue_reads_world` also answers the files read of #7, one page per size (`p<k>.json`)."""
+    text = (src / "provenance.yaml").read_text()
+    for k, size in enumerate(sizes, 1):
+        (src / f"p{k}.json").write_text(json.dumps([{"filename": f"f{k}-{i}", "sha": "a" * 40, "status": "modified"} for i in range(size)]))
+        text = text.replace("writes:", f"  - argv: {json.dumps(rw.pull_files_read('7', k))}\n    file: \"p{k}.json\"\nwrites:")
+    (src / "provenance.yaml").write_text(text)
+
+
+def test_add_pull_files_reads_page_by_page_until_a_page_holds_fewer_than_100_entries(tmp_path):
+    rw, src, out, recorded, head = _issue_reads_world(tmp_path, [])
+    _with_files_pages(rw, src, [100, 100, 86])
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "7", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], *[rw.pull_files_read("7", k) for k in (1, 2, 3)]]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0]) and text.endswith("writes:\n")  # no existing line changes or moves
+    added = parse_provenance(text)["reads"][1:]
+    assert [a["file"] for a in added] == [f"api.pulls.7.files@per_page=100&page={k}.json" for k in (1, 2, 3)]
+    assert all(re.fullmatch(r"[0-9a-f]{40}(-dirty)?", a["recorder_commit"]) and "recorded_at" in a and a["auth"] == "token" for a in added)
+    assert [len(json.loads((recorded / a["file"]).read_text())) for a in added] == [100, 100, 86]
+
+
+def test_add_pull_files_names_a_pull_request_and_refuses_one_already_recorded(tmp_path):
+    rw, src, out, recorded, _head = _issue_reads_world(tmp_path, [])
+    _with_files_pages(rw, src, [3])
+    world = World("add-src", root=tmp_path)
+    none = world.run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "--out", str(out)])
+    assert none.rc != 0 and "names the pull requests" in none.stderr and none.argvs == []
+    assert world.run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "7", "--out", str(out)]).rc == 0
+    before = {p.name: p.read_bytes() for p in recorded.iterdir()}
+    again = world.run([sys.executable, str(RECORDER), "issue-board", "--add", "pull-files", "7", "--out", str(out)])
+    assert again.rc != 0 and "already holds api.pulls.7.files@per_page=100&page=1.json" in again.stderr
+    assert {p.name: p.read_bytes() for p in recorded.iterdir()} == before
+
+
 def test_a_graphql_read_is_named_by_a_key_of_its_arguments():
     rw = _recorder_module()
     a, b = rw.last_edited_read("1"), rw.last_edited_read("2")  # differ in one argument
@@ -516,6 +552,53 @@ def test_a_graphql_read_is_named_by_a_key_of_its_arguments():
         "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}",
         "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=1",
     ]
+
+
+def test_the_body_edits_read_is_one_query_per_item_with_its_own_file_name():
+    rw = _recorder_module()
+    a = rw.body_edits_read("1")
+    assert a == [
+        "api", "graphql", "-f",
+        "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}",
+        "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=1",
+    ]
+    names = {rw.file_for(r) for r in (a, rw.body_edits_read("2"), rw.last_edited_read("1"), rw.last_edited_read("2"))}
+    assert len(names) == 4  # the same pull request's last-edited read and body-edits read are two files
+
+
+def test_add_body_edits_reads_each_item_once(tmp_path):
+    rw = _recorder_module()
+    out = tmp_path / "out"
+    recorded = out / "pr-board"
+    recorded.mkdir(parents=True)
+    head = (
+        '# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).\n'
+        'world: "pr-board"\nitems: [7, 8]\nrecorded_at: "2026-11-19T22:18:15Z"\nrecorder_commit: "' + "d" * 40 + '"\nreads:\n'
+        f'  - argv: ["pr", "list", "--repo", "{REPO}"]\n    file: "pr-list.json"\n    auth: "token"\nwrites:\n'
+    )
+    (recorded / "pr-list.json").write_text("[]")
+    (recorded / "provenance.yaml").write_text(head)
+    src = tmp_path / "add-src"
+    src.mkdir()
+    (src / "r0.json").write_text(json.dumps({"private": False, "visibility": "public"}))
+    reads = [
+        {"argv": ["api", f"repos/{REPO}"], "file": "r0.json"},
+        *({"argv": rw.body_edits_read(n), "file": f"r{n}.json"} for n in (7, 8)),
+    ]
+    for n in (7, 8):
+        answer = {"data": {"repository": {"pullRequest": {"number": n, "userContentEdits": {"nodes": [{"editedAt": "2026-11-19T22:16:27Z"}]}}}}}
+        (src / f"r{n}.json").write_text(json.dumps(answer))
+    (src / "provenance.yaml").write_text(
+        "\n".join(["reads:", *(f"  - argv: {json.dumps(r['argv'])}\n    file: {json.dumps(r['file'])}" for r in reads), "writes:"]) + "\n"
+    )
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "body-edits", "--out", str(out)])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{REPO}"], rw.body_edits_read("7"), rw.body_edits_read("8")]
+    added = parse_provenance((recorded / "provenance.yaml").read_text())["reads"][1:]
+    assert [r["file"] for r in added] == [rw.file_for(rw.body_edits_read(n)) for n in ("7", "8")]
+    assert all("recorded_at" in r and re.fullmatch(r"[0-9a-f]{40}(-dirty)?", r["recorder_commit"]) for r in added)
+    again = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "body-edits", "--out", str(out)])
+    assert again.rc != 0 and "already holds" in again.stderr  # nothing recorded is read again
 
 
 def test_add_last_edited_reads_each_item_once_and_refuses_one_name_twice(tmp_path):
@@ -558,3 +641,18 @@ def test_add_last_edited_reads_each_item_once_and_refuses_one_name_twice(tmp_pat
     args = argparse.Namespace(out=str(out), world="pr-board", prs=[])
     with pytest.raises(SystemExit, match="twice"):  # one run never writes one name twice
         rw._add_reads(args, "x", lambda items: [rw.last_edited_read("9"), rw.last_edited_read("9")])
+
+
+def test_the_pr_list_all_and_run_reads_have_their_own_file_names():
+    rw = _recorder_module()
+    assert rw.file_for(rw.pr_list_all_read()) == "pr-list-all.json"
+    assert rw.file_for(rw.run_list_read(["--commit", "abc"], "failure")) == "run-list.commit.abc.status-failure.json"
+    assert rw.file_for(rw.run_list_read(["--commit", "abc"])) == "run-list.commit.abc.json"
+    assert rw.file_for(rw.run_list_read(["--branch", "master"], "completed", "1")) == "run-list.branch.master.status-completed.json"
+    assert rw.file_for(rw.run_view_read(7)) == "run-view-7.jobs.json"
+
+
+def test_the_pull_events_read_is_one_page_of_the_issue_events_with_its_own_file_name():
+    rw = _recorder_module()
+    assert rw.pull_events_read("3147") == ["api", f"repos/{rw.REPO}/issues/3147/events?per_page=100"]
+    assert rw.file_for(rw.pull_events_read("3147")) == "api.issues.3147.events@per_page=100.json"

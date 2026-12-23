@@ -5,13 +5,13 @@ schema: metrics.schema.json
 ---
 # GET /metrics — the `gateway_*` families, with bounded labels only
 
-The evidence surface the alert belts read. Forty-six families in the schema (the codex rail's
+The evidence surface the alert belts read. Fifty families in the schema (the codex rail's
 two render only while the policy declares that rail, the Go usage poll's one only while the policy carries `rails.opencode.headroom`), Prometheus text format, no auth (in-cluster,
 scraped by the ServiceMonitor). **Every label value is drawn from a bounded set** declared in the
 schema — a [bounded label](../glossary.md#bounded-label): never a task key, a session id, or a model
-string outside the policy's set and the stored tier derivation's lists — so cardinality is a property of the policy and the catalogs, not of traffic. The one
+string outside the policy's set and the stored tier derivation's lists — so cardinality is a property of the policy and the catalogs, not of traffic. One
 exception is `release`, the one label whose value comes from the deploy: one value per process, bounded by
-the pattern `^[A-Za-z0-9._-]{1,64}$`, never by traffic.
+the pattern `^[A-Za-z0-9._-]{1,64}$`, never by traffic. A second exception is `scope`, the vendor's id of a subscription [usage scope](../glossary.md#usage-scope): bounded by the same pattern, by eight scopes to a header and by the scope's reset — never by a task or a session ([GW-METRICS](#gw-metrics)).
 
 ## Interface — the machine half
 
@@ -94,25 +94,29 @@ and a gauge reads its source at render time (active sessions, cooled cells, reje
 the subscription windows the store holds). A gauge whose source is the store renders on the
 [leader](../glossary.md#leader) only ([§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader)). Every label value is checked against its family's declared set
 before it becomes a series: a value outside the set renders as `other`, so a task key, a session
-id, a token or a model that neither the policy nor the stored tier derivation names can never create a series.
+id, a token or a model that neither the policy nor the stored tier derivation names can never create a series. No family carries a label named `task`, `session`, `id` or `token`, and `model` is a label on the two provider families, the rail choice, the two routing-state gauges and `gateway_subscription_scope_claimed` only.
 
-⚖ The routing state is two leader-rendered gauges, read from the store at render time. `gateway_cell_cooled_until_seconds` has one series per cooled (rail, model, provider) cell — the cells [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) cools on a 429, whichever task's ride cooled them — whose value is the unix second the cooldown ends, and no series for a cell that is not cooled (the alternative, a series at 0 per known cell, would render every cell of every rail forever). `gateway_tier_cell` has one series at 1 per model of the stored derivation's list for a (rail, tier) — the list the admission walks ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)) — `position` counting from 1. ⚖ A rail with no stored derivation has no series, as the admission holds that rail (`tiers-underived`); the alternative, a series per model of the policy's `rails.<rail>.models`, would show lists that order nothing. Both families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of either. Neither carries a `state` label ⚖: a label whose value changes makes two series of one cell across the change, so "cooled" is read by joining the two gauges on `(rail, model)` (the alternative, `state` on `gateway_tier_cell`, was not taken). On both, `model` is an id the stored derivation lists or the policy names on that rail, and `provider` is the cooled cell's provider slug.
+⚖ The routing state is two leader-rendered gauges, read from the store at render time. `gateway_cell_cooled_until_seconds` has one series per cooled (rail, model, provider) cell — the cells [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity) cools on a 429, whichever task's ride cooled them — whose value is the unix second the cooldown ends, and no series for a cell that is not cooled (the alternative, a series at 0 per known cell, would render every cell of every rail forever). `gateway_tier_cell` has one series at 1 per model of the stored derivation's list for a (rail, tier) — the list the admission walks ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)) — `position` counting from 1. ⚖ A rail with no stored derivation has no series, as the admission holds that rail (`tiers-underived`); the alternative, a series per model of the policy's `rails.<rail>.models`, would show lists that order nothing. Both families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of either. Neither carries a `state` label ⚖: a label whose value changes makes two series of one cell across the change, so "cooled" is read by joining the two gauges on `(rail, model)` (the alternative, `state` on `gateway_tier_cell`, was not taken). On both, `model` is an id the stored derivation lists or the policy names on that rail, and `provider` is the cooled cell's provider slug. On `gateway_rail_choice_total`, `model` is the twin's openrouter spelling, an id of `rails.openrouter.models`.
 
 Unverified — expected to hold, no row yet: a cell a 2xx clears early ([GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)) has no series at the next render; a model that leaves a derived list at a later refresh leaves no series; a `model` outside both sets renders `other`; a cooled cell that names no provider renders `provider="none"`.
 
-`release` is the exception ⚖:
+⚖ **The usage scopes are four leader-rendered gauges, read from the store at render time.** An answer the gateway relays on the `anthropic` rail may carry the header `anthropic-ratelimit-unified-usage-scopes`, a JSON object: under `claimed`, the [usage scope](../glossary.md#usage-scope) the answering model draws on — `usage_scope` (the vendor's id for it), `utilization`, `resets_at`, `at_limit`; under `others`, every other scope of the account, keyed by its id, each with the same three readings. From every relayed answer that carries the header, whatever its status, the pod that served it stores one reading per scope the header names — utilization (0–1), reset (unix seconds), at_limit — in place of that scope's earlier reading, and stores for the policy model the call was relayed as ([GW-MODEL-RESOLVE](anthropic-messages.md#gw-model-resolve)) the scope its answer claimed, in place of that model's earlier claim; an answer whose header has no `claimed` leaves the model's claim as it was. The scope a model draws on is the one its own answer claims: a rule, never a model → scope table (the alternative, a table in the policy, is a vendor fact copied by hand). `gateway_subscription_scope_utilization`, `gateway_subscription_scope_reset_seconds` and `gateway_subscription_scope_at_limit` (1 or 0) have one series per stored scope, labelled `rail` and `scope`; `gateway_subscription_scope_claimed` has one series at 1 per model with a stored claim, labelled `rail`, `model` and `scope`. ⚖ `at_limit` is served although the design's list names the utilization, the reset and the claim only: the admission is to stand on it, and a stored value no series shows could be proven by no row (the alternative, storing it unseen). ⚖ `scope` is the second exception to the bounded-label rule, after `release`: its value is the vendor's opaque id, a value a response invented, shown as the vendor sends it (the alternative, a series per claiming model with no id, cannot show a scope no model has claimed, nor two models drawing on one scope). It is bounded three ways instead: an id outside `^[A-Za-z0-9._-]{1,64}$` is never stored, so `other` never appears on it; a header naming more than eight scopes is not read; and a scope whose reset has passed has no series, nor has a claim on it. ⚖ No ceiling is set on the scopes stored across headers: an id comes only from the vendor's answer on the rail's own credential, never from a caller's request, and each lapses at its reset (the alternative, a cap on the stored scopes, needs a rule for which reading to drop). ⚖ Nothing is guessed: an answer without the header stores nothing, and so does one whose header is not what the first sentence describes — not a JSON object, a `claimed` or an `others` that is not an object, a `claimed` whose `usage_scope` is missing or is not a string, an entry lacking a numeric `utilization`, a numeric `resets_at` or a boolean `at_limit`, an id outside the pattern, one id under both `claimed` and `others`, more than eight scopes — the whole header, not the faulty entry alone, and what the store held stands (the alternative, reading the entries that parse, keeps half of an answer the gateway did not understand). On `gateway_subscription_scope_claimed`, `model` is an id the policy names on that rail, else `other`. The four families render their `# HELP` and `# TYPE` lines on the leader whatever the store holds; a fresh leader carries no sample line of any.
+
+Unverified — expected to hold, no row yet: a scope reading stored through a follower renders on the leader; a header on an answer that is not a 200 is read as one on a 200 is; a header naming more than eight scopes stores nothing; a later answer of the same model that claims another scope replaces the model's claim; a `claimed` or an `others` that is not an object stores nothing; a stored scope whose reset passes after it was stored has no series at the next render, nor has a claim on it; an answer whose header has no `claimed` leaves standing the claim an earlier answer of that model stored; a `claimed` with no `usage_scope`, or with one that is not a string, stores nothing; one id under both `claimed` and `others` stores nothing.
+
+`release` is one of the two exceptions (`scope`, above, is the other) ⚖:
 it is fixed once at start by [GW-HEALTH's clause](health.md#gw-health), where anything not tag-shaped is
 already `unknown` (which itself matches the pattern), so no out-of-pattern `release` reaches the renderer
 and `other` never appears on it — `other` on the series and `unknown` on `/healthz` would give one fact
 two values. The families an alert
 reads with `increase()` or `== 0` render every label value from `0` on a fresh process (`rail` on
-the credential and session families, every `(route, reason)` on the control-plane family), so a
+the credential and session families and on `gateway_cells_cooled`, every `(route, reason)` on the control-plane family), so a
 flat series reads as "no such event" and an absent one as "never scraped"; the codex rail's two
 families render only while the policy declares that rail, and the Go usage poll's one only while the policy carries `rails.opencode.headroom`
 ([GW-CODEX-HEADROOM](openai-responses.md#gw-codex-headroom); [GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)). The codex rail's `gateway_sessions_active{rail="codex"}`
 renders `0` even where no policy declares it — the rail ships dark ⚖. Values owned by another
 requirement (the Go and OpenRouter catalogs, the canary, the codex headroom, the rail choice) are
-rows there; this page proves the families' shape and the counters the gateway alone drives.
+rows there; this page proves the families' shape and the counters the gateway alone drives. On a fresh gateway that leads, every family of the schema renders its `# HELP` and `# TYPE` lines, with or without a sample line — except the codex rail's two and the Go usage poll's one, as above.
 
 The four request-grain families (`gateway_requests_total`, `gateway_tokens_total`,
 `gateway_requests_incomplete_total`, `gateway_upstream_seconds` — all three sample kinds) carry
@@ -124,6 +128,10 @@ token included, whatever role its session had (an expired `prober` token is `non
 `synthetic`). Three values, not `role` itself, on the latency histogram and the incomplete counter: `role` would multiply the buckets by seven ⚖.
 The two plain counters, `gateway_requests_total` and `gateway_tokens_total`, also carry the session's `role` and `stack` ⚖ — spend and traffic by who rode are then a `sum by`, at the cost of at most (8 roles × the policy's stacks + 2) times their series, and no bucket (the alternative, a second pair of families with the identity labels, would count every request twice). Both are read from the session like `traffic`: its role and its stack (a policy key, else `other`), and `none` for both on a request no live session owns.
 
+⚖ `gateway_sessions_total` and `gateway_tokens_total` render from `0` on a fresh process, on every pod, one series for each label set the policy can produce. For every role of the policy and every stack key of the policy: `gateway_sessions_total` with `decision="dispatch"` for each rail of `roles.<role>.rails` that the policy declares, and with `rail="none"`, `decision="defer"`; `gateway_tokens_total` for the same (role, stack, rail) sets in each of the four classes, with the `traffic` the role decides (`synthetic` for `prober`, `real` for every other role). `increase()` never counts a series' first sample, so a series born at its first event loses that event at every process start (read on the live Prometheus 2026-12-20: 709 sessions by `increase()` over 7 d against 816 in the raw samples). The alternative, a correction in each query, is a rule every panel and alert would have to remember. ⚖ No other set is rendered from `0`. Three that a reader could expect are ruled out: the stack `other` (an unknown stack is an error, not a population the policy names), every set of `gateway_requests_total` (its `status` is open-ended, so its sets cannot be listed before the event), and a token series with `rail="none"` (no session, no usage).
+
+Unverified — expected to hold, no row yet: a token series with `rail="none"` has no line on a fresh gateway; `gateway_tokens_total` renders the same sets from `0` on a follower as on the leader; a rail a role lists that the policy does not declare has no series.
+
 **World: [policy-default](../worlds/README.md#policy-worlds)** with the upstream behaviour the
 `world` cell names ([worlds](../worlds/README.md#upstream-behaviours-fake-upstreams)); the provider
 rows ride the [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) snapshot. The two Go-reading rows of [§Store-derived gauges come from the leader](#store-derived-gauges-come-from-the-leader) ride [policy-go](../worlds/README.md#policy-worlds) instead.
@@ -133,8 +141,8 @@ gateway; `a worker dispatched on opencode` = one `POST /sessions` for stack `pla
 harness `goose`, then one `POST /openai/v1/chat/completions`, `streamed` = with `stream: true`;
 `one call on anthropic` = a reviewer session of stack `platform`, harness `claude`, then one `POST /anthropic/v1/messages`;
 `every family driven` = a dispatch and a served openai call, a reviewer session and a served
-anthropic call, a truncated stream, a `no-verdict` outcome, an unknown stack, an unknown token and a
-transient credential); `series` = the sample line read from `GET /metrics`; `value?` = its value.
+anthropic call, a truncated stream (the Go fake set to `upstream-stream-truncated` for that one call, then back), a `no-verdict` outcome, an unknown stack, an unknown token and a
+transient credential); `series` = the sample line read from `GET /metrics`; `value?` = its value; every table reads one gateway that is the leader, unless its own legend names two.
 
 #### The families — counters
 
@@ -173,6 +181,10 @@ transient credential); `series` = the sample line read from `GET /metrics`; `val
 | `gateway_upstream_seconds` | histogram | `rail`, `traffic` | upstream round-trip, first byte to last |
 | `gateway_subscription_utilization` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-utilization` (0–1) seen on the subscription rail, by whichever pod — capacity, not dollars ⚖; on the codex rail the last ACCEPTED headroom report's `used_percent` / 100 ([GW-CODEX-HEADROOM §Gauges](openai-responses.md#gauges)); on the opencode rail the last ACCEPTED Go usage reading's `percent` / 100, on the windows `rolling`, `weekly`, `monthly` ([GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom)) |
 | `gateway_subscription_reset_seconds` | gauge | `rail`, `window` | the store's latest `anthropic-ratelimit-unified-<window>-reset` (unix seconds) seen on the subscription rail, by whichever pod; on the codex rail the accepted report's `resets_at`; on the opencode rail the accepted reading's `resetsAt` |
+| `gateway_subscription_scope_utilization` | gauge | `rail`, `scope` | the store's latest utilization (0–1) of a [usage scope](../glossary.md#usage-scope), read from a relayed answer's `anthropic-ratelimit-unified-usage-scopes` header by whichever pod — a series only while the scope's reset is ahead |
+| `gateway_subscription_scope_reset_seconds` | gauge | `rail`, `scope` | that scope's `resets_at` (unix seconds) |
+| `gateway_subscription_scope_at_limit` | gauge | `rail`, `scope` | 1 while that scope's latest reading says `at_limit`, else 0 |
+| `gateway_subscription_scope_claimed` | gauge | `rail`, `model`, `scope` | 1 for the scope the model's latest answer claimed — the scope that model draws on; a series only while that scope has one |
 | `gateway_cells_cooled` | gauge | `rail` | (rail, model, provider) cells an upstream 429 cooled, until their reset — admission skips them ([§Capacity](sessions.md#gw-sessions-capacity)); counted per rail (`model` is no label on this gauge); every rail renders from 0 |
 | `gateway_cell_cooled_until_seconds` | gauge | `rail`, `model`, `provider` | the unix second each cooled (rail, model, provider) cell's cooldown ends ([§Capacity](sessions.md#gw-sessions-capacity)) — a series only while the cell is cooled; `gateway_cells_cooled` is its count per rail |
 | `gateway_tier_cell` | gauge | `rail`, `tier`, `model`, `position` | 1 for each model of the list the admission walks for the (rail, tier) ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), `position` from 1 in walk order |
@@ -214,7 +226,7 @@ pulled, the pod gone, then the reaper runs once ([GW-SESSIONS-LIVENESS](sessions
 
 Legend (above); `an expired token on /anthropic/v1/messages` = a reviewer session on the
 subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1/messages` with
-its token.
+its token, answered 401.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
@@ -242,7 +254,7 @@ cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 7}
 Legend (above); `one call on anthropic by a prober` = a `prober` session for stack `platform`,
 harness `claude`, then one `POST /anthropic/v1/messages` (the subscription rail is the prober's only
 rail in this world); `an expired prober token on /anthropic/v1/messages` = a `prober` session on the
-subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1/messages` with its token.
+subscription rail whose `session_ttl_s` has passed, then one `POST /anthropic/v1/messages` with its token, answered 401.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
@@ -266,6 +278,28 @@ Legend (above); the anthropic fake answers every call with the live header set o
 | the 5h reset is the header's epoch | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_subscription_reset_seconds{rail="anthropic",window="5h"}` | `1792172400` |
 | the 7d reset is the header's epoch | `policy-default · upstream-ok` | `one call on anthropic` | `gateway_subscription_reset_seconds{rail="anthropic",window="7d"}` | `1792274400` |
 
+#### The usage scopes are read
+
+Legend (above); the anthropic fake answers the call with the 5h / 7d set of [§The subscription windows are read](#the-subscription-windows-are-read) and the `anthropic-ratelimit-unified-usage-scopes` header the `scopes` cell gives (`no such header` = its set has none; `not-json` = the header's value is the text `not-json`; `—` = no call is made); `T` = the gateway's clock when the call is answered; in `policy-default` the reviewer's call rides `claude/sonnet`; `S1` = `{"claimed": {"usage_scope": "scope-a", "utilization": 0.39, "resets_at": T + 3600, "at_limit": false}, "others": {"scope-b": {"utilization": 1.0, "resets_at": T + 7200, "at_limit": true}}}`; `S2` = `{"others": {"scope-a": {"utilization": 0.41, "resets_at": T + 3600, "at_limit": false}}}`; `S-past` = `S1` with `scope-a`'s `resets_at` = `T − 1`; `S-bad-id` = `S1` with the key `scope b/2` in place of `scope-b`; `S-no-reset` = `S1` without `scope-b`'s `resets_at`; every `resets_at` is a unix second and the ids are synthetic; `value?` = the sample's value, `absent` = no such line.
+
+| description | world | event | scopes | series | value? |
+|---|---|---|---|---|---|
+| a claimed scope's utilization is served under the vendor's id ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `0.39` |
+| its reset is the header's second | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_reset_seconds{rail="anthropic",scope="scope-a"}` | `T + 3600` |
+| a scope the answer lists under others is read too | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-b"}` | `1` |
+| a scope at its limit serves 1 ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_at_limit{rail="anthropic",scope="scope-b"}` | `1` |
+| a scope under its limit serves 0 | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_at_limit{rail="anthropic",scope="scope-a"}` | `0` |
+| the model whose answer claimed the scope is named ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_claimed{rail="anthropic",model="claude/sonnet",scope="scope-a"}` | `1` |
+| a scope listed under others is claimed by no model | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S1` | `gateway_subscription_scope_claimed{rail="anthropic",model="claude/sonnet",scope="scope-b"}` | `absent` |
+| an answer that claims nothing names no model | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S2` | `gateway_subscription_scope_claimed{rail="anthropic",model="claude/sonnet",scope="scope-a"}` | `absent` |
+| an answer without the header reads nothing | `policy-default · upstream-ok` | `one call on anthropic` | `no such header` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `absent` |
+| a header that is no JSON object reads nothing | `policy-default · upstream-ok-usage` | `one call on anthropic` | `not-json` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `absent` |
+| a scope whose reset has passed has no series ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S-past` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `absent` |
+| a passed reset is not a fault of the header: its other scope is read ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S-past` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-b"}` | `1` |
+| an id outside the pattern: nothing of the header is read ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S-bad-id` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `absent` |
+| an entry lacking a reading: nothing of the header is read ⚖ | `policy-default · upstream-ok-usage` | `one call on anthropic` | `S-no-reset` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `absent` |
+| a fresh gateway names no scope | `policy-default` | `none` | `—` | `gateway_subscription_scope_utilization{rail="anthropic",scope="scope-a"}` | `absent` |
+
 #### Credential verdicts and transport facts
 
 Legend (above); `the anthropic ref is a definitive miss, a prober asks` = the stack's
@@ -287,7 +321,7 @@ fake set back to `upstream-ok`, the clock advanced 60 s, then the re-probe pass 
 
 #### The cooled cells are named
 
-Legend (above); T = the gateway's clock when the 429 is answered; deepinfra answers 429, atlas-cloud serves = a worker ride on the heavy tier of the openrouter-endpoints snapshot, pinned to deepinfra first, whose 429 (upstream-429: retry-after: 30) fails over to atlas-cloud; value? = the sample's value, absent = no such line.
+Legend (above); T = the gateway's clock when the 429 is answered; deepinfra answers 429, atlas-cloud serves = a worker ride on the heavy tier of the openrouter-endpoints snapshot, pinned to deepinfra first, whose 429 (upstream-429: retry-after: 30) cools the deepinfra cell until T + 30 and fails over to atlas-cloud; value? = the sample's value, absent = no such line.
 
 | description | world | event | series | value? |
 |---|---|---|---|---|
@@ -309,11 +343,26 @@ exists and holds this value for each.
 | the active gauge renders every rail from 0, codex included ⚖ | `policy-default` | `gateway_sessions_active` | `0` |
 | the reaped counter renders every rail from 0 | `policy-default` | `gateway_sessions_reaped_total` | `0` |
 
+#### The session and token counters render from 0
+
+Legend: `event` as in the shared legend (`none` = a fresh gateway); in `policy-default`, `roles.worker.rails` = `opencode`, `openrouter`; `roles.reviewer.rails` = `anthropic`, `opencode`; `roles.prober.rails` = `anthropic`; the stack keys are `platform` and `oracle`; `series` = the sample line read from `GET /metrics`; `value?` = its value, `absent` = no such line.
+
+| description | world | event | series | value? |
+|---|---|---|---|---|
+| a role's dispatch on one of its rails renders from 0 ⚖ | `policy-default` | `none` | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | `0` |
+| a defer renders from 0 for a role and a stack ⚖ | `policy-default` | `none` | `gateway_sessions_total{rail="none",role="reviewer",stack="oracle",decision="defer"}` | `0` |
+| a rail outside the role's list has no dispatch series | `policy-default` | `none` | `gateway_sessions_total{rail="anthropic",role="worker",stack="platform",decision="dispatch"}` | `absent` |
+| the stack other is not rendered from 0 ⚖ | `policy-default` | `none` | `gateway_sessions_total{rail="none",role="worker",stack="other",decision="defer"}` | `absent` |
+| a token class renders from 0 on a role's rail | `policy-default` | `none` | `gateway_tokens_total{rail="anthropic",class="out",traffic="real",role="reviewer",stack="platform"}` | `0` |
+| a prober's token series is synthetic from 0 | `policy-default` | `none` | `gateway_tokens_total{rail="anthropic",class="in",traffic="synthetic",role="prober",stack="platform"}` | `0` |
+| a prober has no real token series | `policy-default` | `none` | `gateway_tokens_total{rail="anthropic",class="in",traffic="real",role="prober",stack="platform"}` | `absent` |
+| a request series is not rendered from 0 ⚖ | `policy-default` | `none` | `gateway_requests_total{rail="opencode",dialect="openai",status="200",traffic="real",role="worker",stack="platform"}` | `absent` |
+
 #### The provider families
 
 The [openrouter-endpoints](../worlds/README.md#the-openrouter-endpoints-world) world — the snapshot
 of `deepseek/deepseek-v4.1-flash`, the openrouter heavy tier; `deepseek/deepseek-v4-flash` (the
-standard tier) has no entry and rides unpinned ([GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)).
+standard tier) has no entry and rides unpinned ([GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)). An attempt whose answer names no provider is counted with `provider="unattributed"`; a named provider the snapshot lacks is outside the set and renders `other`.
 Legend: `deepinfra answers 500, atlas-cloud serves` = a worker ride on the heavy tier, pinned to
 `deepinfra` first, whose 500 fails over to `atlas-cloud`; `a ride on deepseek/deepseek-v4-flash, …`
 = a worker ride on the standard tier, the answer naming no provider (`the answer unnamed`) or a
@@ -390,10 +439,10 @@ labels reads both.
 
 Legend (above); `absent` = what no series may carry: `the forbidden label names` = the schema's
 `forbidden_labels` (`task`, `session`, `id`, `token`) on any family, and `model` on every family but
-`gateway_provider_requests_total`, `gateway_provider_failovers_total`, `gateway_rail_choice_total`, `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`;
+`gateway_provider_requests_total`, `gateway_provider_failovers_total`, `gateway_rail_choice_total`, `gateway_cell_cooled_until_seconds`, `gateway_tier_cell` and `gateway_subscription_scope_claimed`;
 `the ride's identifiers` = the task key, the session id, the session token, the model and the
 unknown stack name the drive used, as substrings of the exposition; `found?` = the ones found
-(`none`).
+(`none`); `the model` = the `model` of the drive's worker dispatch, in the opencode rail's spelling — no `model` label carries it: the drive stores no tier derivation and cools no cell, so neither routing-state gauge has a sample line, and the provider families and the rail choice spell a model as the openrouter rail does.
 
 | description | world | event | absent | found? |
 |---|---|---|---|---|
@@ -472,14 +521,14 @@ and the database opens writable; `missing-dir` = the directory is absent, so the
 
 #### Store-derived gauges come from the leader
 
-A gauge computed from store reads — the session count, the capacity marks, the subscription windows,
+A gauge computed from store reads — the session count, the capacity marks, the subscription windows, the usage scopes,
 the catalogs' ages, sizes, outcomes and cells, the canary meter, the evidence age; `x-scope: leader` in
 [`metrics.schema.json`](metrics.schema.json) — renders on the [leader](health.md#gw-leader) only ⚖: two
 pods reading one store would otherwise render one value twice, so `sum()` over pods would double it
 (and the alternative, `max()` in every query, is a rule each new panel must remember). A follower
 renders those families not at all — no HELP, no TYPE, no series — never a zero, which `max()` would
 read as a value. Everything a pod counts itself renders on every pod: every counter (the requests and
-admissions it answered, the loops' attempts — a follower's stay at 0) — a counter series whose label set names an event this pod never answered has no line on it (`gateway_sessions_total`, `gateway_requests_total`: the `(rail, role, stack, decision)` and `(rail, dialect, status, traffic, role, stack)` sets are not rendered from 0), the store mode, the build, and
+admissions it answered, the loops' attempts — a follower's stay at 0) — `gateway_sessions_total` and `gateway_tokens_total` render the policy's label sets from 0 on every pod ([§The session and token counters render from 0](#the-session-and-token-counters-render-from-0)), while a `gateway_requests_total` series whose `(rail, dialect, status, traffic, role, stack)` set names a request this pod never answered has no line on it — the store mode, the build, and
 `gateway_leader` itself. The subscription windows are the store's ⚖: an anthropic answer's window headers
 are written as a reading by whichever pod served it, a codex or Go headroom report is stored by whichever
 pod accepted it ([GW-SESSIONS-CAPACITY §Shared across replicas](sessions.md#shared-across-replicas)), and
@@ -509,7 +558,7 @@ line). The Go catalog snapshot was stored at T0, so its age is `0`.
 | a window reading seen on the follower renders on the leader ⚖ | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_subscription_utilization{rail="anthropic",window="5h"}` | 0.13 | absent |
 | a capacity-mark gauge comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_cells_cooled{rail="openrouter"}` | 0 | absent |
 | a catalog age comes from the leader alone | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_age_seconds{source="config"}` | 0 | absent |
-| an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | absent | 1 |
+| an admission is counted by the pod that answered it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_sessions_total{rail="opencode",role="worker",stack="platform",decision="dispatch"}` | 0 | 1 |
 | a request is counted by the pod that served it | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_requests_total{rail="anthropic",dialect="anthropic",status="200",traffic="real",role="reviewer",stack="platform"}` | absent | 1 |
 | a loop's counter renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_go_catalog_refresh_total{source="config",outcome="ok"}` | 0 | 0 |
 | the store mode renders on every pod | policy-default · upstream-ok | through B: a worker session on opencode, then one reviewer call on anthropic (upstream-ok: 5h 0.13) | `gateway_db_mode{mode="postgres"}` | 1 | 1 |

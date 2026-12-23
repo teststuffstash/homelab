@@ -1,0 +1,19 @@
+# reviewer-own-verdict/two-live-own-verdicts-dispatches — TWO live (APPROVED/CHANGES_REQUESTED)
+# verdicts of this identity at the content head are not the own-verdict-at-head precondition but
+# STEP 0(b)'s GENUINE ANOMALY (the oracle-fleet#57 loop breaker: agent/error + one AGENT_ERROR:
+# comment) WHEN the earlier one is unanswered: here a CHANGES_REQUESTED the body was never edited
+# after (world/gh/graphql-last-edited.json: lastEditedAt null), then an APPROVED. The gate must let
+# the dispatch through so the session reaches STEP 0 and trips the breaker — a silent skip would
+# hide the anomaly and leave the PR re-pickable forever (PR#4675 review finding). The answered
+# shape (CHANGES_REQUESTED, body edit, re-review) is the rows cr-edit-approved-skips and
+# cr-edit-cr-skips (homelab#4679).
+name: reviewer-own-verdict-two-live-own-verdicts-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

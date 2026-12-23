@@ -79,6 +79,11 @@
         "out"
       ]
     },
+    "scope": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "description": "the vendor's opaque id of a usage scope, bounded by the pattern, by eight scopes to a header and by the scope's reset - never by a task or a session (GW-METRICS)"
+    },
     "window": {
       "enum": [
         "5h",
@@ -414,6 +419,73 @@
       "x-requirements": [
         "GW-METRICS",
         "GW-SESSIONS-AUTH"
+      ]
+    },
+    "gateway_subscription_scope_utilization": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "the store's latest utilization (0-1) of a usage scope, read from a relayed answer's anthropic-ratelimit-unified-usage-scopes header; a series only while the scope's reset is ahead (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_subscription_scope_reset_seconds": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "that scope's resets_at (unix seconds) (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_subscription_scope_at_limit": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "1 while that scope's latest reading says at_limit, else 0 (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_subscription_scope_claimed": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "model": {
+          "$ref": "#/$defs/routed_model"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "1 for the scope the model's latest answer claimed - the scope that model draws on; a series only while that scope has one (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
       ]
     },
     "gateway_cells_cooled": {
@@ -959,6 +1031,6 @@
     "id",
     "token"
   ],
-  "$comment_model_label": "`model` is permitted ONLY on the two provider families and the rail choice, bounded to the policy's openrouter ids (GW-RAIL-OPENROUTER, GW-MODEL-TIERS), and on the two routing-state gauges `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`, bounded to the ids the stored derivation lists or the policy names (GW-METRICS); every other family stays without it",
+  "$comment_model_label": "`model` is permitted ONLY on the two provider families and the rail choice, bounded to the policy's openrouter ids (GW-RAIL-OPENROUTER, GW-MODEL-TIERS), and on the two routing-state gauges `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`, and on `gateway_subscription_scope_claimed` (the scope a model's answer claimed), bounded to the ids the stored derivation lists or the policy names (GW-METRICS); every other family stays without it",
   "errors": {}
 }

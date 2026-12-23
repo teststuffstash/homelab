@@ -2,6 +2,8 @@
 # in rows/<id>/vars.sh.
 # id                    | world | patch | env | expect                | params
 dispatch                |       |       |     | dispatch              |
+dispatch-codex          |       |       |     | dispatch-codex        |
+dispatch-codex-big-brief |      |       |     | dispatch-codex-big-brief |
 goal-heavy-tier         |       |       |     | goal-heavy-tier       |
 defer                   |       |       |     | defer                 |
 http-503-fallback       |       |       |     | http-503-fallback     |
@@ -9,5 +11,6 @@ unreachable-latched     |       |       |     | unreachable-latched   |
 no-token-fallback       |       |       |     | no-token-fallback     |
 go-model-fallback       |       |       |     | go-model-fallback     |
 oracle-stack            |       |       |     | oracle-stack          |
+circles-stack            |       |       |     | circles-stack         |
 launch-pod              |       |       |     | launch-pod            |
 interactive             |       |       |     | interactive           |

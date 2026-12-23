@@ -70,7 +70,7 @@ router_test_vm:             # the ROUTER surface (ADR-152 step 1; mgmt/scripts/m
 router_firmware:            # router FIRMWARE along the rolling path (ADR-152 program step 4; mgmt/scripts/mgmt-router-firmware.sh,
   # docs/management-box.md §MB3 "Router firmware — the test-VM leg"). The TEST VM leg — daily, the router's
   # own check on `baseline`; an offered update (never a major) becomes a `candidate` snapshot, master's
-  # harness judges it, PASS moves the baseline. Then the BACKUP leg (`backup`). The MASTER leg is not built.
+  # harness judges it, PASS moves the baseline. Then the BACKUP leg (`backup`), then the MASTER leg (`master`).
   #   mode   off | shadow (the would-be run in the journal, nothing built) | on. The OPERATOR flips it.
   #   mirror the package mirror EVERY router fetches from — both CARP nodes (as the `firmware` user) and
   #          the test VM (set after its rollback, so a promote carries it into the baseline). The box's
@@ -88,6 +88,16 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
     #   pool_max  no snapshot when the hypervisor's VM storage is at or above this used %
     mode: on                # operator 2026-12-13, after clean shadow passes 12-12 + 12-13 (26.7.5 → 26.7.11p1)
     cap_min: 120
+    pool_max: 80
+  master:                   # the MASTER leg (mgmt/scripts/mgmt-router-firmware-master.sh, §MB3 "Router firmware — the
+    # MASTER leg"): once the live BACKUP runs the judged version, the live CARP MASTER takes the same one —
+    # window + ⚓ lease, CARP maintenance (the peer serves; the canary = its check + live reads as MASTER, ADR-152 (3)),
+    # snapshot, firmware/update, confirm in maintenance, leave, confirm as MASTER, or roll back and STOP.
+    #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
+    #   cap_min   the lease: maintenance + canary + the BACKUP leg's worst case + leave (≈120, the leg header)
+    #   pool_max  no snapshot when the MASTER's hypervisor VM storage is at or above this used %
+    mode: shadow
+    cap_min: 150
     pool_max: 80
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
   - tofu/cloudflare-token
@@ -287,7 +297,7 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
   # The ROUTER (ADR-152 program step 3, operator 2026-10-26): the CARP BACKUP only — `target:
   # carp-backup` = the node the pair's live CARP state names BACKUP for `vip` (never a static name),
   # refused unless the pair reads exactly one MASTER + one BACKUP with hasync's config sync OFF.
-  # `backup-only` = on for that node; the MASTER's rolling path is a later step, no mode reaches it.
+  # `backup-only` = on for that node. The MASTER is reached only through `master:` below.
   #   runner        opnsense = the controller-env interpreter (httpx) + the oxlorg collection, the
   #                 unit's OPN_API_KEY/SECRET (whatever user /var/lib/mgmt/env carries — never minted here)
   #   plays         the router plays the box may run + the opnsense/*.py DHCP scripts (their OPN_CHECK=1
@@ -302,6 +312,14 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
   #                 config.xml + a reboot unless the box confirms) — below cap_min: the lease is the OUTER timer
   #   health        router_node_check = `opnsense-router-node.sh check <node>` (the read-only serving rules);
   #                 the confirm also requires the pair's CARP map unchanged
+  #   master        the rolling path's MASTER step (docs/management-box.md §"Router config converge — the
+  #                 rolling path"): off | shadow | on — the OPERATOR flips it. Runs in the same bracket only
+  #                 AFTER the BACKUP part confirmed: the MASTER's own --check (its own confirmed sha for the
+  #                 drift read) → CARP maintenance → canary `check` on the converged peer as MASTER → the
+  #                 node-local restore armed IN maintenance → apply → confirm → leave → `check` as MASTER.
+  #                 A shadow row shadows it too. Never while a router firmware lease or STOP stands.
+  #   master_cap_min  the MASTER step's own lease (upgrade-lease-ansible-<group>-master): ≥ revert_min + 25
+  #                 (maintenance + canary before the arm, leave + the check as MASTER after the cancel)
   opnsense:
     mode: backup-only       # flipped 2026-10-27 after the first router shadow tick (#2951) — ADR-152 step 3
     target: carp-backup
@@ -337,6 +355,8 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
       - "ansible/roles/opnsense-carp*"
     cap_min: 45
     revert_min: 30
+    master: shadow          # landed shadow (ADR-152 step 3's rolling part); the operator flips `on`, the first pass attended
+    master_cap_min: 75
     settle_s: 60
     window_alerts: [OpnsenseConfigUnattributedRevision, RouterPairMasterCount, RouterWanGateSilent, TargetDown]
     health:

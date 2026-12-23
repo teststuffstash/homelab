@@ -13,3 +13,7 @@ both-modes              |       |       |     | both-modes            |
 bad-bind                |       |       |     | bad-bind              |
 bad-round               |       |       |     | bad-round             |
 missing-role            |       |       |     | missing-role          |
+lane-oracle            |       |       | AGENT_GATEWAY=sessions | lane-oracle |
+lane-circles           |       |       | AGENT_GATEWAY=sessions | lane-circles |
+lane-sleep             |       |       | AGENT_GATEWAY=sessions | lane-sleep |
+lane-unresolved        |       |       | AGENT_GATEWAY=sessions | lane-unresolved |

@@ -13,7 +13,7 @@ a single-world module declares it once in its docstring and omits it from row id
 | `policy-default` | [policy-default.json](policy-default.json) | the test policy (plan `go` on the opencode rail — [GW-CATALOG-GO](../endpoints/catalog.md#gw-catalog-go)): two stacks (`platform`, `oracle`), all seven roles, three rails with the model ids copied from `model-classes.json` (the opencode rail's from the world's Go catalog — below) — two tiers name ordered LISTS (anthropic heavy `[claude/sonnet, claude/opus]`, openrouter light `[deepseek/deepseek-v4-flash, deepseek/deepseek-v4.1-flash]`, the `coding` chain_head order), the rest bare strings; caps small enough to fill in a test (`anthropic` 5, `opencode` 3, `openrouter` 20); the anthropic rail's `side_models` = `claude/haiku` (claude-code's side-call family, [GW-MODEL-RESOLVE](../endpoints/anthropic-messages.md#gw-model-resolve) ⚖); `control_plane_auth: observe` with three fixture `callers` (the platform loop, the specs reviewer — [GW-SESSIONS-AUTH](../endpoints/sessions.md#gw-sessions-auth) — and a judge, `outcome: any`, [GW-SESSIONS-OUTCOME](../endpoints/sessions.md#gw-sessions-outcome)), so a row that sends no caller token is admitted; `outcome_window_s` 86400; the per-rail header and recovery keys: `user_agent` (`forward` on anthropic and openrouter, `fixed` on opencode) and `credential_probe` (opencode: `POST /v1/chat/completions`, 1 token on its light model; openrouter: `GET /v1/key`; anthropic none, so `credential_hold_s` defaults to 900) — [§Capacity](../endpoints/sessions.md#gw-sessions-capacity) |
 | `policy-enforce` | [policy-enforce.json](policy-enforce.json) | `policy-default` with `control_plane_auth: enforce` and nothing else changed — for the GW-SESSIONS-AUTH enforce rows only |
 | `policy-codex` | [policy-codex.json](policy-codex.json) | `policy-default` plus the codex rail (`max_sessions` 2, the fixture model `codex/fixture-model`, `headroom` 120 s / 0.95 / the 300- and 10080-minute windows, `oauth.refresh_margin_s` 30), its roles shaped as the 2026-10-23 ruling (every role lists `anthropic`, `opencode` and `codex`; `prober` = `anthropic`, `codex`) — the codex rows and the GW-SESSIONS-ADMIT §The harness follows the cell rows (its opencode `standard` list is `[deepseek-v4.1-flash, claude-haiku-5-5]`: both dialect shapes, so a cell row can skip the openai one and take the anthropic; its anthropic `heavy` list is `[claude/sonnet, claude/opus, claude/fable]` — three models, so a [§The preferred end of the list](../endpoints/sessions.md#the-preferred-end-of-the-list) row can tell the next-strongest from the list's head); the deployed policy's lists are its own |
-| `policy-go` | [policy-go.json](policy-go.json) | `policy-default` plus `rails.opencode.headroom` (120 s freshness, 0.95 ceiling, the named windows `rolling` / `weekly` / `monthly`, 30 s poll — ⚖ fixture values, not production policy), for the GW-SESSIONS-CAPACITY [Go account headroom](../endpoints/sessions.md#go-account-headroom) rows ONLY; the usage URL is the test's, the Go key is the fixture's |
+| `policy-go` | [policy-go.json](policy-go.json) | `policy-default` plus `rails.opencode.headroom` (120 s freshness, 0.95 ceiling, the named windows `rolling` / `weekly` / `monthly`, 30 s poll — ⚖ fixture values, not production policy), for the GW-SESSIONS-CAPACITY [Go account headroom](../endpoints/sessions.md#go-account-headroom) rows and the two Go-reading rows of GW-METRICS §Store-derived gauges come from the leader, ONLY; the usage URL is the test's, the Go key is the fixture's |
 | `wire-codex` | [wire-codex.json](wire-codex.json) | not a policy: the **declarations world** of [GW-WIRE-PROBE](../endpoints/wire.md#gw-wire-probe), read from the path `GATEWAY_WIRE` names beside `policy-codex` — one probe, `codex-models` (rail `codex`, path `/models`, `client_version=0.155.0`, every 21600 s), no allowlisted key; fixture hosts only (byte-identical twin: `../../tests/fixtures/wire-codex.json`). The deployed declarations are `argocd/resources/agent-gateway/wire.json`, the codeowner's |
 | `codex-canary` | [codex-canary.json](codex-canary.json) | not a policy: the **codex entry-canary declaration world** of [GW-CATALOG-CODEX-CANARY](../endpoints/catalog-codex.md#gw-catalog-codex-canary), read from the path `GATEWAY_CODEX_CANARY` names beside `policy-codex` and `wire-codex` — `role` `prober`, `harness` `codex`, `max_per_refresh` 1 (the island's rule: ONE entry canary per rail per catalog refresh), `cooldown_s` 86400, `backoff_s` 3600, `backoff_max_s` 14400, no `usd_per_day` (the rail is unpriced) ⚖; a row that says `none` under `declaration` loads no file (byte-identical twin: `../../tests/fixtures/codex-canary.json`). The deployed declaration is not in the repo's specs: it is the codeowner's |
 
@@ -32,8 +32,9 @@ distinguishable ⚖ — except `policy-codex`'s `standard`, which names both in 
 (`[deepseek-v4.1-flash, claude-haiku-5-5]`, the mixed-dialect tier §The harness follows the cell
 skips and takes).
 
-Every policy world also carries the `tiers` block of the deployed policy (`score: intelligence`,
-bands 0.9 / 0.75 / 0.5, cap 3 — [GW-MODEL-TIERS](../endpoints/catalog.md#gw-model-tiers)) so one
+Every policy world also carries a `tiers` block of its own in the deployed policy's shape (`score: intelligence`,
+bands 0.9 / 0.75 / 0.5, cap 3 — [GW-MODEL-TIERS](../endpoints/catalog.md#gw-model-tiers); the deployed
+heavy band is 0.87, a stopgap until #2977) so one
 loader shape holds everywhere, but its LISTS stay the fixture ids above and order nothing on the priced
 rails: each policy world's store starts with the derivation the fixture seeds — the fixture ids above, stood in
 for the gateway's derivation on every rail (`opencode`, `openrouter`, and the declared `anthropic` / `codex`
@@ -55,7 +56,7 @@ Recorded fixtures cut with the tool: `tests/fixtures/codex-catalog/models.json` 
 `codex-models` record (wire source `codex-models`, class `account`: the sanitised structure the door serves, the
 three kept strings `slug`, `visibility` and `minimal_client_version` verbatim), with its sidecar
 `tests/fixtures/codex-catalog/models.provenance.json` beside it — the input of the
-[GW-CATALOG-CODEX](../endpoints/catalog-codex.md#gw-catalog-codex) parser row that reads the whole recorded answer.
+[GW-CATALOG-CODEX](../endpoints/catalog-codex.md#gw-catalog-codex) parser row that reads the whole recorded answer. `tests/fixtures/anthropic-usage-scopes/claimed.json` is the `claimed` member of the `anthropic-usage-scopes-fable` record (class `account`: `usage_scope` is a length, not an id), with its sidecar `claimed.provenance.json` beside it — the header's member keys for the [GW-METRICS](../endpoints/metrics.md#gw-metrics) usage-scope rows.
 
 ## Upstream behaviours (fake upstreams)
 
@@ -65,9 +66,9 @@ received** (URL, headers, body) as much as on the response the gateway returned.
 
 | behaviour | the fake answers | exercised by |
 |---|---|---|
-| `upstream-ok` | 200, a complete JSON body with `usage` (`input_tokens`/`output_tokens` on the anthropic dialect, `prompt_tokens`/`completion_tokens` on openai); on the `anthropic` rail every answer also carries the live `anthropic-ratelimit-unified-{5h,7d}-{status,utilization,reset}` set (5h 0.13, 7d 0.67, captured 2026-10-16) | the happy rows on every rail; usage accounting; the subscription-window gauges |
+| `upstream-ok` | 200, a complete JSON body with `usage` (`input_tokens`/`output_tokens` on the anthropic dialect, `prompt_tokens`/`completion_tokens` on openai); on the `anthropic` rail every answer also carries the live `anthropic-ratelimit-unified-{5h,7d}-{status,utilization,reset}` set (5h 0.13, 7d 0.67, resets 1792172400 / 1792274400, captured 2026-10-16) | the happy rows on every rail; usage accounting; the subscription-window gauges |
 | `upstream-ok-cached` | `upstream-ok` with a cache split: anthropic `usage {input_tokens: 12, cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 7}`; openai `usage {prompt_tokens: 312, completion_tokens: 7, prompt_tokens_details: {cached_tokens: 300}}` | the four token classes; the openai-dialect normalisation |
-| `upstream-ok-usage` | `upstream-ok` whose anthropic-dialect `usage` is the row's (`FakeUpstream.usage`); on the anthropic rail `FakeUpstream.rate_headers` likewise replaces the `anthropic-ratelimit-unified-*` set with the row's reading | the capacity rows (window utilization, Go window draw) |
+| `upstream-ok-usage` | `upstream-ok` whose anthropic-dialect `usage` is the row's (`FakeUpstream.usage`); on the anthropic rail `FakeUpstream.rate_headers` likewise replaces the `anthropic-ratelimit-unified-*` set with the row's reading, and `FakeUpstream.scopes_header` sets the `anthropic-ratelimit-unified-usage-scopes` header to the row's (no such header unless the row gives one) | the capacity rows (window utilization, Go window draw); the usage-scope rows (GW-METRICS, GW-SESSIONS-CAPACITY) |
 | `upstream-stream` | 200, `text/event-stream`, a final usage event (anthropic: `message_delta` with `usage`; openai: a last chunk with `usage`) | byte-unchanged SSE passthrough; streaming usage best-effort |
 | `upstream-stream-gzip` | `upstream-stream`'s anthropic events, `content-encoding: gzip`, flushed per event — the live shape (2026-10-16) | usage parsed from the decoded capture while the bytes pass through encoded |
 | `upstream-429` | 429 with `retry-after: 30` | 429 passthrough with `retry-after`; the subscription latch rows |
@@ -116,15 +117,16 @@ answer of 2026-10-20**. `tests/fixtures/go-catalog/config.json` is `GET /console
 the same day's live answer carries it: the workspace's OVERRIDES on a default catalog (the
 pay-as-you-go `opencode` provider's `disabled: true` rows, cut to five; `opencode-go` with
 `models: {}`), the account's org-id header dropped — every `config-*` variant adds one override to
-the Go provider in memory. `tests/fixtures/go-catalog/go.mdx` is the vendor's Go page whole, as the gateway recorded it (wire source `go-docs`; `wire: source=go-docs class=public sha256=2401b190fb4c883ff71752c63349cdcb4d853e020c080fa6228c361195b7183e fetched_at=2026-11-23T00:05:53Z`): its Plan table (the three plans' monthly fees — the [Go price](../glossary.md#go-price) divides the policy plan's) and the two share bullets, no model table. `tests/fixtures/go-catalog/limits.json` is the `data[]` list of the recorded limits answer (wire source `go-limits`; its provenance is `limits.provenance.json` beside it). Every variant below is derived from those files in memory. **Every world's gateway starts from this catalog**:
+the Go provider in memory. `tests/fixtures/go-catalog/go.mdx` is the vendor's Go page whole, as the gateway recorded it (wire source `go-docs`; `wire: source=go-docs class=public sha256=2401b190fb4c883ff71752c63349cdcb4d853e020c080fa6228c361195b7183e fetched_at=2026-11-23T00:05:53Z`): its Plan table (the three plans' monthly fees — the [Go price](../glossary.md#go-price) divides the policy plan's) and the two share bullets, no model table. `tests/fixtures/go-catalog/limits.json` is the `data[]` list of the recorded limits answer (wire source `go-limits`; its provenance is `limits.provenance.json` beside it). `models-dev.json`'s `anthropic` and `openai` providers (ids `claude-opus-5-6`, `claude-fable-5-2`; `gpt-6.3-astra`) are cut from the gateway's wire record `go-models-dev` (`GET /wire/go-models-dev`: `complete: true`, 7408498 bytes, `wire: source=go-models-dev class=public sha256=5ace3a707c69b4cf26f7d9e01d1c2390c13588ee296653b9064c350686eeb940 fetched_at=2026-12-22T12:25:22Z`; `models-dev.provenance.json` beside it) with `wire-quarry cut`, trimmed to those ids — they carry the subscription list prices ([GW-CATALOG-GO](../endpoints/catalog.md#gw-catalog-go)), never a Go model. Every variant below is derived from those files in memory. **Every world's gateway starts from this catalog**:
 `conftest.seed_go_catalog` stores the `catalog-ok` + `config-ok` (merged) and `docs-ok` + `limits-ok` snapshots
 (parsed by the leg's own parsers, fetched at T0) before the gateway is built, as a production gateway starts from its
 persisted last good snapshot — so the opencode rail's admission rows price from it. A row that
-needs another catalog refreshes against the fake vendor first (`catalog-retired`, `docs-retired`).
+needs another catalog refreshes against the fake vendor first (`catalog-retired`, `docs-retired`); a row whose `refresh` cell says `none (a fresh store)` starts from an unseeded store, with no snapshot.
 
 | behaviour | the fake answers |
 |---|---|
-| `catalog-ok` | 200, the models.dev fixture (six rows, one deprecated) |
+| `catalog-ok` | 200, the models.dev fixture (six rows, one deprecated; and the two subscription providers: `anthropic` with `claude-opus-5-6` 4 / 20 and `claude-fable-5-2` 8 / 40, `openai` with `gpt-6.3-astra` 8 / 40 — $ per 1M in / out) |
+| `catalog-no-anthropic` / `catalog-bad-price` | the fixture without the `anthropic` object / with `anthropic.models.claude-opus-5-6.cost.output` = `"20"` |
 | `catalog-trimmed` / `catalog-shrunk` | the fixture with 3 (`claude-haiku-5-5`, `deepseek-v4-pro`, `deepseek-v4.1-flash`) / 2 (`deepseek-v4-pro`, `deepseek-v4.1-flash`) models |
 | `catalog-retired` | the fixture without `deepseek-v4.1-flash` (the policy's model leaves the catalog — the spike's §F3, replayed) |
 | `catalog-malformed` | the fixture with `deepseek-v4-pro`'s `cost` removed |
@@ -197,7 +199,7 @@ source artificial-analysis — seven of the 350 rows of the 2026-10-19 answer, p
 the `nvidia/nemotron-3-ultra-550b-a55b` family, whose three indices are the wire's observed values of
 2026-11-11 (`display_name` and `pricing` are placeholders the leg does not read; the row is not
 checked against the MCP's own answer, which a worker pod cannot call — verify when a refresh next runs
-against it), `deepseek-v4.1-flash.json` (the ten-endpoint fixture of the openrouter-endpoints world)
+against it); every row also carries the feed's `coding_agent_index` and `coding_agent_name`: the two keys and their value types are the recorded answer's (wire source `openrouter-mcp-benchmarks`, class `account`; one recorded row is `benchmark-row-observed.json`, cut with its sidecar: its `coding_agent_index` is a number and its `coding_agent_name` a `{"len": n}` object), and the values are synthetic, because an `account` record keeps a name as its length: `xiaomi/mimo-v2.5-20260422` carries 37 and `Fixture Agent`, the other seven rows null and null, `deepseek-v4.1-flash.json` (the ten-endpoint fixture of the openrouter-endpoints world)
 and `glm-5.3-flash.json` (seven of `z-ai/glm-5.3-flash`'s 34 endpoints). Ranked ∩ benched = eight
 candidates (the `:free` id joins the family row); two have endpoint fixtures, the other six 404
 (unreadable, absent from the refresh).
@@ -214,6 +216,9 @@ builds the snapshot, and every cell enters as `candidate`.
 | `benchmarks-no-family` | the AA list without the `nvidia/nemotron-3-ultra-550b-a55b` family row | a `:free` id whose family does not bench is no candidate |
 | `ranking-without-one` | both rankings without the `xiaomi/mimo-v2.5` rows (`UNRANKED_ID`): a benched id outside the ranking — the fixtures are not edited, the fake filters | the benched-set rows (7 candidates of 12 ranked, 8 benched) |
 | `benchmarks-malformed` | the AA answer with `data` an object, not a list (rankings as usual) | the benched set stands on a parse failure |
+| `benchmarks-no-agent-keys` | the AA answer with `coding_agent_index` and `coding_agent_name` removed from every row (the answer's shape of 2026-10-19; the fixture is not edited, the fake filters) | a feed row without the two keys is kept with both null |
+| `benchmarks-no-agent-name` | the AA answer with `coding_agent_name` removed from every row, `coding_agent_index` left as it is | each key is decided on its own: the index is kept, the name is null |
+| `benchmarks-agent-keys-mistyped` | the AA answer whose `xiaomi/mimo-v2.5-20260422` row carries `coding_agent_index` `"37"` (a string) and `coding_agent_name` 37 (a number) | a key of the wrong type is kept as null and the refresh lands |
 | `endpoints_behaviour[model]` = `endpoints-503` / `endpoints-malformed` | 503 / a row without the fields the parser reads, for that model | the unreadable-candidate rows |
 | `endpoints_behaviour[model]` = `endpoints-null-uptime` | the fixture with its first endpoint's `uptime_last_1d` set to `null` (what the vendor answers for a fresh or idle endpoint — read live 2026-10-20 under `anthropic/claude-opus-5`) | the no-uptime row |
 | `endpoints_behaviour[model]` = `endpoints-null-uptime@<tag>` | the same, on the endpoint whose `tag` is named (`endpoints-null-uptime@inference-net/fp8`: the one M endpoint every harness could otherwise pin) | the floors-verdict rows (`pinnable` / `floor`) |
@@ -241,7 +246,7 @@ a ⚖ choice, so the world is composed two ways, and each row says which:
   `deepseek/deepseek-v4.1-flash, deepseek/deepseek-v4-flash`, light `deepseek/deepseek-v4-flash,
   deepseek/deepseek-v4.1-flash`; for the subscription row and the manual rows `rails.anthropic.models`
   light `claude/fxa, claude/fxb`, standard `claude/fxc`, heavy `claude/fxd` (the manual rows add
-  `claude/fxe`).
+  `claude/fxe`). The hand-written view's subscription list prices ([GW-MODEL-TIERS §The list price](../endpoints/catalog.md#the-list-price)) are the aliases' at models.dev's dashed spelling, `claude-fx<a-e>-1-0`: out $1 / 2 / 3 / 4 / 5 per 1M, in $0.2 … $1 — dearer with the score, so the aliases' lists keep their order.
 
 The manual file is a tmp file the settings' `benchmarks_manual_path` names (`GATEWAY_BENCHMARKS_MANUAL`).
 

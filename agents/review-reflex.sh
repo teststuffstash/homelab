@@ -32,6 +32,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "${HERE}/machine-comment.sh"
 . "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of reviewable_again
+. "${HERE}/pr-same-patch.sh"    # pr_same_patch_merge — the same-patch hold of the pick
 
 ORG="${ORG:-teststuffstash}"
 # Repos: explicit AGENT_REPOS wins; else derive ALL stack repos from agents/stacks.json —
@@ -199,6 +200,15 @@ for repo in $REPOS; do
   # >>>REPLAY:last-edited-merge>>>
   prs="$(pr_last_edited_merge "$slug" "$prs")"
   # <<<REPLAY:last-edited-merge<<<
+  # SAME-PATCH READ (2026-12-21, #4687): a PR whose newest bot verdict was filed on a commit with
+  # the SAME patch as its content commit (a Renovate behind-base-branch rebase) gains
+  # .samePatchVerdict, and the pick below holds it — the mirror of the launcher own-verdict gate,
+  # which skips it. Without the mirror the gate skips a pick this reflex makes every tick, and one
+  # pick per lane means the whole lane starves behind it. ONE home: agents/pr-same-patch.sh (rule,
+  # budget, fail-open). The prefilter keeps the reads to PRs the pick could choose at all.
+  # >>>REPLAY:same-patch-merge>>>
+  prs="$(pr_same_patch_merge "$slug" "$REVIEWER_LOGIN" "$prs" 'select(.isDraft != true and .autoMergeRequest != null and .mergeStateStatus != "DIRTY")')"
+  # <<<REPLAY:same-patch-merge<<<
 
   # >>>REPLAY:c9-rearm>>>
   # C9 repair (TICK-LOG meta-7 retro (a) — the FU-079 class): a WORKER-authored PR that arrived
@@ -347,6 +357,15 @@ EOF_C9
     def reviewable_again:
       (.reviewDecision == "CHANGES_REQUESTED") and
       ((newest_commit_at > newest_review_at) or (((.lastEditedAt // "") > newest_review_at)));
+    # SAME-PATCH HOLD (2026-12-21, #4687): .samePatchVerdict (agents/pr-same-patch.sh) says the
+    # newest bot verdict was filed on a commit whose patch equals the content commit, so the
+    # content is already reviewed and the launcher own-verdict gate would skip the pick. Held
+    # unless the verdict is CHANGES_REQUESTED and the body was edited after it (the body-edit
+    # leg re-opens it in the gate too). Absent field = no hold.
+    def same_patch_held:
+      (.samePatchVerdict // null) as $v
+      | $v != null
+        and (($v.state != "CHANGES_REQUESTED") or (((.lastEditedAt // "") > ($v.submittedAt // "")) | not));
     # <<<REPLAY:reviewable_again<<<
     def bot_approved_head:
       ([ .reviews[]?
@@ -365,6 +384,7 @@ EOF_C9
       | select((.reviewDecision // "") != "APPROVED")
       | select(((.reviewDecision // "") != "CHANGES_REQUESTED") or reviewable_again)
       | select(bot_approved_head | not)
+      | select(same_patch_held | not)
     ]
     # PER-LANE PICK (ADR-125 (1), homelab#1422). The serialization unit is (repo, BASE), not the
     # repo: the serializer exists to avoid the merge -> behind -> dismiss-approval chain, and that

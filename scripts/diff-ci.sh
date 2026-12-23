@@ -25,7 +25,7 @@
 #   key = ci_key(task) below. Every ci.yaml gate step reads its own key with
 #   `if: steps.diff.outputs.<key> != 'false'` — absent (push / dispatch: the diff step is skipped)
 #   means RUN, so master pushes run everything (the net). Fails open: an empty/unreadable list,
-#   or a change to ci.yaml, prints true for every row. The three other shared inputs are read for
+#   or a change to ci.yaml, prints true for every row. The other shared inputs below are read for
 #   WHAT changed (2026-11-13 — ~40 % of the full runs were a one-task edit; numbers in
 #   docs/spikes/ci-runtime-2026-11.md), each failing open when the base side cannot be read:
 #     devbox.json   only `shell.scripts` entries changed → the rows of those tasks, of every task
@@ -36,6 +36,13 @@
 #                   any task whose script runs `cd gateway &&`; the root closure is proven by
 #                   the warm step every run pays)
 #     diff-ci.sh    the rows whose task or regex differ from the base's (`--dump-map` below)
+#     agent-image pin files (PIN_FILES below — the deploy-pin's CLAUSE_PATHS inputs)
+#                   a pure tag swap (every changed line an agent-image pin line, in place, same
+#                   image name, only the tag differs) is not a clause-replay input: the replays run
+#                   devbox tools, never the pinned image, and the two FU-328 fixtures that read
+#                   these files check the image name and the line layout, which a swap keeps
+#                   (homelab#4661: replays were 622 s of a 644 s job). Every other row, and any
+#                   other edit to these files, is selected as before.
 #   The base side is origin/master in a full clone, else the PR base via the API
 #   (GITHUB_BASE_REF + GITHUB_REPOSITORY + GH_TOKEN, all present in ci.yaml's diff step).
 set -euo pipefail
@@ -50,9 +57,10 @@ PROM_PATHS='^(argocd/|tofu/|scripts/prometheus-rules-lint\.sh|devbox\.(json|lock
 # The var-run-argo suite (homelab#4204) scans every Argo manifest: the two outside agents/ and the lint ride too.
 CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|argocd/resources/(agentstack/composition|version-sets/probe-argo)\.yaml$|scripts/var-run-argo-lint\.py$|devbox\.(json|lock)$)'
 # The agent-gateway island's suite + everything it feeds (gateway-ci, gateway-evidence and its
-# bucket publish): gateway/ plus the two JSON files outside it the tests read. ONE copy — the
+# bucket publish): gateway/ plus the two JSON files outside it the tests read, and the shared
+# `uv sync` retry helper its ci.sh calls. ONE copy — the
 # PR-close purge (gateway-specs-pr-purge.yaml) deliberately has no paths filter so it cannot drift.
-GATEWAY_PATHS='^(gateway/|argocd/resources/agent-gateway/policy\.json$|argocd/resources/openrouter-proxy/model-classes\.json$)'
+GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$|argocd/resources/openrouter-proxy/model-classes\.json$)'
 # #1315: the Composition, the two cluster pins it renders with (functions + provider version),
 # the gate's own script/fixtures, and the devbox closure that ships the nix provider.
 PUBLICROUTE_PATHS='^(argocd/resources/publicroute/|argocd/resources/crossplane/(providerconfig|functions)\.yaml$|argocd/platform/crossplane\.yaml$|scripts/publicroute-tf-validate\.sh$|scripts/xr-render-lib\.sh$|scripts/fixtures/publicroute/|devbox\.(json|lock)$)'
@@ -80,6 +88,9 @@ MAP=(
   "mgmt-policy-test:$MGMT_PATHS"
   "prometheus-rules-lint:$PROM_PATHS"
   "exporter-self-test:^argocd/resources/github-exporter/"
+  # the chart-revert receiver's unittest suite (fu-1990 design Parts 4 + 7). Until 2026-12-21 no gate
+  # ran it at all. No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
+  "chart-revert-self-test:^argocd/resources/chart-revert/"
   # live pages renderer (ADR-171): stdlib unittest over pages/ templates + a fake Prometheus
   "-- python3 argocd/resources/live-pages/render_test.py:^argocd/resources/live-pages/"
   "edge-probe-self-test:^argocd/resources/cloudflare-exporter/"
@@ -168,7 +179,7 @@ MAP=(
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
   # as the "Scan island suite" step (#3391).
-  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested|merge-conflict|cr-merge-conflict-deadlock|arbitrate|renovate-rebase-tick-(adapted|already-ticked|no-checkbox|unticked))/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
+  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|scripts/uv-sync-retry\.sh$|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|assembly-cr-(emit|themed-emit|no-trailer|debounced|merge-debounced|dispatch-marker)|assembly-ci-red|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested|merge-conflict|cr-merge-conflict-deadlock|arbitrate|ci-red-arbitrate-belt|ci-red-fleet-hold|ci-red-goal-head-excluded|ci-red-human-ruling-hold|ci-red-rounds-sibling-mention|ci-red-rounds-two-channels|ci-red-stale-sha-escalates|ci-red-stale-sha-hold|unarmed-major|fleet-reader-rekey|fleet-fault-unlatch-[a-z-]+|doorbell|fu143-goal-child-closeout|merged-closeout-[a-z0-9-]+|unit-fast-path-author|unit-fast-path-blocked-on|fu143-fast-path-goal-head|renovate-rebase-tick-(adapted|already-ticked|no-checkbox|unticked))/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|pr-same-patch|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
   # the scan island's browsable specs site (islands/scripts/specs-site.sh: the suite for its evidence,
   # the mkdocs build, the mirror to the scan-specs bucket; soft-skips the upload without
   # GATEWAY_SPECS_S3_* creds, so locally it is the dogfood build). Inputs: the island, the script, and
@@ -204,12 +215,16 @@ MAP=(
   # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
   # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
   "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
+  # the python suites' shared `uv sync` (one retry on the shared uv-cache lock race; the five suite
+  # rows above/below carry the helper in their triggers) against a stub uv; its only inputs are the
+  # helper + its test. No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
+  "-- bash scripts/uv-sync-retry-test.sh:^scripts/uv-sync-retry"
   # the self-test's only inputs are scripts/pr-wait.sh + scripts/pr-wait-test.sh (2026-10-04)
   "pr-wait-test:^scripts/pr-wait"
   # The launch island's gate (islands/launch/scripts/ci.sh: uv sync, ruff, the 12 gateway-admit replay rows
   # as rule()-labelled cases + the stub control; enters the island's own devbox). CI runs it as the
   # "Launch island suite" step (#3391). Island-only trigger: an agents/replay/ change does not re-run it.
-  "-- bash islands/launch/scripts/ci.sh:^islands/launch/"
+  "-- bash islands/launch/scripts/ci.sh:^(islands/launch/|scripts/uv-sync-retry\.sh$)"
   # island intake's SPEC ROOT gate (islands/intake/scripts/ci.sh: uv sync, ruff, the access page's
   # rule()-labelled cases; enters islands/intake/specs-tests/'s own devbox). Its inputs are the island's
   # spec root + tests root and the declared records the access rows read: the rulesets, the sitting's
@@ -217,7 +232,7 @@ MAP=(
   # (a ci.yaml step is an operator-direct change, the #3627 pattern).
   # The facts page's cases also read the facts check, the selector's island list and the facts files.
   # The transcripts and metrics rows read the transcripts Workspace, the egress policy and the launcher.
-  "-- bash islands/intake/scripts/ci.sh:^(islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
+  "-- bash islands/intake/scripts/ci.sh:^(scripts/uv-sync-retry\.sh$|islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
   # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
   # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "specs-review-self-test:^agents/specs-reviewer-session\.sh$"
@@ -227,7 +242,7 @@ MAP=(
   "-- tofu fmt -check -recursive tofu/:^tofu/"
   # the retro island's tests root (Goal #3384): uv sync --frozen + ruff + pytest over the replay oracle.
   # CI runs it as the "Retro island suite" step (#3391).
-  "-- bash islands/retro/scripts/ci.sh:^islands/retro/"
+  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$)"
   "follow-ups-lint:^docs/"
   # docs-graph-lint's INPUTS are wider than .md: checks #4/#4b read §-code refs out of
   # *.md/*.sh/*.py/*.yaml/*.yml (code comments included) and resolve them against living .md,
@@ -369,6 +384,27 @@ while grew:
 print("\n".join(sorted(changed)))
 PY
 }
+# The agent-image pin files a deploy-pin PR changes that CLAUSE_PATHS selects (header).
+PIN_FILES='^(argocd/components/agent-images/(images\.env|kustomization\.yaml)|argocd/resources/agentstack/composition\.yaml)$'
+# pin_normalize <file> — the file with the tag of every agent-image pin LINE replaced by <tag>. The
+# three line shapes the deploy-pins write; the tag grammar is pin-only-lint.sh's COORD_PIN_ADDED
+# group, which covers only the coordinator's two env/Component shapes and only an added `+` line, so
+# it cannot be reused whole. Whole-line anchored with a strict tag: anything else on the line (a
+# `$(…)` after the tag, a moved line, a host or name change) survives the normalization and differs.
+pin_normalize() {
+  local img='registry\.teststuff\.net/agent-(base|coordinator)' tag='[A-Za-z0-9._-]+'
+  sed -E \
+    -e "s#^(AGENT_(BASE|COORDINATOR)_IMAGE=${img}:)${tag}\$#\\1<tag>#" \
+    -e "s#^([[:space:]]*image:[[:space:]]*${img}:)${tag}\$#\\1<tag>#" \
+    -e "s#^([[:space:]]*-[[:space:]]*\\{[[:space:]]*name:[[:space:]]*${img},[[:space:]]*newTag:[[:space:]]*)${tag}([[:space:]]*\\})\$#\\1<tag>\\3#" \
+    "$1"
+}
+# pin_swap_only <base copy> <path> — 0 when <path> differs from the base copy only in pin-line tags
+# (same lines, same positions, same image names); 1 otherwise, a missing head included.
+pin_swap_only() {
+  [ -f "$2" ] || return 1
+  cmp -s <(pin_normalize "$1") <(pin_normalize "$2")
+}
 if [ "${1:-}" = "--ci-outputs" ]; then
   list="${2:-}"; all=false; lock=false; tasks=""; maprows=""
   match=$(mktemp); trap 'rm -f "$match" "$match".*' EXIT
@@ -396,9 +432,19 @@ if [ "${1:-}" = "--ci-outputs" ]; then
       rm -f scripts/.diff-ci-base.sh
     fi
   fi
+  # the clause-replay row's own list: $match minus the pin files whose diff is a tag swap
+  cp "$match" "$match.clause"
+  if ! $all; then
+    for f in $(grep -xE "$PIN_FILES" "$list" || true); do
+      if base_file "$f" >"$match.pin" 2>/dev/null && pin_swap_only "$match.pin" "$f"; then
+        grep -vxF -- "$f" "$match.clause" >"$match.tmp" || true; mv "$match.tmp" "$match.clause"
+      fi
+    done
+  fi
   for entry in "${MAP[@]}"; do
     task="${entry%%:*}"; regex="${entry#*:}"; v=false
-    if $all || grep -qE "$regex" "$match" \
+    rows="$match"; [ "$task" = clause-replay ] && rows="$match.clause"
+    if $all || grep -qE "$regex" "$rows" \
        || grep -qxF -- "${task%% *}" <<<"$tasks" || grep -qxF -- "$task" <<<"$maprows"; then v=true
     elif $lock && ! jq -e --arg t "${task%% *}" '.shell.scripts[$t] | tostring | test("cd gateway &&")' devbox.json >/dev/null 2>&1; then v=true
     fi

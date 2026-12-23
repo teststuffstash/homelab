@@ -104,10 +104,15 @@ docker volume create "$vol" >/dev/null
 trap 'docker volume rm "$vol" >/dev/null 2>&1 || true' EXIT
 tar -cf - specs-site scripts/e2e/test_specs_site.py | docker run --rm -i -v "$vol:/repo" "$PLAYWRIGHT_IMAGE" tar -xf - -C /repo
 rc=0
+# PIP_INDEX_URL/PIP_TRUSTED_HOST pass through when the caller has them (the ARC runners point them
+# at the PyPI cache — the ~46 MB playwright wheel per run then stays on the LAN); a failed install
+# through the cache is retried once on canonical PyPI. `-e VAR` with no value forwards only a set var.
 docker run --rm -v "$vol:/repo" -w /repo -e PLAYWRIGHT_VERSION="$PLAYWRIGHT_VERSION" -e INSTANT="$INSTANT" -e PAGES="$PAGES" \
-  "$PLAYWRIGHT_IMAGE" bash -c '
+  -e PIP_INDEX_URL -e PIP_TRUSTED_HOST "$PLAYWRIGHT_IMAGE" bash -c '
 set -e
-pip install --no-cache-dir -q "playwright==${PLAYWRIGHT_VERSION}"
+pip install --no-cache-dir -q "playwright==${PLAYWRIGHT_VERSION}" || {
+  [ -n "${PIP_INDEX_URL:-}" ] && echo "e2e-specs-site: pip via $PIP_INDEX_URL failed — retrying on pypi.org" >&2 &&
+  PIP_INDEX_URL=https://pypi.org/simple pip install --no-cache-dir -q "playwright==${PLAYWRIGHT_VERSION}"; }
 (cd specs-site && python3 -m http.server 8000 --bind 127.0.0.1 >/dev/null 2>&1 &)
 for _ in $(seq 1 20); do python3 -c "import urllib.request;urllib.request.urlopen(\"http://127.0.0.1:8000/\")" 2>/dev/null && break; sleep 0.5; done
 mkdir -p evid

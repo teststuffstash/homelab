@@ -113,7 +113,7 @@ An edge refusal here would be request-scoped anyway
 with `GET /v1/key` (free) — unverified in this rule's rows; the probe is
 [GW-SESSIONS-CAPACITY](sessions.md#gw-sessions-capacity)'s.
 
-Stream completeness on this dialect: the terminal event is `data: [DONE]`; the rule and the four
+Stream completeness on this dialect: the terminal event is `data: [DONE]`; a stream that ends without it is recorded `incomplete` = `no-terminal`, a non-streamed body read to its end is complete; the rule and the four
 `incomplete` reasons are [GW-RAIL-ANTHROPIC](anthropic-messages.md#gw-rail-anthropic)'s. A
 stream cut mid-body — the status and a first chunk delivered, then the read fails — is recorded
 under the reason the failure had (`timeout`, its request row's status 504; or `transport-error`, the row keeping the status delivered), the bytes the pod got unchanged.
@@ -156,7 +156,7 @@ included, same content-type); `recorded?` = the session's `requests · tokens_in
 tokens_cache_read · tokens_cache_write · tokens_out` after the call — the openai dialect's
 `prompt_tokens` / `completion_tokens` with `tokens_in` = `prompt_tokens` −
 `prompt_tokens_details.cached_tokens` ⚖, the anthropic dialect's `input_tokens` /
-`output_tokens`, a stream's last chunk's `usage` when present. `upstream-ok` answers `usage {prompt_tokens: 7, completion_tokens: 3}` on the openai dialect and `{input_tokens: 12, output_tokens: 7}` on the anthropic one; `upstream-stream`'s last chunk carries `usage {prompt_tokens: 19, completion_tokens: 4}`; the models list's answer carries no `usage`: it records the request and no tokens.
+`output_tokens`, a stream's last chunk's `usage` when present. `upstream-ok` answers `usage {prompt_tokens: 7, completion_tokens: 3}` on the openai dialect and `{input_tokens: 12, output_tokens: 7}` on the anthropic one; `upstream-stream`'s last chunk carries `usage {prompt_tokens: 19, completion_tokens: 4}`; the models list's `upstream-ok` answer carries no `usage` and counts as one request with no tokens.
 
 | description | upstream | path | upstream_path? | status? | body? | recorded? |
 |---|---|---|---|---|---|---|
@@ -171,7 +171,7 @@ tokens_cache_read · tokens_cache_write · tokens_out` after the call — the op
 
 Legend (`POST /openai/v1/chat/completions`): `body?` as above, or `<code> envelope` = the
 gateway's error envelope with that code and no upstream body; `retry_after?` = the answer's
-`retry-after` header (`(none)` = no header); `requests?` = the session's `requests` after the call.
+`retry-after` header (`(none)` = no header); `requests?` = the session's `requests` after the call; every call counts, whatever its answer (the request row is written — a dead upstream or a timeout included).
 
 | description | upstream | status? | body? | retry_after? | requests? |
 |---|---|---|---|---|---|
@@ -236,7 +236,7 @@ ten endpoints trimmed from the live answer of 2026-10-19, every cell eligible); 
 #### The answer names the cell
 
 Legend: `model` = `M` / `M′` as above; `struck` = the cells this task's earlier rides struck
-(`harness-gave-up`; `(none)`); `answer_provider` = the display name the upstream's answer carries;
+(`harness-gave-up`; `(none)`); `answer_provider` = the display name the upstream's answer carries (`(none)` = the answer names no provider);
 `pin?` = `provider.order[0]` of the upstream body (`(none)` = no `provider` block);
 `row_provider?` = the request row's `provider`.
 
@@ -411,7 +411,7 @@ harness's answer names (a completion's `provider`, a relayed error's `error.meta
 
 After a ride whose deepinfra attempt answered 429 and failed over, a new admission on M. Legend:
 `cells_cooled?` = `gateway_cells_cooled{rail="openrouter"}`; `decision?` / `model?` = the
-`POST /sessions` answer (worker, `rail: openrouter`, `tier: heavy`).
+`POST /sessions` answer (worker, `rail: openrouter`, `tier: heavy`); `cells_cooled?` = `gateway_cells_cooled{rail="openrouter"}`, the count of the rail's cells a 429 cooled whose cooldown has not ended; `decision?` / `model?` = the `POST /sessions` answer's decision (`dispatch` = admitted, `defer` = not) and its model (`M` as above).
 
 | description | providers | cells_cooled? | decision? | model? |
 |---|---|---|---|---|

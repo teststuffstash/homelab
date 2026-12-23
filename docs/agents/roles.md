@@ -207,7 +207,8 @@ never harder posture on quiet ones.
   prober session, harness claude, the gateway's model); a refusal falls the tick back to the pod's
   old-proxy env until the old proxy retires. The
   brief's artifacts (`PROBE_ARTIFACTS`) upload beside the report. no git/cluster writes by construction (operator ruling 2026-08-30). A feedback row filed through a stack's own MCP is a report into that stack's product sink — not a write to git or the cluster. Still
-  missing: the post-deploy sync-succeeded edge, 🌱 issue filing, (endpoint, digest) keying —
+  missing: the post-deploy sync-succeeded edge, 🌱 issue filing (interim reader: the seat's
+  [`/probe-read`](../../.claude/skills/probe-read/SKILL.md), scored in [`spikes/probe-read.md`](../spikes/probe-read.md)), (endpoint, digest) keying —
   and every stack brief but the platform's (`homelab/.agents/probe.md`, #835 — belt-gap
   framing: report what is broken AND unalerted; content shape still awaits the ≥2-projects
   rule). Detection belts stack: FU-099 blackbox (seconds, dumb) → prober (minutes,
@@ -495,8 +496,10 @@ never harder posture on quiet ones.
   `deep_dig_*` gauges (job `deep_dig`) + `DeepDigStale` (2 d, restart-gap hardened like
   `RetroReportOverdue`); `meta-alert-crosscheck.sh` names the firing `dig` set once per sweep as
   `routing-dig`, never as untriaged machinery. What the seat reads: the findings in the bucket
-  (`devbox run garage-s3 s3 ls s3://agent-transcripts/homelab/` for the `dig-<date>/` prefixes) —
-  surfacing them on the board is the next step, not built here. **Island findings are consumed:**
+  (`devbox run garage-s3 s3 ls s3://agent-transcripts/homelab/` for the `dig-<date>/` prefixes); what
+  each finding BECAME — intake's ruling, the issue, its merged PR — is the Responder dashboard (uid
+  `responder-budget`), fed hourly by [`triage-outcomes-argo.yaml`](../../agents/coordinator/triage-outcomes-argo.yaml)
+  (fate vocabulary: `agents/triage_outcomes.py`), the responder's and the probe's records beside it. **Island findings are consumed:**
   a `cause-found` finding whose text names an island (`gateway/`) is a `text:` input to that
   island's intake sitting — [`island-intake-argo.yaml`](../../agents/coordinator/island-intake-argo.yaml),
   daily 05:00Z, brief [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md) — which folds, files and queues

@@ -22,6 +22,7 @@ detector (FU-063), Issues:read feeds collect_agent_issues / collect_issue_lifecy
 POLL_INTERVAL_SECONDS (120), RUN_WINDOW_HOURS (24 — also bounds series cardinality: one series per run in window).
 """
 
+import base64
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -137,6 +139,17 @@ SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac"}
 # The reviewer App's login (GraphQL bare; REST appends "[bot]" — stripped where compared). Feeds
 # the bot_approved_head arm of the review edge-trigger, mirroring review-reflex.sh's $bot.
 REVIEWER_BOT = os.environ.get("REVIEWER_BOT", "homelab-reviewer").strip()
+# The SECOND review identity (ADR-155): on the repos the specs reviewer covers, the master ruleset
+# requires 2 approvals and homelab-specs-reviewer approves EVERY PR there (a fixed-body mechanical
+# approval when no specs/rule-test path is touched — agents/specs-reviewer-session.sh header), always
+# AFTER homelab-reviewer. Until it has approved, a PR waits on a bot, not on the human codeowner.
+# Mirrors SPECS_REVIEW_REPOS in agents/coordinator/specs-review-argo.yaml.
+SPECS_REVIEWER_BOT = os.environ.get("SPECS_REVIEWER_BOT", "homelab-specs-reviewer").strip()
+SPECS_REVIEW_REPOS = frozenset(os.environ.get("SPECS_REVIEW_REPOS", "homelab oracle-fleet").split())
+# CODEOWNERS read for the codeowner-park predicate: public repos raw (rate-limit-free, the STACKS_URL
+# precedent), private ones via the contents API (unreadable under today's PAT → None = legacy verdict).
+RAW_BASE = os.environ.get("RAW_BASE", "https://raw.githubusercontent.com").rstrip("/")
+CODEOWNERS_TTL = int(os.environ.get("CODEOWNERS_TTL_SECONDS", "600"))
 # FU-100 per-stack review edge routing: repo → loop_ns for GRADUATED stacks, read from
 # agents/stacks.json (the committed mirror — fetched raw from the public repo, the same source
 # the shell emitters read from their homelab clone; this pod has no clone, and the raw fetch is
@@ -1095,7 +1108,7 @@ query($org:String!, $cursor:String, $goals:Int!, $issues:Int!) {
     repositories(first:__PAGE__, after:$cursor, orderBy:{field:NAME, direction:ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        name
+        name isPrivate
         agentIssues: issues(states:OPEN, first:50,
                             labels:["agent/queued","agent/in-progress","agent/blocked","agent/error"]) {
           nodes { number labels(first:10){ nodes { name } } }
@@ -1167,6 +1180,160 @@ def armed_behind_no_approval(pr):
         and (pr.get("reviewDecision") or "") == "" and not pr.get("isDraft")
 
 
+# ── codeowner-park precision (2026-12-22): "bot-approved + REVIEW_REQUIRED" alone read every island
+# PR as parked in the window between the two bot approvals and while it re-checked BEHIND (#4882,
+# #4905, #4913, #4918, #4922; BlockingCodeownerParkWaiting on #4894/#4902, both merged on bot
+# approvals alone). A park now needs a CODEOWNERS-owned changed file AND every required bot's live
+# approval (dismiss_stale_reviews_on_push = true on the master rulesets, so state APPROVED is live).
+_codeowners_cache = {}   # (repo, base) -> (monotonic at, rules list | None)
+_pr_files_cache = {}     # (repo, number, head_sha) -> [paths]
+CODEOWNERS_LOCATIONS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")  # GitHub's search order
+
+
+def _codeowners_glob_re(pattern):
+    """One CODEOWNERS pattern → compiled regex over repo-relative paths (gitignore-style, GitHub's
+    subset: no `!`, no `[]`). A leading or inner `/` anchors to the root, else any depth; a trailing
+    `/` = everything beneath; a pattern naming a directory also owns its contents, except `dir/*`,
+    which GitHub documents as NOT matching nested files; `*`/`?` stop at `/`, `**` crosses it."""
+    anchored = pattern.startswith("/") or "/" in pattern.strip("/")
+    dir_only = pattern.endswith("/")
+    core = pattern.strip("/")
+    out, i = [], 0
+    while i < len(core):
+        if core.startswith("**/", i):
+            out.append("(?:.*/)?"); i += 3
+        elif core.startswith("**", i):
+            out.append(".*"); i += 2
+        elif core[i] == "*":
+            out.append("[^/]*"); i += 1
+        elif core[i] == "?":
+            out.append("[^/]"); i += 1
+        else:
+            out.append(re.escape(core[i])); i += 1
+    if dir_only:
+        tail = "/.*"
+    elif core.endswith("/*"):
+        tail = ""
+    else:
+        tail = "(?:/.*)?"
+    return re.compile(("^" if anchored else "^(?:.*/)?") + "".join(out) + tail + "$")
+
+
+def parse_codeowners(text):
+    """CODEOWNERS text → [(regex, owned)] in file order. A pattern with no owners REMOVES ownership
+    (the carve-out rows), so `owned` is part of the rule, not a filter."""
+    rules = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        rules.append((_codeowners_glob_re(parts[0]), len(parts) > 1))
+    return rules
+
+
+def codeowned_paths(rules, paths):
+    """The subset of `paths` a CODEOWNERS rule owns — LAST matching pattern wins (GitHub)."""
+    owned = []
+    for path in paths:
+        verdict = False
+        for rx, has_owner in rules:
+            if rx.match(path):
+                verdict = has_owner
+        if verdict:
+            owned.append(path)
+    return owned
+
+
+def fetch_codeowners(repo, base, private):
+    """repo@base → parsed CODEOWNERS rules; [] = the repo has none (no codeowner gate at all); None =
+    unreadable (the caller keeps the legacy verdict). TTL-cached per (repo, base)."""
+    key = (repo, base)
+    now = time.monotonic()
+    hit = _codeowners_cache.get(key)
+    if hit and now - hit[0] < CODEOWNERS_TTL:
+        return hit[1]
+    rules = None
+    try:
+        for loc in CODEOWNERS_LOCATIONS:
+            try:
+                if private:
+                    obj = gh(f"/repos/{ORG}/{repo}/contents/{loc}?ref={urllib.parse.quote(base, safe='')}")
+                    text = base64.b64decode(obj.get("content") or "").decode("utf-8", "replace")
+                else:
+                    req = urllib.request.Request(
+                        f"{RAW_BASE}/{ORG}/{repo}/{urllib.parse.quote(base)}/{loc}",
+                        headers={"User-Agent": "homelab-github-exporter"})
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        text = resp.read().decode("utf-8", "replace")
+                rules = parse_codeowners(text)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+        else:
+            # Every location 404s: on a public repo that IS "no CODEOWNERS"; on a private one a 404
+            # can equally be a permission answer, so it stays unknown.
+            rules = None if private else []
+    except Exception as exc:
+        print(f"codeowners read FAILED for {repo}@{base} (park verdict falls back to legacy): {exc}",
+              flush=True)
+        rules = None
+    _codeowners_cache[key] = (now, rules)
+    return rules
+
+
+def fetch_pr_files(repo, number, head_sha):
+    """Changed paths of one PR (renames count both sides); None = unreadable. Cached per head."""
+    key = (repo, number, head_sha)
+    if key in _pr_files_cache:
+        return _pr_files_cache[key]
+    paths = []
+    try:
+        for page in range(1, 31):  # GitHub serves at most 3000 files
+            batch = gh(f"/repos/{ORG}/{repo}/pulls/{number}/files?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                return None
+            for f in batch:
+                for k in ("filename", "previous_filename"):
+                    if f.get(k):
+                        paths.append(f[k])
+            if len(batch) < 100:
+                break
+    except Exception as exc:
+        print(f"pr files read FAILED for {repo}#{number}: {exc}", flush=True)
+        return None
+    if head_sha:
+        _pr_files_cache[key] = paths
+    return paths
+
+
+def required_bots_approved(repo, reviews):
+    """Every review identity the repo's ruleset waits on has a live APPROVED (pure)."""
+    approved = {((rv.get("author") or {}).get("login") or "").removesuffix("[bot]")
+                for rv in reviews if rv and rv.get("state") == "APPROVED"}
+    need = {REVIEWER_BOT} | ({SPECS_REVIEWER_BOT} if repo in SPECS_REVIEW_REPOS else set())
+    return need <= approved
+
+
+def codeowner_park_verdict(repo, pr, private=False):
+    """True when a REVIEW_REQUIRED PR waits on the HUMAN codeowner and nothing else: every required
+    bot approved live AND a changed file is CODEOWNERS-owned at the base branch. An unreadable
+    CODEOWNERS or file list keeps the legacy verdict (parked) — a missed real park is the worse error."""
+    reviews = (pr.get("reviews") or {}).get("nodes") or []
+    if not required_bots_approved(repo, reviews):
+        return False
+    rules = fetch_codeowners(repo, pr.get("baseRefName") or "", private)
+    if rules is None:
+        return True
+    if not rules:
+        return False
+    paths = fetch_pr_files(repo, pr["number"], pr.get("headRefOid") or "")
+    if paths is None:
+        return True
+    return bool(codeowned_paths(rules, paths))
+
+
 def collect_open_prs(lines):
     """Emit per-open-PR review + CI state — the input the running-agents dashboard's stall detector
     needs (a green, unapproved PR with no reviewer acting on it = the 2.5h silent stall measured
@@ -1184,7 +1351,7 @@ def collect_open_prs(lines):
     global _errors
     lines += [
         "# TYPE github_pull_request_codeowner_park gauge",
-        "# HELP github_pull_request_codeowner_park One row per green undrafted PR the bot APPROVED while GitHub still says REVIEW_REQUIRED — only the delegated codeowner read moves it (FU-166(a): the needs-meta clause-4 predicate on the one-poller; reviews[], never latestReviews[] — the PR#235 aside trap).",
+        "# HELP github_pull_request_codeowner_park One row per green undrafted REVIEW_REQUIRED PR every required review bot APPROVED that changes a CODEOWNERS-owned path — only the delegated codeowner read moves it (FU-166(a): the needs-meta clause-4 predicate on the one-poller; reviews[], never latestReviews[] — the PR#235 aside trap).",
         "# TYPE github_pull_request_reflex_wait gauge",
         "# HELP github_pull_request_reflex_wait One row per green undrafted REVIEW_REQUIRED PR with NO bot approval yet — the review reflex's own queue (the dashboard split's other half). Labels armed/merge_state say WHY a row is not progressing: armed=false is invisible to the reflex (FU-079), merge_state=dirty is skipped.",
         "# TYPE github_pull_request_open gauge",
@@ -1387,7 +1554,13 @@ def collect_open_prs(lines):
                     why = dict(ident,
                                armed="true" if pr.get("autoMergeRequest") is not None else "false",
                                merge_state=(pr.get("mergeStateStatus") or "unknown").lower())
-                    if bot_approved_at:
+                    if bot_approved_at and not codeowner_park_verdict(
+                            repo["name"], pr, private=bool(repo.get("isPrivate"))):
+                        # Bot-approved but NOT a human park: the second bot's approval is still due
+                        # or no changed file is CODEOWNERS-owned (GitHub flips the decision on the
+                        # next re-check). Neither queue's row — the reflex refuses an approved head.
+                        pass
+                    elif bot_approved_at:
                         lines.append(metric("github_pull_request_codeowner_park", why, 1))
                         # #1115: blocking-edge read for PARKED PRs only — resolve the closing issue
                         # and read its blocking dependencies. One REST call per parked PR (parks are
@@ -3957,6 +4130,8 @@ def self_test():
         # Assert full path format to catch org-less URL regressions (FU-108, #1469)
         assert path.startswith(f"/repos/{ORG}/"), \
             f"All /repos/ paths must include org segment; got: {path}"
+        if "/pulls/" in path and "/files" in path:
+            return [{"filename": "src/owned.py"}]
         if "/pulls/" in path and "/dependencies" not in path and "/issues/" not in path:
             return {"body": "This PR fixes #456"}
         if "/dependencies/blocking" in path:
@@ -3968,6 +4143,9 @@ def self_test():
 
     globals()['graphql'] = _mock_graphql_park_blocking
     globals()['gh'] = _mock_gh_park_blocking
+    saved_fetch_codeowners = globals()['fetch_codeowners']
+    globals()['fetch_codeowners'] = lambda repo, base, private: parse_codeowners("/src/ @owner")
+    _pr_files_cache.clear()
     try:
         park_lines = []
         collect_open_prs(park_lines)
@@ -3997,10 +4175,104 @@ def self_test():
         else:
             globals().pop('graphql', None)
         globals()['gh'] = saved_gh_for_park
+        globals()['fetch_codeowners'] = saved_fetch_codeowners
+        _pr_files_cache.clear()
         _open_prs_prev.clear()
         _open_prs_prev.update(saved_open_prs_prev)
         _AGENT_ISSUE_NUMBERS.clear()
         _GOAL_TREES.clear()
+
+    # ── codeowner-park precision (2026-12-22): a park is a CODEOWNERS-owned changed file + EVERY
+    # required bot's live approval. Driven through collect_open_prs against the COMMITTED root
+    # CODEOWNERS (the contract source), so the expectations below follow from that file:
+    # no `*` row and no `islands/` row → islands/** is unowned; `/.agents/ @RasmusSoot` and
+    # `/agents/ @RasmusSoot` own those trees, `/.github/workflows/` (owner-less) un-owns the
+    # workflows under `/.github/`; `/argocd/components/  @RasmusSoot` then the
+    # owner-less carve-out `/argocd/components/agent-images/images.env` (last match wins → unowned).
+    # homelab ∈ SPECS_REVIEW_REPOS → homelab-specs-reviewer's approval is required too (ADR-155).
+    assert not codeowned_paths(parse_codeowners("docs/* @o"), ["docs/a/b.md"]), "docs/* is not recursive"
+    assert codeowned_paths(parse_codeowners("docs/* @o"), ["docs/a.md"]), "docs/* owns its direct files"
+    assert codeowned_paths(parse_codeowners("*.js @o"), ["a/b/c.js"]), "*.js matches at any depth"
+    assert codeowned_paths(parse_codeowners("apps/ @o"), ["x/apps/y.txt"]), "apps/ matches any apps dir"
+    assert not codeowned_paths(parse_codeowners("/apps/ @o"), ["x/apps/y.txt"]), "/apps/ is root-anchored"
+    assert codeowned_paths(parse_codeowners("* @o\n/islands/"), ["a.md"]) == ["a.md"]
+    assert not codeowned_paths(parse_codeowners("* @o\n/islands/"), ["islands/x.py"]), "owner-less row un-owns"
+    _co_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "CODEOWNERS")
+    with open(_co_path) as fh:
+        _real_rules = parse_codeowners(fh.read())
+    _rv = lambda login: {"author": {"login": login}, "state": "APPROVED", "submittedAt": "2026-12-22T20:00:00Z"}
+    _one_bot = [_rv("homelab-reviewer")]
+    _both = [_rv("homelab-reviewer"), _rv("homelab-specs-reviewer")]
+    # number → (reviews, changed files, expected park)
+    _cases = {
+        1: (_one_bot, ["islands/scan/run.py"], False),            # island PR, one bot approval
+        2: (_both, ["islands/scan/run.py", "islands/scan/specs/s.md"], False),  # both bots, no CODEOWNERS match
+        3: (_both, [".agents/review.md"], True),                  # owned path, both bots → the human read
+        4: (_both, ["agents/meta-events.sh", "islands/x.py"], True),  # one owned file is enough
+        8: (_both, [".github/workflows/ci.yml"], False),          # owner-less /.github/workflows/ after /.github/
+        5: (_one_bot, [".agents/review.md"], False),              # owned, but the specs reviewer is still due
+        6: (_both, ["argocd/components/agent-images/images.env"], False),  # carve-out wins (last match)
+        7: (_both, ["argocd/components/agent-images/image-paths.yaml"], True),  # the owned rest of it
+    }
+
+    def _pr_node(n, reviews):
+        return {"number": n, "isDraft": False, "createdAt": "2026-12-22T19:00:00Z",
+                "updatedAt": "2026-12-22T20:00:00Z", "reviewDecision": "REVIEW_REQUIRED",
+                "baseRefName": "master", "headRefName": f"fix/case-{n}", "mergeStateStatus": "BEHIND",
+                "labels": {"nodes": []}, "reviews": {"nodes": reviews}, "headRefOid": f"sha{n}",
+                "autoMergeRequest": {"enabledAt": "2026-12-22T19:00:00Z"},
+                "commits": {"nodes": [{"commit": {"committedDate": "2026-12-22T19:00:00Z",
+                                                  "messageHeadline": "x",
+                                                  "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+
+    def _mock_graphql_precision(query, variables):
+        return {"organization": {"repositories": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "nodes": [{"name": "homelab", "isPrivate": False, "agentIssues": {"nodes": []},
+                       "pullRequests": {"nodes": [_pr_node(n, c[0]) for n, c in _cases.items()]}}]}}}
+
+    def _mock_gh_precision(path, token=None):
+        m = re.match(rf"^/repos/{ORG}/homelab/pulls/(\d+)/files", path)
+        if m:
+            return [{"filename": f} for f in _cases[int(m.group(1))][1]]
+        if "/pulls/" in path and "/issues/" not in path:
+            return {"body": ""}
+        return {}
+
+    saved_open_prs_prev = dict(_open_prs_prev)
+    saved_fetch_codeowners = globals()['fetch_codeowners']
+    globals()['graphql'] = _mock_graphql_precision
+    globals()['gh'] = _mock_gh_precision
+    globals()['fetch_codeowners'] = lambda repo, base, private: _real_rules
+    _pr_files_cache.clear()
+    try:
+        prec_lines = []
+        collect_open_prs(prec_lines)
+        parked = {int(m) for m in re.findall(
+            r'^github_pull_request_codeowner_park\{[^}]*number="(\d+)"', "\n".join(prec_lines), re.M)}
+        want = {n for n, c in _cases.items() if c[2]}
+        assert parked == want, f"codeowner park set: got {sorted(parked)}, want {sorted(want)}"
+        # an unreadable CODEOWNERS keeps the legacy verdict: a missed real park is the worse error
+        globals()['fetch_codeowners'] = lambda repo, base, private: None
+        _pr_files_cache.clear()
+        assert codeowner_park_verdict("homelab", _pr_node(2, _both)) is True
+        assert codeowner_park_verdict("homelab", _pr_node(1, _one_bot)) is False
+        # a public repo with no CODEOWNERS at all has no codeowner gate
+        globals()['fetch_codeowners'] = lambda repo, base, private: []
+        assert codeowner_park_verdict("homelab", _pr_node(3, _both)) is False
+    finally:
+        if saved_graphql:
+            globals()['graphql'] = saved_graphql
+        else:
+            globals().pop('graphql', None)
+        globals()['gh'] = saved_gh_for_park
+        globals()['fetch_codeowners'] = saved_fetch_codeowners
+        _pr_files_cache.clear()
+        _open_prs_prev.clear()
+        _open_prs_prev.update(saved_open_prs_prev)
+        _AGENT_ISSUE_NUMBERS.clear()
+        _GOAL_TREES.clear()
+
     # ── #1187: cired edge-trigger coverage — real run_attempt on rollup + REST-fallback paths ──
     # The rollup path (statusCheckRollup readable, ci_state == "failure") calls ci_state_from_runs
     # to fetch the real run_attempt so a same-head rerun re-rings the doorbell (homelab#1166).
@@ -4646,7 +4918,7 @@ def self_test():
           "GraphQL partial-data error classification and counter metrics (homelab#1405), "
           "poll_forever incremental-cycle behavior with monotonic _body growth, dedup counter "
           "per cycle, and _last_success-only-on-full-success, dependency coverage gauges + "
-          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252))")
+          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252), codeowner-park precision (CODEOWNERS match + every required bot))")
     return 0
 
 

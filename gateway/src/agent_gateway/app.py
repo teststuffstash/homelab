@@ -31,7 +31,7 @@ from .headroom import Headroom
 from .leader import Leadership, Loops
 from .liveness import KubePods, PodSource
 from .logging import register_literal
-from .metrics import Metrics, subscription_source
+from .metrics import Metrics, scopes_source, subscription_source
 from .orcatalog import OpenRouterCatalog
 from .providers import UNATTRIBUTED, EndpointSnapshot
 from .proxy import Proxy, anthropic_messages, openai_chat, openai_models
@@ -175,6 +175,7 @@ def create_app(
     resolver = CredentialResolver(policy, source, settings.opencode_go_api_key, settings.cred_cache_s,
                                   settings.cred_negative_cache_s, clock)
     m = Metrics(policy.stacks)
+    m.bind_policy_sets({n: r.rails for n, r in policy.roles.items()}, policy.rails)
     m.bind_db_mode(lambda: store.mode)
     m.bind_release(settings.release)
     client = client or httpx.AsyncClient(
@@ -187,7 +188,8 @@ def create_app(
     # GW-WIRE-RECORD: every vendor read's latest answer, kept before its parser reads it.
     # GW-WIRE-PROBE: the declarations file (its own file, never the policy) — a malformed one refuses to start.
     declarations = load_declarations(settings.wire_path, policy.rails)
-    wire = WireRecorder(store, clock, settings.wire_max_bytes, secrets=(settings.opencode_go_api_key or "",), declarations=declarations)
+    wire = WireRecorder(store, clock, settings.wire_max_bytes, secrets=(settings.opencode_go_api_key or "",), declarations=declarations,
+                         relay_min_s=settings.wire_relay_min_s)
     catalog = GoCatalog(policy, store, client, settings.go_catalog_urls, settings.opencode_go_api_key, clock,
                         settings.go_catalog_refresh_s, wire)
     # GW-SESSIONS-PULL's identity check: the kube TokenReview API (tests hand a StaticTokenReviews in).
@@ -235,7 +237,7 @@ def create_app(
 
     tier_derivation = TierDerivation(policy, store, _go_view,
                                      (lambda: _openrouter_view(sessions, orcatalog)) if orcatalog.enabled else None,
-                                     clock, settings.benchmarks_manual_path)
+                                     clock, settings.benchmarks_manual_path, catalog.list_prices)
     sessions.tier_derivation = tier_derivation
     catalog.on_refresh = tier_derivation.run
     orcatalog.on_refresh = tier_derivation.run
@@ -248,7 +250,7 @@ def create_app(
     m.bind_routing_state(outage_safe(lambda: sessions.capacity.cooled_cells(clock()), sessions.ride, store, []),
                          outage_safe(tier_derivation.cells, sessions.ride, store, []),
                          lambda: policy_ids)
-    proxy = Proxy(sessions, m, settings.upstreams, client)
+    proxy = Proxy(sessions, m, settings.upstreams, client, wire)
     # The codex rail exists only when the policy declares it; it has a credential backend only when
     # one is handed in (tests: the FAKE store; production: __main__'s SqliteStore or PostgresStore + NativeRefresh).
     codex = (CodexRail(policy.rails["codex"], clock, codex_backend, settings.upstreams.get("codex", ""), store)
@@ -285,6 +287,7 @@ def create_app(
                                                         {"codex": codex.headroom if codex is not None else None,
                                                          "opencode": go_headroom}),
                                     sessions.ride, store, []))
+    m.bind_scopes(outage_safe(scopes_source(store, tuple(policy.rails), clock), sessions.ride, store, ([], [])))  # GW-METRICS §The usage scopes are read
 
     # GW-LEADER: the background loops, run by the leader only (the advisory-lock holder on Postgres; on SQLite the
     # process). Each is declared only when it would run at all — the same conditions as before the election.

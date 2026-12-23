@@ -158,7 +158,8 @@ counts `kind=partial` (the `SpecsReviewPartialRead` belt fires on any occurrence
 error (the model did its job, no gateway strike) and not a round (a worker cannot fix the
 reviewer's read): the lever is the pack's size — a smaller PR, a narrower touched-rule scope (a
 page-preamble rewrite marks every rule on the page), or the read-map unit — the stack's or the
-operator's call. Pass 1 of the staged read honours `pass1-prior.tsv` when the pack carries it
+operator's call. Reviewing any size by splitting the pack is a noted requirement with one trial
+(FU-334, [`../spikes/specs-review-split.md`](../spikes/specs-review-split.md)). Pass 1 of the staged read honours `pass1-prior.tsv` when the pack carries it
 (snippets ≥ 0.6.8: the prior rounds' pass-2 rulings as keys, so a survivor is re-listed, never
 re-argued).
 
@@ -399,7 +400,9 @@ CODEOWNERS; §Reach below).
    PR adds the repo to the `specs-reviewer-git` chain's `repositories` + `SPECS_REVIEW_REPOS` +
    `evidence_bucket` + a lens block, then — only once the identity is seen approving there — apply
    `required_approvals = 2` in `tofu/github` — an OPERATOR apply, the admin token is not in the
-   jail wallet by design (earlier, every PR of the repo stalls on a count of 2).
+   jail wallet by design (earlier, every PR of the repo stalls on a count of 2). An island adopting
+   the lens carries the App's `statuses: read` too (`docs/github-apps.yaml`; without it a status
+   written by another App fails the whole GraphQL PR list, #2973).
 5. **The half-join guard and parametrize-from-spec — tool flag or repo gate?** The oracle handoff
    (`.handoff/oracle/done/20261020-2107-specs-ruleset-and-golden-example-for-the-specs-reviewer.md`
    §4 items 4–5, 2026-10-20) names the hazard the joined render carries: a rule joins as soon as ONE

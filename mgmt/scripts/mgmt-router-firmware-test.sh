@@ -115,6 +115,48 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
 [ "${bc:-0}" -ge 120 ] 2>/dev/null && ok "policy backup.cap_min $bc ≥ 120" || no "policy backup.cap_min" "'$bc' < 120 — the worst-case pass (snapshot + update + reboot + rollback, the leg header) does not fit"
 [ "${bp:-0}" -gt 0 ] 2>/dev/null && [ "$bp" -lt 95 ] && ok "policy backup.pool_max $bp" || no "policy backup.pool_max" "'$bp' not in 1..94"
 
+# ── the MASTER leg (mgmt-router-firmware-master.sh): only after the BACKUP runs the judged version ──
+# shellcheck source=mgmt-router-firmware-master.sh
+. "$HERE/mgmt-router-firmware-master.sh"
+mact() { local got; got="$(mgmt_fwm_action "$1" "$2" "$3" "$4" "$5")"; [ "$got" = "$6" ] && ok "master action $1/$2/${3:--}/bk=${4:--}/${5:--} → $6" || no "master action $1/$2/${3:--}/bk=${4:--}/${5:--}" "want $6, got $got"; }
+B=26.7.11p3
+mact off    update  $B        $B        $B        off
+mact bogus  update  $B        $B        $B        off
+mact on     none    ""        $B        $B        current
+mact on     upgrade ""        $B        $B        major     # majors stay attended
+mact on     update  $B        $B        $B        run
+mact shadow update  $B        $B        $B        shadow
+mact on     update  $B        26.7.5    $B        wait      # the BACKUP has not taken the judged version yet
+mact on     update  $B        ""        $B        wait      # the BACKUP's version unreadable → never run
+mact on     update  26.7.11p4 $B        $B        wait      # the MASTER is offered a head nobody judged
+mact on     update  $B        $B        26.7.11p2 wait      # the baseline moved on past the BACKUP
+mact on     update  $B        $B        ""        wait      # no baseline recorded
+mact on     update  ""        $B        $B        unknown
+mact on     error   $B        $B        $B        unknown
+mact on     ""      ""        ""        ""        unknown
+# the live half of the canary / the as-MASTER confirm
+# shellcheck disable=SC2254  # $5 is a glob on purpose (the why carries the value read)
+lvt() { local got; got="$(ans_live_judge "$1" "$2" "$3" "$4")"; case "$got" in $5) ok "live dns='$1' http=$2 bgp=$3/$4 → $5" ;; *) no "live dns='$1' http=$2 bgp=$3/$4" "want $5, got $got" ;; esac; }
+lvt 140.82.121.3 200 11 11 ok
+lvt 140.82.121.3 200 12 11 ok
+lvt "" 200 11 11 "no DNS answer*"
+lvt 140.82.121.3 000 11 11 "HTTPS through the VIP got no HTTP reply ('000')"
+lvt 140.82.121.3 429 11 11 ok
+lvt 140.82.121.3 403 11 11 ok
+lvt 140.82.121.3 "" 11 11 "HTTPS through the VIP got no HTTP reply*"
+lvt 140.82.121.3 200 10 11 "BGP established 10 < 11*"
+lvt 140.82.121.3 200 "" 11 "BGP sessions unread*"
+lvt "" "" "" "" "no DNS answer*BGP sessions unread*"
+# the CARP maintenance helpers (swap / toggle / skew guard) are mgmt-ansible.sh's: fixtures in mgmt-ansible-test.sh
+for o in off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error; do
+  case " $MGMT_FWM_OUTCOMES " in *" $o "*) ok "master label $o declared" ;; *) no "master label $o" "not in MGMT_FWM_OUTCOMES" ;; esac
+done
+mm="$(mgmt_policy_get "$POL" '.router_firmware.master.mode // ""')"
+case "$mm" in off|shadow|on) ok "policy router_firmware.master.mode = $mm" ;; *) no "policy router_firmware.master.mode" "'$mm' is not off|shadow|on" ;; esac
+mc="$(mgmt_policy_get "$POL" '.router_firmware.master.cap_min // ""')"; mp="$(mgmt_policy_get "$POL" '.router_firmware.master.pool_max // ""')"
+[ "${mc:-0}" -ge 150 ] 2>/dev/null && ok "policy master.cap_min $mc ≥ 150" || no "policy master.cap_min" "'$mc' < 150 — the worst-case pass (maintenance + canary + the BACKUP leg's worst case + leave, the leg header) does not fit"
+[ "${mp:-0}" -gt 0 ] 2>/dev/null && [ "$mp" -lt 95 ] && ok "policy master.pool_max $mp" || no "policy master.pool_max" "'$mp' not in 1..94"
+
 m="$(mgmt_policy_get "$POL" '.router_firmware.mode // ""')"
 case "$m" in off|shadow|on) ok "policy router_firmware.mode = $m" ;; *) no "policy router_firmware.mode" "'$m' is not off|shadow|on" ;; esac
 u="$(mgmt_policy_get "$POL" '.router_firmware.mirror // ""')"

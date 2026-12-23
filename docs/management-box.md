@@ -453,6 +453,10 @@ longer be typed differently from the plan a human read. Tofu refuses a plan whos
 moved, which is the "the world changed while you were reading" check a human cannot perform
 reliably; the incident that forced this is
 [2026-09-16](incidents/2026-09-16-targeted-apply-replaced-three-vms.md).
+The box side runs as its own process group that ends with the ssh session (pty HUP, or a watchdog
+on its sshd parent → tofu's graceful INT, then any orphan swept), so a dropped client cannot leave a
+process holding the loops' flock (2026-12-22: a provider plugin held it 22 min; fixture
+`mgmt/scripts/mgmt-tf-test.sh`).
 `management-apply` is the second status context the App posts: on the master commit the box
 applied (or refused) — the "deployed" signal a PR author reads after merge. Fixtures for the
 policy, stage 1 and the plan summary: `devbox run mgmt-policy-test` (every deny rule fires on a
@@ -1054,18 +1058,19 @@ the running binary before a binary change (a minor can be one-way; the copy land
 so the window graces `LonghornBackupTargetDown` and `GarageBackupMetricsAbsent`. Confirm = a second
 `--check` changed=0 + `:3903/health` + the `garage` unit. `GarageBackupVersionSkew` is the belt behind it.
 
-### Router config converge — BACKUP-only
+### Router config converge — the rolling path
 
 The same bracket, a second `apply_ansible` row (`opnsense`), with the four router differences ADR-152
-names made mechanical. What it adds to §Ansible applies:
+names made mechanical: the CARP BACKUP first (`mode: backup-only`), then — in the same bracket, only once
+the BACKUP part confirmed — the MASTER through CARP maintenance (the row's `master:` key, [below](#the-master-step)).
+What it adds to §Ansible applies:
 
 - **The target is the CARP BACKUP, read live** (`target: carp-backup`): every router node in
   `ansible/router-nodes/inventory.yml` answers `diagnostics/interface/get_vip_status` for the row's
   `vip` (`.1`); exactly one MASTER and one BACKUP or the span is refused (`ansible-pair-unhealthy` —
   a node down, INIT, two MASTERs). Never a static name: after a failover the OTHER node is the canary.
-  Every play runs `--limit <backup>`; the MASTER is not reachable from any mode here
-  (`backup-only` is the only non-shadow mode a `carp-backup` row admits — the rolling MASTER path is
-  step 3's later part).
+  Every play runs `--limit <backup>`; `backup-only` is the only non-shadow mode a `carp-backup` row
+  admits, and the MASTER is reached only by the MASTER step.
 - **The BACKUP must hold its own config.** OPNsense's XMLRPC config sync (`core/hasync`
   `synchronizetoip`) would overwrite a BACKUP-only converge from the un-converged MASTER at the next
   sync, and ADR-152 (3)'s canary would read the MASTER's config. Read 2026-10-26 on both nodes:
@@ -1122,8 +1127,48 @@ names made mechanical. What it adds to §Ansible applies:
   (2026-11-08) reads "live differs from ce90ef49 before this span (opnsense/kea-dhcp.py:192.168.2.71=2)".
   Kea on the BACKUP differs from what the box last confirmed, so by step 3 of the bracket the box
   applies nothing there until a human converges the node (`opnsense-router-node.sh converge pve`)
-  or a commit declares the difference. The MASTER is converged by hand (`converge nx02`) until its
-  rolling path exists (ADR-152 step 3's later part).
+  or a commit declares the difference. The MASTER is converged by hand (`converge nx02`) until the
+  operator flips the MASTER step `on`.
+
+#### The MASTER step
+
+ADR-152 step 3's rolling part: `ans_master_step` in
+[`mgmt/scripts/mgmt-ansible.sh`](../mgmt/scripts/mgmt-ansible.sh) (its header is the step list), policy
+`apply_ansible.opnsense.master: off | shadow | on` — landed `shadow`, the OPERATOR flips it, the first `on`
+pass attended. It runs only after the BACKUP part confirmed (applied + confirmed, or already clean): the
+converged BACKUP is the canary.
+
+- **Its own reads.** The MASTER's `--check` of master (`--limit <master>`, its own script-env); clean →
+  nothing (`ansible-last-opnsense-master` `converged`). The drift read uses the MASTER's OWN confirmed sha
+  (`$ADIR/ansible-confirmed-opnsense-master`, else the previous master) — it is hand-converged, so the
+  BACKUP's record says nothing about it; a clean read (any mode) is recorded, so a shadow tick seeds it.
+- **Preflight** (shadow too): no router firmware lease or STOP marker, the MASTER is the skew-preferred
+  node (`ans_skew_preferred` — leave hands `.1` back only to it), `check` ok on both nodes, and the live reads
+  (`ans_live`: DNS + any HTTP reply through `.1` from the box, BGP Established — the baseline both nodes'
+  counts are compared to later). A failure is
+  refused under subject `ansible opnsense: MASTER step: <rule>` and arms the re-read.
+- **On**: its own ⚓ lease `upgrade-lease-ansible-opnsense-master` (`master_cap_min` 75 ≥ `revert_min` + 25:
+  maintenance + canary before the arm, leave + the check as MASTER after the cancel) + a window → CARP
+  maintenance ON the MASTER (`ans_carp_maint` — the toggle read-first, the one home it shares with
+  [the firmware MASTER leg](#router-firmware--the-master-leg)) → the map reads swapped → settle → the
+  CANARY: `check` + `ans_live` on the peer, now MASTER (fail → leave, map == original, STOP — nothing
+  applied) → the node-local restore armed on the old MASTER, now BACKUP IN maintenance, so its config copy
+  carries the maintenance flag: if it fires, the node reboots into maintenance = BACKUP → apply the plays
+  its read measured changed → confirm in maintenance (`--check` clean, `check`, map still swapped) →
+  cancel the restore → leave → map == original → `check` + `ans_live` as MASTER → confirmed.
+- **STOP** (`$ADIR/ansible-stopped`, subject `ansible/opnsense-master`, `MgmtAnsibleApplyStopped`; lease +
+  window kept): a restore that will not ARM once maintenance was entered is a STOP too (a retry would swap
+  the pair every tick); before the cancel, the restore stays ARMED and the node stays in maintenance while the
+  peer serves; after the leave, the box re-enters maintenance. A human leaves maintenance by hand
+  (`scripts/opnsense-router-node.sh carp-maintenance <node> leave`) once the record is read.
+- **Mutual exclusion with the firmware legs.** The router row (both parts) does not start while a router
+  firmware lease stands (in flight or unreadable → PROBE-FAIL, the next tick retries; past its end — or no readable
+  end at all → refused `router-firmware-busy`); the firmware BACKUP and MASTER legs refuse while either ansible router lease
+  stands or `ansible-stopped` names the router row (`ans_router_cfg_gate`). Each side reads the other's
+  leases again once its own lease is created (two passes starting together cannot both miss), and its
+  records by their default path (`/var/lib/mgmt/apply`, `/var/lib/mgmt-router/firmware`).
+- Fixtures: `ans_master_mode` / `ans_master_action` and the step's paths (`m-*`) in
+  `mgmt-ansible-test.sh`; metrics: `mgmt_apply_ansible_last_run_timestamp_seconds{group="opnsense-master"}`.
 
 **A script without `OPN_CHECK` support is never run in a check phase** (`_ans_playbook` refuses it,
 fixture `py-no-check-support-*`): it would ignore the flag and write. A span whose drift base
@@ -1234,7 +1279,8 @@ flips it). The header is the step list; the shape:
   and the update reverts rather than lands unjudged.
 - **Which node**: the CARP BACKUP, read live with the converge's resolver (`ans_carp_map` +
   `ans_carp_backup`: one MASTER + one BACKUP, hasync config sync off), never a name. The MASTER is never
-  touched here; its leg (through `carp-maintenance`) is not built.
+  touched here — it is [the MASTER leg](#router-firmware--the-master-leg)'s, which runs next; this leg
+  refuses while that leg's lease or STOP marker stands (mid-pass, the old MASTER is the live BACKUP).
 - **Preflight, read-only and in `shadow` too**: a declared window holds the pass (`held`); a lease of
   this leg already standing, the BACKUP failing its serving-rules `check`
   (`scripts/opnsense-router-node.sh check`), or its hypervisor's VM storage at or above `pool_max`
@@ -1265,6 +1311,50 @@ flips it). The header is the step list; the shape:
   hand: `systemctl start mgmt-router-firmware` runs both legs. Fixtures: `mgmt_fwb_action` and
   `mgmt_fwb_confirm` in `mgmt/scripts/mgmt-router-firmware-test.sh`; the lease outcome in
   `mgmt-lease-test.sh`.
+
+### Router firmware — the MASTER leg
+
+ADR-152 program step 4, its third leg: the live CARP MASTER takes the version the BACKUP already runs,
+through CARP maintenance. [`mgmt/scripts/mgmt-router-firmware-master.sh`](../mgmt/scripts/mgmt-router-firmware-master.sh),
+run by the `mgmt-router-firmware` unit after the BACKUP leg; mode from master's policy
+(`router_firmware.master.mode`, landed `shadow` — the operator flips it). The header is the step list;
+the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What differs from
+[the BACKUP leg](#router-firmware--the-backup-leg):
+
+- **Order**: the live BACKUP must ALREADY run exactly the test VM's baseline and the MASTER be offered
+  exactly that version (`mgmt_fwm_action`), else `wait`. So the BACKUP leg goes first — in the same pass
+  or an earlier one; a STOP marker of either leg refuses both.
+- **Preflight** adds: no lease of EITHER firmware leg, no router config converge (`ans_router_cfg_gate`: its leases, or an ansible STOP on the router row — the BACKUP leg reads it too), and the serving-rules `check` on BOTH nodes, and the MASTER is the skew-preferred node (lower `advskew` than its peer — leave hands `.1` back only to it; a failed-over pair refuses). Maintenance survives the update's reboot: config.xml carries the flag and the boot hook `rc.syshook.d/early/90-carp` re-applies demotion 240 (read on 26.7.11p3, 2026-12-21).
+- **Maintenance, not a failover by reboot**: the leg enters CARP maintenance on the MASTER over its root
+  ssh (the pve key; the box holds no root API pair) with `carp_set_status.php maintenance` — a TOGGLE, so
+  it reads the demotion AND the config flag first and toggles only when they agree and differ from the
+  goal (`ans_maint_toggle` in `mgmt-ansible.sh` — one home with [the router-config MASTER step](#the-master-step); the 2026-10-08 trap, [`router-move.md`](router-move.md)), then waits for the
+  CARP map to read swapped. Maintenance is written to `config.xml`: it survives the snapshot shutdown
+  and the update's reboot, so the target comes back BACKUP every time.
+- **The canary** (ADR-152 (3)): after a settle, on the peer as MASTER on the new version: its serving-rules
+  `check` (config reads) plus live reads from the box, which rides `.1` — a DNS answer and any HTTP reply over HTTPS
+  through the VIP (one retry), and BGP Established ≥ the peer's preflight count. The as-MASTER confirm after the
+  update repeats the live reads on the target. Maintenance that does not enter or swap is `maint-failed`
+  (nothing tested); a snapshot fault is `snapshot-failed` (STOP — it would repeat the failover daily); a
+  failed as-MASTER confirm re-enters maintenance and hands `.1` over BEFORE any rollback, keyed on the live CARP map (never a
+  rollback of the serving node). A canary failure leaves maintenance before anything is updated: `canary-failed` +
+  STOP marker.
+- **Confirm twice**: in maintenance (version, `check`, map still swapped), then after leaving (map back
+  to the original, `check` on the target as MASTER) → `updated`.
+- **Revert**: the snapshot `fw-pre-master` is taken in maintenance, so a rollback boots BACKUP on the old
+  version; confirmed → leave → `reverted` + STOP marker. Not confirmed → `stopped`: lease + window kept
+  and the node LEFT in maintenance — the peer serving `.1` is the safe state (its WAN leg proven
+  2026-10-09; `RouterMasterWanDark` guards a dark WAN).
+- **No FU-308 dead-man**: it is a `/tmp` sleeper that dies with the update's reboot, and alive it would
+  leave maintenance mid-update. The lease (`firmware_stopped` at expiry) and the alert are the outer timer.
+- **Lease**: `upgrade-lease-router-firmware-master` (subject `router-firmware/master`); `cap_min` ≥ the
+  worst case in the header (maintenance + canary + the BACKUP leg's ≈95 + leave ≈ 120 min; policy 150).
+  The unit's `TimeoutStartSec` holds all three legs.
+- **Metrics + belt**: `mgmt_router_firmware_master_*` in `mgmt_router_firmware_master.prom` (the BACKUP
+  leg's shape; outcomes add `maint-failed`, `snapshot-failed`, `canary-failed`). ONE alert, `MgmtRouterFirmwareMasterStopped`
+  ([`router-firmware.yaml`](../argocd/resources/mgmt-metrics/router-firmware.yaml)). Fixtures:
+  `mgmt_fwm_action` in `mgmt-router-firmware-test.sh`, the maintenance helpers (`ans_carp_swap` / `ans_maint_toggle` / `ans_skew_preferred`) in `mgmt-ansible-test.sh`; the lease
+  outcome in `mgmt-lease-test.sh`.
 
 ### The router package mirror
 
@@ -1344,13 +1434,13 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | The box verdict as a gate (apply, reconcile, helm) | unattended (always on) | 2026-10-10 (the read) | §The box verdict; the gates have met no real DOWN — harness only | the first real DOWN |
 | Matchbox (`ansible/matchbox*.yml`; `apply_ansible.matchbox`, §Ansible applies) | unattended (`mode: on`) | 2026-10-26 | #2950: proxydhcp=2 + ipxe-tftp=1 applied 23:14:12Z, confirm clean, health ok, lease + window closed | — |
 | Backup Garage LXC (`ansible/garage-backup.yml`; `apply_ansible.garage_backup`, §Ansible applies) | unattended by policy (`mode: on` from 2026-12-13) | — | `mgmt-ansible-test.sh` classifier rows; the play `--check`-clean against live 2026-12-13 (v2.3.0 → changed=0; v2.6.0 → the binary + restart) | the first bracket: homelab#4464's merge, attended |
-| Router config converge, CARP BACKUP (`apply_ansible.opnsense`, §Router config converge — BACKUP-only) | unattended by policy (`mode: backup-only`); the 2026-10-31 drift refusal ended 2026-11-17 | 2026-10-27 | #2955 CONFIRMED on opnsense-pve; the 2026-10-31 and 2026-11-08 spans REFUSED `ansible-live-drift` (kea-dhcp.py on the BACKUP), cleared 2026-11-17 by the seat's converge of both nodes + `ansible-confirmed-opnsense` seeded to 7126007a (refusal subjects 0 since 23:24Z; `mgmt_apply_ansible_would_change{group="opnsense"}` 0, read 2026-11-23). The node-local restore FIRING is proven on test VM 9110 only | the next router-play change on master — the first confirmed span since 2026-10-27 |
-| Router config converge, CARP MASTER (`scripts/opnsense-router-node.sh converge <node>`) | manual: seat-run per node in a window | 2026-11-17 (seat, both nodes — not a box capability) | the test VM + the weekly rebuild drill are its test surfaces (FU-297) | ADR-152 program step 3's rolling part (through `carp-maintenance` with the dead-man) — ROADMAP §Deploy paths; not ruled, not built |
+| Router config converge, CARP BACKUP (`apply_ansible.opnsense`, §Router config converge — the rolling path) | unattended by policy (`mode: backup-only`); the 2026-10-31 drift refusal ended 2026-11-17 | 2026-10-27 | #2955 CONFIRMED on opnsense-pve; the 2026-10-31 and 2026-11-08 spans REFUSED `ansible-live-drift` (kea-dhcp.py on the BACKUP), cleared 2026-11-17 by the seat's converge of both nodes + `ansible-confirmed-opnsense` seeded to 7126007a (refusal subjects 0 since 23:24Z; `mgmt_apply_ansible_would_change{group="opnsense"}` 0, read 2026-11-23). The node-local restore FIRING is proven on test VM 9110 only | the next router-play change on master — the first confirmed span since 2026-10-27 |
+| Router config converge, CARP MASTER (`apply_ansible.opnsense.master`, §Router config converge — the rolling path, the MASTER step) | shadow by policy (`master: shadow`); manual until `on` (`scripts/opnsense-router-node.sh converge <node>`, seat-run in a window) | 2026-11-17 (seat, both nodes — not a box capability) | fixtures `ans_master_mode` / `ans_master_action` + the step's paths (`m-*`, `mgmt-ansible-test.sh`); belt `MgmtAnsibleApplyStopped`; the test VM + the weekly rebuild drill are the plays' test surfaces (FU-297) | clean shadow reads, then the operator flips `on`; the first box-run MASTER converge attended |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
 | Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
 | CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | 2026-12-04 (attended: the seat set both CARP nodes, FU-297 (1); the set + read-back by hand on 9110 first) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
 | Router firmware, CARP BACKUP (`mgmt-router-firmware-backup`, after the test-VM leg — §Router firmware — the BACKUP leg) | unattended by policy (`router_firmware.backup.mode: on` since 2026-12-13) | — | fixtures `mgmt_fwb_action` / `mgmt_fwb_confirm`; belt `MgmtRouterFirmwareBackupStopped` | `on` 2026-12-13 after clean shadow passes 12-12 + 12-13; next: the first box-run update, attended |
-| Router firmware, CARP MASTER (`core/firmware/check` → `update` → `upgrade`) | manual: seat API calls, test VM 9110 first (ruling 2026-09-29, [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | class 14 in `dependency-upgrades.md` | ADR-152 program step 4's MASTER leg (through `carp-maintenance`) — ROADMAP §Deploy paths; not built |
+| Router firmware, CARP MASTER (`mgmt-router-firmware-master`, after the BACKUP leg — §Router firmware — the MASTER leg) | shadow by policy (`router_firmware.master.mode: shadow`); a major stays manual (seat API calls, test VM 9110 first — [`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path) | — (prod by hand 2026-09-29/30) | fixtures `mgmt_fwm_action` / `ans_maint_toggle`; belt `MgmtRouterFirmwareMasterStopped` | clean shadow passes, then the operator flips `on`; the first box-run update attended |
 | Router BACKUP certificate carry (`mgmt-cert-carry`, nightly, as `automation` — §Router certificate carry) | unattended | 2026-11-23 (`mgmt_cert_carry_last_success_timestamp_seconds` 03:19Z; first run 2026-11-17 23:17Z) | #3526; fixture `mgmt-cert-carry-test.sh` | — |
 | OPNsense rebuild drill (`mgmt-opnsense-drill`, weekly) | unattended (a drill, changes nothing in prod) | 2026-11-22 (`mgmt_opnsense_drill_last_run_timestamp_seconds`) | [`opnsense-test-vm.md`](opnsense-test-vm.md) | — |
 | ci-runner VM replace (`runner-maintenance`; `apply_vm_recreate.main`, §Non-Talos VMs) | attended: `devbox run runner-maint -- run <plan-id> <vm>`; the box wiring is **on** since 2026-11-14 (`mode: "on"`; shadow homelab#3366 → on after a clean shadow tick on be5f7fcf) | 2026-10-08 (attended) | both runners recreated by the verb; §Non-Talos VMs below. 2026-11-14: the box recreated both runners unattended twice — each VM replaced cleanly, each gate failed on signals not about the VM, closed by the seat (→ #3370, #3372) | the first unattended run that closes clean (no runner template change since #3372) |
@@ -2102,7 +2192,7 @@ still a human" is §The capability ledger.
 | The `install_disk` axis of the node diff | not built | FU-235 |
 | PXE flags set and cleared inside one reconciler sync (the reinstall class) | the interim shape is live (`flags.local.tf`); the reconciler half is not built | FU-244 |
 | BMC credentials rotated into the wallet; a BMC path in `node-maintenance` | half landed | FU-288 |
-| Router MASTER converge and router firmware on the CARP nodes as box runs | not built — ADR-152 program step 3 (the rolling part) and step 4's MASTER leg; its BACKUP leg is built and `on` since 2026-12-13 (first live pass attended; §Router firmware — the BACKUP leg) | ROADMAP §Deploy paths |
+| Router MASTER converge and router firmware on the CARP nodes as box runs | converge: the MASTER step built, `shadow` (`apply_ansible.opnsense.master` — §Router config converge — the rolling path). Firmware: the BACKUP leg `on` since 2026-12-13, the MASTER leg built, `shadow` (§Router firmware — the BACKUP leg / the MASTER leg) | ROADMAP §Deploy paths |
 | ci-runner VM replace as a box-run verb | `on` since 2026-11-14; no unattended run has closed clean yet (§The capability ledger) | no tracking item 2026-11-23 |
 | Proxmox host maintenance as a box-run verb | attended today (§Hypervisor), box wiring not designed | no tracking item 2026-11-12 |
 | The pilot's replacement (a Tiny; UEFI + vPro) — and with it a PXE install path and an automatic boot-failure rollback | waits on hardware | the private hardware register's R12 row |

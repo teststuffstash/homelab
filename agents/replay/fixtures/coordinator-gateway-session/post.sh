@@ -9,6 +9,22 @@ ln -s "$REPLAY_ROOT/agents/gateway-admit.sh" "$_t/agents/gateway-admit.sh"
 printf '#!/bin/sh\necho "CALL subscription-latch SUBSCRIPTION_TIER=$SUBSCRIPTION_TIER" >> %s\nexit %s\n' "$REPLAY_ACTIONS" "$LATCH_RC" > "$_t/agents/subscription-latch.sh"
 printf '#!/bin/sh\necho "CALL claude $* [ANTHROPIC_BASE_URL=$ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN=$ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-} CLAUDE_CODE_MAX_CONTEXT_TOKENS=${CLAUDE_CODE_MAX_CONTEXT_TOKENS:-}]" >> %s\nexit 0\n' "$REPLAY_ACTIONS" > "$_t/bin/claude"
 chmod +x "$_t/bin/claude"
+# agent-codex: records argv, the env coord_codex hands it, prints a banner + one JSON line (which
+# must stay off the pod log) and writes a codex event stream to RUN_LOG.
+cat > "$_t/bin/agent-codex" <<STUB
+#!/usr/bin/env bash
+{ echo "CALL agent-codex argc=\$# [OPENAI_BASE_URL=\${OPENAI_BASE_URL-} OPENAI_API_KEY=\${OPENAI_API_KEY-} CODEX_MODEL=\${CODEX_MODEL-} RUN_LOG=\${RUN_LOG#\$REPLAY_WORLD/}]"
+  i=0; for a in "\$@"; do i=\$((i + 1)); printf 'ARG%d %s\n' "\$i" "\$(printf '%s' "\$a" | sed "s|\$REPLAY_WORLD/||g" | tr '\n' '|')"; done
+  # the prompt file argv points at: its size, first and last lines
+  _pf="\$(printf '%s' "\${@: -1}" | sed -n 's/^Read \([^ ]*\) in full.*/\1/p')"
+  [ -z "\$_pf" ] || printf 'PROMPT-FILE bytes=%s first=%s last=%s\n' "\$(wc -c < "\$_pf")" "\$(head -n1 "\$_pf" | cut -c1-60)" "\$(tail -n1 "\$_pf" | cut -c1-60)"; } >> "$REPLAY_ACTIONS"
+echo "→ agent-codex: provider block rendered (stub)"
+echo '{"type":"thread.started","thread_id":"stub-thread"}'
+printf '%s\n' '{"type":"thread.started","thread_id":"stub-thread"}' \
+  '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"tick done"}}' > "\$RUN_LOG"
+exit 0
+STUB
+chmod +x "$_t/bin/agent-codex"
 PATH="$_t/bin:$PATH"; COORD_HOMELAB="$_t"; TMPDIR="$_t/tmp"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_t/caller-token"
 [ "$TOKEN_PRESENT" = 1 ] && printf 'fake-caller-token-projected' > "$AGENT_GATEWAY_CALLER_TOKEN_FILE"
@@ -30,7 +46,10 @@ curl() {
   [ -z "$_o" ] || printf '%s' "$GW_REPLY_BODY" > "$_o"
   printf '%s' "$GW_REPLY_HTTP"
 }
+[ -z "${BRIEF_FILE_BODY:-}" ] || { printf '%s' "$BRIEF_FILE_BODY" > "$_t/brief.md"; CS_BRIEF_OVERRIDE="$_t/brief.md"; }
 eval "$COORD_GW_FN"
+[ -z "${CS_BRIEF_OVERRIDE:-}" ] || CS_BRIEF="$CS_BRIEF_OVERRIDE"
+export REPLAY_WORLD
 coord_gw_claude; rc=$?
 echo "rc=${rc} CS_DEFERRED='${CS_DEFERRED:-}' MODEL='${MODEL}' env file left: $([ -e "$_t/tmp/coord-gw.env" ] && echo yes || echo no)"
 echo "REACHED: end"

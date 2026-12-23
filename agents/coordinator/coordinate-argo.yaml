@@ -186,13 +186,23 @@ spec:
                           # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
                           # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+                          # Bounded clone + ONE retry: this pod holds a loop mutex here, and a stalled GitHub transfer
+                          # (`GitFetchStalls`) sat 10 min on `coordinator-scan` with 8 scans queued behind it (2026-12-22).
+                          # The two env vars end ANY later git call in this pod that moves <1000 B/s for 60 s; `timeout` covers
+                          # connect/TLS, which they do not. A normal clone takes ~3 s. Canonical copy — the other loop clones
+                          # repeat the three lines; agents/loop-clone-test.sh keeps them identical and runs them.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
                           export SCAN_STACK={{workflow.parameters.stack}} LOOP_NS={{workflow.parameters.loop_ns}}
                           export SCAN_UNIT='{{workflow.parameters.unit}}'
-                          exec bash /work/homelab/agents/coordinator-scan.sh --spawn
+                          exec bash /work/homelab/islands/scan/bin/scan.sh --spawn
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
+                        # The scan island's switch in this pod (islands/scan/specs/switch-over.md): "" takes the default line
+                        # of islands/scan/bin/member.sh; "1" runs the old scripts. Every stack but platform runs the old scan anyway.
+                        - { name: SCAN_ISLAND_FALLBACK, value: "" }
                       volumeMounts:
                         - { name: work, mountPath: /work }
                       resources:
@@ -306,7 +316,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             export SCAN_UNIT='{{workflow.parameters.unit}}'
             # FU-144 receiver-side fan-out inputs: the ring's repo scope + whether it was
             # already routed per-stack (coordinator-scan.sh §doorbell-fanout reads both).

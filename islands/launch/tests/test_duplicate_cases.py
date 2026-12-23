@@ -1,4 +1,4 @@
-"""The 7 labelled LAUNCH-PREFLIGHT-DUPLICATE cases: 7 of the 9 rows of "Duplicates and the cap".
+"""The 13 labelled LAUNCH-PREFLIGHT-DUPLICATE cases: 13 of the 15 rows of "Duplicates and the cap".
 
 id = the row's description cell; the world is the recorded `homelab-open-prs`. The `open_prs` cell says
 which one recorded body a row replaces (or that the list read fails), so `read_for` varies the answer
@@ -8,6 +8,7 @@ by the case id. The two `launcher-vars` rows are the cases of `test_wip_cap_case
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 
 import allure
@@ -22,23 +23,27 @@ from page import table_under
 DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
 ROWS = table_under("Duplicates and the cap", page=DISPATCH)
 ROW_BY_ID = {r.id: r for r in ROWS}
-CASE_IDS = [
-    "MENTION_ONLY", "STRONG_LINK", "RESUME_MATCH", "RESUME_MISMATCH", "MIDWORD_MENTION", "DUPLICATE_PRS",
-    "the list read fails",
-]
+CASE_IDS = [r.id for r in ROWS if r["world"] == "homelab-open-prs"]
 REPO = "teststuffstash/homelab"
-REPLACED = {"MIDWORD_MENTION": "unresolved #1988", "DUPLICATE_PRS": "Fixes #4222"}
+_REPLACED = re.compile(r"#(\d+)'s body is replaced by (.*?)(?:;|$)")
 
 
 def read_for(case_id: str, world):
+    """The recorded list, the row's `open_prs` cell applied: a replaced body, a read that fails, a list answer
+    that is a JSON object."""
+    cell = ROW_BY_ID[case_id]["open_prs"]
+    replaced = _REPLACED.search(cell)
+
     def read(call: str):
-        if case_id == "the list read fails" and call == open_prs_call(REPO):
+        if cell == "the read fails" and call == open_prs_call(REPO):
             raise RuntimeError("boom")
+        if cell == "the list's answer is a JSON object" and call == open_prs_call(REPO):
+            return {}
         answer = world.answer(call)
-        if case_id in REPLACED and call == open_prs_call(REPO):
+        if replaced and call == open_prs_call(REPO):
             answer = copy.deepcopy(answer)
-            (pr,) = [p for p in answer if p["number"] == 3056]
-            pr["body"] = REPLACED[case_id]
+            (pr,) = [p for p in answer if p["number"] == int(replaced[1])]
+            pr["body"] = None if replaced[2] == "null" else replaced[2]
         return answer
     return read
 

@@ -20,12 +20,12 @@ labels.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`; the wedge alert's rows are proven by `agents/scan-wedge-alert-test.sh`; no evidence publisher for this root (comparison: `scan-phase-marker`) |
-| [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded worlds `kube-workflows` and `push-scan`; no evidence publisher for this root (comparison: `dispatch-phase`) · the launcher half → #3890 |
-| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3490 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`; no evidence publisher for this root (comparison: `item-class`, `item-class-batch`) |
+| [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`; the wedge alert's rows are proven by `agents/scan-wedge-alert-test.sh`; no evidence publisher for this root (comparison: `scan-phase-marker`) |
+| [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded worlds `kube-workflows` and `push-scan`; no evidence publisher for this root (comparison: `dispatch-phase`) · the launcher half → #3890 |
+| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`; no evidence publisher for this root (comparison: `item-class`, `item-class-batch`) |
 | [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap (2026-11-30, PR #3900 → work #3891): no detector of a scan that dispatches the wrong unit, no drill |
 
-The form is the one `islands/scan/specs/README.md` §Rule 5 gives a requirement whose cases are sourced from its page over a recorded world; `#3490` is the open Goal that form names (no evidence publisher for this root).
+The form is the one `islands/scan/specs/README.md` §Rule 5 gives a requirement whose cases are sourced from its page over a recorded world; `#3448` is the open issue that form names (no evidence publisher for this root).
 
 ### SCAN-SIGNAL-PHASE
 
@@ -115,7 +115,7 @@ The same fixture asserts three more things about a gap in the pod metrics: a gap
 
 ### SCAN-SIGNAL-DISPATCH
 
-At each dispatch the scan publishes the coordinator-owned phases above the launcher (FU-160):
+After each dispatch whose pod the launcher created (the launch exited 0), the scan publishes the coordinator-owned phases above the launcher (FU-160); a refused or failed launch is stamped by nothing ([SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic)):
 `agent_dispatch_phase_seconds{phase="ring-to-scan"}` — from the Workflow's `creationTimestamp` to
 the script's start, emitted for **edge** wakes only (a row exists ⇔ edge-woken) — and
 `{phase="scan"}`, from the script's start (or the previous dispatch) to this one; grouping
@@ -129,7 +129,7 @@ on one (project, base) lane in 24 h — a dead doorbell edge, with an id. The la
 (`coordinator-session.sh`) publishes `agent_dispatch_phase_seconds{phase="coordinator-spinup"}` (from the start of the gate's read, before the pod's `create`, to `condition=Ready`) and `{phase="coordinator-session"}` (Ready to the end of the headless
 tick's log stream) to `job=agent_dispatch_phase/project/<main-repo>/role/coordinator`, the family
 re-pushed whole each time; a detached pod pushes its `coordinator-session` row into its own group
-`role/coordinator-pod`.
+`role/coordinator-pod`. ⚖ The `scan` sample then includes the wait for Ready, at most 180 s, which the launcher's own `coordinator-spinup` row counts too (unverified — expected to hold, no row); the alternative stamps before the launch, a wake for a dispatch that may be refused.
 
 > **External:** MUST — [Argo Workflows · CronWorkflow](https://argo-workflows.readthedocs.io/en/latest/cron-workflows/) (page and anchor not read this session — verify during implementation) — the controller labels a submitted Workflow `workflows.argoproj.io/cron-workflow`; observed in the recorded world `kube-workflows`: its 6 cron-submitted Workflows (`probe-platform-*`, `review-platform-*`) carry the label with their CronWorkflow's name, and its 28 Sensor-submitted ones (`coordinate-perstack-*`, `review-perstack-*`) carry `events.argoproj.io/sensor` and no such label.
 
@@ -149,7 +149,7 @@ A first request the gateway refuses, or one whose connection fails (unverified, 
 
 What `AgentDispatchCronWoken` sees is unverified here: it is proven by the alert rule's own promtool fixture, outside this island (`argocd/resources/pushgateway/dispatch-cron-woken.promtool-test`). No row states it.
 
-The launcher's `coordinator-spinup` row is pushed by the `create` entry of [SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic) when it is given `--main-repo <repo>`. After the wait for Ready has answered — ⚖ a wait that fails pushes as well, since the time was spent (`coordinator-session.sh:805-806`); the alternative pushes on Ready only — it makes one `POST` to `<gateway>/metrics/job/agent_dispatch_phase/project/<repo>/role/coordinator` whose body holds one sample, `agent_dispatch_phase_seconds{phase="coordinator-spinup"}`, the whole seconds from the start of the entry's session-pod read to the wait's answer, preceded by its `# TYPE` and `# HELP` lines as in [SCAN-SIGNAL-PHASE](#scan-signal-phase). ⚖ The interval opens at the gate's read, where the old launcher opens it (`coordinator-session.sh:598`); the alternative opens at the create. ⚖ The body holds the spin-up sample alone: the island's `create` stops at Ready, as the old launcher's detached path does (`coordinator-session.sh:823-828`), and the pod pushes its `coordinator-session` row into its own group `role/coordinator-pod`; the alternative re-pushes a family the entry never accumulates. The gateway is read as SCAN-SIGNAL-PHASE reads it; the pod identity is not read. With `--main-repo` absent or empty, or no gateway, no request is made. A refused item or manifest, a live same-key pod, a failed create and a failed pod read (exits 2, 3 and 4) push nothing — the exits 2 and 4: unverified, no row. A push the gateway refuses is one line on standard error, `scan_island.signals: push to <path> refused: HTTP <status>` with `<path>` the request's path, and changes neither stdout nor the exit; a push whose connection fails is the same — unverified, no row. 🚧 WIP → #3890: the `coordinator-session` row, pushed from inside the pod, has no row: no section of [dispatch.md](dispatch.md) states the pod's command.
+The launcher's `coordinator-spinup` row is pushed by the `create` entry of [SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic) when it is given `--main-repo <repo>`. After the wait for Ready has answered — ⚖ a wait that fails pushes as well, since the time was spent (`coordinator-session.sh:805-806`); the alternative pushes on Ready only — it makes one `POST` to `<gateway>/metrics/job/agent_dispatch_phase/project/<repo>/role/coordinator` whose body holds one sample, `agent_dispatch_phase_seconds{phase="coordinator-spinup"}`, the whole seconds from the start of the entry's session-pod read to the wait's answer, preceded by its `# TYPE` and `# HELP` lines as in [SCAN-SIGNAL-PHASE](#scan-signal-phase). ⚖ The interval opens at the gate's read, where the old launcher opens it (`coordinator-session.sh:598`); the alternative opens at the create. ⚖ The body holds the spin-up sample alone: the island's `create` stops at Ready, as the old launcher's detached path does (`coordinator-session.sh:823-828`), and the pod pushes its `coordinator-session` row into its own group `role/coordinator-pod`; the alternative re-pushes a family the entry never accumulates. The gateway is read as SCAN-SIGNAL-PHASE reads it; the pod identity is not read. With `--main-repo` absent or empty, or no gateway, no request is made. A refused item or manifest, a live same-key pod, a failed create and a failed pod read (exits 2, 3 and 4) push nothing — the exits 2 and 4: unverified, no row. A push the gateway refuses is one line on standard error, `scan_island.signals: push to <path> refused: HTTP <status>` with `<path>` the request's path, and changes neither stdout nor the exit; a push whose connection fails is the same — unverified, no row. When its create succeeds the entry prints the one line `created <namespace>/<pod>` on stdout, `<pod>` being `coordinator-<repo>-<item key>` from the item's `repo=` and `item=` tokens, every character outside `a-z0-9-` replaced by `-` in each, and its exit is 0; stderr is empty unless the wait fails or the spin-up push is refused. A wait that fails prints one line on stderr that starts `scan-island: dispatch: pod not Ready` and leaves stdout and the exit 0 unchanged. A live same-key pod prints one line on stderr that starts `PREFLIGHT REFUSED`; a create that fails prints a first line on stderr that starts `PREFLIGHT REFUSED (atomic)`; both print nothing on stdout and exit 3. A refused item or manifest exits 2 and a failed pod read exits 4, nothing printed on stdout. 🚧 WIP → #3890: the `coordinator-session` row, pushed from inside the pod, has no row: no section of [dispatch.md](dispatch.md) states the pod's command.
 
 **World:** `kube-workflows` ([worlds/README.md](worlds/README.md#recorded-kube-worlds)) and `push-scan` ([worlds/README.md](worlds/README.md#recorded-pushgateway-worlds)) — and the table `#### What does the launcher push for its spin-up?` runs on `kube-sessions` and `push-scan` together, one run serving both; a row's state is the recorded answers with its cells applied.
 
@@ -230,11 +230,19 @@ The component's entry is `python -m scan_island.signals board`. It reads the pas
 standard input, one per line: `<repo> <item> <class> <who> <base>`, single spaces between the five fields.
 The five fields are pushed as given; the classification that produces them is not checked here. An empty
 line is no row. A line with fewer than five fields is skipped without a line on standard error, and the
-other rows are pushed (the old member skips a row that lacks a field, `coordinator-scan.sh:525`). With no
-row left, nothing is requested, no line is printed on standard error and the exit is 0; the stored group then keeps the last pass's rows until a
-pass has a row (unverified, no row: the recorded world's gateway does not apply a push; the old member returns before any request, `coordinator-scan.sh:504`).
+other rows are pushed (the old member skips a row that lacks a field, `coordinator-scan.sh:525`). With no row left and no argument `--reads-ok`, nothing is requested, no line is printed on standard error and the exit is 0; the stored group then keeps the last pass's rows (unverified, no row: the recorded world's gateway does not apply a push; the old member returns before any request, `coordinator-scan.sh:504`).
 
 ⚖ A row with no base is a line of four fields and is skipped like any short line: the pass that classifies knows its repo's default branch and passes it as the fifth field. The alternative, an entry that reads the default branch itself, gives the entry a read no entry has; the old member fills the base in at this point (`coordinator-scan.sh:528`).
+
+With no row left and the argument `--reads-ok`, the push is one `PUT` to `<gateway>/metrics/job/agent_board/namespace/<namespace>` with an empty body. It is made without the previous-state `GET`. The gateway replaces the whole group with no sample, so every row of the last pass drops off the board and the group's push time is the time of this pass (unverified, no row: the recorded world's gateway does not apply a push). `--reads-ok` is the caller's statement that every read the pass classified from succeeded; the entry does not check it. With at least one row, `--reads-ok` changes nothing: the requests are those of a call without it, and the `POST` carries the rows as `#### What reaches the board?` states (the `POST`'s body with `--reads-ok`: unverified, no row). A `PUT` the gateway refuses, or one whose connection fails (the second unverified, no row), is one line on standard error and exit 0, as for the `POST`. An argument other than `--reads-ok` is ignored, as `board` ignores every other argument.
+
+⚖ A pass that classifies nothing because a read failed is called without `--reads-ok`, and the board keeps its stored rows. Those rows are still true, and so are their since-timestamps. Emptying the board on that pass would drop the rows and restart every item's clock, `AgentAttentionStanding`'s 4 h among them. The alternative, a `PUT` on every pass with no row, empties the board on every failed read.
+
+⚖ The board is emptied with a `PUT` that has an empty body, not a `DELETE` of the group. A `DELETE` removes the group together with its push time, so a namespace whose board is empty could not be told apart from one whose scan stopped pushing.
+
+⚖ An argument other than `--reads-ok` is ignored. A misspelt flag then keeps the board, which is the safe side. The alternative, exit 2 as `dispatch` does, makes a caller's typo an erred run.
+
+> **External:** MUST — Prometheus Pushgateway, README § API: a `PUT` replaces every metric of the group the URL names (as [switch-over.md](switch-over.md#scan-switch-report) cites it). Observed on the wire and not read in the README: on Pushgateway 1.11.5, a `PUT` with an empty body to a group that exists leaves the group with no pushed sample and a fresh `push_time_seconds`, and a `DELETE` removes the group. Observed in a seat dry-run against a local Pushgateway 1.11.5 on 2026-12-21; the live gateway reports `pushgateway_build_info{version="1.11.5"}` (read 2026-12-21).
 
 The pod, the namespace and the gateway are read as [SCAN-SIGNAL-PHASE](#scan-signal-phase) states; with no
 pod or no gateway nothing is requested, no line is printed on standard error and the exit is 0.
@@ -264,14 +272,14 @@ error and exit 0. A push the gateway accepts prints no line. The exit is 0 on ev
 
 #### What reaches the board?
 
-Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordinate-perstack-7g2tl`
+Legend: every row calls `board` with no argument. The rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordinate-perstack-7g2tl`
 unless `gateway` says otherwise. `class rows` are the lines on standard input, separated by `;`; `none` is
 an empty standard input. `previous state` is the gateway's answer to `GET /metrics`: `as recorded`, the
 recording with one named sample's value changed, or `not read` when the row's fault or state leaves the
 entry without it. The recording holds eleven items under `agent_board` in namespace `platform-agents`;
 among them `agent_item_class_since_timestamp_seconds` for (`homelab`, `issue-3889`, `queued-ready`,
 `machine`, `master`) is `1.795999592e+09` and for (`homelab`, `pr-3901`, `riding`, `machine`,
-`goal/3878-scan-review-reflex`) is `1.795999894e+09`; it holds no item `issue-4242`. `requests?` lists the
+`goal/3878-scan-review-reflex`) is `1.795999894e+09`; it holds no item `issue-4242`, and no sample names `issue-3889` with a label set other than (`homelab`, `queued-ready`, `machine`, `master`). `requests?` lists the
 requests the gateway received, in order: `GET` is `GET /metrics`, `POST` is
 `POST /metrics/job/agent_board/namespace/platform-agents`. `items in the POST?` lists the `item` values of
 the `POST` body, each with one `agent_item_class` sample of value `1` and one since sample carrying the
@@ -296,6 +304,22 @@ number of seconds between the case's start and end. `no POST` in either column m
 | refused-push | push-scan | `homelab issue-3889 queued-ready machine master` | as recorded | the push is answered 503 | `GET`, `POST` | `issue-3889` | `1.795999592e+09` | 1 | 0 |
 | no-gateway | push-scan | `homelab issue-3889 queued-ready machine master` | not read | `AGENT_PUSHGATEWAY_URL` set and empty | none | no POST | no POST | 0 | 0 |
 | no-pod-identity | push-scan | `homelab issue-3889 queued-ready machine master` | not read | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no POST | no POST | 0 | 0 |
+
+#### What does a pass with no row push?
+
+Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordinate-perstack-7g2tl` unless `gateway` says otherwise, and the gateway answers as recorded unless `gateway` says otherwise. `class rows` is read as in `#### What reaches the board?`, and `an empty line` is standard input holding one empty line. `argument` is what follows `board` on the command line; `none` means no argument. `requests?` lists the requests the gateway received, in order: `GET` is `GET /metrics`, `POST` is `POST /metrics/job/agent_board/namespace/platform-agents` and `PUT` is `PUT /metrics/job/agent_board/namespace/platform-agents`; `none` means it received none. `PUT body?` is the body of the `PUT`: `empty` is zero bytes, and `no PUT` means none was made. `stderr lines?` is the number of lines on standard error.
+
+| description | world | class rows | argument | gateway | requests? | PUT body? | stderr lines? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| reads-ok-empties-the-board ⚖ | push-scan | none | `--reads-ok` | answers | `PUT` | empty | 0 | 0 |
+| no-flag-keeps-the-board ⚖ | push-scan | none | none | answers | none | no PUT | 0 | 0 |
+| reads-ok-with-a-row-pushes-the-row | push-scan | `homelab issue-3889 queued-ready machine master` | `--reads-ok` | answers | `GET`, `POST` | no PUT | 0 | 0 |
+| empty-line-only-is-no-row | push-scan | an empty line | `--reads-ok` | answers | `PUT` | empty | 0 | 0 |
+| short-row-only-is-no-row | push-scan | `homelab issue-4242 queued-ready` | `--reads-ok` | answers | `PUT` | empty | 0 | 0 |
+| other-argument-ignored ⚖ | push-scan | none | `--read-ok` | answers | none | no PUT | 0 | 0 |
+| refused-empty-push | push-scan | none | `--reads-ok` | the push is answered 503 | `PUT` | empty | 1 | 0 |
+| reads-ok-no-gateway | push-scan | none | `--reads-ok` | `AGENT_PUSHGATEWAY_URL` set and empty | none | no PUT | 0 | 0 |
+| reads-ok-no-pod-identity | push-scan | none | `--reads-ok` | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no PUT | 0 | 0 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

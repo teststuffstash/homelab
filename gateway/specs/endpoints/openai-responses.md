@@ -550,7 +550,7 @@ rows drive the `Headroom` seam with a clock at `T`. Every report and snapshot is
 Legend: `last_accepted` = the report the snapshot holds when the row starts (`none` = a fresh
 instance; `on the old instance` = accepted by an earlier `Headroom` that the row's instance replaces —
 `the same store` = over the same store, `its own :memory: store` = over a store the row's instance
-does not share); `report` = the report(s) offered, `source, observed_at, 5h % / 7d %`
+does not share); `report` = the report(s) offered, `source, observed_at, 5h % / 7d %[, limited]` (`limited` = the explicit flag set, absent = `limited: false`; every report here, `last_accepted`'s included, resets its 5h window at `T+1000` and its 7d window at `T+8000`)
 (`/`-separated `observed_at`s = one report each, in that order); `accepted?` = `accepted`, the
 refusal code every offered report answers, or `—` (nothing offered); `snapshot?` = the windows the
 snapshot holds after (`none`; `limited` = the explicit flag set); `verdict?` = the headroom verdict
@@ -569,7 +569,7 @@ after.
 
 #### A malformed report is refused
 
-Legend: `last_accepted` as above; `report` = the field(s) the offered report carries;
+Legend: `last_accepted` as above; `report` = the field(s) in which each offered variant differs from the valid report `poll, T−10, 20 % / 64 %` (resets as above); every other field is that report's;
 `refused?` = the refusal code every variant answers; `verdict?` = the verdict after.
 
 | description | last_accepted | report | refused? | verdict? |
@@ -585,7 +585,7 @@ Legend: `last_accepted` as above; `report` = the field(s) the offered report car
 
 #### The verdict
 
-Legend: `snapshot` = the accepted report's windows, observed at `T−10` (`limited` = the explicit
+Legend: `snapshot` = the accepted report's windows, observed at `T−10`, its 5h window resetting at `T+1000` and its 7d at `T+8000` unless the cell says otherwise (`limited` = the explicit
 flag); `now` = the clock when the verdict is asked.
 
 | description | snapshot | now | verdict? |
@@ -1155,12 +1155,15 @@ Legend: `policy_file` = the committed policy read; `declared?` = what it declare
 
 | description | policy_file | declared? |
 |---|---|---|
-| the deployed policy lists the subscription rails for every role ⚖ | `argocd/resources/agent-gateway/policy.json` | `rails.codex with its headroom and oauth blocks; every role lists anthropic, opencode and codex; openrouter walks last where listed, the prober excepted` |
+| the deployed policy lists the subscription rails for every role ⚖ | `argocd/resources/agent-gateway/policy.json` | `rails.codex with its headroom and oauth blocks; every role lists anthropic, opencode and codex; openrouter walks last where listed; the prober walks the responder's rails` |
 
 The deployed `rails.codex` carries its `headroom` and `oauth` blocks, and every role lists `anthropic`, `opencode` and `codex`. The rail was lit 2026-10-22 (FU-270: the seed minted in #2826, the poll in #2828); the per-role
 order is the weekly knob (operator ruling 2026-10-23 —
 [GW-SESSIONS-ADMIT §The harness follows the cell](sessions.md#the-harness-follows-the-cell)); the
-metered `openrouter` rail walks LAST except for the `prober`, whose probes are that rail's.
+metered `openrouter` rail walks LAST wherever a role lists it. The `prober` walks the responder's rails and lists
+no openrouter (operator ruling 2026-12-21: the contract probe sits at the responder's level); the entry canaries
+ride role `prober` but name their own cell (unverified — expected to: a `canary` admission never walk
+`roles.prober.rails`, sessions.py's canary branch running before the role's list is read).
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

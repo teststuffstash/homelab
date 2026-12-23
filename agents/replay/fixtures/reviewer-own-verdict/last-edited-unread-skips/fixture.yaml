@@ -1,0 +1,10 @@
+# reviewer-own-verdict/last-edited-unread-skips — the lastEditedAt read fails (the world holds no GraphQL answer): one WARN from agents/pr-last-edited.sh, nothing re-opens, the gate skips on the commit-time rule alone.
+name: reviewer-own-verdict-last-edited-unread-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate

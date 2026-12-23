@@ -9,7 +9,7 @@
 Run from the repository root in the root devbox (it provides `kubectl` and Python); standard library
 only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exactly four worlds (`kube-workers`,
 `kube-sessions`, `kube-workflows`, `kube-reviewers`) are accepted, and one optional `--out <dir>` (the directory that receives the world's directory, in place of
-`specs/worlds`). `kube-sessions --add writes` and `kube-reviewers --add writes` write the world's declarations (its writes and its wait) as the last block of its `provenance.yaml`, replacing the block it finds there, and performs no read. Any other argument, none, or more than one world exits 2 before any read.
+`specs/worlds`). `kube-sessions --add writes`, `kube-reviewers --add writes` and `kube-workflows --add writes` write the world's declarations (its writes and its wait) as the last block of its `provenance.yaml`, replacing the block it finds there, and performs no read. Any other argument, none, or more than one world exits 2 before any read.
 
 `kube-workers` (run from a ride; `$HOSTNAME` is required) has one read, the scan's worker-pod list:
 
@@ -24,7 +24,8 @@ only. `kubectl` reads `$KUBECONFIG`; the recorder passes no `--kubeconfig`. Exac
         --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json
 
 `kube-workflows` (run from the seat; `$HOSTNAME` is not read) has one read, the Argo Workflow objects of
-`platform-agents` as one list, written to `get.workflows.platform-agents.json`:
+`platform-agents` as one list, written to `get.workflows.platform-agents.json`, and declares one write, the delete of a
+workflow by name (`delete-workflow`, `--add writes`):
 
     kubectl -n platform-agents get workflows.argoproj.io -o json
 
@@ -49,7 +50,7 @@ container, init container and ephemeral container becomes "", and so does a pod'
 `kubectl.kubernetes.io/last-applied-configuration` annotation (it repeats the manifest, values included).
 `provenance.yaml` names the namespace, the
 reads' argv and file, the recording time, the recorder's commit, the blanked fields, for
-`kube-workers` only `recorded_by_pod`, and for `kube-sessions` and `kube-reviewers` the declared writes (`writes`). Nothing is written when a read fails, when the live list of
+`kube-workers` only `recorded_by_pod`, and for `kube-sessions`, `kube-reviewers` and `kube-workflows` the declared writes (`writes`). Nothing is written when a read fails, when the live list of
 `kube-sessions` or `kube-reviewers` is empty (exit 3), or when after blanking an `env` value, `args` or `command` string
 survives anywhere in an answer (exit 4).
 """
@@ -99,6 +100,9 @@ WORLD_DEFS = {
     },
 }
 WRITES = {
+    "kube-workflows": [
+        ("delete-workflow", ["kubectl", "-n", "platform-agents", "delete", "workflow", "{name}", "--ignore-not-found"]),
+    ],
     "kube-reviewers": [
         ("reap-finished", ["kubectl", "-n", "platform-agents", "delete", "pod", "-l", "app=agent-reviewer", "--field-selector", "status.phase==Succeeded", "--ignore-not-found"]),
     ],

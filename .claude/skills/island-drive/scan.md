@@ -16,82 +16,47 @@ its replay families goes live behind a fallback flag before its last row is prov
 remainder keeps its `🚧 WIP` mark and is finished against production data. Every `text:` input
 below carries `source: operator` and this ruling — a sitting does not re-ask it.
 
-## Where it stands (read 2026-11-30 14:15Z at the second drive's wind-down; re-read before trusting)
+## Where it stands (read 2026-12-23 08:10Z at master `0626dc7c9`; re-read before trusting)
 
-- **Live**: the updater and the major handoff run from `islands/scan/bin/` behind `SCAN_ISLAND_FALLBACK`
-  (Goal #3874); the residue read clean on 2026-11-30 (comment trail in the second drive's log).
-- **On master, not live**: the review reflex with its comparison complete (pick, assembly-review-dispatch,
-  c9-rearm, breaker; the `agent/blocked` exclusion mirrored) and its page swept; the signals PHASE / DISPATCH /
-  CLASS with their comparison (30 cases) and page swept; the grammar reader, `item_facts`, the scan pass
-  skeleton, the queued clause's unit and dependency holds, the per-base PR cap; the dispatch item argv and the
-  launcher's atomic gate; nine recorded worlds.
-- **In flight**: assembly PR #4007 (Goal #3986 — the footprint and item-session holds) and assembly PR #4008
-  (Goal #3992 — the item argv's disposition flags and two dispatch comparisons).
-- **Waiting on the operator**: the reflex switch-over (#3936) and the signals switch-over (#3991) — one yes/no
-  each on a cross-island caller edit.
-- **Not cut**: the rest of the scan-decision requirements (#3448, after Goal #3986), the dispatch remainder
-  (#3890, after Goal #3992; the rendered pod needs a page that states the pod and its command), the
-  `SCAN-SIGNAL-REVERT` remainder (#3891, with #3991), the scan proper's switch-over.
-- Caps as read at the second drive's start: `REPO_MAX_WIP` 10, `REPO_PR_CAP` 3 per base, gateway Claude sessions 15.
-  The master base lands about one PR per serial `iac-sentinel` run (~15 min): cut work onto Goal bases.
+- **Live**, each behind `SCAN_ISLAND_FALLBACK` (members:
+  [`switch-over.md`](../../../islands/scan/specs/switch-over.md)): the updater, the major handoff, the review reflex, the
+  signals, the item gate and create, and since #4997 (2026-12-23T07:32Z) **the scan decision** for
+  [the platform stack](../../../docs/glossary.md). The old script ends each full run in report mode; every other
+  stack and the janitor still run it.
+- **The watch** of that flip closes 2026-12-24T07:33Z (meta-state PICKUP has the reads and the revert).
+- **After it**: the old script's report run at the end of each full run still writes. The table of those writes is on
+  [#3448](https://github.com/teststuffstash/homelab/issues/3448) (2026-12-23); the island builds them one requirement
+  at a time (#5013 first), and the report run stays until the ones dispatch or merge depends on are built.
+- Caps: read them at the drive's start, never from here.
 
-## Target for a night
+## The push — the scan decision to production in days (operator, 2026-12-22)
 
-Width: 6 items queued or riding across the tracks (raise it when PR #3865 is live and rides stay
-green). Done-when, in order — stop at the first that needs the operator:
+Bigger pieces: one requirement per queued item, and a ride may use subagents
+([ADR-177](../../../docs/adr.md), landing in a parallel PR); spec-first stays — each child's rows are
+copied from its page. Six requirement tracks, **each one Goal on its own base**, children
+requirement-sized:
 
-1. ~~The updater and the major handoff run from `islands/scan/` in production~~ — done 2026-11-30.
-2. ~~#3448 cut into per-track children; reflex and grammar tracks with a merged first PR~~ — done.
-3. ~~The scan pass skeleton merged~~ — done, and on master.
-4. The review reflex runs from `islands/scan/` in production (#3936 — its comparison is complete; it
-   waits only on the operator's confirmation of the caller edit in
-   `argocd/resources/agentstack/composition.yaml`, the agent-loop island's path).
-5. ~~Goal #3916 assembled, and the next clause Goal cut from #3448 on its own base~~ — done 2026-11-30
-   (Goal #3986).
-6. ~~#3890 and #3891 re-ruled so the dispatch and signals tracks keep riding~~ — done 2026-11-30
-   (Goal #3992; #3990, #3999; the signals switch-over draft #3991 waits on the operator).
-7. Goals #3986 and #3992 assembled; the next clause Goal cut from #3448 and the next dispatch slice
-   from #3890, each on its own base.
+| track | requirements | needs first |
+|---|---|---|
+| 1 | the remainder of `SCAN-CLAUSE-PR` (after #4877) | nothing |
+| 2 | `SCAN-CLAUSE-GOAL` + the `merged-closeout` unit | nothing |
+| 3 | `SCAN-CLAUSE-FLEET` | #4559's ruling |
+| 4 | `SCAN-CLAUSE-DEBOUNCE` | nothing |
+| 5 | `SCAN-WAKE-DOORBELL` + `SCAN-WAKE-FASTPATH` | nothing |
+| 6 | `SCAN-LANE-WALK` — last: it joins the pass | tracks 1–5 assembled |
 
-## Feed, in this order
+Then the **shadow leg of the whole pass** (SKILL.md §Switch-over coordinator): the island's pass
+beside `coordinator-scan.sh` on the live board, every difference ruled; then **the flip**, then
+the watch. The requirements not named above already carry rule-labelled tests (the index row says
+which); they ride with the shadow leg's rulings, not as tracks of their own.
 
-> T1, T2 and T3 below were fed on 2026-11-30 (log `logs/scan-2026-11-29.jsonl`); they stay as the
-> record of what the first drive was asked. The next drive feeds done-when 4–6 above and T4.
+Width: every unblocked track has a queued or riding child. Done-when, in order — stop at the
+first that needs the operator: (1) tracks 1, 2, 4, 5 cut as Goals with their first child queued;
+(2) each assembled; (3) track 6 assembled; (4) the shadow leg reads clean; (5) the flip merged
+and its watch closed.
 
-**T1 — first switch-over** (`text:`, `source: operator`). Put the two compared members into
-production: an entry point per member under `islands/scan/` taking the old script's argv and exit
-codes; `update-pr-argo.yaml` and the coordinator brief's major-handoff step call the new one, with
-one env flag that selects the old script (the fallback, and the revert drill); the island's own
-signal and detector (`SCAN-SIGNAL-REVERT`, the smallest version that shows which member ran and
-whether it erred); the pod image or clone carries the island's Python (the island has its own
-`uv.lock`). `agents/**` and the brief are codeowner paths: the sitting writes that into the
-body, and the PR parks for the drive's read (SKILL.md §What the drive may do alone). Expect a
-Goal with 3–4 children on its own base.
-
-**T2 — re-rule #3448** (`reread:`). Its marker is `blocked-on: issue=3656`; Goal #3656 is
-assembly-complete (#3796 merged 2026-11-26) and its trial child #3661 reported both arms with no
-winner picked. The table format (hand-authored rows or generated from the YAML model) is the
-drive's to pick here: one subagent reads `islands/scan/world-model-pilot.md` §Result and names
-the format with its numbers; the sitting then cuts #3448 into children **per track with narrow
-`Touches`** (a body that says `islands/scan/` holds every sibling):
-
-| track | requirements | needs first | base |
-|---|---|---|---|
-| review reflex | `SCAN-REFLEX-*` (5) | nothing — own page, the PR world is recorded | its own Goal base |
-| GitHub grammar | `SCAN-GH-LABELS`, `-BODY`, `-MARKERS` | nothing; the clauses consume it | master or the skeleton's base |
-| worlds | kubectl and pushgateway recordings (`scripts/record_world.py`, the fakes) | serial — one ride at a time on the recorder | master |
-| skeleton | `SCAN-CLAUSE-OWNERSHIP`, `SCAN-LANE-WALK` | the grammar's reader | its own Goal base |
-| clauses, holds, wakes | the other 10 scan-decision requirements | the skeleton merged | the skeleton's base, then a second |
-| dispatch | `SCAN-DISPATCH-*` (4) | the kubectl world | its own Goal base |
-| signals | `SCAN-SIGNAL-*` (4) | the pushgateway world | master |
-
-**T3 — the standing waits** (`reread:` each): #3461 (state in the machine block or a label — the
-drive rules it, the island is not live), #3550 (carried by #3656 — likely closes), #3553
-(unlabelled; the checkpoint (b) marker and a deferred launch), #3775 (unruled; FU-221's relational
-red — may belong to the old scan, forward if so).
-
-**T4 — after each member is compared**: its switch-over, in T1's shape. Candidates in the order
-they finish; the scan proper is last.
+The earlier pushes (T1–T4: the first switch-overs, #3448's track cut, the standing waits) are in
+the logs `logs/scan-2026-11-29.jsonl`, `-11-30`, `-12-05`.
 
 ## Known traps
 

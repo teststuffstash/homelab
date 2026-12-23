@@ -175,10 +175,18 @@ spec:
     # LokiNamespaceLogVolumeHigh on longhorn-system 11.7 h later. Moving the cable to another port
     # cleared it at once. docs/network-physical.md has the diagnosis recipe.
     #
-    # Threshold. Flow control under load is normal and bursty: in the 7 days before, the worst
-    # 30-minute drop rate on any other NIC was 425/s (hp-01) and 281/s (wk-metal-01), each for
-    # minutes. m70s held 2,500+/s for hours. 1,000/s over 30 m sits between them with margin, and
-    # with `for: 15m` the 10-13 shape fires at ~06:55Z (replayed in node-nic.promtool-test).
+    # Discriminator: persistence, not size. Flow control under load is normal and comes in bursts
+    # that follow the transmit side: over the 26 days of retention replayed on 2026-12-21
+    # (11-25..12-21, every node), wk-metal-01's Longhorn bursts reached 14k drops/s and the old
+    # `rate[30m] > 1000 for: 15m` fired 14 times there and twice on wk-metal-04 — all benign. Size,
+    # transmit and drops-per-byte do not separate them from the storm: those bursts ran at 3-17 MB/s
+    # transmit (30 m) and 37-343 drops/MB, around the storm's ~12 MB/s and ~217/MB. What does
+    # separate them is that a wedged port never lets go: m70s held 2,450-2,670/s in every 5-minute
+    # step read (06:35-07:30Z) and ~2,600/s for 12 h, while the longest load run of `rate[10m] > 1000` was 45 min (wk-metal-01,
+    # 2026-12-04; every other node ≤19 min). So: every 10-minute window above 1,000/s for 90 min
+    # (twice the worst burst). The 10-13 shape crosses at 06:35Z and fires at ~08:05Z — hours, not
+    # the 11.7 h it went unseen (replayed in node-nic.promtool-test, with the 12-04/12-08/12-14
+    # wk-metal-01 bursts as must-not-fire cases).
     #
     # No job filter: the hypervisors (pve-node), the management box (mgmt-node) and the runner VMs
     # carry the same series. Virtio NICs report speed -1, which the `> 0` arm excludes.
@@ -186,18 +194,20 @@ spec:
       rules:
         - alert: NodeNetworkReceiveDropStorm
           expr: |
-            rate(node_network_receive_drop_total{device=~"en.*|eth.*|nic.*"}[30m]) > 1000
-          for: 15m
+            rate(node_network_receive_drop_total{device=~"en.*|eth.*|nic.*"}[10m]) > 1000
+          for: 90m
           # triage: dig — a capture on the node separates PAUSE storms from other unhandled frames
           labels: { severity: warning, triage: dig }
           annotations:
             summary: "{{ $labels.instance }} {{ $labels.device }} is dropping {{ $value | printf \"%.0f\" }} received frames/s"
             description: >-
-              A wired NIC has been dropping over 1,000 received frames per second for 30 minutes.
-              This is rx_dropped (frames the kernel had no handler for), not rx_errs, so the stock
+              A wired NIC has dropped over 1,000 received frames per second in every 10-minute
+              window for 90 minutes (the longest load-driven flow-control run in the
+              2026-11-25..12-21 replay was 45 minutes). This is rx_dropped (frames the kernel had no handler for), not rx_errs, so the stock
               NodeNetworkReceiveErrs does not see it. On 2026-10-13 it was a switch port sending
               802.3x PAUSE frames non-stop, which throttles the host's transmit while the link
-              still reads 1000 Mbit — check the host's transmit rate for a flat ceiling. Confirm
+              still reads 1000 Mbit — check the host's transmit rate: a flat ceiling points to a
+              PAUSE storm, transmit rising and falling with the drops points to load. Confirm
               with `talosctl -n <node> pcap -i {{ $labels.device }} --duration 5s -o x.pcap` and
               count ethertype 0x8808 (PAUSE); compare `rx_dropped` against neighbours on the same
               switch (docs/network-physical.md). The fix is physical: move the cable to another

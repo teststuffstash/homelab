@@ -27,7 +27,19 @@ from ._catalog_rows import T0, at_offset
 from ._catalog_world import catalog_doc, limits_doc
 from ._codex_rows import row, verdicts
 from ._codex_world import CODEX_BASE, CODEX_POLICY, creds
-from .conftest import GO_KEY, attach_json, given, quiet, rule, when, world
+from ._rows import enter_world
+from .conftest import (
+    GO_KEY,
+    SUBSCRIPTION_HEADERS,
+    attach_json,
+    bearer,
+    given,
+    open_session,
+    quiet,
+    rule,
+    when,
+    world,
+)
 from .test_codex_usage_poll import usage_doc
 
 pytestmark = rule("GW-WIRE-RECORD")
@@ -83,6 +95,43 @@ def _leaves(doc, path="", raw_strings=False) -> dict:
     return {path: doc}
 
 
+def _expected_embedded(doc):
+    """The structure an embedded document must keep, derived from the raw fixture independently of the recorder:
+    strings -> {"len": n} (a JSON-number string like a price is a string, so a length too)."""
+    if isinstance(doc, dict):
+        return {k: _expected_embedded(v) for k, v in doc.items()}
+    if isinstance(doc, list):
+        return [_expected_embedded(v) for v in doc]
+    if isinstance(doc, str):
+        return {"len": len(doc)}
+    return doc
+
+
+async def _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha256, expected_fetched_at):
+    """The openrouter-catalog world's fake MCP, refreshed once at T0 (specs/endpoints/wire.md World line)."""
+    from ._catalog_rows import or_refresh
+    from ._orcatalog_world import fixture
+    mcp.mcp = "malformed" if "malformed" in read else "ok"
+    await or_refresh(app)
+    rec = _stored(app, source)
+    body = json.loads(rec["body"])
+    text = body["result"]["content"][0]["text"]
+    raw = fixture("benchmarks-aa.json")
+    want_text = {"json": _expected_embedded(raw)} if source == "openrouter-mcp-benchmarks" else {"len": len("not json at all")}
+    call_id = body["id"]
+    envelope = {**body, "result": {"content": [{**body["result"]["content"][0], "text": None}]}}
+    want_envelope = {"jsonrpc": {"len": 3}, "id": call_id, "result": {"content": [{"type": {"len": 4}, "text": None}]}}
+    attach_json("the stored record's provenance", {k: v for k, v in rec.items() if k != "body"})
+    verdicts(source_class=(rec["class"], expected_source_class), stored=((envelope, text), (want_envelope, want_text)),
+             sha256=(len(rec["sha256"]), 64), fetched_at=(rec["fetched_at"], T0 + at_offset(expected_fetched_at)))
+
+
+# The join reads a parameter through Allure's `'<value>'` and strips ONE quote pair from the spec cell and from it alike.
+# A cell that itself starts and ends with `"` (the verbatim JSON string below) loses its own pair too, so its parameter
+# is written without them.
+VERBATIM = '`slug": "{\\"n\\": 3}`'
+
+
 # ── A read's answer is kept ──────────────────────────────────────────────────────────────────
 NOCRED = "none (no credential, no account header)"
 KEPT_ROWS = [
@@ -96,15 +145,25 @@ KEPT_ROWS = [
                  id="the Go limits read's bytes are kept verbatim"),
     pytest.param("codex-usage", "the observed usage shape at T0, no allowlist (GATEWAY_WIRE unset)", "the codex bearer and account header", "account", "every key, number and boolean; every string `{\"len\": n}`",
                  "the raw bytes' sha256", "T0", id="an account read keeps its structure and no string value ⚖"),
+    pytest.param("openrouter-mcp-benchmarks", "mcp ok at T0, no allowlist (GATEWAY_WIRE unset)", "the openrouter account key as a bearer", "account",
+                 "the JSON-RPC envelope's keys, numbers, booleans and nulls, its strings `{\"len\": n}`; `result.content[0].text` = `{\"json\": …}` holding every key, "
+                 "number and null of `benchmarks-aa.json` (`intelligence_index`, `coding_index`, `agentic_index` included) and each of its strings as `{\"len\": n}`",
+                 "the raw bytes' sha256", "T0", id="a payload sent as one text value is kept as its structure ⚖"),
+    pytest.param("openrouter-mcp-rankings", "mcp malformed at T0, no allowlist (GATEWAY_WIRE unset)", "the openrouter account key as a bearer", "account",
+                 "the JSON-RPC envelope's keys, numbers, booleans and nulls, its strings `{\"len\": n}`; `result.content[0].text` = `{\"len\": n}`",
+                 "the raw bytes' sha256", "T0", id="a text value that is not JSON stays its length"),
 ]
 
 
 @pytest.mark.parametrize(("source", "read", "credential_sent", "expected_source_class", "expected_stored", "expected_sha256", "expected_fetched_at"), KEPT_ROWS,
                          ids=[p.id for p in KEPT_ROWS])
-async def test_a_reads_answer_is_kept(cworld, vendor, vendor_transport, clock, codex_store, exchange, source, read, credential_sent, expected_source_class, expected_stored,
+async def test_a_reads_answer_is_kept(mcp, app, cworld, vendor, vendor_transport, clock, codex_store, exchange, source, read, credential_sent, expected_source_class, expected_stored,
                                       expected_sha256, expected_fetched_at):
-    world("policy-codex", upstream=read)
+    world("policy-codex", upstream=read, note="the openrouter-catalog world's MCP" if source.startswith("openrouter-mcp") else None)
     row(source=source, read=read, credential_sent=credential_sent)
+    if source.startswith("openrouter-mcp"):
+        await _mcp_kept(mcp, app, source, read, expected_source_class, expected_sha256, expected_fetched_at)
+        return
     if source == "codex-usage":
         app = cworld.build()
         raw = json.dumps(usage_doc(clock)).encode()
@@ -255,6 +314,11 @@ STORED = {
     '`{"a": {"slug": "x"}, "slug": ["p", 3], "other": [{"len": 1}]}`': {"a": {"slug": "x"}, "slug": ["p", 3], "other": [{"len": 1}]},
     "the value as its length": {"slug": {"len": 25}},
     "the account id as its length": {"slug": {"len": 13}},
+    '`"note": {"json": {"n": 3, "s": {"len": 2}}}`': {"note": {"json": {"n": 3, "s": {"len": 2}}}},
+    '`"note": {"json": [1, {"len": 2}]}`': {"note": {"json": [1, {"len": 2}]}},
+    '`"note": {"len": 1}`': {"note": {"len": 1}},
+    VERBATIM: {"slug": '{"n": 3}'},
+    '`"note": {"json": {"slug": "x"}}`': {"note": {"json": {"slug": "x"}}},
 }
 ALLOW_ROWS = [
     pytest.param("`[slug]`", SLUG, '`"slug": "fixture-model"`, `"note": {"len": 5}`', "loads", id="an allowlisted key keeps its string, every other string its length ⚖"),
@@ -266,6 +330,14 @@ ALLOW_ROWS = [
                  id="an allowlisted value that matches a credential pattern is still withheld ⚖"),
     pytest.param("`[slug]`", '`{"slug": "dummy-account"}`', "the account id as its length", "loads",
                  id="an allowlisted value equal to the account id is kept as its length ⚖"),
+    pytest.param("`[]`", '`{"note": "{\\"n\\": 3, \\"s\\": \\"ab\\"}"}`', '`"note": {"json": {"n": 3, "s": {"len": 2}}}`', "loads",
+                 id="a string that is a JSON object is kept as its structure ⚖"),
+    pytest.param("`[]`", '`{"note": "[1, \\"ab\\"]"}`', '`"note": {"json": [1, {"len": 2}]}`', "loads",
+                 id="a string that is a JSON array is kept as its structure"),
+    pytest.param("`[]`", '`{"note": "3"}`', '`"note": {"len": 1}`', "loads", id="a string that is a JSON scalar stays its length ⚖"),
+    pytest.param("`[slug]`", '`{"slug": "{\\"n\\": 3}"}`', VERBATIM, "loads", id="an allowlisted key keeps its JSON string verbatim ⚖"),
+    pytest.param("`[slug]`", '`{"note": "{\\"slug\\": \\"x\\"}"}`', '`"note": {"json": {"slug": "x"}}`', "loads",
+                 id="the allowlist applies inside an embedded document ⚖"),
 ]
 
 
@@ -323,3 +395,81 @@ def test_what_an_allowlist_may_not_name(keep_keys, expected_load):
         except WireDeclarationError as e:
             got = f"refused, naming {key}" if key in str(e) else "refused"
     verdicts(load=(got, expected_load))
+
+
+# ── A relayed answer's header is kept ────────────────────────────────────────────────────────
+H1 = '{"a": {"name": "abcde", "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}'
+H2 = '{"a": {"name": "xyz", "used": 0.41, "full": false}}'
+HEADERS = {"H1": H1, "H2": H2, "not-json": "not-json", "no such header": None}
+S1 = '{"a": {"name": {"len": 5}, "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}'
+S2 = '{"a": {"name": {"len": 3}, "used": 0.41, "full": false}}'
+SONNET, FABLE = "anthropic-usage-scopes-sonnet", "anthropic-usage-scopes-fable"
+RELAY_ROWS = [
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1", SONNET, "account", S1, "none", "T0",
+                 id="a relayed answer's usage-scopes header is kept as structure ⚖"),
+    pytest.param("policy-codex · upstream-ok", "T0: no such header", SONNET, "—", "—", "—", "—",
+                 id="an answer without the header records nothing"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 299 s: H2", SONNET, "account", S1, "none", "T0",
+                 id="a second answer inside the span is not recorded ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 300 s: H2", SONNET, "account", S2, "none", "T0 + 300 s",
+                 id="an answer after the span replaces the record"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 10 s (strongest): H2", FABLE, "account", S2, "none", "T0 + 10 s",
+                 id="each model has its own source ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 300 s: not-json", SONNET, "account", S1, "unparsable at T0 + 300 s", "T0",
+                 id="a header that is no JSON object keeps the last good answer ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: H1, T0 + 10 s: not-json", SONNET, "account", S1, "none", "T0",
+                 id="a header that is no JSON object, inside the span, is not recorded ⚖"),
+    pytest.param("policy-codex · upstream-ok-usage", "T0: not-json, T0 + 10 s: H1", SONNET, "account", "—", "unparsable at T0", "—",
+                 id="a recorded failure starts a span too ⚖"),
+]
+
+
+def _calls(cell: str):
+    for part in cell.split(", T0"):
+        part = part if part.startswith("T0") else "T0" + part
+        when_, _, header = part.partition(": ")
+        strongest = when_.endswith(" (strongest)")
+        yield at_offset(when_.removesuffix(" (strongest)")), strongest, header.strip()
+
+
+@pytest.mark.parametrize(("world", "calls", "source", "expected_source_class", "expected_stored", "expected_last_error", "expected_fetched_at"),
+                         RELAY_ROWS, ids=[p.id for p in RELAY_ROWS])
+async def test_a_relayed_answers_header_is_kept(codex_app, codex_gw, upstreams, clock, world, calls, source, expected_source_class,
+                                                expected_stored, expected_last_error, expected_fetched_at):
+    enter_world(world)
+    row(world=world, calls=calls, source=source)
+    fake = upstreams["anthropic"]
+    if world.endswith("upstream-ok-usage"):
+        fake.rate_headers = dict(SUBSCRIPTION_HEADERS)
+    sessions: dict[bool, dict] = {}
+    for n, (offset, strongest, header) in enumerate(_calls(calls)):
+        clock.t = T0 + offset
+        fake.scopes_header = HEADERS[header]
+        if strongest not in sessions:
+            with quiet():
+                sessions[strongest] = await open_session(codex_gw, role="reviewer", task=f"specs-review homelab#27{n}",
+                                                         **({"prefer": "strongest"} if strongest else {}))
+        doc = sessions[strongest]
+        with when(f"the reviewer's call rides {doc['model']} at T0 + {offset:g} s and the fake answers with usage-scopes {header}"), quiet():
+            r = await codex_gw.post("/anthropic/v1/messages", headers=bearer(doc),
+                                    json={"model": doc["model"].removeprefix("claude/"), "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 200, r.text
+    rec = codex_app.state.store.wire_get(source)
+    attach_json("the stored record", {k: v for k, v in (rec or {}).items() if k != "body"})
+    if expected_last_error == "—":
+        got_error, want_error = ("—" if rec is None else "has a record"), "—"
+    elif expected_last_error == "none":
+        got_error, want_error = (rec["last_error"], rec["last_error_at"]), (None, None)
+    else:
+        text, _, at = expected_last_error.partition(" at ")
+        got_error, want_error = (rec["last_error"], rec["last_error_at"]), (text, T0 + at_offset(at))
+    got_stored = "—" if rec is None or rec["fetched_at"] is None else json.loads(rec["body"])
+    want_stored = "—" if expected_stored == "—" else json.loads(expected_stored)
+    got_fetched = "—" if rec is None or rec["fetched_at"] is None else rec["fetched_at"]
+    want_fetched = "—" if expected_fetched_at == "—" else T0 + at_offset(expected_fetched_at)
+    verdicts(source_class=("—" if rec is None else rec["class"], expected_source_class), stored=(got_stored, want_stored),
+             last_error=(got_error, want_error), fetched_at=(got_fetched, want_fetched))
+    if rec is not None and rec["fetched_at"] is not None:
+        header = [h for _, _, h in _calls(calls) if HEADERS[h] and HEADERS[h].startswith("{")]
+        assert rec["url"] == "https://api.anthropic.test/v1/messages" and rec["status"] == 200 and header
+        assert rec["sha256"] in {hashlib.sha256(HEADERS[h].encode()).hexdigest() for h in header}

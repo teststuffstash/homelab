@@ -1,4 +1,4 @@
-CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"fix-debounce-set:homelab#11,agent-runtime#12","round":0}
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"fix-debounce-set:homelab#11,agent-runtime#12","round":0,"harness":"claude"}
 OUT SP_STACK='platform' SP_MODEL='' rail='' _gw=4
 OUT GW_LLM_ENV keys:  · env file left: no
 OUT path after the block: old-proxy-latch

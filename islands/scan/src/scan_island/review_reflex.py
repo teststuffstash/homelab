@@ -18,6 +18,7 @@ comment and prints no `dispatch` line. The `breaker` entry applies the same func
 
 import argparse
 import datetime as dt
+import itertools
 import json
 import os
 import subprocess
@@ -56,8 +57,13 @@ LAST_EDITED_QUERY = (
 PULL_COMMITS = merges.PULL_COMMITS_READ
 BREAKER_PROBE = {
     "commits": [{"oid": str, "committedDate": str}],
-    "reviews": [{"author": Nullable({"login": str}), "state": str, "commit": Nullable({"oid": str})}],
+    "reviews": [{"author": Nullable({"login": str}), "state": str, "submittedAt": str, "commit": Nullable({"oid": str})}],
 }
+BODY_EDITS = {"data": {"repository": {"pullRequest": {"number": int, "userContentEdits": {"nodes": [{"editedAt": str}]}}}}}
+BODY_EDITS_QUERY = (
+    "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)"
+    "{pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}"
+)
 PULL = {"draft": bool}
 PULL_HEAD = {"head": {"ref": str}}
 COMMENTS = [{"body": str}]
@@ -107,6 +113,20 @@ def _last_edited(slug: str, n: int) -> str | None:
     if answer is None or answer.get("errors"):
         return None
     return answer["data"]["repository"]["pullRequest"]["lastEditedAt"] or ""
+
+
+def _body_edits(slug: str, n: int) -> list[str] | None:
+    """The `editedAt` of each entry of the pull request's `userContentEdits` (the 100 newest; its creation is one of
+    them); None when the read is unreadable (a failing call, a non-JSON answer, a non-empty `errors`, or an answer
+    without the PR's `number`, its `userContentEdits.nodes` or an entry's `editedAt`)."""
+    owner, name = slug.split("/", 1)
+    answer = renovate.read(
+        "api", "graphql", "-f", f"query={BODY_EDITS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={n}",
+        shape=BODY_EDITS,
+    )
+    if answer is None or answer.get("errors"):
+        return None
+    return [e["editedAt"] for e in answer["data"]["repository"]["pullRequest"]["userContentEdits"]["nodes"]]
 
 
 def _candidate(slug: str, pr: dict, bot: str, required: list[str]) -> bool | None:
@@ -209,7 +229,9 @@ def _summary_exists(slug: str, n: int) -> bool:
 
 def breakers(slug: str, n: int, bot: str, cap: int) -> bool | None:
     """Apply the two breakers to PR `n`: True when neither trips (dispatch), False when one tripped (its writes issued),
-    None when the commit and review probe is unreadable (no decision). The count is the PR's own bot verdicts."""
+    None when the commit and review probe or the body-edits read is unreadable (no decision). The count is the PR's own
+    bot verdicts. With no APPROVED at head, a verdict at head is unanswered when no body edit is later than it and earlier
+    than the next verdict at head (the newest needs no answer); the body-edits read is made for two or more at head only."""
     probe = renovate.commit_probe(slug, n, "commits,reviews", BREAKER_PROBE)
     if probe is None:
         _warn(slug, f"#{n} commit/review probe unreadable — no decision")
@@ -219,12 +241,23 @@ def breakers(slug: str, n: int, bot: str, cap: int) -> bool | None:
         r for r in probe["reviews"]
         if r["author"] is not None and r["author"]["login"].startswith(bot) and r["state"] in VERDICTS
     ]
-    at_head = [r for r in verdicts if r["commit"] is not None and r["commit"]["oid"] == head]
+    at_head = sorted((r for r in verdicts if r["commit"] is not None and r["commit"]["oid"] == head), key=lambda r: r["submittedAt"])
     approved = [r for r in at_head if r["state"] == "APPROVED"]
-    if approved or len(at_head) >= 2:
+    unanswered = 0
+    if not approved and len(at_head) >= 2:
+        edits = _body_edits(slug, n)
+        if edits is None:
+            _warn(slug, f"#{n} body-edits read unreadable — no decision")
+            return None
+        unanswered = sum(
+            1 for earlier, later in itertools.pairwise(at_head)
+            if not any(earlier["submittedAt"] < e < later["submittedAt"] for e in edits)
+        )
+    if approved or unanswered:
         _trip(slug, n, "agent/error", (
             f"AGENT_ERROR: review-reflex circuit breaker tripped — this PR was selected for review with an impossible state "
-            f"(bot verdicts: {len(verdicts)} total, {len(at_head)} at head, {len(approved)} of those approvals). "
+            f"(bot verdicts: {len(verdicts)} total, {len(at_head)} at head, {len(approved)} of those approvals, "
+            f"{unanswered} at head with no body edit before the next one). "
             "Automation now skips this PR. A human: inspect the review thread + reflex logic, then remove the `agent/error` label to resume."
         ), create=False)
         return False

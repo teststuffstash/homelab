@@ -112,6 +112,10 @@ def read_wip_cap(
         answer = read(call)
     except Exception:
         return Deferral(0, UNREADABLE_LINE.format(call=call))
-    if not isinstance(answer, dict) or not isinstance(answer.get("items"), list):
+    if (
+        not isinstance(answer, dict)
+        or not isinstance(answer.get("items"), list)
+        or not all(isinstance(item, dict) for item in answer["items"])
+    ):
         return Deferral(0, UNREADABLE_LINE.format(call=call))
     return check_wip_cap(namespace, live_pod_count(answer, now), wip_limit(limit_value))

@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-333**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-335**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -81,10 +81,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       path in the registry's nginx. LIVE 12-12 (#4404, #4432): users `games`, `kindergarten`, `school`,
       `teststuff-site`, `oracle-fleet`, each writing only under `/v2/<name>/`; the four Forgejo sites publish as
       their own user and no longer hold `releaser`. [`secrets.md`](secrets.md) §"its declared repos" holds the
-      rule. **Next:** oracle-fleet's two copies still hold `releaser` — #4434 (approved, waits on `iac-sentinel`),
-      then arm oracle-iac#1247, then on the host `devbox run github-secrets-sync -- --repo
-      teststuffstash/oracle-fleet`. After that: drop the `releaser` fallback from the five scripts, rotate
-      `releaser` (four site CIs could read it until 12-12), add `registry-auth-test` to `ci.yaml`.
+      rule. oracle-fleet leg DONE 12-13 (#4434, oracle-iac#1247, host secrets sync). **Next:** drop the `releaser`
+      fallback from the five scripts (`github-secrets-sync.sh:88-91` "else releaser"), rotate `releaser` (four site
+      CIs could read it until 12-12; breaks agent-runtime/agent-coordinator pushes until re-synced), add
+      `registry-auth-test` to `ci.yaml` (operator-direct), ADR-121 still names one push credential.
 - [ ] **FU-331** — **A management-box verdict sandbox has no egress limit.** Found by the private 2026-12 platform
       security re-review (row GOV-N3; details stay there until fixed). Since #4437 only same-repo heads reach it, so
       this is defence against a hostile agent-authored head. **Next:** list one verdict run's destinations, then an
@@ -128,36 +128,33 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       UniFi schedule as code (init container) + `UnifiAutobackupStale` belt = PR#2197, live 2026-10-03.
       **Next:** off-site copy — PARKED by the operator (2026-10-03: AWS-class target needs IAM + billing
       limits first; no cluster write access to an unbounded store yet) → a periodic restore drill.
-- [ ] **FU-298** — **The OPNsense plays do not converge a FRESH router — one defect left.**
-      Upstream `oxlorg.opnsense` `acme_account` `register()` POSTs `acmeclient/accounts/register`
-      without the uuid → 404 (identical in 25.7.8 and 26.1.11; the controller wants
-      `register/<uuid>`); prod hides it (account already registered); the test-VM harness
-      pre-registers as a workaround (#2105). **2026-10-26:** `os-frr` 2.0 (26.7.7, the test VM since its
-      rebaseline) dropped the neighbour `multiprotocol` field and 26.1.11's `frr_bgp_neighbor` fails on
-      every existing row — the bgp role writes neighbours via `raw` since; a collection that knows 2.0
-      retires that too (upstream #487, the os-frr 2.0 port, closed unmerged 2026-10-24; no release since 26.1.11). (The second defect — `bgpd` never started on first
-      enable — fixed 2026-09-29 by #2115, drill green.) **Next:** an upstream issue at O-X-L
-      (operator's call), then a pin bump + drop the harness workaround.
+- [ ] **FU-298** — **`oxlorg.opnsense` 26.1.11 vs a fresh router + os-frr 2.x (two defects).**
+      (1) `acme_account` `register()` POSTs `acmeclient/accounts/register` without the uuid → 404 (the controller
+      wants `register/<uuid>`; unchanged in 26.7.11); prod hides it, the test-VM harness pre-registers (#2105).
+      (2) os-frr 2.0 dropped the neighbour `multiprotocol` field, so 26.1.11's `frr_bgp_neighbor` fails — the bgp
+      role writes neighbours via `raw` since 10-26 (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55). Upstream
+      #487 MERGED 12-15, released in 26.7.11 (12-16: 26.7-only, modules not backward-compatible, needs `httpx[http2]`).
+      **Next:** (a) once nx02 leaves os-frr 1.55 (the firmware MASTER leg), bump the pin to 26.7.11 through the
+      test-VM harness and drop the `raw` neighbour tasks; (b) the operator files (1) upstream (operator 12-21: next week, ~12-28) — unreported there,
+      jail tokens cannot reach O-X-L; draft issue in TICK-LOG 2026-12-21.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
       [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg `on` since 12-13 (#4458;
       first live update opnsense-pve 26.7.5 → 26.7.11p1 confirmed). Drill builds at prod's MASTER release since 12-13 (#4497).
-      **Next:** (1) the MASTER leg (not built; nx02 on 26.7.5); (2) the next weekly drill scores ~4 and reads
-      `version_match` 1; (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      BACKUP leg's first UNATTENDED update 12-19 05:13Z (opnsense-pve 26.7.11p1 → 26.7.11p3); drill read 12-21: realism 1, `version_match` 1.
+      **Next:** (1) the MASTER leg (building 12-21, lands `shadow`; nx02 on 26.7.5, `MgmtRouterFirmwareBehind` firing); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
-      window: wk-04's pods (grafana, unifi, openrouter-proxy, registry, mcr mirror, …) rescheduled onto
-      wk-01/wk-02 and stayed — both at ~99 % of 3900 m CPU requests while wk-04 sat at ~20 % of 15900 m;
-      the pinned fstrim guards failed admission (`OutOfcpu`) until #2404 gave them a PriorityClass, and
-      the preemption victims were single-replica registry services. Priority ranks, it does not rebalance,
-      and every host/node window recreates the pile-up (TICK-LOG 2026-10-09 14:05–15:05Z). Operator:
-      "I will need one eventually, not a priority now." **Next:** evaluate the kubernetes-sigs descheduler
-      (`LowNodeUtilization`, PDB-respecting, as a CronJob or Deployment under `argocd/resources/`) vs
-      topology spread on the displaced Deployments; land it the detector-first way (a node-imbalance
-      alert from kube-state-metrics requests first). Relates FU-289 (the window), FU-285 (co-located replicas).
+      window: wk-04's pods piled onto wk-01/wk-02 (~99 % of 3900 m CPU requests; wk-04 ~20 % of 15900 m) and
+      stayed; fstrim guards failed admission (`OutOfcpu`) until #2404's PriorityClass (TICK-LOG 2026-10-09
+      14:05–15:05Z). 2026-12-22: m70s at 3554/3950 m stalled the box's longhorn engine move ~7 h — the new
+      instance-manager is `nodeName`-bound, so no PriorityClass preempts (TICK-LOG). Priority ranks, it does not
+      rebalance. Operator: "I will need one eventually, not a priority now." **Next:** evaluate the
+      kubernetes-sigs descheduler (`LowNodeUtilization`, PDB-respecting, under `argocd/resources/`) vs topology
+      spread; detector-first (a node-imbalance alert from kube-state-metrics requests). Relates FU-289, FU-285.
 - [ ] **FU-208** — **runner image is oversized for the sentinel (4.9 GiB for a devbox-lint job).**
       Rollout shape SHIPPED 2026-09-04 (PR#1367): two DaemonSets split on `topology.kubernetes.io/zone`
       — metal two-at-a-time, pool VMs one-at-a-time behind an init gate on
@@ -537,7 +534,7 @@ the block needs pruning, not more headings.
       **Review-and-repair LIVE 11-15** (#3378/#3381, spike §Run 4), `gap` + `escape` sources, scan/launch/retro intake islands (`docs/intake/`);
       **learning loop 11-19** (ADR-164); **own island 11-20** (#3570, Goal #3574 → #3598, [`CONTRACT.md`](../islands/intake/CONTRACT.md));
       **own App 11-22** (`homelab-intake`, #3676/#3677/#3682). Ordered not-started list: [`spikes/island-ladder/README.md`](spikes/island-ladder/README.md) §Direction since the spike.
-      **Next:** full walk proven 11-23 (11 sittings, one Failed 07:09Z, the walk continued) — read that failed sitting; Goal #3586 (outcome experiments) in build; the replay runner + the edit-PR leg; meta-state pickup; the sittings' `prefer: strongest` spent Fable's weekly limit on 11-21 (45 sessions in 7 d) — weigh a Fable share vs opus (meta-state).
+      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); post-#4793 read DONE 12-22 (ADR-176): 33 bodies #4795–#4872 carry 0 code blocks (#4789 had ~58 python blocks), 26 PRs merged, 5 got CHANGES_REQUESTED (1 round each; row-level spec findings + one real worker bug #4818, none from a missing requirement) — residual: spec bodies still 10–25 KB of verbatim page prose; the replay runner + the edit-PR leg (unbuilt).
       oracle-fleet as second island RULED (facts in the stack repo, ADR-160, #3209). Settle: bot-filing → `agent/queued`
       ≈ 0 days, two weeks, rides ≤ 2 rounds. Relates FU-270, FU-249, ADR-139, ADR-155/156, ADR-122.
 - [ ] **FU-220** — **Locked python rides no longer use the PyPI cache; recovering it needs a
@@ -549,7 +546,7 @@ the block needs pruning, not more headings.
       sandbox pods; hostAliases delete the upstream fallback) live in
       [`patterns/python-stack.md`](patterns/python-stack.md) §caches. **Next:** measure what the
       bypass costs (wheel bytes/ride × rides/week) before spending anything — operator decision. Also decides jail-cluster
-      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413.
+      pods (#3678, 11-22: the rig's egress drops files.pythonhosted.org, no `uv sync --frozen` gate runs). Relates #1300/#1413. CI leg done 12-21 (#4758, same doc); untested: ci-runner VMs carry no cache env (attended rebuild), the nested playwright container's reach to the PyPI cache.
 
 - [ ] **FU-197** — **manifest-lint fetches every kubeconform schema from raw.githubusercontent.com
       on each CI run — uncached, so a GitHub-raw hiccup reds the required check.** Bit PR#1099
@@ -698,7 +695,7 @@ the block needs pruning, not more headings.
       work. Build = the dated role×harness×rail×model table in git; router filters on it, launcher derives from it.
       (b) router half SHIPPED (PR#1929); (d) failure half SHIPPED (`ArgoWorkflowsFailing`), verdict-throughput half
       open. Reviewer pin: on the gateway for the platform (#3116, policy rails + `harness: claude`), old-proxy path for other stacks; Goal #1769 closed superseded 2026-11-01. **Next:** the table IS the gateway's
-      role policy (`roles.<role>.rails`, access.md); what remains is moving other stacks off the old proxy (FU-270).
+      role policy (`roles.<role>.rails`, access.md); what remains is moving other stacks off the old proxy (FU-270; ruled 2026-12-21: every stack, oracle first — #4746).
 
 - [ ] **FU-164** — **doc-heat — POINTER.** Doctrine, v0 (`devbox run doc-heat`), settle runs 1–3, serving plan:
       [`docs/spikes/doc-heat.md`](spikes/doc-heat.md). PROMOTED 08-30 (docs-cleanup input); post-S5 read 09-05
@@ -719,10 +716,11 @@ the block needs pruning, not more headings.
       no supported native OTel emitter. Relates FU-020.
 - [ ] **FU-102** — **Prober role (the contract probe): POINTER.** Brief + machinery checklist +
       build state: [`docs/agents/roles.md`](agents/roles.md) §"Role machinery checklists" →
-      prober (report-only by construction). **LIVE** on platform (`probe-platform` */6, 133 runs) and
-      oracle (`probe-oracle`). 2026-11-23 read: 3 of 30 ticks/7d die at max-turns 30 inside a Succeeded
-      workflow (FU-227(b)'s shape). **Next:** fix the max-turns death (raise or split the brief), then
-      the sync-succeeded edge + 🌱 issue filing. Composes with FU-044.
+      prober (report-only by construction). **LIVE** on platform (`probe-platform` */6) and oracle (`probe-oracle`).
+      2026-12-21: rides the responder's rails (#4748, no OpenRouter); the brief reads each metric's emitter first
+      (#4754); interim reader = the seat's `/probe-read`, scored in [`spikes/probe-read.md`](spikes/probe-read.md) (Read 0:
+      1 of 4 actionable, 0 of 4 causes right; two merged fixes came from verify + intake). **Next:** Read 1 over the
+      fixed brief's cron reports (watermark `20261221T064350Z`); re-measure the max-turns deaths on the new tier.
 
 - [ ] **FU-230** — **The responder cannot see seat-driven change: POINTER.** (a) silences PR#1601, (b) declared
       windows PR#1750, ownership by SILENCE #2418 (10-09). Mechanism: [`agents/roles.md`](agents/roles.md) §responder;
@@ -818,7 +816,7 @@ the block needs pruning, not more headings.
 - [ ] **FU-227** — **Two silent-failure shapes the workflow belts cannot see — POINTER.**
       [`incidents/2026-09-05-updater-node-cap-responder-dead-triage.md`](incidents/2026-09-05-updater-node-cap-responder-dead-triage.md)
       §Residuals; belt home FU-188 (d). **Next:** (b) a triage session dying inside a Succeeded workflow (156 in 7 d;
-      the prober's max-turns deaths are the same shape) — push `responder_triage_sessions_failed` from
+      the prober's max-turns deaths and the 12-21 oracle janitor's Go-400 Error pod, cause #4765, are the same shape) — push `responder_triage_sessions_failed` from
       `responder-budget.sh`, alert ≥3/24 h (no rule yet, 10-14). (a) PARTIAL: `AgentLoopWorkflowsFailing` (PR#1515)
       per namespace; per-TEMPLATE rate is the residue (no template label — a Workflow-CR read or the exporter).
 - [ ] **FU-256** — **Worker rides share a namespace with the stack's prod workloads; should they
@@ -856,6 +854,12 @@ the block needs pruning, not more headings.
       **Next:** soak closed clean (only `component=kubernetes` still `MgmtSubstrateBehind`, 13/13 Cilium agents up).
       #3056 waits for Cilium 1.21 GA (pre.4 11-02); Talos 1.15 (beta.0 11-10) before 1.14's EOL. Relates FU-258, #1988.
 
+- [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
+      `PARTIAL READ` and holds the pull request (first: #4987, 21 rules). Operator 2026-12-23: a requirement, for a
+      later session. Trial by hand worked: [`spikes/specs-review-split.md`](spikes/specs-review-split.md). **Next:** trim
+      the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
+      live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
+
 ## Hardware & nodes
 
 - [ ] **FU-328** — **nx-02's VM disk wears out (~100–140 d to 80 % at 180–250 GB/day, 55 % on 12-10).** Used Micron
@@ -863,9 +867,9 @@ the block needs pruning, not more headings.
       + [§2026-12-14](storage-ledger.md#2026-12-14--nx-02-nvme1-by-device-and-writer-fu-328) (by device: wk-04 227 of 273
       GB/day). (1) LIVE 12-13: #4461/#4462/#4463 tmpfs scratch (per pod ~241 → ~168 MB; no node-level drop). **Next:**
       `var-run-argo` on tmpfs on all 21 Argo manifest files LIVE 12-14 19:42Z (#4546/#4547, lint + replay guard; #4204
-      closed) — re-read nvme1 on 12-16. Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
+      closed) — re-read 12-22: nvme1 ~131 GB/day (was ~273), wk-04 sda ~78 (was ~227). Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
-      is 2m live); one pin file (`argocd/components/agent-images/`, after belt #4294); replacement ≥ ~1 TB / ≥ ~1.3 PB
+      is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
       rated — hardware repo R2 (operator's buy).
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every
@@ -1003,6 +1007,14 @@ the block needs pruning, not more headings.
 
 ## One-time ops
 
+- [ ] **FU-333** — **The argo-events chart is held below 2.4.29; nothing removes the hold.** `.github/renovate-global.json`
+      `allowedVersions: "<2.4.29"` (#4707) after #4687: upstream argoproj/argo-events#4313 (TLS-status race; fix PR
+      argoproj/argo-events#4314 unmerged) and the v1.9.12 store-key change that breaks consumer stores on a persistent
+      3-replica bus (ours, `agents/coordinator/review-argo.yaml`). Class 1 of the dependency register reads incomplete
+      (`proposer` gap, the `argo-events` override in `docs/dependency-classes.yaml`) while it stands. **Next:** when a
+      released chart fixes both halves, or the operator takes it as an attended window (bus volumes backed up, one
+      replica at a time): remove the rule AND the override in one change, then `dependency-coverage`; name this id in
+      the rule's `description` meanwhile (`.github/` is operator-lane).
 - [ ] **FU-157** — **Cloudflare platform tokens are USER tokens; migrate to ACCOUNT tokens
       opportunistically.** All of tofu/cloudflare-token mints `cloudflare_api_token` (tied to the
       operator's user). Account tokens (`cloudflare_account_token`) are org-owned, have a coarser

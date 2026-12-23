@@ -11,16 +11,16 @@ echo "== agent-gateway ci: $(pwd)"
 export UV_PYTHON_PREFERENCE="${UV_PYTHON_PREFERENCE:-only-system}"
 
 echo "== uv sync --frozen"
-uv sync --frozen --quiet
+bash ../scripts/uv-sync-retry.sh --frozen --quiet   # one retry on the shared-cache lock race
 
 echo "== ruff check"
-uv run --frozen ruff check src tests scripts
+uv run --frozen --no-sync ruff check src tests scripts
 
 echo "== pytest"
-uv run --frozen pytest -q
+uv run --frozen --no-sync pytest -q
 
 echo "== spec gate"
-uv run --frozen python scripts/spec_gate.py
+uv run --frozen --no-sync python scripts/spec_gate.py
 
 # Spec ⇄ test join ratchet (snippets CONVENTIONS.md v0.6.9 § The lint gate item 6; specs/README.md
 # §Rules): per rule, five join counts over the allure-results just produced, held flat against
@@ -44,7 +44,7 @@ echo "== evidence render"
 # evidence/evidence.md + the BEGIN/END log block (the per-rule summary a reader outside the job
 # can fetch from the run log). The site's fragments no longer come from here: scripts/specs-build.sh
 # transcludes the pinned tool's <RULE>.md (scripts/gateway-evidence.sh → allure-evidence/).
-uv run --frozen python scripts/evidence_render.py
+uv run --frozen --no-sync python scripts/evidence_render.py
 
 echo "== allure report"
 # allure-report-single/index.html — the run's one self-contained Allure report (open it in a

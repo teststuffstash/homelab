@@ -3,8 +3,9 @@
     python -m scan_island.scan.clauses.queued_dispatch <owner/repo> --facts <file>
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-QUEUED) prints, per queued issue in number order, one line:
-`unit <unit> <base>`, or `hold <kind> <reason> <owner/repo>#<n> <detail>`. A read that fails or answers
-without a field the clause reads prints `UNREADABLE: …` on standard error, prints no line for that issue and
+`unit <unit> <base>`, or `hold <kind> <reason> <owner/repo>#<n> <detail>`; a queued issue of class `goal` gets no line
+(`scan.clauses.goal_lane` decides it). A read that fails or answers without a field the clause reads (other than
+`parent_issue_url`, which may be absent) prints `UNREADABLE: …` on standard error, prints no line for that issue and
 exits 4 at the end; no default is substituted. Writes nothing to GitHub.
 """
 
@@ -16,12 +17,12 @@ import sys
 
 from ... import gh
 from ...item_facts import Refusal, read_and_parse
-from ...strict import Nullable, lacking
+from ...strict import lacking
 from ..snapshot import label_names, read_or_exit
 
 NAME = "queued-dispatch"
 
-ISSUE_SHAPE = {"parent_issue_url": Nullable(str), "issue_dependencies_summary": {"blocked_by": int, "total_blocked_by": int}}
+ISSUE_SHAPE = {"issue_dependencies_summary": {"blocked_by": int, "total_blocked_by": int}}
 BLOCKER_SHAPE = [{"number": int, "state": str, "issue_dependencies_summary": {"blocked_by": int}}]
 
 
@@ -32,6 +33,12 @@ def owns(issue, snapshot, facts) -> bool:
 
 class Unreadable(Exception):
     pass
+
+
+def parent_lacking(data: dict) -> str | None:
+    """`parent_issue_url` is optional: absent or null is no parent; any other non-text value is unreadable."""
+    parent = data.get("parent_issue_url")
+    return None if parent is None or isinstance(parent, str) else "with `parent_issue_url` not a str"
 
 
 def _class(keys: dict, issue: dict) -> str:
@@ -56,8 +63,9 @@ def _blockers(repo: str, n: int) -> list[dict]:
     return data
 
 
-def decide(repo: str, issue: dict) -> str:
-    """The one line for a queued issue; raises `Unreadable` (or `Refusal` code 4)."""
+def decide(repo: str, issue: dict) -> str | None:
+    """The one line for a queued issue, or None for a queued issue of class `goal` (the goal lane's entry decides it);
+    raises `Unreadable` (or `Refusal` code 4)."""
     n = issue["number"]
     item = f"{repo}#{n}"
     try:
@@ -66,7 +74,9 @@ def decide(repo: str, issue: dict) -> str:
         if r.code == 3:
             return f"hold fail-closed body-block-malformed {item}"
         raise Unreadable(r.line.removeprefix(f"UNREADABLE: {item} ")) from None
-    missing = lacking(data, ISSUE_SHAPE)
+    if _class(keys, issue) == "goal":
+        return None
+    missing = lacking(data, ISSUE_SHAPE) or parent_lacking(data)
     if missing:
         raise Unreadable(f"the issue read answered {missing}")
     if data["issue_dependencies_summary"]["total_blocked_by"] > 0:
@@ -78,7 +88,7 @@ def decide(repo: str, issue: dict) -> str:
         if ghosts:
             return f"hold transient queued-held-by-ghost {item} ghost=" + ",".join(f"#{g}" for g in ghosts)
     unit = f"{NAME}|{repo.split('/')[-1]}|issue-{n}|{_class(keys, issue)}"
-    parent = data["parent_issue_url"]
+    parent = data.get("parent_issue_url")
     if parent is not None:
         unit += "|" + parent.rstrip("/").rsplit("/", 1)[-1]
     return f"unit {unit} {keys.get('Base') or '-'}"
@@ -98,7 +108,9 @@ def main(argv: list[str]) -> int:
         if not owns(issue, snap, facts) or "direction-change" in label_names(issue):
             continue
         try:
-            print(decide(args.repo, issue))
+            line = decide(args.repo, issue)
+            if line is not None:
+                print(line)
         except Unreadable as e:
             print(f"UNREADABLE: {args.repo}#{issue['number']} {e}", file=sys.stderr)
             rc = 4

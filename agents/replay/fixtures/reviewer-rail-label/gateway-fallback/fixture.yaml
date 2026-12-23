@@ -1,6 +1,6 @@
 # 2026-11-01 (FU-270) — a refused gateway admission labels by the model the pod really rides.
 #
-# CONDITION UNDER REPLAY. The gateway answered a dispatch this claude-only pod cannot run; the helper
+# CONDITION UNDER REPLAY. The gateway answered a dispatch this pod cannot run (a harness outside its claude,codex); the helper
 # released it and the launcher fell back to the old-proxy path (the transition fallback). The
 # helper's GW_MODEL survives the refusal.
 #

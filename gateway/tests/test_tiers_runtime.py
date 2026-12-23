@@ -11,6 +11,7 @@ tier derivation world). The tables are the spec's, verbatim (the header is the p
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -18,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from agent_gateway.config import RAIL_PREFIX
-from agent_gateway.tiers import PRICELESS_RAILS, join_aa_id, row_cost, same_model
+from agent_gateway.tiers import SUBSCRIPTION_RAILS, join_aa_id, list_price, row_cost, same_model
 
 from ._catalog_rows import (
     SecondGateway,
@@ -43,6 +44,9 @@ V4, V41, GLM = "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash", "z-
 ABBR = {V4: "V4", V41: "V41", GLM: "GLM", **{f"claude/fx{c}": f"FX{c.upper()}" for c in "abcde"}}
 OUT = {V4: 0.3, V41: 0.2, GLM: 0.1}
 BENCH = {V4: 50, V41: 40, GLM: 30, **{f"anthropic/claude-fx{c}-1.0": v for c, v in zip("abcd", (20, 40, 60, 80), strict=True)}}
+# the hand-written world's subscription list prices (specs/worlds/README.md §The tier derivation world): the aliases
+# `claude/fxa` … `claude/fxe` at models.dev's dashed spelling, out $1 … $5 / in $0.2 … $1 per 1M — cheapest = lowest score
+HAND_LIST_PRICES = {"anthropic": {f"claude-fx{c}-1-0": {"in": 0.2 * i, "out": float(i)} for i, c in enumerate("abcde", 1)}}
 WALKED = {
     "openrouter": {"heavy": (V41,), "standard": (V41, V4), "light": (V4, V41)},
     "anthropic": {"light": ("claude/fxa", "claude/fxb"), "standard": ("claude/fxc",), "heavy": ("claude/fxd",)},
@@ -52,10 +56,15 @@ WALKED = {
 AS_OF = "2027-01-14T00:00:00Z"
 
 
-def hand_view(*, glm_intelligence="30", priced=True, at: float = T0, as_of: str | None = AS_OF) -> dict:
+def hand_view(*, glm_intelligence="30", priced=True, at: float = T0, as_of: str | None = AS_OF, agent: bool = False) -> dict:
     """The OpenRouter leg's evidence as `GET /catalog/openrouter` carries it (the hand-written world)."""
     bench = {mid: {"intelligence": v, "coding": None, "agentic": None} for mid, v in BENCH.items()}
     bench[GLM]["intelligence"] = None if glm_intelligence == "null" else float(glm_intelligence)
+    for mid in bench:  # the feed's coding-agent index; the four aliases are measured in Claude Code (FXA … FXD 80 / 60 / 40 / 20)
+        bench[mid] |= {"coding_agent": None, "coding_agent_name": None}
+    if agent:
+        for c, v in zip("abcd", (80, 60, 40, 20), strict=True):
+            bench[f"anthropic/claude-fx{c}-1.0"] |= {"coding_agent": v, "coding_agent_name": "Claude Code"}
     if glm_intelligence == "null":
         bench[GLM]["coding"] = 70
     models = {mid: {"selected": "p", "endpoints": [{"slug": "p", "service_tier": None, "in_price": 0.05, "uptime_1d": 100.0,
@@ -150,6 +159,7 @@ async def test_derivation_at_a_refresh(gw, app, policy, clock, store_before, ref
         _walk(policy, "openrouter")
         _walk(policy, "anthropic")
         td.or_view = lambda: hand_view()
+        td.list_prices = lambda: HAND_LIST_PRICES
         if store_before.startswith("a derivation"):
             assert td.run()
         else:
@@ -172,6 +182,53 @@ async def test_derivation_at_a_refresh(gw, app, policy, clock, store_before, ref
             expected_unscored={"expected": expected_unscored, "actual": _abbr(r["unscored"])},
             expected_equals_walked={"expected": expected_equals_walked, "actual": _flags(r)},
             store_before={"actual": store_before}, refresh={"actual": refresh}, rail={"actual": rail})
+
+
+# ── An axis a role names ─────────────────────────────────────────────────────────────────────
+AXIS_ROWS = [
+    pytest.param("policy rails.anthropic.models naming four aliases", "ok",
+                 "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD", "{}", id="no role names an axis: axes is empty ⚖"),
+    pytest.param("policy rails.anthropic.models naming four aliases", "reviewer coding_agent, FXA … FXD 80 / 60 / 40 / 20 in Claude Code",
+                 "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD",
+                 "coding_agent: heavy FXA · standard FXA, FXB · light FXA, FXB, FXC; unscored none; equals_walked true on every tier",
+                 id="a role's axis is derived beside the block's ⚖"),
+    pytest.param("policy rails.anthropic.models naming four aliases", "reviewer intelligence",
+                 "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD", "{}", id="a role naming the block's own axis adds nothing ⚖"),
+]
+
+
+@pytest.mark.parametrize(("store_before", "refresh", "expected_lists", "expected_axes"), AXIS_ROWS, ids=[p.id for p in AXIS_ROWS])
+async def test_an_axis_a_role_names(gw, app, policy, clock, store_before, refresh, expected_lists, expected_axes):
+    world(note=f"{WORLD}; a hand-written openrouter view")
+    td = app.state.tier_derivation
+    with given(f"store_before = {store_before}"):
+        _walk(policy, "openrouter")
+        _walk(policy, "anthropic")
+        td.list_prices = lambda: HAND_LIST_PRICES
+        td.or_view = lambda: hand_view()
+        clock.advance(21600)
+        agent = refresh.startswith("reviewer coding_agent")
+        if refresh.startswith("reviewer"):
+            axis = "coding_agent" if agent else "intelligence"
+            policy.roles["reviewer"] = dataclasses.replace(policy.roles["reviewer"], score=axis)
+        td.or_view = lambda: hand_view(at=clock(), agent=agent)
+    with when(f"the OpenRouter leg's good refresh at T0 + 21600 s ({refresh}) fires its hook"):
+        app.state.orcatalog.on_refresh()
+    v = await tiers_view(gw)
+    attach_json("GET /catalog/tiers", v)
+    r = v["rails"]["anthropic"]
+    axes = r["axes"]
+    if not axes:
+        got = "{}"
+    else:
+        got = "; ".join(f"{a}: " + " · ".join(f"{t} {_abbr(b['tiers'][t]['list'])}" for t in TIERS)
+                        + f"; unscored {_abbr(b['unscored'])}; equals_walked "
+                        + ("true on every tier" if all(b["tiers"][t]["equals_walked"] for t in TIERS) else "false somewhere")
+                        for a, b in axes.items())
+    verdict(f"lists = {expected_lists} · axes = {expected_axes}",
+            expected_lists={"expected": expected_lists, "actual": _lists(r)},
+            expected_axes={"expected": expected_axes, "actual": got},
+            store_before={"actual": store_before}, refresh={"actual": refresh})
 
 
 # ── What a failed input leaves ───────────────────────────────────────────────────────────────
@@ -253,6 +310,7 @@ async def test_manual_rows(gw, app, policy, tmp_path, file, manual_row, expected
         _walk(policy, "anthropic")
         policy.rails["anthropic"].models["heavy"] = ("claude/fxd", "claude/fxe")
         td.or_view = lambda: hand_view()
+        td.list_prices = lambda: HAND_LIST_PRICES
         if file == "a file":
             path = tmp_path / "benchmarks-manual.json"
             path.write_text(json.dumps(_manual_doc(manual_row)), encoding="utf-8")
@@ -314,6 +372,7 @@ async def test_the_walked_list_is_the_derived_one(gw, app, store_state, expected
     world(note=f"{WORLD}; a hand-written openrouter view")
     with given("store = a derivation at T0"):
         app.state.tier_derivation.or_view = lambda: hand_view()
+        app.state.tier_derivation.list_prices = lambda: HAND_LIST_PRICES
         assert app.state.tier_derivation.run()
     with when("GET /catalog/tiers"):
         v = await tiers_view(gw)
@@ -344,13 +403,13 @@ class Evidence:
     """The raw evidence the derivation read — the OpenRouter view, the Go view, the policy — read here by the
     page's candidate rule, not through the derivation, so each invariant is a second reading."""
 
-    def __init__(self, orv: dict, gov: dict, policy):
-        self.orv, self.gov, self.policy = orv, gov, policy
+    def __init__(self, orv: dict, gov: dict, policy, list_prices: dict):
+        self.orv, self.gov, self.policy, self.list_prices = orv, gov, policy, list_prices
         self.benched = sorted(orv["benchmarks"])
         listed_go = sorted(mid for mid, m in (gov.get("models") or {}).items() if m.get("listed") and m.get("monthly_limit_usd") is not None)
         sub = {r: sorted({pid for t in ("light", "standard", "heavy") for pid in (policy.rails[r].models.get(t, ()) if r in policy.rails else ())})
-               for r in PRICELESS_RAILS}
-        sub_aa = [a for r in PRICELESS_RAILS for pid in sub[r] if (a := join_aa_id(pid, self.benched))]
+               for r in SUBSCRIPTION_RAILS}
+        sub_aa = [a for r in SUBSCRIPTION_RAILS for pid in sub[r] if (a := join_aa_id(pid, self.benched))]
         self.candidates = {"openrouter": sorted(orv["models"]), **sub,
                            "opencode": [RAIL_PREFIX["opencode"] + mid for mid in listed_go
                                         if not any(same_model(RAIL_PREFIX["opencode"] + mid, a) for a in sub_aa)]}
@@ -369,11 +428,12 @@ class Evidence:
             return ep["out_price"] if ep else None
         if rail == "opencode":
             return (((self.gov.get("pricing") or {}).get("models") or {}).get(pid[len(RAIL_PREFIX["opencode"]):]) or {}).get("out")
-        return None
+        p = list_price(self.aa(pid), self.list_prices)  # a subscription rail: the list price, read by the page's rule
+        return p["out"] if p else None
 
     def pool(self, rail: str) -> dict[str, float]:
         return {pid: float(self.score(pid)) for pid in self.candidates.get(rail, [])
-                if isinstance(self.score(pid), int | float) and (rail in PRICELESS_RAILS or self.price(rail, pid) is not None)}
+                if isinstance(self.score(pid), int | float) and self.price(rail, pid) is not None}
 
 
 def _listed(v: dict):
@@ -403,7 +463,7 @@ def _ruling_bands(v, ev, policy):
 def _ruling_cheapest(v, ev, policy):
     out = []
     for rail, r in v["rails"].items():
-        if rail in PRICELESS_RAILS:
+        if rail in SUBSCRIPTION_RAILS:
             continue
         for t in TIERS:
             ids = r["tiers"][t]["list"]
@@ -417,17 +477,17 @@ def _ruling_cheapest(v, ev, policy):
 
 def _ruling_subscription(v, ev, policy):
     out = []
-    for rail in PRICELESS_RAILS:
+    for rail in SUBSCRIPTION_RAILS:
         r = v["rails"].get(rail)
         if r is None:
             continue
         for t in TIERS:
             ev_rows = r["tiers"][t]["evidence"]
-            out += [f"{rail}.{t}:{pid} priced" for pid, e in ev_rows.items() if e["price"] is not None or e["basis"] is not None]
-            scores = [ev_rows[pid]["score"] for pid in r["tiers"][t]["list"]]
-            if scores != sorted(set(scores)):
-                out.append(f"{rail}.{t} not strictly score-ascending: {scores}")
-    return "PRICELESS_RAILS", out
+            out += [f"{rail}.{t}:{pid} priced off {e['basis']}" for pid, e in ev_rows.items() if e["price"] is not None and e["basis"] != "list"]
+            costs = [row_cost({"out_price": ev_rows[pid]["price"], "rides": ev_rows[pid]["rides"]}, policy.tiers.cost) for pid in r["tiers"][t]["list"]]
+            if costs != sorted(costs):
+                out.append(f"{rail}.{t} not cost-ascending: {costs}")
+    return "the list price", out
 
 
 def _ruling_candidates(v, ev, policy):
@@ -444,7 +504,7 @@ def _ruling_join(v, ev, policy):
 
 def _ruling_unbenched(v, ev, policy):
     out = [f"{rail}.{t}:{pid} has no AA row" for rail, t, pid, e in _listed(v) if e["aa_id"] is None]
-    out += [f"{rail}.{t}:{pid} unpriced on a priced rail" for rail, t, pid, e in _listed(v) if rail not in PRICELESS_RAILS and e["price"] is None]
+    out += [f"{rail}.{t}:{pid} unpriced" for rail, t, pid, e in _listed(v) if e["price"] is None]
     return "derive", out
 
 
@@ -452,18 +512,18 @@ RULINGS = {
     "every id of a derived list carries `intelligence`; a benched row without it is in no list and is named by `unscored`": _ruling_score,
     "within a rail, every id of a derived list scores ≥ its band × the rail's top score": _ruling_bands,
     "every priced-rail list has ≤ cap ids with non-decreasing cost per clean ride": _ruling_cheapest,
-    "every anthropic and codex row is unpriced and each of their lists is strictly score-ascending": _ruling_subscription,
+    "every anthropic and codex row with a price carries basis `list`, and each of their lists has non-decreasing cost per clean ride": _ruling_subscription,
     "every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; "
     "anthropic and codex = the policy's ids; opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin": _ruling_candidates,
     "every evidence row's `aa_id` is what `join_aa_id` returns over the store's benched ids": _ruling_join,
-    "no id in a derived list has a null `aa_id`, nor a null price on a priced rail": _ruling_unbenched,
+    "no id in a derived list has a null `aa_id`, nor a null price": _ruling_unbenched,
 }
 _INV = list(RULINGS)
 RULING_ROWS = [
     pytest.param(_INV[0], "tiers.score: intelligence", "none", id="the score is the Artificial Analysis intelligence index ⚖"),
     pytest.param(_INV[1], "tiers.bands", "none", id="a tier is a band of the rail's best ⚖"),
     pytest.param(_INV[2], "tiers.cap", "none", id="each list is cheapest per clean ride first, capped ⚖"),
-    pytest.param(_INV[3], "PRICELESS_RAILS", "none", id="the subscription rail has no price: score ascending is its cost proxy ⚖"),
+    pytest.param(_INV[3], "the list price", "none", id="the subscription rail is priced at list ⚖"),
     pytest.param(_INV[4], "the sources", "none", id="the candidates per rail ⚖"),
     pytest.param(_INV[5], "the rule", "none", id="the join to the AA row is a rule, not a table ⚖"),
     pytest.param(_INV[6], "derive", "none", id="unbenched never tiers ⚖"),
@@ -479,11 +539,12 @@ async def test_rulings(gw, app, policy, invariant, expected_knob, expected_viola
         _walk(policy, "anthropic")
         orv = ruling_view()
         td.or_view = lambda: orv
+        td.list_prices = lambda: HAND_LIST_PRICES
         attach_json("the OpenRouter view (the evidence)", orv)
         app.state.orcatalog.on_refresh()
         v = await tiers_view(gw)
         attach_json("GET /catalog/tiers (the derivation)", v)
-    ev = Evidence(orv, td.go_view(), policy)
+    ev = Evidence(orv, td.go_view(), policy, HAND_LIST_PRICES)
     assert v["rails"]["openrouter"]["tiers"]["light"]["list"] and v["rails"]["anthropic"]["tiers"]["heavy"]["list"], "the world derives lists to rule on"
     assert GLM52 in v["rails"]["openrouter"]["unscored"], "the world carries a benched row with no intelligence"
     with when(f"the invariant is evaluated over the derivation and its evidence: {invariant}"):
@@ -518,6 +579,7 @@ async def test_evidence_age(gw, app, mcp, clock, store_state, read_at, expected_
             else:
                 view = hand_view(as_of=iso(T0))
             td.or_view = lambda: view
+            td.list_prices = lambda: HAND_LIST_PRICES
             assert td.run()
             attach_json("the derivation's stamps", {k: v for k, v in (td.view()).items() if k != "rails"})
         clock.advance(at_offset(read_at))
@@ -564,6 +626,7 @@ async def test_the_derivation_as_series(gw, app, mcp, clock, store_before, refre
     with given(f"store_before = {store_before}"):
         assert td.derived_at is None
         td.or_view = lambda: hand_view()
+        td.list_prices = lambda: HAND_LIST_PRICES
         clock.advance(21600)
         if refresh == "GLM intelligence null":
             td.or_view = lambda: hand_view(at=clock(), glm_intelligence="null")
