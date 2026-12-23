@@ -37,6 +37,14 @@ Body shape: edit
   `agent-session.sh`, `review-reflex.sh`, …) names the fixture in `Touches` and an acceptance line
   for it. Body grammar: [`agents/coordinator/README.md`](../../agents/coordinator/README.md)
   §Authoring an issue body.
+- **The old launcher is closed to work that can wait** ([ADR-178](../adr.md)). Its files are the member
+  table of [`islands/launch/README.md`](../../islands/launch/README.md) §What this replaces. An item
+  that would change one is queue-ready only when it is an outage, the old proxy's retirement, a
+  switch-over step, or an operator ruling that names the change. Any other is `forward` to the
+  launch island as a row or a gap of its page, never `standing` here. A queued one names in
+  `Touches` the page under `islands/launch/specs/` that holds the behaviour, and its acceptance asks
+  for the pull request description's two lines (`Old-launcher: <reason> #<n>`, and
+  `Launch-spec: none — <why>` when no page holds it): `scripts/old-launcher-lint.sh` fails `ci` without them.
 - **Gate / deploy**: CI + the code reviewer; the coordinator/worker pods `git clone --depth 1 master`,
   so a merge IS the deploy for scripts; ArgoCD syncs `argocd/**` on merge.
 - **Operator-only**: Goal admission (breaker #1 — a Goal is the human's to queue),
