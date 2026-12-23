@@ -3395,10 +3395,10 @@ replaces is the list) needs a reason on the record: an outage, the old proxy's r
 switch-over step, or an operator ruling, each with its issue. The same change updates the page under
 `islands/launch/specs/` that holds the behaviour, or says why no page does. Anything else is work for
 the island. `scripts/old-launcher-lint.sh` enforces both in `ci` (the pull request description) and in
-`githooks/pre-push` (the commit messages); [island intake](intake/agent-loop.md) forwards an item with
+`githooks/pre-push` (the commit messages), and `scripts/pr-open-check` tells a worker before its PR opens; [island intake](intake/agent-loop.md) forwards an item with
 no reason; the code reviewer checks that the reason is true.
 **Considered:** an intake rule alone (rejected: 10 of the 15 commits to these files between 2026-12-09
-and 2026-12-23 came from seat sessions, which intake never sees); a full freeze (rejected: the old
+and 2026-12-23 came from seat sessions, which intake mostly never sees); a full freeze (rejected: the old
 launcher runs every ride until the switch-overs); a second list of files in the lint (rejected: it
 would outlive the switch-overs).
 **Why:** the same behaviour was being built twice. #5099 and #5107 changed the old launcher and left the

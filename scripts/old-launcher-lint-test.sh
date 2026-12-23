@@ -38,12 +38,30 @@ check "no page, no why"              1 "no page under" "$OLD" "${WHY}Launch-spec
 check "a recorded world is no page"  1 "no page under" "${OLD}islands/launch/specs/worlds/README.md\n" "$WHY"
 check "no behaviour, with its why"   0 "no behaviour changed" "$OLD" "Old-launcher: no-behaviour — a comment\n"
 check "no behaviour, no why"         1 "why it cannot wait" "$OLD$PAGE" "Old-launcher: no-behaviour\n"
-check "an assembly"                  0 "assembly head" "$OLD" "" "goal/5021-switch"
+check "no behaviour, template"       1 "why it cannot wait" "$OLD$PAGE" "Old-launcher: no-behaviour — <why>\n"
+check "no page, template"            1 "no page under" "$OLD" "${WHY}Launch-spec: none — <why>\n"
+check "the specs index is no page"   1 "no page under" "${OLD}islands/launch/specs/README.md\n" "$WHY"
+check "an assembly"                  0 "assembly head" "$OLD" "Assembly-for: #5021\n" "goal/5021-switch"
+check "a goal head, no trailer"      1 "why it cannot wait" "$OLD$PAGE" "Fixes #1\n" "goal/5021-switch"
 check "a branch that names a goal"   1 "why it cannot wait" "$OLD$PAGE" "" "fix/goal/5021"
 # cannot judge = exit 2: a missing input, and a table that lists nothing
 out="$(bash "$LINT" --files "$T/none" --text "$T/text" 2>&1)"; rc=$?
 if [ "$rc" = 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL missing --files: rc=$rc $out"; fi
 mkdir -p "$T/r/scripts" "$T/r/islands/launch"; cp "$LINT" "$T/r/scripts/"; echo '## What this replaces' > "$T/r/islands/launch/README.md"
+# a change that takes its member's row out is judged by the base's table
+{ cat "$T/r/islands/launch/README.md"; echo '| [`agents/pr-open.sh`](x) | y | — |'; } > "$T/r/one.md"
+{ cat "$T/r/one.md"; echo '| [`agents/agent-session.sh`](x) | y | — |'; } > "$T/base.md"
+cp "$T/r/one.md" "$T/r/islands/launch/README.md"
+printf '%b' "$OLD" > "$T/files"; : > "$T/text"
+row() {  # row <label> <want-exit> [args]
+  local l="$1" w="$2" rc; shift 2
+  bash "$T/r/scripts/old-launcher-lint.sh" --files "$T/files" --text "$T/text" "$@" >/dev/null 2>&1; rc=$?
+  if [ "$rc" = "$w" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $l: want rc=$w, got rc=$rc"; fi
+}
+row "row gone, no base given" 0
+row "row gone, the base has it" 1 --base-table "$T/base.md"
+row "an unreadable base table" 2 --base-table "$T/none"
+echo '## What this replaces' > "$T/r/islands/launch/README.md"
 LINT="$T/r/scripts/old-launcher-lint.sh"; check "an empty table" 2 "no member read" "$OLD" "$WHY"
 echo "old-launcher-lint-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
