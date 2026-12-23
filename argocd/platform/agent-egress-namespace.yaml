@@ -1,0 +1,76 @@
+# agent-egress — the namespace and the gateway's two credentials, owned by the root app (#5033,
+# part 2 of #5028). They live here, not in a service's app, because the namespace outlives every
+# service in it: the agent-gateway, its Postgres, and the git broker (#5025) may place there, and
+# deleting argocd/resources/openrouter-proxy/ (#4822) must not delete any of it. Namespace
+# lifecycle is homelab's, like the other *-namespaces.yaml files in this directory.
+# The two credentials are the gateway's (policy.json account_ref: agent-egress/router-account-key).
+# All three carry Prune=false (the namespace holds the gateway's Postgres) and ServerSideApply=true
+# per resource, the apply mode the old openrouter-proxy app last wrote them with.
+# The credentials take sync waves after their dependencies: wave 4 after platform-extras (the ESO
+# ClusterSecretStore, wave 3); wave 6 after openrouter-operator (wave 5, serves the CRD).
+# SkipDryRunOnMissingResource lets a fresh bootstrap pass the dry run before those CRDs exist.
+---
+# agent-egress — the ADR-081 egress path for worker pods. Own namespace (not agent-coordinator):
+# workers in every project namespace consume it, and the coming Cilium lockdown (FU-020) will
+# point "the one allowed egress" at this namespace's Service.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-egress
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,ServerSideApply=true
+  labels:
+    # Pinned explicitly (oracle-namespaces.yaml shape): openrouter-proxy + agent-gateway pass
+    # baseline (live check 2026-10-25); warn/audit restricted report, never block.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# ADR-107 chunk C (homelab#423): ExternalSecret for the OpenCode Go API key.
+# Without this secret the Go leg fails closed (502).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: opencode-go-key
+  namespace: agent-egress
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+    argocd.argoproj.io/sync-options: Prune=false,ServerSideApply=true,SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: infisical
+    kind: ClusterSecretStore
+  target:
+    name: opencode-go-key
+    creationPolicy: Owner
+  data:
+    - secretKey: api-key
+      remoteRef:
+        key: OPENCODE_GO_API_KEY
+---
+# ADR-096: the router's OWN OpenRouter credential — used ONLY to read account-level state: the MCP
+# rankings/capability feeds and its own GET /api/v1/auth/key headroom row. NOT the account balance:
+# /api/v1/credits is scoped to the PROVISIONING key and 403s for this project-scoped one, so the
+# capacity latch's credit leg reads the openrouter-operator's gauge instead (homelab#180).
+# Least-privilege shape: a standing operator-minted key, $1 ceiling, only-free guardrail
+# (it never completes anything — the guardrail + cap bound a leak). secretName is explicit so
+# the gateway's account_ref is stable; the operator labels the Secret
+# openrouter.teststuff.net/session-key, so the agent-egress Role covers it.
+apiVersion: openrouter.teststuff.net/v1alpha1
+kind: OpenRouterKey
+metadata:
+  name: router-account
+  namespace: agent-egress
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+    argocd.argoproj.io/sync-options: Prune=false,ServerSideApply=true,SkipDryRunOnMissingResource=true
+  labels:
+    app: openrouter-proxy
+spec:
+  project: agent-egress
+  budgetUSD: 1
+  resetInterval: weekly
+  guardrail: only-free
+  secretName: router-account-key
