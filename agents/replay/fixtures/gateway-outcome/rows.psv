@@ -8,10 +8,14 @@ tasked-salvage         |       |       |                         | tasked-salvag
 quota-gave-up          |       |       |                         | quota-gave-up        |
 pod-strike             |       |       |                         | pod-strike           |
 key-retry-silent       |       |       |                         | key-retry-silent     |
-adhoc-succeeded        |       |       |                         | adhoc-succeeded      |
+adhoc-succeeded        |       |       |                         | adhoc-failed         |
 adhoc-failed           |       |       |                         | adhoc-failed         |
 report-fails           |       |       |                         | report-fails         |
-adhoc-stats-clean      |       |       |                         | adhoc-succeeded      |
+adhoc-stats-clean      |       |       |                         | adhoc-stats-clean    |
+adhoc-succeeded-failed-stats |  |       |                         | adhoc-failed         |
+canary-failed          |       |       |                         | canary-failed        |
+canary-clean           |       |       |                         | adhoc-stats-clean    |
+canary-no-stats        |       |       |                         | adhoc-failed         |
 harness-fault          |       |       |                         | harness-fault        |
 oom-no-readmit         |       |       |                         | oom-no-readmit       |
 deliberate-stop        |       |       |                         | deliberate-stop      |
