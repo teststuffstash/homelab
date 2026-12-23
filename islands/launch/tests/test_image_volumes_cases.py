@@ -1,4 +1,4 @@
-"""The 25 labelled LAUNCH-CARD-FACTS cases of "Which outcome an image-volume entry has".
+"""The 28 labelled LAUNCH-CARD-FACTS cases of "Which outcome an image-volume entry has".
 
 id = the row's description cell; every input cell is read from the page at collection. The
 registry is the row's `not_served` cell, and each reference it is asked about is recorded.
