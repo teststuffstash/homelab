@@ -1,16 +1,15 @@
 """The launcher's argv grammar — LAUNCH-DISPATCH-ARGV (specs/dispatch.md).
 
 `parse_argv(flags)` takes the flags after the repo (a list of strings) and answers the parsed
-dispatch params or a `Refusal` (exit code 2 and the one stderr line `unknown arg: <flag>`).
-Whether a flag takes a value is its type in `dispatch.schema.json` `argv` (`boolean` = no value).
-It ends no process and prints nothing.
-
-Not built in this leg: a value-taking flag with no value after it, and a value outside its schema
-type (`--max-turns abc`, `--max-turns 0`, `--harness x`) — no row decides them.
+dispatch params or a `Refusal` (exit code 2 and the one stderr line: `unknown arg: <flag>`,
+`missing value for <flag>` or `bad value for <flag>: <value>`). Whether a flag takes a value is its
+type in `dispatch.schema.json` `argv` (`boolean` = no value); a value is checked against that type.
+The parse stops at the first argument it refuses. It makes no read, ends no process and prints nothing.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 # flag → (param name, takes a value)
@@ -31,6 +30,29 @@ FLAGS: dict[str, tuple[str, bool]] = {
     "--openrouter-secret": ("openrouter_secret", True),
     "--no-attach": ("no_attach", False),
 }
+
+
+_TASK = re.compile(r"(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+)")
+_WHOLE = re.compile(r"[0-9]+")
+_ENUMS = {
+    "harness": ("goose", "opencode", "claude", "codex"),
+    "size": ("standard", "large"),
+}
+
+
+def _normalise(name: str, value: str) -> str | None:
+    """The value the param carries, or None when the value is outside the flag's type."""
+    if name == "task":
+        return value if _TASK.fullmatch(value) or value.startswith("adhoc") else None
+    if name in ("round", "max_turns"):
+        if not _WHOLE.fullmatch(value) or int(value) < 1:
+            return None
+        return str(int(value))
+    if name in _ENUMS:
+        return value if value in _ENUMS[name] else None
+    if name == "context_repo":
+        return value if value.startswith("https://") else None
+    return value
 
 
 @dataclass(frozen=True)
@@ -71,7 +93,11 @@ def parse_argv(flags: list[str]) -> Params | Refusal:
             setattr(p, name, True)
             i += 1
             continue
-        value = flags[i + 1] if i + 1 < len(flags) else ""
+        if i + 1 >= len(flags) or flags[i + 1] in FLAGS:
+            return Refusal(2, f"missing value for {flag}")
+        value = _normalise(name, flags[i + 1])
+        if value is None:
+            return Refusal(2, f"bad value for {flag}: {flags[i + 1]}")
         i += 2
         if name == "max_turns":
             p.goose_max_turns = p.claude_max_turns = value
