@@ -150,5 +150,13 @@
     "new": "exit 0; written True; findings a; dispositions insufficient_evidence; occurrences 1; work open; defects none; reads 1",
     "ruling": "old",
     "why": "The page says decisions.json is the one place a decision is read from, so a finding whose held decision decisions.json no longer holds gets {} (specs/reconcile.md RETRO-RECONCILE-RUN). The old command keeps the decision the finding held (agents/retro_findings.py reconcile: decisions.get(id, finding.get('decision', {}))), so a decision the seat removes stays in force."
+  },
+  {
+    "requirement": "RETRO-PUBLISH-CHECKPOINT",
+    "case": "⚖ a report without `=` is a usage error",
+    "old": "exit 1; stdout ''; store {}",
+    "new": "exit 2; stdout ''; store {}",
+    "ruling": "spec",
+    "why": "The page says a `--report` that holds no `=` is a usage error, exit 2, nothing written (specs/pipeline.md RETRO-PUBLISH-CHECKPOINT; `cli.report` of pipeline.schema.json, `^[^=]+=.+$`). The old command checks only that a `--report` was given and fails at `entry.split('=', 1)`, so it exits 1 with `retro pipeline failed: …`."
   }
 ]
