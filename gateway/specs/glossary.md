@@ -361,10 +361,15 @@ reality, unenforced.
 
 The `model` the upstream receives: the [policy](#policy) id with its [rail](#rail) prefix
 removed — `opencode-go/x` → `x` on the Go rail; an openrouter id is already bare; on the
-anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family the
-claude CLI resolves itself) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
+anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family; the session is dispatched on a version of it, [GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
 An absent body `model` is filled with it. Not the policy id (what a [session](#session) pins and
 the dispatch answer names) and not a [twin](#twin) (two policy ids, one model).
+
+## family and version
+
+The *family* is the Claude model the [policy](#policy) names (`claude/opus`); a *version* is one exact release of it
+(`claude-opus-5-6`). A [session](#session) pins the family and is dispatched on a version
+([GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)).
 
 ## pin
 
@@ -398,6 +403,12 @@ Scope says what the next [walk](#walk) excludes for the task: a cell-scoped stri
 struck harness would ride. A strike is **counted** until a `clean` outcome on the same cell, model
 or harness refutes it (it stays as history with `refuted_at` set); a bare 2xx refutes nothing. Not a
 round: a logic failure is the consumer's round counter's, never a class here.
+
+## held version
+
+A [version](#family-and-version) the vendor answered 404, not dispatched until the rail has seen another Claude Code and the refusing one has been silent for `session_ttl_s`, or the refusing one gets a 2xx on it
+([GW-MODEL-REFUSAL](endpoints/catalog-anthropic.md#gw-model-refusal)). Not a [cooldown](#cooldown), which ends at a time
+the vendor names, and not a [strike](#strike), which is one task's.
 
 ## cooldown
 
