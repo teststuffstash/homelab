@@ -1,6 +1,6 @@
-"""The 10 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of the pod list and the limit.
+"""The 17 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of the pod list and the limit.
 
-The 10 `launcher-vars` rows of "The pod list and the limit", each stating the value of `AGENT_WIP_LIMIT` and
+The 17 `launcher-vars` rows of "The pod list and the limit", each stating the value of `AGENT_WIP_LIMIT` and
 the whole answer of the one pod read, against `launch.wip_cap.read_wip_cap`.
 """
 
@@ -48,6 +48,8 @@ STATED = {
 def _limit(cell: str) -> str | None:
     if cell == "(not set)":
         return None
+    if cell == "(3 between spaces)":
+        return " 3 "
     return "" if cell == "(empty)" else cell
 
 
@@ -69,7 +71,11 @@ def test_the_pod_list_and_the_limit(case_id: str) -> None:
             return {}
         if pod_read == "no pod":
             return {"items": []}
-        return {"items": [STATED[letter] for letter in pod_read.split(", ")]}
+        if pod_read == "a JSON list":
+            return []
+        if pod_read == "items is null":
+            return {"items": None}
+        return {"items": [None if letter == "null" else STATED[letter] for letter in pod_read.split(", ")]}
 
     with allure.step(f"when the cap reads the pods with AGENT_WIP_LIMIT {row['agent_wip_limit']}"):
         result = read_wip_cap(NAMESPACE, _limit(row["agent_wip_limit"]), read, NOW)
