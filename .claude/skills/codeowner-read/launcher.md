@@ -20,9 +20,10 @@ whose non-replay `agents/` paths are all in the line above is read against this 
 
 ## Read per PR
 
-- The diff, and around each hunk the whole clause it sits in (the `>>>REPLAY:<name>>>>` block, or
+- The diff, to find the seams — its correctness is the code reviewer's. Around each hunk the whole clause it sits in (the `>>>REPLAY:<name>>>>` block, or
   the function). Never a launcher whole: `agent-session.sh` alone is about 90k tokens.
-- The launch page that holds the touched clause's rows (found through the requirement index).
+- The launch page that holds the touched clause's rows (found through the requirement index),
+  at the rows of a seam the PR crosses.
 - Each [gateway sessions](../../../gateway/specs/endpoints/sessions.md) requirement the diff or the PR
   body names, at that anchor only.
 - The issue the PR closes, and the Goal it names as parent.
@@ -30,16 +31,33 @@ whose non-replay `agents/` paths are all in the line above is read against this 
 Never `docs/agents/` or `agents/coordinator/README.md` as a whole. A section of either that the
 diff's own comments point to is read at that section.
 
-## Live preconditions this family usually has
+## The flow spine
 
-- **The other half is deployed.** A launcher change that leans on a gateway answer (a new status,
-  a new field) is safe only when the gateway commit is an ancestor of the running image:
-  `kubectl -n agent-egress get deploy agent-gateway -o jsonpath='{.spec.template.spec.containers[*].image}'`
-  gives the image's commit, `git merge-base --is-ancestor <commit> <image commit>` the answer.
-- **A merge is the deploy.** The loop pods clone master, so every stack named in
+One item, end to end. The three use-case pages are the spine; each is a few pages, read whole:
+
+| hop | page |
+|---|---|
+| the scan decides and dispatches | [`islands/scan/specs/use-cases/uc-1-queued-issue.md`](../../../islands/scan/specs/use-cases/uc-1-queued-issue.md) |
+| the launcher turns the dispatch into a pod and the pod's end into an outcome | [`islands/launch/specs/use-cases/uc-1-platform-fix-round.md`](../../../islands/launch/specs/use-cases/uc-1-platform-fix-round.md) |
+| the gateway admits, the pod pulls its env, the outcome is reported | [`gateway/specs/use-cases/uc-1-worker-ride.md`](../../../gateway/specs/use-cases/uc-1-worker-ride.md) |
+
+Between the first two sits the coordinator session, which reads the launcher's stderr line and
+exit code as text: its dispatch step is in [`agents/coordinator/README.md`](../../../agents/coordinator/README.md)
+(§Per-issue runbook, the step that names `agent-session.sh` — that step only).
+
+## Seams this family usually crosses
+
+- **Launcher ↔ gateway.** A launcher change that leans on a gateway answer (a status, a field)
+  holds only when the gateway commit is an ancestor of the running image:
+  `kubectl -n agent-egress get deploy agent-gateway -o jsonpath='{.spec.template.spec.containers[*].image}'`,
+  then `git merge-base --is-ancestor <commit> <image commit>`.
+- **Launcher ↔ its callers.** Exit codes and stderr lines are a contract
+  ([`specs/dispatch.md`](../../../islands/launch/specs/dispatch.md)): a changed one names the
+  caller that reads it and what that caller does with the new value.
+- **Master ↔ the loop pods.** The pods clone master, so a merge is the deploy: every stack in
   `gw_stack_in_set` takes the change at its next launch. Name the stacks the change reaches.
-- **Exit codes and stderr lines are a contract** ([`specs/dispatch.md`](../../../islands/launch/specs/dispatch.md)):
-  a changed exit code names the caller that reads it and what that caller does with the new value.
+- **This PR ↔ the other parked PRs.** Two PRs that edit the same set, row file or clause meet at
+  merge; say what the second one needs.
 
 ## The island row
 
