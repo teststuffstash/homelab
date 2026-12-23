@@ -326,7 +326,10 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    (finding C: never leave "which branch" to the model). The launcher **pre-flight** (FU-042) refuses
    to dispatch when the issue already has an open agent PR, when a worker pod is already Running in
    the project, or when the session key has <30 min of real life — a refusal means fix the state
-   (resume the PR / wait / re-mint), not retry. Distinct from a refusal: a **capacity deferral**
+   (resume the PR / wait / re-mint), not retry. The same holds for `PREFLIGHT REFUSED: gateway
+   held` (exit 3; [GW-SESSIONS-RETRY](../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)):
+   a live session already rides this (task, round), so the ride is healthy — wait for it, and
+   never mark the item blocked or relaunch. Distinct from a refusal: a **capacity deferral**
    (FU-088) — every subscription launcher (this one, the reviewer, claude-tier workers) probes
    `agents/subscription-latch.sh` pre-spawn and exits 0 with a `deferred — subscription
    rate-limited` line when the egress proxy reports a 429 latch, window utilization past its
