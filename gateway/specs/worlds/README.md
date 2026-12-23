@@ -250,6 +250,8 @@ a ⚖ choice, so the world is composed two ways, and each row says which:
   light `claude/fxa, claude/fxb`, standard `claude/fxc`, heavy `claude/fxd` (the manual rows add
   `claude/fxe`). The hand-written view's subscription list prices ([GW-MODEL-TIERS §The list price](../endpoints/catalog.md#the-list-price)) are the aliases' at models.dev's dashed spelling, `claude-fx<a-e>-1-0`: out $1 / 2 / 3 / 4 / 5 per 1M, in $0.2 … $1 — dearer with the score, so the aliases' lists keep their order.
 
+No version is held unless a row says so. The two rows of [§The derivation at a refresh](../endpoints/catalog.md#the-derivation-at-a-refresh) that hold a version add one row to the hand-written view: `anthropic/claude-fxd-0.9` (intelligence 50, list price out $2.5 / in $0.5 per 1M).
+
 The manual file is a tmp file the settings' `benchmarks_manual_path` names (`GATEWAY_BENCHMARKS_MANUAL`).
 
 The rulings rows ([GW-MODEL-TIERS §The rulings](../endpoints/catalog.md#the-rulings)) run one good refresh

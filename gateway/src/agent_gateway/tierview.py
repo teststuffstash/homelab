@@ -35,7 +35,7 @@ from .tiers import (
     undecided,
     unscored,
 )
-from .versions import family_of, versions_of
+from .versions import active_holds, family_of, versions_of
 
 log = logging.getLogger("gateway.tierview")
 
@@ -187,6 +187,7 @@ class TierDerivation:
             anthropic_aliases=self._subscription("anthropic"),
             codex_candidates=self._subscription("codex"),
             snapshot_at=_iso(now) or "", manual=manual,
+            held=active_holds(self.store, now, self.policy.session_ttl_s), axes=(tiers.score, *self.policy.role_axes()),
             list_prices=self.list_prices() if self.list_prices is not None else None)
         held = {r for r in RAILS if r not in self.policy.rails or (r == "opencode" and go_held)}
         snap["rails"] = {r: rows for r, rows in snap["rails"].items() if r not in held}

@@ -1346,7 +1346,7 @@ price); `derived?` = the three derived lists; `undecided?` = `undecided()`.
 The join to the AA row is a rule, not a table ⚖: AA ids are `vendor/model` with dotted versions; Go
 ids are bare: join on the part after the vendor `/` with `-N-N` ↔ `-N.N` normalisation, a
 `:variant` suffix dropped, the vendor kept when the policy id names one; a `claude/<alias>` joins the
-NEWEST `anthropic/claude-<alias>-<version>` row by version; no match, or more than one, =
+NEWEST `anthropic/claude-<alias>-<version>` row by version, a held version passed over ([§The id join — a held version](#the-id-join--a-held-version)); no match, or more than one, =
 unbenched. Legend: `aa_ids` = the AA ids present; `joins?` = the row joined (`none` = unbenched).
 
 | description | policy_id | aa_ids | joins? |
@@ -1359,7 +1359,7 @@ unbenched. Legend: `aa_ids` = the AA ids present; `joins?` = the row joined (`no
 
 #### The id join — aliases and openrouter ids
 
-Legend: as §The id join — Go ids.
+Legend: as §The id join — Go ids; no version is held.
 
 | description | policy_id | aa_ids | joins? |
 |---|---|---|---|
@@ -1367,6 +1367,23 @@ Legend: as §The id join — Go ids.
 | an alias with no row of its family is unbenched | claude/haiku | anthropic/claude-opus-5, anthropic/claude-opus-5.5, anthropic/claude-opus-4.1 | none |
 | an openrouter id keeps its vendor | deepseek/deepseek-v4-flash | deepseek/deepseek-v4-flash, other/deepseek-v4-flash | deepseek/deepseek-v4-flash |
 | a `:free` variant joins its family ⚖ | inclusionai/ling-3.0-flash:free | inclusionai/ling-3.0-flash | inclusionai/ling-3.0-flash |
+
+#### The id join — a held version
+
+⚖ An alias is scored as the version its sessions are dispatched on: the newest of its family that is not held ([GW-MODEL-REFUSAL](catalog-anthropic.md#gw-model-refusal)). One row serves the family everywhere: its score, its harness-matched coding score and its list price all come from it. ⚖ That row must have a value on every axis the derivation runs on, and a list price. When it lacks one, or when every version is held, the family keeps the row of its newest version. So a hold never leaves a family unscored or unpriced: a missing number is not evidence against a family, and the ruling of 2026-12-23 (homelab#2977) forbids cooling all of it. The alternative not taken, the next older version that has them all, would score a family as a version nobody runs or offers. What a hold does do is lower the score, and a lower score can move the family to other tier lists, or off one, as any new evidence does.
+
+⚖ The lists follow a hold at the next good refresh, not at once (unverified — expected; the rows show the state after one). `GET /catalog/anthropic` shows the version that is dispatched meanwhile. The clean-ride evidence stays the family's, whichever version rode (unverified — expected, no row).
+
+Legend: `benched` = the family's rows as `id = intelligence` (`—` = no value); `held` = the held versions; `joins?` = the row joined; `score?` = the candidate's score on `intelligence`. Every row has a list price unless its cell says `no price`. `axes` = the axes the derivation runs on; a row's `coding_agent` value, where it matters, follows its id after a comma.
+
+| description | policy_id | axes | benched | held | joins? | score? |
+|---|---|---|---|---|---|---|
+| a held version is passed over: the family is scored as the one before ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-6 | anthropic/claude-opus-5.5 | 55 |
+| a hold on an older version changes nothing | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-5 | anthropic/claude-opus-5.6 | 65 |
+| the version before has no score: the family keeps its newest row ⚖ | claude/fable | intelligence | anthropic/claude-fable-5.2 = 62, anthropic/claude-fable-5.1 = — | claude-fable-5-2 | anthropic/claude-fable-5.2 | 62 |
+| every version held: the family keeps its newest row ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 | claude-opus-5-6, claude-opus-5-5 | anthropic/claude-opus-5.6 | 65 |
+| the version before has no list price: the family keeps its newest row ⚖ | claude/opus | intelligence | anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 (no price) | claude-opus-5-6 | anthropic/claude-opus-5.6 | 65 |
+| a value on one of two axes is not enough: one row serves both ⚖ | claude/fable | intelligence, coding_agent | anthropic/claude-fable-5.2 = 62, 58; anthropic/claude-fable-5.1 = —, 52 | claude-fable-5-2 | anthropic/claude-fable-5.2 | 62 |
 
 #### Manual benchmark rows
 
@@ -1448,7 +1465,7 @@ Each ruling binds on a derivation the gateway computed from the fixture evidence
 [tier derivation's world](../worlds/README.md#the-tier-derivation-world). **The candidates per rail** ⚖:
 opencode = the Go catalog's `listed` models with a limit under the deployed plan (`opencode-go/<id>`)
 **minus any model a subscription rail already serves** — a Go id whose [twin](../glossary.md#twin) is
-an anthropic alias's or a codex id's AA row (operator ruling 2026-11-01: Go is the cheaper door to
+an anthropic alias's or a codex id's AA row, the newest version's row included while it is held ⚖ (unverified — expected, no row; the alternative would offer on the Go plan the very version the subscription is waiting for) (operator ruling 2026-11-01: Go is the cheaper door to
 the priced catalog with the plan's spend limits built in, never a second door to a model the
 subscription already pays for) — each at the Go price (`promise` / `measured` / `unlimited`, or
 unpriced before the fee is read); openrouter = the OpenRouter catalog's `vendor/model` ids
@@ -1476,7 +1493,7 @@ benched set and openrouter view (`V4`, `V41`, `GLM`, the aliases `FXA` … `FXD`
 policy's anthropic lists) plus three openrouter models: `z-ai/glm-5.2` (benched with coding 70 and no
 `intelligence`, out $0.05/M — the cheapest on the rail), `fx/unbenched` (no benched row, out
 $0.01/M) and `fx/unpriced` (intelligence 49, no selected endpoint); the policy-default `tiers`
-block; one good refresh at T0. `invariant` = the predicate evaluated over the derivation
+block; one good refresh at T0; no version is held. `invariant` = the predicate evaluated over the derivation
 (`GET /catalog/tiers`) and the evidence it was derived from; `knob?` = the value the ruling rests
 on; `violations?` = the ids or lists that break the invariant (`none`).
 
@@ -1530,7 +1547,7 @@ series).
 operator ruling 2026-11-12: "I am also leaning towards runtime"). After every good refresh of either
 catalog leg the derivation runs, with `agent_gateway.tiers`' own `derive`, `join_aa_id`,
 `cost_per_clean_ride`, `undecided` and `unscored` — no rule of it changes, only where its inputs come
-from and where its output goes. Its inputs are the gateway's own store: the benched rows
+from and where its output goes. Its inputs are the gateway's own store: the held versions ([§The id join — a held version](#the-id-join--a-held-version)), the benched rows
 (`GET /catalog/openrouter` `benchmarks`), the Go price (`GET /catalog/opencode` `pricing`), the
 openrouter models' selected endpoints and rides, the manual benchmark rows when a file is mounted, and
 the policy's `tiers` block. **The candidates per rail** ⚖ are [§The rulings](#the-rulings)' for
@@ -1588,6 +1605,15 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 | a tier with no priced candidate is undecided and keeps its last derived list ⚖ | a derivation at T0: heavy V4 · standard V41, V4 · light GLM, V41, V4 | every openrouter price null | openrouter | T0 + 21600 s | heavy V4 · standard V41, V4 · light GLM, V41, V4 | heavy, standard, light | none | heavy true · standard true · light true |
 | a benched candidate with no value on the score axis is in no list and is named ⚖ | catalogs at T0 | GLM intelligence null | openrouter | T0 + 21600 s | heavy V4 · standard V41, V4 · light V41, V4 | none | GLM | heavy true · standard true · light true |
 | a subscription rail's candidates are the policy's ids ⚖ | policy rails.anthropic.models naming four aliases | ok | anthropic | T0 + 21600 s | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | none | none | heavy true · standard true · light true |
+
+Legend: as that table, for `policy rails.anthropic.models naming four aliases` and a good refresh at T0 + 21600 s; the view also holds `anthropic/claude-fxd-0.9`, intelligence 50, list price out $2.5 / in $0.5 per 1M; `held` = the versions held at the refresh.
+
+| description | held | lists? | unscored? |
+|---|---|---|---|
+| nothing held: the newest version places the family | none | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | none |
+| the newest version held: the older score moves the family, here off heavy ⚖ | claude-fxd-1-0 | heavy FXC · standard FXD, FXC · light FXB, FXD, FXC | none |
+
+(With `claude-fxd-1-0` held FXD scores 50 at $2.5. The rail's top is FXC's 60, so heavy needs 54, standard 45 and light 30; the prices are FXB $2, FXD $2.5, FXC $3.)
 
 #### An axis a role names
 
