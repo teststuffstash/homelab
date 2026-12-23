@@ -691,6 +691,7 @@ is stale, so it cannot drift the way the prose register did.
 | `tofu-provider-revert-ref-sha` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tool-gap-surfaces` | table | - | `agents/reviewer-session.sh` | - |
 | `tool-phonehome-killswitch/allure-deno` | suite | - | `-` | - |
+| `tool-phonehome-killswitch/claude-plugins` | suite | - | `-` | - |
 | `touches-check-predicate/touches-check-predicate` | suite | - | `-` | - |
 | `touches-malformed/touches-malformed` | actions | - | `agents/coordinator-scan.sh` | - |
 | `transcript-mirror-probe` | table | - | `agents/agent-session.sh` | - |
