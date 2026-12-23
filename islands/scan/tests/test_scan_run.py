@@ -704,8 +704,9 @@ def test_one_pass_hands_its_stages(tmp_path, world, entries_print, expected_line
     elif expected_lines == "that line":  # the one line the one entry printed
         [(_, only)] = entries.items()
         want = only["stdout"].splitlines()
-    elif expected_lines == "the two lines, in that order":
-        want = entries[SHORT["c4"]]["stdout"].splitlines()
+    elif expected_lines == "the two lines, in that order":  # the one entry's two lines
+        [(_, only)] = entries.items()
+        want = only["stdout"].splitlines()
     elif expected_lines.startswith("the `report` line;"):  # the entry's `report` line, then the spawn line of the unit the walk wins
         want = [ln for ln in entries[SHORT["close"]]["stdout"].splitlines() if ln.startswith("report ")] + decode_texts(expected_lines)[1:]
     elif expected_lines.startswith("the `arb`"):
@@ -728,6 +729,8 @@ def test_one_pass_hands_its_stages(tmp_path, world, entries_print, expected_line
         text = spawn + "\n"
     elif what in ("that line", "the two lines, in that order"):
         text = "".join(f"{ln}\n" for ln in want)
+    elif what == "the first line":  # the midpoint stage is fed the `report goal-validated` line and not the `-open` one
+        text = want[0] + "\n"
     elif what.startswith("`due`"):
         text = DUE + "\n" + spawn + "\n"
     else:

@@ -27,6 +27,8 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+      annotations:
+        grafana_folder: mgmt-box # the island that owns it (docs/patterns/observability.md §2)
   # "Management box — upgrades" (uid mgmt-box-upgrades): every upgrade lane the box and the ⚓ lease
   # drive — succeeded / in flight / failed + the next step, and every leased upgrade in the time range.
   - name: grafana-dashboard-mgmt-upgrades
@@ -35,3 +37,5 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+      annotations:
+        grafana_folder: mgmt-box # the island that owns it (docs/patterns/observability.md §2)
