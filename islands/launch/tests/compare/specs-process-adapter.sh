@@ -15,6 +15,7 @@
 SPECS_PROCESS=""
 _sp_out="$(mktemp)"; _sp_rc=0
 export -f iv_digest_of
+# shellcheck disable=SC2154  # _ib_ref is set by the fixture's pre.sh
 printf '%s' "${_ib_body-}" | "${LAUNCH_PYTHON:-python3}" "${LAUNCH_COMPARE_DIR:?LAUNCH_COMPARE_DIR names islands/launch/tests/compare}/specs-process-adapter.py" \
   volume "$_sp_out" "$_ib_ref" "$HERE/issue_body.py" "$ORG" "$PROJECT" "$BASE_REF" "$HERE/footprint.sh" \
   "${SPECS_CLAIM_JSON-}" "${EXTRA_SPECS_CLAIM_JSON-}" || _sp_rc=$?
