@@ -139,6 +139,7 @@ class RolePolicy:
     rails: tuple[str, ...]
     tier: str
     harness: str
+    score: str | None = None  # GW-SESSIONS-ADMIT §A role's score axis: the axis its lists are derived on; None = the block's
 
 
 @dataclass(frozen=True)
@@ -586,7 +587,10 @@ def _opencode_headroom(r: dict) -> HeadroomPolicy | None:
     return _headroom("opencode", r["headroom"]) if "headroom" in r else None
 
 
-SCORE_AXES = ("intelligence", "coding", "agentic")  # the AA capability row's three indices (GW-MODEL-TIERS)
+# the AA capability row's three indices, and the coding-agent index (GW-MODEL-TIERS §The coding-agent axis)
+SCORE_AXES = ("intelligence", "coding", "agentic", "coding_agent")
+# the name the feed spells for each harness's `coding_agent_name`; `goose` has none (GW-MODEL-TIERS §The coding-agent axis)
+HARNESS_AGENT_NAME = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
 
 
 @dataclass(frozen=True)
@@ -755,6 +759,14 @@ class Policy:
     # A STOPGAP for homelab#2977 part D, removed with it.
     stopgap_first_model: dict[str, str] = field(default_factory=dict)
 
+    def role_axes(self) -> tuple[str, ...]:
+        """The score axes a role names other than the block's `tiers.score` (GW-MODEL-TIERS §An axis a role names),
+        in `SCORE_AXES` order; empty without a block or when no role names another axis."""
+        if self.tiers is None:
+            return ()
+        named = {r.score for r in self.roles.values() if r.score is not None}
+        return tuple(a for a in SCORE_AXES if a in named and a != self.tiers.score)
+
     def context_tokens_for(self, model: str) -> int | None:
         """The declared window for a policy model id, or None. Never asked for a Go model: the
         loader refuses a `context_tokens` entry under `opencode-go/` (ruling 5), and GW-SESSIONS-ENV
@@ -837,7 +849,10 @@ class Policy:
                 raise PolicyError(f"policy: roles.{name}.tier {tier!r} unknown")
             if harness not in HARNESSES:
                 raise PolicyError(f"policy: roles.{name}.harness {harness!r} unknown")
-            roles[name] = RolePolicy(name, rl, tier, harness)
+            score = ro.get("score")
+            if score is not None and score not in SCORE_AXES:
+                raise PolicyError(f"policy: roles.{name}.score must be one of {', '.join(SCORE_AXES)}")
+            roles[name] = RolePolicy(name, rl, tier, harness, score)
         # Both control-plane keys are REQUIRED: a policy that says nothing about its callers must
         # not quietly mean "anyone" (or "no one").
         mode = d.get("control_plane_auth")

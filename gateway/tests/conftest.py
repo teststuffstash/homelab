@@ -921,15 +921,20 @@ def _default_derivation(request, monkeypatch):
     real = TierDerivation.walk
     real_scores = TierDerivation.scores
 
-    def scores(self, rail, tier):
-        arranged = ARRANGED_DERIVATION.get((rail, tier))
-        return dict(arranged) if arranged is not None else real_scores(self, rail, tier)
+    def _arranged(rail, tier, axis):
+        # a role's axis not arranged = the axis not derived yet: the block axis's list is walked (§A role's score axis)
+        got = ARRANGED_DERIVATION.get((rail, tier, axis))
+        return got if got is not None or axis is None else ARRANGED_DERIVATION.get((rail, tier, None))
 
-    def walk(self, rail, tier):
-        arranged = ARRANGED_DERIVATION.get((rail, tier))
+    def scores(self, rail, tier, axis=None):
+        arranged = _arranged(rail, tier, axis)
+        return dict(arranged) if arranged is not None else real_scores(self, rail, tier, axis)
+
+    def walk(self, rail, tier, axis=None):
+        arranged = _arranged(rail, tier, axis)
         if arranged is not None:
             return tuple(arranged)
-        got = real(self, rail, tier)
+        got = real(self, rail, tier, axis)
         if got is None and rail in self.policy.rails and self.policy.rails[rail].models:
             return tuple(self.policy.rails[rail].models.get(tier, ()))
         return got
@@ -941,13 +946,14 @@ def _default_derivation(request, monkeypatch):
     ARRANGED_DERIVATION.clear()
 
 
-# A row's arranged derivation (GW-SESSIONS-ADMIT §The strongest is the highest score): (rail, tier) → {id: score | None},
+# A row's arranged derivation (GW-SESSIONS-ADMIT §The strongest is the highest score): (rail, tier, axis) → {id: score | None},
 # in the derived list's order. The walk reads it in place of the policy's bare ids.
-ARRANGED_DERIVATION: dict[tuple[str, str], dict[str, float | None]] = {}
+ARRANGED_DERIVATION: dict[tuple[str, str, str | None], dict[str, float | None]] = {}
 
 
-def arrange_derivation(rail: str, tier: str, scored: list[tuple[str, float | None]]) -> None:
-    ARRANGED_DERIVATION[(rail, tier)] = dict(scored)
+def arrange_derivation(rail: str, tier: str, scored: list[tuple[str, float | None]], axis: str | None = None) -> None:
+    """`axis` None = the block's axis; else a role's axis the derivation also holds (GW-SESSIONS-ADMIT §A role's score axis)."""
+    ARRANGED_DERIVATION[(rail, tier, axis)] = dict(scored)
 
 
 def walk_policy_lists(app) -> None:

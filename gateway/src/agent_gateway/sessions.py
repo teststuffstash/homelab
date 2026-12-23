@@ -290,19 +290,24 @@ class SessionService:
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
         self.tier_derivation = None  # a tierview.TierDerivation: the lists the walk reads (GW-SESSIONS-ADMIT; app.py hands it in)
 
-    def tier_models(self, rail: str, tier: str) -> tuple[str, ...] | None:
+    @staticmethod
+    def _axis(adm) -> str | None:
+        """The score axis the role's admissions walk (GW-SESSIONS-ADMIT §A role's score axis); None = the block's."""
+        return getattr(adm.role, "score", None)
+
+    def tier_models(self, rail: str, tier: str, axis: str | None = None) -> tuple[str, ...] | None:
         """The ordered list the walk reads for (rail, tier) — the DERIVED one (GW-SESSIONS-ADMIT §Where a tier's
         list comes from), never the policy's. None = the rail has no derivation (held `tiers-underived`); an
         empty tuple = derived, but this tier has no list there (the rail is passed over for the tier)."""
         td = self.tier_derivation
-        return td.walk(rail, tier) if td is not None else None
+        return td.walk(rail, tier, axis) if td is not None else None
 
-    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...]) -> tuple[str, ...]:
+    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...], axis: str | None = None) -> tuple[str, ...]:
         """GW-SESSIONS-ADMIT §The preferred end of the list: the list walked strongest first — by the score the
         derivation's evidence gives each id (highest first). ⚖ Equal scores keep the list's order from its end; an id
         with no score is walked after every scored one, also from the list's end (so a list with no score is simply
         walked from its end)."""
-        sc = self.tier_derivation.scores(rail, tier) if self.tier_derivation is not None else {}
+        sc = self.tier_derivation.scores(rail, tier, axis) if self.tier_derivation is not None else {}
         out = list(reversed(models))
         out.sort(key=lambda m: (sc.get(m) is None, -(sc.get(m) or 0.0)))  # stable
         return tuple(out)
@@ -380,7 +385,7 @@ class SessionService:
             # dialect overall (the Go rail serves both) while this tier's cells speak another.
             # A rail the policy does not declare skips this check and falls to the role's list
             # below (role-rail-denied): it holds no cell to speak anything.
-            cells = self.tier_models(adm.rail_override, adm.tier) or ()
+            cells = self.tier_models(adm.rail_override, adm.tier, self._axis(adm)) or ()
             if cells and not any(self._cell_speaks(adm.rail_override, m, adm.harness) for m in cells):
                 return error(400, "harness-rail-mismatch",
                              f"harness {adm.harness} speaks {HARNESS_DIALECT[adm.harness]}; no cell of "
@@ -401,8 +406,8 @@ class SessionService:
             # ridden onto a cell that cannot.
             # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
             candidates = [r for r in adm.role.rails
-                          if self.tier_models(r, adm.tier) is None
-                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier))]
+                          if self.tier_models(r, adm.tier, self._axis(adm)) is None
+                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier, self._axis(adm)))]
             if not candidates:
                 return self._defer(adm, "role-rail-denied", f"no rail allowed for role {adm.role.name} serves harness {adm.harness}")
         else:
@@ -438,7 +443,7 @@ class SessionService:
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
                   if any(self._for_cell(adm, r, m).harness not in struck_harnesses
-                         for m in (self.tier_models(r, adm.tier) or ()))],
+                         for m in (self.tier_models(r, adm.tier, self._axis(adm)) or ()))],
             struck_models, struck_cells, now)
         promoted: dict[str, str] = {}
         answer_choice: dict | None = None
@@ -451,7 +456,7 @@ class SessionService:
                      choice["reason"], choice["detail"])
         for rail in candidates:
             rp = self.policy.rails[rail]
-            models = self.tier_models(rail, adm.tier)
+            models = self.tier_models(rail, adm.tier, self._axis(adm))
             if models is None:
                 # ⚖ GW-SESSIONS-ADMIT: no derivation for the rail = held, the walk moves to the next rail
                 log.info("session: rail %s has no tier derivation — held for %ds", rail, self.policy.defer_retry_s)
@@ -462,7 +467,7 @@ class SessionService:
                 log.info("session: rail %s has no model for tier %s — skipped", rail, adm.tier)
                 continue
             if strongest:
-                models = self.strongest_first(rail, adm.tier, models)
+                models = self.strongest_first(rail, adm.tier, models, self._axis(adm))
             if rail in promoted:
                 models = [promoted[rail]] + [m for m in models if m != promoted[rail]]
             if first := self.policy.stopgap_first_model.get(adm.caller or ""):
@@ -629,8 +634,8 @@ class SessionService:
         pair = None
         for i, a in enumerate(candidates):
             for b in candidates[i + 1:]:
-                for ma in self.tier_models(a, adm.tier) or ():
-                    for mb in self.tier_models(b, adm.tier) or ():
+                for ma in self.tier_models(a, adm.tier, self._axis(adm)) or ():
+                    for mb in self.tier_models(b, adm.tier, self._axis(adm)) or ():
                         if same_model(ma, mb):
                             pair = (a, ma, b, mb)
                             break
