@@ -326,7 +326,10 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    (finding C: never leave "which branch" to the model). The launcher **pre-flight** (FU-042) refuses
    to dispatch when the issue already has an open agent PR, when a worker pod is already Running in
    the project, or when the session key has <30 min of real life — a refusal means fix the state
-   (resume the PR / wait / re-mint), not retry. Distinct from a refusal: a **capacity deferral**
+   (resume the PR / wait / re-mint), not retry. The same holds for `PREFLIGHT REFUSED: gateway
+   held` (exit 3; [GW-SESSIONS-RETRY](../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)):
+   a live session already rides this (task, round), so the ride is healthy — wait for it, and
+   never mark the item blocked or relaunch. Distinct from a refusal: a **capacity deferral**
    (FU-088) — every subscription launcher (this one, the reviewer, claude-tier workers) probes
    `agents/subscription-latch.sh` pre-spawn and exits 0 with a `deferred — subscription
    rate-limited` line when the egress proxy reports a 429 latch, window utilization past its
@@ -354,7 +357,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > an **Argo Events** webhook → Sensor → the `review` WorkflowTemplate → `reviewer-session.sh <repo>
 > <pr>`, near-instant instead of the old ≤5-min poll (`agents/coordinator/{review-argo,reflexes-argo}.yaml`);
 > the **review reflex** is now a per-stack `*/15` `review-<stack>` Argo **CronWorkflow BACKSTOP**
-> (AgentStack Composition; the global `review-reflex` CronWorkflow is suspended). GitHub auto-merge completes it.
+> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today `idp`). GitHub auto-merge completes it.
 > So in the normal path you do **not** run
 > steps 6–7 by hand — you WATCH the reflexes work and only step in for the exception plays (conflict →
 > close + re-dispatch fresh; changes-requested → next round; round-limit / flip-flop / stale-red →

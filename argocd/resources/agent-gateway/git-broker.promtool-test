@@ -1,0 +1,98 @@
+# Behaviour fixture for the git-broker alerts (git-broker-prometheusrule.yaml beside this file) — #5039.
+#   devbox run prometheus-rules-lint
+# LABELS follow the real scrape set of the gateway's series (container, endpoint, instance, job, namespace, pod,
+# service) plus route / outcome on git_broker_requests_total.
+rule_files:
+  - git-broker.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  # ══ Absent: up==1 present → silent; series gone → fires after 5 m ═══════════════════════════════════
+  - interval: 1m
+    name: A1 absent — a scraped broker is silent
+    input_series:
+      - series: 'up{job="git-broker",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GitBrokerAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: A2 absent — a broker gone from the scrape fires after 5 m
+    input_series:
+      - series: 'up{job="git-broker",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "1x5 0x25"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: GitBrokerAbsent
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: GitBrokerAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: now
+            exp_annotations:
+              summary: 'No git-broker pod is being scraped as up'
+              description: 'Prometheus has no up{job="git-broker"} == 1 series for 5 minutes: no git broker answers /git-token or /loop-git-token (callers still on the old proxy are unaffected until part 3 of #5025 moves them). Check: (1) kubectl -n agent-egress get pods -l app=git-broker and describe the pods; (2) kubectl -n agent-egress logs deploy/git-broker; (3) the git-broker ServiceMonitor and Service exist in agent-egress.'
+  # ══ TokenAbsent: a 404 on a route fires for that route; served-only traffic is silent ═══════════════
+  - interval: 1m
+    name: T1 token-absent — a 404 on git-token fires for that route only
+    input_series:
+      - series: 'git_broker_requests_total{job="git-broker",route="git-token",outcome="absent",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0x5 1x25"
+      - series: 'git_broker_requests_total{job="git-broker",route="loop-git-token",outcome="absent",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0x30"
+      - series: 'git_broker_requests_total{job="git-broker",route="git-token",outcome="served",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0+5x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GitBrokerTokenAbsent
+        exp_alerts:
+          - exp_labels:
+              route: git-token
+              severity: warning
+              triage: now
+            exp_annotations:
+              summary: 'The git broker answered 404 (no token) on route git-token'
+              description: 'Callers of route git-token were answered 404: no token. Check, in order: (1) the broker log line "404 absent (<Secret>: <reason>)" (kubectl -n agent-egress logs deploy/git-broker | grep "404 absent"); (2) whether that Secret exists in agent-coordinator with its homelab.teststuff.net/agent-git-token or loop-git-token label; (3) whether the Role git-broker-tokens (argocd/resources/agent-gateway/git-broker-rbac.yaml) lists its name.'
+  - interval: 1m
+    name: T2 token-absent — served traffic alone is silent
+    input_series:
+      - series: 'git_broker_requests_total{job="git-broker",route="git-token",outcome="served",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0+5x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GitBrokerTokenAbsent
+        exp_alerts: []
+  # ══ Blips: >5 transient answers in 10 m held 5 m fires; a trickle of 3 is silent ═══════════════════
+  - interval: 1m
+    name: B1 blips — a burst of transient answers fires
+    input_series:
+      - series: 'git_broker_requests_total{job="git-broker",route="git-token",outcome="transient",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0+2x30"
+      - series: 'git_broker_requests_total{job="git-broker",route="loop-git-token",outcome="review-transient",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0+1x30"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GitBrokerBlips
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GitBrokerBlips
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: now
+            exp_annotations:
+              summary: 'The git broker could not serve more than 5 requests in 10 minutes (transient answers)'
+              description: 'git_broker_requests_total counts more than 5 transient or review-transient answers in 10 minutes: callers were told to retry. Check: (1) kubectl -n agent-egress logs deploy/git-broker for the transient lines and what each names; (2) whether the broker pods are Ready and not restarting; (3) the broker contract gateway/specs/endpoints/git-broker.md.'
+  - interval: 1m
+    name: B2 blips — three transient answers in the window stay silent
+    input_series:
+      - series: 'git_broker_requests_total{job="git-broker",route="git-token",outcome="transient",container="git-broker",endpoint="http",instance="10.244.7.40:8080",namespace="agent-egress",pod="git-broker-5d8f7c9b6-x2k4q",service="git-broker"}'
+        values: "0x5 3x25"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GitBrokerBlips
+        exp_alerts: []

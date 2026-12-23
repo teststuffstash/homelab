@@ -1,0 +1,43 @@
+# The git broker's alerts (#5039). Behaviour fixture: git-broker.promtool-{rules,test} beside this file
+# (hand copy of the group below, drift-pinned by `devbox run prometheus-rules-lint`). Texts state the symptom
+# and what to check, never a cause.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: git-broker
+  namespace: agent-egress
+  labels:
+    app: git-broker
+spec:
+  groups:
+    - name: git-broker
+      rules:
+        - alert: GitBrokerAbsent
+          expr: |
+            absent(up{job="git-broker"} == 1)
+          for: 5m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: No git-broker pod is being scraped as up
+            description: 'Prometheus has no up{job="git-broker"} == 1 series for 5 minutes: no git broker answers /git-token or /loop-git-token (callers still on the old proxy are unaffected until part 3 of #5025 moves them). Check: (1) kubectl -n agent-egress get pods -l app=git-broker and describe the pods; (2) kubectl -n agent-egress logs deploy/git-broker; (3) the git-broker ServiceMonitor and Service exist in agent-egress.'
+        - alert: GitBrokerTokenAbsent
+          expr: |
+            sum by (route) (increase(git_broker_requests_total{outcome="absent"}[15m])) > 0
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: The git broker answered 404 (no token) on route {{ $labels.route }}
+            description: 'Callers of route {{ $labels.route }} were answered 404: no token. Check, in order: (1) the broker log line "404 absent (<Secret>: <reason>)" (kubectl -n agent-egress logs deploy/git-broker | grep "404 absent"); (2) whether that Secret exists in agent-coordinator with its homelab.teststuff.net/agent-git-token or loop-git-token label; (3) whether the Role git-broker-tokens (argocd/resources/agent-gateway/git-broker-rbac.yaml) lists its name.'
+        - alert: GitBrokerBlips
+          expr: |
+            sum(increase(git_broker_requests_total{outcome=~"transient|review-transient"}[10m])) > 5
+          for: 5m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: The git broker could not serve more than 5 requests in 10 minutes (transient answers)
+            description: 'git_broker_requests_total counts more than 5 transient or review-transient answers in 10 minutes: callers were told to retry. Check: (1) kubectl -n agent-egress logs deploy/git-broker for the transient lines and what each names; (2) whether the broker pods are Ready and not restarting; (3) the broker contract gateway/specs/endpoints/git-broker.md.'

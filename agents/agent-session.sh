@@ -318,58 +318,20 @@ if [ -n "${GW_SESSIONS:-}" ]; then
     issue-[0-9]*|pr-[0-9]*) GW_POD="agent-${PROJECT}-${TASK//[^a-z0-9]/-}-r${ROUND}";;
     *) GW_POD="agent-${PROJECT}-$(date -u +%H%M%S)";;
   esac
-  # The same-key gate's pod half (LAUNCH-ADMIT-LAUNCHER "A live same-key holder", homelab#3713),
-  # BEFORE the request: a re-admission of the same (stack, task, round, attempt, bind) supersedes
-  # the active session (GW-SESSIONS-RETRY), so a relaunch over a live ride would cut that ride's
-  # env pull and then refuse at the atomic pod gate below — both rides lost. A live pod of this
-  # (task, round) is reported and the launch exits 0: no request, no release. Terminal → the request
-  # goes out (the atomic gate reaps it at create); absent or unreadable → the session-list half
-  # below decides. Only a
-  # (task, round)-named launch has a key; a clock-named one reads nothing.
-  case "$TASK" in issue-[0-9]*|pr-[0-9]*)
-    _gw_holder=""
-    # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
-    _gw_holder="$("$KUBECTL" $KUBE -n "$PROJECT" get pod "$GW_POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _gw_holder=""
-    case "$_gw_holder" in
-      ""|Succeeded|Failed) ;;
-      *) echo "→ already riding — pod ${PROJECT}/${GW_POD} (${_gw_holder})" >&2; exit 0;;
-    esac
-    # The session-list half (the island's same_key.py, SESSION_GRACE_S = 300): with no pod of the
-    # key (absent or unreadable), a gateway session of this (stack, task, round, attempt, bind)
-    # admitted under 300 s ago is a launch that has not reached its pod create yet — a relaunch in
-    # that admit-to-create window would supersede it (homelab#4142 r1). Reported, exit 0, no
-    # request. Older than 300 s with no pod is a leak, and the request goes out. A list read that
-    # fails (curl error, non-200, a body that does not parse) names no holder: fail-open, as above.
-    if [ -z "$_gw_holder" ]; then
-      _gw_lsf="$(mktemp)"; _gw_lhttp=""; _gw_lhit=""
-      _gw_lhttp="$(curl -sS --max-time 10 -o "$_gw_lsf" -w '%{http_code}' -H @<(gw_auth_header) \
-          -X GET "${GW_URL}/sessions?task=${TASK}" 2>/dev/null)" || _gw_lhttp="000"
-      if [ "$_gw_lhttp" = "200" ]; then
-        _gw_lhit="$(jq -r --arg task "$TASK" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-            --arg ns "$PROJECT" --arg pod "$GW_POD" --arg stack "$_gw_stack" --argjson now "$(date -u +%s)" '
-          first(.sessions[]? | objects
-            | select(.state == "active" and .stack == $stack and .task == $task
-                     and .round == $round and .attempt == $attempt and (.id | type) == "string"
-                     and .bind == {namespace: $ns, serviceaccount: "agentstack-worker", pod: $pod})
-            | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
-               | ($now - $c) | floor) as $age
-            | select($age < 300)
-            | "\(.id) \($age)")' "$_gw_lsf" 2>/dev/null)" || _gw_lhit=""
-      fi
-      rm -f "$_gw_lsf"
-      if [ -n "$_gw_lhit" ]; then
-        echo "→ already riding — session ${_gw_lhit%% *} (admitted ${_gw_lhit##* }s ago)" >&2; exit 0
-      fi
-    fi
-  ;; esac
   # harness only when --harness was EXPLICIT (it narrows the walk to its dialect); rail only from
-  # the operator knob (an override the gateway logs). Defer and fail-closed are the router-defer
+  # the operator knob (an override the gateway logs). Every other defer and fail-closed is the router-defer
   # exit (stderr line, exit 1): the dispatcher's requeue path is unchanged, and an unusable
   # dispatch was released by the helper before it returned.
   _gw_rc=0
   gw_admit --stack "$_gw_stack" --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
       --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness "${HARNESS_SET:+$HARNESS}" --rail "${AGENT_GATEWAY_RAIL:-}" \
       --canary "${AGENT_GATEWAY_CANARY:-}" --bind "${PROJECT}/agentstack-worker/${GW_POD}" || _gw_rc=$?
+  if [ "$_gw_rc" = 3 ]; then
+    case "${GW_DEFER_REASON:-}" in "gateway-http 409:"*)
+      echo "PREFLIGHT REFUSED: gateway held — (task=${TASK}, round=${ROUND}) is owned by a live session; resume/wait, don't fork (workflow.md idempotency key)." >&2
+      exit 3;;
+    esac
+  fi
   case "$_gw_rc" in 0) ;; 2) _gw_fallback 2; exit 2;; 3) _gw_fallback 3; exit 1;; *) exit 1;; esac
   # An exit releases the session unless this launch's pod may still be riding (operator ruling,
   # homelab#3895). Before the pod create is sent (GW_POD_SENT empty): release, no pod read — no
@@ -3907,10 +3869,14 @@ if [ -n "$RUN_CMD" ]; then
     #     itself, a harness-scoped strike: the walk moves to another harness, not another model;
     #     anything else → unknown, its own class riding as `subclass` — `oom` → unknown/oom); a tasked ride that did not strike → clean (a CHANGES_REQUESTED round is not a
     #     strike — rounds are the scan's), and so does a worker's deliberate stop (clean/worker-stop-report);
-    #   • an AD-HOC ride → clean when agent-finalize's stats line says `exit_status: clean` or its pod
-    #     Succeeded, else NOTHING: its task key is shared by every ad-hoc ride, and a strike there would
-    #     exclude cells for all of them. (The stats line first: right after the log follow returns the
-    #     pod can still read Running — the 2026-10-17 canary's clean ride reported nothing.)
+    #   • an AD-HOC ride → clean when agent-finalize's stats line says `exit_status: clean`, else
+    #     NOTHING: its task key is shared by every ad-hoc ride, and a strike there would exclude cells
+    #     for all of them. The pod phase is no witness (Succeeded whenever finalize exits 0, whatever
+    #     the harness did; homelab#5053), so no stats line = no report.
+    #   • EXCEPT an ENTRY CANARY (AGENT_GATEWAY_CANARY set; its key canary-<cell> is its own): a
+    #     non-clean stats line reports the class the tasked mapping gives it (failed / ci-failed / empty
+    #     error_class → unknown; quota → harness-gave-up; a vocabulary member → itself), so the cell
+    #     is struck. No automatic re-admission, no AGENT_STRIKE comment; no stats line → no verdict.
     # On a counted strike (the outcome answer's `strike`) with salvage = none, the launcher re-enters
     # itself with the SAME argv (same --round: an infra failure consumes no round) and attempt + 1 —
     # at most AGENT_GATEWAY_AUTO_ATTEMPTS (2) automatic re-admissions; the gateway's walk excludes the
@@ -3939,11 +3905,22 @@ if [ -n "$RUN_CMD" ]; then
           GW_OUTCOME="clean"
         fi
       else
-        if [ "$(printf '%s' "${STATS:-}" | jq -r '.exit_status // ""' 2>/dev/null || true)" = "clean" ]; then
+        _gw_xs="$(printf '%s' "${STATS:-}" | jq -r '.exit_status // ""' 2>/dev/null || true)"
+        if [ "$_gw_xs" = "clean" ]; then
           GW_OUTCOME="clean"
-        else
-          _gw_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-          [ "$_gw_phase" != "Succeeded" ] || GW_OUTCOME="clean"
+        elif [ -n "$_gw_xs" ] && [ -n "${AGENT_GATEWAY_CANARY:-}" ]; then
+          # an ENTRY canary has its own task key (canary-<cell>), so its failure may strike: the
+          # class is the tasked-ride mapping of the same stats line (homelab#5053)
+          ERR_CLASS="$(printf '%s' "${STATS:-}" | jq -r '
+            (.error_class // "") as $e
+            | if ((.exit_status // "") == "failed" or (.exit_status // "") == "ci-failed") then "unknown"
+              elif $e == "" then "unknown" else $e end' 2>/dev/null || echo unknown)"
+          case "${ERR_CLASS:-unknown}" in
+            harness-death|harness-fault|auth-storm|timeout|provider-5xx|no-pr|unknown|turn-cap|tool-loop) GW_OUTCOME="${ERR_CLASS:-unknown}";;
+            quota) GW_OUTCOME="harness-gave-up";;
+            worker-stop-report) GW_OUTCOME="clean";;
+            *) GW_OUTCOME="unknown";;
+          esac
         fi
       fi
       if [ -n "$GW_OUTCOME" ]; then
