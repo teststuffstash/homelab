@@ -136,6 +136,9 @@ Next (in order):
      (run \`tofu -chdir=tofu/github fmt\` if the spacing needs tidying)
   2. Apply OUTSIDE the jail (admin-PAT wallet):   devbox run github-tofu apply
      → creates/adopts the repo and its rulesets.
+     ⚠ A NEW repo needs two applies with step 3 between them: the rulesets name homelab-merge (and, with
+       restrict_workflow_pushes, homelab-renovate) as bypass actors, and GitHub refuses an App that is not
+       installed on the repo ("Actor … must be part of the ruleset source", 422 — idp stack, 2026-12-23).
      ⚠ Known 422 on CREATING a --private repo: the org disallows private-repo forking, so the
        provider's create-time PATCH fails ("This organization does not allow private repository
        forking") AFTER the repo is already fully created+configured — and leaves the resource
