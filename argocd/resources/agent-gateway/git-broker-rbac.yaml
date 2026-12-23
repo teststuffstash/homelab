@@ -1,7 +1,7 @@
 # The git broker's two grants (ADR-139 step 1, #5039); a file of its own, apart from rbac.yaml.
-# (1) get on exactly 21 named Secrets in agent-coordinator — RBAC cannot select by label, so names are the
+# (1) get on exactly the named Secrets in agent-coordinator — RBAC cannot select by label, so names are the
 # narrowest it offers; the broker's own label check is the second belt. A token Secret this list lacks shows as
-# a 404 that GitBrokerTokenAbsent reports. agent-coordinator also holds agents-github-app and coordinator-claude:
+# a 404 that GitBrokerTokenAbsent reports; agents-registration-lint checks every stack's four. agent-coordinator also holds agents-github-app and coordinator-claude:
 # the broker can read neither.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -16,6 +16,7 @@ rules:
       - agent-git-agent-runtime
       - agent-git-circles
       - agent-git-homelab
+      - agent-git-idp-system
       - agent-git-openrouter-operator
       - agent-git-oracle-fleet
       - agent-git-oracle-iac
@@ -23,14 +24,17 @@ rules:
       - agent-git-sleep-tracking
       - agent-git-snore-recorder
       - loop-git-circles
+      - loop-git-idp
       - loop-git-oracle
       - loop-git-platform
       - loop-git-sleep
       - loop-reviewer-git-circles
+      - loop-reviewer-git-idp
       - loop-reviewer-git-oracle
       - loop-reviewer-git-platform
       - loop-reviewer-git-sleep
       - loop-intake-git-circles
+      - loop-intake-git-idp
       - loop-intake-git-oracle
       - loop-intake-git-platform
       - loop-intake-git-sleep
