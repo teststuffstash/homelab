@@ -1,0 +1,6 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions {"stack":"platform","role":"worker","task":"issue-42","round":1,"bind":{"namespace":"homelab","serviceaccount":"agentstack-worker","pod":"agent-homelab-issue-42-r1"}}
+OUT → gateway(sessions): dispatch claude/sonnet [rail=anthropic,harness=claude,session=s-ride-1,context_tokens=null] (task=issue-42, round=1) — bound to homelab/agentstack-worker pod agent-homelab-issue-42-r1; the pod pulls env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT rc=0
+OUT GW_SESSION_ID='s-ride-1' GW_HARNESS='claude' GW_WIRE_MODEL='sonnet' GW_PULL_PRELUDE set: yes
+OUT GW_DEFER_REASON='' GW_RETRY_AFTER=''
+RC 0

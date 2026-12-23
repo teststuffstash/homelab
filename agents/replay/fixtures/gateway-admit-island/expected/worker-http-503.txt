@@ -1,0 +1,9 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions {"stack":"platform","role":"worker","task":"issue-42","round":1,"bind":{"namespace":"homelab","serviceaccount":"agentstack-worker","pod":"agent-homelab-issue-42-r1"}}
+CALL curl PUT http://pushgateway.test/metrics/job/launch_island_member/member/admit/stack/platform/role/worker
+CALL curl PUT http://pushgateway.test/metrics/job/launch_island_member/member/admit-shadow/stack/platform/role/worker
+OUT rc=3
+OUT GW_SESSION_ID='' GW_HARNESS='' GW_WIRE_MODEL='' GW_PULL_PRELUDE set: no
+OUT GW_DEFER_REASON='gateway-http 503: {"error":"store"}' GW_RETRY_AFTER='?'
+ERR → gateway(sessions): defer — [gateway-http 503: {"error":"store"}] retry_after=?s — FAIL CLOSED at http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions, not dispatching (rc 3 — the caller decides the next path).
+ERR launch-shadow: admit stack=platform role=worker task=issue-42 result=match
+RC 0
