@@ -404,6 +404,12 @@ struck harness would ride. A strike is **counted** until a `clean` outcome on th
 or harness refutes it (it stays as history with `refuted_at` set); a bare 2xx refutes nothing. Not a
 round: a logic failure is the consumer's round counter's, never a class here.
 
+## held version
+
+A [version](#family-and-version) the vendor answered 404, not dispatched until the images' Claude Code changes
+([GW-MODEL-REFUSAL](endpoints/catalog-anthropic.md#gw-model-refusal)). Not a [cooldown](#cooldown), which ends at a time
+the vendor names, and not a [strike](#strike), which is one task's.
+
 ## cooldown
 
 A [cell](#cell) held after an upstream 429 until the reset the wire named — `retry-after`, then

@@ -15,6 +15,7 @@ import re
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from .store import iso
 from .tiers import ALIAS_PREFIX, ALIAS_VENDOR
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")  # a version is one number, or two joined by a dot
@@ -52,6 +53,55 @@ def named_version(family: str, asked: object) -> str | None:
     return prefix + (f"{m.group(1)}-{m.group(2)}" if m.group(2) else m.group(1))
 
 
+_CLI = re.compile(r"claude-cli/(\S+)")
+
+
+def cli_version(user_agent: str | None) -> str | None:
+    """GW-MODEL-REFUSAL: the Claude Code version a request's `User-Agent` names (`claude-cli/<version>`), else None."""
+    m = _CLI.match(user_agent or "")
+    return m.group(1) if m else None
+
+
+def _ended(hold: dict, seen: dict[str, float], now: float, ttl: float) -> bool:
+    """A hold ends when another Claude Code version was seen since it began and the refusing one's last request is `ttl` old."""
+    c = hold["cli_version"]
+    if not any(at > hold["since"] for k, at in seen.items() if k != c):
+        return False
+    last = seen.get(c, hold["since"]) if c is not None else hold["since"]
+    return now - last >= ttl
+
+
+def active_holds(store, now: float, ttl: float) -> dict[str, dict]:
+    """The versions held now, {version: {cli_version, since}}; the holds that ended are dropped from the store."""
+    holds = store.held_versions()
+    if not holds:
+        return {}
+    seen = store.cli_seen()
+    for v in [v for v, h in holds.items() if _ended(h, seen, now, ttl)]:
+        store.unhold_version(v)
+        del holds[v]
+    return holds
+
+
+def dispatch_version(versions: list[tuple[str, str]], holds: dict[str, dict]) -> str | None:
+    """The newest version that is not held; None when every one is (the bare alias)."""
+    return next((i for i, _ in versions if i not in holds), None)
+
+
+def observe(store, row, ran: str, status: int, cli: str | None, now: float, ttl: float) -> None:
+    """One relayed answer on the session's family that names version `ran`: a 2xx rescues the ride and ends a hold
+    the same Claude Code made; a 404 on the dispatched version holds it."""
+    if 200 <= status < 300:
+        store.set_refused_ok(row.id)
+        h = store.held_versions().get(ran)
+        if h is not None and cli is not None and h["cli_version"] == cli:
+            store.unhold_version(ran)
+    elif status == 404 and row.version == ran:
+        store.set_refused(row.id, now)
+        active_holds(store, now, ttl)  # an ended hold on it is gone before this one is placed
+        store.hold_version(ran, cli, now)
+
+
 def families(policy) -> list[str]:
     """The policy ids a list of `rails.anthropic.models` names, sorted."""
     rail = policy.rails.get("anthropic")
@@ -77,11 +127,14 @@ def not_run(store, policy) -> dict[str, list[dict]]:
 def view(svc) -> dict:
     td = svc.tier_derivation
     runs = not_run(svc.store, svc.policy)
+    holds = active_holds(svc.store, svc.clock(), svc.policy.session_ttl_s)
     rows = []
     for pid in families(svc.policy):
         vs = td.versions(pid) if td is not None else []
-        rows.append({"policy_id": pid, "dispatches": vs[0][0] if vs else pid[len(ALIAS_PREFIX):],
-                     "versions": [{"id": i, "aa_id": a} for i, a in vs], "not_run": runs.get(pid, [])})
+        rows.append({"policy_id": pid, "dispatches": dispatch_version(vs, holds) or pid[len(ALIAS_PREFIX):],
+                     "versions": [{"id": i, "aa_id": a, "held": ({"cli_version": holds[i]["cli_version"], "since": iso(holds[i]["since"])}
+                                                                 if i in holds else None)} for i, a in vs],
+                     "not_run": runs.get(pid, [])})
     return {"families": rows}
 
 

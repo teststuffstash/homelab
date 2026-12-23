@@ -2219,7 +2219,7 @@ failed-over ride strikes each provider it tried, one per cell. ⚖ A 429 writes
 this task. ⚖ A consumer's non-`clean` outcome after a session's LAST relayed upstream answer was a 429
 is stored (`GET` shows it) and counts **no** strike: the gateway owns that transport fact first-hand,
 and the 429 already latched or cooled the cell — a capacity death is no verdict on the model, cell or
-harness. A judge's outcome (`wrong-verdict`) is on the verdict, not the ride, and still counts; a canary
+harness. ⚖ So too for a refused model version ([GW-MODEL-REFUSAL](catalog-anthropic.md#gw-model-refusal)): a consumer's non-`clean` outcome on a session whose dispatched version was answered 404, and which got no 2xx on its family, is stored and counts **no** strike. The version is held already, and a strike would fall on the whole family for the task. A judge's outcome (`wrong-verdict`) is on the verdict, not the ride, and still counts; a canary
 ride keeps its task strike by [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s ruling
 (2026-10-22: the 429 withholds the cell's verdict only). ⚖ A pod that hung up (`client-closed`) writes none either: why it hung up is the
 consumer's to say (unverified — no row). **A clean outcome refutes** the task's counted strikes on the same cell
@@ -2318,6 +2318,15 @@ task's counted strikes afterwards; `outcome?` = the class `GET /sessions/{id}` s
 | a 429 followed by a 2xx is no capacity death ⚖ | policy-default · upstream-429 | upstream-429, then upstream-ok on the same session, then the consumer reports unknown | {opencode, opencode-go/deepseek-v4.1-flash, opencode, unknown, model, outcome} | unknown | {class="unknown",source="outcome"} 1 |
 | a judge's wrong-verdict after a relayed 429 still strikes ⚖ | policy-default · upstream-429 | upstream-429, then the judge reports wrong-verdict | {opencode, opencode-go/deepseek-v4.1-flash, opencode, wrong-verdict, model, outcome} | wrong-verdict | {class="wrong-verdict",source="outcome"} 1 |
 | two reporters on one 429'd session: the consumer's unknown strikes nothing, the judge's wrong-verdict counts ⚖ | policy-default · upstream-429 | upstream-429, then the consumer reports unknown, then the judge reports wrong-verdict | {opencode, opencode-go/deepseek-v4.1-flash, opencode, wrong-verdict, model, outcome} | wrong-verdict | {class="wrong-verdict",source="outcome"} 1 · {class="unknown",source="outcome"} 0 |
+
+#### After a refused model version
+
+Legend: the session is a `reviewer`'s with harness `claude` on rail `anthropic`, model `claude/sonnet`, dispatched on `claude-sonnet-5-6` (the benched set holds sonnet 5.5 and 5.6); `sequence` as in [After a relayed 429](#after-a-relayed-429), each request as `<body model> → <status>`; `strikes?`, `outcome?`, `series?` as there.
+
+| description | world | sequence | strikes? | outcome? | series? |
+|---|---|---|---|---|---|
+| a ride that died on a refused version strikes nothing ⚖ | policy-default · upstream-404 | claude-sonnet-5-6 → 404, then the consumer reports harness-death | none | harness-death | {class="harness-death",source="outcome"} 0 |
+| a harness that went on with another version is judged as any ride ⚖ | policy-default · upstream-404 | claude-sonnet-5-6 → 404, claude-sonnet-5-5 → 200, then the consumer reports harness-death | {anthropic, claude/sonnet, claude, harness-death, model, outcome} | harness-death | {class="harness-death",source="outcome"} 1 |
 
 #### Refutation
 
