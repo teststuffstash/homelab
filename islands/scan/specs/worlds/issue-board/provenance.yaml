@@ -45,4 +45,39 @@ reads:
     auth: "token"
     recorded_at: "2026-12-10T20:00:31Z"
     recorder_commit: "409b7785c2da48da855ab61f831ee0dd2ad62eaa"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3887/comments?per_page=100"]
+    file: "api.issues.3887.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:09Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3887/events?per_page=100"]
+    file: "api.issues.3887.events@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:10Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "merged", "--base", "goal/4944-scan-pass", "--limit", "100", "--json", "number,body,baseRefName,headRefName,mergedAt"]
+    file: "pr-list.merged.goal.4944-scan-pass.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:11Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
+  - argv: ["api", "repos/teststuffstash/homelab/git/matching-refs/heads/fix/issue-3887-"]
+    file: "api.git.matching-refs.heads.fix.issue-3887-.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:11Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
+  - argv: ["api", "repos/teststuffstash/homelab/git/matching-refs/heads/fix/issue-3448-"]
+    file: "api.git.matching-refs.heads.fix.issue-3448-.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:11Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
+  - argv: ["api", "repos/teststuffstash/homelab/git/matching-refs/heads/fix/issue-4473-"]
+    file: "api.git.matching-refs.heads.fix.issue-4473-.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:12Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
+  - argv: ["api", "repos/teststuffstash/homelab/compare/goal/4944-scan-pass...fix/issue-4473-store-outage-cache"]
+    file: "api.compare.goal.4944-scan-pass...fix.issue-4473-store-outage-cache.json"
+    auth: "token"
+    recorded_at: "2026-12-23T04:02:13Z"
+    recorder_commit: "db2efab1d277bd819065fd9eb5b8f90a6d76521f"
 writes:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 ITEM = re.compile(r"(issue|PR) #([0-9]+)")
-SPAWN = re.compile(r"spawn (\S+) (\S+)(?: (?:bump-class|assembly|assembly-ci-red)=\S+)?$")
+SPAWN = re.compile(r"spawn (\S+) (\S+)(?: (?:bump-class|assembly|assembly-ci-red|work-branch)=\S+)?$")
 PASS_LINE = re.compile(r"(hold|report) (.*)")
 
 # An old line is recognised by its start (never by a text inside an item's title): (start pattern, kind).
