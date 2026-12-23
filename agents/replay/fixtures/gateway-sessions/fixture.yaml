@@ -1,9 +1,9 @@
 # gateway-sessions — FU-270 / UC-1: the launcher's admission through the agent-gateway's
 # POST /sessions (gateway/specs/endpoints/sessions.md), as one decision table.
 #
-# THE CONTRACT. `AGENT_GATEWAY=sessions` is an opt-in env knob, honoured for the PLATFORM stack
-# only. Unset → the block does nothing (no request, every GW_* empty — the /route path runs
-# unchanged). Set on another stack → one loud line, no request. Set on platform → ONE request,
+# THE CONTRACT. `AGENT_GATEWAY=sessions` is an opt-in env knob, honoured for the stacks in the
+# /sessions set (agents/gateway-admit.sh). Unset → the block does nothing (no request, every GW_* empty — the /route path runs
+# unchanged). Set on a stack outside the set (or an unresolved one) → one loud line, no request. Set on platform → ONE request,
 # `{stack: platform, role: worker, task, round}` + `harness` only when --harness was explicit +
 # `rail` only from AGENT_GATEWAY_RAIL; an explicit --model or a non-integer round refuses before
 # any request (exit 2), and so does an interactive ride (no --run / --recipe: nothing would pull).
