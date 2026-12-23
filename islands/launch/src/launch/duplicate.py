@@ -43,6 +43,11 @@ def strongly_links(body: Any, issue: int) -> bool:
     return re.search(rf"(?i)\b(?:implements|close[sd]?|fix(?:e[sd])?|resolve[sd]?):? #{issue}\b", body) is not None
 
 
+def _is_pr_number(n: Any) -> bool:
+    """A PR the launcher can name has a `number` that is a whole number of 1 or more (not a JSON `true`)."""
+    return isinstance(n, int) and not isinstance(n, bool) and n >= 1
+
+
 def _deferral(call: str) -> Deferral:
     return Deferral(
         0,
@@ -53,7 +58,13 @@ def _deferral(call: str) -> Deferral:
 
 def read_open_prs(repo: str, read: Read) -> tuple[list[Any], str | None]:
     """Every page of the open-PR list, and `None`; or what was read so far and the failed call's text."""
-    prs: list[Any] = []
+    pairs, failed = read_open_pr_pages(repo, read)
+    return [pr for pr, _call in pairs], failed
+
+
+def read_open_pr_pages(repo: str, read: Read) -> tuple[list[tuple[Any, str]], str | None]:
+    """`read_open_prs`, each PR paired with the call of the page that holds it."""
+    prs: list[tuple[Any, str]] = []
     page = 1
     while True:
         call = open_prs_call(repo, page)
@@ -63,18 +74,18 @@ def read_open_prs(repo: str, read: Read) -> tuple[list[Any], str | None]:
             return prs, call
         if not isinstance(answer, list):
             return prs, call
-        prs.extend(answer)
+        prs.extend((item, call) for item in answer)
         if len(answer) != PAGE:
             return prs, None
         page += 1
 
 
 def check_duplicate(repo: str, issue: int, work_branch: str, read: Read) -> Clear | Refusal | Deferral:
-    prs, failed = read_open_prs(repo, read)
+    prs, failed = read_open_pr_pages(repo, read)
     if failed is not None:
         return _deferral(failed)
 
-    linked = [p for p in prs if isinstance(p, dict) and strongly_links(p.get("body"), issue)]
+    linked = [(p, c) for p, c in prs if isinstance(p, dict) and strongly_links(p.get("body"), issue)]
     if len(linked) > 1:
         return Refusal(
             3,
@@ -82,8 +93,10 @@ def check_duplicate(repo: str, issue: int, work_branch: str, read: Read) -> Clea
         )
     if not linked:
         return Clear(None)
-    pr = linked[0]["number"]
-    head = linked[0]["head"]["ref"]
+    found, page_call = linked[0]
+    pr, head = found.get("number"), (found["head"].get("ref") if isinstance(found.get("head"), dict) else None)
+    if not _is_pr_number(pr) or not isinstance(head, str):
+        return _deferral(page_call)
     if work_branch == "":
         return Refusal(
             3,
