@@ -4,9 +4,9 @@
 # the ADOPTER).
 #
 # THE CONTRACT (the block's header in agents/coordinator-session.sh is the one home):
-#   1. The gate: a STACK in the /sessions set (agents/gateway-admit.sh: platform, oracle) AND a headless claude session (RUN_CMD set) AND not a --launch pod.
+#   1. The gate: a STACK in the /sessions set (agents/gateway-admit.sh) AND a headless claude session (RUN_CMD set) AND not a --launch pod.
 #      A stack outside the set, an interactive pod or a launch pod renders no gateway function and keeps
-#      today's runner verbatim (the circles / launch / interactive rows); the request carries the stack's own name (oracle row).
+#      today's runner verbatim (the unresolved-stack / launch / interactive rows); the request carries the stack's own name (oracle, circles and sleep rows).
 #   2. In the pod, unbound: POST /sessions as role coordinator, NO harness (the walk follows the
 #      role's rails; this pod runs claude or codex), task = the pod name, tier heavy for a
 #      goal-decompose item (else the role's). dispatch on a claude cell → claude runs with the
