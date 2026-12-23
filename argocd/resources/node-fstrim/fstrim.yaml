@@ -58,6 +58,12 @@
 # node means preemption of a lower-priority pod instead. The cordon case is unchanged: the
 # `operator: Exists` toleration also tolerates node.kubernetes.io/unschedulable, so a cordoned
 # node still takes the pod (and the control-plane taint on cp-01).
+#
+# CPU REQUEST = 1m, on purpose. With this priority, a request is what the pod may take from others on a
+# full node: at 50m the 15-minute guard preempted the agent loop's running scans on wk-02 (three in 45
+# minutes on 2026-12-22, `Preempted by pod … on node wk-02`). The trim container's measured peak
+# over 7 days is 0.6m (the guard ends too soon to be sampled), and there is no CPU limit, so either
+# still uses whatever is idle.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -250,7 +256,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -309,7 +315,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -368,7 +374,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -427,7 +433,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -484,7 +490,7 @@ spec:
                 # Same /var hostPath as the floor job — EPHEMERAL is where the reclaimed blocks live.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -532,7 +538,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -580,7 +586,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -628,7 +634,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -680,7 +686,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -730,7 +736,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -781,7 +787,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
