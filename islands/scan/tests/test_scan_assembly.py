@@ -33,6 +33,7 @@ LIST = "pr-list.json"
 PULL = f"api.pulls.{N}.json"
 FILES = f"api.pulls.{N}.files@per_page=100&page=1.json"
 CHECKS = f"api.commits.{HEAD}.check-runs@per_page=100.json"
+STATUS = f"api.commits.{HEAD}.status.json"
 VIEW = f"pr-view-{N}.commits,reviews,statusCheckRollup.json"
 COMMENTS = f"api.issues.{N}.comments@per_page=100.json"
 LABELLED = 2  # a recorded open-list element that carries a label: the template of a label override
@@ -41,7 +42,8 @@ VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
 QUESTION = "Does an assembly pull request wake its Goal's checkpoint?"
 NAMES, ROWS = params(TABLES, QUESTION)
 DEBOUNCE = "Does an unchanged condition re-emit?"
-[(DEBOUNCE_HEADER, DEBOUNCE_ROWS)] = [(h, [r for r in rows if r[1] == WORLD]) for q, h, rows in TABLES if q == DEBOUNCE and h[0] == "description" and any(r[1] == WORLD for r in rows)]
+GOAL_ROWS = ("goal-", "due-")  # the rows of the (b) and (c) markers: tests/test_scan_goal_marker.py
+[(DEBOUNCE_HEADER, DEBOUNCE_ROWS)] = [(h, [r for r in rows if r[1] == WORLD and not r[0].removeprefix("⚖ ").startswith(GOAL_ROWS)]) for q, h, rows in TABLES if q == DEBOUNCE and h[0] == "description" and any(r[1] == WORLD for r in rows)]
 DEBOUNCE_PARAMS = [pytest.param(*r[1:], id=r[0]) for r in DEBOUNCE_ROWS]
 
 
@@ -63,9 +65,24 @@ def fingerprint(w: World, decision: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()[:12]
 
 
-def marker_comment(w: World, fp: str, at: str) -> None:
+def ci_fingerprint(w: World, decision: str = "REVIEW_REQUIRED") -> str:
+    """A's `ci-red` fingerprint as §SCAN-CLAUSE-DEBOUNCE defines it (every check with the time it started, the newest bot review), from the world's own answers."""
+    folded = [f"{r['name']}={'PENDING' if r['conclusion'] is None else r['conclusion'].upper()}@{r['started_at'] or ''}" for r in w.get(CHECKS, ("check_runs",))]
+    folded += [f"{x['context']}={x['state'].upper()}@{x['created_at']}" for x in w.get(STATUS, ("statuses",))]
+    verdict = max((r["submittedAt"] for r in w.get(VIEW, ("reviews",)) if (r["author"] or {}).get("login", "").startswith("homelab-reviewer")), default="")
+    state = f"head={HEAD}|review={decision}|checks={','.join(sorted(folded))}|verdict={verdict}"
+    return hashlib.sha256(state.encode()).hexdigest()[:12]
+
+
+def red(w: World) -> None:
+    """A's `ci` check run concluded `failure`, no check run in flight."""
+    ci = next(k for k, r in enumerate(w.get(CHECKS, ("check_runs",))) if r["name"] == "ci")
+    w.set(CHECKS, ("check_runs", ci, "conclusion"), "failure")
+
+
+def marker_comment(w: World, fp: str, at: str, clause: str = "assembly-cr") -> None:
     n = len(w.get(COMMENTS, ()))
-    w.add(COMMENTS, (), copy_of=0, changes={("body",): f"🤖 `state-fp:assembly-cr:{fp}` — a marker written after the recorded ones", ("created_at",): at, ("updated_at",): at})
+    w.add(COMMENTS, (), copy_of=0, changes={("body",): f"🤖 `state-fp:{clause}:{fp}` — a marker written after the recorded ones", ("created_at",): at, ("updated_at",): at})
     assert len(w.get(COMMENTS, ())) == n + 1
 
 
@@ -118,8 +135,17 @@ def test_the_assembly_entry(world, a_s_body, review_decision, checks, changed_fi
 
 
 def _debounce_world(state: str) -> tuple[World, str]:
-    """The world of a debounce row, and A's fingerprint."""
+    """The world of a debounce row, and the fingerprint its marker or its report line names."""
     w = World(WORLD)
+    if "REVIEW_REQUIRED and red" in state or "`⚖ assembly-ci-red-marker-equal`" in state:
+        derived(w, "REVIEW_REQUIRED")
+        red(w)
+        if state.startswith("A REVIEW_REQUIRED and red; a fourth comment") or "`⚖ assembly-ci-red-marker-equal`" in state:
+            marker_comment(w, ci_fingerprint(w), "2026-12-22T10:00:00Z", "assembly-ci-red")
+        if "one hour later" in state:
+            ci = next(k for k, r in enumerate(w.get(CHECKS, ("check_runs",))) if r["name"] == "ci")
+            w.set(CHECKS, ("check_runs", ci, "started_at"), "2026-11-12T18:45:32Z")
+        return w, ci_fingerprint(w)
     derived(w, "CHANGES_REQUESTED")
     fp = fingerprint(w, "CHANGES_REQUESTED")
     if state.startswith("A CHANGES_REQUESTED; a fourth comment"):
@@ -132,11 +158,11 @@ def _debounce_world(state: str) -> tuple[World, str]:
 
 @rule("SCAN-CLAUSE-DEBOUNCE")
 @pytest.mark.parametrize(", ".join(["world", "state_since_last_marker", "expected_expect"]), DEBOUNCE_PARAMS)
-def test_the_assembly_cr_debounce(tmp_path, world, state_since_last_marker, expected_expect):
+def test_the_assembly_debounce(tmp_path, world, state_since_last_marker, expected_expect):
     assert world == WORLD
     w, fp = _debounce_world(state_since_last_marker)
-    if state_since_last_marker.startswith("standard input"):
-        line = ticks(state_since_last_marker.removeprefix("standard input"))[0]
+    if "standard input" in state_since_last_marker:
+        line = ticks(state_since_last_marker)[0]
         lines = tmp_path / "lines.txt"
         lines.write_text(line + "\n")
         with allure.step(f"When the marker stage reads {line!r}"):
@@ -148,15 +174,15 @@ def test_the_assembly_cr_debounce(tmp_path, world, state_since_last_marker, expe
                 assert writes == [] and r.stdout == "" and r.stderr == ""
                 return
             [write] = writes
+            [printed] = re.findall(r"`(report (assembly-[a-z-]+)-marked [^`]+)`", expected_expect)
             assert write["op"] == "create-comment" and f"repos/{REPO}/issues/{N}/comments" in write["argv"]
             [body] = [a.removeprefix("body=") for a in write["argv"] if a.startswith("body=")]
-            assert body.split("\n")[0].startswith(f"🤖 `state-fp:assembly-cr:{fp}`")
-            [printed] = re.findall(r"`(report assembly-cr-marked [^`]+)`", expected_expect)
-            assert r.stdout == printed.replace("<fp>", fp) + "\n"
+            assert body.split("\n")[0].startswith(f"🤖 `state-fp:{printed[1]}:{fp}`")
+            assert r.stdout == printed[0].replace("<fp>", fp).replace("<ci-fp>", fp) + "\n"
         return
     with allure.step("When the assembly entry runs"):
         r = w.run(ENTRY)
     with allure.step("Then it prints the report line, or the unit"):
         assert r.rc == 0 and r.stderr == "", r.stdout + r.stderr
         assert [c for c in r.calls if c["kind"] == "write"] == []
-        assert r.stdout == ticks(expected_expect)[0].replace("<fp>", fp) + "\n"
+        assert r.stdout == ticks(expected_expect)[0].replace("<fp>", fp).replace("<ci-fp>", fp) + "\n"

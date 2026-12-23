@@ -107,6 +107,19 @@ same path as `--add source-comments` (`_add_reads`).
 `<oid>` the head sha of the world's recorded pull read (`api.pulls.<pr>.json`, `head.sha`): one answer file and one `reads` entry per pull
 request, written through the same path as `--add source-comments` (`_add_reads`).
 
+    uv run --frozen python scripts/record_world.py goal-checkpoint --add head-status <pr> [<pr> …]
+
+`--add head-status` adds, for each named pull request, the status read of its head (`gh api repos/<repo>/commits/<oid>/status`), `<oid>` taken as
+`--add head-checks` takes it: one answer file (`api.commits.<oid>.status.json`) and one `reads` entry per pull request (`_add_reads`).
+
+    uv run --frozen python scripts/record_world.py remote-guard
+
+`remote-guard` records the reads the structural hold makes for a repository other than the checkout's
+(`scan_island.scan.holds.structural`): for each of `teststuffstash/agent-runtime` and `teststuffstash/openrouter-operator`,
+the open issue list, the open pull request list and `.github/workflows/ci.yaml` through the contents API
+(`gh api repos/<repo>/contents/.github/workflows/ci.yaml`). Each answer file is prefixed with its repository's name
+(`agent-runtime.issue-list.json`); `provenance.yaml`'s `repo` is the first, `repos` both. It takes no item and declares no write.
+
     uv run --frozen python scripts/record_world.py closeout
 
 `closeout` records the reads the `merged-closeout` entry (`scan_island.scan.clauses.merged_closeout`) makes: the closed issues of each lifecycle label
@@ -348,6 +361,9 @@ def issue_comments_read(n: str) -> list[str]:
 
 # The write declarations `--add writes` appends to an already recorded world (same declarations as goal-checkpoint / pr-handoff).
 ADDED_WRITES = {
+    "goal-tree": [
+        Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
+    ],
     "goal-checkpoint": [
         Write("create-issue", "POST", f"repos/{REPO}/issues", "issues/create", ("201",)),
         Write("add-sub-issue", "POST", f"repos/{REPO}/issues/{{issue_number}}/sub_issues", "issues/add-sub-issue", ("201", "403")),
@@ -447,7 +463,28 @@ def plan_closeout(items: list[str]) -> Plan:
     return Plan([Read(r, file_for(r)) for r in reads], [])
 
 
-PLANS = {"closeout": plan_closeout, "goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
+# `remote-guard`: the structural hold's reads of another repository (scan_island.scan.holds.structural) — for each of two public
+# repositories, the open issue list, the open pull request list (the pass's snapshot) and `ci.yaml` through the contents API.
+REMOTE_GUARD_REPOS = ("teststuffstash/agent-runtime", "teststuffstash/openrouter-operator")
+REMOTE_CI = ".github/workflows/ci.yaml"
+
+
+def plan_remote_guard(items: list[str]) -> Plan:
+    """The reads of the structural hold for two other repositories; each answer file is prefixed with its repository's name. Takes no item; declares no write."""
+    if items:
+        raise SystemExit("record_world: remote-guard takes no item")
+    reads = []
+    for repo in REMOTE_GUARD_REPOS:
+        name = repo.split("/")[1]
+        reads += [
+            Read(["issue", "list", "--repo", repo, "--state", "open", "--limit", str(ISSUE_LIST_LIMIT), "--json", ISSUE_BOARD_ISSUE_FIELDS], f"{name}.issue-list.json"),
+            Read(["pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", ISSUE_BOARD_PR_FIELDS], f"{name}.pr-list.json"),
+            Read(["api", f"repos/{repo}/contents/{REMOTE_CI}"], f"{name}.ci.yaml.json"),
+        ]
+    return Plan(reads, [])
+
+
+PLANS = {"remote-guard": plan_remote_guard, "closeout": plan_closeout, "goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
 
 
 def refuse_private(repo: str) -> str:
@@ -741,9 +778,14 @@ def add_writes(args: argparse.Namespace) -> int:
         raise SystemExit(f"record_world: no write declarations to add to {args.world}")
     text = prov_path.read_text("utf-8")
     m = re.search(r'^rest_description: (\{.*\})$', text, re.M)
-    if not m:
-        raise SystemExit(f"record_world: {args.world} names no rest_description — nothing to extract schemas from")
-    desc_commit = json.loads(m.group(1))["commit"]
+    if m:
+        desc_commit = json.loads(m.group(1))["commit"]
+    else:  # a world recorded without a write (`goal-tree`): the description commit is named now, `--rest-description` or the head
+        desc_commit = args.rest_description or description_head()
+        line = "rest_description: " + json.dumps({"repo": DESCRIPTION_REPO, "commit": desc_commit, "file": DESCRIPTION_FILE})
+        text = re.sub(r"^(recorder_commit: .*)$", lambda mm: mm.group(1) + "\n" + line, text, count=1, flags=re.M)
+        (world / "schemas").mkdir(exist_ok=True)
+        (world / "writes").mkdir(exist_ok=True)
     have = set(re.findall(r'^  - op: "([^"]+)"$', text, re.M))
     new = [w for w in ADDED_WRITES[args.world] if w.op not in have]
     if not new:
@@ -866,6 +908,23 @@ def add_head_checks(args: argparse.Namespace) -> int:
     return _add_reads(args, "head-checks", make)
 
 
+def add_head_status(args: argparse.Namespace) -> int:
+    """`--add head-status <pr> …`: the status read of the head of each named pull request, the head taken from the world's recorded pull read."""
+    if not args.prs:
+        raise SystemExit("record_world: --add head-status names the pull requests whose head status to record")
+
+    def make(_items: list[int]) -> list[list[str]]:
+        reads = []
+        for n in args.prs:
+            pulled = Path(args.out) / args.world / f"api.pulls.{n}.json"
+            if not pulled.is_file():
+                raise SystemExit(f"record_world: {args.world} holds no pull read of #{n} ({pulled.name}) — the head is not known")
+            reads.append(["api", f"repos/{REPO}/commits/{json.loads(pulled.read_text('utf-8'))['head']['sha']}/status"])
+        return reads
+
+    return _add_reads(args, "head-status", make)
+
+
 def pull_events_read(n: str) -> list[str]:
     return ["api", f"repos/{REPO}/issues/{n}/events?per_page={PAGE}"]
 
@@ -937,20 +996,22 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "sub-issues"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "sub-issues": add_sub_issues}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
         return add_pull_commits(args)
-    if not args.prs and args.world != "closeout":
+    if not args.prs and args.world not in ("closeout", "remote-guard"):
         raise SystemExit("record_world: name the pull request(s) to record")
 
-    visibility = refuse_private(REPO)  # before any other read
+    repos = REMOTE_GUARD_REPOS if args.world == "remote-guard" else (REPO,)
+    visibilities = [refuse_private(r) for r in repos]  # before any other read
+    visibility = visibilities[0]
     commit = recorder_commit()
     plan = PLANS[args.world](args.prs)
     answers: dict[str, bytes] = {}  # each read is performed ONCE; its bytes are the file
@@ -994,7 +1055,8 @@ def main(argv: list[str]) -> int:
 
     meta = {
         "world": args.world,
-        "repo": REPO,
+        "repo": repos[0],
+        **({"repos": list(repos)} if len(repos) > 1 else {}),
         "visibility": visibility,
         "items": [int(n) for n in (args.prs[:2] if args.world == "goal-tree" else args.prs)],
         "recorded_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
