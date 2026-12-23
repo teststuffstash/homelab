@@ -158,7 +158,8 @@ counts `kind=partial` (the `SpecsReviewPartialRead` belt fires on any occurrence
 error (the model did its job, no gateway strike) and not a round (a worker cannot fix the
 reviewer's read): the lever is the pack's size — a smaller PR, a narrower touched-rule scope (a
 page-preamble rewrite marks every rule on the page), or the read-map unit — the stack's or the
-operator's call. Pass 1 of the staged read honours `pass1-prior.tsv` when the pack carries it
+operator's call. Reviewing any size by splitting the pack is a noted requirement with one trial
+(FU-334, [`../spikes/specs-review-split.md`](../spikes/specs-review-split.md)). Pass 1 of the staged read honours `pass1-prior.tsv` when the pack carries it
 (snippets ≥ 0.6.8: the prior rounds' pass-2 rulings as keys, so a survivor is re-listed, never
 re-argued).
 

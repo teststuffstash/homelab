@@ -16,22 +16,17 @@ its replay families goes live behind a fallback flag before its last row is prov
 remainder keeps its `🚧 WIP` mark and is finished against production data. Every `text:` input
 below carries `source: operator` and this ruling — a sitting does not re-ask it.
 
-## Where it stands (read 2026-12-22 17:10Z at master `8963d1ff8`; re-read before trusting)
+## Where it stands (read 2026-12-23 08:10Z at master `0626dc7c9`; re-read before trusting)
 
-- **Live** (each member [`islands/scan/specs/switch-over.md`](../../../islands/scan/specs/switch-over.md)
-  names, from `islands/scan/bin/`, behind `SCAN_ISLAND_FALLBACK`): the updater and the major handoff
-  (Goal #3874), the review reflex for [the platform stack](../../../docs/glossary.md) (Goal #4140), the phase / dispatch / class
-  signals (Goal #4141, closed validated 2026-12-08), the launcher's item gate and create (Goal #4305).
-  #3874, #4140 and #4305 are open in `goal/post-launch`.
-- **Not live: the scan decision.** `agents/coordinator-scan.sh` still decides every clause, hold, wake
-  and the lane walk. The 12 requirements of
-  [`scan-decision.md`](../../../islands/scan/specs/scan-decision.md) are all `🚧 WIP → #3448`
-  (`agent/blocked`, cut slice by slice); the island's pass (`python -m scan_island.scan`) is on
-  master, tested over recorded worlds, and writes nothing.
-- **Riding**: the `SCAN-CLAUSE-PR` `ci-red` entry, one slice at a time on master — #4840, #4853,
-  #4862 merged 2026-12-22, #4877 queued.
-- **Waiting on the operator**: #4559 (`blocked-on: human` — what the gateway gives in place of the
-  retired proxy reads; holds `SCAN-CLAUSE-FLEET`).
+- **Live**, each behind `SCAN_ISLAND_FALLBACK` (members:
+  [`switch-over.md`](../../../islands/scan/specs/switch-over.md)): the updater, the major handoff, the review reflex, the
+  signals, the item gate and create, and since #4997 (2026-12-23T07:32Z) **the scan decision** for
+  [the platform stack](../../../docs/glossary.md). The old script ends each full run in report mode; every other
+  stack and the janitor still run it.
+- **The watch** of that flip closes 2026-12-24T07:33Z (meta-state PICKUP has the reads and the revert).
+- **After it**: the old script's report run at the end of each full run still writes. The table of those writes is on
+  [#3448](https://github.com/teststuffstash/homelab/issues/3448) (2026-12-23); the island builds them one requirement
+  at a time (#5013 first), and the report run stays until the ones dispatch or merge depends on are built.
 - Caps: read them at the drive's start, never from here.
 
 ## The push — the scan decision to production in days (operator, 2026-12-22)

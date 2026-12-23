@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-334**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-335**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -853,6 +853,12 @@ the block needs pruning, not more headings.
       **CILIUM DONE 2026-10-31** (#3061 → #3054, recipe in runbook §Class-6 bump: Cilium). Kubernetes 1.37 = #3056 DRAFT (build + dry-run only; waits for a Cilium that e2e-tests 1.37 — a Kubernetes minor has no rollback).
       **Next:** soak closed clean (only `component=kubernetes` still `MgmtSubstrateBehind`, 13/13 Cilium agents up).
       #3056 waits for Cilium 1.21 GA (pre.4 11-02); Talos 1.15 (beta.0 11-10) before 1.14's EOL. Relates FU-258, #1988.
+
+- [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
+      `PARTIAL READ` and holds the pull request (first: #4987, 21 rules). Operator 2026-12-23: a requirement, for a
+      later session. Trial by hand worked: [`spikes/specs-review-split.md`](spikes/specs-review-split.md). **Next:** trim
+      the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
+      live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
 
 ## Hardware & nodes
 

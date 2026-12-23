@@ -117,7 +117,9 @@ log record, and none is skipped because the comparison was clean.
 1. **Shadow.** The new code runs beside the old on the LIVE board and writes nothing; its output
    is compared with the old member's on the same read. How: the member's entry point under
    `islands/scan/bin/` in a shadow (report-only) mode, run by the drive each wake, against the old
-   member's own report (the scan: `agents/coordinator-scan.sh <stack>` without `--spawn`). Each
+   member's own report. Report mode is not read-only: the old scan without `--spawn` still labels,
+   comments and closes, so both sides run behind a write guard — the scan's is
+   `islands/scan/bin/shadow.sh <owner/repo> <dir>` (#4931), never the bare script. Each
    wake is a `shadow` record: member, both outputs' paths, `match` or the differences, each
    ruled `spec` / `old` / `new` as the replay comparison rules them. A `new` that is wrong goes
    to the island's intake as a child of the member's Goal, never a hand patch. **No shadow mode

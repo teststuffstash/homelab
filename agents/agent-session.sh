@@ -3358,6 +3358,11 @@ ${DIND_CONTAINER}
           value: "1"
         - name: DENO_NO_UPDATE_CHECK
           value: "1"
+        # nixpkgs' claude-code wrapper defaults FORCE_AUTOUPDATE_PLUGINS=1, which overrides
+        # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: once per session, up to ten minutes in, claude asks
+        # api.anthropic.com for plugin updates (DENIED by the egress CNP; a ride's model traffic is the gateway's).
+        - name: FORCE_AUTOUPDATE_PLUGINS
+          value: "0"
         # opencode-1.18.18: SDK init fetches to models.opencode.ai + registry.npmjs.org are
         # not suppressible on the pinned build (tested 2026-08-26: no knob found). OPENCODE_DISABLE_AUTOUPDATE
         # silences the periodic autoupdate check only, not one-time SDK init fetches. The CNP Policy DENY
