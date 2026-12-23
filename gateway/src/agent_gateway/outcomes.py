@@ -119,7 +119,7 @@ class Outcomes:
         self.metrics = metrics
         self.window_s = window_s
         self.clock = clock
-        self.judge = None  # GW-CATALOG-OR: `(model, provider, clean, klass, now)` — the canary verdict hook (app.py)
+        self.judge = None  # GW-CATALOG-OR: `(model, provider, clean, klass, now, session_id)` — the canary verdict hook (app.py)
 
     def report(self, row: Session, klass: str, sub: str | None, evidence: object, reporter: str | None,
                judge: bool) -> dict:
@@ -148,7 +148,7 @@ class Outcomes:
                                                 providers=self.store.session_providers(row.id), harness=row.harness, twins=twins)
             log.info("outcome: session=%s clean — refuted %d strike(s) on task %s", row.id, refuted, row.task)
             if row.canary_provider and self.judge is not None:  # the canary's clean ride: the cell enters
-                self.judge(row.model, row.canary_provider, True, None, now)
+                self.judge(row.model, row.canary_provider, True, None, now, row.id)
         elif not judge and not row.canary_provider and self.store.session_last_throttled(row.id):
             # The gateway owns the 429 first-hand and the cell cooldown / rail latch is its whole answer: a
             # consumer's outcome after it is stored, counts no strike (GW-SESSIONS-OUTCOME §The store). A
@@ -178,10 +178,11 @@ class Outcomes:
             # Any strike on a canary ride excludes its cell — unless the ride saw a 429 on it: then the 429
             # is the word (GW-CATALOG-OR §The entry canary, operator 2026-10-22: no verdict, the cell backs
             # off and stays candidate); the strike still counts on the task.
-            if self.store.session_throttled(row.id):
+            # codex: the 429 is the word only when it was the ride's LAST request (GW-CATALOG-CODEX-CANARY §The verdict)
+            if (self.store.session_last_throttled(row.id) if row.canary_provider == "codex" else self.store.session_throttled(row.id)):
                 log.info("outcome: session=%s %s on a 429'd canary — no verdict on (%s, %s)", row.id, klass, row.model, row.canary_provider)
             else:
-                self.judge(row.model, row.canary_provider, False, klass, now)
+                self.judge(row.model, row.canary_provider, False, klass, now, row.id)
         if self.store.add_strike(row.stack, row.task, row.rail, row.model, provider, klass, scope, source, row.id, now,
                                  harness=row.harness):
             self.metrics.strike(klass, source)
