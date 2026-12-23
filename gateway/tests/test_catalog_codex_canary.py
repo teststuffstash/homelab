@@ -277,14 +277,14 @@ async def test_what_a_codex_canary_session_is(rig, canary, expected_rail, expect
 
 # ── The verdict (codex) ──────────────────────────────────────────────────────────────────────
 VERDICT_ROWS = [
-    pytest.param("its turn answers 200; outcome `clean`", "eligible", "null", "null", 1, id="a clean canary makes the id eligible"),
+    pytest.param("its one request ends completed; outcome `clean`", "eligible", "null", "null", 1, id="a clean canary makes the id eligible"),
     pytest.param("its turn answers 200; outcome strike `harness-gave-up`", "excluded", "harness-gave-up", "T0 + 86460 s", 1,
                  id="a struck canary excludes it, with the class ⚖"),
     pytest.param("struck as above; the view read at T0 + 86460 s", "candidate", "null", "null", 1,
                  id="an excluded id is a candidate again at its retry_at ⚖"),
     pytest.param("its turn answers 429; no outcome", "candidate", "null", "T0 + 3660 s", 0,
                  id="a 429'd canary is no verdict: the id backs off ⚖"),
-    pytest.param("a 429'd canary at T0 + 60 s, then a canary at T0 + 3660 s whose outcome is `clean`", "eligible", "null", "null", 1,
+    pytest.param("a 429'd canary at T0 + 60 s, then a canary at T0 + 3660 s whose one request ends completed and whose outcome is `clean`", "eligible", "null", "null", 1,
                  id="a verdict resets the backoff"),
 ]
 
@@ -321,6 +321,86 @@ async def test_the_verdict(rig, rides, expected_state, expected_class, expected_
     want = None if expected_retry_at == "null" else at_iso(expected_retry_at)
     verdicts(state=(m["state"], expected_state), klass=(m["class"] or "null", expected_class),
              retry_at=(m["retry_at"], want), admitted=(v["canary"]["admitted_this_refresh"], expected_admitted))
+
+
+# ── How the ride ended ───────────────────────────────────────────────────────────────────────
+ENDED_BEHAVIOUR = {"completed": "upstream-ok", "failed": "upstream-stream-failed", "incomplete": "upstream-stream-incomplete",
+                   "429": "upstream-429"}
+ENDED_ROWS = [
+    pytest.param("completed, completed", "clean", "eligible", "null", "null", "T0 + 60 s", 1, id="every request completed: eligible"),
+    pytest.param("completed, failed", "clean", "candidate", "null", "null", "T0 + 60 s", 1,
+                 id="the first completes and the last fails: a reported clean is no pass ⚖"),
+    pytest.param("failed", "clean", "candidate", "null", "null", "T0 + 60 s", 1, id="none completes: a reported clean is no pass"),
+    pytest.param("completed, incomplete", "clean", "candidate", "null", "null", "T0 + 60 s", 1, id="an incomplete last answer is no pass"),
+    pytest.param("failed, completed", "clean", "eligible", "null", "null", "T0 + 60 s", 1,
+                 id="a failure the ride recovered from does not count ⚖"),
+    pytest.param("none", "clean", "candidate", "null", "null", "T0 + 60 s", 1, id="a clean with no request recorded is no pass ⚖"),
+    pytest.param("completed, 429", "clean", "candidate", "null", "T0 + 3660 s", "T0 + 60 s", 0,
+                 id="a 429 last is no verdict, though an earlier request completed ⚖"),
+    pytest.param("429, completed", "clean", "eligible", "null", "null", "T0 + 60 s", 1, id="a 429 the ride got past does not count"),
+    pytest.param("429", "harness-gave-up", "candidate", "null", "T0 + 3660 s", "T0 + 60 s", 0,
+                 id="a strike after a 429 last is no verdict either ⚖"),
+    pytest.param("429, completed", "harness-gave-up", "excluded", "harness-gave-up", "T0 + 86460 s", "T0 + 60 s", 1,
+                 id="a strike on a ride that got past its 429 excludes"),
+    pytest.param("completed, failed", "none", "candidate", "null", "null", "T0 + 60 s", 1,
+                 id="a ride nobody reports is a try without a verdict"),
+]
+
+
+def _iso(cell: str) -> str | None:
+    return None if cell == "null" else at_iso(cell)
+
+
+@pytest.mark.parametrize(("requests", "outcome", "expected_state", "expected_class", "expected_retry_at", "expected_last_tried",
+                          "expected_admitted"), ENDED_ROWS, ids=[p.id for p in ENDED_ROWS])
+async def test_how_the_ride_ended(rig, requests, outcome, expected_state, expected_class, expected_retry_at, expected_last_tried,
+                                  expected_admitted):
+    world("policy-codex", upstream="wire-codex · codex-canary · codex-models record fetched T0")
+    row(requests=requests, outcome=outcome, expected_state=expected_state, expected_class=expected_class,
+        expected_retry_at=expected_retry_at, expected_last_tried=expected_last_tried, expected_admitted=expected_admitted)
+    with given("the declaration codex-canary; a canary on m-n admitted at T0 + 60 s"):
+        rig.build()
+        rig.at(60)
+        doc = await rig.admit("codex/m-n")
+    with when(f"its requests end: {requests}; then the outcome {outcome}"):
+        for ended in ([] if requests == "none" else [x.strip() for x in requests.split(",")]):
+            await rig.turn(doc, ENDED_BEHAVIOUR[ended])
+        if outcome != "none":
+            await rig.outcome(doc, outcome)
+        v = await rig.view()
+    m = next(x for x in v["models"] if x["id"] == "m-n")
+    verdicts(state=(m["state"], expected_state), klass=(m["class"] or "null", expected_class),
+             retry_at=(m["retry_at"], _iso(expected_retry_at)), last_tried=(m["last_tried_at"], _iso(expected_last_tried)),
+             admitted=(v["canary"]["admitted_this_refresh"], expected_admitted))
+
+
+# ── The ids around it ────────────────────────────────────────────────────────────────────────
+AROUND_ROWS = [
+    pytest.param("nothing", "candidate", "null", id="an id never tried"),
+    pytest.param("a canary admitted at T0 − 86400 s, reported `clean`, its requests on file without how they ended", "eligible",
+                 "T0 − 86400 s", id="a verdict from before the gateway recorded how requests end stands ⚖"),
+]
+
+
+@pytest.mark.parametrize(("before", "expected_state", "expected_last_tried"), AROUND_ROWS, ids=[p.id for p in AROUND_ROWS])
+async def test_the_ids_around_it(rig, before, expected_state, expected_last_tried):
+    world("policy-codex", upstream="wire-codex · codex-canary · codex-models record fetched T0")
+    row(before=before, expected_state=expected_state, expected_last_tried=expected_last_tried)
+    with given(f"before = {before}"):
+        rig.build()
+        rig.at(60)
+        if before != "nothing":
+            then = T0 - 86400
+            rig.store.create_session(id="old-canary", stack="platform", role="prober", task="old-canary", round=0, attempt=1, rail="codex",
+                                     harness="codex", model="codex/m-n", created_at=then, expires_at=then + 600, caller=None,
+                                     canary_provider="codex", token_hash="hash-old-canary")
+            rig.store.record_request("old-canary", 200, 10, ts=then + 5)  # no `ended`: written before the gateway kept it
+            rig.store.add_outcome("old-canary", "clean", None, None, None, then + 30)
+            rig.store.codex_cell_set("m-n", "eligible", None, then + 30, None)
+    with when("GET /catalog/codex"):
+        v = await rig.view()
+    m = next(x for x in v["models"] if x["id"] == "m-n")
+    verdicts(state=(m["state"], expected_state), last_tried=(m["last_tried_at"], _iso(expected_last_tried)))
 
 
 # ── An id that already rides ─────────────────────────────────────────────────────────────────
@@ -392,7 +472,7 @@ def _spell(models: list[dict]) -> str:
 
 
 VIEW_ROWS = [
-    pytest.param("codex-canary", "one clean canary on m-n",
+    pytest.param("codex-canary", "one canary on m-n: its one request ends completed, outcome `clean`",
                  "m-n · eligible · null · null, m-g · candidate · null · null, m-e · eligible · null · null, "
                  "m-f · candidate · null · null, m-h · candidate · null · null",
                  "declared true, max_per_refresh 1, admitted_this_refresh 1", id="the view shows each id's state and the window's count"),
