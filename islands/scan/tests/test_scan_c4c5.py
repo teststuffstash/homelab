@@ -82,8 +82,11 @@ def test_what_does_the_clauses_entry_print_for_an_in_progress_issue(
     assert world == WORLD
     w = board(ticks(labels))
     w.set(ISSUE_READ, ("body",), body_of(ticks(block)))
-    [parent] = ticks(parent_issue_url)
-    w.set(ISSUE_READ, ("parent_issue_url",), None if parent == "null" else parent)
+    if parent_issue_url == "absent":
+        w.fault(ISSUE_READ, "absent", field=("parent_issue_url",))
+    else:
+        [parent] = ticks(parent_issue_url)
+        w.set(ISSUE_READ, ("parent_issue_url",), None if parent == "null" else parent)
     if open_pr_linking_pr3887 in ("one", "trailer"):
         body = f"Implements #{N}\n" if open_pr_linking_pr3887 == "one" else f"Issue: #{N}\n"
         w.add("pr-list.json", (), copy_of=0, changes={("number",): 900002, ("body",): body})
@@ -108,14 +111,6 @@ def test_what_does_the_clauses_entry_print_for_an_in_progress_issue(
 
 
 UNIT = f"unit c4c5-redispatch|homelab|issue-{N}|build -"
-
-
-def test_a_parent_url_the_issue_read_lacks_is_unreadable(tmp_path):
-    w = abandoned().fault(ISSUE_READ, "absent", field=("parent_issue_url",))
-    run = run_entry(w, tmp_path, facts_of("empty", "empty"))
-    assert run.stdout == "" and run.rc == 4
-    [line] = run.stderr.splitlines()
-    assert line.startswith(f"UNREADABLE: {REPO}#{N} ")
 
 
 def test_a_queued_issue_is_not_decided(tmp_path):
