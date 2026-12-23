@@ -1,8 +1,9 @@
 # Island facts — the launch island (fresh build)
 
 > The §Island facts block for the **launch** island — a component to be BUILT FRESH under
-> [`islands/launch/`](../../islands/launch/README.md) beside the old code it replaces; nothing live
-> reads that directory. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
+> [`islands/launch/`](../../islands/launch/README.md) beside the old code it replaces; the one
+> part live launchers read is `bin/member.sh` with the admission behind it, on every bound call
+> ([switch-over.md](../../islands/launch/specs/switch-over.md)). The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts, under `## Sources` the island's own rows of its §What you read
 > table, and under `## What a ride can do` the recipe, write tier, gates and reach. Island index:
 > [`islands/README.md`](../../islands/README.md).

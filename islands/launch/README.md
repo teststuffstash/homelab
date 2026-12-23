@@ -5,8 +5,10 @@ running code.** The launch island will be written new under `islands/launch/`, b
 launcher it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router —
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
-the running launcher and stay authoritative until a separate switch-over change; **nothing live
-reads or calls anything under `islands/`.** Carved from the spike PR #3147
+the running launcher and stay authoritative, member by member, until the change that switches each
+over. **One thing here runs in production:** on every bound call `gw_admit` in `agents/gateway-admit.sh`
+sources [`bin/member.sh`](bin/member.sh), which compares this island's admission with the old one's
+answer and changes neither ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
 (`agents/islands/launch/`, 2026-11-07/08); index: [islands/README.md](../README.md).
 
 **What it is.** The launcher turns one dispatch decision (a scan or coordinator saying "ride
@@ -87,7 +89,9 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 
 ## Revert class
 
-**Today:** nothing deploys from here and nothing live reads it — a revert PR, no runtime effect.
+**Today:** `bin/member.sh` and the admission under `src/launch/` are read by every bound launch, from the
+launcher pod's fresh `master` checkout (the shadow run; the old answer stands) — a **revert PR**, in
+force from each pod's next start. Everything else here is read by nothing live.
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is
 sourced from the same checkout), so a bad change to it is also a **revert PR** (no image pin);
 recipes in stack repos revert in their own repo. **At switch-over** (a later, separate change —

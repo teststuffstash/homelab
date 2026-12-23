@@ -1,0 +1,5 @@
+CALL curl PUT http://pushgateway.test/metrics/job/launch_island_member/member/admit/stack/platform/role/worker
+OUT rc=1
+OUT GW_SESSION_ID='' GW_HARNESS='' GW_WIRE_MODEL='' GW_PULL_PRELUDE set: no
+OUT GW_DEFER_REASON='island-stand-in' GW_RETRY_AFTER='7'
+RC 0

@@ -7,6 +7,8 @@
 # a gateway-ride worker pod's own ANTHROPIC_AUTH_TOKEN holds one — snapshotted to a file BEFORE
 # anything here or in the block runs, so post.sh counts only state the block set or changed.
 _gw_inherited="$(mktemp)"; (set -o posix; set) | grep 'gws_' > "$_gw_inherited" || true
+# The old admission alone: the launch island's seam in front of it is gateway-admit-island's.
+LAUNCH_ISLAND_FALLBACK=1; LAUNCH_ISLAND_SHADOW=0; AGENT_PUSHGATEWAY_URL=""
 PROJECT="homelab"; TASK=""; ROUND="1"; HARNESS="opencode"; MODEL="openrouter/deepseek/deepseek-v4-flash"
 HARNESS_SET=""; MODEL_SET=""; KUBECTL="kubectl"; KUBE=""; NS="homelab"
 RUN_CMD="echo replay"; RECIPE=""   # headless by default (an interactive ride is its own row)
