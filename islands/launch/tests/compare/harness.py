@@ -77,3 +77,56 @@ def parse(out: str, family: str = FAMILY) -> dict[str, list[str]]:
         elif current is not None and re.match(r"^ {8}\+(?!\+\+)", plain):
             current.append(plain[9:])
     return result
+
+
+def fixture_dirs(family: str) -> list[str]:
+    """The actions-mode fixtures of a family, as paths under `fixtures/` (`family` or `family/<leg>`)."""
+    root = REPLAY / "fixtures" / family
+    own = [family] if (root / "fixture.yaml").exists() else []
+    return own + sorted(f"{family}/{p.parent.name}" for p in root.glob("*/fixture.yaml"))
+
+
+def action_streams(target: Path, fixtures: list[str], member: str = "agents/agent-session.sh", empty: bool = True,
+                   ground_rules: Path | None = REPO / "agents" / "ground-rules.md") -> dict[str, tuple[int, list[str]]]:
+    """fixture path → (run.sh's exit code, its action stream) for actions-mode fixtures, each run from a throwaway
+    copy of the harness with `target` at `member` and `ground_rules` copied, not edited, to `agents/ground-rules.md`.
+    With `empty` the recorded expectations are emptied, so run.sh prints what the target DID; without it, run.sh judges."""
+    import os
+
+    result: dict[str, tuple[int, list[str]]] = {}
+    with tempfile.TemporaryDirectory(prefix="launch-compare-") as tmp:
+        root = Path(tmp)
+        (root / "agents").mkdir()
+        shutil.copytree(REPLAY, root / "agents" / "replay", symlinks=True)
+        shutil.copyfile(target, root / member)
+        if ground_rules is not None:
+            shutil.copyfile(ground_rules, root / "agents" / "ground-rules.md")
+        env = {**os.environ, "LAUNCH_COMPARE_DIR": str(COMPARE), "LAUNCH_PYTHON": sys.executable,
+               "PYTHONPATH": str(ISLAND / "src")}
+        for fx_path in fixtures:
+            fx = root / "agents" / "replay" / "fixtures" / fx_path
+            if empty:
+                for tpl in (fx / "expected").glob("*.txt"):
+                    tpl.write_text("", encoding="utf-8")
+            proc = subprocess.run(["bash", str(root / "agents" / "replay" / "run.sh"), str(fx)],
+                                  cwd=root, capture_output=True, text=True, check=False, env=env)
+            result[fx_path] = (proc.returncode, parse_actions(proc.stdout + proc.stderr))
+    return result
+
+
+def parse_actions(out: str) -> list[str]:
+    """An actions-mode fixture's block under run.sh's `<mark> <name> (actions)` header: its `+` lines."""
+    stream: list[str] = []
+    inside = False
+    for line in out.splitlines():
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if re.match(r"^\s*\S+ \S+ \(actions\)", plain):
+            inside = True
+        elif inside and re.match(r"^ {8}\+(?!\+\+)", plain):
+            stream.append(plain[9:])
+    return stream
+
+
+def holds(target: Path, fixtures: list[str], member: str = "agents/agent-session.sh") -> dict[str, bool]:
+    """fixture path → does run.sh report it holds against its recorded stream (target at `member`, expectations in place)."""
+    return {fx: rc == 0 for fx, (rc, _) in action_streams(target, fixtures, member, empty=False).items()}

@@ -108,7 +108,11 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal), and the
   `preflight-malformed-block` and `base-arm-authoring` families as a comparison between the old launcher's
   `REPLAY:preflight-body-parser` and `REPLAY:base-declared-read` clauses and `base_read.py`, every difference
-  ruled in `tests/compare/preflight-malformed-block.rulings.tsv` and `tests/compare/base-arm-authoring.rulings.tsv`;
+  ruled in `tests/compare/preflight-malformed-block.rulings.tsv` and `tests/compare/base-arm-authoring.rulings.tsv`, and the nine
+  `env-card-*` fixtures (`env-card-ground-rules`, `-issue-context-gate`, `-machine-markers`, `-docker-buildkit`,
+  `-context-repos`, `-mcp-present`) as a comparison between the old launcher's `REPLAY:render_env_card` clause and
+  `card.py` over `card_facts.py` and `ground_rules.py`, every difference ruled in the family's
+  `tests/compare/<family>.rulings.tsv` (none today: all nine are equal);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
