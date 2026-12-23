@@ -55,7 +55,8 @@ LINES = {
     "session": f"hold transient item-session-in-flight {REPO}#{QUEUED}",
     "cap": f"hold transient pr-cap-per-base {REPO}#{QUEUED} base=goal/x armed=3 cap=3",
     "redispatch": "spawn c4c5-redispatch|homelab|issue-3448|fix master",
-    "undecidable": f"report c4c5-undecidable {REPO}#{HOLDER}",
+    "undecidable": f"report c4c5-undecidable {REPO}#{HOLDER} recent",
+    "redispatch-goal": "spawn c4c5-redispatch|homelab|issue-3448|fix goal/4944-scan-pass",
     "fix-round": f"spawn {CR_UNIT} {CR_BASE}",
     "rereview": f"report changes-requested-rereview-pending {REPO}#3557",
     "blocked": f"report changes-requested-blocked {REPO}#3557",
@@ -657,11 +658,12 @@ SHORT = {
     "asm": "scan_island.scan.prs.assembly",
     "goal": "scan_island.scan.clauses.goal_lane",
     "close": "scan_island.scan.clauses.merged_closeout",
+    "c4": "scan_island.scan.clauses.c4c5_redispatch",
 }
 HOLD_MODULES = tuple(f"scan_island.scan.holds.{h}" for h in ("structural", "footprint", "wip", "item_session", "pr_cap"))
 EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, TICK, MARKER)
 DUE = f"report goal-checkpoint-due {REPO}#3118 child-set complete pre-launch; store 6 total / 6 dispositioned"
-ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close) `|$)")
+ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4) `|$)")
 
 
 def decode_texts(cell: str) -> list[str]:
