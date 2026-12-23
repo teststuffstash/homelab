@@ -12,6 +12,9 @@ apiVersion: openrouter.teststuff.net/v1alpha1
 kind: OpenRouterKey
 metadata:
   name: router-account
+  annotations:
+    # Prune=false: the agent-gateway needs this object; keep it if the app stops listing it (#5032).
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app: openrouter-proxy
 spec:
