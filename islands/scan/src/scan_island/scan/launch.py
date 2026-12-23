@@ -2,7 +2,11 @@
 
     python -m scan_island.scan.launch <owner/repo> --stack <s> --repos "<names>" --main-repo <name> --loop-ns <ns> --scan-start <epoch>
 
-Reads a pass's standard output on standard input and acts on it: one launcher call per `spawn <unit> <lane>` line (the last
+Reads a pass's standard output on standard input and acts on it. Before its first launcher call it decides which `spawn
+queued-dispatch` lines it launches (a line is held, with one `report launch-held` line, when its issue's footprint overlaps that of
+another launch of the run that writes files, or when the ceiling leaves no room), counts the repo's live workers once and
+gives every launcher call the same `--wip`: the live workers plus the launches decided, at most the ceiling. One launcher call per
+launched `spawn <unit> <lane>` line (the last
 token `bump-class=<c>` becomes `--bump-class`, `work-branch=<b>` becomes `--work-branch`; the two `assembly` tokens are dropped), the dispatch signal after each launch
 that exited 0, one launcher-direct re-run per `report <clause>-noop-rerun <owner/repo>#<n> round=<k>` line (before the
 `spawn` lines, no lane), and one doorbell ring for a `ring <owner/repo>` line when no launch exited other than 0. Every other
@@ -27,13 +31,17 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .. import gh, renovate
+from .. import dispatch, gh, renovate
 from ..grammar import SUMMARY
 from ..strict import Nullable
+from . import snapshot
+from .holds.footprint import footprint_of, footprint_script, overlaps
 from .prs.source import source_issue
 from .wake.switchboard import DEFAULT_WEBHOOK
 
 ROOT = Path(__file__).resolve().parents[5]
+QUEUED = "queued-dispatch"
+WRITERS = ("c4c5-redispatch", "changes-requested", "merge-conflict", "unarmed-major", "infra-enrich", "ci-red")
 HARVESTED = ("merged-closeout", "arbitrate", "changes-requested", "goal-checkpoint")
 RERUN = re.compile(r"report [a-z-]+-noop-rerun ([^\s#]+)#([0-9]+) round=([0-9]+)$")
 PULL = {"body": Nullable(str), "head": {"ref": str}}
@@ -49,6 +57,17 @@ def warn(msg: str) -> None:
     print(f"scan-island: launch: {msg}", file=sys.stderr)
 
 
+def is_goal(unit: str) -> bool:
+    f = unit.split("|")
+    return len(f) > 3 and f[3] == "goal"
+
+
+def item_of_unit(unit: str) -> tuple[str, int]:
+    """(`issue` or `pr`, the number) of the unit's item field."""
+    kind, _, num = unit.split("|")[2].partition("-")
+    return kind, int(num)
+
+
 def py(module: str) -> list[str]:
     return [sys.executable, "-m", module]
 
@@ -61,8 +80,11 @@ class Launch:
         self.harvest = words("SCAN_ISLAND_HARVEST", py("scan_island.harvest"))
         self.signals = words("SCAN_ISLAND_SIGNALS", py("scan_island.signals"))
         self.mark: int | None = None
+        self.wip: str | None = None
 
     def argv(self, unit: str, extra: list[str]) -> list[str] | None:
+        if self.wip is not None:
+            extra = [*extra, "--wip", self.wip]
         p = subprocess.run([*py("scan_island.dispatch"), "argv", *self.stack_args, "--unit", unit, *extra],
                            capture_output=True, text=True, check=False)
         sys.stderr.write(p.stderr)
@@ -70,6 +92,105 @@ class Launch:
 
     def call(self, argv: list[str]) -> int:
         return subprocess.run([*self.launcher, *argv], check=False, stdout=sys.stderr).returncode
+
+    # --- what the run launches ---------------------------------------------------------------------------------------
+
+    def decide(self, spawns: list[list[str]], reruns: list[tuple[str, int, int]], order: dict) -> tuple[list[list[str]], list[str]]:
+        """(the `spawn` lines to launch, in their order; the `report launch-held` lines). Sets `self.wip` for every launcher call."""
+        flight = [s for s in spawns if s[0].split("|")[0] != QUEUED]
+        queued = [s for s in spawns if s[0].split("|")[0] == QUEUED]
+        if not (reruns or spawns):
+            return [], []
+        name = self.a.repo.split("/")[-1]
+        live = dispatch.live_workers(name)
+        if live is None:
+            warn_line = f"{dispatch.PROBE_FAILED}: {name}"
+            print(warn_line, file=sys.stderr)
+        ceiling = dispatch.ceiling()
+        ahead = len(reruns) + len(flight)
+        taken: list[list[str]] = []
+        held: list[str] = []
+        if queued:
+            testable = [q for q in queued if not is_goal(q[0])]
+            writers = [("pr", n, i) for (_, n, _), i in zip(reruns, order["reruns"], strict=True)]
+            writers += [(*item_of_unit(f[0]), order[id(f)]) for f in flight if f[0].split("|")[0] in WRITERS and not is_goal(f[0])]
+            compare = bool(testable) and (bool(writers) or len(testable) > 1)
+            board = self.board() if compare else None
+            cache: dict[tuple[str, str], bool] = {}
+            script = footprint_script()
+            holders: list[tuple[str, str | None]] = []  # (the name printed, the footprint; None = cannot be known)
+            for kind, n, _i in sorted(writers, key=lambda w: w[2]):
+                got = self.resolve(board, f"{kind}-{n}")
+                if got is not None and got not in holders:
+                    holders.append(got)
+            for q in queued:
+                unit = q[0]
+                hits: list[str] = []
+                mine: tuple[str, str | None] | None = None
+                if compare and not is_goal(unit):
+                    mine = self.resolve(board, item_of_unit(unit)[0] + "-" + str(item_of_unit(unit)[1]))
+                    for hname, hprint in holders:
+                        if mine is None:
+                            break
+                        if mine[1] is None or hprint is None:
+                            same = True
+                        else:
+                            key = (mine[1], hprint)
+                            if key not in cache:
+                                try:
+                                    cache[key] = overlaps(self.a.repo, script, *key)
+                                except SystemExit:
+                                    cache[key] = True
+                            same = cache[key]
+                        if same and hname not in hits:
+                            hits.append(hname)
+                if hits:
+                    held.append(f"report launch-held {unit} overlaps=" + ",".join(hits))
+                    continue
+                if live is None:
+                    held.append(f"report launch-held {unit} live=unreadable")
+                    continue
+                if live + ahead >= ceiling:
+                    held.append(f"report launch-held {unit} live={live} ahead={ahead} ceiling={ceiling}")
+                    continue
+                taken.append(q)
+                ahead += 1
+                if mine is not None and not is_goal(unit) and mine not in holders:
+                    holders.append(mine)
+        launches = len(reruns) + len(flight) + len(taken)
+        self.wip = str(1 if live is None else min(live + launches, ceiling))
+        keep = [s for s in spawns if any(s is x for x in (*flight, *taken))]
+        return keep, held
+
+    def board(self) -> snapshot.Snapshot | None:
+        """The open issue list and the open pull request list, once; None (one line on standard error) when either cannot be read."""
+        try:
+            return snapshot.read(self.a.repo)
+        except snapshot.Unreadable as e:
+            warn(f"the footprints were not compared: {e}")
+            return None
+
+    def resolve(self, board: snapshot.Snapshot | None, key: str) -> tuple[str, str | None] | None:
+        """(the name the hold line prints, the footprint — None when it cannot be known) of an item the run launches, or None when it holds nothing."""
+        kind, _, num = key.partition("-")
+        n = int(num)
+        if board is None:
+            return key, None
+        if kind == "pr":
+            pull = next((p for p in board.prs if p["number"] == n), None)
+            if pull is None:
+                return key, None
+            src = source_issue(pull["body"])
+            if src is None:
+                return None
+            n = src
+        issue = next((i for i in board.issues if i["number"] == n), None)
+        if issue is None:
+            return f"issue-{n}", "*"
+        try:
+            return f"issue-{n}", footprint_of(self.a.repo, issue)
+        except SystemExit:
+            return f"issue-{n}", None
 
     # --- the spawn lines ---------------------------------------------------------------------------------------------
 
@@ -206,11 +327,13 @@ def main(argv: list[str]) -> int:
     spawns: list[list[str]] = []
     reruns: list[tuple[str, int, int]] = []
     rings: list[str] = []
-    for raw in sys.stdin.read().splitlines():
+    order: dict = {"reruns": []}  # the place of each line among the launches of work in flight
+    for at, raw in enumerate(sys.stdin.read().splitlines()):
         line = raw.rstrip()
         f = line.split()
         if f[:1] == ["spawn"] and 3 <= len(f) <= 4:
             spawns.append([f[1], f[2], f[3] if len(f) == 4 else ""])
+            order[id(spawns[-1])] = at
             continue
         if f[:1] == ["ring"] and len(f) == 2:
             rings.append(f[1])
@@ -218,10 +341,14 @@ def main(argv: list[str]) -> int:
         m = RERUN.fullmatch(line)
         if m:
             reruns.append((m[1], int(m[2]), int(m[3])))
+            order["reruns"].append(at)
         print(line)
+    launched, held = run.decide(spawns, reruns, order)
     for slug, n, round_ in reruns:
         run.rerun(slug, n, round_)
-    rc, clean = run.spawns(spawns)
+    for line in held:
+        print(line)
+    rc, clean = run.spawns(launched)
     if rc == 0 and clean:
         for slug in rings:
             run.ring(slug)
