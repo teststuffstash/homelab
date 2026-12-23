@@ -17,11 +17,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **🔴 PICKUP (2026-12-23 04:08Z — nx-02's boot SSD left the bus AGAIN; needs hands).** Do NOT reboot nx-02 before the drive
+  enumerates. VMs, the router and all nodes are up; no backups are written. The kernel capture says drive, not bay: reseat to recover,
+  then REPLACE it. State, sequence and steps: `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
 - **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
-  one-off reset by 12-24 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch, and any
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 since 12-23 09:02Z, #5003, until #5005 merges: ONLY when the operator says the reset is used), and any
   tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
@@ -87,16 +90,32 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-22 — scan island drive, wound down 20:5xZ; log `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).**
-  Re-bootstrap with `/island-drive scan`. Scan decision cut by ADR-177 into whole-requirement children on Goals #4883
-  (T-PR), #4884 (T-GOAL), #4885 (T-WAKE) + #4903: DONE #4888, #4886, #4903; review #4887, #4889; riding #4891; queued
-  #4890, #4892 (serial on the `scan-decision.md` footprint — accepted; split the page if the queue passes ~3 h).
-  NOT CUT: T-DEBOUNCE, T-WALK (adopts #4919's rows; its acceptance = the pass's shadow comparison vs the old member);
-  then the shadow leg → flip → watch (SKILL.md §Switch-over coordinator; no member has a shadow mode yet — file it
-  first). Gateway: intake→Fable stopgap #4896 merged, #4899 in review (deploys `stopgap_first_model`; remove when
-  #2977 part D lands). Open seat PR: #4924 (codeowner-park precision, exporter). Operator grant "approve all codeowner
-  PRs of this drive" was SESSION-scoped. Goal children merge on 2 bots (`required-approval-goal`); the codeowner gate is
-  the assembly PR to master.
+- **⚑ PICKUP (2026-12-23 11:00Z — scan island drive, handed to a fresh `/island-drive scan`; log
+  `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).** The scan of [the platform stack](../glossary.md) is LIVE since #4997 (07:32Z), ~25
+  runs, all exit 0; it spawned, held, and ran a conflict round by itself. **Watch until 12-24T07:33Z**:
+  `ScanIslandMemberErred{member="scan"}` and `scan_island_member_*{member="scan"}`. **Revert**: `SCAN_ISLAND_FALLBACK` to
+  `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. When it closes
+  clean: a log record, then a sitting re-reads #3891 (its detector query: that issue's facts) and #3448.
+  - **In the lane**: PR #5006 (#5001) merged 10:59Z → **#5013** is free (the pass sets `goal/post-launch` itself; until
+    it lands an assembled Goal can cost one extra `goal-checkpoint` session — open Goal at risk: #4638).
+  - **Then**: retire the old script. It ends every full run in report mode and still WRITES; the table of those writes,
+    marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
+    `SCAN-CLAUSE-PHANTOM`. Never thin the report run by age first (#5012, closed: unsafe). It is ~220 of a run's ~400 s
+    (old scan: 170–245 s); a wake waits 0–400 s, none lost; a FAMINE convoy event drains at the next run's collapse.
+  - **Operator owed**: may the drive go on re-ruling this island's waits? The grant reads "while the island is not live".
+  - Sitting input not filed: a `Base:` value with a blank is read two ways (lane = default, closeout = first word; no live
+    issue has one; cheapest as a refusal in `agents/issue_body.py`).
+  - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
+  - Later topics (operator 12-23): Python 3.15 + dropping the Node base of `agent-coordinator`; specs-review split FU-334.
+- **Worker egress alert (12-23, #4167 / #3712):** cause 1 = Claude Code's plugin auto-update, forced on by nixpkgs' wrapper →
+  PR #5017 (armed) sets `FORCE_AUTOUPDATE_PLUGINS=0` on rides. Check: `hubble_drop_total` for `api.anthropic.com` flat over
+  five new rides over 10 min (`oracle-fleet` and `openrouter-operator` drop on the same host, their rides not read), then
+  close #4167. Cause 2 = image pulls from the registry mirror `192.168.40.31`: #3712, 486 drops in 7 days, no longer low urgency.
+- **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
+- **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
+  `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
+  pods and three CI jobs died (master's too); reruns cured it. Earlier: `EIO` on the same volume
+  ([probe-read](../spikes/probe-read.md), #4775). Why the share-manager stopped: not found.
 - **⚑ PICKUP (2026-12-21 — FU-320: price the whole delivery before setting intake limits; second-jail handoff,
   TICK-LOG 12-21 evening second-jail entry).** Owner: seat with the operator; five proposed rulings there, none
   authorized. NEXT: trace one complete delivery from intake selection through every PR round to closure, retry included,
