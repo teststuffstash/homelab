@@ -33,6 +33,9 @@ spec:
           'circles-iac',
           'dummy-apps', // tests/kind-kargo/fixtures/apps.yaml — the kind e2e's target namespace, never synced to prod
           'homelab',
+          'idp-iac',
+          'idp-reference', // the idp stack's living reference (unmodified TARA-Login + test doubles): disposable pods on nx-01
+          'idp-system',
           'jail-clusters', // ADR-167: the throwaway kata+dind pods a jail session starts (argocd/resources/jail-clusters/)
           'node-maintenance',
           'oracle-fleet',
@@ -112,6 +115,7 @@ spec:
           'workbench-workflow-name', // homelab#4247 (same file): a stack workbench's Workflow in its loop home is named wb-*
         ])
         || (object.kind == 'PriorityClass' && object.metadata.name in [
+          'idp-reference', // below every ride and CI pod, preemptionPolicy Never — the living reference loses every contest on nx-01
           'jail-clusters', // ADR-167: below every workload, preemptionPolicy Never — jail pods lose to rides and CI
           'node-maintenance', // the node-pinned maintenance CronJobs (node-fstrim) — preempt instead of OutOfcpu at kubelet admission (2026-10-09)
         ])

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/homelab/islands/retro/specs/switch-over.schema.json",
+  "$comment": "MACHINE half of the switch-over (switch-over.md is the human half): the entry point islands/retro/bin/pipeline.sh, the flag of islands/retro/bin/member.sh, the Pushgateway group of a run and the two test variables.",
+  "x-interface": "switch-over",
+  "x-use-cases": [],
+  "type": "object",
+  "x-requirements": {
+    "/properties/entry": ["RETRO-SWITCH-SELECT"],
+    "/properties/flag": ["RETRO-SWITCH-SELECT"],
+    "/properties/retro_island_member": ["RETRO-SWITCH-REPORT"],
+    "/properties/test_seams": ["RETRO-SWITCH-REPORT"]
+  },
+  "$defs": {
+    "action": { "enum": ["collect", "prepare", "publish", "reconcile", "accept"] },
+    "gauge": {
+      "type": "object",
+      "required": ["type", "labels"],
+      "properties": {
+        "type": { "const": "gauge" },
+        "labels": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "properties": {
+    "entry": {
+      "description": "islands/retro/bin/pipeline.sh <action> [args…]: the arguments of agents/retro_pipeline.py; stdout, stderr and the exit code are the started command's",
+      "type": "object",
+      "properties": {
+        "action": { "$ref": "#/$defs/action" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "stderr_line": { "type": "string", "pattern": "^retro-island: member=(collect|prepare|publish|reconcile|accept) impl=(new|old)$" },
+        "exit": { "type": "integer", "description": "the started command's; 2 = usage error, nothing started" }
+      }
+    },
+    "flag": {
+      "description": "RETRO_ISLAND_FALLBACK: 0 = the island's member; unset or empty = RETRO_ISLAND_FALLBACK_DEFAULT of bin/member.sh (0); any other value = the old script. Only reconcile and accept have a member.",
+      "type": "object",
+      "properties": {
+        "variable": { "const": "RETRO_ISLAND_FALLBACK" },
+        "default_line": { "const": "RETRO_ISLAND_FALLBACK_DEFAULT=0" },
+        "members": { "type": "array", "items": { "enum": ["reconcile", "accept"] } }
+      }
+    },
+    "retro_island_member": {
+      "description": "the group of one run: PUT <gateway>/metrics/job/retro_island_member/member/<action>/series/<series>; series is the --series value, platform by default and for collect, invalid when no name",
+      "type": "object",
+      "properties": {
+        "grouping": { "type": "string", "pattern": "^/metrics/job/retro_island_member/member/[a-z]+/series/[a-z0-9-]+$" },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "retro_island_member_last_run_timestamp_seconds": { "$ref": "#/$defs/gauge" },
+            "retro_island_member_last_exit_code": { "$ref": "#/$defs/gauge" },
+            "retro_island_member_erred": { "$ref": "#/$defs/gauge" }
+          }
+        },
+        "impl": { "enum": ["new", "old"], "description": "the one label of each gauge" }
+      }
+    },
+    "test_seams": {
+      "description": "set by tests only; no manifest sets either",
+      "type": "object",
+      "properties": {
+        "RETRO_ISLAND_PUSHGATEWAY_DEFAULT": { "type": "string", "default": "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" },
+        "RETRO_ISLAND_POD_NAMESPACE_FILE": { "type": "string", "default": "/var/run/secrets/kubernetes.io/serviceaccount/namespace" }
+      }
+    }
+  }
+}
