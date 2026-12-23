@@ -1,21 +1,32 @@
-"""The launcher's `Base:` read — LAUNCH-PREFLIGHT-BODY (specs/dispatch.md).
+"""The launcher's body read — LAUNCH-PREFLIGHT-BODY (specs/dispatch.md).
 
-`read_base(ref, body, parse)` takes the issue's ref (`<owner/repo>#<n>`), its body text and an
-injected parser call `parse(key, ref, body) -> (exit code, stdout, stderr)`, and answers the
-declared base, whether the PR arms and the meter lines — or a `Refusal` (exit code 1 and the one
-stderr line `PREFLIGHT REFUSED: malformed machine block on <ref>`). It ends no process.
+`read_key(key, ref, body, parser)` asks the one parser (`parser`, the path the launcher looks for
+the body parser at) for one key of the issue's body and answers a `KeyRead` — the value (`None`
+= the key reads as absent), the `LEGACY-GRAMMAR` meter lines and, for an unreachable parser, the one
+WARN line — or a `Refusal` (exit code 1 and the one stderr line
+`PREFLIGHT REFUSED: malformed machine block on <ref>`). `read_base` is the `Base:` read: the key's
+value as the declared base (`master` where none) and whether that base arms. Nothing here reads GitHub,
+prints, or ends a process.
 
-The parser's exit 2 is the malformed block. Not built in this leg: a parser that cannot be
-started or exits with another code than 0 or 2 (no row decides it); the parser's own diagnostic
-is not passed on.
+Whether the parser is there is decided before it is started (a file at the path), never from its
+exit code: the parser started at a path with no file exits 2, the code of a malformed block. The
+parser's exit 2 and any exit other than 0 refuse; its own diagnostic line is not passed on.
+`Base` is asked in the launcher's own legacy form (`--legacy agent-session`), the other keys in
+the parser's own.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
-Parse = Callable[[str, str, str], tuple[int, str, str]]
+Run = Callable[[Sequence[str], str], tuple[int, str, str]]
+"""Start a process: (argv, stdin) -> (exit code, stdout, stderr)."""
+
+LEGACY_VARIANT = {"Base": "agent-session"}
 
 
 @dataclass(frozen=True)
@@ -25,10 +36,29 @@ class Refusal:
 
 
 @dataclass
+class KeyRead:
+    value: str | None
+    meter: list[str] = field(default_factory=list)
+    warn: list[str] = field(default_factory=list)
+
+    @property
+    def stderr(self) -> list[str]:
+        """Every line the read puts on stderr."""
+        return [*self.warn, *self.meter]
+
+
+@dataclass
 class BaseRead:
     base: str
     arm: bool
     meter: list[str] = field(default_factory=list)
+    warn: list[str] = field(default_factory=list)
+    declared: str = ""  # the value the body declares; "" = none (`base` is then `master`)
+
+    @property
+    def stderr(self) -> list[str]:
+        """Every line the read puts on stderr."""
+        return [*self.warn, *self.meter]
 
 
 def arms(base: str) -> bool:
@@ -36,10 +66,33 @@ def arms(base: str) -> bool:
     return base == "master" or base.startswith("goal/")
 
 
-def read_base(ref: str, body: str, parse: Parse) -> BaseRead | Refusal:
-    rc, out, err = parse("Base", ref, body)
-    if rc == 2:
-        return Refusal(1, f"PREFLIGHT REFUSED: malformed machine block on {ref}")
-    base = out.strip() or "master"
+def refusal(ref: str) -> Refusal:
+    """The refusal of a read of `ref`: a function of the issue alone."""
+    return Refusal(1, f"PREFLIGHT REFUSED: malformed machine block on {ref}")
+
+
+def run_process(argv: Sequence[str], stdin: str) -> tuple[int, str, str]:
+    p = subprocess.run(list(argv), input=stdin, capture_output=True, text=True, check=False)
+    return p.returncode, p.stdout, p.stderr
+
+
+def read_key(key: str, ref: str, body: str, parser: str, run: Run = run_process) -> KeyRead | Refusal:
+    if not Path(parser).is_file():
+        return KeyRead(None, warn=[f"WARN: cannot reach the body parser at {parser} — {key} reads as absent"])
+    argv = [sys.executable, parser, "get", key, "--ref", ref]
+    if key in LEGACY_VARIANT:
+        argv += ["--legacy", LEGACY_VARIANT[key]]
+    rc, out, err = run(argv, body)
+    if rc != 0:
+        return refusal(ref)
     meter = [ln for ln in err.splitlines() if ln.startswith("LEGACY-GRAMMAR")]
-    return BaseRead(base, arms(base), meter)
+    value = out.strip()
+    return KeyRead(value or None, meter)
+
+
+def read_base(ref: str, body: str, parser: str, run: Run = run_process) -> BaseRead | Refusal:
+    got = read_key("Base", ref, body, parser, run)
+    if isinstance(got, Refusal):
+        return got
+    base = got.value or "master"
+    return BaseRead(base, arms(base), got.meter, got.warn, got.value or "")
