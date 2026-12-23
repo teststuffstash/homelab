@@ -92,16 +92,16 @@ all empty).
 
 #### What a live caller's options send
 
-Legend: `args` = the `gw_admit` argv beyond `--stack platform`; `''` is an empty word. `request?` = the whole body of the one `POST /sessions`, where `<bind>` is `{namespace: platform-agents, serviceaccount: agentstack-loop, pod: p1}`. The seam answers the row's world.
+Legend: `args` = the `gw_admit` argv beyond `--stack platform`; `''` is an empty word. `request?` = the whole body of the one `POST /sessions`, where `<bind>` is `{namespace: platform-agents, serviceaccount: agentstack-loop, pod: p1}`. The seam answers the row's world; `reply` = the seam's answer (`the world`, or the world with the dispatch's harness the cell names); `defer_reason?` = `GW_DEFER_REASON` (`—` = empty).
 
-| description | world | args | request? | rc? |
-|---|---|---|---|---|
-| empty-knobs ⚖ | gw-dispatch-bound | `--role worker --task issue-42 --round 1 --attempt 1 --harness '' --rail '' --canary '' --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: worker, task: issue-42, round: 1, bind: <bind>}` | 0 |
-| empty-tier ⚖ | gw-dispatch-bound | `--role coordinator --task t --tier '' --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: coordinator, task: t, round: 0, bind: <bind>}` | 0 |
-| one-harness ⚖ | gw-dispatch-bound | `--role coordinator --task t --harnesses claude --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: coordinator, task: t, round: 0, harness: claude, bind: <bind>}` | 0 |
-| two-harnesses | gw-dispatch-bound | `--role reviewer --task review-homelab-43 --round 1 --harnesses claude,codex --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: reviewer, task: review-homelab-43, round: 1, bind: <bind>}` | 0 |
-| empty-harness-one-in-the-list ⚖ | gw-dispatch-bound | `--role coordinator --task t --harness '' --harnesses claude --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: coordinator, task: t, round: 0, harness: claude, bind: <bind>}` | 0 |
-| given-harness-over-the-list | gw-dispatch-bound | `--role worker --task issue-42 --round 1 --harness claude --harnesses codex --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: worker, task: issue-42, round: 1, harness: claude, bind: <bind>}` | 3 |
+| description | world | args | request? | rc? | reply | defer_reason? |
+|---|---|---|---|---|---|---|
+| empty-knobs ⚖ | gw-dispatch-bound | `--role worker --task issue-42 --round 1 --attempt 1 --harness '' --rail '' --canary '' --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: worker, task: issue-42, round: 1, bind: <bind>}` | 0 | the world | — |
+| empty-tier ⚖ | gw-dispatch-bound | `--role coordinator --task t --tier '' --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: coordinator, task: t, round: 0, bind: <bind>}` | 0 | the world | — |
+| one-harness ⚖ | gw-dispatch-bound | `--role coordinator --task t --harnesses claude --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: coordinator, task: t, round: 0, harness: claude, bind: <bind>}` | 0 | the world | — |
+| two-harnesses | gw-dispatch-bound | `--role reviewer --task review-homelab-43 --round 1 --harnesses claude,codex --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: reviewer, task: review-homelab-43, round: 1, bind: <bind>}` | 0 | the world | — |
+| empty-harness-one-in-the-list ⚖ | gw-dispatch-bound | `--role coordinator --task t --harness '' --harnesses claude --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: coordinator, task: t, round: 0, harness: claude, bind: <bind>}` | 0 | the world | — |
+| given-harness-over-the-list | gw-dispatch-bound | `--role worker --task issue-42 --round 1 --harness claude --harnesses codex --bind platform-agents/agentstack-loop/p1` | `{stack: platform, role: worker, task: issue-42, round: 1, harness: claude, bind: <bind>}` | 3 | the world, its dispatch for harness `claude` | `dispatch-unusable: harness 'claude' (this launcher runs codex)` |
 
 #### The line a caller reads
 

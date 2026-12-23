@@ -154,10 +154,15 @@ def _request_cell(cell: str) -> dict:
 
 
 def _option(row: Row, tmp_path):
+    if row["reply"] != "the world":  # the cell names the dispatch's harness, which the world must carry
+        assert row["reply"] == "the world, its dispatch for harness claude"
+        assert load_world(row["world"]).get("body", "harness") == "claude"
     adm, result, gw, _ = _run(row, tmp_path, row["args"])
     with allure.step(f"then the one request is {row['request?']}"):
         assert [r.body for r in gw.posts()] == [_request_cell(row["request?"])]
     assert result.rc == _expected_rc(row)
+    want = "" if row["defer_reason?"] == "—" else row["defer_reason?"].strip("`")
+    assert result.outputs.get("GW_DEFER_REASON", "") == (want if result.rc else "")
 
 
 # a LINE row's reply cell → what the case does to the world (None = the world as it is)
