@@ -317,6 +317,160 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-
 subjects:
   - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
 ---
+# The stacks' loop and repo namespaces the policy's callers run in or bind into (GW-SESSIONS-LIVENESS:
+# the reaper reads a session's pod here; GW-SESSIONS-AUTH §The reaper's Role holds this list against policy.json).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: circles
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: circles
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: circles-agents
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: circles-agents
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: sleep-agents
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: sleep-agents
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: sleep-iac
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: sleep-iac
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: sleep-tracking
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: sleep-tracking
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: snore-recorder
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: snore-recorder
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: oracle-fleet
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: oracle-fleet
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: oracle-iac
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: oracle-iac
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
 # GW-CATALOG-OR (homelab#2742): the OpenRouter catalog's ranking + benchmark reads ride the openrouter
 # ACCOUNT key — the same labelled Secret the old proxy's ROUTER_ACCOUNT_REF names
 # (openrouter-proxy/openrouterkey.yaml, agent-egress/router-account-key) — so the gateway's own
