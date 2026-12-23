@@ -163,6 +163,17 @@ bounded build); handoff-G4 waits on claude-jail#11.
       strike the scan HOLDS every pass (the #3774 class) — the stall table's "riding, no pod" row should say: read
       the gateway log for `superseded`, re-queue by hand (in-progress → queued) with the cause, as on #4095. The
       supersede's admit-to-create window was closed by PR #4161 the same night.
+- [ ] island-drive-G17 — 2026-12-23 (fourth drive, log `island-drive/logs/scan-2026-12-22.jsonl`), what the switch-over
+      section lacks: (a) read an assembly's evidence size before opening it — over ~1 MB the specs reviewer reads it in
+      part and holds it; land the Goal in parts, then label `goal/post-launch` by hand (FU-334); (b) check a PR's
+      `Spec changes:` list against every ⚖ row before the specs verdict (cost a round on four PRs); (c) a flip PR edits a
+      clause file, so it needs a replay fixture (ADR-103) from its first push; (d) arm the flip only after a shadow run
+      in which both sides print the same `spawn`; (e) a ring made before the caller syncs starts the OLD scan and
+      absorbs later rings — ring once after the sync; (f) finished scan pods go quickly: read their log in Loki
+      (tenant `platform-agents`). G5 re-sighted.
+- [ ] island-drive-G18 — 2026-12-23: seat clones. A clone OF a clone has the first clone as `origin`, so its
+      `origin/master` is stale and a push goes nowhere (card's rename rule, unmet); two clones share one uv environment,
+      so tests ran the other clone's code — one `UV_PROJECT_ENVIRONMENT` per clone. Both gave a green or red that meant nothing.
 
 ## onboard-metal-node
 

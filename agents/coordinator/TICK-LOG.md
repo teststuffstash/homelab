@@ -16825,3 +16825,16 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   egress flaps = #3712/#4167.
 - Cost datum (FU-320): one sitting 0.30M tokens, its 10 lenses 1.37M, repair 0.40M — the intake review is the biggest lever.
 - Full record: `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`.
+
+## 2026-12-22 21:00Z – 2026-12-23 08:10Z — scan island drive, second part (seat, operator away)
+
+- The platform stack's scan runs from `islands/scan` since #4997 (07:32Z). Evidence before the flip: shadow runs on four
+  repos with no difference, one of them with a spawn both sides printed (#4995). After: first run 07:37–07:43Z exit 0,
+  first live spawn #4999 (08:01 unblocked → 08:07 riding).
+- Assembly #4987 (2 MB of evidence) was over what the specs reviewer reads whole → landed as four PRs. A hand-run split
+  review of it found 7 true faults and both planted ones: `docs/spikes/specs-review-split.md`, FU-334.
+- nx-02's boot SSD left the bus again 03:58Z: incident doc, #4981; two duplicates closed by intake.
+- 07:47Z six CI runners deleted by Longhorn after the shared uv cache's share-manager stopped answering (audit log);
+  three CI jobs rerun. Not caused by the flip: the scan's account has no rights in `arc-runners`.
+- Old scan: terminal records of an abandoned ride read from the App's comments only (#4996); the island's half is #4999.
+- Full record: `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`.
