@@ -80,9 +80,12 @@ def test_the_goal_child_leg_of_the_merged_closeout_entry(
         if p["number"] == PR and open_pr4932 != "links":
             w.set(OPEN_PRS, (i, "body"), UNRELATED if open_pr4932 == "silent" else ticks(open_pr4932)[0])
     decode_merged(w, merged_pr4932)
-    if claimed == "after":
+    if claimed.startswith("after"):
         last = max(i for i, e in enumerate(w.get(EVENTS, ())) if e["event"] == "labeled" and e["label"]["name"] == "agent/in-progress")
         w.set(EVENTS, (last, "created_at"), "2026-12-22T22:30:00Z")
+    if claimed.endswith("page 2"):  # 100 events in front of the recorded ones: every label event is on the second page
+        for _ in range(100):
+            w.add(EVENTS, (), copy_of=1, changes={("created_at",): "2026-12-22T17:33:00Z"}, front=True)
     if marker.startswith("`blocked-on:"):
         text = ticks(marker)[0]
         w.add(COMMENTS, (), copy_of=2, changes={("body",): text, ("created_at",): "2026-12-22T22:20:00Z"})
