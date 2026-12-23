@@ -648,8 +648,8 @@ the block needs pruning, not more headings.
       models → N un-armed `research/*` PRs → operator compares and cherry-picks.** Platform legs
       BUILT 2026-08-02: `agents/research-fanout.sh` + model-slug branch rules in both research
       recipes + oracle research.yaml. Process home: [`research-and-specs.md`](agents/research-and-specs.md).
-      **Remaining:** first consumer run (idp-system specs: the repo exists as code since 2026-12-23,
-      `tofu/github/repos.tf`; still needs the idp stack claim; the mission must package the private
+      **Remaining:** first consumer run (idp-system specs: the `idp` stack is being bootstrapped
+      since 2026-12-23, #5069; needs its claim live; the mission must package the private
       teststuff spec doctrine into specs/conventions.md; per-goal FQDNs via extraFQDNs). The nemotron
       run (`/workspace/idp-bootstrap`, commit 83904b9) is comparison material only. **The idp run =
       research run 2**: settles the doc's Unsettled register, is FU-162's acceptance. Relates FU-095, FU-090(c), ADR-104.

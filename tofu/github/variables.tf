@@ -126,12 +126,13 @@ variable "protected_repos" {
     agent-coordinator   = { required_checks = ["ci"], require_code_owner_review = true }
     agent-runtime       = { required_checks = ["ci"], require_code_owner_review = true }
     openrouter-operator = { required_checks = ["ci"], require_code_owner_review = true }
-    # idp-system: no AgentStack claim, so no reviewer bot reads it. A jail PR carries the operator's
-    # identity and GitHub refuses self-approval, so a required approval could only be bypassed there,
-    # never met. Flip to true when a claim brings the reviewer. Until then an armed Renovate PR merges
-    # on `ci` alone. `ci` only: the kind e2e joins once a workflow posts it on every PR (a required
-    # context nothing posts blocks every PR).
-    idp-system = { required_checks = ["ci"], require_approval = false }
+    # idp-iac: the oracle-iac shape (private → the push guard can exist). `iac-sentinel` reports only once
+    # the repo is in SENTINEL_REPOS and the sentinel token's list; until then a PR there needs the owner.
+    # idp-system: approval by the reviewer bot, a code owner on /specs/ + /.agents/ (its CODEOWNERS).
+    # `ci` only: the kind e2e joins once a workflow posts it on every PR (a required context nothing
+    # posts blocks every PR).
+    idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
+    idp-system = { required_checks = ["ci"], require_code_owner_review = true }
     # `e2e` required since 2026-09-16 (oracle-fleet#369, open since 09-02 as agent/blocked because
     # a ruleset write is outside worker scope). A red e2e did NOT block merge before: only `ci` was
     # required, and `ci` is the gate job that runs local tests with no e2e dependency — so #363's
