@@ -137,6 +137,9 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   launcher's `REPLAY:goal-budget-refusal` clause and `budget_refusal.py` given the refusal `goal_step.refusal_body` states, every
   difference ruled in `tests/compare/goal-budget-refusal.rulings.tsv` (the adapter makes the old launcher's comment-list, create and
   patch calls, so the comparison does not show which calls the island makes), and
+  the `goal-budget-gate` family (12 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
+  `goal_step.py`, every difference ruled in `tests/compare/goal-budget-gate.rulings.tsv` (the adapter makes the old launcher's
+  reads and writes, so the comparison does not show which calls the island makes), and
   the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
   between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
   every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
