@@ -24,7 +24,7 @@ from launch.duplicate import check_duplicate
 from launch.launcher_admission import Asked, LauncherAdmission, Riding
 from page import table_under
 from test_admit_cases import Gateway
-from test_base_read_cases import BODIES, parse_in_place
+from test_base_read_cases import BODIES, PARSER
 from test_duplicate_cases import read_for
 from test_launcher_cases import OK_TOKEN
 from worlds import load_stack_world, load_world
@@ -86,7 +86,7 @@ def _gateway_defer() -> int:
 
 
 def _malformed() -> int:
-    got = read_base("teststuffstash/homelab#1460", BODIES["block-malformed"], parse_in_place)
+    got = read_base("teststuffstash/homelab#1460", BODIES["block-malformed"], str(PARSER))
     assert isinstance(got, base_read.Refusal)
     return got.rc
 
