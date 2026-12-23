@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .config import TIERS, Policy
+from .providers import SNAPSHOT_SOURCE as OR_SOURCE
 from .store import SnapshotCache, Store
 from .tiers import (
     AA_SOURCE,
@@ -34,6 +35,7 @@ from .tiers import (
     undecided,
     unscored,
 )
+from .versions import active_holds, family_of, versions_of
 
 log = logging.getLogger("gateway.tierview")
 
@@ -126,6 +128,19 @@ class TierDerivation:
             return None, str(e)
         return doc, None
 
+    def versions(self, policy_id: str) -> list[tuple[str, str]]:
+        """GW-MODEL-VERSION: the versions of a `claude/<family>` among the ids this derivation joins to — the benched set
+        the store holds and the manual rows where a file is mounted — newest first, as (exact id, benchmark row id)."""
+        family = family_of(policy_id)
+        if family is None:
+            return []
+        row = self.store.snapshot_load(OR_SOURCE)
+        ids = set(((row[1] if row else {}).get("benchmarks")) or {})
+        manual, _ = self._manual()
+        if manual is not None:
+            ids |= {r["id"] for r in manual.get("rows", ()) if isinstance(r, dict) and isinstance(r.get("id"), str)}
+        return versions_of(family, ids)
+
     def _subscription(self, rail: str) -> list[str]:
         r = self.policy.rails.get(rail)
         ids: list[str] = []
@@ -172,6 +187,7 @@ class TierDerivation:
             anthropic_aliases=self._subscription("anthropic"),
             codex_candidates=self._subscription("codex"),
             snapshot_at=_iso(now) or "", manual=manual,
+            held=active_holds(self.store, now, self.policy.session_ttl_s), axes=(tiers.score, *self.policy.role_axes()),
             list_prices=self.list_prices() if self.list_prices is not None else None)
         held = {r for r in RAILS if r not in self.policy.rails or (r == "opencode" and go_held)}
         snap["rails"] = {r: rows for r, rows in snap["rails"].items() if r not in held}

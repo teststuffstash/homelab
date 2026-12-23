@@ -155,6 +155,9 @@ class Outcomes:
             # judge's outcome is on the verdict, not the ride, so it still counts; a canary ride keeps its
             # task strike by its own ruling (GW-CATALOG-OR §The entry canary).
             log.info("outcome: session=%s %s after a relayed 429 — stored, no strike", row.id, klass)
+        elif not judge and self.store.session_refused(row.id):
+            # GW-MODEL-REFUSAL: the version was answered 404 and held; a strike would fall on the whole family for the task.
+            log.info("outcome: session=%s %s after a refused model version — stored, no strike", row.id, klass)
         else:
             # A consumer's cell-scoped class lands on the provider(s) the ride rode — one strike per cell
             # it touched; a ride that rode none (unpinned, no attribution) strikes the model's own cell.
