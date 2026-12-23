@@ -24,6 +24,21 @@ Run everything (what CI runs):
 devbox run -- bash agents/replay/run.sh
 ```
 
+A full run uses one worker per cpu, at most 8. Fixtures named as arguments run one at a time.
+`REPLAY_JOBS=<n>` overrides both; `REPLAY_JOBS=1` is the plain serial loop. Output is printed in
+discovery order either way, and a worker that dies turns the run red and names the fixture it lost.
+
+**Fixtures run beside each other, so a clause or bridge must not share a fixed path:**
+
+- `${TMPDIR:-/tmp}/<name>` and `mktemp` are safe: each worker has a private `TMPDIR`, and the runner
+  prints it back as `/tmp`, so expected files keep saying `/tmp/<name>`.
+- A literal `/tmp/<name>` in a composed clause is safe: the runner reads the composed text and runs
+  those clauses one at a time. Nothing to declare.
+- A literal `/tmp/<name>` inside a **suite**, or inside a script that a clause *calls*, is **not**
+  seen by the runner. Use `${TMPDIR:-/tmp}` or `mktemp` there. None writes one today (every fixture
+  traced with `strace`, 2026-12-23).
+- Two runs started by hand on one machine still share the literal `/tmp` paths with each other.
+
 ## The cleanup contract (2026-08-12) — from 74 hand-copied fixtures to tables over named worlds
 
 The harness grew rule-free by design (grow, then refactor); this section is the refactor,
