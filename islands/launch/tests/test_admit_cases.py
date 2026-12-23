@@ -1,6 +1,6 @@
-"""The 12 labelled admission cases — one per page row, sourced from `specs/admission.md`.
+"""The labelled admission cases — one per page row, sourced from `specs/admission.md`.
 
-LAUNCH-ADMIT-HELPER: the 9 rows of "What a call returns". LAUNCH-ADMIT-BOUND: the 3 `via gw_admit`
+LAUNCH-ADMIT-HELPER: the rows of "What a call returns", "What a live caller's options send" and "The line a caller reads". LAUNCH-ADMIT-BOUND: the 3 `via gw_admit`
 rows of "An unusable dispatch" (the 4 `via launcher` rows: `test_launcher_ask_cases.py`). A case's id is the row's description cell; its world, args, via and
 rc? cells are read from the page at collection, its prose cells are asserted in the case carrying the
 id. The gateway's answer is the row's world, loaded through the strict reader; a BOUND row's defect is
@@ -24,6 +24,8 @@ from page import Row, table_under
 from worlds import load_world, supplier_schema
 
 HELPER_ROWS = table_under("What a call returns")
+OPTION_ROWS = table_under("What a live caller's options send")
+LINE_ROWS = table_under("The line a caller reads")
 BOUND_ROWS = table_under("An unusable dispatch")
 BOUND_VIA_GW_ADMIT = [r for r in BOUND_ROWS if r["via"] == "gw_admit"]
 
@@ -138,7 +140,61 @@ def _bound(row: Row, tmp_path):
     assert not env_file.exists()  # nothing built on an unusable dispatch
 
 
+_BIND = {"namespace": "platform-agents", "serviceaccount": "agentstack-loop", "pod": "p1"}
+
+
+def _request_cell(cell: str) -> dict:
+    """`{stack: platform, round: 1, bind: <bind>}` → the dict it states (ints where a number stands)."""
+    assert cell.startswith("{") and cell.endswith("}"), cell
+    out = {}
+    for pair in cell[1:-1].split(", "):
+        key, value = pair.split(": ", 1)
+        out[key] = _BIND if value == "<bind>" else int(value) if value.isdigit() else value
+    return out
+
+
+def _option(row: Row, tmp_path):
+    adm, result, gw, _ = _run(row, tmp_path, row["args"])
+    with allure.step(f"then the one request is {row['request?']}"):
+        assert [r.body for r in gw.posts()] == [_request_cell(row["request?"])]
+    assert result.rc == _expected_rc(row)
+
+
+# a LINE row's reply cell → what the case does to the world (None = the world as it is)
+LINE_REPLIES = {
+    "defer-without-retry": lambda b: {"decision": "defer", "reason": "cells-exhausted"},
+    "unusable-line": lambda b: {**b, "pull_url": "http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-other/env"},
+    "unknown-decision-line": lambda b: {**b, "decision": "maybe"},
+}
+LINE_ARGS = "--role worker --task issue-42 --round 1 --bind platform-agents/agentstack-loop/p1"
+
+
+def _line(row: Row, tmp_path):
+    world = load_world(row["world"])
+    reply = row["reply"]
+    if reply == "no answer":
+        gw = Gateway(None)
+    else:
+        body = copy.deepcopy(world.get("body"))
+        change = LINE_REPLIES.get(row.id)
+        assert (change is None) == (reply == "the world"), row.id
+        gw = Gateway(world, change(body) if change else body)
+    result = GatewayAdmit(gw, lambda: "placeholder-caller-token").admit(["--stack", "platform", *shlex.split(LINE_ARGS)])
+    for req in gw.posts():
+        assert list(_request_validator().iter_errors(req.body)) == [], req.body
+    assert result.rc == _expected_rc(row)
+    want = "" if row["retry_after?"] == "—" else row["retry_after?"]
+    assert result.outputs["GW_RETRY_AFTER"] == want
+    lines = [ln for ln in result.stderr if ln.startswith("→ gateway(sessions): ")]
+    assert len(lines) == 1, result.stderr
+    assert lines[0].startswith(row["line starts?"]), lines[0]
+
+
 CASES = {r.id: (r, "LAUNCH-ADMIT-HELPER", _helper) for r in HELPER_ROWS} | {
+    r.id: (r, "LAUNCH-ADMIT-HELPER", _option) for r in OPTION_ROWS
+} | {
+    r.id: (r, "LAUNCH-ADMIT-HELPER", _line) for r in LINE_ROWS
+} | {
     r.id: (r, "LAUNCH-ADMIT-BOUND", _bound) for r in BOUND_VIA_GW_ADMIT
 }
 
