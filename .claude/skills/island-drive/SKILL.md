@@ -37,6 +37,9 @@ question — the point of an island is that no read-everything step exists.
   **On a live island** (operator, 2026-12-23): the scan island, yes; the gateway, partly — the
   sitting first checks the ruling against the designs already waiting there and lists each as fits
   or clashes; a ruling that clashes goes to the operator as one plain question.
+- **Before any question goes to the operator**, one Sonnet subagent searches the record for it (ADRs,
+  follow-ups and archive, spikes, TICK-LOG, issues open and closed, memory). An answered question is
+  acted on with its source; a half-answered one is asked only for the missing part (operator, 2026-12-23).
 - **Admit the Goals its sittings file for this island**, and cut work onto separate Goal bases so
   tracks do not share a PR cap.
 - **Approve an island PR parked on a codeowner path** — the full read first (body, every review's
