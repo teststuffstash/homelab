@@ -19,6 +19,10 @@ resources:
   - service.yaml
   - servicemonitor.yaml
   - prometheusrule.yaml
+  # the git broker (#5039): its own Deployment + SA + grants, on this app's image pin
+  - git-broker.yaml
+  - git-broker-rbac.yaml
+  - git-broker-prometheusrule.yaml
   # the specs-site bucket + keys (gateway-specs-garage Workspace, connection Secret gateway-specs-s3)
   - garage-workspace.yaml
 

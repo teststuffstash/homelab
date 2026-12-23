@@ -1,0 +1,63 @@
+# The git broker's two grants (ADR-139 step 1, #5039); a file of its own, apart from rbac.yaml.
+# (1) get on exactly 21 named Secrets in agent-coordinator — RBAC cannot select by label, so names are the
+# narrowest it offers; the broker's own label check is the second belt. A token Secret this list lacks shows as
+# a 404 that GitBrokerTokenAbsent reports. agent-coordinator also holds agents-github-app and coordinator-claude:
+# the broker can read neither.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: git-broker-tokens
+  namespace: agent-coordinator
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames:
+      - agent-git-agent-runtime
+      - agent-git-circles
+      - agent-git-homelab
+      - agent-git-openrouter-operator
+      - agent-git-oracle-fleet
+      - agent-git-oracle-iac
+      - agent-git-sleep-iac
+      - agent-git-sleep-tracking
+      - agent-git-snore-recorder
+      - loop-git-circles
+      - loop-git-oracle
+      - loop-git-platform
+      - loop-git-sleep
+      - loop-reviewer-git-circles
+      - loop-reviewer-git-oracle
+      - loop-reviewer-git-platform
+      - loop-reviewer-git-sleep
+      - loop-intake-git-circles
+      - loop-intake-git-oracle
+      - loop-intake-git-platform
+      - loop-intake-git-sleep
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: git-broker-tokens
+  namespace: agent-coordinator
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: git-broker-tokens }
+subjects:
+  - { kind: ServiceAccount, name: git-broker, namespace: agent-egress }
+---
+# (2) the caller check: TokenReview validates a projected token; it cannot read or mint anything.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: git-broker-tokenreview
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: git-broker-tokenreview
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: git-broker-tokenreview }
+subjects:
+  - { kind: ServiceAccount, name: git-broker, namespace: agent-egress }
