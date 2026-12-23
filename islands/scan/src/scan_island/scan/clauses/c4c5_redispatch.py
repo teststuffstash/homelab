@@ -5,7 +5,7 @@ no open PR that strongly links it.
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PHANTOM) prints, per abandoned issue in number order, one line:
 `unit <unit> <base>`, or `report c4c5-undecidable|c4c5-block-malformed <owner/repo>#<n>`. A read that fails or
-answers without `parent_issue_url` prints `UNREADABLE: …` on standard error, no line for that issue, and the
+answers with a `parent_issue_url` that is neither text nor null prints `UNREADABLE: …` on standard error, no line for that issue, and the
 exit is 4 at the end. Writes nothing to GitHub.
 """
 
@@ -15,7 +15,7 @@ import argparse
 import sys
 
 from ...item_facts import Refusal, read_and_parse
-from ...strict import Nullable, lacking
+from ...strict import lacking
 from ..snapshot import label_names, read_or_exit, strongly_links
 
 NAME = "c4c5-redispatch"
@@ -31,7 +31,12 @@ def owns(issue, snapshot, facts) -> bool:
     return not any(strongly_links(pr, n) for pr in snapshot.prs)
 
 
-ISSUE_SHAPE = {"parent_issue_url": Nullable(str)}
+ISSUE_SHAPE: dict = {}  # `parent_issue_url` is optional: absent or null is no parent
+
+
+def parent_lacking(data: dict) -> str | None:
+    parent = data.get("parent_issue_url")
+    return None if parent is None or isinstance(parent, str) else "with `parent_issue_url` not a str"
 
 
 class Unreadable(Exception):
@@ -55,14 +60,14 @@ def decide(repo: str, issue: dict) -> str:
         if r.code == 3:
             return f"report c4c5-block-malformed {item}"
         raise Unreadable(r.line.removeprefix(f"UNREADABLE: {item} ")) from None
-    missing = lacking(data, ISSUE_SHAPE)
+    missing = lacking(data, ISSUE_SHAPE) or parent_lacking(data)
     if missing:
         raise Unreadable(f"the issue read answered {missing}")
     base = keys.get("Base") or ""
     if base.startswith("goal/") and len(base) > len("goal/"):
         return f"report c4c5-undecidable {item}"
     unit = f"{NAME}|{repo.split('/')[-1]}|issue-{n}|{_class(keys, issue)}"
-    parent = data["parent_issue_url"]
+    parent = data.get("parent_issue_url")
     if parent is not None:
         unit += "|" + parent.rstrip("/").rsplit("/", 1)[-1]
     return f"unit {unit} {base or '-'}"
