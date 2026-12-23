@@ -24,8 +24,9 @@ below carries `source: operator` and this ruling — a sitting does not re-ask i
   [the platform stack](../../../docs/glossary.md). The old script ends each full run in report mode; every other
   stack and the janitor still run it.
 - **The watch** of that flip closes 2026-12-24T07:33Z (meta-state PICKUP has the reads and the revert).
-- **After it**: the `not-built` lines the shadow run prints are the list of old report lines the island does not
-  write yet; while any is left, the old script's report run stays.
+- **After it**: the old script's report run at the end of each full run still writes. The table of those writes is on
+  [#3448](https://github.com/teststuffstash/homelab/issues/3448) (2026-12-23); the island builds them one requirement
+  at a time (#5013 first), and the report run stays until the ones dispatch or merge depends on are built.
 - Caps: read them at the drive's start, never from here.
 
 ## The push — the scan decision to production in days (operator, 2026-12-22)

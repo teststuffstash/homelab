@@ -174,6 +174,11 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] island-drive-G18 — 2026-12-23: seat clones. A clone OF a clone has the first clone as `origin`, so its
       `origin/master` is stale and a push goes nowhere (card's rename rule, unmet); two clones share one uv environment,
       so tests ran the other clone's code — one `UV_PROJECT_ENVIRONMENT` per clone. Both gave a green or red that meant nothing.
+- [ ] island-drive-G19 — 2026-12-23: (a) an intake sitting's cause can be wrong while its numbers are right — #5011 named
+      the scan as the label's writer, the worker is; the unit lens found it, so give the unit lens the claim to refute, not
+      only the body; (b) a change that makes an old member run LESS needs the full list of what that member WRITES first;
+      (c) before calling a PR wedged, read when its last ci ended: the reflexes look every 5–15 min (#5006, a false alarm);
+      (d) the drive's own grant ("while the island is not live") lapses at its flip — the brief must say what holds after.
 
 ## onboard-metal-node
 

@@ -16838,3 +16838,6 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   three CI jobs rerun. Not caused by the flip: the scan's account has no rights in `arc-runners`.
 - Old scan: terminal records of an abandoned ride read from the App's comments only (#4996); the island's half is #4999.
 - Full record: `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`.
+- 08:10Z–11:00Z: ~25 clean runs; #4996, #4998, #5000, #5002 merged; the island's own intake filed #5001. Runs take ~400 s
+  against ~210 s: two items to shorten them were refuted by their lenses and closed (#5011 wrong cause, #5012 would delay
+  writes that dispatch depends on); #5013 and the table of writes on #3448 came out of it. Handed to a fresh session.

@@ -90,16 +90,24 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-23 — scan island drive; the scan is LIVE; log `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).**
-  Goal #4944 landed as #4988 #4991 #4993 #4994 (now `goal/post-launch`, verdict human); flip #4997 merged 12-23T07:32Z:
-  the platform cron and doorbell run `islands/scan/bin/scan.sh`. First run clean, first live spawn #4999 at 08:07Z.
-  **Watch until 12-24T07:33Z**: `ScanIslandMemberErred{member="scan"}`, `scan_island_member_*{member="scan"}`, run time
-  (~6 min against ~4 before). **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in `agents/coordinator/coordinate-argo.yaml` and
-  the platform branch of the AgentStack Composition. When it closes: a `flip` close record, then a sitting re-reads #3891
-  (the detector query is in its report) and #3448. Next-sitting input: a `Base:` value with a blank is read two ways
-  (lane = default, closeout = first word; no live issue has one; cheapest as a refusal in `agents/issue_body.py`).
-  Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
-  Later topic (operator 12-23): Python 3.15 + dropping the Node base of `agent-coordinator`. Specs-review split: FU-334.
+- **⚑ PICKUP (2026-12-23 11:00Z — scan island drive, handed to a fresh `/island-drive scan`; log
+  `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).** The platform stack's scan is LIVE since #4997 (07:32Z), ~25
+  runs, all exit 0; it spawned, held, and ran a conflict round by itself. **Watch until 12-24T07:33Z**:
+  `ScanIslandMemberErred{member="scan"}` and `scan_island_member_*{member="scan"}`. **Revert**: `SCAN_ISLAND_FALLBACK` to
+  `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. When it closes
+  clean: a log record, then a sitting re-reads #3891 (its detector query: that issue's facts) and #3448.
+  - **In the lane**: PR #5006 (#5001) approved, in ci → unblocks **#5013** (the pass sets `goal/post-launch` itself; until
+    it lands an assembled Goal can cost one extra `goal-checkpoint` session — open Goal at risk: #4638).
+  - **Then**: retire the old script. It ends every full run in report mode and still WRITES; the table of those writes,
+    marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
+    `SCAN-CLAUSE-PHANTOM`. Never thin the report run by age first (#5012, closed: unsafe). It is ~220 of a run's ~400 s
+    (old scan: 170–245 s); a wake waits 0–400 s, none lost; a FAMINE convoy event drains at the next run's collapse.
+  - **Operator owed**: may the drive go on re-ruling this island's waits? The grant reads "while the island is not live".
+  - Sitting input not filed: a `Base:` value with a blank is read two ways (lane = default, closeout = first word; no live
+    issue has one; cheapest as a refusal in `agents/issue_body.py`).
+  - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
+  - Later topics (operator 12-23): Python 3.15 + dropping the Node base of `agent-coordinator`; specs-review split FU-334.
+- **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
 - **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
   `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
   pods and three CI jobs died (master's too); reruns cured it. Earlier: `EIO` on the same volume
