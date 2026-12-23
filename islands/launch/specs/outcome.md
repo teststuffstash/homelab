@@ -202,10 +202,10 @@ Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how
 | key-retry-silent ⚖ | launcher-vars | issue-42 | `budget-403-key`, key retry | none | 1 | `DELETE` | no |
 | budget-residual-silent ⚖ | launcher-vars | issue-42 | `budget-403`, neither | none | 1 | `DELETE` | no |
 | report-fails | gw-error | issue-42 | `harness-death`, strike, no stats line | none | 1 | `POST {class: harness-death}`, `DELETE` | no |
-| not-ended ⚖ | launcher-vars | issue-42 | the ride has not ended | none | 1 | nothing | no |
+| not-ended ⚖ | launcher-vars | issue-42 | no stats line; the pod reads `Running` (the follow deadline passed) | none | 1 | nothing | no |
 | adhoc-stats-clean | gw-outcome-clean | adhoc-1 | no class, `exit_status: clean`; the pod reads `Running` | none | 1 | `POST {class: clean}` | no |
-| adhoc-succeeded | launcher-vars | adhoc-1 | no stats line, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
-| adhoc-succeeded-failed-stats | launcher-vars | adhoc-1 | `unknown`, strike, `exit_status: failed`, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
+| adhoc-succeeded ⚖ | launcher-vars | adhoc-1 | no stats line, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
+| adhoc-succeeded-failed-stats ⚖ | launcher-vars | adhoc-1 | `unknown`, strike, `exit_status: failed`, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
 | canary-clean | gw-outcome-clean | canary-x | no class, `exit_status: clean` | none | 1 | `POST {class: clean}`, `DELETE` | no |
 | canary-failed | gw-outcome-strike | canary-x | `unknown`, strike, `exit_status: failed` | none | 1 | `POST {class: unknown}`, `DELETE` | no: the ride is untasked |
 | canary-no-stats | launcher-vars | canary-x | no stats line, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
