@@ -53,6 +53,8 @@ spec:
       toPorts:
         - ports:
             - { port: "80", protocol: TCP }
+            # dockerd's HTTPS-first try; the mirrors answer it (homelab#3712)
+            - { port: "443", protocol: TCP }
     # Nix caches — `devbox install` (ADR-083) and `devbox add` (FU-118b).
     - toEndpoints:
         - matchLabels:

@@ -2852,6 +2852,12 @@ if [ "${EGRESS_ENFORCE:-}" = "true" ] && [ "${EGRESS_PROFILE:-}" != "node" ]; th
     HOST_ALIASES=$'  hostAliases:\n    - ip: "127.0.0.1"\n      hostnames:\n        - "registry.npmjs.org"'
   fi
 fi
+# homelab#3088: scripts/diff-ci.sh asks two Helm chart hosts whether a chart gate can run and skips the
+# gate when they do not answer. Under enforced egress they never do: the ask only drops SYNs, which keeps
+# AgentWorkerEgressDropped firing. No claim lists either host in extraFQDNs; one that does drops this stub.
+if [ "${EGRESS_ENFORCE:-}" = "true" ]; then
+  HOST_ALIASES="${HOST_ALIASES:-  hostAliases:}"$'\n    - ip: "127.0.0.1"\n      hostnames:\n        - "prometheus-community.github.io"\n        - "kyverno.github.io"'
+fi
 # <<<REPLAY:opencode-hostaliases<<<
 
 # ── docker-mode pod fragments (kata microVM + dind sidecar; every accommodation is a spike

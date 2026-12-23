@@ -37,6 +37,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
      Rec: validate the ones whose Production leg is read (#3874 22 d clean, #4140, #3803 — 23 opencode sessions/7 d,
      #3305 — tier evidence ~7.6 h, #4409 — publish age ≤29.5 min/7 d); #3389 waits on its child #3448; #4465 (gateway HA)
      HOLD for a wk-01 full-node drain + a reviewer outcome row, then archive FU-271.
+     ⚠ Until #5042 is live and the old script's run is dropped, that run closes a validated Goal over open work: do NOT
+     validate #3390 (open #3409), #3384 (open #3442), #3389 or #1302 before their open issues are settled (12-23).
   2. #4642 `agent/error` (Goal #4638's child) since 12-17: its cause #4657 was fixed by #4666 the same day — un-latch +
      re-queue (rec) / close superseded / keep. The rule for this class is #4030 (unanswered, 12-01); class #3709.
   3. 10 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #3409 #2182 #3772 #3967 (#4398 waits)
@@ -102,7 +104,6 @@ dig for days by being listed). Write the marker only when the cause is known; th
     marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
     `SCAN-CLAUSE-PHANTOM`. Never thin the report run by age first (#5012, closed: unsafe). It is ~220 of a run's ~400 s
     (old scan: 170–245 s); a wake waits 0–400 s, none lost; a FAMINE convoy event drains at the next run's collapse.
-  - **Operator owed**: may the drive go on re-ruling this island's waits? The grant reads "while the island is not live".
   - Sitting input not filed: a `Base:` value with a blank is read two ways (lane = default, closeout = first word; no live
     issue has one; cheapest as a refusal in `agents/issue_body.py`).
   - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
