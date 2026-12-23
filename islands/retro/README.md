@@ -5,8 +5,9 @@ running code.** The retro island will be written new under `islands/retro/`, bes
 scripts it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router —
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
-the running retro and stay authoritative until a separate switch-over change; **nothing live reads
-or calls anything under `islands/`.** Carved from the spike PR #3147 (`agents/islands/retro/`,
+the running retro and stay authoritative, member by member, until the change that switches each over.
+**Live from here:** the daily `reconcile` run, through [`bin/pipeline.sh`](bin/pipeline.sh) with the old
+script behind `RETRO_ISLAND_FALLBACK` ([specs/switch-over.md](specs/switch-over.md), #5020). Carved from the spike PR #3147 (`agents/islands/retro/`,
 2026-11-07/08); index: [islands/README.md](../README.md).
 
 What the running retro does today, which the new build must keep doing:
@@ -80,7 +81,9 @@ cell-path change), `docs/agents/issue-authoring.md` §The lineage contract (a qu
 
 ## Revert class
 
-**Today:** nothing deploys from here and nothing live reads it — a revert PR, no runtime effect.
+**Today:** the WorkflowTemplate `retro-activity` starts `bin/pipeline.sh` from its pod's fresh `master`
+clone: the island's `reconcile`, and the old script for `collect`. The revert is a **revert PR** or the one
+line `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `bin/member.sh`, in force from the next run.
 The old members run from a fresh `git clone --depth 1 -b master` inside the pod (the cells then
 check out the bundle's `source_revision`), so a bad change to them also reverts by a **revert PR**;
 the image `registry.teststuff.net/agent-coordinator` is referenced **untagged** in all four
