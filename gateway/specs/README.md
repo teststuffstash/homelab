@@ -59,7 +59,7 @@ What this island adds, by rule:
 - **Rule 10 (incompleteness):** everything OUT of v0 is a `⚑ gap` row on the requirement it would
   belong to — the ADR-096 ladder past its capacity half, the FU-088 latches the admission rows do
   not cover, the capacity doorbell, `/route`
-  compatibility, the git broker (FU-269), the Zen rail, the codex rail's upstream profile /
+  compatibility, the Zen rail, the codex rail's upstream profile /
   report ingress / reservation, the cost ledger, HA (FU-271).
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a policy state
   plus a fake-upstream behaviour; tests carry it as the `world` label.
@@ -118,6 +118,7 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 [endpoints/catalog.md](endpoints/catalog.md) (the two rails' vendor facts; the entry canary; the tier evidence and the rail choice) ·
 [endpoints/catalog-codex.md](endpoints/catalog-codex.md) (the codex account's model list) ·
 [endpoints/wire.md](endpoints/wire.md) (what the vendors actually answered — the recorded wire) ·
+[endpoints/git-broker.md](endpoints/git-broker.md) (the git tokens of loop pods and rides, from a process of its own) ·
 [access.md](access.md) (the role × stack × service inventory) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
@@ -166,3 +167,4 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 | [GW-ACCESS](access.md#gw-access) | access | role × rail: `dispatch` or `defer: role-rail-denied` per `roles.<role>.rails`; the inventory's other columns unenforced |
 | [GW-CODEX-REFRESH](endpoints/openai-responses.md#gw-codex-refresh) | openai-responses | native Codex OAuth HTTP refresh transport (injectable; production wires it beside the SQLite store) |
 | [GW-CODEX-CAPTURE](endpoints/openai-responses.md#gw-codex-capture) | openai-responses | the scoped four-boundary capture of a codex ride and its bundle, `GET /sessions/{id}/capture` |
+| [GW-GIT-BROKER](endpoints/git-broker.md#gw-git-broker) | git-broker | the git tokens of loop pods and rides, from a process of its own: who may ask for which namespace, what the Secret must say, a blip (503) told apart from an absent token (404), the cache, the log and the counter |
