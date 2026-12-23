@@ -104,7 +104,8 @@ def lift(row_id: str) -> World:
     derive_open_pr(w)
     w.set(LIST, (i, "headRefOid"), HEAD)
     entry = listed[0] if listed else {}
-    w.set(LIST, (i, "body"), entry.get("body", w.get(LIST, (i, "body"))))
+    # the family's Goal is the world's #3118 (the entry reads the Goal's issue before it prints a unit; the world records that one)
+    w.set(LIST, (i, "body"), re.sub(r"(?m)^Assembly-for: #\d+", "Assembly-for: #3118", entry.get("body", w.get(LIST, (i, "body")))))
     decision = (view or {}).get("reviewDecision") or entry.get("reviewDecision") or "REVIEW_REQUIRED"
     w.set(LIST, (i, "reviewDecision"), decision)
     if entry.get("labels"):

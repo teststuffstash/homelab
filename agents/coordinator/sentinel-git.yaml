@@ -52,6 +52,7 @@ spec:
     - sleep-iac              #   (reads stay on coordinator-git; this token WRITES only)
     - oracle-iac
     - circles-iac
+    - idp-iac
     - homelab
 ---
 # 3) Drive the generator → the Secret the sentinel reads (key `token` → GH_TOKEN).

@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import atexit
+import base64
 import contextlib
 import contextvars
 import functools
@@ -995,6 +996,88 @@ def err(r) -> str:
 
 def bearer(doc: dict) -> dict[str, str]:
     return {"authorization": f"Bearer {doc['session']['token']}"}
+
+
+# ---------------------------------------------------------------------------------------------
+# The `git-broker` world (specs/worlds/git-broker.json): the kube API the git broker talks to
+# ---------------------------------------------------------------------------------------------
+GIT_BROKER_WORLD = HERE / "fixtures" / "git-broker.json"
+
+
+class FakeKube:
+    """The kube API as the `git-broker` world holds it: `POST …/tokenreviews` and `GET …/secrets/<name>` in
+    `agent-coordinator`. The fake authenticates a bearer only when the review names no audience, as the API
+    server does for a pod's default token. `review_fault` / `secret_fault` = an HTTP status, or `refused`
+    (the connection is refused); `mutate` edits the one Secret object a row changes."""
+
+    def __init__(self) -> None:
+        self.world = json.loads(GIT_BROKER_WORLD.read_text(encoding="utf-8"))
+        self.review_calls: list[list[str]] = []  # the audiences each review named
+        self.secret_reads: list[str] = []  # the Secret names read
+        self.review_fault: int | str | None = None
+        self.secret_fault: int | str | None = None
+        self.mutate = None
+
+    def bearer_of(self, caller: str) -> str:
+        return next(b for b, c in self.world["callers"].items() if c == caller)
+
+    def value_names(self) -> dict[str, str]:
+        """token value → the Secret that holds it."""
+        return {s["value"]: name for name, s in self.world["secrets"].items()}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/apis/authentication.k8s.io/v1/tokenreviews":
+            spec = json.loads(request.content)["spec"]
+            self.review_calls.append(list(spec.get("audiences") or []))
+            if self.review_fault == "refused":
+                raise httpx.ConnectError("connection refused", request=request)
+            if self.review_fault:
+                return httpx.Response(int(self.review_fault), json={})
+            who = self.world["callers"].get(spec["token"])
+            if who and not spec.get("audiences"):
+                return httpx.Response(201, json={"status": {"authenticated": True, "user": {"username": f"system:serviceaccount:{who}"}}})
+            return httpx.Response(201, json={"status": {"authenticated": False}})
+        prefix = f"/api/v1/namespaces/{self.world['secret_namespace']}/secrets/"
+        name = path.removeprefix(prefix)
+        self.secret_reads.append(name)
+        if self.secret_fault == "refused":
+            raise httpx.ConnectError("connection refused", request=request)
+        if self.secret_fault:
+            return httpx.Response(int(self.secret_fault), json={})
+        held = self.world["secrets"].get(name)
+        if not path.startswith(prefix) or held is None:
+            return httpx.Response(404, json={})
+        obj = {"metadata": {"name": name, "labels": dict(held["labels"])},
+               "data": {held["key"]: base64.b64encode(held["value"].encode()).decode()}}
+        if self.mutate:
+            self.mutate(obj, held["key"])
+        return httpx.Response(200, json=obj)
+
+
+@pytest.fixture
+def kube() -> FakeKube:
+    return FakeKube()
+
+
+@pytest.fixture
+def broker_app(kube, clock, tmp_path):
+    """The git broker (agent_gateway.git_broker) on the REAL kube clients, over the fake kube API."""
+    from agent_gateway.git_broker import KubeSecretReader, create_broker_app
+    from agent_gateway.pull import KubeTokenReviews
+
+    (tmp_path / "sa").mkdir()
+    (tmp_path / "sa" / "token").write_text("broker-own-token", encoding="utf-8")
+    client = httpx.AsyncClient(base_url="https://kube.test", transport=httpx.MockTransport(kube.handler))
+    reviewer, reader = KubeTokenReviews(sa_dir=str(tmp_path / "sa")), KubeSecretReader(sa_dir=str(tmp_path / "sa"))
+    reviewer._client = reader._client = client
+    return create_broker_app(reviewer, reader, clock=clock)
+
+
+@pytest.fixture
+async def broker(broker_app):
+    async with ObservedAsyncClient(transport=httpx.ASGITransport(app=broker_app), base_url="http://broker") as c:
+        yield c
 
 
 # The `policy-codex` world's fixtures (tests/_codex_world.py) — imported here so every module sees them.

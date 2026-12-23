@@ -44,6 +44,7 @@ of this repo._
    `oracle-iac` on GitHub (+ rulesets + agent labels). Hit the known new-private-repo 422 (org
    disallows private forking → create-time PATCH fails after the repo is fully configured,
    tainting the resource) — untainted; gotcha documented in `scripts/new-agent-repo.sh` step 2.
+   (Since the rulesets name Apps as bypass actors, step 2 comes before a second apply — same place.)
 2. Click-only: both repos added to the `homelab-agents`, `homelab-reviewer`, `homelab-merge` App
    installations, plus `homelab-deploy` on oracle-iac (live matrix: the github-exporter `/apps` page).
 3. Pushed the seeded `oracle-iac` content to master (its `sync.yaml` run went green on the first

@@ -473,6 +473,25 @@ resource "helm_release" "argocd_apps" {
           syncOptions = ["CreateNamespace=true", "ApplyOutOfSyncOnly=true"]
         }
       }
+      # Root app-of-apps for the idp stack — the `oracle` shape: PRIVATE idp-iac, read via the
+      # repo-idp-iac-github credential. Children in idp-iac/apps/ set `project: idp`
+      # (argocd/platform/idp-project.yaml). ⚠ Merge only once idp-iac has its apps/ content
+      # (docs/sleep-iac.md §Risks): the management box applies this release by itself.
+      idp = {
+        namespace = "argocd"
+        project   = "default"
+        source = {
+          repoURL        = "https://github.com/teststuffstash/idp-iac.git"
+          targetRevision = "master"
+          path           = "apps"
+          directory      = { recurse = false }
+        }
+        destination = { server = "https://kubernetes.default.svc", namespace = "argocd" }
+        syncPolicy = {
+          automated   = { prune = true, selfHeal = true }
+          syncOptions = ["CreateNamespace=true", "ApplyOutOfSyncOnly=true"]
+        }
+      }
     }
   })]
 

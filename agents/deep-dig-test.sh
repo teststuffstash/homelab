@@ -18,6 +18,21 @@ SEL="$REPO/agents/deep-dig-select.sh"
 YAML="${YAML:-$REPO/agents/coordinator/deep-dig-argo.yaml}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"; mkdir -p "$BIN"
+
+# The harnesses that ride this gate (each is named where its result is read, at the end) start here
+# and run beside the dig's own rows: every one is a separate process with its own mktemp dir, so
+# the step takes as long as the slowest of them and no longer their sum. The island intake harness runs
+# as its three parts (island-intake-test.sh §Parts). DEEP_DIG_TEST_SERIAL=1 runs them one at a time.
+RIDERS="$TMP/riders"; mkdir -p "$RIDERS"
+rider() { # <name> <command…> → $RIDERS/<name>.log, $RIDERS/<name>.rc
+  local name="$1"; shift
+  ( "$@" > "$RIDERS/$name.log" 2>&1; echo $? > "$RIDERS/$name.rc" ) &
+  [ -z "${DEEP_DIG_TEST_SERIAL:-}" ] || wait $!
+}
+for part in main review stack; do rider "intake-$part" env INTAKE_TEST_PART="$part" bash "$REPO/islands/intake/tests/island-intake-test.sh"; done
+rider digest  bash "$REPO/agents/island-rules-digest-test.sh"
+rider toolidx python3 "$REPO/agents/tool-usage-index-test.py"
+rider triage  python3 "$REPO/agents/triage-outcomes-test.py"
 command -v jq >/dev/null 2>&1 || { echo "deep-dig-test: needs jq (devbox run -- bash $0)"; exit 2; }
 command -v yq >/dev/null 2>&1 || { echo "deep-dig-test: needs yq (devbox run -- bash $0)"; exit 2; }
 
@@ -642,23 +657,30 @@ dnocall "AGENT_GATEWAY unset → no /sessions call" "/sessions"
 dcall   "…the old path, byte-for-byte" "claude --model old-proxy-model"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
+# The riders started at the top are read here, each with its whole log.
+wait
+rider_rc() { cat "$RIDERS/$1.rc" 2>/dev/null || echo missing; }
 # The dig's CONSUMER (FU-320): island intake admits the dig's island findings, so its harness rides
 # this gate — diff-ci's deep-dig-test row also selects on the selector's path for that reason.
-printf '\n\033[1m── island intake (the dig'"'"'s consumer) ──\033[0m\n'
-bash "$REPO/islands/intake/tests/island-intake-test.sh"; INTAKE_RC=$?
+INTAKE_RC=0
+for part in main review stack; do
+  printf '\n\033[1m── island intake (the dig'"'"'s consumer) — part %s ──\033[0m\n' "$part"
+  cat "$RIDERS/intake-$part.log" 2>/dev/null
+  [ "$(rider_rc "intake-$part")" = 0 ] || INTAKE_RC="$part:$(rider_rc "intake-$part")"
+done
 # The island rules digest (FU-320) reads the selector's island table and rides the same CronWorkflow
 # shape, so its harness rides this gate too; its self-test pins the LIVE set, so diff-ci's deep-dig-test
 # row also selects the rule files that set is derived from (islands/intake/, gateway/*.md, docs/intake/, the digest brief).
 printf '\n\033[1m── island rules digest ──\033[0m\n'
-bash "$REPO/agents/island-rules-digest-test.sh"; DIGEST_RC=$?
+cat "$RIDERS/digest.log" 2>/dev/null; DIGEST_RC="$(rider_rc digest)"
 # The tool-usage index (homelab#4428) has no gate of its own, so its self-test rides this one.
 printf '\n\033[1m── tool-usage index ──\033[0m\n'
-python3 "$REPO/agents/tool-usage-index-test.py"; TOOLIDX_RC=$?
+cat "$RIDERS/toolidx.log" 2>/dev/null; TOOLIDX_RC="$(rider_rc toolidx)"
 # The triage-outcomes join (the Responder dashboard's feed) reads this lane's records: same gate.
 printf '\n\033[1m── triage outcomes ──\033[0m\n'
-python3 "$REPO/agents/triage-outcomes-test.py"; TRIAGE_RC=$?
+cat "$RIDERS/triage.log" 2>/dev/null; TRIAGE_RC="$(rider_rc triage)"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi
-[ "$INTAKE_RC" -eq 0 ] || { echo "island-intake-test FAILED (rc=$INTAKE_RC)"; exit 1; }
-[ "$DIGEST_RC" -eq 0 ] || { echo "island-rules-digest-test FAILED (rc=$DIGEST_RC)"; exit 1; }
-[ "$TOOLIDX_RC" -eq 0 ] || { echo "tool-usage-index-test FAILED (rc=$TOOLIDX_RC)"; exit 1; }
-[ "$TRIAGE_RC" -eq 0 ] || { echo "triage-outcomes-test FAILED (rc=$TRIAGE_RC)"; exit 1; }
+[ "$INTAKE_RC" = 0 ] || { echo "island-intake-test FAILED (part:rc=$INTAKE_RC)"; exit 1; }
+[ "$DIGEST_RC" = 0 ] || { echo "island-rules-digest-test FAILED (rc=$DIGEST_RC)"; exit 1; }
+[ "$TOOLIDX_RC" = 0 ] || { echo "tool-usage-index-test FAILED (rc=$TOOLIDX_RC)"; exit 1; }
+[ "$TRIAGE_RC" = 0 ] || { echo "triage-outcomes-test FAILED (rc=$TRIAGE_RC)"; exit 1; }
