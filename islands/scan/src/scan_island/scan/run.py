@@ -31,7 +31,7 @@ ENTRY_LIST = (
     ("scan_island.scan.prs.merge_conflict", True),
     ("scan_island.scan.prs.unarmed_major", True),
     ("scan_island.scan.prs.ci_red", True),
-    ("scan_island.scan.clauses.merged_closeout", False),
+    ("scan_island.scan.clauses.merged_closeout", True),
     ("scan_island.scan.prs.assembly", False),
     ("scan_island.scan.clauses.goal_lane", False),
     ("scan_island.scan.clauses.queued_dispatch", True),
