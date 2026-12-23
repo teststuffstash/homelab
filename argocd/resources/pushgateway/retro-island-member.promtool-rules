@@ -1,0 +1,29 @@
+# RetroIslandMemberErred and RetroReconcileStale, lifted VERBATIM out of prometheusrule.yaml
+# (annotations stripped — the manifest is their one home) — the rules file retro-island-member.promtool-test loads. Not a
+# manifest and applied to nothing: `promtool test rules` needs upstream-format rules (top-level
+# `groups:`) and a PrometheusRule keeps them under `.spec`, so the CR cannot be loaded directly.
+# Named .promtool-rules, not .yaml: manifest-lint kubeconforms every *.yaml under argocd/resources.
+#
+# DRIFT-PINNED, both directions, by `devbox run prometheus-rules-lint` (homelab#337/#375): expr
+# and `for` must equal the CR's for every shared alert name. Re-copy after every expr edit:
+#
+#   yq -o=json '{"groups": [{"name": "retro-island-member", "rules": [.spec.groups[].rules[] | select(.alert == "RetroIslandMemberErred" or .alert == "RetroReconcileStale") | del(.annotations)]}]}' argocd/resources/pushgateway/prometheusrule.yaml | yq -P '.'
+#
+# ONE LINE on purpose — yq 4.x's lexer rejects a newline inside the expression (homelab#344).
+groups:
+  - name: retro-island-member
+    rules:
+      - alert: RetroIslandMemberErred
+        expr: retro_island_member_erred{impl="new",series="platform"} == 1
+        for: 15m
+        labels:
+          severity: warning
+          platform_machinery: "true"
+          triage: dig
+      - alert: RetroReconcileStale
+        expr: time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400
+        for: 6h
+        labels:
+          severity: warning
+          platform_machinery: "true"
+          triage: dig
