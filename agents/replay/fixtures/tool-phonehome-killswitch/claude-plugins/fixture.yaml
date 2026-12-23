@@ -1,0 +1,13 @@
+# the pod env card switches Claude Code's plugin auto-update off.
+#
+# CONDITION UNDER REPLAY. nixpkgs' claude-code wrapper sets FORCE_AUTOUPDATE_PLUGINS=1 by default, so a
+# ride's session asks api.anthropic.com for plugin updates although CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+# is set; the egress CNP denies it and AgentWorkerEgressDropped fires on most rides over ~10 minutes.
+#
+# mode: suite — a STATIC property of the launcher's pod env card; the suite reads the var OUT of
+# agents/agent-session.sh at run time (never a transcription, #166).
+name: claude-plugins
+mode: suite
+entrypoint: agents/replay/fixtures/tool-phonehome-killswitch/claude-plugins/suite.sh
+requires:
+  - grep

@@ -34,6 +34,12 @@ question — the point of an island is that no read-everything step exists.
   decided when the fact is readable — including rulings the park asked the operator for, while the
   island is not live: a wrong pick is redone, a stalled lane is not recovered. The sitting's
   comment says the drive ruled it and why.
+  **On a live island** (operator, 2026-12-23): the scan island, yes; the gateway, partly — the
+  sitting first checks the ruling against the designs already waiting there and lists each as fits
+  or clashes; a ruling that clashes goes to the operator as one plain question.
+- **Before any question goes to the operator**, one Sonnet subagent searches the record for it (ADRs,
+  follow-ups and archive, spikes, TICK-LOG, issues open and closed, memory). An answered question is
+  acted on with its source; a half-answered one is asked only for the missing part (operator, 2026-12-23).
 - **Admit the Goals its sittings file for this island**, and cut work onto separate Goal bases so
   tracks do not share a PR cap.
 - **Approve an island PR parked on a codeowner path** — the full read first (body, every review's
@@ -100,6 +106,8 @@ A drive sitting is three background subagents, and the main thread reads only th
 2. **The two lenses**, in parallel, once the sitting returns `## Review units`: one subagent per
    `unit:` line on `intake-review-unit.md`, one per `rows:` line on `intake-review-rows.md`, each
    writing a findings file in the scratchpad. Never the sitting's own agent.
+   The rows lens's `process/` and `masked/<n>.md` come from `devbox run -- bash
+   .claude/skills/island-drive/prep-rows.sh <dir> <issue>…`, run before the lens starts.
 3. **The repair pass** — SendMessage to the SAME sitting agent with both findings paths: answer
    every finding by id, post the `intake: review` comment, then the labels, then the outcome
    comment; read the labels back.
@@ -117,7 +125,9 @@ log record, and none is skipped because the comparison was clean.
 1. **Shadow.** The new code runs beside the old on the LIVE board and writes nothing; its output
    is compared with the old member's on the same read. How: the member's entry point under
    `islands/scan/bin/` in a shadow (report-only) mode, run by the drive each wake, against the old
-   member's own report (the scan: `agents/coordinator-scan.sh <stack>` without `--spawn`). Each
+   member's own report. Report mode is not read-only: the old scan without `--spawn` still labels,
+   comments and closes, so both sides run behind a write guard — the scan's is
+   `islands/scan/bin/shadow.sh <owner/repo> <dir>` (#4931), never the bare script. Each
    wake is a `shadow` record: member, both outputs' paths, `match` or the differences, each
    ruled `spec` / `old` / `new` as the replay comparison rules them. A `new` that is wrong goes
    to the island's intake as a child of the member's Goal, never a hand patch. **No shadow mode

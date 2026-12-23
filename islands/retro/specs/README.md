@@ -28,9 +28,9 @@ What this island adds, by rule:
   specs reviewer reads this root: homelab's claim lists it under `extraSpecs` (#3379), a rows
   review with no tests root declared and no evidence — an unproven row carries its `🚧 WIP` / `⚑ gap` mark.
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
-  `ACTIVITY`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `KPI`.
+  `ACTIVITY`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures
@@ -51,7 +51,7 @@ What this island adds, by rule:
   the row's `env` variable names (`PREP_RC`, `CURL_RC_1`, `HANDOFF_RC`, `LOG_A_NAME`, …) — the
   bridge's real argnames. Tables over the unittest suites are written in words and are **unkeyed**
   until those cases become parametrized rows.
-- **Rule 7 (coupling):** six pages, six schemas; every heading below is annotated by at least one
+- **Rule 7 (coupling):** eight pages, eight schemas; every heading below is annotated by at least one
   `x-requirements`. No spec gate runs it (the gateway's `gateway/scripts/spec_gate.py` is the template); the
   island's `devbox run` has none yet.
 - **Rule 9 (external facts):** Linux `MAX_ARG_STRLEN`
@@ -70,7 +70,7 @@ What this island adds, by rule:
 - **Coupling:** the island consumes the gateway's `POST /sessions` (role `retro`), the launch
   island's `agent-session.sh` + `gateway-admit.sh`, the ledger emitter's `_ledger.jsonl`
   (`agents/ledger.py`), `agents/issue_body.py` (the ADR-122 machine-block parser) and the AgentStack
-  claims (repo scope). It exposes reports in git, `_retro/` state, two metric groups and — through
+  claims (repo scope). It exposes reports in git, `_retro/` state, three metric groups and — through
   the acceptance act only — issues.
 - **Page shape:** the gateway's — front matter, Interface table (Status cell carries 🚧/⚑), one
   Mermaid flow overview whose nodes link to the rules, then one section per requirement.
@@ -85,7 +85,7 @@ with `EP-<INTERFACE>` ids, `RETRO-<AREA>-<NAME>` headings, and a `world` column 
 
 Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)** (the spine) →
 [activity.md](activity.md) → [pipeline.md](pipeline.md) → [guard.md](guard.md) → [cell.md](cell.md)
-→ [harvest.md](harvest.md) → [findings.md](findings.md) · [glossary.md](glossary.md) ·
+→ [harvest.md](harvest.md) → [findings.md](findings.md) → [reconcile.md](reconcile.md) → [switch-over.md](switch-over.md) · [glossary.md](glossary.md) ·
 [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins |
@@ -117,4 +117,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-FINDINGS-IDENTITY](findings.md#retro-findings-identity) | findings | identity by mechanism + surface; occurrences accumulate |
 | [RETRO-FINDINGS-RECONCILE](findings.md#retro-findings-reconcile) | findings | dispositions derived from decisions + live GETs |
 | [RETRO-ACCEPT-QUEUE](findings.md#retro-accept-queue) | findings | the acceptance act: plan, file, bind, queue — idempotent, holds preserved · `⚑ gap`: 7 grammar sites |
+| [RETRO-RECONCILE-RUN](reconcile.md#retro-reconcile-run) | reconcile | one daily run: every publication's reports into the held state, each finding decided against GitHub, one key written |
+| [RETRO-SWITCH-SELECT](switch-over.md#retro-switch-select) | switch-over | which implementation an action starts; arguments, output and exit code pass through |
+| [RETRO-SWITCH-REPORT](switch-over.md#retro-switch-report) | switch-over | what each run pushes, and the two alerts that read it |
 | [RETRO-KPI-BUCKET-A](findings.md#retro-kpi-bucket-a) | findings | ADR-103's weekly count · `⚑ gap`: estimated in prose, computed nowhere |

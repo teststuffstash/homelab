@@ -43,7 +43,7 @@ import re
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 
-from .config import RAIL_PREFIX, TIERS, CostPolicy, TiersPolicy
+from .config import DIALECT_HARNESS, HARNESS_AGENT_NAME, RAIL_PREFIX, TIERS, CostPolicy, TiersPolicy
 
 AA_SOURCE = "artificial-analysis"
 ALIAS_PREFIX = RAIL_PREFIX["anthropic"]  # `claude/<alias>`: the subscription rail's family aliases
@@ -273,12 +273,15 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
     used: set[str] = set()
     rails: dict[str, dict[str, dict]] = {"anthropic": {}, "opencode": {}, "openrouter": {}, "codex": {}}
 
-    def row(pid: str, *, out_price=None, in_price=None, limit=None, provider=None, basis=None, rides=None) -> dict:
+    def row(pid: str, *, out_price=None, in_price=None, limit=None, provider=None, basis=None, rides=None,
+            harness: str | None = None) -> dict:
         aa_id = join_aa_id(pid, [*aa, *hand])
         bench = aa.get(aa_id) if aa_id else None
         by = hand.get(aa_id) if aa_id else None
         scores = [by[axis] for axis in SCORES] if by else list(bench[2:5]) if bench else [None, None, None]
-        out = {"aa_id": aa_id, **dict(zip(SCORES, scores, strict=True)), "out_price": out_price, "in_price": in_price,
+        # GW-MODEL-TIERS §The coding-agent axis: the feed's value only when it was measured in the cell's own harness
+        ca = bench[6] if bench and not by and len(bench) > 7 and bench[7] == HARNESS_AGENT_NAME.get(harness) else None
+        out = {"aa_id": aa_id, **dict(zip(SCORES, scores, strict=True)), "coding_agent": ca, "out_price": out_price, "in_price": in_price,
                "monthly_limit_usd": limit, "provider": provider, "price_basis": basis,
                "rides": rides or {"clean": 0, "judged": 0, "prior": 1.0}}
         if by:
@@ -286,18 +289,18 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
             out |= {"score_source": MANUAL_SOURCE, "score_source_url": by["source_url"], "score_read_at": by["read_at"]}
         return out
 
-    def subscription(pid: str) -> dict:
-        r = row(pid)
+    def subscription(pid: str, harness: str) -> dict:
+        r = row(pid, harness=harness)
         if (p := list_price(r["aa_id"], list_prices)) is not None:
             r |= {"out_price": p["out"], "in_price": p["in"], "price_basis": "list"}
         return r
 
     for alias in anthropic_aliases:
-        rails["anthropic"][alias] = subscription(alias)
+        rails["anthropic"][alias] = subscription(alias, DIALECT_HARNESS["anthropic"])
     for pid in codex_candidates:
         if not pid.startswith(RAIL_PREFIX["codex"]):
             raise ValueError(f"codex candidate {pid!r} is not spelled codex/<id>")
-        rails["codex"][pid] = subscription(pid)
+        rails["codex"][pid] = subscription(pid, DIALECT_HARNESS["responses"])
     pricing = (go_catalog.get("pricing") or {}).get("models") or {}
     subscription_aa = [r["aa_id"] for rail in SUBSCRIPTION_RAILS for r in rails[rail].values() if r["aa_id"]]
     for mid, m in sorted(go_catalog["models"].items()):
@@ -308,7 +311,7 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
             rides = p.get("rides") or {}
             rails["opencode"][RAIL_PREFIX["opencode"] + mid] = row(
                 RAIL_PREFIX["opencode"] + mid, out_price=p.get("out"), in_price=p.get("in"), limit=m["monthly_limit_usd"],
-                basis=p.get("basis"), rides={"clean": rides.get("clean", 0), "judged": rides.get("judged", 0), "prior": 1.0})
+                basis=p.get("basis"), harness=DIALECT_HARNESS.get(m.get("dialect") or "openai"), rides={"clean": rides.get("clean", 0), "judged": rides.get("judged", 0), "prior": 1.0})
     for mid, m in sorted((openrouter_catalog.get("models") or {}).items()):
         sel = m.get("selected")
         ep = next((e for e in m.get("endpoints") or [] if e["slug"] == sel and e.get("service_tier") is None), None) if sel else None
@@ -318,6 +321,7 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
         prior = (ep["uptime_1d"] / 100.0) if ep and ep.get("uptime_1d") is not None else 1.0
         rails["openrouter"][mid] = row(mid, out_price=ep["out_price"] if ep else None, in_price=ep["in_price"] if ep else None,
                                        provider=sel, basis="endpoint" if ep else None,
+                                       harness=DIALECT_HARNESS["openai"],
                                        rides={"clean": rides.get("clean", 0), "judged": rides.get("judged", 0), "prior": round(prior, 6)})
     pulled = max((float(r[5]) for r in aa.values() if r[5] is not None), default=None)
     hand_entered = {"manual": {"used": sorted(used), "retired": retired}} if manual is not None else {}

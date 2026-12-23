@@ -56,7 +56,7 @@ A world is recorded by [`scripts/record_gh_world.py`](../../scripts/record_gh_wo
 | world | what it fixes |
 |---|---|
 | `launcher-vars` | no recorded API state — the row's whole condition is in `rows/<id>/vars.sh` and the `env` column. The default world of every gateway-seam and outcome row. |
-| `stack-platform` | [`stacks/stack-platform.json`](stacks/stack-platform.json): the `platform` row of `agents/stacks.json` recorded whole, with the commit it was read at, and `AGENT_GATEWAY=sessions` — the one stack the gateway admits. The world holds no pod: a row in it that names a pod states that pod's phase itself, as its own input |
+| `stack-platform` | [`stacks/stack-platform.json`](stacks/stack-platform.json): the `platform` row of `agents/stacks.json` recorded whole, with the commit it was read at, and `AGENT_GATEWAY=sessions` — a stack of the `/sessions` set. The world holds no pod: a row in it that names a pod states that pod's phase itself, as its own input |
 | `stack-other` | `launcher-vars` with a non-platform stack row — the old path; the island builds no case in it (Goal #3480 pin 6) |
 
 ## The gateway seam

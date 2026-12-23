@@ -20,6 +20,7 @@ from ._codex_world import CODEX_POLICY
 from ._rail_rows import NONE, inputs
 from .conftest import (
     ISLAND,
+    POLICY_FIXTURE,
     attach_json,
     bearer,
     check,
@@ -109,25 +110,32 @@ async def test_family_model(gw, upstreams, rail, session_model, body_model, expe
     await _model_case(gw, upstreams, rail, session_model, body_model, expected_status, expected_code, expected_upstream_model)
 
 
+@pytest.fixture
+def policy(request) -> Policy:
+    """The world's policy; a row's `policy` cell (indirect) is its legend text, not a document."""
+    return Policy.load(POLICY_FIXTURE)
+
+
 # -- The dispatch answer names the policy id ------------------------------------------------------
-DISPATCH_ROWS = [  # description | role | rail? | model?
-    ("a worker lands on the Go rail's standard model", "worker", "opencode", "opencode-go/deepseek-v4.1-flash"),
-    ("a reviewer lands on the subscription's heavy list, first id", "reviewer", "anthropic", "claude/sonnet"),
-    ("a coordinator lands on the subscription's standard model", "coordinator", "anthropic", "claude/sonnet"),
-    ("a responder lands on the subscription's standard model", "responder", "anthropic", "claude/sonnet"),
-    ("a retro lands on the subscription's heavy list, first id", "retro", "anthropic", "claude/sonnet"),
-    ("a prober lands on the subscription's light model", "prober", "anthropic", "claude/haiku"),
-    ("a researcher lands on openrouter's heavy model", "researcher", "openrouter", "deepseek/deepseek-v4.1-flash"),
+DISPATCH_ROWS = [  # description | role | policy | rail? | model?
+    ("a worker lands on the Go rail's standard model", "worker", "[opencode, openrouter] · standard · opencode-go/deepseek-v4.1-flash", "opencode", "opencode-go/deepseek-v4.1-flash"),
+    ("a reviewer lands on the subscription's heavy list, first id", "reviewer", "[anthropic, opencode] · heavy · [claude/sonnet, claude/opus]", "anthropic", "claude/sonnet"),
+    ("a coordinator lands on the subscription's standard model", "coordinator", "[anthropic, opencode] · standard · claude/sonnet", "anthropic", "claude/sonnet"),
+    ("a responder lands on the subscription's standard model", "responder", "[anthropic, opencode] · standard · claude/sonnet", "anthropic", "claude/sonnet"),
+    ("a retro lands on the subscription's heavy list, first id", "retro", "[anthropic, openrouter] · heavy · [claude/sonnet, claude/opus]", "anthropic", "claude/sonnet"),
+    ("a prober lands on the subscription's light model", "prober", "[anthropic] · light · claude/haiku", "anthropic", "claude/haiku"),
+    ("a researcher lands on openrouter's heavy model", "researcher", "[openrouter, anthropic] · heavy · deepseek/deepseek-v4.1-flash", "openrouter", "deepseek/deepseek-v4.1-flash"),
 ]
 
 
-@pytest.mark.parametrize(("role", "expected_rail", "expected_model"), [r[1:] for r in DISPATCH_ROWS], ids=[r[0] for r in DISPATCH_ROWS])
-async def test_dispatch_names_policy_id(gw, policy, role, expected_rail, expected_model):
+@pytest.mark.parametrize(("role", "policy", "expected_rail", "expected_model"), [r[1:] for r in DISPATCH_ROWS], ids=[r[0] for r in DISPATCH_ROWS], indirect=["policy"])
+async def test_dispatch_names_policy_id(gw, request, role, policy, expected_rail, expected_model):
+    cell = request.node.callspec.params["policy"]  # the `policy` column: the fixture's param, the policy it loads is the same world's
     world()
     with given(f"role = {role}: rails {policy.roles[role].rails}, tier {policy.roles[role].tier}; nothing struck, nothing cooled"):
         attach_json("the policy's lists for the role's rails and tier",
                     {rail: policy.rails[rail].models[policy.roles[role].tier] for rail in policy.roles[role].rails})
-    with when(f"POST /sessions · {inputs(role=role)} (stack platform)"):
+    with when(f"POST /sessions · {inputs(role=role, policy=cell)} (stack platform)"):
         doc = await open_session(gw, role=role, task=f"t-{role}")
     then_eq("expected_rail", doc["rail"], expected_rail, claim=f"rail? = {expected_rail}")
     then_eq("expected_model", doc["model"], expected_model, claim=f"model? = {expected_model} (the FIRST id of rails.{expected_rail}.models.{policy.roles[role].tier})")

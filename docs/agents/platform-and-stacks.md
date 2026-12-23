@@ -218,9 +218,9 @@ base-interruption in an approval→merge window. A batch of N concurrent PRs in 
 own updater chain, own review queue), so a repo running a Goal on a `goal/**` base drains it in
 parallel with its master lane.
 
-**Platform extrapolation** (reference stack ≈ IDP: TARA-Login fork, identity-store, passkey,
-`idp-iac` → ~4–5 repos, service repos on the ~20-min ADR-082 full-stack gate; sizing target =
-sleep + IDP + one more ≈ 12–15 agent repos, ~50 merges/~54 reviews/~100 CI cycles per week).
+**Platform extrapolation** (reference stack ≈ IDP: `idp-login` (own login app), `idp-system`
+(composition + specs), later `idp-self-service`, `idp-iac` → ~4 repos, service repos on the
+~20-min ADR-082 full-stack gate; sizing target = sleep + IDP + one more ≈ 12–15 agent repos, ~50 merges/~54 reviews/~100 CI cycles per week).
 What saturates first:
 
 - **Reviewer throughput (the binding constraint):** ~4–7h reviewer wall/week on ONE operator

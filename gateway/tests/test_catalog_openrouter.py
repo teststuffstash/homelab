@@ -211,11 +211,11 @@ async def test_other_bucket_never_ranked(gw, app, mcp, upstreams, rankings, benc
 
 # ── A failed read keeps the last good ─────────────────────────────────────────────────────────
 FAIL_ROWS = [
-    pytest.param("2", "503", "ok", "present", "fetch-failed", 2, "1 (the first initialize, which ends the refresh)", id="the MCP answers an error: fetch-failed, the last good kept"),
-    pytest.param("2", "down", "ok", "present", "fetch-failed", 2, "0", id="the MCP is unreachable: fetch-failed"),
-    pytest.param("2", "malformed", "ok", "present", "parse-failed", 2, "2 (initialize + the first tools/call, whose result ends the refresh)", id="a tool result that is not JSON is a parse failure ⚖"),
-    pytest.param("2", "rankings-undated", "ok", "present", "parse-failed", 2, "2 (initialize + the first list-daily-model-rankings, parsed as it arrives)", id="rankings without dates are a parse failure"),
-    pytest.param("2", "ok", "endpoints-503 for M and G", "present", "implausible", 2, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="every endpoints read failing keeps the last good"),
+    pytest.param("2 (M, G)", "503", "ok", "present", "fetch-failed", 2, "1 (the first initialize, which ends the refresh)", id="the MCP answers an error: fetch-failed, the last good kept"),
+    pytest.param("2 (M, G)", "down", "ok", "present", "fetch-failed", 2, "0", id="the MCP is unreachable: fetch-failed"),
+    pytest.param("2 (M, G)", "malformed", "ok", "present", "parse-failed", 2, "2 (initialize + the first tools/call, whose result ends the refresh)", id="a tool result that is not JSON is a parse failure ⚖"),
+    pytest.param("2 (M, G)", "rankings-undated", "ok", "present", "parse-failed", 2, "2 (initialize + the first list-daily-model-rankings, parsed as it arrives)", id="rankings without dates are a parse failure"),
+    pytest.param("2 (M, G)", "ok", "endpoints-503 for M and G", "present", "implausible", 2, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="every endpoints read failing keeps the last good"),
     pytest.param("none", "benchmarks-empty", "ok", "present", "implausible", 0, "6 (3 × initialize + tools/call: two rankings slices, one benchmarks)", id="no benched candidate: implausible, nothing taken ⚖"),
     pytest.param("none", "ok", "ok", "absent", "fetch-failed", 0, "0", id="no account key: fetch-failed, no MCP call"),
 ]

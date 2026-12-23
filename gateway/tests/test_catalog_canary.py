@@ -222,7 +222,7 @@ BACKOFF_ROWS = [
                  id="a cell back from exclusion backs off the same way"),
     pytest.param("four 429'd canaries, each at the previous horizon", "candidate", "T0 + 39600 s", "3600, 7200, 14400, 14400", UPS, "no-verdict 4", "none", 0,
                  id="a consecutive 429'd canary doubles the horizon; the policy caps it ⚖"),
-    pytest.param("two 429'd canaries at their horizons, then a clean canary", "eligible", "none", "3600, 7200, none", "none", "no-verdict 2, eligible 1", "none", 1,
+    pytest.param("a 429'd canary at T0, a second at its horizon (T0 + 3600 s), then a clean canary at the second one's horizon (T0 + 10800 s)", "eligible", "none", "3600, 7200, none", "none", "no-verdict 2, eligible 1", "none", 1,
                  id="a verdict resets the backoff ⚖"),
     pytest.param("a 429'd canary at T0, then its consumer reports harness-gave-up", "candidate", "T0 + 3600 s", "3600", UPS, "no-verdict 1", "harness-gave-up, scope cell", 0,
                  id="a strike on a ride that saw a 429 is not the cell's verdict ⚖"),
@@ -260,7 +260,7 @@ async def test_429_is_no_verdict(gw, app, store, upstreams, clock, rides, expect
                 note_backoff()
                 clock.advance(horizon(store)["backoff_s"])
             clock.t -= horizon(store)["backoff_s"]  # the row reads the cell at the fourth ride's time
-        elif rides.startswith("two 429'd canaries"):
+        elif rides.startswith("a 429'd canary at T0, a second at its horizon"):
             for _ in range(2):
                 await canary_ride(gw, upstreams, behaviour=THROTTLED, outcome=None)
                 note_backoff()
@@ -430,10 +430,10 @@ async def test_counted(gw, app, upstreams, rides, series, expected_value):
 SKIPPED = ("M@alibaba (quantization unknown), M@open-inference (quantization fp4 < fp8), M@parasail (uptime_1d 77.4359 < 95), "
            "G@atlas-cloud (uptime_1d 77.8199 < 95), G@open-inference (quantization fp4 < fp8), G@reka (quantization unknown)")
 LAUNCH_ROWS = [
-    pytest.param("after a refresh: 15 candidate cells, 9 pinnable for opencode",
+    pytest.param("after a refresh: 15 candidate cells — M's eight (the openrouter-endpoints world's, parasail's uptime_1d 77.4359) and G = z-ai/glm-5.3-flash's seven (the `g_cells` column) — 9 pinnable for opencode", "quantization · uptime_1d · in / out $/M, each supporting tool_choice auto: open-inference fp4 · 100 · 0.048 / 0.16; reka unknown · 100 · 0.06 / 1.6; near-ai fp8 · 99.5139 · 0.08 / 0.50; inceptron fp8 · 99.4441 · 0.10 / 0.69; atlas-cloud fp8 · 77.8199 · 0.15 / 0.50; z-ai fp8 · 99.8611 · 0.15 / 0.50; morph fp8 · 99.7917 · 0.161 / 0.65", "quantization ≥ fp8, uptime_1d ≥ 95, opencode's tool_choice auto",
                  "M@deepinfra, G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu", SKIPPED, "none",
                  id="the launcher walks pinnable candidate cells cheapest-first; the skipped cells and their floor are in the banner ⚖"),
-    pytest.param("the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock)",
+    pytest.param("the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock, ahead of the wall clock)", "the same", "the same",
                  "G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu", "the same six",
                  "M@deepinfra (upstream_provider_shared_pool; candidate again at 2027-01-15T09:00:00Z, backoff 3600 s)",
                  id="the launcher skips a backed-off cell and names it in `== throttled`"),
@@ -485,13 +485,13 @@ def _run_launcher(view_body: bytes, label: str) -> tuple[subprocess.CompletedPro
     return r, seen
 
 
-@pytest.mark.parametrize(("view", "expected_walk", "expected_skipped", "expected_throttled"), LAUNCH_ROWS, ids=[p.id for p in LAUNCH_ROWS])
-async def test_launcher(gw, app, upstreams, view, expected_walk, expected_skipped, expected_throttled):
+@pytest.mark.parametrize(("view", "g_cells", "floors", "expected_walk", "expected_skipped", "expected_throttled"), LAUNCH_ROWS, ids=[p.id for p in LAUNCH_ROWS])
+async def test_launcher(gw, app, upstreams, view, g_cells, floors, expected_walk, expected_skipped, expected_throttled):
     import json
 
     throttled_view = view.startswith("the same view")
     world(upstream=THROTTLED if throttled_view else None, note=f"{WORLD}; a fake HTTP server hands scripts/canary-entrants.sh the view; stdin /dev/null; --dry-run")
-    with given(f"view = {view}"):
+    with given(f"view = {view} · g_cells = {g_cells} · floors = {floors}"):
         await or_refreshed(app)
         if throttled_view:
             await canary_ride(gw, upstreams, behaviour=THROTTLED, outcome=None)

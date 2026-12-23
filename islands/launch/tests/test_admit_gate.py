@@ -9,7 +9,15 @@ import pytest
 
 from launch.gateway_admit import GatewayAdmit, Request, TransportError
 from page import ADMISSION
-from test_admit_cases import BOUND_ROWS, BOUND_VIA_GW_ADMIT, CASES, DEFECTS, HELPER_ROWS
+from test_admit_cases import (
+    BOUND_ROWS,
+    BOUND_VIA_GW_ADMIT,
+    CASES,
+    DEFECTS,
+    HELPER_ROWS,
+    LINE_ROWS,
+    OPTION_ROWS,
+)
 from test_launcher_ask_cases import BOUND_CASES as LAUNCHER_BOUND_CASES
 from worlds import WorldError
 
@@ -17,8 +25,10 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 def test_every_page_row_has_a_case_and_every_case_a_row() -> None:
-    rows = {r.id for r in HELPER_ROWS} | {r.id for r in BOUND_ROWS}
-    assert len(HELPER_ROWS) == 9 and len(BOUND_VIA_GW_ADMIT) == 3
+    rows = {r.id for r in HELPER_ROWS} | {r.id for r in OPTION_ROWS} | {r.id for r in LINE_ROWS} | {r.id for r in BOUND_ROWS}
+    assert len(HELPER_ROWS) == 9 and len(OPTION_ROWS) == 6 and len(LINE_ROWS) == 7 and len(BOUND_VIA_GW_ADMIT) == 3
+    ids = [r.id for r in HELPER_ROWS + OPTION_ROWS + LINE_ROWS + BOUND_ROWS]
+    assert len(ids) == len(set(ids))  # one case per id: a repeated description would hide a row
     assert rows - set(CASES) == set(LAUNCHER_BOUND_CASES)  # the rows through the launcher: test_launcher_ask_cases
     assert set(CASES) - rows == set()
     assert set(DEFECTS) == {r.id for r in BOUND_VIA_GW_ADMIT}

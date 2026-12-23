@@ -2852,6 +2852,12 @@ if [ "${EGRESS_ENFORCE:-}" = "true" ] && [ "${EGRESS_PROFILE:-}" != "node" ]; th
     HOST_ALIASES=$'  hostAliases:\n    - ip: "127.0.0.1"\n      hostnames:\n        - "registry.npmjs.org"'
   fi
 fi
+# homelab#3088: scripts/diff-ci.sh asks two Helm chart hosts whether a chart gate can run and skips the
+# gate when they do not answer. Under enforced egress they never do: the ask only drops SYNs, which keeps
+# AgentWorkerEgressDropped firing. No claim lists either host in extraFQDNs; one that does drops this stub.
+if [ "${EGRESS_ENFORCE:-}" = "true" ]; then
+  HOST_ALIASES="${HOST_ALIASES:-  hostAliases:}"$'\n    - ip: "127.0.0.1"\n      hostnames:\n        - "prometheus-community.github.io"\n        - "kyverno.github.io"'
+fi
 # <<<REPLAY:opencode-hostaliases<<<
 
 # ── docker-mode pod fragments (kata microVM + dind sidecar; every accommodation is a spike
@@ -3358,6 +3364,11 @@ ${DIND_CONTAINER}
           value: "1"
         - name: DENO_NO_UPDATE_CHECK
           value: "1"
+        # nixpkgs' claude-code wrapper defaults FORCE_AUTOUPDATE_PLUGINS=1, which overrides
+        # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: once per session, up to ten minutes in, claude asks
+        # api.anthropic.com for plugin updates (DENIED by the egress CNP; a ride's model traffic is the gateway's).
+        - name: FORCE_AUTOUPDATE_PLUGINS
+          value: "0"
         # opencode-1.18.18: SDK init fetches to models.opencode.ai + registry.npmjs.org are
         # not suppressible on the pinned build (tested 2026-08-26: no knob found). OPENCODE_DISABLE_AUTOUPDATE
         # silences the periodic autoupdate check only, not one-time SDK init fetches. The CNP Policy DENY

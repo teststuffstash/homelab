@@ -253,7 +253,7 @@ class World:
         self._faults.clear()
         return self
 
-    def run(self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, scrub: Sequence[str] = ()) -> Run:
+    def run(self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, scrub: Sequence[str] = (), stdin: str | None = None) -> Run:
         with tempfile.TemporaryDirectory(prefix=f"world-{self.name}-") as t:
             tmp = Path(t)
             served = tmp / "world"
@@ -282,7 +282,7 @@ class World:
             full = {k: v for k, v in os.environ.items() if k not in SCRUB and k not in scrub}
             full.update(env or {})
             full.update(FAKE_GH_PLAN=str(tmp / "plan.json"), FAKE_GH_LOG=str(log), PATH=f"{bin_dir}{os.pathsep}{full.get('PATH', '')}")
-            p = subprocess.run(list(argv), env=full, cwd=cwd or tmp, capture_output=True, text=True, check=False)
+            p = subprocess.run(list(argv), env=full, cwd=cwd or tmp, capture_output=True, text=True, check=False, input=stdin)
             calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         unrecorded = [c for c in calls if c.get("unrecorded")]
         if unrecorded:

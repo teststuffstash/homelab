@@ -144,28 +144,38 @@
       "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
       "bind_namespaces": ["oracle-agents", "oracle-fleet", "oracle-iac"]
     },
+    "system:serviceaccount:circles-agents:agentstack-loop": {
+      "stacks": ["circles"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["circles", "circles-agents"]
+    },
+    "system:serviceaccount:sleep-agents:agentstack-loop": {
+      "stacks": ["sleep"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["sleep-agents", "sleep-iac", "sleep-tracking", "snore-recorder"]
+    },
     "system:serviceaccount:oracle-agents:agentstack-workbench-run": {
       "stacks": ["oracle"],
       "roles": ["prober"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:specs-review": {
-      "stacks": ["platform", "oracle"],
+      "stacks": ["platform", "oracle", "circles", "sleep"],
       "roles": ["reviewer", "worker"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:agent-coordinator": {
-      "stacks": ["platform", "oracle"],
+      "stacks": ["platform", "oracle", "circles", "sleep"],
       "roles": ["coordinator", "responder", "retro"],
       "bind_namespaces": ["openrouter-operator"]
     },
     "system:serviceaccount:agent-coordinator:responder": {
-      "stacks": ["platform", "oracle"],
+      "stacks": ["platform", "oracle", "circles", "sleep"],
       "roles": ["responder"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:island-intake": {
-      "stacks": ["platform", "oracle"],
+      "stacks": ["platform", "oracle", "circles", "sleep"],
       "roles": ["coordinator"],
       "bind_namespaces": []
     },

@@ -43,7 +43,7 @@ from .config import (
 from .control import ControlPlaneAuth, authorize_outcome, visible_to
 from .credentials import CredentialResolver, CredentialTransient, CredentialUnresolved
 from .headroom import Headroom, Verdict
-from .liveness import PodSource
+from .liveness import PodSource, PodState
 from .metrics import Metrics
 from .outcomes import OutcomeRefused, Outcomes, parse_outcome, public_outcome
 from .providers import Endpoint, EndpointSnapshot, eligible, order
@@ -65,6 +65,8 @@ log = logging.getLogger("gateway.sessions")
 TOKEN_PREFIX = "gws_"
 # GW-STORE-OUTAGE: a 503 store-unavailable's retry-after (data plane and control plane) — the flush loop's interval,
 # the soonest this pod reads the store again
+# GW-SESSIONS-RETRY ⚖: the launchers' own freshness bound for a bound session that has not pulled yet (#4593).
+HELD_UNPULLED_S = 300.0
 STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
 
@@ -290,19 +292,24 @@ class SessionService:
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
         self.tier_derivation = None  # a tierview.TierDerivation: the lists the walk reads (GW-SESSIONS-ADMIT; app.py hands it in)
 
-    def tier_models(self, rail: str, tier: str) -> tuple[str, ...] | None:
+    @staticmethod
+    def _axis(adm) -> str | None:
+        """The score axis the role's admissions walk (GW-SESSIONS-ADMIT §A role's score axis); None = the block's."""
+        return getattr(adm.role, "score", None)
+
+    def tier_models(self, rail: str, tier: str, axis: str | None = None) -> tuple[str, ...] | None:
         """The ordered list the walk reads for (rail, tier) — the DERIVED one (GW-SESSIONS-ADMIT §Where a tier's
         list comes from), never the policy's. None = the rail has no derivation (held `tiers-underived`); an
         empty tuple = derived, but this tier has no list there (the rail is passed over for the tier)."""
         td = self.tier_derivation
-        return td.walk(rail, tier) if td is not None else None
+        return td.walk(rail, tier, axis) if td is not None else None
 
-    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...]) -> tuple[str, ...]:
+    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...], axis: str | None = None) -> tuple[str, ...]:
         """GW-SESSIONS-ADMIT §The preferred end of the list: the list walked strongest first — by the score the
         derivation's evidence gives each id (highest first). ⚖ Equal scores keep the list's order from its end; an id
         with no score is walked after every scored one, also from the list's end (so a list with no score is simply
         walked from its end)."""
-        sc = self.tier_derivation.scores(rail, tier) if self.tier_derivation is not None else {}
+        sc = self.tier_derivation.scores(rail, tier, axis) if self.tier_derivation is not None else {}
         out = list(reversed(models))
         out.sort(key=lambda m: (sc.get(m) is None, -(sc.get(m) or 0.0)))  # stable
         return tuple(out)
@@ -380,7 +387,7 @@ class SessionService:
             # dialect overall (the Go rail serves both) while this tier's cells speak another.
             # A rail the policy does not declare skips this check and falls to the role's list
             # below (role-rail-denied): it holds no cell to speak anything.
-            cells = self.tier_models(adm.rail_override, adm.tier) or ()
+            cells = self.tier_models(adm.rail_override, adm.tier, self._axis(adm)) or ()
             if cells and not any(self._cell_speaks(adm.rail_override, m, adm.harness) for m in cells):
                 return error(400, "harness-rail-mismatch",
                              f"harness {adm.harness} speaks {HARNESS_DIALECT[adm.harness]}; no cell of "
@@ -401,8 +408,8 @@ class SessionService:
             # ridden onto a cell that cannot.
             # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
             candidates = [r for r in adm.role.rails
-                          if self.tier_models(r, adm.tier) is None
-                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier))]
+                          if self.tier_models(r, adm.tier, self._axis(adm)) is None
+                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier, self._axis(adm)))]
             if not candidates:
                 return self._defer(adm, "role-rail-denied", f"no rail allowed for role {adm.role.name} serves harness {adm.harness}")
         else:
@@ -411,11 +418,30 @@ class SessionService:
             # picked CELL's (`_for_cell`).
             candidates = list(adm.role.rails)
         # ⚖ The same (stack, task, round, attempt) from the same caller, for the same pod (or both
-        # unbound), while the earlier session is still active = a re-run of THAT admission (a killed
-        # pod's re-run, a leaked slot): the earlier session is SUPERSEDED — released now, its token
-        # refused — and this one admitted. Never two live sessions for one attempt.
+        # unbound), while the earlier session is still active = a re-admission. The earlier session's
+        # pod decides (operator ruling, homelab#4622): a bound session's pulled pod that runs — or that
+        # the API cannot answer for — HOLDS the key (409 `held`, nothing released); a bound session not
+        # yet pulled holds it under HELD_UNPULLED_S; a gone pod, a leaked unpulled slot, and an unbound
+        # earlier session are SUPERSEDED (released, its token refused) and this one admitted.
+        now = self.clock()
+        supersede: list[str] = []
         for dup in self.store.active_duplicates(adm.stack.name, adm.task, adm.round, adm.attempt, adm.caller,
-                                                adm.bind.pod if adm.bind else None, self.clock()):
+                                                adm.bind.pod if adm.bind else None, now):
+            row = self.store.get_session(dup)
+            if row is None:
+                continue
+            if adm.bind is not None and row.bound:
+                if row.live_pod is None:
+                    if now - row.created_at < HELD_UNPULLED_S:
+                        return self._held(adm, row, f"not yet pulled and under {HELD_UNPULLED_S:g} s old")
+                else:
+                    st = PodState("unknown") if self.pods is None else await self.pods.pod(row.live_namespace or "", row.live_pod)
+                    gone = st.state in ("gone", "terminal") or (
+                        st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
+                    if not gone:
+                        return self._held(adm, row, f"its pod {row.live_namespace}/{row.live_pod} is {st.state}")
+            supersede.append(dup)
+        for dup in supersede:
             self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
@@ -438,7 +464,7 @@ class SessionService:
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
                   if any(self._for_cell(adm, r, m).harness not in struck_harnesses
-                         for m in (self.tier_models(r, adm.tier) or ()))],
+                         for m in (self.tier_models(r, adm.tier, self._axis(adm)) or ()))],
             struck_models, struck_cells, now)
         promoted: dict[str, str] = {}
         answer_choice: dict | None = None
@@ -451,7 +477,7 @@ class SessionService:
                      choice["reason"], choice["detail"])
         for rail in candidates:
             rp = self.policy.rails[rail]
-            models = self.tier_models(rail, adm.tier)
+            models = self.tier_models(rail, adm.tier, self._axis(adm))
             if models is None:
                 # ⚖ GW-SESSIONS-ADMIT: no derivation for the rail = held, the walk moves to the next rail
                 log.info("session: rail %s has no tier derivation — held for %ds", rail, self.policy.defer_retry_s)
@@ -462,7 +488,7 @@ class SessionService:
                 log.info("session: rail %s has no model for tier %s — skipped", rail, adm.tier)
                 continue
             if strongest:
-                models = self.strongest_first(rail, adm.tier, models)
+                models = self.strongest_first(rail, adm.tier, models, self._axis(adm))
             if rail in promoted:
                 models = [promoted[rail]] + [m for m in models if m != promoted[rail]]
             if first := self.policy.stopgap_first_model.get(adm.caller or ""):
@@ -629,8 +655,8 @@ class SessionService:
         pair = None
         for i, a in enumerate(candidates):
             for b in candidates[i + 1:]:
-                for ma in self.tier_models(a, adm.tier) or ():
-                    for mb in self.tier_models(b, adm.tier) or ():
+                for ma in self.tier_models(a, adm.tier, self._axis(adm)) or ():
+                    for mb in self.tier_models(b, adm.tier, self._axis(adm)) or ():
                         if same_model(ma, mb):
                             pair = (a, ma, b, mb)
                             break
@@ -974,6 +1000,12 @@ class SessionService:
     def _refuse_pull(self, row: Session, why: str) -> JSONResponse:
         log.warning("session: env pull id=%s refused — pull-identity-refused: %s", row.id, why)
         return error(403, "pull-identity-refused", why)
+
+    def _held(self, adm: Admission, row: Session, why: str) -> JSONResponse:
+        """GW-SESSIONS-RETRY: a re-admission of a key whose earlier session is being served — nothing released, nothing minted."""
+        log.warning("session: held — %s/%s round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
+                    adm.round, adm.attempt, row.id, why)
+        return error(409, "held", f"the earlier session {row.id} of this (stack, task, round, attempt) is still being served: {why}")
 
     async def reap(self) -> int:
         """GW-SESSIONS-LIVENESS: release every active session whose pod is gone, terminal, or another

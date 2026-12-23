@@ -15,7 +15,8 @@ DUP = "PREFLIGHT REFUSED: issue #7 has multiple open PRs — resolve duplicates 
 
 
 def test_every_case_is_a_row_and_carries_the_rule() -> None:
-    assert len(cases.ROWS) == 9
+    assert len(cases.ROWS) == 15
+    assert len(cases.CASE_IDS) == 13
     marks = cases.test_duplicates.pytestmark[0]
     assert marks.args[0] == "case_id"
     params = marks.args[1]
@@ -103,8 +104,19 @@ def test_two_linked_refuse_whatever_the_branch(branch: str) -> None:
 
 
 def test_resume_among_unlinked_and_malformed() -> None:
-    got = run({C1: [pr(1, None), "x", pr(2, "Fixes #7", "b")]}, "b")
+    got = run({C1: [pr(1, None), {}, pr(2, "Fixes #7", "b")]}, "b")
     assert got == Clear("→ pre-flight: resuming open PR #2 on its branch b (fix round)")
+
+
+@pytest.mark.parametrize("item", [None, "x", 7, []])
+@pytest.mark.parametrize("branch", ["", "b"])
+def test_an_item_that_is_not_an_object_defers_and_stops_the_reading(item, branch: str) -> None:
+    got = run({C1: [pr(1, "Fixes #7", "b"), item]}, branch)
+    assert got == Deferral(
+        0,
+        f"→ dispatch deferred — open-PR list unreadable ({C1}), cannot run the duplicate-PR guard (FU-042)"
+        " — the next pass retries",
+    )
 
 
 def test_empty_list() -> None:
@@ -143,3 +155,50 @@ def test_prints_nothing(capsys) -> None:
     out = capsys.readouterr()
     assert out.out == "" and out.err == ""
 
+
+
+def test_the_list_rows_are_cases() -> None:
+    import test_duplicate_pages_cases as pages
+
+    params = pages.test_a_list_the_row_states.pytestmark[0].args[1]
+    assert [p.id for p in params] == pages.CASE_IDS == [r.id for r in pages.ROWS]
+    assert len(params) == 31 and len(set(pages.CASE_IDS)) == 31
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert not set(pages.CASE_IDS) & {r.id for r in cases.ROWS}
+
+
+@pytest.mark.parametrize("number", [None, True, False, 0, -3, 11.0, "11", [11]])
+@pytest.mark.parametrize("head", [None, "no head", {}, {"ref": None}, {"ref": 3}, "text"])
+@pytest.mark.parametrize("branch", ["", "fix/a"])
+def test_a_linking_pr_that_cannot_be_named_defers(number, head, branch) -> None:
+    def broken(extra):
+        p = {"body": "Fixes #7", **extra}
+        if number is not None:
+            p["number"] = number
+        if head != "no head":
+            p["head"] = head
+        return p
+
+    got = run({C1: [broken({})]}, branch)
+    assert got == Deferral(0, run({C1: {}}, "").line)
+
+
+@pytest.mark.parametrize("bad", [{"number": 0}, {"number": 1.0}, {"head": None}, {}])
+def test_two_linking_prs_refuse_even_when_one_cannot_be_named(bad) -> None:
+    got = run({C1: [pr(1, "Fixes #7"), {"body": "Fixes #7", **bad}]}, "fix/1")
+    assert got == Refusal(3, DUP)
+
+
+def test_a_pr_that_cannot_be_named_on_the_second_page_names_that_page() -> None:
+    answers = {C1: [pr(i, "x") for i in range(100)], C2: [{"body": "Fixes #7", "number": 5}]}
+    got = run(answers, "")
+    assert isinstance(got, Deferral) and C2 in got.line
+
+
+@pytest.mark.parametrize("labels", [[], [{"name": "major"}]])
+def test_arm_still_skips_an_item_that_is_not_an_object(labels) -> None:
+    from launch.arm import fix_round_arming
+
+    page = [None, {"number": 11, "head": {"ref": "fix/a"}, "labels": labels, "auto_merge": None}]
+    got, lines = fix_round_arming("o/r", "fix/a", "", lambda call: page)
+    assert (got, len(lines)) == (("1", 1) if labels else ("", 0))

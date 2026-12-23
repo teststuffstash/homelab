@@ -17,12 +17,16 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
+  same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
+  `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
 - **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
-  one-off reset by 12-24 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch, and any
-  tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 since 12-23 09:02Z, #5003, until #5005 merges: ONLY when the operator says the reset is used), and any
+  tokens→% fit read in this window are NOT baseline. The week is DRAINED ON PURPOSE before the reset (0.97 at 14:17Z 12-23, ~2 points/h):
+  tell the operator at 0.98; when they say it is used, merge #5005. The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
 - dig-explained: RegistryMirrorColdBlobAbandoned — short bursts of upstream blob fetches (docker.io CloudFront / mcr /
@@ -34,6 +38,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
      Rec: validate the ones whose Production leg is read (#3874 22 d clean, #4140, #3803 — 23 opencode sessions/7 d,
      #3305 — tier evidence ~7.6 h, #4409 — publish age ≤29.5 min/7 d); #3389 waits on its child #3448; #4465 (gateway HA)
      HOLD for a wk-01 full-node drain + a reviewer outcome row, then archive FU-271.
+     ⚠ Until #5042 is live and the old script's run is dropped, that run closes a validated Goal over open work: do NOT
+     validate #3390 (open #3409), #3384 (open #3442), #3389 or #1302 before their open issues are settled (12-23).
   2. #4642 `agent/error` (Goal #4638's child) since 12-17: its cause #4657 was fixed by #4666 the same day — un-latch +
      re-queue (rec) / close superseded / keep. The rule for this class is #4030 (unanswered, 12-01); class #3709.
   3. 10 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #3409 #2182 #3772 #3967 (#4398 waits)
@@ -87,16 +93,32 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-22 — scan island drive, wound down 20:5xZ; log `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).**
-  Re-bootstrap with `/island-drive scan`. Scan decision cut by ADR-177 into whole-requirement children on Goals #4883
-  (T-PR), #4884 (T-GOAL), #4885 (T-WAKE) + #4903: DONE #4888, #4886, #4903; review #4887, #4889; riding #4891; queued
-  #4890, #4892 (serial on the `scan-decision.md` footprint — accepted; split the page if the queue passes ~3 h).
-  NOT CUT: T-DEBOUNCE, T-WALK (adopts #4919's rows; its acceptance = the pass's shadow comparison vs the old member);
-  then the shadow leg → flip → watch (SKILL.md §Switch-over coordinator; no member has a shadow mode yet — file it
-  first). Gateway: intake→Fable stopgap #4896 merged, #4899 in review (deploys `stopgap_first_model`; remove when
-  #2977 part D lands). Open seat PR: #4924 (codeowner-park precision, exporter). Operator grant "approve all codeowner
-  PRs of this drive" was SESSION-scoped. Goal children merge on 2 bots (`required-approval-goal`); the codeowner gate is
-  the assembly PR to master.
+- **⚑ PICKUP (2026-12-23 14:20Z — FOUR island drives, scan + gateway + launch + retro, handed to a fresh `/island-drive scan`; operator
+  12-23: drive the other islands too).** Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's
+  pipeline read needs `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway
+  after a clash check, launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
+  - **Scan flip watch until 12-24T07:33Z**: `ScanIslandMemberErred{member="scan"}`, `scan_island_member_*{member="scan"}` (all 0 at 14:10Z).
+    **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack
+    Composition. Closes clean → a log record, then a sitting re-reads #3891 and #3448.
+  - **Scan, retiring the old script**: #5013 landed; #5041 riding → #5042 → four more pieces (list on #3448; the PR-label writes are next to
+    cut) → drop the run. The queue is full: no new sitting before #5042 rides.
+  - **Gateway, order = the old router off production first** (operator: "asap"): #5047 (Opus 5.6 by exact id, own Goal base) has held the
+    shared files since 12:53Z; when its PR merges #4751 (circles + sleep; operator approved the pod-read grant) and #5025 (git broker) ride,
+    then #5039, #4823, #5040, #5033, #4822. #5048 waits on both by edges. What else ties production to the old router: the end of
+    #5025's thread and #4746. #5054 before #5050 (weekly codex canary); #3145 after its first run.
+  - **Launch**: first switch-over = the gateway admission, plan #5021. PRs #5059 (#5022), #5061 (#5023), #5063 (#5024) in review; then the
+    codeowner hook in `agents/gateway-admit.sh` (the seat's PR), 24 h + 40 shadowed admissions, the flip.
+  - **Retro**: first switch-over = the daily `reconcile` run, plan #5020. #5029's PR #5065 in review → #5030 → shadow by hand → the flip PR.
+  - **Waiting on others**: #5045 and #5053 (agent-loop island: launchers pass the exact model id; an ad-hoc ride's false `clean`); #5043/#5044.
+    Seat's: #5051 (the rows lens is skipped or unmasked on some bodies; needs a spec page or a seat PR).
+- **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
+  with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
+  hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).
+- **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
+- **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
+  `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
+  pods and three CI jobs died (master's too); reruns cured it. Earlier: `EIO` on the same volume
+  ([probe-read](../spikes/probe-read.md), #4775). Why the share-manager stopped: not found.
 - **⚑ PICKUP (2026-12-21 — FU-320: price the whole delivery before setting intake limits; second-jail handoff,
   TICK-LOG 12-21 evening second-jail entry).** Owner: seat with the operator; five proposed rulings there, none
   authorized. NEXT: trace one complete delivery from intake selection through every PR round to closure, retry included,

@@ -79,7 +79,7 @@ def test_pull_url_with_whitespace_or_metacharacters_fails_closed(url) -> None:
 # --- the in-pod prelude, run for real against a fake curl -------------------------------------
 
 
-def _run_prelude(tmp_path, curl_exit, answer, keys="A,B"):
+def _run_prelude(tmp_path, curl_exit, answer, keys="A,B", direct=False):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "curl.args"
@@ -95,14 +95,15 @@ def _run_prelude(tmp_path, curl_exit, answer, keys="A,B"):
     token = tmp_path / "token"
     token.write_text("placeholder-pod-token")
     prelude = PULL_PRELUDE.replace("/var/run/secrets/agent-gateway/token", str(token))
-    script = prelude + '\necho HARNESS-STARTED "$A" "$B"\n'
+    # direct: the caller's command written right after the prelude, as the worker launcher builds its pod command
+    script = prelude + "set +e; echo after" if direct else prelude + '\necho HARNESS-STARTED "$A" "$B"\n'
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "AGENT_GATEWAY_PULL_URL": "http://gw.example/sessions/s-1/env",
         "AGENT_GATEWAY_ENV_KEYS": keys,
     }
-    sh = shutil.which("dash") or "sh"
+    sh = (shutil.which("bash") if direct else shutil.which("dash")) or "sh"
     proc = subprocess.run([sh, "-c", script], env=env, capture_output=True, text=True, check=False)
     return proc, log.read_text() if log.exists() else ""
 
@@ -127,3 +128,11 @@ class TestPrelude:
     def test_good_answer_exports_and_starts_the_harness(self, tmp_path) -> None:
         proc, _ = _run_prelude(tmp_path, 0, '{"env":{"A":"x","B":"y"}}')
         assert proc.returncode == 0 and "HARNESS-STARTED x y" in proc.stdout
+
+    def test_a_command_written_directly_after_the_prelude_still_runs(self, tmp_path) -> None:
+        proc, _ = _run_prelude(tmp_path, 0, '{"env":{"A":"x","B":"y"}}', direct=True)
+        assert proc.returncode == 0 and proc.stdout.strip() == "after"
+
+    def test_a_command_directly_after_a_failing_pull_does_not_run(self, tmp_path) -> None:
+        proc, _ = _run_prelude(tmp_path, 22, "", direct=True)
+        assert proc.returncode == 97 and "after" not in proc.stdout

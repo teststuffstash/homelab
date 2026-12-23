@@ -33,6 +33,9 @@ spec:
           'circles-iac',
           'dummy-apps', // tests/kind-kargo/fixtures/apps.yaml — the kind e2e's target namespace, never synced to prod
           'homelab',
+          'idp-iac',
+          'idp-reference', // the idp stack's living reference (unmodified TARA-Login + test doubles): disposable pods on nx-01
+          'idp-system',
           'jail-clusters', // ADR-167: the throwaway kata+dind pods a jail session starts (argocd/resources/jail-clusters/)
           'node-maintenance',
           'oracle-fleet',
@@ -46,6 +49,7 @@ spec:
         || (object.kind == 'ClusterRole' && object.metadata.name in [
           'agent-coordinator',
           'agent-gateway-tokenreview', // FU-270: the agent-gateway's GW-SESSIONS-PULL TokenReview (create only — validates, cannot read or mint)
+          'git-broker-tokenreview', // ADR-139 step 1 (#5025): the git broker's caller check — tokenreviews create only (validates, cannot read or mint)
           'agent-read-app',
           'agent-read-infra',
           'agentstack-claims-read',
@@ -73,6 +77,7 @@ spec:
           'agent-coordinator',
           'agent-coordinator-read-infra',
           'agent-gateway-tokenreview', // FU-270 (see the ClusterRole above)
+          'git-broker-tokenreview', // ADR-139 step 1 (see the ClusterRole above)
           'agentstack-loop-read-infra',
           'alloy-logs-reader',
           'eso-retro-git-reader-ssrr',
@@ -110,6 +115,7 @@ spec:
           'workbench-workflow-name', // homelab#4247 (same file): a stack workbench's Workflow in its loop home is named wb-*
         ])
         || (object.kind == 'PriorityClass' && object.metadata.name in [
+          'idp-reference', // below every ride and CI pod, preemptionPolicy Never — the living reference loses every contest on nx-01
           'jail-clusters', // ADR-167: below every workload, preemptionPolicy Never — jail pods lose to rides and CI
           'node-maintenance', // the node-pinned maintenance CronJobs (node-fstrim) — preempt instead of OutOfcpu at kubelet admission (2026-10-09)
         ])

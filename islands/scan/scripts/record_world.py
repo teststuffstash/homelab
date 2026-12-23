@@ -69,6 +69,12 @@ read and comments, the open pull request list, and, for the named `theme:` candi
 `gh pr list --head <theme-branch> --state all --json number`. It declares no write. The open issue list fails the
 recording when it answers 200 entries (the limit may have cut it); the tree read is the newest 300 issues of every state, as the old member reads it.
 
+    uv run --frozen python scripts/record_world.py goal-tree --add merged-heads <branch> [<branch> …]
+
+`--add merged-heads` adds, for each named head branch, the read of its merged pull requests
+(`gh pr list --head <branch> --state merged --json number,body,mergedAt`, the goal entry's read of a Goal's `Base:`; the file is
+`pr-list.head.<branch>.merged.json`), written as `--add base-ci` is. With `--add writes` it brings the world's `add-labels` write.
+
     uv run --frozen python scripts/record_world.py issue-board <issue> [<issue> …]
 
 `issue-board` records the scan pass's two lists — the open issues and the open pull requests — and,
@@ -139,6 +145,12 @@ pull request `<pr>`, the events of the child `<child>` and the issue read of its
 `<child>`, the merged pull requests of the Goal's branch `<base>` (`--limit 100`, with `headRefName`), the origin branches of `<child>`, of `<other>` and of
 `<pushed>` (`gh api repos/<repo>/git/matching-refs/heads/fix/issue-<n>-`) and the compare read of `<branch>` against `<base>`
 (`gh api repos/<repo>/compare/<base>...<branch>`); added as `--add base-ci` is.
+
+    uv run --frozen python scripts/record_world.py closeout --add issue-labels <issue> [<issue> …]
+
+`closeout --add issue-labels` adds the labels read of each named issue (`gh api repos/<repo>/issues/<n>/labels`), the read the relabel stage
+(SCAN-CLAUSE-PHANTOM) makes after its writes; added as `--add base-ci` is. Its three writes (`add-labels`, `remove-label`, `create-comment`) are declared by
+`closeout --add writes`.
 
     uv run --frozen python scripts/record_world.py goal-checkpoint --add sub-issues <goal> [<goal> …]
 
@@ -244,8 +256,9 @@ class Plan:
 def file_for(argv: list[str]) -> str:
     """The answer file a read is stored in — derived from the argv, one file per read."""
     if argv[:2] == ["pr", "list"]:
-        if "--head" in argv:  # the pull requests of one branch, in the state the argv names
-            return "pr-list.head." + argv[argv.index("--head") + 1].replace("/", ".") + ".json"
+        if "--head" in argv:  # the pull requests of one branch, in the state the argv names (`merged`: the file says so)
+            merged = ".merged" if "--state" in argv and argv[argv.index("--state") + 1] == "merged" else ""
+            return "pr-list.head." + argv[argv.index("--head") + 1].replace("/", ".") + merged + ".json"
         if "--base" in argv:  # the list of one state and one base: `pr-list.merged.master.json`
             return f"pr-list.{argv[argv.index('--state') + 1]}.{argv[argv.index('--base') + 1].replace('/', '.')}.json"
         return "pr-list-all.json" if "all" in argv else "pr-list.json"
@@ -376,10 +389,16 @@ def issue_comments_read(n: str) -> list[str]:
 ADDED_WRITES = {
     "goal-tree": [
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
+        Write("add-labels", "POST", f"repos/{REPO}/issues/{{issue_number}}/labels", "issues/add-labels", ("200",)),
     ],
     "goal-checkpoint": [
         Write("create-issue", "POST", f"repos/{REPO}/issues", "issues/create", ("201",)),
         Write("add-sub-issue", "POST", f"repos/{REPO}/issues/{{issue_number}}/sub_issues", "issues/add-sub-issue", ("201", "403")),
+    ],
+    "closeout": [  # the relabel stage (SCAN-CLAUSE-PHANTOM): add the new label, remove the old ones, comment once the labels read proves the end state
+        Write("add-labels", "POST", f"repos/{REPO}/issues/{{issue_number}}/labels", "issues/add-labels", ("200",)),
+        Write("remove-label", "DELETE", f"repos/{REPO}/issues/{{issue_number}}/labels/{{name}}", "issues/remove-label", ("200", "404")),
+        Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
     ],
     "pr-board": [
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
@@ -765,6 +784,13 @@ def add_issue_comments(args: argparse.Namespace) -> int:
     return _add_reads(args, "issue-comments", lambda items: [issue_comments_read(str(n)) for n in (args.prs or items)])
 
 
+def add_issue_labels(args: argparse.Namespace) -> int:
+    """`--add issue-labels <issue> …`: the labels read (`gh api repos/<repo>/issues/<n>/labels`) of each named issue (the relabel stage's read after its writes)."""
+    if not args.prs:
+        raise SystemExit("record_world: --add issue-labels names the issues whose labels to record")
+    return _add_reads(args, "issue-labels", lambda _items: [["api", f"repos/{REPO}/issues/{n}/labels"] for n in args.prs])
+
+
 def add_last_edited(args: argparse.Namespace) -> int:
     """`--add last-edited`: the body-edit-time read (`gh api graphql`) for each recorded item."""
     if args.prs:
@@ -998,6 +1024,18 @@ def pr_list_all_read() -> list[str]:
     return ["pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", PR_LIST_ALL_FIELDS]
 
 
+def merged_head_read(branch: str) -> list[str]:
+    """The merged pull requests of one head branch, as the goal entry reads them for a Goal's `Base:` (SCAN-CLAUSE-GOAL)."""
+    return ["pr", "list", "--repo", REPO, "--head", branch, "--state", "merged", "--json", "number,body,mergedAt"]
+
+
+def add_merged_heads(args: argparse.Namespace) -> int:
+    """`--add merged-heads <branch> …`: the merged pull requests of each named head branch; nothing recorded is read again."""
+    if not args.prs:
+        raise SystemExit("record_world: --add merged-heads names the head branches whose merged pull requests to record")
+    return _add_reads(args, "merged-heads", lambda _items: [merged_head_read(b) for b in args.prs])
+
+
 def run_list_read(where: list[str], status: str = "", limit: str = "") -> list[str]:
     return ["run", "list", "--repo", REPO, *where, "--workflow", "ci", *(["--status", status] if status else []), *(["--limit", limit] if limit else []), "--json", RUN_LIST_FIELDS]
 
@@ -1050,12 +1088,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
