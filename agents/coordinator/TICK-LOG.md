@@ -16871,3 +16871,13 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   (#3895, second sighting; #4643's PR #5099 is the retry half).
 - Operator's other session, same evening: #5087 #5098 #5102 (CI), #5106 (codeowner reads by family slice), the idp stack, the Goal verdicts.
 - Full record: `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`.
+
+## 2026-12-23 20:00Z → 22:10Z — the seventh island drive (scan, gateway, launch, retro; the operator present), handed over mid-night on context
+
+- Operator: launch to the front of the queue; the old launcher takes only changes that cannot wait, each with the launch page (ADR-178, PR #5152).
+- Launch: 1 queued item → four Goals on their own bases (#5113 #5117 #5118 #5124, 15 children), three sittings, ten lens reviews, four repairs,
+  ~5M subagent tokens; the lenses' blocking finds: a wrong "armed" line ruled as a match, a session released under a running pod.
+- Loop faults: one worker per scan pass (`--wip` live + 1 for every launch; old scan too) → #5142; the serial sentinel at 5–8 min a run made master land
+  one PR per ~12 min during the convoy → #5101 on its own base (#5132), #5100.
+- Codeowner read: #5107 approved (launcher slice). Conflict on #5105 resolved by the seat, which dismissed the operator's approval.
+- Watches clean: scan flip, launch shadow. Full record: `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`.
