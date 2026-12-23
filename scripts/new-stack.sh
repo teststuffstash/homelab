@@ -348,10 +348,15 @@ Codifiable scaffolding done. The remainder, in order (then loop the lint):
        - the root '$STACK' app-of-apps Application over $IAC//apps
   C. OUT-OF-JAIL applies:
        devbox run github-tofu apply       (repos + rulesets + labels; untaint recipe in new-agent-repo output)
-       devbox run tf-apply                (argocd.tf credential + root app)
-  D. CLICK-ONLY — App installs on $MAIN (+$IAC for homelab-deploy/merge), then regenerate the matrix:
+       devbox run mgmt-tf -- plan         (argocd.tf; then: apply <plan-id> — main's state is on the box)
+     ORDER (docs/oracle-iac.md §Bring-up record): the credential, the -iac content and the App installs
+     come BEFORE the homelab merge that carries the root app, the agent-fixer generator, stacks.json and
+     the token lists. The box applies a root-app change by itself on merge, a generator that cannot read
+     its repo stops the whole ApplicationSet from reconciling, and a token list naming a repo its App is
+     not installed on 422s the token for EVERY repo.
+  D. CLICK-ONLY — App installs on $MAIN (+$IAC for homelab-deploy/merge), then read them back:
        https://github.com/organizations/$ORG/settings/installations
-       devbox run github-apps
+       https://apps.teststuff.net/apps    (the live matrix, refreshed per exporter poll)
   E. Main-repo content ($MAIN): if you ran --from <donor>, the surfaces are copied and the
        LLM-ADAPTATION WORKLIST above is the remaining judgment half (homelab session).
        Without --from: copy by hand from the freshest graduated stack.

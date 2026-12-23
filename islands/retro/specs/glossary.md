@@ -112,3 +112,15 @@ ADR-103 (3)'s weekly platform KPI: distinct platform-logic failure events (coord
 prompt / scan defects) in the window. Today a cell counts it in prose under the report's
 `## Platform KPIs` heading; no code computes or stores it
 ([findings.md#retro-kpi-bucket-a](findings.md#retro-kpi-bucket-a)).
+
+## entry point
+
+`islands/retro/bin/pipeline.sh`: it takes the arguments of `agents/retro_pipeline.py` and starts the island's member or that script ([RETRO-SWITCH-SELECT](switch-over.md#retro-switch-select)).
+
+## member
+
+One action of the pipeline as one implementation runs it: the island's (`impl="new"`) or the old script's (`impl="old"`).
+
+## erred
+
+A run that exits with anything but 0, a `prepare` that exits 3 excepted ([RETRO-SWITCH-REPORT](switch-over.md#retro-switch-report)).

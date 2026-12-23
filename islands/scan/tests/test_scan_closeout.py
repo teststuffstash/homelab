@@ -106,3 +106,36 @@ def test_the_merged_closeout_entry(tmp_path, world, issue, merged_pull_request, 
             assert r.stderr == ""
             want = "" if expected_expect == "no unit" else ticks(expected_expect)[0].replace("<n>", str(n)).replace("<m>", str(M)).replace("\\|", "|") + "\n"
             assert r.stdout == want
+
+
+# --- SCAN-CLAUSE-PHANTOM: `#### Which closed issue loses its stale label?` ---
+
+STALE_ARGS, STALE_ROWS = params(TABLES, "Which closed issue loses its stale label?")
+DONE_PR = 4002
+
+
+@rule("SCAN-CLAUSE-PHANTOM")
+@pytest.mark.parametrize(STALE_ARGS, STALE_ROWS)
+def test_which_closed_issue_loses_its_stale_label(tmp_path, world, labels, merged_pr, session_pods, live_workers, expected_lines):
+    assert world == WORLD
+    w = World(WORLD)
+    neutral(w)
+    w.set(CLOSED, (0, "updatedAt"), ago(1))
+    names = ticks(labels)
+    w.set(CLOSED, (0, "labels", 0, "name"), names[0])
+    for extra in names[1:]:
+        label(w, CLOSED, extra)
+    w.set(MERGED, (0, "number"), DONE_PR)
+    w.set(MERGED, (0, "body"), ticks(merged_pr)[0] if "`" in merged_pr else merged_pr)
+    facts = {**FACTS, "session_pods": [] if session_pods == "empty" else [int(session_pods)], "live_workers": [] if live_workers == "empty" else [int(live_workers)]}
+    with allure.step(f"Given the closed issue #{CLOSED_N} labelled {labels}, merged by {merged_pr!r}"):
+        pass
+    with allure.step("When the merged-closeout entry runs"):
+        r = run_entry(w, tmp_path, facts)
+    unit = f"unit merged-closeout|homelab|issue-{CLOSED_N} master"
+    done = f"report merged-closeout-done {REPO}#{CLOSED_N} pr={DONE_PR}"
+    with allure.step(f"Then it prints {expected_lines}"):
+        assert r.rc == 0, r.stderr
+        assert r.stderr == ""
+        assert r.stdout.splitlines() == [{"unit": unit, "done": done}[x] for x in ticks(expected_lines)]
+        assert [c for c in r.calls if c["kind"] == "write"] == []
