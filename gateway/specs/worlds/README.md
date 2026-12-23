@@ -199,7 +199,7 @@ source artificial-analysis — seven of the 350 rows of the 2026-10-19 answer, p
 the `nvidia/nemotron-3-ultra-550b-a55b` family, whose three indices are the wire's observed values of
 2026-11-11 (`display_name` and `pricing` are placeholders the leg does not read; the row is not
 checked against the MCP's own answer, which a worker pod cannot call — verify when a refresh next runs
-against it), `deepseek-v4.1-flash.json` (the ten-endpoint fixture of the openrouter-endpoints world)
+against it); every row also carries the feed's `coding_agent_index` and `coding_agent_name`: the two keys and their value types are the recorded answer's (wire source `openrouter-mcp-benchmarks`, class `account`; one recorded row is `benchmark-row-observed.json`, cut with its sidecar: its `coding_agent_index` is a number and its `coding_agent_name` a `{"len": n}` object), and the values are synthetic, because an `account` record keeps a name as its length: `xiaomi/mimo-v2.5-20260422` carries 37 and `Fixture Agent`, the other seven rows null and null, `deepseek-v4.1-flash.json` (the ten-endpoint fixture of the openrouter-endpoints world)
 and `glm-5.3-flash.json` (seven of `z-ai/glm-5.3-flash`'s 34 endpoints). Ranked ∩ benched = eight
 candidates (the `:free` id joins the family row); two have endpoint fixtures, the other six 404
 (unreadable, absent from the refresh).
@@ -216,6 +216,9 @@ builds the snapshot, and every cell enters as `candidate`.
 | `benchmarks-no-family` | the AA list without the `nvidia/nemotron-3-ultra-550b-a55b` family row | a `:free` id whose family does not bench is no candidate |
 | `ranking-without-one` | both rankings without the `xiaomi/mimo-v2.5` rows (`UNRANKED_ID`): a benched id outside the ranking — the fixtures are not edited, the fake filters | the benched-set rows (7 candidates of 12 ranked, 8 benched) |
 | `benchmarks-malformed` | the AA answer with `data` an object, not a list (rankings as usual) | the benched set stands on a parse failure |
+| `benchmarks-no-agent-keys` | the AA answer with `coding_agent_index` and `coding_agent_name` removed from every row (the answer's shape of 2026-10-19; the fixture is not edited, the fake filters) | a feed row without the two keys is kept with both null |
+| `benchmarks-no-agent-name` | the AA answer with `coding_agent_name` removed from every row, `coding_agent_index` left as it is | each key is decided on its own: the index is kept, the name is null |
+| `benchmarks-agent-keys-mistyped` | the AA answer whose `xiaomi/mimo-v2.5-20260422` row carries `coding_agent_index` `"37"` (a string) and `coding_agent_name` 37 (a number) | a key of the wrong type is kept as null and the refresh lands |
 | `endpoints_behaviour[model]` = `endpoints-503` / `endpoints-malformed` | 503 / a row without the fields the parser reads, for that model | the unreadable-candidate rows |
 | `endpoints_behaviour[model]` = `endpoints-null-uptime` | the fixture with its first endpoint's `uptime_last_1d` set to `null` (what the vendor answers for a fresh or idle endpoint — read live 2026-10-20 under `anthropic/claude-opus-5`) | the no-uptime row |
 | `endpoints_behaviour[model]` = `endpoints-null-uptime@<tag>` | the same, on the endpoint whose `tag` is named (`endpoints-null-uptime@inference-net/fp8`: the one M endpoint every harness could otherwise pin) | the floors-verdict rows (`pinnable` / `floor`) |
