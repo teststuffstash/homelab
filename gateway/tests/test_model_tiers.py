@@ -415,6 +415,58 @@ def test_join(policy_id, aa_ids, expected_joins):
     verdict(f"joins = {expected_joins}", expected_joins={"expected": expected_joins, "actual": got}, policy_id={"actual": policy_id}, aa_ids={"actual": aa_ids})
 
 
+# ── The id join — a held version ─────────────────────────────────────────────────────────────
+OPUS_56 = "anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55"
+FABLE_2 = "anthropic/claude-fable-5.2 = 62, anthropic/claude-fable-5.1 = —"
+HELD_ROWS = [
+    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-6", "anthropic/claude-opus-5.5", "55",
+                 id="a held version is passed over: the family is scored as the one before ⚖"),
+    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-5", "anthropic/claude-opus-5.6", "65",
+                 id="a hold on an older version changes nothing"),
+    pytest.param("claude/fable", "intelligence", FABLE_2, "claude-fable-5-2", "anthropic/claude-fable-5.2", "62",
+                 id="the version before has no score: the family keeps its newest row ⚖"),
+    pytest.param("claude/opus", "intelligence", OPUS_56, "claude-opus-5-6, claude-opus-5-5", "anthropic/claude-opus-5.6", "65",
+                 id="every version held: the family keeps its newest row ⚖"),
+    pytest.param("claude/opus", "intelligence", "anthropic/claude-opus-5.6 = 65, anthropic/claude-opus-5.5 = 55 (no price)", "claude-opus-5-6",
+                 "anthropic/claude-opus-5.6", "65", id="the version before has no list price: the family keeps its newest row ⚖"),
+    pytest.param("claude/fable", "intelligence, coding_agent", "anthropic/claude-fable-5.2 = 62, 58; anthropic/claude-fable-5.1 = —, 52",
+                 "claude-fable-5-2", "anthropic/claude-fable-5.2", "62", id="a value on one of two axes is not enough: one row serves both ⚖"),
+]
+
+
+def _held_world(axes: str, benched: str) -> tuple[list, dict]:
+    """The `benched` cell as capability rows (`id = intelligence[, coding_agent]`, `—` = none; rows split by `;` when
+    two axes, else by `,`) and the list prices of every row not marked `(no price)`."""
+    cells = [c.strip() for c in benched.split(";" if ";" in benched else ",")]
+    cap, prices = [], {}
+    for cell in cells:
+        priced = not cell.endswith("(no price)")
+        aa, _, vals = cell.removesuffix("(no price)").strip().partition(" = ")
+        nums = [None if v.strip() == "—" else float(v) for v in vals.split(",")]
+        cap.append([aa, AA_SOURCE, nums[0], None, None, None, nums[1] if len(nums) > 1 else None, "Claude Code"])
+        if priced:
+            prices[aa.partition("/")[2].replace(".", "-")] = {"in": 1.0, "out": 5.0}
+    return cap, {"anthropic": prices}
+
+
+@pytest.mark.parametrize(("policy_id", "axes", "benched", "held", "expected_joins", "expected_score"), HELD_ROWS, ids=[p.id for p in HELD_ROWS])
+def test_held_version(policy_id, axes, benched, held, expected_joins, expected_score):
+    world(note="a hand-written benched set and list prices; no gateway")
+    cap, prices = _held_world(axes, benched)
+    with given(f"policy_id = {policy_id} · axes = {axes} · benched = {benched} · held = {held}"):
+        attach_json("capability rows", cap)
+    with when("build_snapshot(capability, …, held, axes) → the candidate's row"):
+        snap = build_snapshot(capability=cap, go_catalog={"models": {}, "sources": {"config": {"fetched_at": None}}}, openrouter_catalog={},
+                              anthropic_aliases=[policy_id], snapshot_at="2027-01-15T08:00:00Z", list_prices=prices,
+                              held=[h.strip() for h in held.split(",")], axes=[a.strip() for a in axes.split(",")])
+        row = snap["rails"]["anthropic"][policy_id]
+        attach_json("snapshot row", row)
+    verdict(f"joins = {expected_joins} · score = {expected_score}",
+            expected_joins={"expected": expected_joins, "actual": row["aa_id"]},
+            expected_score={"expected": expected_score, "actual": num(row["intelligence"])},
+            policy_id={"actual": policy_id}, axes={"actual": axes}, benched={"actual": benched}, held={"actual": held})
+
+
 # ── The manual benchmark rows ────────────────────────────────────────────────────────────────
 MANUAL_URL, MANUAL_READ = "https://bench.example/fx", "2027-01-10"
 FEED_51 = "anthropic/claude-fx-5.1 = 50"
