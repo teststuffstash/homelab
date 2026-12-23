@@ -87,10 +87,12 @@ def fixture_dirs(family: str) -> list[str]:
 
 
 def action_streams(target: Path, fixtures: list[str], member: str = "agents/agent-session.sh", empty: bool = True,
-                   ground_rules: Path | None = REPO / "agents" / "ground-rules.md") -> dict[str, tuple[int, list[str]]]:
+                   ground_rules: Path | None = REPO / "agents" / "ground-rules.md",
+                   extra_files: dict[str, Path] | None = None) -> dict[str, tuple[int, list[str]]]:
     """fixture path → (run.sh's exit code, its action stream) for actions-mode fixtures, each run from a throwaway
     copy of the harness with `target` at `member` and `ground_rules` copied, not edited, to `agents/ground-rules.md`.
-    With `empty` the recorded expectations are emptied, so run.sh prints what the target DID; without it, run.sh judges."""
+    With `empty` the recorded expectations are emptied, so run.sh prints what the target DID; without it, run.sh judges.
+    `extra_files`: copy-relative path → a checkout file copied, unedited, into the throwaway copy."""
     import os
 
     result: dict[str, tuple[int, list[str]]] = {}
@@ -101,6 +103,8 @@ def action_streams(target: Path, fixtures: list[str], member: str = "agents/agen
         shutil.copyfile(target, root / member)
         if ground_rules is not None:
             shutil.copyfile(ground_rules, root / "agents" / "ground-rules.md")
+        for dest, src in (extra_files or {}).items():
+            shutil.copyfile(src, root / dest)
         env = {**os.environ, "LAUNCH_COMPARE_DIR": str(COMPARE), "LAUNCH_PYTHON": sys.executable,
                "PYTHONPATH": str(ISLAND / "src")}
         for fx_path in fixtures:
@@ -127,6 +131,7 @@ def parse_actions(out: str) -> list[str]:
     return stream
 
 
-def holds(target: Path, fixtures: list[str], member: str = "agents/agent-session.sh") -> dict[str, bool]:
+def holds(target: Path, fixtures: list[str], member: str = "agents/agent-session.sh",
+          extra_files: dict[str, Path] | None = None) -> dict[str, bool]:
     """fixture path → does run.sh report it holds against its recorded stream (target at `member`, expectations in place)."""
-    return {fx: rc == 0 for fx, (rc, _) in action_streams(target, fixtures, member, empty=False).items()}
+    return {fx: rc == 0 for fx, (rc, _) in action_streams(target, fixtures, member, empty=False, extra_files=extra_files).items()}
