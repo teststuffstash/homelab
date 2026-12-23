@@ -20,16 +20,14 @@
 # gateway-token mount + volume and the gateway-session label set, the author's served model logged
 # beside the admitted one, and the session RELEASED on exit. `defer` → the review defers as the
 # FU-088 latch does (one line, exit 0). Refused before any request (no caller token) or fail closed
-# (unreachable, a harness this pod cannot run, a codex answer lacking CODEX_MODEL) → `gateway admission refused rc=N — old-proxy
+# (unreachable, a harness this pod cannot run, a codex answer lacking CODEX_MODEL; NOT a held 409) → `gateway admission refused rc=N — old-proxy
 # fallback`, and everything stays on the old-proxy path (the seat's transition rule, FU-270).
 #
-# THE SAME-KEY GATE (homelab#4541). Before that request, a holder of this (pr, head) key is refused:
-# a pod of the key that is not terminal → the FU-092 refusal line, exit 3; no pod (or an unreadable
-# one) and an active gateway session of this (stack, task, round, attempt, bind) admitted under
-# 300 s ago → the refusal line naming the session, exit 3. Neither sends a request or a release. A
-# terminal pod, a session of another bind or state, one 300 s old or older, and a list read that
-# fails all let the request go out (fail-open). `kubectl get pod` and `GET /sessions?task=` are
-# shadowed in bridge.sh for it.
+# A HELD KEY (homelab#4643). The gateway refuses a second admission of a live (stack, task, round,
+# attempt, bind) with HTTP 409 `held`, which the helper reports as rc 3 with GW_DEFER_REASON
+# `gateway-http 409: …`: the launcher prints the FU-092 refusal line and exits 3, with no DELETE and
+# no old-proxy pod (row held). No pod or session-list read is sent before the POST; bridge.sh records
+# every `kubectl` and `curl` call, so one left in the block fails a row.
 #
 # `curl` is shadowed as the gateway seam (the POST body IS the asserted request; the DELETE is the
 # release). HERE is a temp dir holding the real helper + a fixture claims mirror, so the stack guard

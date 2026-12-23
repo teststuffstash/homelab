@@ -1,0 +1,4 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"worker","task":"issue-42","round":1,"bind":{"namespace":"homelab","serviceaccount":"agentstack-worker","pod":"agent-homelab-issue-42-r1"}}
+ERR → gateway(sessions): defer — [gateway-http 409: {"error":{"code":"held","message":"the earlier session s1 of this (stack, task, round, attempt) is still being served: its pod homelab/<pod> is running"}}] retry_after=?s — FAIL CLOSED at http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions, not dispatching (rc 3 — the caller decides the next path).
+ERR PREFLIGHT REFUSED: gateway held — (task=issue-42, round=1) is owned by a live session; resume/wait, don't fork (workflow.md idempotency key).
+RC 3
