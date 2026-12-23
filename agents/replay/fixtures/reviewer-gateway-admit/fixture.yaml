@@ -4,9 +4,9 @@
 # REVIEWER launcher's: the platform guard, the explicit --model carve-out, the request it sends, what
 # a dispatch sets for the rest of the launcher, and the transition fallback.
 #
-# THE CONTRACT. `AGENT_GATEWAY=sessions` (set by the review dispatchers for the platform stack only)
-# is honoured for a repo whose claims-mirror stack is `platform`. Unset → nothing happens: no request,
-# the pod keeps the old-proxy /anthropic ref env. Set on another stack, or with an explicit --model
+# THE CONTRACT. `AGENT_GATEWAY=sessions` (set by the review dispatchers)
+# is honoured for a repo whose claims-mirror stack is in the /sessions set (agents/gateway-admit.sh). Unset → nothing happens: no request,
+# the pod keeps the old-proxy /anthropic ref env. Set on a stack outside the set (or an unresolved repo), or with an explicit --model
 # (a hand-run model pin, which the gateway cannot take — no dispatcher passes one) → one loud line,
 # no request, the old-proxy path. Otherwise ONE request: `{stack: platform, role: reviewer, task: review-<repo>-<pr>,
 # round, attempt (sent only above 1: the strike re-entry's AGENT_GATEWAY_ATTEMPT, reviewer-gateway-outcome),

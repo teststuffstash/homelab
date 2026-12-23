@@ -3,5 +3,5 @@ OUT GW_RAIL='' GW_CONTEXT_TOKENS='' GW_CLAUDE_MODEL='' OPENCODE_MODEL=''
 OUT AGENT_ROUTER='' OR_CREDITS='unset' STRUCK_MODEL=''
 OUT GW_POD='' GW_ENV_KEYS='' GW_PULL_URL='' GW_PULL_PRELUDE set: no
 OUT gws_ in launcher state: 0
-ERR WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack 'circles' — not in the /sessions set (FU-270); this ride takes today's /route path
+ERR WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack 'unresolved' — not in the /sessions set (FU-270); this ride takes today's /route path
 RC 0

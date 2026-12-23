@@ -113,15 +113,15 @@ READ_ROWS = [
     pytest.param("go-models-dev at T0", "show go-models-dev", 0, "the stored bytes, byte-identical",
                  "`wire: source=go-models-dev class=public sha256=<…> fetched_at=T0`",
                  id="`show` prints one member verbatim and one provenance line"),
-    pytest.param("go-models-dev at T0", "list", 0, "one line per source: name, class, status, age", "—",
+    pytest.param("go-models-dev at T0", "list", 0, "one line per source: name, class, status, age", "nothing",
                  id="`list` prints the index"),
-    pytest.param("go-models-dev at T0", "find --key cost", 0, "`go-models-dev` and each JSON path ending in `cost`", "—",
+    pytest.param("go-models-dev at T0", "find --key cost", 0, "`go-models-dev` and each JSON path ending in `cost`", "nothing",
                  id="`find` names the sources that have a key, with its path ⚖"),
     pytest.param("go-models-dev at T0", "show codex-models", 4, "nothing", "`wire: codex-models not recorded`",
                  id="a source nobody recorded is an error, never an empty answer"),
-    pytest.param("go-models-dev at T0", "find --key nothing-has-this", 0, "nothing", "—",
+    pytest.param("go-models-dev at T0", "find --key nothing-has-this", 0, "nothing", "nothing",
                  id="a key no source has is an empty answer, not an error ⚖"),
-    pytest.param("nothing recorded", "list", 0, "nothing", "—",
+    pytest.param("nothing recorded", "list", 0, "nothing", "nothing",
                  id="a door with no record lists nothing"),
     pytest.param("unreachable", "show go-models-dev", 3, "nothing", "`wire: door unreachable: <url>`",
                  id="a silent door is an error that names the door ⚖"),
@@ -151,23 +151,23 @@ async def test_reading_the_door(cworld, vendor, clock, tmp_path, door, command, 
                   if err == f"wire: source=go-models-dev class=public sha256={digest} fetched_at={iso(T0)}" else f"MISMATCH {err}")
     elif command == "list" and door == "nothing recorded":
         stdout = "nothing" if not out else f"MISMATCH {out!r}"
-        stderr = "—" if not err else err
+        stderr = "nothing" if not err else err
     elif command == "find --key nothing-has-this":
         stdout = "nothing" if not out else f"MISMATCH {out!r}"
-        stderr = "—" if not err else err
+        stderr = "nothing" if not err else err
     elif command == "list":
         lines = out.decode().splitlines()
         names = [ln.split("\t")[0] for ln in lines]
         ok = (all(len(ln.split("\t")) == 4 for ln in lines) and len(set(names)) == len(names)
               and "go-models-dev\tpublic\t200\t90s" in lines)
         stdout = "one line per source: name, class, status, age" if ok else f"MISMATCH {lines}"
-        stderr = "—" if not err else err
+        stderr = "nothing" if not err else err
     elif command.startswith("find"):
         lines = out.decode().splitlines()
         paths = [ln.split("\t")[1] for ln in lines if ln.split("\t")[0] == "go-models-dev"]
         ok = bool(paths) and all(p.rsplit(".", 1)[-1] == "cost" for p in paths) and f"{MODEL}.cost" in paths
         stdout = "`go-models-dev` and each JSON path ending in `cost`" if ok else f"MISMATCH {lines}"
-        stderr = "—" if not err else err
+        stderr = "nothing" if not err else err
     elif command == "show codex-models":
         stdout = "nothing" if not out else f"MISMATCH {out!r}"
         stderr = "`wire: codex-models not recorded`" if err == "wire: codex-models not recorded" else f"MISMATCH {err}"
@@ -216,3 +216,70 @@ async def test_cutting_a_fixture(cworld, vendor, clock, tmp_path, door, command,
         sc = "no file" if not sidecar.exists() else "MISMATCH a sidecar was written"
     verdicts(exit=(res.returncode, expected_exit), fixture=(fx, expected_fixture), sidecar=(sc, expected_sidecar))
     assert url
+
+
+GOOD_SIDECAR = {"source": "go-models-dev", "class": "public", "url": "http://door/x", "sha256": "ab" * 32,
+                "fetched_at": "2026-12-01T00:00:00Z", "path": "a.b"}
+
+# The tree cell → the files laid under `<dir>` (a dict is a JSON file); the sidecar of `a.json` is `a.provenance.json`.
+TREES = {
+    "`a.json` + sidecar": {"a.json": "{}", "a.provenance.json": GOOD_SIDECAR},
+    "`policy.json`": {"policy.json": "{}"},
+    "`sub/old.json`": {"sub/old.json": "{}"},
+    "`new.json`": {"new.json": "{}"},
+    "`a.json`, `a.provenance.json` without `sha256`": {"a.json": "{}", "a.provenance.json": {k: v for k, v in GOOD_SIDECAR.items() if k != "sha256"}},
+    "none": {},
+}
+# The baseline cell → the lines of `<file>`.
+BASELINES = {
+    "empty": {},
+    "`policy.json: world`": {"policy.json": "world"},
+    "`sub/old.json: gap`": {"sub/old.json": "gap"},
+    "`a.json: gap`": {"a.json": "gap"},
+    "`gone.json: gap`": {"gone.json": "gap"},
+}
+LINT = "`lint --dir <dir> --baseline <file>`"
+LINE = "`wire-lint: {}`"
+
+LINT_ROWS = [
+    pytest.param("`a.json` + sidecar", "empty", LINT, 0, "nothing", id="a fixture with its sidecar passes"),
+    pytest.param("`policy.json`", "`policy.json: world`", LINT, 0, "nothing", id="a world named in the baseline needs no sidecar ⚖"),
+    pytest.param("`sub/old.json`", "`sub/old.json: gap`", LINT, 0, "nothing", id="a vendor shape named as the gap passes ⚖"),
+    pytest.param("`new.json`", "empty", LINT, 7, LINE.format("new.json has no provenance sidecar and no baseline line"),
+                 id="a fixture with neither is refused by name"),
+    pytest.param("`a.json`, `a.provenance.json` without `sha256`", "empty", LINT, 7, LINE.format("a.provenance.json lacks sha256"),
+                 id="a sidecar that lacks a key is refused"),
+    pytest.param("`a.json` + sidecar", "`a.json: gap`", LINT, 7, LINE.format("baseline names a.json, which has a sidecar"),
+                 id="a baseline line whose file has a sidecar is refused ⚖"),
+    pytest.param("none", "`gone.json: gap`", LINT, 7, LINE.format("baseline names gone.json, which is not there"),
+                 id="a baseline line whose file is gone is refused ⚖"),
+]
+
+
+def lint(*args: str) -> subprocess.CompletedProcess:
+    """`lint` reads no door: no WIRE_DOOR_URL is set."""
+    return subprocess.run([sys.executable, "-I", str(TOOL), "lint", *args], capture_output=True, env={}, timeout=60, check=False)
+
+
+def lay(root: Path, tree: dict) -> None:
+    for name, content in tree.items():
+        f = root / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(content) if isinstance(content, dict) else content, encoding="utf-8")
+
+
+@pytest.mark.parametrize(("tree", "baseline", "command", "expected_exit", "expected_stderr"), LINT_ROWS,
+                         ids=[p.id for p in LINT_ROWS])
+def test_linting_the_fixtures(tmp_path, tree, baseline, command, expected_exit, expected_stderr):
+    world("policy-codex")
+    row(tree=tree, baseline=baseline, command=command)
+    d, bl = tmp_path / "tree", tmp_path / "baseline.json"
+    d.mkdir()
+    lay(d, TREES[tree])
+    bl.write_text(json.dumps(BASELINES[baseline]), encoding="utf-8")
+    with when("wire-quarry.py lint --dir <dir> --baseline <file>"):
+        res = lint("--dir", str(d), "--baseline", str(bl))
+    err = res.stderr.decode().strip()
+    attach_json("the tool's exit and streams", {"exit": res.returncode, "stderr": err})
+    stderr = "nothing" if not err else (f"`{err}`" if f"`{err}`" == expected_stderr else f"MISMATCH {err!r}")
+    verdicts(exit=(res.returncode, expected_exit), stderr=(stderr, expected_stderr))
