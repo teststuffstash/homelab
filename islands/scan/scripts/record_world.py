@@ -133,6 +133,13 @@ their bodies. It declares no write. The closed lists are recorded whole, whateve
 `agent/blocked` (`--limit 200`), the merged pull requests of the Goal's branch `<base>` (`--limit 100`, with `headRefName`), the comments of the merged
 pull request `<pr>`, the events of the child `<child>` and the issue read of its blocker `<blocker>`; added as `--add base-ci` is.
 
+    uv run --frozen python scripts/record_world.py issue-board --add goal-child <base> <child> <other> <pushed> <branch>
+
+`issue-board --add goal-child` adds the reads of the `c4c5-redispatch` entry for an abandoned goal child (SCAN-CLAUSE-PHANTOM): the comments and the events of
+`<child>`, the merged pull requests of the Goal's branch `<base>` (`--limit 100`, with `headRefName`), the origin branches of `<child>`, of `<other>` and of
+`<pushed>` (`gh api repos/<repo>/git/matching-refs/heads/fix/issue-<n>-`) and the compare read of `<branch>` against `<base>`
+(`gh api repos/<repo>/compare/<base>...<branch>`); added as `--add base-ci` is.
+
     uv run --frozen python scripts/record_world.py goal-checkpoint --add sub-issues <goal> [<goal> …]
 
 `--add sub-issues` adds, for each named Goal, the sub-issues read (`gh api repos/<repo>/issues/<goal>/sub_issues`) the harvest stage makes to find
@@ -934,6 +941,11 @@ def add_head_status(args: argparse.Namespace) -> int:
 CLOSEOUT_GOAL_FIELDS = "number,body,baseRefName,headRefName,mergedAt"
 
 
+def add_goal_child(args: argparse.Namespace) -> int:
+    """`--add goal-child`: by world, `closeout`'s goal-child leg or `issue-board`'s abandoned goal child."""
+    return add_issue_board_goal_child(args) if args.world == "issue-board" else add_closeout_goal(args)
+
+
 def add_closeout_goal(args: argparse.Namespace) -> int:
     """`closeout --add goal-child <base> <pr> <child> <blocker>`: the reads of the goal-child leg of `merged-closeout` — the open issues labelled
     `agent/in-progress` and `agent/blocked`, the merged pull requests of the Goal's branch `<base>` (`--limit 100`), the comments of the merged
@@ -948,6 +960,21 @@ def add_closeout_goal(args: argparse.Namespace) -> int:
         issue_comments_read(pr),
         pull_events_read(child),
         ["api", f"repos/{REPO}/issues/{blocker}"],
+    ]
+    return _add_reads(args, "goal-child", lambda _items: reads)
+
+
+def add_issue_board_goal_child(args: argparse.Namespace) -> int:
+    """`issue-board --add goal-child <base> <child> <other> <pushed> <branch>`: the reads of the `c4c5-redispatch` entry for an abandoned goal child."""
+    if args.world != "issue-board" or len(args.prs) != 5:
+        raise SystemExit("record_world: --add goal-child is `issue-board --add goal-child <base> <child> <other> <pushed> <branch>`")
+    base, child, other, pushed, branch = args.prs
+    reads = [
+        issue_comments_read(child),
+        pull_events_read(child),
+        ["pr", "list", "--repo", REPO, "--state", "merged", "--base", base, "--limit", "100", "--json", CLOSEOUT_GOAL_FIELDS],
+        *(["api", f"repos/{REPO}/git/matching-refs/heads/fix/issue-{n}-"] for n in (child, other, pushed)),
+        ["api", f"repos/{REPO}/compare/{base}...{branch}"],
     ]
     return _add_reads(args, "goal-child", lambda _items: reads)
 
@@ -1028,7 +1055,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_closeout_goal}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
