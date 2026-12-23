@@ -285,6 +285,7 @@ is stale, so it cannot drift the way the prose register did.
 | `coordinator-pick-rail/go-goal-lane` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/go` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pod-manifest` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-route-skip` | table | - | `agents/coordinator-session.sh` | - |
 | `corpus-dispatch-allowlist` | table | - | `agents/coordinator/corpus-dispatch-argo.yaml` | - |
 | `cr-merge-conflict-deadlock/changes-requested-side` | actions | - | `agents/coordinator-scan.sh` | - |
 | `cr-merge-conflict-deadlock/merge-conflict-side` | actions | - | `agents/coordinator-scan.sh` | - |
