@@ -1,4 +1,4 @@
-"""The 11 labelled LAUNCH-PREFLIGHT-ARM cases: the rows of "The lines of a fix round".
+"""The 13 labelled LAUNCH-PREFLIGHT-ARM cases: the rows of "The lines of a fix round".
 
 id = the row's description cell; the world is the recorded `homelab-open-prs`. The `work_branch_pr`
 cell says which recorded PR's labels a row replaces, or that the list read fails.

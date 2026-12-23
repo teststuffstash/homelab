@@ -112,7 +112,13 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   `env-card-*` fixtures (`env-card-ground-rules`, `-issue-context-gate`, `-machine-markers`, `-docker-buildkit`,
   `-context-repos`, `-mcp-present`) as a comparison between the old launcher's `REPLAY:render_env_card` clause and
   `card.py` over `card_facts.py` and `ground_rules.py`, every difference ruled in the family's
-  `tests/compare/<family>.rulings.tsv` (none today: all nine are equal);
+  `tests/compare/<family>.rulings.tsv` (none today: all nine are equal), and the eight `base-arm-master`,
+  `base-arm-nonprotected`, `base-arm-research-goal`, `base-arm-research-master`, `major-arm-guard-ordinary`,
+  `-armed-major`, `-unarmed-major` and `-unreadable` fixtures as a comparison between the old launcher's
+  `REPLAY:base-arm-guard`, `REPLAY:research-arm-guard` and `REPLAY:major-arm-guard` clauses and `arm.py`, every difference
+  ruled in the fixture's `tests/compare/<fixture>.rulings.tsv` (one today: the backticks around `major` in
+  `major-arm-guard-unarmed-major`; the adapter makes the old launcher's `gh pr list --head` call, so the comparison
+  does not show which call the island makes);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —

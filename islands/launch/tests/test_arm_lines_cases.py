@@ -1,4 +1,4 @@
-"""The 11 labelled LAUNCH-PREFLIGHT-ARM cases: the rows of "What the arming says".
+"""The 17 labelled LAUNCH-PREFLIGHT-ARM cases: the rows of "What the arming says".
 
 id = the row's description cell; the flags, the declaration and the recipe are the row's whole condition.
 """
