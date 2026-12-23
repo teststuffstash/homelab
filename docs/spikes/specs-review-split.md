@@ -29,12 +29,16 @@ group while another group still prints the old name.
 | Wall time | 4.5 min for the slowest group, 5 min for the last pass (the live limit is 10 min) |
 | Tokens (harness count) | 1.26 M for the groups, 0.31 M for the last pass |
 
+A miss: on #4988, whose text group 1 also read, the live reviewer blocked on a row without its ⚖
+(`harvest-tokens-passed`); group 1 had read the row and ruled the ⚖ not needed.
+
 Limits: one pull request, one run, no single-session control on the same model. The subagents had
 more tools than the live reviewer (Read and Glob) and ran on the seat's model, not the reviewer's.
 
 ## What the pack is made of
 
-2,064 KB in `spec-sections.md`; the largest pack known to have been finished is 890 KB (#4966).
+2,064 KB in `spec-sections.md`. The live reviewer has finished packs of 890 KB (#4966) and 1,004 KB (#4988),
+the second by reading every changed row and saying that it left the untouched rows of 18 rules unread.
 
 - 788 KB of the 1,295 KB diff is recorded worlds (JSON fixtures), which a rows review rarely opens.
 - SCAN-CLAUSE-PR is 339 KB of the 760 KB of sections. The pull request adds no row to it.
