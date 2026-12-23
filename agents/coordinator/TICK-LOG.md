@@ -16841,3 +16841,15 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - 08:10Z–11:00Z: ~25 clean runs; #4996, #4998, #5000, #5002 merged; the island's own intake filed #5001. Runs take ~400 s
   against ~210 s: two items to shorten them were refuted by their lenses and closed (#5011 wrong cause, #5012 would delay
   writes that dispatch depends on); #5013 and the table of writes on #3448 came out of it. Handed to a fresh session.
+
+## 2026-12-23 11:20Z–14:20Z — four island drives + the nx-02 recovery (seat, operator present)
+
+- Registry mirrors: rides dialled :443 on the HTTP-only mirror VIPs; #5019 serves plain HTTP there and every agent policy lists all mirrors
+  (15.5 s → 0.24 s per MCR pull, kata lab). Proven on ride issue-4642-r2; #3712 closed. #5037 stubs the two chart hosts.
+- Operator: drive gateway, launch, retro beside scan. Seven sittings, ~20 lenses: switch-over plans #5020 (retro) and #5021 (launch), the git
+  broker #5025/#5039/#5040, Goal #5046 (exact model ids), #5050/#5054 (codex canary), #5041/#5042 (scan). #4642 un-latched after 6 d.
+- Operator rulings: scan waits re-ruled by the drive, gateway after a clash check; #4751 merges on bot approvals; Opus 5.6 by exact id, a
+  refusal cools that id only (#2977); codex canaries weekly (#4054, #5036); #5038 yes (86ef5fdb6); search the record before asking.
+- Measured: the baked claude-code 2.1.347 runs `claude-opus-5-6` by exact id (1M context, 32k output).
+- nx-02: drive reseated, attended reboot 13:09–14:09Z, window seat-1798031352-982; record in the incident doc §Recurrence. ~6 s WAN gap twice,
+  oracle-pg 3 min without writes, reviews and rides paused ~30 min for CPU.

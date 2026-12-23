@@ -25,7 +25,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
   one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 since 12-23 09:02Z, #5003, until #5005 merges: ONLY when the operator says the reset is used), and any
-  tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
+  tokens→% fit read in this window are NOT baseline. The week is DRAINED ON PURPOSE before the reset (0.97 at 14:17Z 12-23, ~2 points/h):
+  tell the operator at 0.98; when they say it is used, merge #5005. The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
 - dig-explained: RegistryMirrorColdBlobAbandoned — short bursts of upstream blob fetches (docker.io CloudFront / mcr /
@@ -92,26 +93,27 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-23 11:00Z — scan island drive, handed to a fresh `/island-drive scan`; log
-  `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).** The scan of [the platform stack](../glossary.md) is LIVE since #4997 (07:32Z), ~25
-  runs, all exit 0; it spawned, held, and ran a conflict round by itself. **Watch until 12-24T07:33Z**:
-  `ScanIslandMemberErred{member="scan"}` and `scan_island_member_*{member="scan"}`. **Revert**: `SCAN_ISLAND_FALLBACK` to
-  `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. When it closes
-  clean: a log record, then a sitting re-reads #3891 (its detector query: that issue's facts) and #3448.
-  - **In the lane**: PR #5006 (#5001) merged 10:59Z → **#5013** is free (the pass sets `goal/post-launch` itself; until
-    it lands an assembled Goal can cost one extra `goal-checkpoint` session — open Goal at risk: #4638).
-  - **Then**: retire the old script. It ends every full run in report mode and still WRITES; the table of those writes,
-    marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
-    `SCAN-CLAUSE-PHANTOM`. Never thin the report run by age first (#5012, closed: unsafe). It is ~220 of a run's ~400 s
-    (old scan: 170–245 s); a wake waits 0–400 s, none lost; a FAMINE convoy event drains at the next run's collapse.
-  - Sitting input not filed: a `Base:` value with a blank is read two ways (lane = default, closeout = first word; no live
-    issue has one; cheapest as a refusal in `agents/issue_body.py`).
-  - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
-  - Later topics (operator 12-23): Python 3.15 + dropping the Node base of `agent-coordinator`; specs-review split FU-334.
-- **Worker egress alert (12-23, #4167 / #3712):** cause 1 = Claude Code's plugin auto-update, forced on by nixpkgs' wrapper →
-  PR #5017 (armed) sets `FORCE_AUTOUPDATE_PLUGINS=0` on rides. Check: `hubble_drop_total` for `api.anthropic.com` flat over
-  five new rides over 10 min (`oracle-fleet` and `openrouter-operator` drop on the same host, their rides not read), then
-  close #4167. Cause 2 = image pulls from the registry mirror `192.168.40.31`: #3712, 486 drops in 7 days, no longer low urgency.
+- **⚑ PICKUP (2026-12-23 14:20Z — FOUR island drives, scan + gateway + launch + retro, handed to a fresh `/island-drive scan`; operator
+  12-23: drive the other islands too).** Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's
+  pipeline read needs `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway
+  after a clash check, launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
+  - **Scan flip watch until 12-24T07:33Z**: `ScanIslandMemberErred{member="scan"}`, `scan_island_member_*{member="scan"}` (all 0 at 14:10Z).
+    **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack
+    Composition. Closes clean → a log record, then a sitting re-reads #3891 and #3448.
+  - **Scan, retiring the old script**: #5013 landed; #5041 riding → #5042 → four more pieces (list on #3448; the PR-label writes are next to
+    cut) → drop the run. The queue is full: no new sitting before #5042 rides.
+  - **Gateway, order = the old router off production first** (operator: "asap"): #5047 (Opus 5.6 by exact id, own Goal base) has held the
+    shared files since 12:53Z; when its PR merges #4751 (circles + sleep; operator approved the pod-read grant) and #5025 (git broker) ride,
+    then #5039, #4823, #5040, #5033, #4822. #5048 waits on both by edges. What else ties production to the old router: the end of
+    #5025's thread and #4746. #5054 before #5050 (weekly codex canary); #3145 after its first run.
+  - **Launch**: first switch-over = the gateway admission, plan #5021. PRs #5059 (#5022), #5061 (#5023), #5063 (#5024) in review; then the
+    codeowner hook in `agents/gateway-admit.sh` (the seat's PR), 24 h + 40 shadowed admissions, the flip.
+  - **Retro**: first switch-over = the daily `reconcile` run, plan #5020. #5029's PR #5065 in review → #5030 → shadow by hand → the flip PR.
+  - **Waiting on others**: #5045 and #5053 (agent-loop island: launchers pass the exact model id; an ad-hoc ride's false `clean`); #5043/#5044.
+    Seat's: #5051 (the rows lens is skipped or unmasked on some bodies; needs a spec page or a seat PR).
+- **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
+  with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
+  hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).
 - **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
 - **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
   `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
