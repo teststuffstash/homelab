@@ -1,4 +1,4 @@
-"""The 14 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of "A list the row states".
+"""The 31 labelled LAUNCH-PREFLIGHT-DUPLICATE cases of "A list the row states".
 
 Each row states the answers of the open-PR list's page reads (`pages`), the `--work-branch`, the pages the
 guard reads (`reads?`), the exit code and the one line; no row reads GitHub.
@@ -21,13 +21,15 @@ DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
 ROWS = table_under("A list the row states", page=DISPATCH)
 CASE_IDS = [r.id for r in ROWS]
 REPO = "teststuffstash/homelab"
-_PR = re.compile(r"#(\(none\)|true|\d+) \(([^;()]*); ([^()]*)\)")
+_ITEM = re.compile(
+    r"(\d+) unlinked|#(\(none\)|true|-?[\d.]+) \(([^;()]*); ([^()]*)\)|(null)|\"(text)\"|\b(7)\b|(\[\])"
+)
 
 
 def _pr(number: str, body: str, head: str) -> dict:
-    pr: dict = {"body": body}
+    pr: dict = {"body": body.replace("␣", " ").replace("⏎", "\n")}
     if number != "(none)":
-        pr["number"] = True if number == "true" else int(number)
+        pr["number"] = True if number == "true" else float(number) if "." in number else int(number)
     if head == "no head":
         pass
     elif head == "head null":
@@ -39,21 +41,39 @@ def _pr(number: str, body: str, head: str) -> dict:
     return pr
 
 
-def page_answer(cell: str):
-    """One page of the `pages` cell: the answer its read gives, or an Exception for `the read fails`."""
+def page_answer(cell: str, next_number: list[int]):
+    """One page of the `pages` cell: the answer its read gives, or an Exception for `the read fails`.
+
+    `next_number` holds the number the next `unlinked` PR takes; it runs on across the pages of a row.
+    """
     if cell == "the read fails":
         return RuntimeError("the read fails")
     if cell == "empty":
         return []
-    unlinked = re.fullmatch(r"(\d+) unlinked", cell)
-    if unlinked:
-        return [
-            {"number": n, "body": "Refs #4222", "head": {"ref": f"b-{n}"}}
-            for n in range(1001, 1001 + int(unlinked[1]))
-        ]
-    prs = [_pr(*m.groups()) for m in _PR.finditer(cell)]
-    assert prs, f"unknown pages cell {cell!r}"
-    return prs
+    items: list = []
+    pos = 0
+    while pos < len(cell):
+        m = _ITEM.match(cell, pos)
+        assert m, f"unknown pages cell {cell!r} at {pos}"
+        if m[1]:
+            for n in range(next_number[0], next_number[0] + int(m[1])):
+                items.append({"number": n, "body": "Refs #4222", "head": {"ref": f"b-{n}"}})
+            next_number[0] += int(m[1])
+        elif m[2]:
+            items.append(_pr(m[2], m[3], m[4]))
+        elif m[5]:
+            items.append(None)
+        elif m[6]:
+            items.append("text")
+        elif m[7]:
+            items.append(7)
+        else:
+            items.append([])
+        pos = m.end()
+        if cell[pos : pos + 2] == ", ":
+            pos += 2
+    assert items, f"unknown pages cell {cell!r}"
+    return items
 
 
 @pytest.mark.parametrize(
@@ -64,7 +84,8 @@ def test_a_list_the_row_states(case_id: str) -> None:
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
     assert row["world"] == "launcher-vars"
-    answers = [page_answer(c) for c in row["pages"].split(" → ")]
+    counter = [1001]
+    answers = [page_answer(c, counter) for c in row["pages"].split(" → ")]
     issue = int(row["issue"].removeprefix("#"))
     work_branch = "" if row["work_branch"] == "—" else row["work_branch"]
     calls: list[str] = []
