@@ -4,8 +4,8 @@
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-QUEUED) prints, per queued issue in number order, one line:
 `unit <unit> <base>`, or `hold <kind> <reason> <owner/repo>#<n> <detail>`; a queued issue of class `goal` gets no line
-(`scan.clauses.goal_lane` decides it). A read that fails or answers
-without a field the clause reads prints `UNREADABLE: …` on standard error, prints no line for that issue and
+(`scan.clauses.goal_lane` decides it). A read that fails or answers without a field the clause reads (other than
+`parent_issue_url`, which may be absent) prints `UNREADABLE: …` on standard error, prints no line for that issue and
 exits 4 at the end; no default is substituted. Writes nothing to GitHub.
 """
 
@@ -17,12 +17,12 @@ import sys
 
 from ... import gh
 from ...item_facts import Refusal, read_and_parse
-from ...strict import Nullable, lacking
+from ...strict import lacking
 from ..snapshot import label_names, read_or_exit
 
 NAME = "queued-dispatch"
 
-ISSUE_SHAPE = {"parent_issue_url": Nullable(str), "issue_dependencies_summary": {"blocked_by": int, "total_blocked_by": int}}
+ISSUE_SHAPE = {"issue_dependencies_summary": {"blocked_by": int, "total_blocked_by": int}}
 BLOCKER_SHAPE = [{"number": int, "state": str, "issue_dependencies_summary": {"blocked_by": int}}]
 
 
@@ -33,6 +33,12 @@ def owns(issue, snapshot, facts) -> bool:
 
 class Unreadable(Exception):
     pass
+
+
+def parent_lacking(data: dict) -> str | None:
+    """`parent_issue_url` is optional: absent or null is no parent; any other non-text value is unreadable."""
+    parent = data.get("parent_issue_url")
+    return None if parent is None or isinstance(parent, str) else "with `parent_issue_url` not a str"
 
 
 def _class(keys: dict, issue: dict) -> str:
@@ -70,7 +76,7 @@ def decide(repo: str, issue: dict) -> str | None:
         raise Unreadable(r.line.removeprefix(f"UNREADABLE: {item} ")) from None
     if _class(keys, issue) == "goal":
         return None
-    missing = lacking(data, ISSUE_SHAPE)
+    missing = lacking(data, ISSUE_SHAPE) or parent_lacking(data)
     if missing:
         raise Unreadable(f"the issue read answered {missing}")
     if data["issue_dependencies_summary"]["total_blocked_by"] > 0:
@@ -82,7 +88,7 @@ def decide(repo: str, issue: dict) -> str | None:
         if ghosts:
             return f"hold transient queued-held-by-ghost {item} ghost=" + ",".join(f"#{g}" for g in ghosts)
     unit = f"{NAME}|{repo.split('/')[-1]}|issue-{n}|{_class(keys, issue)}"
-    parent = data["parent_issue_url"]
+    parent = data.get("parent_issue_url")
     if parent is not None:
         unit += "|" + parent.rstrip("/").rsplit("/", 1)[-1]
     return f"unit {unit} {keys.get('Base') or '-'}"

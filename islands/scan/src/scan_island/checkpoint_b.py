@@ -103,12 +103,14 @@ def decide(slug: str, goal: str) -> Decision | None:
     return Decision("held" if held else "unmarked", goal, pr)
 
 
-def write_marker(slug: str, goal: str, pr: int) -> None:
+def write_marker(slug: str, goal: str, pr: int) -> bool:
+    """Write the (b) marker on pull request `pr`; False (one warning) when the write is refused."""
     body = f"{marker(pr)} — deterministic scan dispatching a `goal-checkpoint` for Goal #{goal} (trigger b)"
     result = gh.run("api", "-X", "POST", f"repos/{slug}/issues/{pr}/comments", "-f", f"body={body}")
     if result.returncode:
         tail = result.stderr[-200:].replace("\n", " ").strip() or "no stderr"
         warn(f"the marker write on {slug}#{pr} was refused: {tail} — the dispatch goes on")
+    return result.returncode == 0
 
 
 def main(argv: list[str]) -> int:

@@ -119,7 +119,7 @@
     "markers": {
       "type": "object",
       "properties": {
-        "state_fp": {"type": "string", "pattern": "^🤖 `state-fp:(arbitrate|ci-red|infra-enrich|merge-conflict|unarmed-major|goal-checkpoint-[bc]|assembly-cr):[0-9a-f]+`"},
+        "state_fp": {"type": "string", "pattern": "^🤖 `state-fp:(arbitrate|ci-red|infra-enrich|merge-conflict|unarmed-major|goal-checkpoint-[bc]|assembly-cr|assembly-ci-red):[0-9a-f]+`"},
         "agent_event": {"type": "string", "pattern": "^<!-- agent-event kind=[^ ]+ ts=[^ ]+ -->$"},
         "agent_summary_head": {"const": "<!-- agent-summary -->"},
         "blocked_on": {"type": "string", "pattern": "^blocked-on: (human|issue=[0-9]+|pr=[0-9]+)"},

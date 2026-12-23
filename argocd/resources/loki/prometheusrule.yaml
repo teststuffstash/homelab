@@ -204,8 +204,10 @@ spec:
               paragraphs in docs/router-move.md, which document the class for the HAProxy legs
               only). Test it read-only on the CARP MASTER during a :00 burst: `pfctl -si` (does
               `state-mismatch` climb?) and `pfctl -ss -vv` for the GitHub 140.82.112.0/20 :443
-              states; settle the cause from that read, not by assuming this one. Stopgap: none is
-              wired yet; the failed runs are re-run by their cron's next tick.
+              states; settle the cause from that read, not by assuming this one. Stopgap: the
+              loop workflows that hold a mutex give up on a stalled homelab clone within 2 minutes
+              and retry it once (iac-sentinel excepted); every other clone is unretried, and its
+              failed run is re-run by its cron's next tick.
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own
