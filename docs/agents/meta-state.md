@@ -37,6 +37,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
      Rec: validate the ones whose Production leg is read (#3874 22 d clean, #4140, #3803 — 23 opencode sessions/7 d,
      #3305 — tier evidence ~7.6 h, #4409 — publish age ≤29.5 min/7 d); #3389 waits on its child #3448; #4465 (gateway HA)
      HOLD for a wk-01 full-node drain + a reviewer outcome row, then archive FU-271.
+     ⚠ Until #5042 is live and the old script's run is dropped, that run closes a validated Goal over open work: do NOT
+     validate #3390 (open #3409), #3384 (open #3442), #3389 or #1302 before their open issues are settled (12-23).
   2. #4642 `agent/error` (Goal #4638's child) since 12-17: its cause #4657 was fixed by #4666 the same day — un-latch +
      re-queue (rec) / close superseded / keep. The rule for this class is #4030 (unanswered, 12-01); class #3709.
   3. 10 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #3409 #2182 #3772 #3967 (#4398 waits)
