@@ -19,7 +19,7 @@
           "description": "absent = adhoc-<UTC stamp>",
           "x-requirements": ["LAUNCH-DISPATCH-ARGV", "LAUNCH-PREFLIGHT-BODY"]
         },
-        "round": { "type": "integer", "minimum": 0, "default": 1 },
+        "round": { "type": "integer", "minimum": 1, "default": 1 },
         "recipe": { "type": "string", "description": "path in the dispatcher's clone; mutually exclusive with run", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },
         "run": { "type": "string", "description": "a raw pod command (drills); mutually exclusive with recipe" },
         "work_branch": { "type": "string", "description": "resume this PR branch (a fix round)", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-PREFLIGHT-ARM"] },
@@ -77,6 +77,8 @@
       "type": "string",
       "anyOf": [
         { "pattern": "^unknown arg: ", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
+        { "pattern": "^missing value for --", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
+        { "pattern": "^bad value for --", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
         { "pattern": "^PREFLIGHT REFUSED: malformed machine block on ", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^LEGACY-GRAMMAR [A-Za-z-]+ [^ ]+#[0-9]+$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^PREFLIGHT REFUSED( \\(atomic\\))?: ", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-DISPATCH-EXIT"] },
