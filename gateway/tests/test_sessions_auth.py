@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 
 import httpx
 import pytest
@@ -45,6 +46,8 @@ INTAKE = "system:serviceaccount:agent-coordinator:island-intake"   # the island 
 RESPONDER = "system:serviceaccount:agent-coordinator:responder"   # the respond template's own SA: `responder` only, no bind
 JUDGE = "system:serviceaccount:agent-coordinator:outcome-judge"   # the fixture AND deployed judge (`outcome: any`, admits nothing)
 ORACLE_LOOP = "system:serviceaccount:oracle-agents:agentstack-loop"   # not a fixture caller: an oracle session's recorded admitter
+CIRCLES_LOOP = "system:serviceaccount:circles-agents:agentstack-loop"   # deployed only: the circles loop, own stack
+SLEEP_LOOP = "system:serviceaccount:sleep-agents:agentstack-loop"   # deployed only: the sleep loop, own stack
 ORACLE_WORKBENCH = "system:serviceaccount:oracle-agents:agentstack-workbench-run"   # deployed only: the oracle jail's hand-driven prober (workbench-workflow-guard.yaml)
 UNLISTED = "system:serviceaccount:platform-agents:default"
 # Fixture caller tokens: plain strings, never JWT-shaped (the masking row lives in test_redact.py).
@@ -368,7 +371,7 @@ async def test_the_listed_rows_name_their_binds(gws, store, clock, world, admitt
 
 # -- one TokenReview path, and the pull stays the pod's --------------------------------------------------------
 PATH_ROWS = [
-    pytest.param("policy-enforce", "the gateway's reviewer is the kube one on a fake API that answers the platform loop's username; POST /sessions with the loop's bearer",
+    pytest.param("policy-enforce", "the gateway's reviewer is the kube one on a fake API that answers authenticated, audiences [agent-gateway], the platform loop's username; POST /sessions with the loop's bearer",
                  "200 dispatch; one TokenReview, spec.audiences [agent-gateway], sent with the gateway's own ServiceAccount token",
                  id="the caller's token is reviewed by the pull's reviewer, for audience agent-gateway"),
     pytest.param("policy-enforce", "the platform loop admits a bound worker; the bound pod (not in callers) pulls",
@@ -423,7 +426,7 @@ MUTATIONS = {
     "callers absent": lambda d: d.pop("callers"),
 }
 DEPLOYED = "argocd/resources/agent-gateway/policy.json"
-DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the oracle workbench prober, the specs-review tick, "
+DEPLOYED_LOAD = ("loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the circles loop, the sleep loop, the oracle workbench prober, the specs-review tick, "
                  "the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge")
 SHAPE_ROWS = [
     pytest.param("policy-default", "callers key system:serviceaccount:platform-agents:*", "PolicyError", id="a caller key that is not a ServiceAccount username refuses the load"),
@@ -431,18 +434,22 @@ SHAPE_ROWS = [
     pytest.param("policy-default", "the platform loop without bind_namespaces", "PolicyError", id="a caller entry missing a key refuses the load"),
     pytest.param("policy-default", "control_plane_auth absent", "PolicyError", id="a policy without control_plane_auth refuses the load ⚖"),
     pytest.param("policy-default", "callers absent", "PolicyError", id="a policy without callers refuses the load ⚖"),
-    pytest.param("policy-default", DEPLOYED, DEPLOYED_LOAD, id="the deployed callers are today's six dispatchers, the oracle workbench prober and the judge, under enforce ⚖"),
+    pytest.param("policy-default", DEPLOYED, DEPLOYED_LOAD, id="the deployed callers are eight dispatchers, the oracle workbench prober and the judge, under enforce ⚖"),
 ]
 DEPLOYED_CALLERS = {
     LOOP: {"stacks": ["platform"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
            "bind_namespaces": ["agent-runtime", "homelab", "openrouter-operator", "platform-agents"], "outcome": "own"},
     ORACLE_LOOP: {"stacks": ["oracle"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
                   "bind_namespaces": ["oracle-agents", "oracle-fleet", "oracle-iac"], "outcome": "own"},
+    CIRCLES_LOOP: {"stacks": ["circles"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
+                   "bind_namespaces": ["circles", "circles-agents"], "outcome": "own"},
+    SLEEP_LOOP: {"stacks": ["sleep"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
+                 "bind_namespaces": ["sleep-agents", "sleep-iac", "sleep-tracking", "snore-recorder"], "outcome": "own"},
     ORACLE_WORKBENCH: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
-    DEPLOYED_SPECS: {"stacks": ["oracle", "platform"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
-    COORDINATOR_NS: {"stacks": ["oracle", "platform"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator"], "outcome": "own"},
-    INTAKE: {"stacks": ["oracle", "platform"], "roles": ["coordinator"], "bind_namespaces": [], "outcome": "own"},
-    RESPONDER: {"stacks": ["oracle", "platform"], "roles": ["responder"], "bind_namespaces": [], "outcome": "own"},
+    DEPLOYED_SPECS: {"stacks": ["circles", "oracle", "platform", "sleep"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
+    COORDINATOR_NS: {"stacks": ["circles", "oracle", "platform", "sleep"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator"], "outcome": "own"},
+    INTAKE: {"stacks": ["circles", "oracle", "platform", "sleep"], "roles": ["coordinator"], "bind_namespaces": [], "outcome": "own"},
+    RESPONDER: {"stacks": ["circles", "oracle", "platform", "sleep"], "roles": ["responder"], "bind_namespaces": [], "outcome": "own"},
     JUDGE: {"stacks": ["platform"], "roles": [], "bind_namespaces": [], "outcome": "any"},
 }
 
@@ -469,6 +476,54 @@ def test_the_policy_shape(world, policy, expected_load):
                 load = "PolicyError"
                 attach_json("PolicyError", {"message": str(e)})
     expect({"load": load}, load=expected_load)
+
+
+# -- the reaper's Role -----------------------------------------------------------------------------------------
+DEPLOYED_RBAC = ISLAND.parent / "argocd" / "resources" / "agent-gateway" / "rbac.yaml"
+ROLES = "argocd/resources/agent-gateway/rbac.yaml"
+REAPER_MUTATIONS = {
+    "as deployed": lambda d: None,
+    "the circles loop also binds circles-iac": lambda d: d["callers"][CIRCLES_LOOP]["bind_namespaces"].append("circles-iac"),
+}
+
+
+def _namespaces_with_pod_role(text: str) -> set[str]:
+    """The namespaces holding an `agent-gateway-session-pods` Role (`pods: get`) bound to `agent-egress/agent-gateway`.
+    The suite has no YAML parser: the manifest is this file's flat, one-document-per-`---` shape."""
+    roles: set[str] = set()
+    bound: set[str] = set()
+    for doc in re.split(r"^---\s*$", text, flags=re.M):
+        kind = re.search(r"^kind: (\w+)\s*$", doc, re.M)
+        name = re.search(r"^  name: (\S+)\s*$", doc, re.M)
+        ns = re.search(r"^  namespace: (\S+)\s*$", doc, re.M)
+        if not (kind and name and ns and name.group(1) == "agent-gateway-session-pods"):
+            continue
+        if kind.group(1) == "Role" and re.search(r"resources: \[pods\]", doc) and re.search(r"verbs: \[get\]", doc):
+            roles.add(ns.group(1))
+        elif kind.group(1) == "RoleBinding" and re.search(r"kind: Role, name: agent-gateway-session-pods", doc) \
+                and re.search(r"kind: ServiceAccount, name: agent-gateway, namespace: agent-egress", doc):
+            bound.add(ns.group(1))
+    return roles & bound
+
+
+REAPER_ROWS = [
+    pytest.param("policy-default", "as deployed", ROLES, "none", id="the gateway may read pods in every namespace a deployed caller runs in or binds into ⚖"),
+    pytest.param("policy-default", "the circles loop also binds circles-iac", ROLES, "circles-iac", id="a bind namespace without the Role is named"),
+]
+
+
+@pytest.mark.parametrize(("world", "policy", "roles", "expected_missing"), REAPER_ROWS)
+def test_the_reapers_role(world, policy, roles, expected_missing):
+    enter_world(world)
+    inputs(policy=policy, roles=roles)
+    with when(f"the deployed {DEPLOYED} with the change `{policy}`, read against {roles}"):
+        d = json.loads(DEPLOYED_POLICY.read_text(encoding="utf-8"))
+        REAPER_MUTATIONS[policy](d)
+        held = _namespaces_with_pod_role(DEPLOYED_RBAC.read_text(encoding="utf-8"))
+        needed = {k.split(":")[2] for k in d["callers"]} | {n for c in d["callers"].values() for n in c["bind_namespaces"]}
+        attach_json("namespaces needed", sorted(needed))
+    missing = ", ".join(sorted(needed - held)) or "none"
+    expect({"missing": missing}, missing=expected_missing)
 
 
 # -- what the log says -----------------------------------------------------------------------------------------
