@@ -4,4 +4,8 @@ OUT     - ip: "127.0.0.1"
 OUT       hostnames:
 OUT         - "models.dev"
 OUT         - "models.opencode.ai"
+OUT     - ip: "127.0.0.1"
+OUT       hostnames:
+OUT         - "prometheus-community.github.io"
+OUT         - "kyverno.github.io"
 RC 0
