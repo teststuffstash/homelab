@@ -20,7 +20,7 @@ schema: card-switch.schema.json
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-CARD-SWITCH-SELECT](#launch-card-switch-select) | the flag and the run | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally; nothing published) |
-| [LAUNCH-CARD-SWITCH-SHADOW](#launch-card-switch-shadow) | the comparison | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally with a stand-in card run; nothing published) |
+| [LAUNCH-CARD-SWITCH-SHADOW](#launch-card-switch-shadow) | the comparison | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally, those of "Both cards of one dispatch" with the island's card run and the old launcher's card clause, the others with a stand-in card run; nothing published) |
 | [LAUNCH-CARD-SWITCH-REPORT](#launch-card-switch-report) | the report | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally; nothing published) |
 
 ### LAUNCH-CARD-SWITCH-SELECT
@@ -88,7 +88,7 @@ The result is one stderr line: `launch-shadow: card repo=<the first argument> ta
 
 A shadow adds at most 70 s to a launch: 30 s for the card run, 10 s for the comparison, and 10 s for each push, of which there are at most three. A card run out of time gives no card; a comparison out of time is `result=unreadable` (unverified — no row waits).
 
-**World:** `launcher-vars` — the row's cells are its whole condition.
+**World:** `launcher-vars` — the row's cells are its whole condition. For "Both cards of one dispatch", `homelab-278-parents` — the recorded parent read of homelab#291, whose Goal #278 has a body that ends in no line break — or `launcher-vars`, as the row names.
 
 #### What does a card shadow say?
 
@@ -114,6 +114,19 @@ Legend: `old NO_ARM` = the second argument (`empty` = the old launcher armed the
 | no-card ⚖ | launcher-vars | empty | K | the run gives no card | `result=no-card` |
 | the-old-card-is-empty ⚖ | launcher-vars | empty | an empty file | K | `result=unreadable` |
 | switched-off | launcher-vars | empty | the Docker line is the one of a ride with a daemon; `LAUNCH_ISLAND_CARD_SHADOW=0` | K | no line |
+
+#### Both cards of one dispatch
+
+Legend: `argv` = the launcher's argv, with `--round 1 --recipe .agents/fix.yaml` left out of the cell; harness `claude`, model `claude/opus`; the claims are [LAUNCH-CARD-RUN](card-run.md#launch-card-run)'s `C1`. `issue` = the machine block the issue read answers (`—` = no issue is read). `old side` = the old card is the old launcher's own clause given the same dispatch, and the old `NO_ARM` is the one it derives, both changed only as the cell says (`—` = unchanged). The old side's quoted Goal is made by the old launcher's own expression from the world's recorded Goal. `result?` = as in "What does a card shadow say?".
+
+| description | world | argv | issue | old side | result? |
+|---|---|---|---|---|---|
+| a ride into master | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md` | — | `result=match` |
+| a Goal's child on the Goal's base ⚖ | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md; Base: goal/278-x` | — | `result=match ruled=base` |
+| a Goal's child passed --no-arm | homelab-278-parents | `homelab --task issue-291 --no-arm` | `Touches: docs/x.md; Base: goal/278-x` | — | `result=match` |
+| the old side did not arm what the island calls armed ⚖ | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md; Base: goal/278-x` | `NO_ARM=1` | `result=differs facts=base` |
+| the old side has a daemon the island's does not | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md` | `DOCKER=1` | `result=differs facts=docker` |
+| the context repos the launcher adds for circles, handed over as flags ⚖ | launcher-vars | `circles --context-repo https://github.com/teststuffstash/circles-iac.git --context-repo https://github.com/teststuffstash/homelab.git` | — | — | `result=match` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
