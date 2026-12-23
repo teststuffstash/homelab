@@ -95,7 +95,7 @@ Legend: …
 ## Index
 
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
-spine) → [dispatch.md](dispatch.md) (what the scan calls) → [admission.md](admission.md) (what the
+spine) → [dispatch.md](dispatch.md) (what the scan calls) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
 launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [context.md](context.md) (what
 the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
@@ -108,6 +108,7 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-PREFLIGHT-ARM](dispatch.md#launch-preflight-arm) | dispatch | auto-merge arming is derived, never passed: base, research recipe, un-armed `major` PR |
 | [LAUNCH-PREFLIGHT-DUPLICATE](dispatch.md#launch-preflight-duplicate) | dispatch | one ride per (issue, round): duplicate PRs, the WIP cap, an existing pod |
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) | dispatch | the goal-ancestor walk and the `Budget:` gate; one refusal comment, edited in place |
+| [LAUNCH-PREFLIGHT-LEDGER](ledger.md#launch-preflight-ledger) | ledger | what the spend ledger holds for a goal's descendants, and when its read fails |
 | [LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe) | dispatch | `task/<class>` selects the recipe; the recipe must parse; the card is spliced at its marker |
 | [LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper) | admission | `gw_admit` / `gw_admit_lane`: the return-code vocabulary and the `GW_*` outputs |
 | [LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound) | admission | a bound dispatch is checked before use; an unusable one is released, never dispatched |
