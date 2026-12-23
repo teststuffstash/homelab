@@ -934,8 +934,8 @@ spec:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
                         {{- if eq $stack "platform" }}
-                        # The scan island's switch for the stack's scan alone (islands/scan/specs/switch-over.md): "" takes the
-                        # default line of islands/scan/bin/member.sh; "1" runs agents/coordinator-scan.sh.
+                        # The scan island's switch in this pod (islands/scan/specs/switch-over.md): "" takes the
+                        # default line of islands/scan/bin/member.sh; "1" runs the old scripts.
                         - { name: SCAN_ISLAND_FALLBACK, value: "" }
                         {{- end }}
                       volumeMounts:

@@ -623,6 +623,7 @@ is stale, so it cannot drift the way the prose register did.
 | `router-report-session-ref` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-strike-by-pod` | actions | - | `agents/agent-session.sh` | - |
 | `run-phase-metric/run-phase-metric` | actions | - | `agents/agent-session.sh` | - |
+| `scan-caller` | suite | - | `-` | - |
 | `scan-governance/non-dot-meta` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-governance/pre-dispatch` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-governance/set-unreadable` | actions | - | `agents/coordinator-scan.sh` | - |
