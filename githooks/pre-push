@@ -137,9 +137,9 @@ if [ -s "$changed_file" ]; then
     ol_dir=$(mktemp -d) || exit 1
     git log --format=%B "$range" > "$ol_dir/text"
     git diff --no-renames --name-only "$range" > "$ol_dir/files"   # a rename shows the old name too
-    ol_base=()
-    git show "${range%%..*}:islands/launch/README.md" > "$ol_dir/table" 2>/dev/null && ol_base=(--base-table "$ol_dir/table")
-    bash scripts/old-launcher-lint.sh --files "$ol_dir/files" --text "$ol_dir/text" ${ol_base[@]+"${ol_base[@]}"} >&2; olrc=$?
+    git show "${range%%..*}:islands/launch/README.md" > "$ol_dir/table" 2>/dev/null \
+      || cp islands/launch/README.md "$ol_dir/table" || exit 1
+    bash scripts/old-launcher-lint.sh --files "$ol_dir/files" --text "$ol_dir/text" --base-table "$ol_dir/table" >&2; olrc=$?
     rm -rf "$ol_dir"
     if [ "$olrc" -ne 0 ]; then
       echo "pre-push: BLOCKED — old-launcher-lint (above). Amend the commit message or bring the page along." >&2; exit 1
