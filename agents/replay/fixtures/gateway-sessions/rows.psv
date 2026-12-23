@@ -37,5 +37,7 @@ exit-pod-gone                  |       |       | AGENT_GATEWAY=sessions         
 exit-pod-unreadable            |       |       | AGENT_GATEWAY=sessions                    | exit-pod-unreadable |
 dispatch-oracle                |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
 oracle-refused-fail-closed     |       |       | AGENT_GATEWAY=sessions | oracle-refused-fail-closed |
+dispatch-circles              |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
+dispatch-sleep                |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
 held                           |       |       | AGENT_GATEWAY=sessions                    | held |
 held-fallback-exit             |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=7 | held-fallback-exit |

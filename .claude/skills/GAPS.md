@@ -191,6 +191,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       first run by its timestamp; (d) a job that "finished but opened no PR" → read the gate's red rows first, they may be red on master at the
       pod's path; (e) `FU-124: nudged updater` lines in a scan log are branch updates; (f) every event got its own reply, ~100 of them no-ops, and
       the context reached 600k: answer only what needs an act, wind down by ~300k.
+- [ ] island-drive-G22 — 2026-12-23 night (seventh drive, same logs): (a) "riding" in `pipeline.sh` is a label: the drive reported four starts that were
+      four refused sessions; count worker pods (`agent-<repo>-issue-*` Running) before saying an item rides. (b) A queued item stuck on master's lane: a
+      Goal base of its own is its own lane and PR cap (#5096 rode within minutes after 126 min queued). (c) A new child's `Touches` never names a whole
+      `tests/` directory: the footprint hold ignores `Base:`, and #5096's held 13 siblings (`fp_conflict` shows it). (d) A sitting is told a ruling to follow:
+      ask it to check that no later one replaced it (#3713 → #4622). (e) A body fix made while the review runs is never re-read (#5110): edit it again.
+      (f) G21(f) re-sighted: 520k tokens, most of it one reply per event and full subagent reports.
 
 ## onboard-metal-node
 

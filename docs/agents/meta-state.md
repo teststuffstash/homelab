@@ -93,31 +93,38 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-23 20:00Z — FOUR island drives, scan + gateway + launch + retro, handed to a fresh `/island-drive scan`; operator
-  12-23: drive the other islands too).** Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's
-  pipeline read needs `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway
-  after a clash check, launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
-  - **Codeowner reads**: `/codeowner-read` is on master since 19:55Z (#5106, ADR-110 amended). First batch: #5099 (#4643; the prior seat read it,
-    right against its issue; no live gateway 409 `held` found, the launchers' own gate sat in front) and #5105 (#4823). #5107 (#5053) when bot-approved.
-  - **Scan flip watch until 12-24T07:33Z**: `ScanIslandMemberErred{member="scan"}`, `scan_island_member_erred{member="scan"}` (0 all evening).
-    **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack
-    Composition. Closes clean → a log record, then a sitting re-reads #3891.
-  - **Retro flip LIVE 17:15Z** (#5079). The `collect` run passes through the entry point. First island `reconcile` 12-24T07:30Z: judge by
-    `retro_island_member_last_run_timestamp_seconds{member="reconcile",impl="new"}` AFTER 07:30Z (a value from 12-23T15:41:58Z is a ride's test),
-    `erred` 0, `findings.json` `checked_at` of that run, ≥ 67 findings. **Revert**: `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `islands/retro/bin/member.sh`.
-    Next pieces queued: #5080 #5081 #5082.
-  - **Launch admission shadow LIVE since 18:53Z** (#5073, plan #5021 step 5): 9 runs by 19:56Z (worker 5, reviewer 4), no miss series. Flip PR
-    (`LAUNCH_ISLAND_FALLBACK_DEFAULT=0`) no earlier than 12-24T18:53Z, with ≥40 runs, ≥10 workers', no `launch_island_shadow_last_miss_*`.
-  - **Scan, retiring the old script**: #5041, #5042 merged; #5088 queued, then the rest of #3448's list → drop the report run (over half of a
-    7–9 min pass). Merge convoy: #5101 (updater holds a lane) and #5100 (retire the FU-124 nudge, agent-loop) queued.
-  - **Gateway, order = the old router off production first**: broker #5104 (#5039) approved, merging → #5040 → #4822. #5105 (#4823) moves circles +
-    sleep; #5093 (no `/route` for admitted sessions) approved by the operator, in `ci`. #5103 (#5048): specs CHANGES_REQUESTED 19:41Z, round 2
-    pushed 19:50Z, re-review due. #5054 riding, before #5050; #5049 after #5048; #3145 after the canary's first run.
-  - **Old proxy defers all Claude for circles + sleep since 16:44Z**: it persists 7d 0.95 from before the reset and #5005 set its limit to 0.95; until
-    12-26T22:00Z, #5105 live, or one 2xx through `/anthropic`. Nothing was queued there; act by hand only if something is.
-  - **To measure**: replay suite in a ride pod and in `ci` after #5095 (jail 1028 s → 103–216 s; pods were >10 min, `agents/**` ci 12–16 min).
-  - Seat's: #5051 (the rows lens is skipped or unmasked on some bodies; needs a spec page or a seat PR). `/work/repo` in the container is a
-    leftover test clone (the harness refused the removal; nothing in it is unique).
+- **⚑ PICKUP (2026-12-23 22:10Z — FOUR island drives, scan + gateway + launch + retro; for a fresh `/island-drive scan`, same night).**
+  Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's pipeline read needs
+  `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway after a clash check,
+  launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
+  - **Operator, 12-23 evening:** launch goes to the front; the old launcher takes only changes that cannot wait, and each updates the launch
+    page; "put them in and monitor what happens" (no approval asked for either half). = ADR-178.
+  - **ADR-178, FINISH IT:** (1) PR #5152 (script, pre-push leg, intake rule, ADR) is armed; an independent review was running at the handover:
+    read or repeat it over #5152 AND the second half BEFORE step 2, and fix what it finds. (2) After #5152 merges, push the second half direct to
+    master: the one commit on branch `direct/old-launcher-ci` (`ci.yaml` step, `.agents/review.md` rule); cherry-pick it alone, delete the branch.
+    (3) Watch: the first PRs that touch a member file, and any false red. #5105 and #5147 carry their lines already.
+  - **Launch, four Goals on their own bases:** #5113 pod (#5114 riding → #5115 #5116), #5117 card (#5119 #5120 riding → #5121), #5118 pre-flight
+    (#5096 merged, #5123 riding → #5122; its `dispatch.md` re-read is done, clean), #5124 outcome + budget (#5125 → #5126 #5127 #5128; #5129).
+    Add to #5021's list the seven parts of the old manifest no page covers (scratch report, in the 22:10Z launch log record).
+  - **Launch admission shadow** (LIVE 12-23T18:53Z): no miss so far. Flip PR (`LAUNCH_ISLAND_FALLBACK_DEFAULT=0`) no earlier than
+    12-24T18:53Z, with ≥40 runs, ≥10 workers', no `launch_island_shadow_last_miss_*`; `admission.md`'s same-key rule (#3713) is stale since #5099.
+  - **One worker per pass:** every launch of a scan pass gets the same `--wip` (live + 1), so most are refused and requeued. Fix #5142 (Goal
+    #5141) queued; read its PR yourself: the repair pass's holds had no second review. Merge convoy: #5101 (PR #5143, CHANGES_REQUESTED) and
+    #5100 (PR #5148). #5088 waits on #5101; #3448's next leg waits for Goal #5133 on master, not for #5088's close.
+  - **Scan flip watch until 12-24T07:33Z**: `scan_island_member_erred{member="scan"}` 0 all evening. **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in
+    `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. Closes clean → a log record, then a sitting
+    re-reads #3891 and #4920 (no `arbitrate` dispatch since the flip).
+  - **Retro: hold Goal #5134's assembly off master until 12-24T08:00Z** (disarm its PR when it opens): #5080 edits `pipeline.py`, which the first
+    island `reconcile` at 07:30Z runs. Children left: PRs #5145 (CHANGES_REQUESTED), #5149. Judge that run by
+    `retro_island_member_last_run_timestamp_seconds{member="reconcile",impl="new"}` AFTER 07:30Z, `erred` 0, `findings.json` `checked_at` of that run,
+    ≥ 67 findings. **Revert**: `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `islands/retro/bin/member.sh`.
+  - **Gateway:** #5105 (circles + sleep onto the gateway) needs the bots again, then THE OPERATOR's approval: the seat merged master into it at 21:42Z,
+    and its paths are in no codeowner-read family. After it merges: the first `gateway_sessions_total{stack=~"circles|sleep"}` above 0. #5147 (#5040, git
+    broker callers; `agents/agent-session.sh` among others) is a codeowner read. #5146 = assembly of Goal #5046, CHANGES_REQUESTED. #5110 (#5054): body
+    edited 21:42Z for a re-review. Then #5050; #4822 after #5105.
+  - **For the operator:** Talos 1.14 is out of upstream support since 12-23 (FU-319: Kubernetes first, or Talos first?); no per-ride money cap on the
+    paid rail (#5129, written as the drive's ⚖). `agent-transcripts` is at 81 % of 20Gi, ~10 days left (FU-228).
+  - Seat's: #5051 (the rows lens is skipped or unmasked on some bodies). `/work/repo` in the container is a leftover test clone.
 - **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
   with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
   hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).

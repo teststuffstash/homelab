@@ -20,6 +20,8 @@
 #   without a MAP row (#2026's pin-only-lint-test — every worker's pre-flight went red on
 #   pristine master). With ci.yaml running it, a new step without a row reds the PR that
 #   adds the step, not the next person's pre-flight.
+#        devbox run diff-ci -- --rerun-delta <pr-changed-files> <out>
+#   The updater-rerun rule alone (below), for the gate-drift report: exit 0, the green sha on stdout.
 #        devbox run diff-ci -- --ci-outputs <changed-files>
 #   The CI skip map (2026-10-09): one `<key>=true|false` line per MAP row for $GITHUB_OUTPUT,
 #   key = ci_key(task) below. Every ci.yaml gate step reads its own key with
@@ -155,7 +157,7 @@ MAP=(
   "touches-check-test:^agents/"
   "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
-  "agents-registration-lint:^(agents/|tofu/github/)"
+  "agents-registration-lint:^(agents/|tofu/github/|scripts/agents-registration-lint|argocd/resources/agent-gateway/git-broker-rbac)"
   "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"
   "prompt-transport-lint:^(agents/|argocd/|scripts/)"
   "py-compile-lint:\.py$"
@@ -428,6 +430,7 @@ EVERY_ROW='^(devbox\.(json|lock)|\.github/workflows/ci\.yaml|scripts/diff-ci\.sh
 # not, with the reason on stderr unless the head is simply not a merge.
 rerun_delta() {
   local list="$1" out="$2" ev="${GITHUB_EVENT_PATH:-}" head base c j p1 p2 m="" ahead depth=0
+  RERUN_GREEN=""
   [ "${DIFF_CI_RERUN_NARROW:-1}" != 0 ] && [ -n "$ev" ] && [ -r "$ev" ] || return 1
   [ -n "${GITHUB_REPOSITORY:-}" ] || [ -n "${DIFF_CI_API_DIR:-}" ] || return 1
   head=$(jq -r '.pull_request.head.sha // empty' "$ev" 2>/dev/null) || return 1
@@ -454,6 +457,7 @@ rerun_delta() {
       jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$j" >"$out"
       [ -s "$out" ] || { echo "diff-ci: rerun rule off — no base changes listed since ${p1:0:9}" >&2; return 1; }
       if grep -qE "$EVERY_ROW" "$out"; then echo "diff-ci: rerun rule off — the base changed $(grep -E "$EVERY_ROW" "$out" | tr '\n' ' ')since ${p1:0:9}" >&2; return 1; fi
+      RERUN_GREEN="$p1"
       echo "diff-ci: updater rerun — ${p1:0:9} is green and the head only merges the base over it; rows run where the base's $(grep -c . "$out") changed path(s) since then reach them" >&2
       return 0
     fi
@@ -462,6 +466,13 @@ rerun_delta() {
   echo "diff-ci: rerun rule off — no green ci within 12 merges under the head" >&2
   return 1
 }
+# --rerun-delta <pr-changed-files> <out>: the updater-rerun rule alone, for scripts/gate-drift.sh
+# (which runs the BASE copy of this file). Exit 0 with the green commit's sha on stdout and the
+# base's changed paths in <out> when the rule applies; exit 1 when it does not.
+if [ "${1:-}" = "--rerun-delta" ]; then
+  rerun_delta "${2:?usage: --rerun-delta <pr-changed-files> <out>}" "${3:?usage: --rerun-delta <pr-changed-files> <out>}" || exit 1
+  printf '%s\n' "$RERUN_GREEN"; exit 0
+fi
 if [ "${1:-}" = "--ci-outputs" ]; then
   list="${2:-}"; all=false; lock=false; tasks=""; maprows=""
   match=$(mktemp); trap 'rm -f "$match" "$match".*' EXIT

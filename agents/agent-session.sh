@@ -3869,10 +3869,14 @@ if [ -n "$RUN_CMD" ]; then
     #     itself, a harness-scoped strike: the walk moves to another harness, not another model;
     #     anything else → unknown, its own class riding as `subclass` — `oom` → unknown/oom); a tasked ride that did not strike → clean (a CHANGES_REQUESTED round is not a
     #     strike — rounds are the scan's), and so does a worker's deliberate stop (clean/worker-stop-report);
-    #   • an AD-HOC ride → clean when agent-finalize's stats line says `exit_status: clean` or its pod
-    #     Succeeded, else NOTHING: its task key is shared by every ad-hoc ride, and a strike there would
-    #     exclude cells for all of them. (The stats line first: right after the log follow returns the
-    #     pod can still read Running — the 2026-10-17 canary's clean ride reported nothing.)
+    #   • an AD-HOC ride → clean when agent-finalize's stats line says `exit_status: clean`, else
+    #     NOTHING: its task key is shared by every ad-hoc ride, and a strike there would exclude cells
+    #     for all of them. The pod phase is no witness (Succeeded whenever finalize exits 0, whatever
+    #     the harness did; homelab#5053), so no stats line = no report.
+    #   • EXCEPT an ENTRY CANARY (AGENT_GATEWAY_CANARY set; its key canary-<cell> is its own): a
+    #     non-clean stats line reports the class the tasked mapping gives it (failed / ci-failed / empty
+    #     error_class → unknown; quota → harness-gave-up; a vocabulary member → itself), so the cell
+    #     is struck. No automatic re-admission, no AGENT_STRIKE comment; no stats line → no verdict.
     # On a counted strike (the outcome answer's `strike`) with salvage = none, the launcher re-enters
     # itself with the SAME argv (same --round: an infra failure consumes no round) and attempt + 1 —
     # at most AGENT_GATEWAY_AUTO_ATTEMPTS (2) automatic re-admissions; the gateway's walk excludes the
@@ -3901,11 +3905,22 @@ if [ -n "$RUN_CMD" ]; then
           GW_OUTCOME="clean"
         fi
       else
-        if [ "$(printf '%s' "${STATS:-}" | jq -r '.exit_status // ""' 2>/dev/null || true)" = "clean" ]; then
+        _gw_xs="$(printf '%s' "${STATS:-}" | jq -r '.exit_status // ""' 2>/dev/null || true)"
+        if [ "$_gw_xs" = "clean" ]; then
           GW_OUTCOME="clean"
-        else
-          _gw_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-          [ "$_gw_phase" != "Succeeded" ] || GW_OUTCOME="clean"
+        elif [ -n "$_gw_xs" ] && [ -n "${AGENT_GATEWAY_CANARY:-}" ]; then
+          # an ENTRY canary has its own task key (canary-<cell>), so its failure may strike: the
+          # class is the tasked-ride mapping of the same stats line (homelab#5053)
+          ERR_CLASS="$(printf '%s' "${STATS:-}" | jq -r '
+            (.error_class // "") as $e
+            | if ((.exit_status // "") == "failed" or (.exit_status // "") == "ci-failed") then "unknown"
+              elif $e == "" then "unknown" else $e end' 2>/dev/null || echo unknown)"
+          case "${ERR_CLASS:-unknown}" in
+            harness-death|harness-fault|auth-storm|timeout|provider-5xx|no-pr|unknown|turn-cap|tool-loop) GW_OUTCOME="${ERR_CLASS:-unknown}";;
+            quota) GW_OUTCOME="harness-gave-up";;
+            worker-stop-report) GW_OUTCOME="clean";;
+            *) GW_OUTCOME="unknown";;
+          esac
         fi
       fi
       if [ -n "$GW_OUTCOME" ]; then
