@@ -131,7 +131,7 @@ def lift(row_id: str) -> World:
 def new_facts(row_id: str) -> Facts:
     w = lift(row_id)
     if row_id in MARKER_IDS:
-        spawn = "spawn goal-checkpoint|homelab|issue-1 master" + (" assembly=pr-3270" if row_id == "assembly-cr-dispatch-marker" else "")
+        spawn = "spawn goal-checkpoint|homelab|issue-1 master " + ("assembly=pr-3270" if row_id == "assembly-cr-dispatch-marker" else "assembly-ci-red=pr-3270")
         with tempfile.TemporaryDirectory() as t:
             f = Path(t) / "lines.txt"
             f.write_text(spawn + "\n")
@@ -139,7 +139,7 @@ def new_facts(row_id: str) -> Facts:
         if run.rc != 0:
             return Facts("nothing", "none", f"rc {run.rc}: {run.stderr.strip()}")
         m = re.match(r"report ([a-z-]+)-marked ", run.stdout)
-        return Facts("nothing", "assembly-cr" if m and m[1] == "assembly-cr" else "none")
+        return Facts("nothing", m[1] if m and m[1] in ("assembly-cr", "assembly-ci-red") else "none")
     run = w.run(ENTRY)
     if run.rc != 0:
         return Facts("nothing", "none", f"the component answered rc {run.rc}: {run.stderr.strip()}")

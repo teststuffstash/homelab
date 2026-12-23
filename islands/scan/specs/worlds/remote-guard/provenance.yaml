@@ -1,0 +1,29 @@
+# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "remote-guard"
+repo: "teststuffstash/agent-runtime"
+repos: ["teststuffstash/agent-runtime", "teststuffstash/openrouter-operator"]
+visibility: "public"
+items: []
+recorded_at: "2026-12-23T00:15:50Z"
+recorder: "islands/scan/scripts/record_world.py"
+recorder_commit: "e38c7d0f4b550b11ccf856376eee5a8b2c5dcf72-dirty"
+reads:
+  - argv: ["issue", "list", "--repo", "teststuffstash/agent-runtime", "--state", "open", "--limit", "200", "--json", "number,title,labels,body,createdAt,updatedAt,author"]
+    file: "agent-runtime.issue-list.json"
+    auth: "token"
+  - argv: ["pr", "list", "--repo", "teststuffstash/agent-runtime", "--state", "open", "--limit", "100", "--json", "number,createdAt,updatedAt,mergeStateStatus,autoMergeRequest,reviewDecision,labels,headRefOid,latestReviews,baseRefName,reviews,author,headRefName,body,statusCheckRollup"]
+    file: "agent-runtime.pr-list.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/agent-runtime/contents/.github/workflows/ci.yaml"]
+    file: "agent-runtime.ci.yaml.json"
+    auth: "token"
+  - argv: ["issue", "list", "--repo", "teststuffstash/openrouter-operator", "--state", "open", "--limit", "200", "--json", "number,title,labels,body,createdAt,updatedAt,author"]
+    file: "openrouter-operator.issue-list.json"
+    auth: "token"
+  - argv: ["pr", "list", "--repo", "teststuffstash/openrouter-operator", "--state", "open", "--limit", "100", "--json", "number,createdAt,updatedAt,mergeStateStatus,autoMergeRequest,reviewDecision,labels,headRefOid,latestReviews,baseRefName,reviews,author,headRefName,body,statusCheckRollup"]
+    file: "openrouter-operator.pr-list.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/openrouter-operator/contents/.github/workflows/ci.yaml"]
+    file: "openrouter-operator.ci.yaml.json"
+    auth: "token"
+writes:

@@ -27,7 +27,7 @@ harness runs the real code. The clause *priority* is the order in [SCAN-LANE-WAL
 
 ## hold
 
-A queued unit the scan does not dispatch this pass, reported with one line. Two kinds:
+A unit the scan does not dispatch this pass — a queued one or, for the item-session hold, an `arbitrate`, `merged-closeout`, `goal-checkpoint` or `goal-decompose` unit — reported with one line. Two kinds:
 
 | kind | examples | what clears it | label written? |
 |---|---|---|---|
@@ -56,8 +56,8 @@ a closed issue) that no live pod, open PR or merged PR backs, persisted past `C4
 ## state fingerprint
 
 The hash of the PR state a clause's ride will read — `head`, `reviewDecision`, every check's
-conclusion, the newest verdict time (`STATE_FP_JQ`; the `ci-red` variant folds each check's
-`startedAt`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
+conclusion, the newest verdict time (`STATE_FP_JQ`; the clauses that fold each check's
+`startedAt` are `ci-red` and `assembly-ci-red`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
 condition holds over an unchanged fingerprint emits a report line, not a unit
 ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce)).
 
