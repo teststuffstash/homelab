@@ -756,8 +756,8 @@ class Policy:
     liveness_check_s: float = 60.0  # GW-SESSIONS-LIVENESS: the reaper's interval (0 = off)
     tiers: TiersPolicy | None = None  # GW-MODEL-TIERS: the derivation's rules; None = the policy carries none
     # GW-SESSIONS-ADMIT §A caller's stopgap first model: caller identity -> the one model id its admissions walk first.
-    # Two callers' first model, each ordered by the operator (island intake on claude/fable, the specs-review tick on
-    # claude/opus; homelab#2977). Kept until the operator changes the order on homelab#2977.
+    # Two callers' first model, each ordered by the operator (island intake, the specs-review tick;
+    # the model is the policy's; homelab#2977). Kept until the operator changes the order on homelab#2977.
     stopgap_first_model: dict[str, str] = field(default_factory=dict)
 
     def role_axes(self) -> tuple[str, ...]:
