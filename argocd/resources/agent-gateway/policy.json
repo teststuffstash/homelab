@@ -34,8 +34,8 @@
     "anthropic": {
       "user_agent": "forward",
       "admission": {
-        "_comment": "TEMPORARY 0.99 (operator, 2026-12-23): the promo week is drained on purpose before a one-off usage reset; back to 0.95 once the reset is used. ⚖ utilization_thresholds 5h + 7d 0.95 = operator ruling (sessions.md §Capacity): defer at 95 % of either subscription window (the old proxy's 5h 0.80 deferred a fifth of the window unused). latch_scope model: Fable carries its own weekly limit, so one model's 429 cools that cell only; the account windows stay guarded by the thresholds, read from every response. latch_429_hold_s = ANTHROPIC_429_HOLD_S 900. reading_stale_s 900 has NO old-proxy precedent (it only drops a reading whose reset passed) — the gateway's own guess, ⚖.",
-        "utilization_thresholds": {"5h": 0.99, "7d": 0.99},
+        "_comment": "⚖ utilization_thresholds 5h + 7d 0.95 = operator ruling (sessions.md §Capacity): defer at 95 % of either subscription window (the old proxy's 5h 0.80 deferred a fifth of the window unused). latch_scope model: Fable carries its own weekly limit, so one model's 429 cools that cell only; the account windows stay guarded by the thresholds, read from every response. latch_429_hold_s = ANTHROPIC_429_HOLD_S 900. reading_stale_s 900 has NO old-proxy precedent (it only drops a reading whose reset passed) — the gateway's own guess, ⚖.",
+        "utilization_thresholds": {"5h": 0.95, "7d": 0.95},
         "reading_stale_s": 900,
         "latch_429_hold_s": 900,
         "latch_scope": "model"
