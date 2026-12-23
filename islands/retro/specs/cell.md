@@ -172,7 +172,7 @@ definition of a [report](glossary.md#report), shared by the cell's self-check, t
 the LAST complete block is extracted (zero or one marker → `no-markers`, however long the transcript).
 `report`: the file is the report. Either way the content must be non-empty (`empty`) and hold at
 least 20 content lines (`under-floor: N content lines < 20`). A content line is a line that is neither blank nor starts with `#`. Exit 0 writes the report to `<out>`;
-exit 1 prints exactly one reason line; exit 2 is usage (unverified — expected to be the caller's exit when `kind` is neither `log` nor `report`; no row).
+exit 1 prints exactly one reason line; exit 2 is usage.
 
 **World: [ride-logs](worlds/README.md)** — every row runs on the entry `platform-r12-claude`: `as recorded` is its `body` unchanged, and each other `input` cell names the ONE change made to it. A marker line is a line holding `BEGIN-RETRO-REPORT` or `END-RETRO-REPORT`; the recorded log holds one of each, and the block is the 181 lines between them, 155 of them content lines. An empty marker pair is a `BEGIN-RETRO-REPORT` line followed at once by an `END-RETRO-REPORT` line. `kind` is what the caller declares the input to be. `report?` is the text the floor yields as the report: `the block`, `the input`, or `—` (no report). `—` in `reason?` is no reason line. `rc?` is `0` with a report and `1` with a reason line.
 
@@ -187,6 +187,21 @@ exit 1 prints exactly one reason line; exit 2 is usage (unverified — expected 
 | an empty block | ride-logs | every line of the block removed | log | — | `empty` | 1 |
 | ⚖ a report declared as a report | ride-logs | the block alone: the two marker lines and every line outside them removed | report | the input | — | 0 |
 | one content line under the floor | ride-logs | the block cut after its 19th content line (its first 22 lines stay) | log | — | `under-floor: 19 content lines < 20` | 1 |
+
+The island's floor is the command `python3 -m retro_island.report_floor <in> <out> <log|report>`, with `islands/retro/src` on `PYTHONPATH`: the arguments of `agents/retro-report-floor.sh`, so that a caller switches by its command alone. It yields what the table above yields for the text of the file `<in>` and the kind given. A report is written to the file `<out>`, replacing what it held, and the command exits `0` with nothing on stderr. A reason is printed as the one stderr line and the command exits `1`, and `<out>` is not written. ⚖ An `<in>` that names no file is `empty` (the option not taken: a usage error, exit `2`, which the harvest would read as a crash instead of a dead cell's reason line). Fewer than three arguments is usage: one stderr line that names `<log|report>`, exit `2`, nothing written. ⚖ The command is a module of its own (the option not taken: an action of `retro_island.pipeline`, whose actions work on the store; the floor reads and writes the two files it is given). Unverified — expected to hold; no column reads it: that nothing is printed on stdout; that an `<out>` holding a file before a run that exits `1` keeps it; a third argument that is neither `log` nor `report` (expected: usage, exit `2`).
+
+#### Does the command write the report?
+
+| description | world | input | kind | out? | stderr? | exit? |
+|---|---|---|---|---|---|---|
+| a log with a report writes the block | ride-logs | as recorded | log | the block | — | 0 |
+| a log with no markers writes nothing | ride-logs | cut before the `BEGIN-RETRO-REPORT` line (10 lines stay) | log | — | `no-markers` | 1 |
+| one content line under the floor writes nothing | ride-logs | the block cut after its 19th content line (its first 22 lines stay) | log | — | `under-floor: 19 content lines < 20` | 1 |
+| a report declared as a report is written as it is | ride-logs | the block alone: the two marker lines and every line outside them removed | report | the input | — | 0 |
+| ⚖ an input that names no file is empty | ride-logs | the file removed | log | — | `empty` | 1 |
+| a missing argument is usage | ride-logs | as recorded | — | — | a usage line | 2 |
+
+Legend: every row runs the command once, `<in>` = a file that holds the entry's `body` with the change the `input` cell names (`the file removed` = `<in>` names a path where no file exists), `<out>` = a path in a directory that exists, where no file exists before the run. `input` is as in the table above. `kind` = the third argument; `—` = the command is given `<in>` and `<out>` only. `out?` = what the file `<out>` holds after the run: `the block` and `the input` as in `report?` above; `—` = no file exists at `<out>`. `stderr?` = the command's whole stderr, one line; `—` = nothing; `a usage line` = one line that names `<log|report>`. `exit?` = the command's exit code.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
