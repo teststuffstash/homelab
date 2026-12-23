@@ -35,10 +35,10 @@ session's, the worker launcher's or a human's):
 
 | label | written by (this island) | how |
 |---|---|---|
-| `agent/queued` | the scan | restored when it reconciles a phantom `agent/in-progress` / `agent/review` |
-| `agent/in-progress`, `agent/review` | the scan; `major-handoff.sh` (`agent/in-progress`) | removed on reconcile / on handoff / on an `AGENT_INFEASIBLE:` park |
+| `agent/queued` | the scan | restored when it reconciles a phantom `agent/review` (🚧 WIP → #3448: the old script's report run) |
+| `agent/in-progress`, `agent/review` | the scan; `major-handoff.sh` (`agent/in-progress`) | removed on reconcile / on handoff / on an `AGENT_INFEASIBLE:` park; `agent/review` added when an open pull request links an `agent/in-progress` issue |
 | `agent/blocked` | the scan | added on an `AGENT_INFEASIBLE:` park (IL-T26) |
-| `agent/done` | the scan | the done-phantom reconcile |
+| `agent/done` | the scan | added to a closed issue that a merged pull request links |
 | `agent/error` | the scan (fleet latch), the review reflex (impossible verdict state) | added; the scan removes it in two cases only: releasing its own fleet latch, and parking an issue on an `AGENT_INFEASIBLE:` verdict |
 | `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted |
 | `goal/post-launch` | the scan | added when a Goal's assembly pull request has merged ([SCAN-CLAUSE-GOAL](scan-decision.md#scan-clause-goal)) |
@@ -53,11 +53,11 @@ the brief's "Never leave a relabel half-applied"). A refused write is one loud l
 becomes a different write. A picked PR that already carries the reviewer bot's APPROVED at its head is the reflex's impossible verdict state ([SCAN-REFLEX-BREAKER](review-reflex.md#scan-reflex-breaker)). The scan reads `agent-fix` for the board only, never as a dispatch
 precondition (ADR-122 (2), ADR-109).
 
-> **External:** MUST — [GitHub REST · Issues › Labels § Add labels to an issue](https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue) (page and anchor not read this session — verify during implementation) — the endpoint auto-creates a missing label grey; the island creates it first with its colour (`gh label create --force`) — verify during implementation.
+> **External:** MUST — [GitHub REST · Issues › Labels § Add labels to an issue](https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue) (page and anchor not read this session — verify during implementation) — the endpoint auto-creates a missing label grey; the island creates `merge-conflict` and `agent/arbitrate` first with their colour (`gh label create --force`) — verify during implementation.
 
-**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here) (the updater's rows) and [`pr-handoff`](worlds/README.md#recorded-worlds-worldsname--here) (the handoff's row). The four rows whose world is — have no row test: the park has no writer on the island yet, and the reflex breakers' writes (the review reflex, `review_reflex.py`) and the fleet latch's (the fleet strike reader, `scan/fleet/strike.py`) are tested under their own requirements, not here (🚧 WIP → #3448, the Interface table).
+**World:** [`pr-board`](worlds/README.md#recorded-worlds-worldsname--here) (the updater's rows) and [`pr-handoff`](worlds/README.md#recorded-worlds-worldsname--here) (the handoff's row). The four rows whose world is — have no row test: the park's write (the relabel stage), the reflex breakers' writes (the review reflex, `review_reflex.py`) and the fleet latch's (the fleet strike reader, `scan/fleet/strike.py`) are tested under their own requirements, not here (🚧 WIP → #3448, the Interface table).
 
-The updater creates `merge-conflict` idempotently before every add ([SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict)); the major handoff adds `major/awaiting-human` with no create, after its evidence check ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)). A GraphQL write is never issued: the fault of these rows is one no call of the island can meet.
+The updater creates `merge-conflict` idempotently before every add ([SCAN-UPDATER-CONFLICT](updater.md#scan-updater-conflict)); the major handoff adds `major/awaiting-human` with no create, after its evidence check ([SCAN-HANDOFF-GATE](major-handoff.md#scan-handoff-gate)); the review reflex and the escalation create `agent/arbitrate` before its add; every other label is added with no create. A GraphQL write is never issued: the fault of these rows is one no call of the island can meet.
 
 #### Does a label write land while GraphQL is drained?
 
@@ -85,7 +85,7 @@ the body, flat `key: value`, the 13 ADR-122 keys case-sensitive. The scan reads 
 (footprint holds), `Base:` (the lane), `Class:` (the unit's class), `Revert:` and `Budget:`
 (the latter through `goal-budget.sh`). A key absent from the block is read from its legacy
 line-anchored form when the body has one, and each key read that way prints one `LEGACY-GRAMMAR <key> <ref>` line on stderr — the transition's only
-progress meter; a key found in neither prints nothing. The footprint keys (`Touches`, `Base`, `Revert`) are read by `python -m scan_island.grammar body`, through the same issue read and the same parser run as [SCAN-GH-ONE-BLOCK](#scan-gh-one-block)'s reader, with its hold and unreadable lines and exits. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
+progress meter; a key found in neither prints nothing. The footprint keys (`Touches`, `Base`, `Revert`) are read by `python -m scan_island.grammar body`, through the same issue read and the same parser run as [SCAN-GH-ONE-BLOCK](#scan-gh-one-block)'s reader, with its hold and unreadable lines and exits; when it prints the object it exits 0. A block the parser **refuses** (unknown key, indented or bulleted line, duplicate
 key, unterminated fence: exit 2) **holds** the issue, reported once with the parser's own message. A refused block prints the one line `HELD: <owner/repo>#<n> <the parser's message>` on standard output, no object, and exits 3
 (rule #6 — every caller treats exit 2 as a hold, never as "absent"). An issue is **exclusive** exactly when the parser answers no `Touches` and the body has a line that begins, after optional spaces and any run of the characters `*`, `_`, `#`, `>`, `-` and space, with `Touches` in any letter case and then an optional run of `*` or `_` before the colon (a bold, bulleted, quoted or heading form the parser cannot read); the reader then reports that line verbatim on standard error as `TOUCHES-MALFORMED <owner/repo>#<n> <the line>`. The scan never guesses a footprint. Bodies the scan *writes* (the
 `post-launch:` bucket) are stamped through `issue_body.py set` and must survive their own re-read
@@ -105,7 +105,7 @@ before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 �
 | touches-malformed | goal-checkpoint | none | `**Touches:** a.md` | `Touches` = null, `exclusive` true; one line `TOUCHES-MALFORMED <ref> **Touches:** a.md`; exit 0 |
 | depends-on-retired-format | goal-checkpoint | `Touches: a.md` | `Depends-on: #5` | `Touches` = `a.md`, `exclusive` false; standard error empty; exit 0 |
 
-`<ref>` is `teststuffstash/homelab#3118`; in `read?` an unnamed key of `Touches`, `Base`, `Revert` is null; `—` in `other body lines` means that the body has no other line that starts with a key.
+`<ref>` is `teststuffstash/homelab#3118`; in `read?` an unnamed key of `Touches`, `Base`, `Revert` is null; `—` in `other body lines` means that the body has no other line that starts with a key; `none` in `machine block` means that the body has no block.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -134,7 +134,7 @@ The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one RES
 
 The reader returns every `state-fp` marker of the item as `{clause, hash}`, oldest comment first; a marker counts at the first characters of a line.
 
-The `agent-event` reader is a function of the marker grammar (`grammar.events`), called by the no-op-round check and the `unarmed-major` entry of [SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr) and by no entry of this page: of a comment whose body starts with `<!-- agent-summary -->` it returns every text `<!-- agent-event kind=<k> ts=<ts> -->` as `(kind, ts)`, in the body's order — `<k>` of lower-case letters and `-`, `<ts>` the characters up to the next space — and of any other body none. ⚖ An event counts wherever it stands in such a body, not only at the first characters of a line: the old member's writer puts the event at the end of its line (`machine-comment.sh:90`), and the anchor is the first characters of the comment's body, so a quote of a summary comment inside another comment is inert. The alternative anchors the event at the first characters of a line, as every other marker of this page is, and reads no event the old member wrote. No row: the rows of the no-op-round check and of the `unarmed-major` entry hold the events ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr), `#### Does a no-op round hold a changes-requested unit?` and `#### What does the unarmed-major entry print for a pull request?`).
+The `agent-event` reader is a function of the marker grammar (`grammar.events`), called by the no-op-round check and the `unarmed-major` entry of [SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr), by the `c4c5-redispatch` entry of [SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom), and by no entry of this page: of a comment whose body starts with `<!-- agent-summary -->` it returns every text `<!-- agent-event kind=<k> ts=<ts> -->` as `(kind, ts)`, in the body's order — `<k>` of lower-case letters and `-`, `<ts>` the characters up to the next space — and of any other body none. ⚖ An event counts wherever it stands in such a body, not only at the first characters of a line: the old member's writer puts the event at the end of its line (`machine-comment.sh:90`), and the anchor is the first characters of the comment's body, so a quote of a summary comment inside another comment is inert. The alternative anchors the event at the first characters of a line, as every other marker of this page is, and reads no event the old member wrote. No row: the rows of the no-op-round check and of the `unarmed-major` entry hold the events ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr), `#### Does a no-op round hold a changes-requested unit?` and `#### What does the unarmed-major entry print for a pull request?`).
 
 **World:** [`goal-checkpoint`](worlds/README.md#recorded-worlds-worldsname--here): the comment lists of #3118 and #3270, one comment's `body` overridden per row.
 

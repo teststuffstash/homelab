@@ -43,6 +43,16 @@
 #                   these files check the image name and the line layout, which a swap keeps
 #                   (homelab#4661: replays were 622 s of a 644 s job). Every other row, and any
 #                   other edit to these files, is selected as before.
+#                   The updater-rerun rule: when the PR head is a merge of the base branch that
+#                   GitHub itself made (update-branch: two parents, committed and signed by
+#                   web-flow) and the commit under it already carries a green `ci`, a row the PR
+#                   selects runs only if the base branch's own changes since that green commit
+#                   match the row too. The green run tested the PR's content; the merge adds only
+#                   the base's changes, and a row they cannot reach has nothing new to test. Any
+#                   doubt keeps the PR's full selection: an unreadable API, a hand-made merge, no
+#                   green commit within 12 merges, 300+ changed paths, or devbox.json,
+#                   devbox.lock, diff-ci.sh or ci.yaml on either side. DIFF_CI_RERUN_NARROW=0
+#                   turns the rule off. docs/ci.md §Updater reruns.
 #   The base side is origin/master in a full clone, else the PR base via the API
 #   (GITHUB_BASE_REF + GITHUB_REPOSITORY + GH_TOKEN, all present in ci.yaml's diff step).
 set -euo pipefail
@@ -405,6 +415,53 @@ pin_swap_only() {
   [ -f "$2" ] || return 1
   cmp -s <(pin_normalize "$1") <(pin_normalize "$2")
 }
+# api <path> — one GET under repos/$GITHUB_REPOSITORY. DIFF_CI_API_DIR (diff-ci-test's seam) serves
+# canned answers instead: one file per path, every character outside [A-Za-z0-9._-] as `_`.
+api() {
+  if [ -n "${DIFF_CI_API_DIR:-}" ]; then cat "$DIFF_CI_API_DIR/$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
+  else gh api "repos/$GITHUB_REPOSITORY/$1"; fi
+}
+# Paths whose change selects every row: on either side of an updater rerun they switch the rule off.
+EVERY_ROW='^(devbox\.(json|lock)|\.github/workflows/ci\.yaml|scripts/diff-ci\.sh)$'
+# rerun_delta <pr-list> <out> — the updater-rerun rule (header). 0 = it applies and <out> holds the
+# base branch's changed paths since the newest green commit under the head's merge(s); 1 = it does
+# not, with the reason on stderr unless the head is simply not a merge.
+rerun_delta() {
+  local list="$1" out="$2" ev="${GITHUB_EVENT_PATH:-}" head base c j p1 p2 m="" ahead depth=0
+  [ "${DIFF_CI_RERUN_NARROW:-1}" != 0 ] && [ -n "$ev" ] && [ -r "$ev" ] || return 1
+  [ -n "${GITHUB_REPOSITORY:-}" ] || [ -n "${DIFF_CI_API_DIR:-}" ] || return 1
+  head=$(jq -r '.pull_request.head.sha // empty' "$ev" 2>/dev/null) || return 1
+  base=$(jq -r '.pull_request.base.sha // empty' "$ev" 2>/dev/null) || return 1
+  [ -n "$head" ] && [ -n "$base" ] || return 1
+  if grep -qE "$EVERY_ROW" "$list"; then return 1; fi
+  c="$head"
+  while [ "$depth" -lt 12 ]; do
+    depth=$((depth + 1))
+    j=$(api "commits/$c" 2>/dev/null) || { echo "diff-ci: rerun rule off — commit $c unreadable" >&2; return 1; }
+    if [ "$(jq -r '[(.parents | length) == 2, .committer.login == "web-flow", .commit.verification.verified == true] | all' <<<"$j" 2>/dev/null)" != true ]; then
+      [ "$c" = "$head" ] || echo "diff-ci: rerun rule off — no green ci under the merge(s) before ${c:0:9}, which GitHub did not merge" >&2
+      return 1
+    fi
+    p1=$(jq -r '.parents[0].sha' <<<"$j"); p2=$(jq -r '.parents[1].sha' <<<"$j")
+    # the merged-in side must be the base branch: its tip, or a commit behind it
+    ahead=$(api "compare/$base...$p2" 2>/dev/null | jq -r '.ahead_by' 2>/dev/null) || ahead=""
+    [ "$ahead" = 0 ] || { echo "diff-ci: rerun rule off — ${c:0:9} merges ${p2:0:9}, not a commit of the base branch" >&2; return 1; }
+    [ -n "$m" ] || m="$p2"
+    j=$(api "commits/$p1/check-runs?check_name=ci" 2>/dev/null) || { echo "diff-ci: rerun rule off — check runs of $p1 unreadable" >&2; return 1; }
+    if [ "$(jq -r '[.check_runs[] | select(.app.slug == "github-actions")] | (any(.conclusion == "success")) and (all(.conclusion != "failure" and .conclusion != "timed_out" and .conclusion != "action_required" and .status == "completed"))' <<<"$j" 2>/dev/null)" = true ]; then
+      j=$(api "compare/$p1...$m" 2>/dev/null) || { echo "diff-ci: rerun rule off — compare $p1...$m unreadable" >&2; return 1; }
+      [ "$(jq -r '.files | length' <<<"$j" 2>/dev/null || echo 300)" -lt 300 ] || { echo "diff-ci: rerun rule off — the base moved 300+ paths since ${p1:0:9}" >&2; return 1; }
+      jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$j" >"$out"
+      [ -s "$out" ] || { echo "diff-ci: rerun rule off — no base changes listed since ${p1:0:9}" >&2; return 1; }
+      if grep -qE "$EVERY_ROW" "$out"; then echo "diff-ci: rerun rule off — the base changed $(grep -E "$EVERY_ROW" "$out" | tr '\n' ' ')since ${p1:0:9}" >&2; return 1; fi
+      echo "diff-ci: updater rerun — ${p1:0:9} is green and the head only merges the base over it; rows run where the base's $(grep -c . "$out") changed path(s) since then reach them" >&2
+      return 0
+    fi
+    c="$p1"
+  done
+  echo "diff-ci: rerun rule off — no green ci within 12 merges under the head" >&2
+  return 1
+}
 if [ "${1:-}" = "--ci-outputs" ]; then
   list="${2:-}"; all=false; lock=false; tasks=""; maprows=""
   match=$(mktemp); trap 'rm -f "$match" "$match".*' EXIT
@@ -441,6 +498,8 @@ if [ "${1:-}" = "--ci-outputs" ]; then
       fi
     done
   fi
+  delta=""
+  if ! $all && rerun_delta "$list" "$match.delta"; then delta="$match.delta"; fi
   for entry in "${MAP[@]}"; do
     task="${entry%%:*}"; regex="${entry#*:}"; v=false
     rows="$match"; [ "$task" = clause-replay ] && rows="$match.clause"
@@ -448,6 +507,8 @@ if [ "${1:-}" = "--ci-outputs" ]; then
        || grep -qxF -- "${task%% *}" <<<"$tasks" || grep -qxF -- "$task" <<<"$maprows"; then v=true
     elif $lock && ! jq -e --arg t "${task%% *}" '.shell.scripts[$t] | tostring | test("cd gateway &&")' devbox.json >/dev/null 2>&1; then v=true
     fi
+    # an updater rerun: the base's changes must reach the row too
+    if $v && [ -n "$delta" ] && ! grep -qE "$regex" "$delta"; then v=false; fi
     echo "$(ci_key "$task")=$v"
   done
   exit 0
