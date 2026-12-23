@@ -295,7 +295,7 @@ Legend: `requests` = how each request of `m-n`'s canary ended, in order (`comple
 | a 429 last is no verdict, though an earlier request completed ⚖ | completed, 429 | clean | candidate | null | T0 + 3660 s | T0 + 60 s | 0 |
 | a 429 the ride got past does not count | 429, completed | clean | eligible | null | null | T0 + 60 s | 1 |
 | a strike after a 429 last is no verdict either ⚖ | 429 | harness-gave-up | candidate | null | T0 + 3660 s | T0 + 60 s | 0 |
-| a strike on a ride that got past its 429 excludes | 429, completed | harness-gave-up | excluded | harness-gave-up | T0 + 86460 s | T0 + 60 s | 1 |
+| a strike on a ride that got past its 429 excludes ⚖ | 429, completed | harness-gave-up | excluded | harness-gave-up | T0 + 86460 s | T0 + 60 s | 1 |
 | a ride nobody reports is a try without a verdict | completed, failed | none | candidate | null | null | T0 + 60 s | 1 |
 
 And one table for the ids around it. Legend: `before` = what the store holds for `m-n`, and no canary is admitted in the row.

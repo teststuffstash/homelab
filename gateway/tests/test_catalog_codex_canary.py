@@ -341,7 +341,7 @@ ENDED_ROWS = [
     pytest.param("429", "harness-gave-up", "candidate", "null", "T0 + 3660 s", "T0 + 60 s", 0,
                  id="a strike after a 429 last is no verdict either ⚖"),
     pytest.param("429, completed", "harness-gave-up", "excluded", "harness-gave-up", "T0 + 86460 s", "T0 + 60 s", 1,
-                 id="a strike on a ride that got past its 429 excludes"),
+                 id="a strike on a ride that got past its 429 excludes ⚖"),
     pytest.param("completed, failed", "none", "candidate", "null", "null", "T0 + 60 s", 1,
                  id="a ride nobody reports is a try without a verdict"),
 ]
