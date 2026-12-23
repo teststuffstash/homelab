@@ -122,7 +122,14 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   comparison between the old launcher's `REPLAY:image-volumes` clause and `image_volumes.py` with the image-volume
   lines of `card_facts.py`, every difference ruled in `tests/compare/image-volumes-resolve.rulings.tsv` and
   `tests/compare/image-volumes-absent.rulings.tsv` (the adapter asks the fixture's `iv_probe` stub, so the comparison
-  does not show how the island asks the registry), the `goal-budget-refusal` fixture as a comparison between the old
+  does not show how the island asks the registry), the ten fixtures of `specs-process` (`reached`, `not-reached`,
+  `field-absent`, `pin-missing`, `pin-unpublished`, `pair-only`, `extra-reached`, `extra-and-primary`,
+  `extra-not-reached`, `extra-readme-unpinned`) as a comparison between the old launcher's `REPLAY:specs-process-volume`
+  clause, with the card line of its `REPLAY:render_env_card` clause, and `specs_process.py` with the spec-process line of
+  `card.py`, every difference ruled in the fixture's `tests/compare/specs-process-<fixture>.rulings.tsv` (seven have a
+  ledger; the adapter reads `Touches:` through `base_read.py`, makes the old launcher's `gh api` read and asks the
+  fixture's `iv_digest_of` stub, so the comparison does not show how the island reads a file at the ride's base or asks
+  the registry), the `goal-budget-refusal` fixture as a comparison between the old
   launcher's `REPLAY:goal-budget-refusal` clause and `budget_refusal.py` given the refusal `goal_step.refusal_body` states, every
   difference ruled in `tests/compare/goal-budget-refusal.rulings.tsv` (the adapter makes the old launcher's comment-list, create and
   patch calls, so the comparison does not show which calls the island makes), and
