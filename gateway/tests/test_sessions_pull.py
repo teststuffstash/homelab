@@ -263,7 +263,7 @@ async def test_what_a_pull_returns(gw, reviews, settings, store, world, role, ha
 
 # -- only once, and in order ---------------------------------------------------------------------------------
 ONCE_ROWS = [
-    pytest.param("policy-default · upstream-ok", "pull, pull again (the same identity)", 409, "env-already-delivered", id="a second pull by the same pod is refused ⚖"),
+    pytest.param("policy-default", "pull, pull again (the same identity)", 409, "env-already-delivered", id="a second pull by the same pod is refused ⚖"),
     pytest.param("policy-default", "pull, then a pull whose token reviews as pod-name fixer-2", 403, "pull-identity-refused",
                  id="a second pull by another pod is refused by identity first ⚖"),
     pytest.param("policy-default", "DELETE, then pull", 401, "session-released", id="a released session is refused as the data plane refuses it"),

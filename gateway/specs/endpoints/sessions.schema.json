@@ -926,6 +926,13 @@
     }
   },
   "errors": {
+    "held": {
+      "status": 409,
+      "description": "a re-admission of the same (stack, task, round, attempt) for the same bound pod while the earlier session's pod is live, unknown, or not yet pulled and under 300 s old \u2014 nothing is released, no session is minted",
+      "x-requirements": [
+        "GW-SESSIONS-RETRY"
+      ]
+    },
     "store-unavailable": {
       "status": 503,
       "description": "a store outage on a route that needs the store (GET / DELETE /sessions/{id}, GET /sessions?task=, POST /sessions/{id}/env, POST /sessions/{id}/outcome, GET /sessions/{id}/capture): nothing was read or changed \u2014 retryable, `retry-after` 5 (the flush loop's interval); after the caller check on the routes that have one, first on the env pull (GW-STORE-OUTAGE)",
