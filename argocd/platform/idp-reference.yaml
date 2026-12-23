@@ -1,0 +1,100 @@
+# idp-reference — where the idp stack's living reference runs: unmodified TARA-Login, its own hydra
+# and the Test-Government doubles. Long-running but disposable: losing it costs a restart, no data.
+# The workload comes from idp-iac; this file is the platform's half, the bounds.
+#
+# WHERE: nx-01, the RIDE/ARC box. Each pod carries `nodeSelector: {kubernetes.io/hostname: nx-01}`,
+# the `homelab.io/ephemeral` toleration and `priorityClassName: idp-reference` (the quota below
+# refuses any other class). nx-01's role fence is "ride-local scratch only, never a service replica
+# host" (docs/storage-ledger.md §Amendment 2026-09-24), hence no PVC at all here: state is emptyDir
+# and dies with the pod.
+#
+# WHO WINS: rides and CI run at the default priority 0 (ADR-159 gives them no class), so one class
+# below 0 is what makes this lose. The jail-clusters shape (ADR-167).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: idp-reference
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+# -500: the scheduler preempts these pods to place a pending ride or CI pod, and `Never` means a
+# pending one waits instead of evicting anything. Above jail-clusters (-1000) only so that node
+# pressure takes a throwaway jail run before the standing instance.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: idp-reference
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: -500
+globalDefault: false
+preemptionPolicy: Never
+description: >-
+  The idp stack's living reference on nx-01: below every ride and CI pod (default 0) and never
+  preempting, so it is the one that waits or restarts.
+---
+# Priority acts at scheduling and eviction only; this cap is what bounds a RUNNING reference.
+# Sized from nx-01, 14 days to 2026-12-23: 61.5 GiB allocatable, memory requests peaked at 43.1 GiB,
+# MemAvailable never under 25.2 GiB. 4 GiB requests / 6 GiB limits leaves a `large` ride (~16.5 GiB)
+# schedulable about as often as today. The sizes are an estimate until the chart has run.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: idp-reference
+  namespace: idp-reference
+spec:
+  hard:
+    pods: "12"
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.memory: 6Gi
+    requests.ephemeral-storage: 4Gi
+    limits.ephemeral-storage: 12Gi
+    persistentvolumeclaims: "0"
+---
+# Zero pods outside the class above: without this, a chart that forgets priorityClassName would run
+# at 0, equal to a ride. NotIn also matches a pod with no class.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: idp-reference-class-required
+  namespace: idp-reference
+spec:
+  hard:
+    pods: "0"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: NotIn
+        values: [idp-reference]
+---
+# The quota needs a request/limit on every container; upstream charts may set none.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: idp-reference
+  namespace: idp-reference
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 128Mi, ephemeral-storage: 128Mi }
+      default: { memory: 512Mi, ephemeral-storage: 1Gi }
+---
+# Ingress only from pods of this namespace. The test PKI's management API (8082) has no login and
+# hands out private keys: it NEVER gets a route, a LoadBalancer or an allow rule from outside. When
+# the login page needs a door, that rule names its pod and port, never the whole namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-cross-namespace-ingress
+  namespace: idp-reference
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}

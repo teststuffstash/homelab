@@ -24,25 +24,25 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
-  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 since 12-23 09:02Z, #5003, until #5005 merges: ONLY when the operator says the reset is used), and any
-  tokens→% fit read in this window are NOT baseline. The week is DRAINED ON PURPOSE before the reset (0.97 at 14:17Z 12-23, ~2 points/h):
-  tell the operator at 0.98; when they say it is used, merge #5005. The #2977 ~12-28 read (Fable multiplier refit from scope readings
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 from 12-23 09:02Z to 16:43Z), and any
+  tokens→% fit read in this window are NOT baseline. The reset was USED 12-23 ~16:15Z (0.98 → 0;
+  #5005 merged). The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
 - dig-explained: RegistryMirrorColdBlobAbandoned — short bursts of upstream blob fetches (docker.io CloudFront / mcr /
   ghcr) reset or slow while pods reschedule onto empty image stores; the rule working as designed, the blob-warmer is
   the fix leg (dig 12-05/12-13/12-21, all explained)
 - **⚑ OPERATOR RULINGS OWED (2026-12-22 cleanup; evidence TICK-LOG 12-22 — recommendation first):**
-  1. Goal verdicts — 21 `goal/post-launch` open with no verdict: #818 (HELD, 4-clause verdict posted), #1302, #3118
-     #3300 #3305 #3384 #3389 #3390 #3480 #3482 #3574 #3586 #3803 #3874 #3959 #4140 #4305 #4409 #4465 #4571 #4714.
-     Rec: validate the ones whose Production leg is read (#3874 22 d clean, #4140, #3803 — 23 opencode sessions/7 d,
-     #3305 — tier evidence ~7.6 h, #4409 — publish age ≤29.5 min/7 d); #3389 waits on its child #3448; #4465 (gateway HA)
-     HOLD for a wk-01 full-node drain + a reviewer outcome row, then archive FU-271.
-     ⚠ Until #5042 is live and the old script's run is dropped, that run closes a validated Goal over open work: do NOT
-     validate #3390 (open #3409), #3384 (open #3442), #3389 or #1302 before their open issues are settled (12-23).
-  2. #4642 `agent/error` (Goal #4638's child) since 12-17: its cause #4657 was fixed by #4666 the same day — un-latch +
-     re-queue (rec) / close superseded / keep. The rule for this class is #4030 (unanswered, 12-01); class #3709.
-  3. 10 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #3409 #2182 #3772 #3967 (#4398 waits)
+  1. Goal verdicts — RULED 2026-12-23 (evidence: the sitting's live reads, TICK-LOG 12-23): 19 of 26 validated (10
+     nothing-deploys at assembly; #3874 #4140 #3574 #3118 #3300 #4571 #1302 #4409 #3803 on production reads). Seven stay
+     `goal/post-launch`: #818 and #3586 PARKED — each wants its own design sitting on why it never took off (818: teeth
+     never fired, dial never rendered; 3586: 3 experiments vs 300+ `Experiment: none`); #3305 waits for a dashboard of
+     its reads first (the policy.json list / benchmarks.json removal its Production-leg names also never shipped);
+     #4714 not ruled — "the agent dashboards need more work, maybe not with this goal"; #4465 HOLD for a full-node
+     drain of a node hosting a gateway pod (none on 12-23: no maintenance, agents busy), then archive FU-271; #4305
+     HOLD for its acid test, a live `noop-rerun --launch` dispatch; #4638 re-read `session-released` after
+     2026-12-30T14:40Z.
+  3. 9 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #2182 #3772 #3967 (#4398 waits)
      #4030 #3714 #4054 (#3145 waits) #4540 — a batch ruling sitting (rec) / back to intake / leave.
   4. openrouter-operator#110/#111 — armed security bumps red 46 d (`deps-pin-guard`: lock delta not pin-only;
      Renovate re-locks virtualenv every 1–3 d, now 21.19.0): admin-merge #111 under ADR-154 (rec) / `exclude-newer` +
@@ -93,24 +93,31 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-23 14:20Z — FOUR island drives, scan + gateway + launch + retro, handed to a fresh `/island-drive scan`; operator
+- **⚑ PICKUP (2026-12-23 20:00Z — FOUR island drives, scan + gateway + launch + retro, handed to a fresh `/island-drive scan`; operator
   12-23: drive the other islands too).** Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's
   pipeline read needs `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway
   after a clash check, launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
-  - **Scan flip watch until 12-24T07:33Z**: `ScanIslandMemberErred{member="scan"}`, `scan_island_member_*{member="scan"}` (all 0 at 14:10Z).
+  - **Codeowner reads**: `/codeowner-read` is on master since 19:55Z (#5106, ADR-110 amended). First batch: #5099 (#4643; the prior seat read it,
+    right against its issue; no live gateway 409 `held` found, the launchers' own gate sat in front) and #5105 (#4823). #5107 (#5053) when bot-approved.
+  - **Scan flip watch until 12-24T07:33Z**: `ScanIslandMemberErred{member="scan"}`, `scan_island_member_erred{member="scan"}` (0 all evening).
     **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack
-    Composition. Closes clean → a log record, then a sitting re-reads #3891 and #3448.
-  - **Scan, retiring the old script**: #5013 landed; #5041 riding → #5042 → four more pieces (list on #3448; the PR-label writes are next to
-    cut) → drop the run. The queue is full: no new sitting before #5042 rides.
-  - **Gateway, order = the old router off production first** (operator: "asap"): #5047 (Opus 5.6 by exact id, own Goal base) has held the
-    shared files since 12:53Z; when its PR merges #4751 (circles + sleep; operator approved the pod-read grant) and #5025 (git broker) ride,
-    then #5039, #4823, #5040, #5033, #4822. #5048 waits on both by edges. What else ties production to the old router: the end of
-    #5025's thread and #4746. #5054 before #5050 (weekly codex canary); #3145 after its first run.
-  - **Launch**: first switch-over = the gateway admission, plan #5021. PRs #5059 (#5022), #5061 (#5023), #5063 (#5024) in review; then the
-    codeowner hook in `agents/gateway-admit.sh` (the seat's PR), 24 h + 40 shadowed admissions, the flip.
-  - **Retro**: first switch-over = the daily `reconcile` run, plan #5020. #5029's PR #5065 in review → #5030 → shadow by hand → the flip PR.
-  - **Waiting on others**: #5045 and #5053 (agent-loop island: launchers pass the exact model id; an ad-hoc ride's false `clean`); #5043/#5044.
-    Seat's: #5051 (the rows lens is skipped or unmasked on some bodies; needs a spec page or a seat PR).
+    Composition. Closes clean → a log record, then a sitting re-reads #3891.
+  - **Retro flip LIVE 17:15Z** (#5079). The `collect` run passes through the entry point. First island `reconcile` 12-24T07:30Z: judge by
+    `retro_island_member_last_run_timestamp_seconds{member="reconcile",impl="new"}` AFTER 07:30Z (a value from 12-23T15:41:58Z is a ride's test),
+    `erred` 0, `findings.json` `checked_at` of that run, ≥ 67 findings. **Revert**: `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `islands/retro/bin/member.sh`.
+    Next pieces queued: #5080 #5081 #5082.
+  - **Launch admission shadow LIVE since 18:53Z** (#5073, plan #5021 step 5): 9 runs by 19:56Z (worker 5, reviewer 4), no miss series. Flip PR
+    (`LAUNCH_ISLAND_FALLBACK_DEFAULT=0`) no earlier than 12-24T18:53Z, with ≥40 runs, ≥10 workers', no `launch_island_shadow_last_miss_*`.
+  - **Scan, retiring the old script**: #5041, #5042 merged; #5088 queued, then the rest of #3448's list → drop the report run (over half of a
+    7–9 min pass). Merge convoy: #5101 (updater holds a lane) and #5100 (retire the FU-124 nudge, agent-loop) queued.
+  - **Gateway, order = the old router off production first**: broker #5104 (#5039) approved, merging → #5040 → #4822. #5105 (#4823) moves circles +
+    sleep; #5093 (no `/route` for admitted sessions) approved by the operator, in `ci`. #5103 (#5048): specs CHANGES_REQUESTED 19:41Z, round 2
+    pushed 19:50Z, re-review due. #5054 riding, before #5050; #5049 after #5048; #3145 after the canary's first run.
+  - **Old proxy defers all Claude for circles + sleep since 16:44Z**: it persists 7d 0.95 from before the reset and #5005 set its limit to 0.95; until
+    12-26T22:00Z, #5105 live, or one 2xx through `/anthropic`. Nothing was queued there; act by hand only if something is.
+  - **To measure**: replay suite in a ride pod and in `ci` after #5095 (jail 1028 s → 103–216 s; pods were >10 min, `agents/**` ci 12–16 min).
+  - Seat's: #5051 (the rows lens is skipped or unmasked on some bodies; needs a spec page or a seat PR). `/work/repo` in the container is a
+    leftover test clone (the harness refused the removal; nothing in it is unique).
 - **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
   with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
   hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).
