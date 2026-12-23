@@ -8,24 +8,17 @@ schema: outcome.schema.json
 *How did the ride end, and who needs to know?* When the launcher follows a headless ride to its
 end, it reduces the end to one class, reports it to the gateway before releasing the session
 ([GW-SESSIONS-OUTCOME](../../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome) owns
-the vocabulary and the strike store), may re-admit the same round once the gateway has excluded the
-struck cell, rings its stack's doorbell, and has published its own phase timings along the way. The
-redrawn contract is one typed outcome per ride, to the one store that counts it; the comment
-grammar and the router report that preceded it are `⚑ gap` rows
+the vocabulary and the strike store), may re-admit the same round after a counted strike, rings its
+stack's doorbell, and publishes its two phase timings on the way. The contract is one typed outcome
+per ride, to the one store that counts it
 ([context-and-autonomy.md §Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05),
 "Observability"; ADR-103 (2)).
 
-**The precondition every row below shares:** the launcher process outlives the ride. In the
-cluster dispatch path the launcher runs inside a coordinator session's time-bounded shell and is
-often killed mid-follow (`agents/agent-session.sh` run-phase clause, :125–170: the `ride` phase
-survived on 5 of 24 rides measured 2026-08-12). The in-pod finalize carries its own bookkeeping for
-that case (the `*_by_pod` flags on its stats line). When the pod dies hard as well, finalize never
-runs, and the scan's dead-ride pass writes the terminal comment in the launcher's place
-([LAUNCH-OUTCOME-STRIKE-COMMENT](#launch-outcome-strike-comment)). The gateway outcome has no
-in-pod twin and no dead-ride twin — ⚑ gap:
-a killed launcher reports no outcome and releases nothing, and the session ends by the gateway's
-reaper ([GW-SESSIONS-LIVENESS](../../../gateway/specs/endpoints/sessions.md#gw-sessions-liveness))
-with no strike counted.
+**A launcher that does not outlive its ride reports nothing.** In the cluster the launcher runs
+inside a coordinator session's time-bounded shell and is often killed mid-follow (the `ride` phase
+survived on 5 of 24 rides measured 2026-08-12). The gateway's reaper then ends the session
+([GW-SESSIONS-LIVENESS](../../../gateway/specs/endpoints/sessions.md#gw-sessions-liveness)) with no
+outcome and no strike from the launcher: the ⚑ gap of [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway).
 
 ## Interface — the machine half
 
@@ -33,8 +26,6 @@ with no strike counted.
 |---|---|---|
 | [LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify) | `err_class` | — (the launcher's state) |
 | [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | `gateway_outcome` | `POST /sessions/{id}/outcome`, then `DELETE /sessions/{id}`; a re-entry of the launcher |
-| [LAUNCH-OUTCOME-STRIKE-COMMENT](#launch-outcome-strike-comment) | `strike_line`, `key_retry_line`, `router_report` | an issue comment; `POST <proxy>/report` |
-| [LAUNCH-OUTCOME-ROUTE-RETRY](#launch-outcome-route-retry) | `route_retry` | a re-entry of the launcher |
 | [LAUNCH-OUTCOME-DOORBELL](#launch-outcome-doorbell) | `doorbell` | `POST <loop webhook>/coordinate` |
 | [LAUNCH-OUTCOME-PHASES](#launch-outcome-phases) | `run_phase` | the Pushgateway |
 
@@ -42,48 +33,120 @@ with no strike counted.
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify) | the class | 🚧 WIP — no evidence pipeline yet (fixtures: `strike-quota-classifier`, `router-report-*`; the stats-line arm and the pod-reason arms beyond the two budget branches are unpinned) |
-| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | the class | 🚧 WIP — no evidence pipeline yet (fixture: `gateway-outcome`) · ⚑ gap: no outcome when the launcher does not outlive the ride (above) |
-| [LAUNCH-OUTCOME-STRIKE-COMMENT](#launch-outcome-strike-comment) | old contract | 🚧 WIP → #3390 — no evidence pipeline yet (fixtures: `dead-ride-record`, `strike-comment-post`, `router-report-*`) · ⚑ gap: `AGENT_STRIKE:` / `KEY-RETRY:` comments and `POST /report` are still written on every tasked ride, gateway rides included (the scan's fleet reader greps the comments) |
-| [LAUNCH-OUTCOME-ROUTE-RETRY](#launch-outcome-route-retry) | old contract | 🚧 WIP → #3390 — no evidence pipeline yet · ⚑ gap: the old same-round retry reads `/router-status` and needs `routerMode: authoritative` (fixture: `strike-retry`) |
-| [LAUNCH-OUTCOME-DOORBELL](#launch-outcome-doorbell) | signals | 🚧 WIP — no evidence pipeline yet (fixture: `strike-retry`, its `doorbell-ring` block; the graduated-stack row has none) |
-| [LAUNCH-OUTCOME-PHASES](#launch-outcome-phases) | signals | 🚧 WIP — no evidence pipeline yet (fixture: `run-phase-metric`) |
+| [LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family strike-quota-classifier: #5126; nothing published)` |
+| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family gateway-outcome: #5127; nothing published) · ⚑ gap (2026-12-23, PR #5171 → work #5130): no outcome when the launcher does not outlive the ride` |
+| [LAUNCH-OUTCOME-DOORBELL](#launch-outcome-doorbell) | signals | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the doorbell of the replay family strike-retry: #5128; nothing published)` |
+| [LAUNCH-OUTCOME-PHASES](#launch-outcome-phases) | signals | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family run-phase-metric: #5128; nothing published)` |
 
 ## The class
 
 ### LAUNCH-OUTCOME-CLASSIFY
 
-A tasked ride whose finalize did not already strike (`strike_by_pod` false) is reduced to one class
-(`REPLAY:strike-classifier`, :3466–3589). **The stats line first:** finalize's last
-`AGENT_RUN_STATS {…}` line maps `exit_status` to the class — `no-artifact` → its `error_class`
-(default `no-pr`); `budget-403` → `budget-403-key` / `budget-403-account` / `http-403-other` /
-`budget-403`; `harness-death` with `error_class: turn-cap` → `turn-cap`; `harness-death`,
-`auth-storm`, `timeout` → themselves; anything else `unknown`, refined from the run log
-(`Configuration is invalid` → `harness-death`; opencode's auto-rejected permission → `harness-fault`;
-an `UnknownError` → `harness-death`). **No stats line:** the pod's reason `DeadlineExceeded` →
-`timeout`, then the `agent` container's terminated reason `OOMKilled` → `oom`, then the run log's signatures in a fixed order — config-invalid,
-`harness-fault`, goose `-32602` / truncation / `context_length_exceeded` / a panic, `UnknownError`,
-a 429 quota line (`quota`), the key-limit line (`budget-403-key`), insufficient credit / 402
-(`budget-403-account`), a generic quota/budget line (`budget-403`), goose's output-cap `final_output`
-pair (`turn-cap`), three or more auth failures (`auth-storm`), a timeout line (`timeout`), else
-`unknown`. The class then decides the kind: a **strike** (`harness-death`, `harness-fault`,
-`auth-storm`, `timeout`, `quota`, `budget-403-account`, `http-403-other`, `turn-cap`, `oom`, and any
-class on a ride that opened no PR), a [key retry](glossary.md#key-retry) (`budget-403-key`), or
-neither (`budget-403` — an estimator or cap problem, escalated). A ride with a PR and no strike
-signature is clean.
+A headless ride **has ended** when its log holds an `AGENT_RUN_STATS {…}` line, when its pod's phase is `Succeeded` or `Failed`, or when its pod is gone. ⚖ A launcher that stops following a ride that has not ended (the log stream failed and the follow deadline passed), or that finds no stats line and cannot read the pod, classifies nothing. Not taken: the old launcher's reading of the partial log, which calls a running ride `unknown`, a strike.
 
-**World:** `launcher-vars` + a pod-reason answer and a run log.
+An ended ride is reduced to one **class** and one **kind**. The last stats line of the log decides when there is one; the pod and the log decide when there is none.
 
-#### The raw-log budget split
+**With a stats line**, the first rule that matches:
+1. `exit_status` is `clean` or `blocked-deliberate`: no class. A deliberate stop is the worker's decision, not a failure of the ride.
+2. `exit_status` is `budget-403`: `error_class` `budget-exhausted-key` gives `budget-403-key`, `budget-exhausted-account` gives `budget-403-account`, `http-403-other` gives `http-403-other`, anything else `budget-403`.
+3. `exit_status` is `failed` or `ci-failed`: `unknown`, whatever the `error_class`.
+4. `error_class` is `harness-death`, `harness-fault`, `auth-storm`, `timeout`, `provider-5xx`, `no-pr`, `turn-cap` or `tool-loop`: that class.
+5. `exit_status` is `harness-death`, `auth-storm` or `timeout`: that class. `no-artifact`: `no-pr`.
+6. Anything else: `unknown`.
 
-Legend: `log_line` = the matched run-log line; `kind?` = strike / key retry / neither;
-`err_class?` = the class.
+An `unknown` from a stats line is then read against the log, first match: the config line gives `harness-death`, the permission pair `harness-fault`, the server-error line `harness-death` (the three signatures are defined below).
 
-| description | world | log_line | kind? | err_class? |
+⚖ The stats line's `strike_by_pod` is not read: a ride the pod's finalize step struck is classed as any other. Not taken: the old launcher's second mapping for such a ride, which takes `error_class` whole, so that `http-401-storm` reached the gateway as `unknown`, a strike on the model, where `auth-storm` is a strike on the cell.
+
+**With no stats line**, the first rule that matches. A signature is a line of the log; case is ignored unless the rule says otherwise.
+1. The pod's reason is `DeadlineExceeded`: `timeout`.
+2. The `agent` container's terminated reason is `OOMKilled`: `oom`.
+3. The config line, `Configuration is invalid` or `Unrecognized key`: `harness-death`.
+4. The permission pair, on harness `opencode` only, case kept: a line that starts `! permission requested: ` and ends its request with `; auto-rejecting`, and a line that starts `Error: The user rejected permission to use this specific tool call`. Terminal colour codes are ignored wherever they stand in the line; any other character before the text, a space too, is quoted text and no match: `harness-fault`.
+5. On harness `goose` only, the code `-32602` with a space, `:`, `,` or the line's end after it, and no letter, digit, `_`, `-` or backtick before it; on any harness `EOF while parsing`, `response may have been truncated`, `context_length_exceeded` or `panicked at`: `harness-death`.
+6. The server-error line, case kept: `"name": "UnknownError"` or `Unexpected server error`: `harness-death`.
+7. `429` with `quota` or `limit` after it on the line; `monthly`, `limit` and `reached` in that order; or `rate limit exceeded`: `quota`.
+8. `key limit exceeded` or `check your account with your provider to add more credits`: `budget-403-key`.
+9. `insufficient credit`, `insufficient fund`, `402 payment`, `payment required` or `out of credit`: `budget-403-account`.
+10. `insufficient quota`, `quota exceeded` or `budget exceeded`: `budget-403`.
+11. On harness `goose` only, case kept: a line that starts `Warning: Response reached the model's output-token limit` with a next line that starts `You MUST call the final_output tool NOW`, the name with or without a quote character on each side: `turn-cap`.
+12. Three or more lines that hold `authentication failed`, `401 unauthorized`, `403 forbidden`, `invalid api key` or `no auth credentials`: `auth-storm`.
+13. `context deadline exceeded`, `request timed out` or `operation timed out`: `timeout`.
+14. None of these: `unknown`.
+
+**The kind.** No class is kind `none`. `budget-403-key` is a [key retry](glossary.md#key-retry). `budget-403` is `neither`: a budget ran out, which says nothing of the model or the cell. Every other class is a `strike` when the ride has no PR. When it has one, only `harness-death`, `harness-fault`, `auth-storm`, `timeout`, `quota`, `budget-403-account`, `http-403-other`, `turn-cap` and `oom` are strikes, and any other class is dropped: no class, kind `none`. A ride has a PR when its stats line names one (`pr_url`).
+
+**World:** `launcher-vars`: the row's cells are the ride's whole end.
+
+#### Has the ride ended
+
+Legend: `stats` = whether the log holds a stats line; `pod` = the phase the pod read answers (`gone` = no such pod; `unreadable` = the read fails); `ended?` = whether the end is classified.
+
+| description | world | stats | pod | ended? |
 |---|---|---|---|---|
-| strike-quota-classifier (account) | launcher-vars | `Error: insufficient credit to complete the request` | strike (with `match=`) | budget-403-account |
-| strike-quota-classifier (residual) | launcher-vars | `budget exceeded` | neither | budget-403 |
-| strike-quota-classifier (key) | launcher-vars | `key limit exceeded` | key retry | budget-403-key |
+| a stats line while the pod still reads Running | launcher-vars | yes | Running | yes |
+| a pod that failed without a stats line | launcher-vars | no | Failed | yes |
+| a pod that succeeded without a stats line | launcher-vars | no | Succeeded | yes |
+| a pod that is gone | launcher-vars | no | gone | yes |
+| a launcher that gave up on a running pod ⚖ | launcher-vars | no | Running | no |
+| a pod that cannot be read ⚖ | launcher-vars | no | unreadable | no |
+
+#### What a stats line says
+
+Legend: `pr` = whether the stats line names a PR; `exit_status`, `error_class` = its fields (`—` = empty); `log` = the log's other line or lines, joined by ` ⏎ ` (`—` = none that matters); `class?` = the class (`none` = no class); `kind?` = `strike`, `key retry`, `neither` or `none`.
+
+| description | world | harness | pr | exit_status | error_class | log | class? | kind? |
+|---|---|---|---|---|---|---|---|---|
+| stats-clean | launcher-vars | opencode | yes | clean | — | — | none | none |
+| stats-deliberate-stop ⚖ | launcher-vars | opencode | no | blocked-deliberate | worker-stop-report | — | none | none |
+| stats-config-death | launcher-vars | opencode | no | failed | — | `Configuration is invalid: unknown key "experimental_enable_loop" in config file` | harness-death | strike |
+| stats-harness-fault | launcher-vars | opencode | no | failed | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | harness-fault | strike |
+| stats-provider-5xx | launcher-vars | opencode | no | failed | — | `"name": "UnknownError",` | harness-death | strike |
+| stats-unknown | launcher-vars | opencode | no | failed | — | `Operation completed successfully` | unknown | strike |
+| stats-unknown-with-pr | launcher-vars | opencode | yes | failed | — | `Operation completed successfully` | none | none |
+| stats-failed-keeps-unknown ⚖ | launcher-vars | opencode | no | failed | timeout | — | unknown | strike |
+| stats-harness-death-with-pr | launcher-vars | opencode | yes | harness-death | — | — | harness-death | strike |
+| stats-truncation ⚖ | launcher-vars | goose | no | harness-death | goose-32602-truncation | — | harness-death | strike |
+| stats-turn-cap | launcher-vars | goose | no | harness-death | turn-cap | — | turn-cap | strike |
+| stats-auth-storm ⚖ | launcher-vars | goose | no | auth-storm | http-401-storm | — | auth-storm | strike |
+| stats-timeout | launcher-vars | claude | no | timeout | timeout | — | timeout | strike |
+| stats-tool-loop | launcher-vars | goose | no | no-artifact | tool-loop | — | tool-loop | strike |
+| stats-no-artifact | launcher-vars | opencode | no | no-artifact | — | — | no-pr | strike |
+| stats-budget-403-key | launcher-vars | claude | no | budget-403 | budget-exhausted-key | — | budget-403-key | key retry |
+| stats-budget-403-account | launcher-vars | claude | no | budget-403 | budget-exhausted-account | — | budget-403-account | strike |
+| stats-http-403-other-with-pr | launcher-vars | claude | yes | budget-403 | http-403-other | — | http-403-other | strike |
+| stats-budget-403-residual | launcher-vars | claude | no | budget-403 | insufficient-quota | — | budget-403 | neither |
+
+#### What the pod and the log say
+
+Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent_reason` = the pod's reason and the `agent` container's terminated reason (`—` = none); `log`, `class?`, `kind?` as above; `␠␠` at a line's start = two spaces.
+
+| description | world | harness | pod_reason | agent_reason | log | class? | kind? |
+|---|---|---|---|---|---|---|---|
+| rawlog-deadline-first | launcher-vars | opencode | DeadlineExceeded | — | `Configuration is invalid: unknown key "enable_new_pipeline" in config file` | timeout | strike |
+| rawlog-oomkilled-outranks-log | launcher-vars | opencode | — | OOMKilled | `Error code 429: Rate limit exceeded` | oom | strike |
+| rawlog-agent-error-not-oom | launcher-vars | opencode | — | Error | `> build · minimax-m3.1-flash` | unknown | strike |
+| rawlog-config-death | launcher-vars | opencode | — | — | `Unrecognized key "loop_max_retries" in config file` | harness-death | strike |
+| rawlog-harness-fault | launcher-vars | opencode | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | harness-fault | strike |
+| rawlog-harness-fault-content-echo | launcher-vars | opencode | — | — | `␠␠! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `␠␠Error: The user rejected permission to use this specific tool call.` | unknown | strike |
+| rawlog-harness-fault-goose-harness | launcher-vars | goose | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | unknown | strike |
+| rawlog-32602-goose | launcher-vars | goose | — | — | `-32602: Could not interpret tool use parameters` | harness-death | strike |
+| rawlog-32602-claude-harness | launcher-vars | claude | — | — | `-32602: Could not interpret tool use parameters` | unknown | strike |
+| rawlog-32602-content-echo-goose | launcher-vars | goose | — | — | `the class goose-32602-truncation in a test` | unknown | strike |
+| rawlog-truncated-any-harness | launcher-vars | claude | — | — | `response may have been truncated` | harness-death | strike |
+| rawlog-provider-5xx | launcher-vars | opencode | — | — | `"name": "UnknownError",` | harness-death | strike |
+| rawlog-quota | launcher-vars | opencode | — | — | `Error code 429: Rate limit exceeded` | quota | strike |
+| rawlog-budget-403-key | launcher-vars | opencode | — | — | `Error: API key limit exceeded for this session` ⏎ `Request failed: 403 Forbidden` | budget-403-key | key retry |
+| rawlog-add-more-credits | launcher-vars | goose | — | — | `warning: Please check your account with your provider to add more credits, then resend your message to continue.` | budget-403-key | key retry |
+| rawlog-budget-403-account | launcher-vars | opencode | — | — | `Error: insufficient credit to complete the request` | budget-403-account | strike |
+| rawlog-budget-403-residual | launcher-vars | opencode | — | — | `Error: insufficient quota for this request` | budget-403 | neither |
+| rawlog-output-token-cap | launcher-vars | goose | — | — | `Warning: Response reached the model's output-token limit and may be incomplete.` ⏎ `You MUST call the final_output tool NOW with the final output for the user.` | turn-cap | strike |
+| rawlog-output-token-cap-claude-harness | launcher-vars | claude | — | — | `Warning: Response reached the model's output-token limit and may be incomplete.` ⏎ `You MUST call the final_output tool NOW with the final output for the user.` | unknown | strike |
+| rawlog-output-token-content-echo | launcher-vars | goose | — | — | `Warning: Response reached the model's output-token limit` ⏎ `Now implementing the fix.` | unknown | strike |
+| rawlog-auth-storm | launcher-vars | opencode | — | — | `401 Unauthorized` ⏎ `401 Unauthorized` ⏎ `403 Forbidden` | auth-storm | strike |
+| rawlog-two-auth-failures | launcher-vars | opencode | — | — | `401 Unauthorized` ⏎ `401 Unauthorized` | unknown | strike |
+| rawlog-timeout | launcher-vars | opencode | — | — | `context deadline exceeded` | timeout | strike |
+| rawlog-empty | launcher-vars | opencode | — | — | — | unknown | strike |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -93,54 +156,60 @@ Legend: `log_line` = the matched run-log line; `kind?` = strike / key retry / ne
 
 ### LAUNCH-OUTCOME-GATEWAY
 
-On a gateway ride the class becomes **one** outcome in the supplier's vocabulary, reported to
-`POST /sessions/{id}/outcome` before the release (`REPLAY:gateway-outcome`, :3635–3709). A tasked
-ride that struck (or that finalize struck) reports its class when it is a vocabulary member
-(`harness-death`, `harness-fault`, `auth-storm`, `timeout`, `provider-5xx`, `no-pr`, `unknown`,
-`turn-cap`, `tool-loop`); `quota` reports `harness-gave-up`; every other class reports `unknown`;
-the launcher's finer class rides as `subclass` when it differs. A tasked ride with neither a strike
-nor a key retry reports `clean`. A key retry reports nothing (a mint defect is not a model or cell
-fact). An untasked ride reports `clean` only when its stats say `clean` or its pod `Succeeded`, else
-nothing. Rounds are not outcomes: a `CHANGES_REQUESTED` or a red CI on the change is the scan's
-round, never sent (GW-SESSIONS-OUTCOME, "Rounds ≠ strikes"). A failed report warns and counts
-nothing. Then the session is released.
+An ended ride's class becomes at most **one** outcome in the supplier's vocabulary, sent as `POST /sessions/{id}/outcome` to the gateway base of the admission with a fresh caller token. Then the session is released, whether or not an outcome was sent or accepted, by the exit rule of [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher): the launcher reads its pod, and sends one `DELETE /sessions/{id}` when the pod is `Succeeded`, `Failed` or gone. On any other phase, or a pod it cannot read, it releases nothing: a stats line ends the ride, but its pod may still run, and a session is not cut while its pod does (operator ruling, #3895).
 
-When the answer counted a strike, the ride is tasked, its [salvage verdict](glossary.md#salvage-verdict)
-is `none`, and the attempt is within `AGENT_GATEWAY_AUTO_ATTEMPTS` (default 2), the launcher
-re-enters itself with its original argv and `AGENT_GATEWAY_ATTEMPT = attempt + 1` — the same round,
-no coordinator hop; the gateway's walk excludes the struck cell
-([GW-SESSIONS-RETRY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)). Otherwise
-one line says why not and the coordinator decides. An OOM kill makes the salvage `unknown` (finalize
-may not have run), so it never re-admits.
+**A tasked ride** (`issue-*`, `pr-*`):
+- kind `none` reports `clean`, with the subclass `worker-stop-report` when the stats line says `blocked-deliberate`;
+- a strike reports its class when it is `harness-death`, `harness-fault`, `auth-storm`, `timeout`, `provider-5xx`, `no-pr`, `unknown`, `turn-cap` or `tool-loop`; `quota` reports `harness-gave-up`; every other class reports `unknown`;
+- a key retry reports nothing. ⚖ Kind `neither` reports nothing either: a budget that ran out is no fact about the model or the cell. Not taken: the old launcher's `clean`, which refutes the task's strikes on a ride that did not do its job.
 
-The vocabulary the launcher never emits — `no-verdict`, `wrong-verdict`, `invented-findings`,
-`repetition`, `stream-incomplete`, `refused` — is a reviewer's, a judge's or the gateway's own.
+A strike's `subclass` is the stats line's `error_class` when it has one, else the ride's own class; it is left out when it equals the class sent.
 
-**World:** `launcher-vars` with `GW_SESSIONS=1`, session `0123abcd`. Every row is tasked, has
-salvage `none` and is at attempt 1 unless its `ride` cell says otherwise; `gw-outcome-strike` where the
-row's answer counts one.
+**An untasked ride** is read from its stats line only; the pod's phase is no witness, since a pod whose harness failed still ends `Succeeded`. It reports `clean` when the stats line says `exit_status: clean`, and nothing otherwise: every untasked ride shares one task key, and a strike there would exclude cells for all of them. An **entry canary** (a ride launched with `AGENT_GATEWAY_CANARY`) has a task key of its own, so its stats line is reported as a tasked ride's is, a strike included. ⚖ One thing differs: a canary's key retry or kind `neither` reports `unknown`, with the subclass a strike would have, so every stats line of a canary is a verdict on its cell, as in the old launcher (PR #5107). Not taken: reporting nothing, as for a tasked ride, which leaves the cell a candidate to be tried again at each refresh. With no stats line it reports nothing.
 
-#### What is reported, and whether the round re-admits
+Rounds are not outcomes: a `CHANGES_REQUESTED` or a red CI on the change is the scan's round, never sent (GW-SESSIONS-OUTCOME, "Rounds ≠ strikes"). A report the gateway does not accept prints one `WARN` line (the line: unverified, no row), is not sent again, and counts nothing. The session's row is not read back: only the old router's report used it.
 
-Legend: `ride` = the row's condition (`vars.sh`); `body?` = the outcome body sent (`—` = none);
-`readmit?` = re-entry at `attempt + 1`, or why not.
+**A ride that has not ended** ([LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify)) sends nothing here. ⚖ Its session is left to the exit rule of [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher).
 
-| description | world | ride | body? | readmit? |
-|---|---|---|---|---|
-| off | launcher-vars | not a gateway ride | — | — |
-| tasked-clean | launcher-vars | tasked, no strike | `{class: clean}` | — |
-| tasked-strike-retry | gw-outcome-strike | tasked, strike `harness-death`, salvage none, attempt 1 | `{class: harness-death}` | attempt 2 |
-| pod-strike | gw-outcome-strike | finalize struck `timeout` | `{class: timeout}` | attempt 2 |
-| quota-gave-up ⚖ | gw-outcome-strike | strike `quota` | `{class: harness-gave-up, subclass: quota}` | attempt 2 |
-| harness-fault | gw-outcome-strike | strike `harness-fault` (harness scope) | `{class: harness-fault}` | attempt 2 |
-| tasked-cap-reached | gw-outcome-strike | strike `timeout` at attempt 3 | `{class: timeout}` | no — cap 2 |
-| tasked-salvage | gw-outcome-strike | strike `harness-death`, `--work-branch` set | `{class: harness-death}` | no — salvage resumable |
-| oom-no-readmit ⚖ | gw-outcome-strike | strike `oom` | `{class: unknown, subclass: oom}` | no — salvage unknown |
-| key-retry-silent ⚖ | launcher-vars | key retry `budget-403-key` | — | — |
-| report-fails | launcher-vars | strike `harness-death`, the POST fails | `{class: harness-death}` (WARN, nothing counted) | no |
-| adhoc-succeeded | launcher-vars | untasked, pod `Succeeded` | `{class: clean}` | — |
-| adhoc-stats-clean | launcher-vars | untasked, stats `exit_status: clean`, pod Running | `{class: clean}` | — |
-| adhoc-failed | launcher-vars | untasked, pod `Failed` | — | — |
+**Re-admission.** The launcher runs itself again with its original arguments and `AGENT_GATEWAY_ATTEMPT` = attempt + 1, and exits with that run's code, when all five hold: the gateway's answer counted a strike, the ride is tasked, its pod is `Succeeded`, `Failed` or gone, its [salvage verdict](glossary.md#salvage-verdict) is `none`, and the attempt is at most `AGENT_GATEWAY_AUTO_ATTEMPTS` (default 2; another value: unverified, no row). It is the same round, and the gateway's walk skips the struck cell ([GW-SESSIONS-RETRY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)). Otherwise, after a counted strike, one line names the condition that failed and the coordinator decides. The salvage verdict is `unknown` for class `oom`; else `resumable` when the stats line names a `salvaged_branch` or says `salvage_undetermined` (the second: unverified, no row), or the ride had a `--work-branch`; else `none`. ⚖ A pod that has not ended blocks the re-admission because the next attempt of the round takes the same pod name. Not taken: waiting here for the pod to end, which is the launcher's own process to do before it reads the pod.
+
+The classes the launcher never sends (`no-verdict`, `wrong-verdict`, `invented-findings`, `repetition`, `stream-incomplete`, `refused`) are a reviewer's, a judge's or the gateway's own.
+
+**World:** each row's `world` is the gateway's answer to the report; `launcher-vars` = the row sends no report. The session is `0123abcd` unless the row says it holds none. The pod read after the report answers `Succeeded` unless the row names another phase.
+
+#### What is sent, and whether the round is tried again
+
+Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how the ride ended: the class with its kind, and what the stats line says where that decides (`no stats line` = the log holds none; every other cell has one unless it says so); `salvage`, `attempt` = the verdict, which the `end` cell's facts give, and the attempt counter; `sent?` = the requests, in order (`POST {…}` = the outcome body, `DELETE` = the release, `nothing`); `again?` = `attempt n` = the launcher runs itself again at that attempt, else `no`, with the condition that failed after a counted strike.
+
+| description | world | task | end | salvage | attempt | sent? | again? |
+|---|---|---|---|---|---|---|---|
+| off | launcher-vars | issue-42 | the launcher holds no session | none | 1 | nothing | no |
+| tasked-clean | gw-outcome-clean | issue-42 | no class, `exit_status: clean` | none | 1 | `POST {class: clean}`, `DELETE` | no |
+| deliberate-stop ⚖ | gw-outcome-clean | issue-42 | no class, `exit_status: blocked-deliberate` | none | 1 | `POST {class: clean, subclass: worker-stop-report}`, `DELETE` | no |
+| tasked-strike-retry | gw-outcome-strike | issue-42 | `harness-death`, strike, no stats line | none | 1 | `POST {class: harness-death}`, `DELETE` | attempt 2 |
+| strike-at-attempt-2 | gw-outcome-strike | issue-42 | `harness-death`, strike, no stats line | none | 2 | `POST {class: harness-death}`, `DELETE` | attempt 3 |
+| strike-pod-still-running ⚖ | gw-outcome-strike | issue-42 | `harness-death`, strike, `exit_status: harness-death`; the pod reads `Running` | none | 1 | `POST {class: harness-death}` | no: the pod has not ended |
+| failed-with-a-pr | gw-outcome-clean | issue-42 | no class, `exit_status: failed`, `pr_url` named | none | 1 | `POST {class: clean}`, `DELETE` | no |
+| budget-account | gw-outcome-strike | issue-42 | `budget-403-account`, strike, `error_class: budget-exhausted-account` | none | 1 | `POST {class: unknown, subclass: budget-exhausted-account}`, `DELETE` | attempt 2 |
+| tasked-cap-reached | gw-outcome-strike | issue-42 | `harness-death`, strike, no stats line | none | 3 | `POST {class: harness-death}`, `DELETE` | no: the attempt cap |
+| subclass-from-stats ⚖ | gw-outcome-strike | issue-42 | `harness-death`, strike, `error_class: goose-32602-truncation` | none | 1 | `POST {class: harness-death, subclass: goose-32602-truncation}`, `DELETE` | attempt 2 |
+| tasked-salvage | gw-outcome-strike | issue-42 | `harness-death`, strike, no stats line, `--work-branch` set | resumable | 1 | `POST {class: harness-death}`, `DELETE` | no: the salvage verdict |
+| salvaged-branch | gw-outcome-strike | issue-42 | `harness-death`, strike, `exit_status: harness-death`, a `salvaged_branch` named | resumable | 1 | `POST {class: harness-death}`, `DELETE` | no: the salvage verdict |
+| harness-fault | gw-outcome-strike | issue-42 | `harness-fault`, strike, no stats line | none | 1 | `POST {class: harness-fault}`, `DELETE` | attempt 2 |
+| quota-gave-up ⚖ | gw-outcome-strike | issue-42 | `quota`, strike, no stats line | none | 1 | `POST {class: harness-gave-up, subclass: quota}`, `DELETE` | attempt 2 |
+| oom-no-readmit ⚖ | gw-outcome-strike | issue-42 | `oom`, strike, no stats line | unknown | 1 | `POST {class: unknown, subclass: oom}`, `DELETE` | no: the salvage verdict |
+| a strike the gateway did not count ⚖ | gw-outcome-uncounted | issue-42 | `quota`, strike, no stats line | none | 1 | `POST {class: harness-gave-up, subclass: quota}`, `DELETE` | no |
+| key-retry-silent ⚖ | launcher-vars | issue-42 | `budget-403-key`, key retry | none | 1 | `DELETE` | no |
+| budget-residual-silent ⚖ | launcher-vars | issue-42 | `budget-403`, neither | none | 1 | `DELETE` | no |
+| report-fails | gw-error | issue-42 | `harness-death`, strike, no stats line | none | 1 | `POST {class: harness-death}`, `DELETE` | no |
+| not-ended ⚖ | launcher-vars | issue-42 | the ride has not ended | none | 1 | nothing | no |
+| adhoc-stats-clean | gw-outcome-clean | adhoc-1 | no class, `exit_status: clean`; the pod reads `Running` | none | 1 | `POST {class: clean}` | no |
+| adhoc-succeeded | launcher-vars | adhoc-1 | no stats line, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
+| adhoc-succeeded-failed-stats | launcher-vars | adhoc-1 | `unknown`, strike, `exit_status: failed`, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
+| canary-clean | gw-outcome-clean | canary-x | no class, `exit_status: clean` | none | 1 | `POST {class: clean}`, `DELETE` | no |
+| canary-failed | gw-outcome-strike | canary-x | `unknown`, strike, `exit_status: failed` | none | 1 | `POST {class: unknown}`, `DELETE` | no: the ride is untasked |
+| canary-no-stats | launcher-vars | canary-x | no stats line, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
+| canary-key-retry ⚖ | gw-outcome-strike | canary-x | `budget-403-key`, key retry, `error_class: budget-exhausted-key` | none | 1 | `POST {class: unknown, subclass: budget-exhausted-key}`, `DELETE` | no: the ride is untasked |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -148,186 +217,34 @@ Legend: `ride` = the row's condition (`vars.sh`); `body?` = the outcome body sen
 
 </details>
 
-## Old contract
+## What the island does not build
 
-### LAUNCH-OUTCOME-STRIKE-COMMENT
+<a id="launch-outcome-strike-comment"></a>
+<a id="launch-outcome-route-retry"></a>
 
-The old strike store is an issue comment (`REPLAY:strike-line-format`, :3590–3632; posted at
-:3768–3800): a strike posts `AGENT_STRIKE: model=<m> error_class=<c> round=<r> session=<pod>`
-(+ ` match=<line>` for a budget match, + ` provider=<p>` when the router report or the stats name
-one), a key retry posts `KEY-RETRY: …` in the same shape, each followed by the last 15 log lines in
-a `<details>` block. The first line's format is a machine interface: the scan's fleet reader greps
-it. Alongside, every ride with stats or a class posts the router report, tasked or not
-`POST <proxy>/report {session, task, stack, role: worker, round, model, rail, cost_usd, error_class,
-outcome}` (`REPLAY:router-report`, :3711–3748; the pod also gets `AGENT_REPORT_URL`). The report
-carries `Authorization: Bearer ref:<key ref>` exactly when the ride has a key ref: the ride's
-OpenRouter key Secret as `<project>/<secret>` (its per-session `--openrouter-secret`, else
-`<project>-openrouter`). A subscription-rail ride (claude, opencode-go, codex) has none and sends
-no header. Whether finalize struck does not change the header; the ref is the ride's own key.
-
-⚑ gap — both run on gateway rides too: a gateway ride's strike is counted by the gateway
-([LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway)) AND written as a comment AND reported to the old
-router. The redrawn contract is the gateway's outcome as the one store and one typed event per ride
-outcome for observability (ADR-103 (2): machine residue out of timelines); the comment's readers
-(the fleet reader in `coordinator-scan.sh`, the chain walk) move first
-([docs/agents/model-routing.md §The strike ladder](../../../docs/agents/model-routing.md#the-strike-ladder) — "the strike comment remains the store FOR NOW").
-
-**The comment has one emitter and two callers** (`REPLAY:strike-comment-post`). The launcher runs it
-after the classifier. The scan's dead-ride pass runs the same blocks for a ride the launcher did not
-outlive (`REPLAY:dead-ride-record` in `agents/coordinator-scan.sh` → `agents/ride-ended.sh`). That
-pass takes every tasked ride pod whose `agent` container ended non-zero at least
-`RIDE_ENDED_SETTLE_S` (600 s) ago and whose log has no `AGENT_RUN_STATS` line. It runs
-`strike-classifier`, `strike-line-format` and `strike-comment-post`, extracted from the launcher
-between their sentinels, over that pod. The struck model comes from the pod annotation
-`agent.teststuff.net/struck-model`. The pass runs before the pod janitor, only under `--spawn`, and
-only for repos with a fixer. The janitor deletes a Failed ride pod only once its start is 2 h old
-**and** its `agent` container ended `RIDE_ENDED_JANITOR_S` (3600 s) ago. Without the second
-condition, a deadline kill (Failed at start + 4 h) would be deleted before any pass could read it.
-
-When finalize never ran (no stats line), the emitter adds two things:
-
-- **Written once per pod lifetime.** The emitter writes nothing when a comment whose first line is
-  `AGENT_STRIKE:` / `KEY-RETRY:` and names `session=<pod>` was posted at or after the pod's
-  creation. A re-admitted attempt reuses the pod name, which is why the creation time bounds the
-  check. If the comment list cannot be read, nothing is written; the next pass tries again.
-- **The resumable-branch line finalize would have written.** On a `--work-branch` ride it is
-  `**Resumable branch pushed:** \`<work branch>\``. Otherwise, when origin holds exactly one
-  `fix/issue-<N>-*` branch, it is `**Resumable branch pushed:** \`<that branch>\``. Zero or several
-  branches give `(resumable branch **unknown** — finalize never ran, and origin holds <n> \`fix/issue-<N>-*\` branches; this is not a statement that none exists. Check the run log before restarting from base.)` with `<n>` the branch count; an unreadable listing gives `(resumable branch **unknown** — finalize never ran and the branch listing was unreadable; this is not a statement that none exists. Check the run log before restarting from base.)`.
-  Neither says there is nothing to resume.
-
-On the stats path the comment is the same as before, and no extra read is made.
-
-**World:** `launcher-vars` + the proxy seam (`curl` shadowed) for the router-report rows, with
-`TASK=issue-1268` on the tasked ones and `TASK=adhoc-migrate-cert` on the untasked one, and the key
-ref (`<project>/<secret>`) each `ride` cell names. **`died`** for the dead-ride rows: repo `homelab`, pod
-`agent-homelab-issue-3303-r1` (created `2026-11-13T00:10:05Z`, task `issue-3303`, round 1, harness
-`claude`, annotation `agent.teststuff.net/struck-model: claude/sonnet`), pod reason `Failed`, a log
-with no strike signature and no stats line, no comments, and one `fix/issue-3303-wire-quarry`
-branch at origin. Its second pod (`agent-homelab-issue-3290-r2`) ended with exit 0 in `Succeeded`,
-is never read, and is deleted by the janitor in every row. Both pods started on 2026-11-13
-(`00:10:10Z` and `00:02:10Z`), and every pass runs later than that day, so each pod's start is more
-than 2 h old in every row. **`base`** for the launcher-caller rows:
-repo `teststuffstash/test-project`, pod `agent-test-project-issue-42-r2` (created
-`2026-11-13T01:00:00Z`), task `issue-42`, model `openrouter/x`, round 2, an empty comment list, a
-three-line run log.
-
-#### The dead-ride pass
-
-Legend: `agent end` = the `agent` container's terminated state and how long ago it ended,
-measured against the settle window (600 s) and `RIDE_ENDED_JANITOR_S`; `stats?` = an
-`AGENT_RUN_STATS` line in its log; `prior record` = a terminal comment naming `session=<pod>`;
-`branches` = the `fix/issue-3303-*` refs at origin; `record?` = the comment written (`—` = none);
-`dead pod kept?` = whether the janitor leaves the dead pod in place this pass.
-
-| description | world | agent end | stats? | prior record | branches | record? | dead pod kept? |
-|---|---|---|---|---|---|---|---|
-| died-branch-pushed | died | exit 1 `Error`; past 600 s and past `RIDE_ENDED_JANITOR_S` | no | none | one | `AGENT_STRIKE: model=claude/sonnet error_class=unknown round=1 session=agent-homelab-issue-3303-r1` + `**Resumable branch pushed:** \`fix/issue-3303-wire-quarry\`` | no (deleted) |
-| finalized-control | died | exit 1 `Error`; past both | yes | — | — | — (no GitHub read) | no (deleted) |
-| already-recorded ⚖ | died | exit 1 `Error`; past both | no | after the pod's creation | — | — (already written) | no (deleted) |
-| prior-attempt-record ⚖ | died | exit 1 `Error`; past both | no | before the pod's creation; a quoted copy after it | one | `AGENT_STRIKE: model=claude/sonnet error_class=unknown round=1 session=agent-homelab-issue-3303-r1` + `**Resumable branch pushed:** \`fix/issue-3303-wire-quarry\`` | no (deleted) |
-| oom-killed | died | exit 137, `agent` terminated reason `OOMKilled` (pod reason `Failed`); past both | no | none | one | `AGENT_STRIKE: model=claude/sonnet error_class=oom round=1 session=agent-homelab-issue-3303-r1` + `**Resumable branch pushed:** \`fix/issue-3303-wire-quarry\`` | no (deleted) |
-| branch-ambiguous ⚖ | died | exit 1 `Error`; past both | no | none | two | `AGENT_STRIKE: model=claude/sonnet error_class=unknown round=1 session=agent-homelab-issue-3303-r1` + `(resumable branch **unknown** — finalize never ran, and origin holds 2 \`fix/issue-3303-*\` branches; this is not a statement that none exists. Check the run log before restarting from base.)` | no (deleted) |
-| comments-unreadable | died | exit 1 `Error`; past both | no | the read fails | — | — (retried next pass) | no (deleted) |
-| still-settling | died | exit 1 `Error`; less than 600 s ago | — | — | — | — (pod not read) | yes |
-| deadline-kill-recorded-spared | died | exit 1 `Error`, pod reason `DeadlineExceeded`; past 600 s, inside `RIDE_ENDED_JANITOR_S` | no | none | one | `AGENT_STRIKE: model=claude/sonnet error_class=timeout round=1 session=agent-homelab-issue-3303-r1` + `**Resumable branch pushed:** \`fix/issue-3303-wire-quarry\`` | yes |
-
-#### The launcher's caller
-
-Legend: `stats?` = `STATS`; `line` = the strike or key-retry line; `prior record`, `record?` as
-above.
-
-| description | world | stats? | line | prior record | record? |
-|---|---|---|---|---|---|
-| stats-path-unchanged | base | yes | `AGENT_STRIKE: model=openrouter/x error_class=harness-death round=2 session=agent-test-project-issue-42-r2` | not read | that line + the log tail, no resumable line |
-| no-stats-work-branch | base | no (`WORK_BRANCH=fix/issue-42-tighten`) | `AGENT_STRIKE: model=openrouter/x error_class=unknown round=2 session=agent-test-project-issue-42-r2` | none | that line + `**Resumable branch pushed:** \`fix/issue-42-tighten\`` + the log tail |
-| no-stats-key-retry-recorded | base | no | `KEY-RETRY: model=openrouter/x error_class=budget-403-key round=2 session=agent-test-project-issue-42-r2 match=key limit exceeded` | a `KEY-RETRY:` naming this session, posted `2026-11-13T01:20:00Z` (after the pod's creation) | — |
-
-#### The router report's credential
-
-Legend: `ride` = the ride shape; `auth?` = the report's `Authorization` header.
-
-| description | world | ride | auth? |
-|---|---|---|---|
-| router-report-adhoc | launcher-vars | untasked, subscription rail | none |
-| router-report-no-ref | launcher-vars | tasked, subscription rail (no key ref) | none |
-| router-report-session-ref | launcher-vars | tasked, key ref `homelab/homelab-session-1268` | `Bearer ref:homelab/homelab-session-1268` |
-| router-report-strike-by-pod | launcher-vars | tasked, finalize struck, key ref `homelab/homelab-session-1268-pod-struck` | `Bearer ref:homelab/homelab-session-1268-pod-struck` |
-
-<details markdown="1"><summary>Evidence — latest run</summary>
-
---8<-- "LAUNCH-OUTCOME-STRIKE-COMMENT.md"
-
-</details>
-
-### LAUNCH-OUTCOME-ROUTE-RETRY
-
-The old path's same-round retry (`REPLAY:strike-retry`, :3829–3955; Goal #1640 acceptance 4): a
-strike ∧ salvage `none` ∧ the class in the router's serving classes (read from `/router-status`) or
-`turn-cap` ∧ a known provider ∧ that `(model, provider, class)` cell not already retried ∧ fewer than
-2 retries on the task ∧ a chainless stack under `routerMode: authoritative` ⇒ re-run the round with
-`--model`, `--openrouter-secret` and a goose `--harness` stripped, so `/route` picks again. Otherwise
-one line names the failing condition and the doorbell rings as usual. The serving classes come
-from the `/router-status` payload the capacity probe already fetched. A ride that skipped that probe
-has none in hand, and the clause reads `/router-status` itself from the router's in-cluster URL. If
-that read fails too, the set is unknown and the retry does not fire.
-
-⚑ gap — superseded on gateway rides by [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway)'s
-re-admission (the gateway holds the strikes, the launcher holds only the attempt); on a gateway ride
-`AGENT_ROUTER=off`, so this retry never fires there. Deleted with the old path.
-
-**World:** `launcher-vars`. The baseline every row varies from: the launcher's own strike,
-class `timeout`, provider `openrouter`, salvage `none`, the cell not yet retried, 0 retries on the
-task, `/router-status` in hand with serving classes `auth-storm`, `provider-5xx`, `timeout`,
-`tool-loop`, a chainless stack, `routerMode: authoritative`. Each `condition` cell names only what
-differs from that baseline.
-
-#### When the old retry fires
-
-Legend: `condition` = what the row changes from the baseline; `fires?` = re-run with the cell excluded.
-
-| description | world | condition | fires? |
-|---|---|---|---|
-| fires-serving-timeout | launcher-vars | strike `timeout`, provider openrouter, salvage none | yes (attempt 1/2) |
-| fires-by-pod-tool-loop | launcher-vars | finalize struck `tool-loop`, provider from stats | yes |
-| fires-turn-cap | launcher-vars | strike `turn-cap` | yes |
-| fires-probe-fallback | launcher-vars | `/router-status` blank in-process, the in-cluster read answers `timeout` as serving | yes |
-| retry-dispatch-failed | launcher-vars | the re-run exits 1 | yes, then falls through to the doorbell |
-| no-retry-cell-seen | launcher-vars | the cell already retried | no |
-| no-retry-task-cap | launcher-vars | 2 retries on the task | no |
-| no-retry-salvage-pushed | launcher-vars | a salvaged branch pushed | no |
-| no-retry-salvage-resuming | launcher-vars | `--work-branch` set | no |
-| no-retry-salvage-unknown | launcher-vars | salvage undetermined | no |
-| no-retry-nonserving | launcher-vars | `harness-death` | no |
-| no-retry-no-strike | launcher-vars | no strike | no |
-| no-retry-router-unreachable | launcher-vars | `/router-status` blank in-process, the in-cluster read fails | no |
-| no-retry-empty-provider | launcher-vars | no provider known | no (fail-closed line) |
-| no-retry-chained-stack | launcher-vars | a stack with a `workerModel` chain | no |
-| no-retry-shadow-mode | launcher-vars | `routerMode: shadow` | no |
-
-<details markdown="1"><summary>Evidence — latest run</summary>
-
---8<-- "LAUNCH-OUTCOME-ROUTE-RETRY.md"
-
-</details>
+- **The strike comment** (`AGENT_STRIKE:` / `KEY-RETRY:` on the issue). The scan and the ledger read it, and two others write it: the pod's finalize step, and for a ride whose finalize step never ran the scan's dead-ride pass (`agents/ride-ended.sh`), which still runs blocks of the old launcher (#5131). The launcher reports to the gateway only. The contract of that pass is its header and the replay families `dead-ride-record` and `strike-comment-post`. ⚑ gap (2026-12-23, PR #5171 → work #5130): no comment is written when finalize's own was refused, when the `agent` container ended with exit 0 and no stats line, or when the pod is gone or has no terminated `agent` container before the pass reads it.
+- **The router report** (`POST /report`) and **the same-round retry through `/route`**. Both serve the old proxy and go with it (#4822).
 
 ## Signals
 
 ### LAUNCH-OUTCOME-DOORBELL
 
-Every tasked ride's end that the launcher sees rings its stack's doorbell — `POST
-<AGENT_LOOP_WEBHOOK>/coordinate` with `{repo, unit: "-"}`, plus `stack` and `loop_ns:
-<stack>-agents` for a graduated stack — so the scan's next pass runs now instead of on its schedule
-(`REPLAY:doorbell-ring`, :3961–3985). Best-effort: a failed ring is silent, and the
-[switchboard](../../../docs/glossary.md) routes a repo-only ring to its stack. A ride that
-re-admits or retries exits before the ring; the re-entered launcher rings at its own end.
+When a tasked ride has ended, its launcher rings its stack's doorbell once: `POST <base>/coordinate` with a JSON body and `Content-Type: application/json`, where `<base>` is `AGENT_LOOP_WEBHOOK`, by default `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000`. The scan's next pass then runs now instead of on its schedule. The body is `{"repo": <repo>, "unit": "-"}`; for a repo of a graduated stack it also holds `"stack": <stack>` and `"loop_ns": "<stack>-agents"`. `unit` is always sent, because the Sensor reads the key. The [switchboard](../../../docs/glossary.md) routes a ring that names only a repo. The ring has 5 s; a failed one prints nothing and changes nothing (unverified, no row). A launch that runs itself again does not ring: the run it started does, at its own end.
 
-**World:** `launcher-vars`, webhook `http://doorbell.test/coordinate`.
+**World:** `stack-platform` for its own repos; `launcher-vars` for a row that states its stack. `AGENT_LOOP_WEBHOOK` is `http://doorbell.test` unless the row says it is unset.
 
-| description | world | stack_row | body? |
-|---|---|---|---|
-| no-retry-cell-seen | launcher-vars | not graduated | `{"repo":"test-project","unit":"-"}` |
-| a graduated stack | launcher-vars | `graduated: true`, stack `oracle` | `{"repo":…,"stack":"oracle","loop_ns":"oracle-agents","unit":"-"}` |
+#### Who is rung, and with what
+
+Legend: `ride` = the task key, and what the row adds; `stack` = the stack row of the repo (`the world` = the world's row); `rung?` = the address, or `no`; `body?` = the JSON body as a value, key order aside.
+
+| description | world | ride | repo | stack | rung? | body? |
+|---|---|---|---|---|---|---|
+| a graduated stack | stack-platform | issue-42 | homelab | the world | `http://doorbell.test/coordinate` | `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` |
+| a stack that is not graduated | launcher-vars | issue-42 | idp-system | `idp`, not graduated | `http://doorbell.test/coordinate` | `{"repo":"idp-system","unit":"-"}` |
+| a repo of no stack | launcher-vars | pr-7 | test-project | none | `http://doorbell.test/coordinate` | `{"repo":"test-project","unit":"-"}` |
+| the default address | stack-platform | issue-42, `AGENT_LOOP_WEBHOOK` unset | homelab | the world | `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/coordinate` | `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` |
+| an untasked ride rings nobody | stack-platform | adhoc-1 | homelab | the world | no | — |
+| a launch that runs itself again | stack-platform | issue-42 at attempt 1, which runs itself again at attempt 2 | homelab | the world | no | — |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -337,20 +254,24 @@ re-admits or retries exits before the ring; the re-entered launcher rings at its
 
 ### LAUNCH-OUTCOME-PHASES
 
-The launcher publishes the two phases it owns as they close, so a degraded node cache or a slow
-dispatch is measurable after the fact: `agent_run_phase_seconds{phase="dispatch-gates"}` (argv to
-the pod create) and `{phase="pod-spinup"}` (create to Ready), pushed as one gauge family to
-`<pushgateway>/metrics/job/agent_run_phase/project/<repo>/issue/<n>/round/<r>/role/worker` on each
-close (`REPLAY:run-phase-metric`, :172–208). The list ends at pod-Ready by design: a phase the launcher
-could close only if it outlived the ride would be missing on most rides (the precondition above);
-the in-pod breakdown is finalize's. An unknown phase name pushes nothing; an unreachable Pushgateway
-warns once and never affects the ride.
+The launcher times the two phases it owns and publishes each as it closes: `dispatch-gates`, from the launcher's start to the pod create, and `pod-spinup`, from there to the pod's Ready. Closing a phase records the whole seconds since the last close (or the start) and sends one `POST` of the gauge family `agent_run_phase_seconds` to `<pushgateway>/metrics/job/agent_run_phase/project/<repo>/issue/<n>/round/<r>/role/worker`, where `<n>` is the task key without a leading `issue-`. Each push holds every phase closed so far, one sample `agent_run_phase_seconds{phase="<phase>"} <seconds>` each, because a push replaces the family in its group. The list ends at Ready: a later phase would be missing on every ride the launcher does not outlive, and the pod's finalize step publishes the inside of the ride.
 
-**World:** `launcher-vars`, five launcher processes dispatching `openrouter-operator#42` round 2.
+Nothing is pushed when `AGENT_PUSHGATEWAY_URL` is set and empty. ⚖ Nothing is pushed for an untasked ride: its key is its start time, so each would leave a group of its own. The clock moves on all the same. An unknown phase name prints one line, pushes nothing and leaves the clock. A push that fails within its 5 s prints one warning per launcher and changes nothing about the ride.
 
-| description | world | phases_closed | pushes? |
-|---|---|---|---|
-| run-phase-metric | launcher-vars | dispatch-gates, pod-spinup | one push per close, the family re-pushed whole |
+**World:** `launcher-vars`: repo `openrouter-operator`, round 2, the launcher started at 0 s, the Pushgateway `http://pushgateway.test`.
+
+#### What each close publishes
+
+Legend: `task` = the task key; `gateway` = what the Pushgateway does (`off` = `AGENT_PUSHGATEWAY_URL` is empty); `closes` = the phases closed and when, on the launcher's clock; `group?` = the `issue/…` part of the address (`—` = no push); `pushes?` = the samples of each push, `phase seconds`, pushes separated by ` / `; `lines?` = how many warning lines are printed.
+
+| description | world | task | gateway | closes | group? | pushes? | lines? |
+|---|---|---|---|---|---|---|---|
+| run-phase-metric | launcher-vars | issue-42 | answers | dispatch-gates at 7 s, pod-spinup at 41 s | issue/42 | dispatch-gates 7 / dispatch-gates 7, pod-spinup 34 | 0 |
+| a pull request task keeps its prefix | launcher-vars | pr-12 | answers | dispatch-gates at 7 s | issue/pr-12 | dispatch-gates 7 | 0 |
+| an unknown phase leaves the clock | launcher-vars | issue-42 | answers | ride at 3 s, dispatch-gates at 7 s | issue/42 | dispatch-gates 7 | 1 |
+| an untasked ride publishes nothing ⚖ | launcher-vars | adhoc-1 | answers | dispatch-gates at 7 s, pod-spinup at 41 s | — | none | 0 |
+| no Pushgateway | launcher-vars | issue-42 | off | dispatch-gates at 7 s, pod-spinup at 41 s | — | none | 0 |
+| a refused push warns once | launcher-vars | issue-42 | refuses | dispatch-gates at 9 s, pod-spinup at 11 s | issue/42 | dispatch-gates 9 / dispatch-gates 9, pod-spinup 2 | 1 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

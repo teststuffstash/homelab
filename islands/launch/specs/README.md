@@ -59,8 +59,7 @@ What this island adds, by rule:
   the requirement that rests on it, read from the recorded worlds' provenance or "verify during
   implementation".
 - **Rule 10 (incompleteness):** the old self-routing contract — `/route`, `/router-status`,
-  `/opencode-limit`, `/anthropic-limit`, `/report`, the model literals, the strike comments as a
-  store — is a `⚑ gap` row on the requirement that replaces it, with counts from the code.
+  `/opencode-limit`, `/anthropic-limit`, `/report`, the model literals — is a `⚑ gap` row on the requirement that replaces it, with counts from the code.
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a recorded GitHub
   state, a launcher-variable state, or the gateway seam's reply.
 - **Supplier contract:** the gateway's pages are cited by ID
@@ -130,9 +129,6 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-CARD-SPECS-PROCESS](context.md#launch-card-specs-process) | context | the pinned spec process is mounted when the footprint reaches the claim's specs roots |
 | [LAUNCH-OUTCOME-CLASSIFY](outcome.md#launch-outcome-classify) | outcome | how a ride's end becomes one class |
 | [LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway) | outcome | the class reported to the gateway before release; the re-admission at the same round |
-| [LAUNCH-OUTCOME-STRIKE-COMMENT](outcome.md#launch-outcome-strike-comment) | outcome | `AGENT_STRIKE:` / `KEY-RETRY:` · ⚑ gap: a comment grammar as a store |
-| [LAUNCH-OUTCOME-ROUTE-RETRY](outcome.md#launch-outcome-route-retry) | outcome | the old same-round retry · ⚑ gap: `/route` + `/router-status` |
 | [LAUNCH-OUTCOME-DOORBELL](outcome.md#launch-outcome-doorbell) | outcome | a tasked ride's end rings its stack's doorbell |
 | [LAUNCH-OUTCOME-PHASES](outcome.md#launch-outcome-phases) | outcome | `agent_run_phase_seconds{phase}` — the two phases the launcher owns |
 | [LAUNCH-BUDGET-ESTIMATE](budget.md#launch-budget-estimate) | budget | the estimate and the tier |
-| [LAUNCH-BUDGET-CR](budget.md#launch-budget-cr) | budget | the ephemeral key CR · ⚑ gap: the gateway holds the credential |
