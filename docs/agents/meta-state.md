@@ -24,7 +24,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
-  one-off reset by 12-24 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch, and any
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 since 12-23 09:02Z, #5003, until #5005 merges: ONLY when the operator says the reset is used), and any
   tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
@@ -91,7 +91,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
 - **⚑ PICKUP (2026-12-23 11:00Z — scan island drive, handed to a fresh `/island-drive scan`; log
-  `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).** The platform stack's scan is LIVE since #4997 (07:32Z), ~25
+  `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).** The scan of [the platform stack](../glossary.md) is LIVE since #4997 (07:32Z), ~25
   runs, all exit 0; it spawned, held, and ran a conflict round by itself. **Watch until 12-24T07:33Z**:
   `ScanIslandMemberErred{member="scan"}` and `scan_island_member_*{member="scan"}`. **Revert**: `SCAN_ISLAND_FALLBACK` to
   `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. When it closes
