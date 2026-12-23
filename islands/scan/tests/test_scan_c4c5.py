@@ -203,13 +203,14 @@ def goal_child(updated_s: int) -> World:
 
 
 def add_terminal(w: World, cell: str) -> None:
-    """`S(<b>)`, `S` and `R`, each a comment after the recorded ones, in the order the cell gives them."""
+    """`S(<b>)`, `S` and `R`, each a comment by an App after the recorded ones, in the order the cell gives them; `by a user` after one makes its author a user."""
+    users = {i for i, piece in enumerate(re.split(r", then ", cell)) if piece.endswith(" by a user")}
     for k, t in enumerate(ticks(cell)):
         text = "AGENT_REPORT: x" if t == "R" else "AGENT_STRIKE: x"
         if t.startswith("S(") or t == "S":
             if t.startswith("S("):
                 text += f"\n\n**Resumable branch pushed:** `{t[2:-1]}` — the next round can resume"
-        w.add(COMMENTS, (), copy_of=0, changes={("body",): text, ("created_at",): f"2026-12-01T00:00:0{k}Z"})
+        w.add(COMMENTS, (), copy_of=0, changes={("body",): text, ("created_at",): f"2026-12-01T00:00:0{k}Z", ("user", "type"): "User" if k in users else "Bot", ("user", "login"): "someone" if k in users else "homelab-agents-1234[bot]"})
 
 
 def decode_merged(w: World, cell: str) -> None:

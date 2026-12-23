@@ -41,7 +41,7 @@ def owns(issue, snapshot, facts) -> bool:
 PERSIST_S = 900  # C4C5_PERSIST_S
 BRANCH_NAME = re.compile(r"[A-Za-z0-9._/=-]+")
 RESUMABLE = re.compile(r"(?m)^[ \t]*(?:\*\*)?Resumable branch pushed:(?:\*\*)?[ \t]*`?([^\s`]+)`?")
-COMMENTS_SHAPE = [{"body": Nullable(str), "created_at": str}]
+COMMENTS_SHAPE = [{"body": Nullable(str), "created_at": str, "user": Nullable({"type": str})}]
 REFS_SHAPE = [{"ref": str}]
 COMPARE_SHAPE = {"ahead_by": int}
 ISSUE_SHAPE: dict = {}  # `parent_issue_url` is optional: absent or null is no parent
@@ -91,7 +91,7 @@ class Goal:
 
     def newest_terminal(self, n: int) -> str | None:
         comments = self.read("comments", f"issues/{n}/comments?per_page=100", COMMENTS_SHAPE)
-        terminal = [c for c in comments if (c["body"] or "").startswith(("AGENT_STRIKE:", "AGENT_REPORT:"))]
+        terminal = [c for c in comments if (c["body"] or "").startswith(("AGENT_STRIKE:", "AGENT_REPORT:")) and c["user"] is not None and c["user"]["type"] == "Bot"]
         if not terminal:
             return None
         last = terminal[0]
