@@ -118,5 +118,37 @@
     "new": "[\"refused\", \"{\\\"platform/checkpoint.json\\\": {\\\"bundle_id\\\": \\\"1111111111111111111111111111111111111111111111111111111111111111\\\", \\\"covered_at\\\": \\\"2026-09-14T05:00:00Z\\\", \\\"report_pr\\\": \\\"https://github.com/teststuffstash/homelab/pull/0\\\", \\\"run_id\\\": \\\"r1\\\", \\\"until\\\": \\\"2026-10-05T00:00:00Z\\\"}}\"]",
     "ruling": "spec",
     "why": "The page rules that a bundle whose `until` is before the held checkpoint's `until` is refused before anything is written, the publication included (specs/pipeline.md RETRO-PUBLISH-CHECKPOINT). The old member writes `publication.json` and then refuses to move the checkpoint backwards, leaving a publication the run never completed."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "a later publication adds a finding and an occurrence",
+    "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 2, 1; work open, open; defects none; reads 2",
+    "new": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 2, 1; work open, open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says each distinct URL is read from GitHub once per run and every finding that names it gets that answer (specs/reconcile.md RETRO-RECONCILE-RUN). The old command reads once per finding and URL (agents/retro_findings.py reconcile), so a URL two findings name is read twice."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "a held finding no publication names is kept",
+    "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 2",
+    "new": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says each distinct URL is read from GitHub once per run and every finding that names it gets that answer (specs/reconcile.md RETRO-RECONCILE-RUN). The old command reads once per finding and URL (agents/retro_findings.py reconcile), so a URL two findings name is read twice."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "⚖ a URL two findings name is read once",
+    "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 2",
+    "new": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says each distinct URL is read from GitHub once per run and every finding that names it gets that answer (specs/reconcile.md RETRO-RECONCILE-RUN). The old command reads once per finding and URL (agents/retro_findings.py reconcile), so a URL two findings name is read twice."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "⚖ a decision the seat removed is gone",
+    "old": "exit 0; written True; findings a; dispositions verified; occurrences 1; work open; defects none; reads 1",
+    "new": "exit 0; written True; findings a; dispositions insufficient_evidence; occurrences 1; work open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says decisions.json is the one place a decision is read from, so a finding whose held decision decisions.json no longer holds gets {} (specs/reconcile.md RETRO-RECONCILE-RUN). The old command keeps the decision the finding held (agents/retro_findings.py reconcile: decisions.get(id, finding.get('decision', {}))), so a decision the seat removes stays in force."
   }
 ]
