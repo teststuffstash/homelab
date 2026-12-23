@@ -95,8 +95,12 @@ A pull request's red that is its base's, not its own: the newest `ci` check run 
 
 ## entry point
 
-A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)).
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)). `member.sh` (the shared glue) and `shadow.sh` (the shadow run) are not entry points.
 
 ## erred
 
 A run whose exit code is outside its member's contract: the major handoff anything but 0, 3, 4 or 5; the dispatch anything but 0 or 3; every other member anything but 0 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
+
+## shadow run
+
+One run of `islands/scan/bin/shadow.sh`: the island's pass and the old member's report mode on the same live board, behind a guard that refuses every write, compared item by item ([SCAN-SWITCH-SHADOW](switch-over.md#scan-switch-shadow)).
