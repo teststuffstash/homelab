@@ -1,0 +1,5 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+fu042-guard-a	spec	LAUNCH-PREFLIGHT-DUPLICATE ⚖ "The open PRs are one REST list": the old launcher's call carries a `--jq` filter that is its link predicate; the island reads the list whole and links by `strongly_links`	^-CALL gh pr list --repo teststuffstash/homelab --state open --json number,body,headRefName --jq 
+fu042-guard-a	spec	LAUNCH-PREFLIGHT-DUPLICATE ⚖ "The open PRs are one REST list": the adapter's call is the old one without its `--jq` (the fixture records no answer for the island's own REST call), so the comparison does not show the island's call	^\+CALL gh pr list --repo teststuffstash/homelab --state open --json number,body,headRefName$

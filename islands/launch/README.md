@@ -122,7 +122,12 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   comparison between the old launcher's `REPLAY:image-volumes` clause and `image_volumes.py` with the image-volume
   lines of `card_facts.py`, every difference ruled in `tests/compare/image-volumes-resolve.rulings.tsv` and
   `tests/compare/image-volumes-absent.rulings.tsv` (the adapter asks the fixture's `iv_probe` stub, so the comparison
-  does not show how the island asks the registry);
+  does not show how the island asks the registry), and
+  the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
+  between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
+  every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
+  old launcher's `--jq` tail of the `gh pr list` call, which the adapter does not make, and the pod read's `project`
+  label, the fixture's `PROJECT` against the namespace);
   no other family runs, nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
