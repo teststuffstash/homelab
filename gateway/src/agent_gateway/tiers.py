@@ -11,8 +11,8 @@ fractions of the rail's top score, the cap, the cost terms — are the policy's 
 
 - `join_aa_id`: a policy id → its AA id, by RULE: the part after the vendor `/` with `-N-N` ↔
   `-N.N` version normalisation, a `:variant` suffix dropped, the vendor kept when the id carries
-  one; a `claude/<alias>` joins the NEWEST `anthropic/claude-<alias>-<version>` row. No match, or
-  more than one, = unbenched.
+  one; a `claude/<alias>` joins the NEWEST `anthropic/claude-<alias>-<version>` row (`build_snapshot(held=…)`
+  passes a held version over). No match, or more than one, = unbenched.
 - `parse_manual` / `build_snapshot(manual=…)`: the MANUAL benchmark rows (operator ruling
   2026-11-11) — a hand-entered file (`GATEWAY_BENCHMARKS_MANUAL`) for a model the feed has not
   caught up with. A manual row scores ONLY an id the feed does not carry: the moment the feed has
@@ -247,7 +247,7 @@ def _iso(ts: float) -> str:
 
 def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: dict, anthropic_aliases: list[str],
                    snapshot_at: str, codex_candidates: list[str] = (), manual: dict | None = None,
-                   list_prices: dict | None = None) -> dict:
+                   list_prices: dict | None = None, held: Iterable[str] = (), axes: Iterable[str] = ()) -> dict:
     """The candidate rows the derivation runs over, from the store's evidence (`tierview` hands in the
     benched rows as capability rows and the two catalog views; each row is `$defs.candidate_row`). Candidates: the Go catalog's listed models with a monthly limit
     under the deployed plan (`opencode-go/<id>`) minus any model a subscription rail already serves
@@ -265,7 +265,12 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
     `manual` is the manual benchmark file's document (`parse_manual`; None = no file): its rows
     whose id the feed does NOT carry join like any AA row and score the candidate — the snapshot
     row then carries `score_source`, `score_source_url`, `score_read_at`; a row whose id the feed
-    carries is `retired` (the feed's scores stand). `sources.capability.manual` names both sets."""
+    carries is `retired` (the feed's scores stand). `sources.capability.manual` names both sets.
+
+    `held` = the exact ids of the Claude versions held (GW-MODEL-REFUSAL), `axes` = the score axes the derivation
+    runs on (GW-MODEL-TIERS §The id join — a held version): an anthropic alias is scored and priced as the newest
+    version of its family that is not held, when that row has a value on every axis and a list price; else, and
+    when every version is held, as its newest version."""
     aa = {row[0]: row for row in capability if row[1] == AA_SOURCE}
     by_hand = parse_manual(manual) if manual is not None else {}
     retired = sorted(i for i in by_hand if i in aa)
@@ -273,9 +278,9 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
     used: set[str] = set()
     rails: dict[str, dict[str, dict]] = {"anthropic": {}, "opencode": {}, "openrouter": {}, "codex": {}}
 
-    def row(pid: str, *, out_price=None, in_price=None, limit=None, provider=None, basis=None, rides=None,
+    def row(pid: str, *, aa_id: str | None = None, out_price=None, in_price=None, limit=None, provider=None, basis=None, rides=None,
             harness: str | None = None) -> dict:
-        aa_id = join_aa_id(pid, [*aa, *hand])
+        aa_id = aa_id or join_aa_id(pid, [*aa, *hand])
         bench = aa.get(aa_id) if aa_id else None
         by = hand.get(aa_id) if aa_id else None
         scores = [by[axis] for axis in SCORES] if by else list(bench[2:5]) if bench else [None, None, None]
@@ -289,20 +294,36 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
             out |= {"score_source": MANUAL_SOURCE, "score_source_url": by["source_url"], "score_read_at": by["read_at"]}
         return out
 
-    def subscription(pid: str, harness: str) -> dict:
-        r = row(pid, harness=harness)
+    def subscription(pid: str, harness: str, aa_id: str | None = None) -> dict:
+        r = row(pid, aa_id=aa_id, harness=harness)
         if (p := list_price(r["aa_id"], list_prices)) is not None:
             r |= {"out_price": p["out"], "in_price": p["in"], "price_basis": "list"}
         return r
 
+    held_ids, run_axes = set(held), tuple(axes)
+    newest_rows: list[str] = []  # the newest version's row of each alias: a Go twin of it is no Go candidate, held or not
+
+    def alias_row(pid: str) -> dict:
+        newest = join_aa_id(pid, [*aa, *hand])
+        if newest:
+            newest_rows.append(newest)
+        r = subscription(pid, DIALECT_HARNESS["anthropic"])
+        from .versions import versions_of  # versions imports this module: bound at the call
+        dispatched = next((aa_id for exact, aa_id in versions_of(pid[len(ALIAS_PREFIX):], [*aa, *hand]) if exact not in held_ids), None)
+        if dispatched is None or dispatched == newest:
+            return r
+        c = subscription(pid, DIALECT_HARNESS["anthropic"], aa_id=dispatched)
+        # ⚖ one row serves the family: every axis the derivation runs on, and a list price, or the newest version's row stands
+        return c if c["out_price"] is not None and all(isinstance(c.get(a), (int, float)) for a in run_axes) else r
+
     for alias in anthropic_aliases:
-        rails["anthropic"][alias] = subscription(alias, DIALECT_HARNESS["anthropic"])
+        rails["anthropic"][alias] = alias_row(alias)
     for pid in codex_candidates:
         if not pid.startswith(RAIL_PREFIX["codex"]):
             raise ValueError(f"codex candidate {pid!r} is not spelled codex/<id>")
         rails["codex"][pid] = subscription(pid, DIALECT_HARNESS["responses"])
     pricing = (go_catalog.get("pricing") or {}).get("models") or {}
-    subscription_aa = [r["aa_id"] for rail in SUBSCRIPTION_RAILS for r in rails[rail].values() if r["aa_id"]]
+    subscription_aa = [r["aa_id"] for rail in SUBSCRIPTION_RAILS for r in rails[rail].values() if r["aa_id"]] + newest_rows
     for mid, m in sorted(go_catalog["models"].items()):
         if m.get("listed") and m.get("monthly_limit_usd") is not None:
             if any(same_model(RAIL_PREFIX["opencode"] + mid, aa) for aa in subscription_aa):

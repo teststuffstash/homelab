@@ -54,7 +54,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   live_pod TEXT,
   live_pod_uid TEXT,
   release_reason TEXT,
-  canary_provider TEXT
+  canary_provider TEXT,
+  version TEXT,
+  version_ran TEXT,
+  refused_at REAL,
+  refused_ok INTEGER
 );
 CREATE INDEX IF NOT EXISTS sessions_active ON sessions (rail, released_at, expires_at);
 CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task);
@@ -154,6 +158,15 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS held_versions (
+  version TEXT PRIMARY KEY,
+  cli_version TEXT,
+  since REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cli_seen (
+  cli_version TEXT PRIMARY KEY,
+  seen_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS capacity_marks (
   kind TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -238,7 +251,11 @@ _ADDED_COLUMNS = {
                  "bind_serviceaccount": "TEXT", "bind_pod": "TEXT", "env_delivered_at": "REAL",
                  "caller": "TEXT", "requests_incomplete": _COUNTER, "attempt": "INTEGER NOT NULL DEFAULT 1",
                  "live_namespace": "TEXT", "live_pod": "TEXT", "live_pod_uid": "TEXT", "release_reason": "TEXT",
-                 "canary_provider": "TEXT"},  # GW-CATALOG-OR: the cell a canary session is pinned to (NULL = not a canary)
+                 "canary_provider": "TEXT",  # GW-CATALOG-OR: the cell a canary session is pinned to (NULL = not a canary)
+                 "version": "TEXT",  # GW-MODEL-VERSION: the exact id the session was dispatched on (NULL = none known)
+                 "version_ran": "TEXT",  # GW-MODEL-VERSION: the version the family's first 2xx request named (NULL = none yet)
+                 "refused_at": "REAL",  # GW-MODEL-REFUSAL: when the vendor answered 404 on the dispatched version (NULL = never)
+                 "refused_ok": "INTEGER"},  # GW-MODEL-REFUSAL: 1 = the family got a 2xx after that 404
     "requests": {"tokens_cache_read": _COUNTER, "tokens_cache_write": _COUNTER, "incomplete": "TEXT",
                  "provider": "TEXT NOT NULL DEFAULT ''",  # GW-RAIL-OPENROUTER: the serving provider's slug ('' = none named)
                  "ended": "TEXT"},  # GW-RAIL-CODEX: how a codex request ended (`completed`, `failed`, `incomplete`, …); NULL = not recorded
@@ -300,7 +317,7 @@ _SESSION_COLS = (
     "created_at", "expires_at", "released_at", "requests", "tokens_in", "tokens_out",
     "tokens_cache_read", "tokens_cache_write", "bind_namespace", "bind_serviceaccount", "bind_pod",
     "env_delivered_at", "caller", "requests_incomplete", "attempt", "live_namespace", "live_pod", "live_pod_uid",
-    "release_reason", "canary_provider",
+    "release_reason", "canary_provider", "version", "version_ran", "refused_at", "refused_ok",
 )
 
 
@@ -339,6 +356,10 @@ class Session:
     live_pod_uid: str | None = None
     release_reason: str | None = None  # released (DELETE) | superseded | pod-gone; NULL = not released
     canary_provider: str | None = None  # GW-CATALOG-OR: the (model, provider) cell this canary session is pinned to
+    version: str | None = None  # GW-MODEL-VERSION: the exact model id the session was dispatched on (the anthropic rail)
+    version_ran: str | None = None  # GW-MODEL-VERSION: the version its family's first 2xx request named
+    refused_at: float | None = None  # GW-MODEL-REFUSAL: when the dispatched version was answered 404
+    refused_ok: int | None = None  # GW-MODEL-REFUSAL: 1 = the family got a 2xx after that 404
 
     @property
     def bound(self) -> bool:
@@ -716,6 +737,63 @@ class Store:
                 return None
             self._insert_session(fields)
         return self.get_session(fields["id"])
+
+    def set_version_ran(self, session_id: str, ran: str) -> None:
+        """GW-MODEL-VERSION: keep the version the session's first judged request named; a later request never replaces it."""
+        with self._lock:
+            self._x("UPDATE sessions SET version_ran = ? WHERE id = ? AND version_ran IS NULL", (ran, session_id))
+
+    # -- GW-MODEL-REFUSAL: the held versions, the Claude Code versions seen, and a ride's refusal --------------------
+    def hold_version(self, version: str, cli_version: str | None, since: float) -> None:
+        """Hold `version` (the first hold stands: a second 404 never moves its time)."""
+        with self._lock:
+            self._x("INSERT INTO held_versions (version, cli_version, since) VALUES (?,?,?) ON CONFLICT(version) DO NOTHING",
+                    (version, cli_version, since))
+
+    def unhold_version(self, version: str) -> None:
+        with self._lock:
+            self._x("DELETE FROM held_versions WHERE version = ?", (version,))
+
+    def held_versions(self) -> dict[str, dict]:
+        """{version: {cli_version, since}} of every stored hold."""
+        with self._lock:
+            rows = self._x("SELECT version, cli_version, since FROM held_versions").fetchall()
+        return {r[0]: {"cli_version": r[1], "since": float(r[2])} for r in rows}
+
+    def cli_seen_set(self, cli_version: str, at: float) -> None:
+        """The last request seen from a Claude Code version; an older time never replaces a newer one."""
+        with self._lock:
+            self._x("INSERT INTO cli_seen (cli_version, seen_at) VALUES (?,?) ON CONFLICT(cli_version) DO UPDATE SET"
+                    " seen_at = excluded.seen_at WHERE excluded.seen_at >= cli_seen.seen_at", (cli_version, at))
+
+    def cli_seen(self) -> dict[str, float]:
+        with self._lock:
+            rows = self._x("SELECT cli_version, seen_at FROM cli_seen").fetchall()
+        return {r[0]: float(r[1]) for r in rows}
+
+    def set_refused(self, session_id: str, at: float) -> None:
+        with self._lock:
+            self._x("UPDATE sessions SET refused_at = ? WHERE id = ? AND refused_at IS NULL", (at, session_id))
+
+    def set_refused_ok(self, session_id: str) -> None:
+        """A 2xx on the family after the refusal (a 2xx before it counts for nothing)."""
+        with self._lock:
+            self._x("UPDATE sessions SET refused_ok = 1 WHERE id = ? AND refused_at IS NOT NULL", (session_id,))
+
+    def session_refused(self, session_id: str) -> bool:
+        """Whether the session's dispatched version was answered 404 and its family got no 2xx after that."""
+        with self._lock:
+            row = self._x("SELECT 1 FROM sessions WHERE id = ? AND refused_at IS NOT NULL AND refused_ok IS NULL", (session_id,)).fetchone()
+        return row is not None
+
+    def version_runs(self) -> list[tuple[str | None, str, str, str, str]]:
+        """GW-MODEL-VERSION: (caller, role, model, version, version_ran) of every anthropic session dispatched on an exact
+        version whose first judged request is on file, oldest first."""
+        with self._lock:
+            rows = self._x("SELECT caller, role, model, version, version_ran FROM sessions"
+                           " WHERE rail = 'anthropic' AND version IS NOT NULL AND version_ran IS NOT NULL"
+                           " ORDER BY created_at, id").fetchall()
+        return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
 
     def get_session(self, session_id: str) -> Session | None:
         with self._lock:

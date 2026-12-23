@@ -184,6 +184,43 @@ async def test_derivation_at_a_refresh(gw, app, policy, clock, store_before, ref
             store_before={"actual": store_before}, refresh={"actual": refresh}, rail={"actual": rail})
 
 
+HELD_ROWS = [
+    pytest.param("none", "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD", "none",
+                 id="nothing held: the newest version places the family"),
+    pytest.param("claude-fxd-1-0", "heavy FXC · standard FXD, FXC · light FXB, FXD, FXC", "none",
+                 id="the newest version held: the older score moves the family, here off heavy ⚖"),
+]
+
+
+@pytest.mark.parametrize(("held", "expected_lists", "expected_unscored"), HELD_ROWS, ids=[p.id for p in HELD_ROWS])
+async def test_derivation_with_a_held_version(gw, app, policy, clock, held, expected_lists, expected_unscored):
+    world(note=f"{WORLD}; a hand-written openrouter view with claude-fxd-0.9")
+    td = app.state.tier_derivation
+    with given(f"policy rails.anthropic.models naming four aliases · held = {held}"):
+        _walk(policy, "openrouter")
+        _walk(policy, "anthropic")
+        td.list_prices = lambda: {"anthropic": {**HAND_LIST_PRICES["anthropic"], "claude-fxd-0-9": {"in": 0.5, "out": 2.5}}}
+        if held != "none":
+            app.state.sessions.store.hold_version(held, "2.1.347", clock())
+        clock.advance(21600)
+
+        def view() -> dict:
+            v = hand_view(at=clock())
+            v["benchmarks"]["anthropic/claude-fxd-0.9"] = {"intelligence": 50, "coding": None, "agentic": None,
+                                                           "coding_agent": None, "coding_agent_name": None}
+            return v
+        td.or_view = view
+    with when("the OpenRouter leg's good refresh at T0 + 21600 s fires its hook"):
+        app.state.orcatalog.on_refresh()
+    v = await tiers_view(gw)
+    r = v["rails"]["anthropic"]
+    attach_json("GET /catalog/tiers", v)
+    verdict(f"lists = {expected_lists} · unscored = {expected_unscored}",
+            expected_lists={"expected": expected_lists, "actual": _lists(r)},
+            expected_unscored={"expected": expected_unscored, "actual": _abbr(r["unscored"])},
+            held={"actual": held})
+
+
 # ── An axis a role names ─────────────────────────────────────────────────────────────────────
 AXIS_ROWS = [
     pytest.param("policy rails.anthropic.models naming four aliases", "ok",
