@@ -105,7 +105,10 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   family as a comparison (`tests/compare/`) between `agents/gateway-admit.sh` and that component,
   every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`, and the `argv-max-turns`
   family as a comparison between the old launcher's `REPLAY:argv-parse` clause and `argv.py`, every difference
-  ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal), and the nine
+  ruled in `tests/compare/argv-max-turns.rulings.tsv` (none today: its four rows are equal), and the
+  `preflight-malformed-block` and `base-arm-authoring` families as a comparison between the old launcher's
+  `REPLAY:preflight-body-parser` and `REPLAY:base-declared-read` clauses and `base_read.py`, every difference
+  ruled in `tests/compare/preflight-malformed-block.rulings.tsv` and `tests/compare/base-arm-authoring.rulings.tsv`, and the nine
   `env-card-*` fixtures (`env-card-ground-rules`, `-issue-context-gate`, `-machine-markers`, `-docker-buildkit`,
   `-context-repos`, `-mcp-present`) as a comparison between the old launcher's `REPLAY:render_env_card` clause and
   `card.py` over `card_facts.py` and `ground_rules.py`, every difference ruled in the family's
