@@ -49,8 +49,7 @@ answer with `devbox run wire-quarry -- cut <source> --path <a.b.c> --out tests/f
 ([GW-WIRE-QUARRY](../endpoints/wire.md#gw-wire-quarry)). The sidecar it writes beside the fixture
 (`<name>.provenance.json`: source, class, url, sha256, fetched_at, path) is committed with it. A shape no source
 has recorded is not written: a missing record is the finding (the tool exits `4`), and the fixture waits for the
-gateway to record it. The fixtures cut by hand before the tool have no sidecar (the gap in the
-[index](../README.md#index)); they are not re-cut here.
+gateway to record it. A fixture with no sidecar has a line in `scripts/fixture-provenance-baseline.json` — `world` for a file that is the gateway's own and no vendor shape (the policy and declarations worlds above), `gap` for a vendor shape with no sidecar (the gap in the [index](../README.md#index), #5091) — and `wire-quarry.py lint` refuses any other ([GW-WIRE-QUARRY](../endpoints/wire.md#gw-wire-quarry)).
 
 Recorded fixtures cut with the tool: `tests/fixtures/codex-catalog/models.json` is the `models` list of the
 `codex-models` record (wire source `codex-models`, class `account`: the sanitised structure the door serves, the
@@ -280,3 +279,7 @@ unlabeled Secret, or a transient fault (5xx / unreachable) — the three verdict
 [GW-CRED-RESOLVE](../endpoints/sessions.md#gw-cred-resolve). Values in fixtures are
 obviously-fake strings that still match the redaction patterns (`sk-ant-oat-FAKE…`,
 `sk-or-v1-FAKE…`) so [GW-REDACT](../endpoints/sessions.md#gw-redact) rows have something to catch.
+
+## The git broker's Secrets and callers
+
+`git-broker` ([git-broker.json](git-broker.json)) is not a policy: it is what the kube API answers the [git broker](../glossary.md#git-broker). In namespace `agent-coordinator` it holds `agent-git-homelab` (key `token`, labels `homelab.teststuff.net/agent-git-token: "true"` and `platform.teststuff.net/worker-ns: homelab`) and `loop-git-platform`, `loop-reviewer-git-platform`, `loop-intake-git-platform` (key `GH_TOKEN`, labels `homelab.teststuff.net/loop-git-token: "true"` and `platform.teststuff.net/loop-ns: platform-agents`). Each value is `fake-` followed by the Secret's name. Its callers are fixture bearers, one per ServiceAccount a row names, which the fake TokenReview answers with that username when the review names no audience, and as not authenticated when it names one. Labels and keys are the production ones (read 2026-12-23); no value was copied. A row that changes one Secret says so in its `secret` cell. (Byte-identical twin: `../../tests/fixtures/git-broker.json`.)

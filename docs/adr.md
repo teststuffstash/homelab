@@ -1533,7 +1533,7 @@ corpus-batch filter stops keying jail-lane on ¬agent-fix; `devbox run board` (t
 operator view, platform pilot) renders backlog as aggregates and lists only human-actionable
 classes.
 
-### ADR-110 — The maintenance session: the codeowner gate is the corpus-loaded SESSION, not the per-PR tap
+### ADR-110 — The maintenance session: the codeowner gate is the corpus-loaded SESSION, not the per-PR tap (amended 2026-12-23 — a family slice replaces the corpus)
 
 **Decision** (operator, 2026-08-18, the board-clearing session that proved the shape): for the
 MAINTENANCE stream — no single Goal, reacting to alerts/board items — the human codeowner gate
@@ -1558,6 +1558,19 @@ human" ruling; the gate stays human — the human's unit changed from tap to ses
 verdict-writer AND merge-executor in-session; CLAUDE.md §How changes land gains the
 maintenance-session paragraph in the G01-flip session (unparked same day); double-review
 (subagent → seat → bot) unchanged for seat-authored work.
+
+**Amended 2026-12-23 (operator): the read's context is a family SLICE, not the corpus.** The
+design-agents corpus is operator-typed only since 2026-09-27 and read per island since
+2026-10-26, so no session the seat starts on its own can meet the corpus condition, and parked
+`agents/**` PRs went back to per-PR operator reads. For machine PRs under `agents/**` the gate is
+now executed through the [`codeowner-read`](../.claude/skills/codeowner-read/SKILL.md) skill: an
+Opus reader subagent loads one family's read map once and reads each parked PR of that family
+against it; the seat approves the small and escalates the big by the rubric above. What does
+NOT move: cluster identities approve and merge nothing, the authority is the operator-started
+session, and a path with no family file stays the operator's read. **Considered:** keeping the
+corpus condition (it no longer loads); a standing approval with no read (rejected above, still
+rejected — the slice read is what makes it a codeowner read); un-owning `agents/**` (the
+[census](spikes/codeowner-catches.md) found every outage-class catch there).
 
 ### ADR-111 — The merge-path updater moves in-cluster; "GitHub-hosted by design" is superseded
 

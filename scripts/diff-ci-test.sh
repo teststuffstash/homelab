@@ -144,5 +144,77 @@ is pin-unreadable clause-replay true
 sel "$(pinbase)" "$E" "$K" "$C" "$G" agents/agent-session.sh
 is pin-swap+agents clause-replay true
 
+# 10. the retro island's suite row runs for every path the suite reads outside islands/retro/ (homelab#3442)
+for p in agents/issue_body.py agents/retro_activity.py agents/retro_findings.py agents/retro_guard_expr.py \
+  agents/retro_pipeline.py agents/retro_queue.py agents/retro-report-floor.sh agents/retro-session.sh \
+  agents/retro-cadence-test.sh agents/retro-activity-test.py agents/retro-findings-test.py \
+  agents/retro-pipeline-test.py agents/coordinator/retro-argo.yaml agents/replay/run.sh \
+  docs/agents/retros/2026-11-16-platform-r12-opus.md gateway/scripts/lib/snippets.sh \
+  agents/replay/stubs/x agents/replay/fixtures/retro-quiet-guard/x \
+  agents/replay/fixtures/retro-cell-report/x agents/replay/fixtures/retro-activity-window/x \
+  islands/retro/scripts/ci.sh scripts/uv-sync-retry.sh; do
+  sel nope "$p"
+  is "retro-row $p" bash-islands-retro-scripts-ci-sh true
+done
+sel nope docs/runbook.md
+is retro-row-runbook bash-islands-retro-scripts-ci-sh false
+
+
+# 11. the updater-rerun rule. The API is canned (DIFF_CI_API_DIR): head H is a web-flow merge of base
+#     commit M over P, P carries a green ci, and the base changed one launch-island file since P.
+A="$T/api"; EV="$T/event.json"
+apifile() { printf '%s' "$A/$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"; }
+merge()   { printf '{"parents":[{"sha":"%s"},{"sha":"%s"}],"committer":{"login":"%s"},"commit":{"verification":{"verified":%s}}}' "$1" "$2" "${3:-web-flow}" "${4:-true}"; }
+checks()  { printf '{"check_runs":[{"app":{"slug":"github-actions"},"status":"completed","conclusion":"%s"}]}' "$1"; }
+files()   { printf '%s\n' "$@" | jq -R '{filename: .}' | jq -s '{files: .}'; }
+world() {  # the green one-merge world; each case below overwrites one answer
+  rm -rf "$A"; mkdir -p "$A"
+  printf '{"pull_request":{"head":{"sha":"H"},"base":{"sha":"B"}}}' >"$EV"
+  merge P M >"$(apifile commits/H)"
+  printf '{"ahead_by":0}' >"$(apifile compare/B...M)"
+  checks success >"$(apifile "commits/P/check-runs?check_name=ci")"
+  files islands/launch/src/x.py docs/ci.md >"$(apifile compare/P...M)"
+}
+rsel() { printf '%s\n' "$@" >"$T/list"; GITHUB_EVENT_PATH="$EV" DIFF_CI_API_DIR="$A" DIFF_CI_BASE_GIT_REF=nope bash scripts/diff-ci.sh --ci-outputs "$T/list" >"$T/out" 2>"$T/err"; }
+SCAN=bash-islands-scan-scripts-ci-sh; LAUNCH=bash-islands-launch-scripts-ci-sh
+# 11a. a scan PR, the base moved only the launch island → the scan suite skips; a row both reach runs
+world; rsel islands/scan/src/x.py docs/ci.md
+is rerun-narrow "$SCAN" false
+is rerun-narrow "$LAUNCH" false        # the PR never selected it; the base's change does not add it
+is rerun-narrow docs-graph-lint true
+# 11b. the base moved the scan island too → the scan suite runs
+world; files islands/scan/specs/x.md >"$(apifile compare/P...M)"; rsel islands/scan/src/x.py
+is rerun-overlap "$SCAN" true
+# 11c–11j. every doubt keeps the PR's own selection
+world; merge P M someone >"$(apifile commits/H)";                 rsel islands/scan/src/x.py; is rerun-hand-merge "$SCAN" true
+world; merge P M web-flow false >"$(apifile commits/H)";          rsel islands/scan/src/x.py; is rerun-unsigned "$SCAN" true
+world; printf '{"ahead_by":2}' >"$(apifile compare/B...M)";       rsel islands/scan/src/x.py; is rerun-not-base "$SCAN" true
+world; checks failure >"$(apifile "commits/P/check-runs?check_name=ci")"
+printf '{"parents":[{"sha":"Q"}],"committer":{"login":"x"},"commit":{"verification":{"verified":false}}}' >"$(apifile commits/P)"
+rsel islands/scan/src/x.py; is rerun-red-content "$SCAN" true
+world; rm "$(apifile compare/P...M)";                              rsel islands/scan/src/x.py; is rerun-api-down "$SCAN" true
+world; files devbox.lock >"$(apifile compare/P...M)";              rsel islands/scan/src/x.py; is rerun-base-lock "$SCAN" true
+world; seq 300 | sed 's#^#islands/launch/f#' | jq -R '{filename: .}' | jq -s '{files: .}' >"$(apifile compare/P...M)"
+rsel islands/scan/src/x.py; is rerun-300-paths "$SCAN" true
+world; rsel islands/scan/src/x.py; GITHUB_EVENT_PATH="$EV" DIFF_CI_API_DIR="$A" DIFF_CI_RERUN_NARROW=0 DIFF_CI_BASE_GIT_REF=nope bash scripts/diff-ci.sh --ci-outputs "$T/list" >"$T/out" 2>/dev/null
+is rerun-switch-off "$SCAN" true
+# 11k. two stacked updater merges, the run between them cancelled: the walk reaches the green commit
+#      and reads the base's changes from there to the NEWEST merged commit
+world; merge P1 M >"$(apifile commits/H)"; merge P M0 >"$(apifile commits/P1)"
+printf '{"ahead_by":0}' >"$(apifile compare/B...M0)"
+checks cancelled >"$(apifile "commits/P1/check-runs?check_name=ci")"
+rsel islands/scan/src/x.py; is rerun-walk "$SCAN" false
+n=$((n+1)); grep -q 'updater rerun' "$T/err" || { echo "diff-ci-test: FAIL [rerun-walk] no 'updater rerun' line on stderr: $(cat "$T/err")" >&2; fail=1; }
+# 11m. --rerun-delta, gate-drift's read: the green sha on stdout, the base's paths in the out file
+world; printf '%s\n' islands/scan/src/x.py >"$T/list"
+n=$((n+1)); g=$(GITHUB_EVENT_PATH="$EV" DIFF_CI_API_DIR="$A" bash scripts/diff-ci.sh --rerun-delta "$T/list" "$T/rd" 2>/dev/null) && [ "$g" = P ] && grep -qx 'islands/launch/src/x.py' "$T/rd" \
+  || { echo "diff-ci-test: FAIL [rerun-delta-mode] expected green sha P and the base's paths, got '$g': $(cat "$T/rd" 2>/dev/null)" >&2; fail=1; }
+world; merge P M someone >"$(apifile commits/H)"
+n=$((n+1)); ! GITHUB_EVENT_PATH="$EV" DIFF_CI_API_DIR="$A" bash scripts/diff-ci.sh --rerun-delta "$T/list" "$T/rd" >/dev/null 2>&1 \
+  || { echo "diff-ci-test: FAIL [rerun-delta-mode-off] a hand-made merge must exit non-zero" >&2; fail=1; }
+# 11l. no event file (a local run, a push) → the rule never engages
+world; printf '%s\n' islands/scan/src/x.py >"$T/list"; DIFF_CI_API_DIR="$A" DIFF_CI_BASE_GIT_REF=nope bash scripts/diff-ci.sh --ci-outputs "$T/list" >"$T/out"
+is rerun-no-event "$SCAN" true
+
 [ "$fail" -eq 0 ] || exit 1
 echo "diff-ci-test: ok ($n assertions over the --ci-outputs selection)"

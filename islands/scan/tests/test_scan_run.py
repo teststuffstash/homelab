@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from scan_island.scan.run import ENTRIES, ESCALATE, MARKER, TICK
+from scan_island.scan.run import ENTRIES, ESCALATE, MARKER, MIDPOINT, RELABEL, TICK
 
 from . import pass_standin
 from .page import params, tables, ticks
@@ -580,7 +580,7 @@ def test_two_issue_reads_in_order(tmp_path):
     _, r = released_row(tmp_path)
     assert r.rc == 0, r.stderr
     calls = [" ".join(a) for a in r.argvs if a[0] == "api"]
-    assert calls == [f"api repos/{REPO}/issues/{HOLDER}", f"api repos/{REPO}/issues/{QUEUED}"]
+    assert calls == [f"api repos/{REPO}/issues/{HOLDER}/comments?per_page=100", f"api repos/{REPO}/issues/{HOLDER}", f"api repos/{REPO}/issues/{QUEUED}"]
 
 
 def test_abandoned_read_failure_skips_the_item_and_the_queued_issue_is_still_read(tmp_path):
@@ -661,7 +661,7 @@ SHORT = {
     "c4": "scan_island.scan.clauses.c4c5_redispatch",
 }
 HOLD_MODULES = tuple(f"scan_island.scan.holds.{h}" for h in ("structural", "footprint", "wip", "item_session", "pr_cap"))
-EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, TICK, MARKER)
+EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, MIDPOINT, RELABEL, TICK, MARKER)
 DUE = f"report goal-checkpoint-due {REPO}#3118 child-set complete pre-launch; store 6 total / 6 dispositioned"
 ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4) `|$)")
 
@@ -701,21 +701,36 @@ def test_one_pass_hands_its_stages(tmp_path, world, entries_print, expected_line
     calls = pass_standin.calls(log)
     if expected_lines == "none":
         want: list[str] = []
+    elif expected_lines == "that line":  # the one line the one entry printed
+        [(_, only)] = entries.items()
+        want = only["stdout"].splitlines()
+    elif expected_lines == "the two lines, in that order":  # the one entry's two lines
+        [(_, only)] = entries.items()
+        want = only["stdout"].splitlines()
+    elif expected_lines.startswith("the `report` line;"):  # the entry's `report` line, then the spawn line of the unit the walk wins
+        want = [ln for ln in entries[SHORT["close"]]["stdout"].splitlines() if ln.startswith("report ")] + decode_texts(expected_lines)[1:]
     elif expected_lines.startswith("the `arb`"):
         want = [ln for m in (SHORT["arb"], SHORT["cr"], SHORT["um"], SHORT["ci"]) for ln in entries[m]["stdout"].splitlines()]
     else:
         want = decode_texts(expected_lines)
     assert r.stdout.splitlines() == want
     stage, _, what = expected_stage_input.partition(": ")
-    module = {"marker": MARKER, "escalation": ESCALATE}[stage]
+    module = {"marker": MARKER, "escalation": ESCALATE, "midpoint": MIDPOINT, "relabel": RELABEL}[stage]
     seen = [c for c in calls if c["module"] == module]
     if what == "not started":
         assert seen == []
         return
     assert len(seen) == 1 and seen[0]["args"] == [REPO]
+    if what == "started, with an empty input":
+        assert seen[0]["stdin"] == ""
+        return
     spawn = next((ln for ln in want if ln.startswith("spawn ")), "")
     if what.startswith("that `spawn`"):
         text = spawn + "\n"
+    elif what in ("that line", "the two lines, in that order"):
+        text = "".join(f"{ln}\n" for ln in want)
+    elif what == "the first line":  # the midpoint stage is fed the `report goal-validated` line and not the `-open` one
+        text = want[0] + "\n"
     elif what.startswith("`due`"):
         text = DUE + "\n" + spawn + "\n"
     else:

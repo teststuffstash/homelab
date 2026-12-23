@@ -526,14 +526,19 @@ spec:
             # dispatch-unit has no gateway role. A gateway DEFER defers exactly as the latch does
             # below (exit 0: the pending set stays, the backstop / next bell retries). rc 4 = the old
             # path (knob off, a stack outside the set, or the FU-270 transition fallback, logged by the helper).
-            SP_STACK="platform"; SP_MODEL=""; _gw=0
+            SP_STACK="platform"; SP_MODEL=""; _gw=0; _np=""; _mixed=0
             while IFS= read -r _r; do
               [ -n "$_r" ] || continue
               _s="$(awk -F'\t' -v r="${_r##*/}" '$1==r{print $2; exit}' /tmp/stackmap.tsv)"
               [ "${_r##*/}" = homelab ] && _s="platform"
-              gw_stack_in_set "$_s" || { SP_STACK="${_s:-unclaimed:${_r}}"; break; }
-              [ "$_s" = platform ] || [ "$SP_STACK" != platform ] || SP_STACK="$_s"
+              gw_stack_in_set "$_s" || { SP_STACK="${_s:-unclaimed:${_r}}"; _mixed=2; break; }
+              [ "$_s" = platform ] && continue
+              if [ -z "$_np" ]; then _np="$_s"; elif [ "$_np" != "$_s" ]; then _mixed=1; fi
             done < <(jq -r '.repo // ""' /tmp/set.jsonl)
+            # the mixed-stack rule (#4823): ONE non-platform stack among the set's issues = admitted as
+            # that stack; TWO different non-platform stacks (no stack owns the session) = admitted as
+            # platform, never as whichever the loop met first.
+            [ "$_mixed" != 0 ] || SP_STACK="${_np:-platform}"
             gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)" || _gw=$?
             case "$_gw" in
               0) trap gw_release EXIT; rail="gateway:$GW_RAIL"; SP_MODEL="$GW_WIRE_MODEL"

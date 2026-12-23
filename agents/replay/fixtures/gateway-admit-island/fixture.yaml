@@ -1,0 +1,23 @@
+# gateway-admit-island — the seam in front of the shared admission helper (agents/gateway-admit.sh
+# gw_admit): which admission answers a call, and what the launch island is handed when the old one did
+# (islands/launch/specs/switch-over.md, LAUNCH-SWITCH-SELECT and LAUNCH-SWITCH-SHADOW). What each
+# admission decides is not pinned here: the old one's is gateway-admit's, the island's is
+# islands/launch/tests/switch's.
+#
+#   · a BOUND call on the old default: the old answer reaches the caller unchanged, then one
+#     `launch-shadow:` line and the reports; the request the island is given is the one sent (`match`);
+#   · a call refused before any request (rc 2) hands over no request, and still compares;
+#   · an UNBOUND call: no shadow, no report — its reply holds the session token;
+#   · LAUNCH_ISLAND_FALLBACK=0: the island answers, and the old admission sends nothing;
+#   · no islands/launch/bin/member.sh beside agents/: the old admission alone, silently.
+#
+# Seams: `curl` is the gateway AND the Pushgateway (gateway-admit's shape; a push records its method
+# and path, its body holds a clock and is not recorded). The island's own process is real in the
+# shadow rows; in `island-answers` a `python3` function stands for it and hands back one defer.
+name: gateway-admit-island
+mode: table
+source: agents/gateway-admit.sh
+parts:
+  - file:bridge.sh
+  - file:post.sh
+rows: rows.psv

@@ -5,7 +5,12 @@ seeded. Header == argnames, description == id (tests/_rows.py)."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
+
+from agent_gateway.liveness import PodState
+from agent_gateway.pull import POD_NAME_EXTRA, POD_UID_EXTRA, Review
 
 from ._codex_world import fresh_report
 from ._rows import ABSENT, DASH, POLICY, body_of, enter_world, expect, inputs
@@ -258,6 +263,30 @@ ATTEMPT_ROWS = [
                  id="the next attempt does not supersede"),
     pytest.param("policy-default", "admit T attempt 1 bound to fixer-1, then bound to fixer-2", "both active",
                  id="another pod's same attempt is not superseded"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: running, uid-1; +400 s admit T attempt 1 bound to fixer-1 again",
+                 "the second 409 held; the first active",
+                 id="a re-admission while the bound pod runs is held ⚖"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: 404; +10 s admit T attempt 1 bound to fixer-1 again",
+                 "the first superseded; the second active",
+                 id="a re-admission whose bound pod is gone supersedes"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: phase Failed; +10 s admit T attempt 1 bound to fixer-1 again",
+                 "the first superseded; the second active",
+                 id="a re-admission whose bound pod is terminal supersedes"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: phase Succeeded; +10 s admit T attempt 1 bound to fixer-1 again",
+                 "the first superseded; the second active",
+                 id="a re-admission whose bound pod Succeeded supersedes"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: running, uid-2; +10 s admit T attempt 1 bound to fixer-1 again",
+                 "the first superseded; the second active",
+                 id="a re-admission whose pod was re-created under the same name supersedes"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1; fixer-1 pulls; fixer-1: unknown (5xx / unreachable / no Role); +400 s admit T attempt 1 bound to fixer-1 again",
+                 "the second 409 held; the first active",
+                 id="a pod the API cannot answer for holds the key ⚖"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1, never pulled; +299 s admit T attempt 1 bound to fixer-1 again",
+                 "the second 409 held; the first active",
+                 id="an unpulled bound session under 300 s old holds the key ⚖"),
+    pytest.param("policy-default", "admit T attempt 1 bound to fixer-1, never pulled; fixer-1: running, uid-1; +300 s admit T attempt 1 bound to fixer-1 again",
+                 "the first superseded; the second active",
+                 id="an unpulled bound session 300 s old is superseded ⚖"),
     pytest.param("policy-default", "attempt 1 struck no-verdict on claude/sonnet and released; admit T attempt 1 again", "dispatch claude/opus",
                  id="a re-run that restarts at attempt 1 still meets the task's strikes ⚖"),
 ]
@@ -269,10 +298,12 @@ def _state(store, doc: dict) -> str:
 
 
 @pytest.mark.parametrize(("world", "sequence", "expected_result"), ATTEMPT_ROWS)
-async def test_the_attempt_counter(gw, upstreams, store, world, sequence, expected_result):
+async def test_the_attempt_counter(gw, upstreams, store, clock, reviews, pods, world, sequence, expected_result):
     enter_world(world)
     inputs(sequence=sequence)
-    if sequence == "admit with no attempt, GET":
+    if sequence.startswith("admit T attempt 1 bound to fixer-1") and sequence.endswith("again"):
+        result = await _readmission(gw, store, clock, reviews, pods, sequence)
+    elif sequence == "admit with no attempt, GET":
         with when("POST /sessions (reviewer, T, no attempt), then GET /sessions/{id}"):
             doc = await open_session(gw, **REVIEWER)
             g = (await gw.get(f"/sessions/{doc['session']['id']}")).json()
@@ -305,3 +336,44 @@ async def test_the_attempt_counter(gw, upstreams, store, world, sequence, expect
             doc = await open_session(gw, **REVIEWER)
         result = f"{doc['decision']} {doc['model']}"
     expect({"result": result}, result=expected_result)
+
+
+POD_ANSWERS = {
+    "running, uid-1": PodState("running", "uid-1"),
+    "running, uid-2": PodState("running", "uid-2"),
+    "404": PodState("gone"),
+    "phase Failed": PodState("terminal", "uid-1"),
+    "phase Succeeded": PodState("terminal", "uid-1"),
+    "unknown (5xx / unreachable / no Role)": PodState("unknown"),
+}
+SA_TOKEN = "fake-projected-sa-token-retry-fixer-1"
+FIXER = {"role": "worker", "bind": {**BIND, "pod": "fixer-1"}}
+
+
+async def _readmission(gw, store, clock, reviews, pods, sequence: str) -> str:
+    """Arrange the first bound admission (pulled or not), the pods API's answer and the clock; admit again."""
+    first_body = {**REVIEWER, **FIXER}
+    with given(f"first = {first_body}: admitted"):
+        first = await open_session(gw, **first_body)
+    if "fixer-1 pulls" in sequence:
+        with given("fixer-1 pulls the first session's env (TokenReview: pod fixer-1, uid uid-1)"):
+            reviews.tokens[SA_TOKEN] = Review(True, f"system:serviceaccount:{BIND['namespace']}:{BIND['serviceaccount']}",
+                                              ("agent-gateway",), {POD_NAME_EXTRA: ("fixer-1",), POD_UID_EXTRA: ("uid-1",)})
+            r = await gw.post(f"/sessions/{first['session']['id']}/env", headers={"authorization": f"Bearer {SA_TOKEN}"})
+            assert r.status_code == 200, r.text
+    answer = re.search(r"fixer-1: ([^;]+);", sequence)
+    if answer:
+        with given(f"fixer-1: {answer.group(1)}"):
+            pods.pods[(BIND["namespace"], "fixer-1")] = POD_ANSWERS[answer.group(1)]
+    delay = float(re.search(r"\+(\d+) s", sequence).group(1))
+    with given(f"the clock advances {delay:g} s"):
+        clock.advance(delay)
+    with when(f"POST /sessions {first_body} again"):
+        r = await gw.post("/sessions", json={"stack": "platform", "task": T, "round": 0, **first_body})
+    if r.status_code == 409:
+        assert err(r) == "held", r.text
+        n = len(store.sessions_by_task(T))
+        return f"the second 409 held; the first {_state(store, first)}" + ("" if n == 1 else f" ({n} sessions minted)")
+    assert r.status_code == 200, r.text
+    second = r.json()
+    return f"the first {'superseded' if store.get_session(first['session']['id']).release_reason == 'superseded' else _state(store, first)}; the second {_state(store, second)}"

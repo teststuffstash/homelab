@@ -65,11 +65,13 @@ SINGLES="
 teststuffstash/oracle-fleet      | registry | registry-push-token-oracle-fleet | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-runtime     | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
 teststuffstash/agent-coordinator | registry | registry-push-token | token | REGISTRY_PUSH_TOKEN
+teststuffstash/idp-system        | registry | registry-push-token-idp-system | token | REGISTRY_PUSH_TOKEN
 forgejo:teststuff/teststuff-site | registry | registry-push-token-teststuff-site | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/games             | registry | registry-push-token-games          | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/kindergarten      | registry | registry-push-token-kindergarten   | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/school            | registry | registry-push-token-school         | token | REGISTRY_PUSH_TOKEN
 forgejo:rasmus/cad               | registry | registry-push-token-cad            | token | REGISTRY_PUSH_TOKEN
+forgejo:idp/idp-standards        | registry | registry-push-token-idp-standards  | token | REGISTRY_PUSH_TOKEN
 "
 # ^ REGISTRY_PUSH_TOKEN: an ADR-121 first-party registry push credential. The agent-runtime and
 #   agent-coordinator rows carry user `releaser` (writes everywhere); every other row its own
@@ -88,11 +90,13 @@ forgejo:rasmus/cad               | registry | registry-push-token-cad           
 #   A row moves to that Secret ONLY once the repo's publish step logs in with the user its token
 #   belongs to — a scoped token synced into a repo that still logs in as `releaser` fails its next
 #   publish, and any full sync (a Garage rotation) would do that to every such row at once. The
-#   four forgejo: rows have moved: each site's scripts/publish.sh derives the user from the token
-#   (an authenticated ping as the repo's own user; else `releaser`), so a sync of these rows is
-#   safe at any time. teststuffstash/oracle-fleet has moved the same way: release-corpus.sh and
-#   registry-prune.sh derive the user (oracle-fleet scripts/lib/registry-push-user.sh). The user
-#   NAME is not a secret and this table has no literal column.
+#   four forgejo: site rows have moved: each site's scripts/publish.sh derives the user from the
+#   token (an authenticated ping as the repo's own user; else `releaser`), so a sync of these rows
+#   is safe at any time. teststuffstash/oracle-fleet has moved the same way: release-corpus.sh and
+#   registry-prune.sh derive the user (oracle-fleet scripts/lib/registry-push-user.sh).
+#   teststuffstash/idp-system and forgejo:idp/idp-standards never held `releaser`: each publish step
+#   logs in as the repo's own user, with no fallback. The user NAME is not a secret and this table has
+#   no literal column.
 
 CHECK=0; FORGE=""; ONLY=""
 while [ $# -gt 0 ]; do

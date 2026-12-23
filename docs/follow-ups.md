@@ -646,14 +646,13 @@ the block needs pruning, not more headings.
       metric names unchanged so dashboards/alerts keep reading. Glossary: pending renames.
 - [ ] **FU-126** — **Multi-model spec-writer fan-out: same mission → N researcher rides on N
       models → N un-armed `research/*` PRs → operator compares and cherry-picks.** Platform legs
-      BUILT 2026-08-02: `agents/research-fanout.sh` (per-model task keys, ephemeral budget keys,
-      `AGENT_WIP_LIMIT=N`) + model-slug branch rules in both research recipes + oracle
-      research.yaml. Process home: [`research-and-specs.md`](agents/research-and-specs.md).
-      **Remaining:** first consumer run (idp-system specs — needs the idp stack bootstrap; the
-      mission must package the private teststuff spec doctrine into specs/conventions.md;
-      per-goal FQDNs via extraFQDNs). Reference output = the nemotron run in `/workspace/idp`.
-      **The idp run = research run 2** — settles the doc's Unsettled register and is FU-162's
-      acceptance. Relates FU-095, FU-090(c), ADR-104.
+      BUILT 2026-08-02: `agents/research-fanout.sh` + model-slug branch rules in both research
+      recipes + oracle research.yaml. Process home: [`research-and-specs.md`](agents/research-and-specs.md).
+      **Remaining:** first consumer run (idp-system specs: the `idp` stack is being bootstrapped
+      since 2026-12-23, #5069; needs its claim live; the mission must package the private
+      teststuff spec doctrine into specs/conventions.md; per-goal FQDNs via extraFQDNs). The nemotron
+      run (`/workspace/idp-bootstrap`, commit 83904b9) is comparison material only. **The idp run =
+      research run 2**: settles the doc's Unsettled register, is FU-162's acceptance. Relates FU-095, FU-090(c), ADR-104.
 
 ### Observability & evidence — alerts, transcripts, retro, the prober
 
@@ -929,16 +928,6 @@ the block needs pruning, not more headings.
       **Next:** the fleet is on 1.14.x, which carries both upstream fixes (Option A overtaken) — count Talos
       `OOMController` triggers fleet-wide over a 7-day Loki kmsg window: none/rare → archive as accepted; recurring →
       spike §5 options D/E. Relates FU-139/FU-112, ADR-044.
-- [ ] **FU-250** — **The apex consumer claim's Workspace is red: RUM could not apply.**
-      `pr-oracle-fleet-minutark`: 403 (no Write, #4021) → 10023 (Cloudflare auto-enrolled the zone) → 403
-      on the lookup (no Read, #4025, operator apply). **Ruling 2026-11-30:** RUM is set by hand in the
-      dashboard; `.spec.rum` (`auto` | `auto-excluding-eu` default | `"off"`) only declares it and a
-      read-only drift Workspace goes red on mismatch; manual snippet install on request; minutark is
-      turned off (oracle sets `rum: "off"`). Engine: Terraform 1.5.5 has no `removed`, so no claim may hold
-      a zone-level site (#4026 closed). Doc: [`docs/cloudflare.md`](cloudflare.md) §Web Analytics.
-      **Next:** after the token apply, the route Workspace goes `Synced=True`; the drift Workspace reads
-      drift until oracle sets `rum: "off"`; then archive.
-
 - [ ] **FU-249** — **The ADR-148 lanes (`now` responder + grouped deep dig) are LIVE since 2026-10-04 (PR#2212); the
       old per-blip lane is gone: POINTER.** Steps (1)–(4) done (labels PR#2193; subject residuals, `now` routing,
       filter deleted, deep dig PR#2212). Evidence + the 10-07→10-09 mapping (seven gaps, owners named):

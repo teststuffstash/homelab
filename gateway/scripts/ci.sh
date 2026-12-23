@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # THE gate for the agent-gateway island: `cd gateway && devbox run ci` (the repo-root devbox's
 # `gateway-ci` script and diff-ci's `gateway-ci:^gateway/` row reach this). One entrypoint:
-#   uv sync --frozen → ruff → pytest (writes evidence/evidence.json + allure-results/) → spec gate
+#   uv sync --frozen → ruff → pytest (writes evidence/evidence.json + allure-results/) → fixture
+#   provenance lint → spec gate
 #   → the two ratchets (join, hygiene) → evidence render → the single-file Allure report → the
 #   specs site build + lychee (every link and #anchor of the built site resolves).
 # Exit codes are never pipe-filtered (a masked lint once hid a failing gate — CLAUDE.local.md).
@@ -18,6 +19,12 @@ uv run --frozen --no-sync ruff check src tests scripts
 
 echo "== pytest"
 uv run --frozen --no-sync pytest -q
+
+# Fixture provenance lint (specs/endpoints/wire.md §GW-WIRE-QUARRY, `lint`): a fixture under tests/fixtures
+# has a provenance sidecar or a line in scripts/fixture-provenance-baseline.json — a hand-copied vendor shape
+# goes red here. Exit 7 = a fault (one stderr line each); set -e fails the gate on any non-zero.
+echo "== fixture provenance lint"
+uv run --frozen --no-sync python scripts/wire-quarry.py lint
 
 echo "== spec gate"
 uv run --frozen --no-sync python scripts/spec_gate.py

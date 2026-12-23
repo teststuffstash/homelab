@@ -1,5 +1,6 @@
-"""RETRO-ACCEPT-QUEUE (specs/findings.md): the command line of the acceptance run.
+"""RETRO-ACCEPT-QUEUE (specs/findings.md) and RETRO-RECONCILE-RUN (specs/reconcile.md): the command line of the pipeline's actions the island holds.
 
+    python3 -m retro_island.pipeline reconcile [--series S] [--store DIR] [--now T]
     python3 -m retro_island.pipeline accept --decisions <file> [--series S] [--store DIR] [--batch URL] [--apply] [--now T]
 
 `main(argv, get, send)` returns the exit code: `get` and `send` are the two callables `GitHubPort` is given
@@ -21,6 +22,7 @@ from pathlib import Path
 from retro_island import gh_transport
 from retro_island.accept_entry import accept
 from retro_island.github_port import GitHubPort, Unread, Unsent
+from retro_island.reconcile_run import reconcile_run
 from retro_island.store import BucketStore, DirStore, StoreError
 
 REPO = Path(__file__).resolve().parents[4]
@@ -45,7 +47,7 @@ def _series(text: str) -> str:
 
 def _args(argv):
     ap = argparse.ArgumentParser(prog="python3 -m retro_island.pipeline")
-    ap.add_argument("action", choices=["accept"])
+    ap.add_argument("action", choices=["accept", "reconcile"])
     ap.add_argument("--series", type=_series, default="platform")
     ap.add_argument("--store")
     ap.add_argument("--now", default=None)
@@ -53,9 +55,20 @@ def _args(argv):
     ap.add_argument("--batch")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv)
-    if not a.decisions:
+    if a.action == "accept" and not a.decisions:
         ap.error("accept requires --decisions; --apply explicitly authorizes filing/queueing")
     return a
+
+
+def _reconcile(a, now, get) -> int:
+    try:
+        store = DirStore(a.store) if a.store else BucketStore(os.environ.get("AGENT_TS_BUCKET", "agent-transcripts"))
+        line = reconcile_run(a.series, store, get or gh_transport.get, now, sys.stderr)
+    except (OSError, ValueError, StoreError, KeyError, TypeError) as e:
+        print(FAILED + str(e), file=sys.stderr)
+        return 1
+    print(line)
+    return 0
 
 
 def main(argv=None, get=None, send=None) -> int:
@@ -64,6 +77,8 @@ def main(argv=None, get=None, send=None) -> int:
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
     now = a.now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if a.action == "reconcile":
+        return _reconcile(a, now, get)
     parse_block, block_error = load_parser()
     try:
         given = json.loads(Path(a.decisions).read_text(encoding="utf-8"))

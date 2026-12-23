@@ -59,7 +59,7 @@ What this island adds, by rule:
 - **Rule 10 (incompleteness):** everything OUT of v0 is a `⚑ gap` row on the requirement it would
   belong to — the ADR-096 ladder past its capacity half, the FU-088 latches the admission rows do
   not cover, the capacity doorbell, `/route`
-  compatibility, the git broker (FU-269), the Zen rail, the codex rail's upstream profile /
+  compatibility, the Zen rail, the codex rail's upstream profile /
   report ingress / reservation, the cost ledger, HA (FU-271).
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a policy state
   plus a fake-upstream behaviour; tests carry it as the `world` label.
@@ -119,6 +119,7 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 [endpoints/catalog-codex.md](endpoints/catalog-codex.md) (the codex account's model list) ·
 [endpoints/catalog-anthropic.md](endpoints/catalog-anthropic.md) (the Claude version each family is dispatched as) ·
 [endpoints/wire.md](endpoints/wire.md) (what the vendors actually answered — the recorded wire) ·
+[endpoints/git-broker.md](endpoints/git-broker.md) (the git tokens of loop pods and rides, from a process of its own) ·
 [access.md](access.md) (the role × stack × service inventory) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
@@ -163,9 +164,10 @@ Start here: **[use-cases/uc-1-worker-ride.md](use-cases/uc-1-worker-ride.md)** (
 | [GW-WIRE-RECORD](endpoints/wire.md#gw-wire-record) | wire | the recorder — each vendor read's latest answer per source, kept before its parser: `public` verbatim, `account` structure-only; a failed read, the bound, a restart; no credential in a record |
 | [GW-WIRE-VIEW](endpoints/wire.md#gw-wire-view) | wire | the read-only door — `GET /wire` (provenance only) and `GET /wire/<source>` (the stored bytes, provenance in headers) |
 | [GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe) | wire | the declared probe — a GET of a vendor endpoint the gateway does not call yet, read through the rail's credential lifecycle and recorded as an `account` source; the declarations file (`GATEWAY_WIRE`) is its one home, and the account class's key allowlist |
-| [GW-WIRE-QUARRY](endpoints/wire.md#gw-wire-quarry) | wire | the quarry tool — `wire-quarry.py list / show / find / cut` reads the door and cuts a fixture with its provenance sidecar, no credential · `⚑ gap`: fixtures cut by hand before it have no sidecar, nothing lints for one |
+| [GW-WIRE-QUARRY](endpoints/wire.md#gw-wire-quarry) | wire | the quarry tool — `wire-quarry.py list / show / find / cut` reads the door and cuts a fixture with its provenance sidecar, no credential; `lint` refuses a fixture with neither a sidecar nor a baseline line · `⚑ gap`: ten vendor-shaped fixtures still have no sidecar (the baseline's `gap` lines, #5091) |
 | [GW-MODEL-TIERS](endpoints/catalog.md#gw-model-tiers) | catalog | the deployed per-(rail, tier) model lists are derived from benchmark evidence (AA intelligence bands of the rail's best, cheapest per CLEAN ride first, capped) — a committed snapshot, its staleness alert, an equality check with undecided tiers; the Go price |
 | [GW-RAIL-CHOICE](endpoints/catalog.md#gw-rail-choice) | catalog | the twin rule and the admission's rail choice between a model's twin cells on two rails, by cost per clean ride |
 | [GW-ACCESS](access.md#gw-access) | access | role × rail: `dispatch` or `defer: role-rail-denied` per `roles.<role>.rails`; the inventory's other columns unenforced |
 | [GW-CODEX-REFRESH](endpoints/openai-responses.md#gw-codex-refresh) | openai-responses | native Codex OAuth HTTP refresh transport (injectable; production wires it beside the SQLite store) |
 | [GW-CODEX-CAPTURE](endpoints/openai-responses.md#gw-codex-capture) | openai-responses | the scoped four-boundary capture of a codex ride and its bundle, `GET /sessions/{id}/capture` |
+| [GW-GIT-BROKER](endpoints/git-broker.md#gw-git-broker) | git-broker | the git tokens of loop pods and rides, from a process of its own: who may ask for which namespace, what the Secret must say, a blip (503) told apart from an absent token (404), the cache, the log and the counter |

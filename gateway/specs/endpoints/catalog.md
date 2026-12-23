@@ -939,7 +939,7 @@ Any verdict (a clean ride, a strike) resets the horizon and the step and clears 
 that saw a 429 on its cell is the task's strike as ever but **not** the cell's verdict — the 429 is
 the likelier cause. The capacity half's own 30/60 s cell cooldown
 ([sessions.md §Capacity](sessions.md#gw-sessions-capacity)) is untouched by this:
-that is selection's signal, this is the entry gate's.
+that is selection's signal, this is the entry gate's. `gateway_canary_rides_total{outcome}` counts each canary ride by what it judged: `eligible` (clean), `excluded` (a strike), `no-verdict` (a 429'd ride, counted even when the same session later finishes clean).
 
 **The budget cap** ⚖ — policy knobs, never code constants (`rails.openrouter.canary`):
 **`max_per_refresh`** canary admissions between two catalog refreshes (3), and **`usd_per_day`** of canary spend metered over the trailing 86400 s, a ride metered exactly 86400 s earlier being outside it (1.0 — the gateway's own token accounting on canary sessions, priced at the
@@ -963,8 +963,7 @@ as above, after one good refresh at T0 (M and G, 15 candidate cells); the policy
 <provider>}}`; a *429'd canary* = a canary whose ride deepinfra answered `upstream-429-shared-pool` (a 429 whose body's `error.metadata.limit_source` is `upstream_provider_shared_pool`)
 and whose consumer reported no outcome; a *struck canary* = one whose ride answered 500
 (`provider-5xx`), no outcome; a *clean canary* = one whose ride answered 200 and whose consumer
-reported `clean`; `decision?` / `reason?` / `retry_after_s?` = the admission answer (`none` =
-absent); times are `T0 + N s`; a canary is asked at T0 unless a row's `at` says otherwise.
+reported `clean`; `decision?` / `reason?` / `retry_after_s?` = the admission answer (`none` in any `?` cell of the tables below = absent / null: no `provider` block, no `canary_provider`, no `retry_at`, no `limit_source`, no strike, an empty banner section; a pin, a canary's or selection's, is `order <slug>, allow_fallbacks false`); times are `T0 + N s`; a canary is asked at T0 unless a row's `at` says otherwise.
 
 #### What a session's ride pins
 
@@ -1016,8 +1015,8 @@ gateway; `upstream_pins?` = the providers the upstream calls pinned, in order; `
 Legend: `rides` = the canary rides on (M, deepinfra), in order; `state?` / `retry_at?` /
 `limit_source?` = the cell's row after (the view's row reads the same); `backoff_s?` = the cell's
 `backoff_s` after each 429'd ride, then after any verdict (`none` = cleared); `counted?` =
-`gateway_canary_rides_total` by outcome; `strike?` = the last outcome answer's `strike`;
-`admitted?` = the view's `canary.admitted_this_refresh`; `gateway_canary_rides_total{outcome}`: `eligible` per clean canary, `excluded` per struck one, `no-verdict` per 429'd ride, counted even when the same session later finishes clean; `strike?` = the class and its scope (`harness-gave-up` is cell-scoped, [GW-SESSIONS-OUTCOME](sessions.md#gw-sessions-outcome)).
+`gateway_canary_rides_total{outcome}`: `eligible` per clean canary, `excluded` per struck one, `no-verdict` per 429'd ride, counted even when the same session later finishes clean; `strike?` = the last outcome answer's `strike` as `<class>, scope <scope>` (`harness-gave-up` is cell-scoped, [GW-SESSIONS-OUTCOME](sessions.md#gw-sessions-outcome));
+`admitted?` = the view's `canary.admitted_this_refresh`.
 
 | description | rides | state? | retry_at? | backoff_s? | limit_source? | counted? | strike? | admitted? |
 |---|---|---|---|---|---|---|---|---|
@@ -1050,6 +1049,8 @@ One canary ride on (M, deepinfra) with the claude harness, metered `usage` at de
 0.42 $/M; then a canary on (M, atlas-cloud) at `at`. Legend: `spend_usd?` =
 `gateway_canary_spend_usd` (= the view's `canary.spend_usd_1d`).
 
+`usd_per_day` sums the canary sessions' metered spend over the trailing 86400 s — not since the refresh; a ride at T0 is outside the window at T0 + 86400 s.
+
 | description | usage | at | decision? | reason? | retry_after_s? | spend_usd? | exhausted? |
 |---|---|---|---|---|---|---|---|
 | the day's spend at the cap defers ⚖ | in 5M, out 1M | T0 | defer | canary-budget | 3600 | 1.12 | 1 |
@@ -1069,14 +1070,14 @@ Legend: `gateway_openrouter_cells{state}` = the snapshot's cells in that state (
 
 `scripts/canary-entrants.sh --dry-run < /dev/null`, a fake HTTP server handing it the view (the
 script needs only `bash`, `curl`, `jq` and a gateway URL; `--dry-run` rides nothing). Legend:
-`view` = the view it is handed; `walk?` = the `== canary n/N: <cell>` lines in order (cheapest first
+`view` = the view it is handed; `g_cells` = G's endpoints in it; `floors` = the view's pinning floors (`the same` = as the row above); `walk?` = the `== canary n/N: <cell>` lines in order (cheapest first
 by output price, then input price, then model id; `$/M out` in parentheses here only); `skipped?` =
 the `== skipped` banner section, each cell with its floor (the view's floors here: quantization `fp8`, `uptime_1d` 95; an unknown quantization clears none); `throttled?` = the `== throttled` section; the first row's view, a cell at a time — the view's 15 candidate cells (out · in $/M, the floor if any): M@open-inference 0.08·0.028 fp4; M@deepinfra 0.42·0.14; M@atlas-cloud 0.54·0.135; M@morph 0.60·0.035; M@alibaba 0.66·0.165 quantization unknown; M@inference-net 0.715·0.103; M@baidu 1.20·0.30; M@parasail 1.20·0.30 uptime 77.4359; G@open-inference 0.16·0.048 fp4; G@reka 1.6·0.06 quantization unknown; G@near-ai 0.50·0.08; G@inceptron 0.69·0.10; G@atlas-cloud 0.50·0.15 uptime 77.8199; G@z-ai 0.50·0.15; G@morph 0.65·0.161; 9 of the 15 pinnable for opencode.
 
-| description | view | walk? | skipped? | throttled? |
-|---|---|---|---|---|
-| the launcher walks pinnable candidate cells cheapest-first; the skipped cells and their floor are in the banner ⚖ | after a refresh: 15 candidate cells, 9 pinnable for opencode | M@deepinfra, G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | M@alibaba (quantization unknown), M@open-inference (quantization fp4 < fp8), M@parasail (uptime_1d 77.4359 < 95), G@atlas-cloud (uptime_1d 77.8199 < 95), G@open-inference (quantization fp4 < fp8), G@reka (quantization unknown) | none |
-| the launcher skips a backed-off cell and names it in `== throttled` | the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock) | G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | the same six | M@deepinfra (upstream_provider_shared_pool; candidate again at 2027-01-15T09:00:00Z, backoff 3600 s) |
+| description | view | g_cells | floors | walk? | skipped? | throttled? |
+|---|---|---|---|---|---|---|
+| the launcher walks pinnable candidate cells cheapest-first; the skipped cells and their floor are in the banner ⚖ | after a refresh: 15 candidate cells — M's eight (the openrouter-endpoints world's, parasail's uptime_1d 77.4359) and G = z-ai/glm-5.3-flash's seven (the `g_cells` column) — 9 pinnable for opencode | quantization · uptime_1d · in / out $/M, each supporting tool_choice auto: open-inference fp4 · 100 · 0.048 / 0.16; reka unknown · 100 · 0.06 / 1.6; near-ai fp8 · 99.5139 · 0.08 / 0.50; inceptron fp8 · 99.4441 · 0.10 / 0.69; atlas-cloud fp8 · 77.8199 · 0.15 / 0.50; z-ai fp8 · 99.8611 · 0.15 / 0.50; morph fp8 · 99.7917 · 0.161 / 0.65 | quantization ≥ fp8, uptime_1d ≥ 95, opencode's tool_choice auto | M@deepinfra, G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | M@alibaba (quantization unknown), M@open-inference (quantization fp4 < fp8), M@parasail (uptime_1d 77.4359 < 95), G@atlas-cloud (uptime_1d 77.8199 < 95), G@open-inference (quantization fp4 < fp8), G@reka (quantization unknown) | none |
+| the launcher skips a backed-off cell and names it in `== throttled` | the same view after a 429'd canary on M@deepinfra (retry_at T0 + 3600 s, T0 = 2027-01-15T08:00:00Z, the test's fixed clock, ahead of the wall clock) | the same | the same | G@near-ai, G@z-ai, M@atlas-cloud, M@morph, G@morph, G@inceptron, M@inference-net, M@baidu | the same six | M@deepinfra (upstream_provider_shared_pool; candidate again at 2027-01-15T09:00:00Z, backoff 3600 s) |
 
 #### Named gaps — the entry canary
 
@@ -1726,7 +1727,7 @@ endpoint's price — the floors, the entry canary, the task's strikes and the co
 (`no-eligible-endpoint` when nothing is left to price: no cell has passed the canary, or none
 clears the floors); each over the cell's clean-ride rate. A twin struck for the task is the retry
 contract's business, not the choice's (no choice; the walk skips it). Both unpriced → no choice:
-the role's order, and the walk's own defer. The answer carries **`rail_choice: {rail, over,
+the role's order, and the walk's own defer (both twins held, the openrouter twin with no eligible endpoint: `no-eligible-provider`, `retry_after_s` the policy's `defer_retry_s`, 60). The answer carries **`rail_choice: {rail, over,
 reason}`** (`null` when no twin) and `gateway_rail_choice_total{model, rail, reason}` counts it
 (`model` = the twin's openrouter spelling, the provider families' bound). Reasons: `price` (cheaper
 per clean ride and by price alone), `clean-rate` (the measured rate flipped the price order),
@@ -1739,7 +1740,7 @@ and `sessions.schema.json`'s `rail_choice.reason`). A failed-over request bills 
 
 **World: [`policy-default` · `openrouter-endpoints`](../worlds/README.md#the-openrouter-endpoints-world)**
 (the snapshot of `deepseek/deepseek-v4.1-flash` = **M**, every cell eligible) with the Go catalog
-(`catalog-ok` + `docs-ok`, plan `go`). A worker with harness opencode at tier **light**: opencode
+(`catalog-ok` + `docs-ok`, plan `go`). A worker with harness opencode at tier **light** (its rails `[opencode, openrouter]`, in that order): opencode
 names `opencode-go/deepseek-v4.1-flash` (**MG**), openrouter `deepseek/deepseek-v4-flash` then M —
 M and MG are twins. Go's promise $0.075/M vs deepinfra's $0.42/M, both at the prior rate. T0 = Fri
 2027-01-15 08:00:00Z, a Go peak hour.

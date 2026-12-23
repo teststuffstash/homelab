@@ -112,3 +112,11 @@ gateway session that [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)
 this launch's attempt and bind). Found before the request, it is reported and the launch exits 0;
 a pod found at the pod create refuses with exit 3
 ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)).
+
+## shadow run
+
+The island's component run beside the old one on the same live call and the old one's answer, sending nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)).
+
+## erred
+
+A run of the island's admission that ended in rc 2 or 3, one that gave no verdict included ([LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report)). An old run is never reported as erred.

@@ -222,9 +222,9 @@ def create_app(
                                  codex_probe.interval_s if codex_probe is not None else None)
     sessions.codex_catalog = codex_catalog
 
-    def _judge(model: str, provider: str, clean: bool, klass: str | None, now: float) -> None:
+    def _judge(model: str, provider: str, clean: bool, klass: str | None, now: float, session_id: str | None = None) -> None:
         if provider == "codex":
-            codex_catalog.judge(model, provider, clean, klass, now)
+            codex_catalog.judge(model, provider, clean, klass, now, session_id)
         elif orcatalog.enabled:
             orcatalog.judge(model, provider, clean, klass, now)
 

@@ -232,6 +232,24 @@ resource "kubernetes_secret" "argocd_repo_oracle_iac" {
   depends_on = [helm_release.argocd]
 }
 
+# Read credential for idp-iac — PRIVATE like oracle-iac, same org PAT (idp-iac must be in its
+# repository list). It exists before the root `idp` app and the agent-fixer generator that need it:
+# an ApplicationSet generator that cannot read its repo stops the whole set from reconciling.
+resource "kubernetes_secret" "argocd_repo_idp_iac" {
+  metadata {
+    name      = "repo-idp-iac-github"
+    namespace = "argocd"
+    labels    = { "argocd.argoproj.io/secret-type" = "repository" }
+  }
+  data = {
+    type     = "git"
+    url      = "https://github.com/teststuffstash/idp-iac.git"
+    username = "git"
+    password = var.argocd_github_pat
+  }
+  depends_on = [helm_release.argocd]
+}
+
 # OCI Helm credential for the ghcr charts registry. NEW capability: until now every ArgoCD OCI chart
 # pull was PUBLIC (sleep-ingester's `charts/sleep-ingester` is a public package, pulled anon), so no
 # helm/OCI credential existed. The oracle-fleet-ingester chart is published PRIVATE (inherits the
@@ -445,6 +463,25 @@ resource "helm_release" "argocd_apps" {
         project   = "default"
         source = {
           repoURL        = "https://github.com/teststuffstash/circles-iac.git"
+          targetRevision = "master"
+          path           = "apps"
+          directory      = { recurse = false }
+        }
+        destination = { server = "https://kubernetes.default.svc", namespace = "argocd" }
+        syncPolicy = {
+          automated   = { prune = true, selfHeal = true }
+          syncOptions = ["CreateNamespace=true", "ApplyOutOfSyncOnly=true"]
+        }
+      }
+      # Root app-of-apps for the idp stack — the `oracle` shape: PRIVATE idp-iac, read via the
+      # repo-idp-iac-github credential. Children in idp-iac/apps/ set `project: idp`
+      # (argocd/platform/idp-project.yaml). ⚠ Merge only once idp-iac has its apps/ content
+      # (docs/sleep-iac.md §Risks): the management box applies this release by itself.
+      idp = {
+        namespace = "argocd"
+        project   = "default"
+        source = {
+          repoURL        = "https://github.com/teststuffstash/idp-iac.git"
           targetRevision = "master"
           path           = "apps"
           directory      = { recurse = false }

@@ -7,6 +7,14 @@ and no unit. An open Goal that is not queued gets, per Goal in number order, one
 <Base>` line when any trigger wakes its checkpoint — (a) findings, (b) the child set complete pre-launch (the hold of
 `scan_island.checkpoint_b`, reused), (c) undispositioned members, (e) a theme complete — and, apart from the unit, one
 `report goal-checkpoint-due …` line naming every reason that holds. A reason held by a marker is a `report` line of its own.
+A Goal that carries `goal/validated`, `goal/reverted` or `goal/abandoned` is ruled: it gets no checkpoint and is not decomposed, and
+the entry reads neither its tree of 300 issues nor its comments. For `goal/validated` it reads the Goal's issue (`Verdict-authority:`, title), its events
+and its whole tree live, and prints `report goal-validated <owner/repo>#<g> bucket=<b>` (nothing open below it but its own empty bucket),
+`report goal-validated-open <owner/repo>#<g> <ref>,…` (something is open), or `report goal-verdict-refused <owner/repo>#<g> authority|bot|unreadable`;
+a failed read of the tree is one warning and no line. A Goal whose `Base:` is a `goal/**` branch and that carries none of `goal/post-launch`, `goal/validated`, `goal/reverted` and
+`goal/abandoned` also gets one `report goal-assembly-complete <owner/repo>#<g> pr=<m>` line when a merged pull request of that branch
+carries the line `Assembly-for: #<g>` (and then (b) is no reason), or `report goal-assembly-no-trailer …` for a merged one without it;
+a Goal whose merged list cannot be read (one warning) has no reason (b).
 A read that fails is one `warning:` line on standard error and that trigger (or that Goal) is held this pass; a read the
 entry cannot continue without prints `UNREADABLE: …` and exits 4 at the end. Writes nothing to GitHub.
 """
@@ -41,6 +49,22 @@ ROW = re.compile(r"^#(?P<member>(?:[a-z][a-z0-9-]*#)?[0-9]+)[ \t]+(?P<dispositio
 C_MARKER = re.compile(r"state-fp:goal-checkpoint-c:([0-9a-f]{6,64})")
 THEME = re.compile(r"^theme:", re.I)
 BUCKET = "post-launch:"
+VERDICTS = frozenset(f"goal/{x}" for x in ("post-launch", "validated", "reverted", "abandoned"))
+RULED = frozenset(f"goal/{x}" for x in ("validated", "reverted", "abandoned"))  # a person's verdict: the Goal starts no session
+VALIDATED = "goal/validated"
+ISSUE_SHAPE_G = {"title": str, "body": Nullable(str)}
+SUB_SHAPE = [
+    {
+        "number": int,
+        "title": str,
+        "state": str,
+        "repository_url": str,
+        "user": {"type": str},
+        "sub_issues_summary": {"total": int, "completed": int},
+    }
+]
+MERGED_FIELDS = "number,body,mergedAt"
+MERGED_SHAPE = [{"number": int, "body": Nullable(str), "mergedAt": str}]
 
 
 class Held(Exception):
@@ -154,6 +178,102 @@ def parse_store(comments: list[dict]) -> Store:
     return Store(total, dispositioned, frozenset(adopted), frozenset(deferred), C_MARKER.search(newest["body"]).group(1) if newest else "")
 
 
+# ── a ruled Goal ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def _repo_of(url: str) -> str:
+    """`owner/repo` of an issue's `repository_url`."""
+    return "/".join(url.rstrip("/").split("/")[-2:])
+
+
+def goal_keys(slug: str, n: int) -> tuple[dict, str]:
+    """(the Goal's block through the one parser, its title) from its issue read; raises `Held(<what>)`."""
+    data, why = _read_json("api", f"repos/{slug}/issues/{n}")
+    if data is None:
+        raise Held(f"the issue read {why}")
+    missing = lacking(data, ISSUE_SHAPE_G)
+    if missing:
+        raise Held(f"the issue read answered {missing}")
+    try:
+        keys, _stderr = parse_body(f"{slug}#{n}", data["body"] or "")  # type: ignore[index]
+    except Refusal as r:
+        raise Held(r.line.removeprefix("UNREADABLE: ").removeprefix("HELD: ")) from None
+    return keys, data["title"]  # type: ignore[index]
+
+
+def verdict_actor(slug: str, g: int) -> str:
+    """Who applied `goal/validated` (its newest `labeled` event): `person`, `bot` or `unreadable` (no such event, or the events cannot be read)."""
+    events, _why = _paged(slug, f"repos/{slug}/issues/{g}/events?per_page=100", EVENTS_SHAPE)
+    if events is None:
+        return "unreadable"
+    applied = [e for e in events if e["event"] == "labeled" and (e.get("label") or {}).get("name") == VALIDATED]
+    if not applied:
+        return "unreadable"
+    kind = (applied[-1].get("actor") or {}).get("type")
+    return "person" if kind == "User" else "bot" if kind == "Bot" else "unreadable"
+
+
+def live_tree(slug: str, g: int) -> dict[tuple[str, int], dict]:
+    """Every descendant of Goal `g`, each once, read live: the sub-issues of the Goal, then those of each element whose `sub_issues_summary.total`
+    is not 0, in the element's own repository. Each value is the REST element plus `repo` and `parent` (the (repo, number) it hangs under).
+    Raises `Held(<what>)` when a read fails."""
+    seen: dict[tuple[str, int], dict] = {}
+    queue: list[tuple[str, int]] = [(slug, g)]
+    done = {(slug, g)}
+    while queue:
+        repo, n = queue.pop(0)
+        items, why = _paged(repo, f"repos/{repo}/issues/{n}/sub_issues?per_page=100", SUB_SHAPE)
+        if items is None:
+            raise Held(f"the sub-issues read of {repo}#{n} {why}")
+        for e in items:
+            key = (_repo_of(e["repository_url"]), e["number"])
+            if key in seen or key in done:
+                continue
+            seen[key] = {**e, "repo": key[0], "parent": (repo, n)}
+            if e["sub_issues_summary"]["total"]:
+                queue.append(key)
+    return seen
+
+
+def validated_line(slug: str, g: int) -> str | None:
+    """The line of a `goal/validated` Goal: refused, open, or ready to close; None (one warning) when the tree cannot be read. Raises `Held` on the issue read."""
+    item = f"{slug}#{g}"
+    keys, title = goal_keys(slug, g)
+    if (keys.get("Verdict-authority") or "human").strip() != "human":
+        return f"report goal-verdict-refused {item} authority"
+    actor = verdict_actor(slug, g)
+    if actor != "person":
+        return f"report goal-verdict-refused {item} {actor if actor == 'bot' else 'unreadable'}"
+    try:
+        tree = live_tree(slug, g)
+    except Held as e:
+        warn(f"goal #{g}: {e} — no line this pass")
+        return None
+    opened = {k for k, e in tree.items() if e["state"] == "open"}
+
+    def below_open(key: tuple[str, int]) -> bool:
+        for k in opened:
+            up = tree[k]["parent"]
+            while True:
+                if up == key:
+                    return True
+                if up not in tree:
+                    break
+                up = tree[up]["parent"]
+        return False
+
+    mark = f"post-launch: {title}"
+    candidates = [
+        k
+        for k, e in tree.items()
+        if e["parent"] == (slug, g) and k[0] == slug and e["state"] == "open" and e["user"]["type"] == "Bot" and e["title"] == mark and not below_open(k)
+    ]
+    bucket = candidates[0] if len(candidates) == 1 else None
+    if opened - ({bucket} if bucket else set()):
+        return f"report goal-validated-open {item} " + ",".join(f"{r}#{n}" for r, n in sorted(opened))
+    return f"report goal-validated {item} bucket={bucket[1] if bucket else '-'}"
+
+
 # ── the clause ───────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -232,8 +352,31 @@ def undispositioned(slug: str, g: int) -> list[int]:
     return member_sets(tree, g, parse_store(comments))[2]
 
 
-def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tuple[Goal, list[str], Store | None] | None:
-    """The reasons that wake the Goal's checkpoint, in the order (a), (b), (c), (e); None when the Goal gets no decision this pass."""
+def assembly_state(slug: str, g: int, base: str) -> tuple[bool, list[str]]:
+    """(whether (b) stays a candidate reason, the report lines) of a Goal with no verdict label whose `Base:` is `base`.
+
+    A `goal/**` base: the merged pull requests of that branch are read; one with the line `Assembly-for: #<g>` is the assembly (the one merged
+    last) and (b) is no reason; none with it but some merged is `goal-assembly-no-trailer` and (b) stays; a failed read is one warning and (b)
+    is no reason this pass. Any other base is not read."""
+    if not base.startswith("goal/") or base == "goal/":
+        return True, []
+    data, why = _read_json("pr", "list", "--repo", slug, "--head", base, "--state", "merged", "--json", MERGED_FIELDS)
+    missing = lacking(data, MERGED_SHAPE) if data is not None else None
+    if data is None or missing:
+        warn(f"goal #{g}: the merged pull request list of {base} {why or f'answered {missing}'} — trigger (b) is no reason this pass")
+        return False, []
+    trailer = re.compile(rf"^Assembly-for: #{g}[ \t]*$", re.M)
+    newest = lambda prs: max(prs, key=lambda p: p["mergedAt"])  # noqa: E731
+    built = [p for p in data if trailer.search(p["body"] or "")]  # type: ignore[union-attr]
+    if built:
+        return False, [f"report goal-assembly-complete {slug}#{g} pr={newest(built)['number']}"]
+    if data:
+        return True, [f"report goal-assembly-no-trailer {slug}#{g} pr={newest(data)['number']}"]  # type: ignore[arg-type]
+    return True, []
+
+
+def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tuple[Goal, list[str], Store | None, list[str]] | None:
+    """The reasons that wake the Goal's checkpoint, in the order (a), (b), (c), (e), and the assembly report lines; None when the Goal gets no decision this pass."""
     g = issue["number"]
     if tree is None:
         warn(f"goal #{g}: {tree_why} — no unit this pass")
@@ -250,10 +393,15 @@ def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tupl
     members = tree.descendants(g)
     opened, counted, undisposed = member_sets(tree, g, store)
     reasons: list[str] = []
+    names = label_names(issue)
+    if names & VERDICTS:  # ruled, or built: (b) is no reason
+        b_open, report = False, []
+    else:
+        b_open, report = assembly_state(slug, g, goal.base)
     if store is not None and store.total - store.dispositioned >= threshold():
         reasons.append(f"findings {store.total - store.dispositioned} undispositioned")
     closed = [n for n in members if not tree.is_open(n)]
-    if "goal/post-launch" not in label_names(issue) and closed and not counted:
+    if b_open and closed and not counted:
         decision = decide_b(slug, str(g))
         if decision is None:
             warn(f"goal #{g}: trigger (b) has no decision this pass (the open pull request list is unreadable)")
@@ -269,7 +417,7 @@ def checkpoint(slug: str, issue: dict, tree: Tree | None, tree_why: str) -> tupl
         done = [n for n in sorted(opened) if THEME.match(tree.issues[n]["title"]) and theme_complete(slug, g, tree, store, n)]
         if done:
             reasons.append("theme " + " ".join(f"#{n}" for n in done) + " complete")
-    return goal, reasons, store
+    return goal, reasons, store, report
 
 
 def decompose(slug: str, issue: dict) -> str | None:
@@ -315,7 +463,7 @@ def main(argv: list[str]) -> int:
     rc = 0
     for issue in issues:  # a queued issue: the Goal among them decomposes
         names = label_names(issue)
-        if "agent/queued" in names and not names & {"agent/error", "agent/blocked"} and "direction-change" not in names:
+        if "agent/queued" in names and not names & ({"agent/error", "agent/blocked", "direction-change"} | RULED):
             try:
                 line = decompose(slug, issue)
             except Refusal as r:
@@ -324,7 +472,17 @@ def main(argv: list[str]) -> int:
                 continue
             if line:
                 print(line)
-    goals = [i for i in issues if "task/goal" in label_names(i) and "agent/queued" not in label_names(i)]
+    for issue in issues:  # a ruled Goal: no session; a validated one is read for its close
+        if "task/goal" in label_names(issue) and VALIDATED in label_names(issue):
+            try:
+                line = validated_line(slug, issue["number"])
+            except Held as e:
+                print(f"UNREADABLE: {slug}#{issue['number']} {e}", file=sys.stderr)
+                rc = 4
+                continue
+            if line:
+                print(line)
+    goals = [i for i in issues if "task/goal" in label_names(i) and not label_names(i) & ({"agent/queued"} | RULED)]
     tree: Tree | None = None
     tree_why = ""
     if goals:
@@ -339,8 +497,11 @@ def main(argv: list[str]) -> int:
             print(f"UNREADABLE: {slug}#{issue['number']} {e}", file=sys.stderr)
             rc = 4
             continue
+        if decided:
+            for line in decided[3]:
+                print(line)
         if decided and decided[1]:
-            goal, reasons, store = decided
+            goal, reasons, store, _report = decided
             print(f"unit {goal.unit} {goal.base}")
             counts = f"{store.total} total / {store.dispositioned} dispositioned" if store else "? total / ? dispositioned"
             print(f"report goal-checkpoint-due {slug}#{goal.number} {' + '.join(reasons)}; store {counts}")

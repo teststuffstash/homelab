@@ -17,29 +17,32 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **🔴 PICKUP (2026-12-23 04:08Z — nx-02's boot SSD left the bus AGAIN; needs hands).** Do NOT reboot nx-02 before the drive
-  enumerates. VMs, the router and all nodes are up; no backups are written. The kernel capture says drive, not bay: reseat to recover,
-  then REPLACE it. State, sequence and steps: `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
+- **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
+  same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
+  `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
 - **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
-  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 since 12-23 09:02Z, #5003, until #5005 merges: ONLY when the operator says the reset is used), and any
-  tokens→% fit read in this window are NOT baseline. The #2977 ~12-28 read (Fable multiplier refit from scope readings
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 from 12-23 09:02Z to 16:43Z), and any
+  tokens→% fit read in this window are NOT baseline. The reset was USED 12-23 ~16:15Z (0.98 → 0;
+  #5005 merged). The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
   exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
 - dig-explained: RegistryMirrorColdBlobAbandoned — short bursts of upstream blob fetches (docker.io CloudFront / mcr /
   ghcr) reset or slow while pods reschedule onto empty image stores; the rule working as designed, the blob-warmer is
   the fix leg (dig 12-05/12-13/12-21, all explained)
 - **⚑ OPERATOR RULINGS OWED (2026-12-22 cleanup; evidence TICK-LOG 12-22 — recommendation first):**
-  1. Goal verdicts — 21 `goal/post-launch` open with no verdict: #818 (HELD, 4-clause verdict posted), #1302, #3118
-     #3300 #3305 #3384 #3389 #3390 #3480 #3482 #3574 #3586 #3803 #3874 #3959 #4140 #4305 #4409 #4465 #4571 #4714.
-     Rec: validate the ones whose Production leg is read (#3874 22 d clean, #4140, #3803 — 23 opencode sessions/7 d,
-     #3305 — tier evidence ~7.6 h, #4409 — publish age ≤29.5 min/7 d); #3389 waits on its child #3448; #4465 (gateway HA)
-     HOLD for a wk-01 full-node drain + a reviewer outcome row, then archive FU-271.
-  2. #4642 `agent/error` (Goal #4638's child) since 12-17: its cause #4657 was fixed by #4666 the same day — un-latch +
-     re-queue (rec) / close superseded / keep. The rule for this class is #4030 (unanswered, 12-01); class #3709.
-  3. 10 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #3409 #2182 #3772 #3967 (#4398 waits)
+  1. Goal verdicts — RULED 2026-12-23 (evidence: the sitting's live reads, TICK-LOG 12-23): 19 of 26 validated (10
+     nothing-deploys at assembly; #3874 #4140 #3574 #3118 #3300 #4571 #1302 #4409 #3803 on production reads). Seven stay
+     `goal/post-launch`: #818 and #3586 PARKED — each wants its own design sitting on why it never took off (818: teeth
+     never fired, dial never rendered; 3586: 3 experiments vs 300+ `Experiment: none`); #3305 waits for a dashboard of
+     its reads first (the policy.json list / benchmarks.json removal its Production-leg names also never shipped);
+     #4714 not ruled — "the agent dashboards need more work, maybe not with this goal"; #4465 HOLD for a full-node
+     drain of a node hosting a gateway pod (none on 12-23: no maintenance, agents busy), then archive FU-271; #4305
+     HOLD for its acid test, a live `noop-rerun --launch` dispatch; #4638 re-read `session-released` after
+     2026-12-30T14:40Z.
+  3. 9 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #2182 #3772 #3967 (#4398 waits)
      #4030 #3714 #4054 (#3145 waits) #4540 — a batch ruling sitting (rec) / back to intake / leave.
   4. openrouter-operator#110/#111 — armed security bumps red 46 d (`deps-pin-guard`: lock delta not pin-only;
      Renovate re-locks virtualenv every 1–3 d, now 21.19.0): admin-merge #111 under ADR-154 (rec) / `exclude-newer` +
@@ -90,27 +93,41 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-23 11:00Z — scan island drive, handed to a fresh `/island-drive scan`; log
-  `.claude/skills/island-drive/logs/scan-2026-12-22.jsonl`).** The scan of [the platform stack](../glossary.md) is LIVE since #4997 (07:32Z), ~25
-  runs, all exit 0; it spawned, held, and ran a conflict round by itself. **Watch until 12-24T07:33Z**:
-  `ScanIslandMemberErred{member="scan"}` and `scan_island_member_*{member="scan"}`. **Revert**: `SCAN_ISLAND_FALLBACK` to
-  `"1"` in `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. When it closes
-  clean: a log record, then a sitting re-reads #3891 (its detector query: that issue's facts) and #3448.
-  - **In the lane**: PR #5006 (#5001) merged 10:59Z → **#5013** is free (the pass sets `goal/post-launch` itself; until
-    it lands an assembled Goal can cost one extra `goal-checkpoint` session — open Goal at risk: #4638).
-  - **Then**: retire the old script. It ends every full run in report mode and still WRITES; the table of those writes,
-    marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
-    `SCAN-CLAUSE-PHANTOM`. Never thin the report run by age first (#5012, closed: unsafe). It is ~220 of a run's ~400 s
-    (old scan: 170–245 s); a wake waits 0–400 s, none lost; a FAMINE convoy event drains at the next run's collapse.
-  - **Operator owed**: may the drive go on re-ruling this island's waits? The grant reads "while the island is not live".
-  - Sitting input not filed: a `Base:` value with a blank is read two ways (lane = default, closeout = first word; no live
-    issue has one; cheapest as a refusal in `agents/issue_body.py`).
-  - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
-  - Later topics (operator 12-23): Python 3.15 + dropping the Node base of `agent-coordinator`; specs-review split FU-334.
-- **Worker egress alert (12-23, #4167 / #3712):** cause 1 = Claude Code's plugin auto-update, forced on by nixpkgs' wrapper →
-  PR #5017 (armed) sets `FORCE_AUTOUPDATE_PLUGINS=0` on rides. Check: `hubble_drop_total` for `api.anthropic.com` flat over
-  five new rides over 10 min (`oracle-fleet` and `openrouter-operator` drop on the same host, their rides not read), then
-  close #4167. Cause 2 = image pulls from the registry mirror `192.168.40.31`: #3712, 486 drops in 7 days, no longer low urgency.
+- **⚑ PICKUP (2026-12-23 22:10Z — FOUR island drives, scan + gateway + launch + retro; for a fresh `/island-drive scan`, same night).**
+  Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's pipeline read needs
+  `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway after a clash check,
+  launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
+  - **Operator, 12-23 evening:** launch goes to the front; the old launcher takes only changes that cannot wait, and each updates the launch
+    page; "put them in and monitor what happens" (no approval asked for either half). = ADR-178.
+  - **ADR-178, FINISH IT:** (1) PR #5152 (script, pre-push leg, intake rule, ADR) is armed; an independent review was running at the handover:
+    read or repeat it over #5152 AND the second half BEFORE step 2, and fix what it finds. (2) After #5152 merges, push the second half direct to
+    master: the one commit on branch `direct/old-launcher-ci` (`ci.yaml` step, `.agents/review.md` rule); cherry-pick it alone, delete the branch.
+    (3) Watch: the first PRs that touch a member file, and any false red. #5105 and #5147 carry their lines already.
+  - **Launch, four Goals on their own bases:** #5113 pod (#5114 riding → #5115 #5116), #5117 card (#5119 #5120 riding → #5121), #5118 pre-flight
+    (#5096 merged, #5123 riding → #5122; its `dispatch.md` re-read is done, clean), #5124 outcome + budget (#5125 → #5126 #5127 #5128; #5129).
+    Add to #5021's list the seven parts of the old manifest no page covers (scratch report, in the 22:10Z launch log record).
+  - **Launch admission shadow** (LIVE 12-23T18:53Z): no miss so far. Flip PR (`LAUNCH_ISLAND_FALLBACK_DEFAULT=0`) no earlier than
+    12-24T18:53Z, with ≥40 runs, ≥10 workers', no `launch_island_shadow_last_miss_*`; `admission.md`'s same-key rule (#3713) is stale since #5099.
+  - **One worker per pass:** every launch of a scan pass gets the same `--wip` (live + 1), so most are refused and requeued. Fix #5142 (Goal
+    #5141) queued; read its PR yourself: the repair pass's holds had no second review. Merge convoy: #5101 (PR #5143, CHANGES_REQUESTED) and
+    #5100 (PR #5148). #5088 waits on #5101; #3448's next leg waits for Goal #5133 on master, not for #5088's close.
+  - **Scan flip watch until 12-24T07:33Z**: `scan_island_member_erred{member="scan"}` 0 all evening. **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in
+    `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. Closes clean → a log record, then a sitting
+    re-reads #3891 and #4920 (no `arbitrate` dispatch since the flip).
+  - **Retro: hold Goal #5134's assembly off master until 12-24T08:00Z** (disarm its PR when it opens): #5080 edits `pipeline.py`, which the first
+    island `reconcile` at 07:30Z runs. Children left: PRs #5145 (CHANGES_REQUESTED), #5149. Judge that run by
+    `retro_island_member_last_run_timestamp_seconds{member="reconcile",impl="new"}` AFTER 07:30Z, `erred` 0, `findings.json` `checked_at` of that run,
+    ≥ 67 findings. **Revert**: `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `islands/retro/bin/member.sh`.
+  - **Gateway:** #5105 (circles + sleep onto the gateway) needs the bots again, then THE OPERATOR's approval: the seat merged master into it at 21:42Z,
+    and its paths are in no codeowner-read family. After it merges: the first `gateway_sessions_total{stack=~"circles|sleep"}` above 0. #5147 (#5040, git
+    broker callers; `agents/agent-session.sh` among others) is a codeowner read. #5146 = assembly of Goal #5046, CHANGES_REQUESTED. #5110 (#5054): body
+    edited 21:42Z for a re-review. Then #5050; #4822 after #5105.
+  - **For the operator:** Talos 1.14 is out of upstream support since 12-23 (FU-319: Kubernetes first, or Talos first?); no per-ride money cap on the
+    paid rail (#5129, written as the drive's ⚖). `agent-transcripts` is at 81 % of 20Gi, ~10 days left (FU-228).
+  - Seat's: #5051 (the rows lens is skipped or unmasked on some bodies). `/work/repo` in the container is a leftover test clone.
+- **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
+  with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
+  hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).
 - **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
 - **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
   `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner

@@ -62,8 +62,13 @@ def read_open_prs(repo: str, read: Read) -> tuple[list[Any], str | None]:
     return [pr for pr, _call in pairs], failed
 
 
-def read_open_pr_pages(repo: str, read: Read) -> tuple[list[tuple[Any, str]], str | None]:
-    """`read_open_prs`, each PR paired with the call of the page that holds it."""
+def read_open_pr_pages(
+    repo: str, read: Read, objects_only: bool = False
+) -> tuple[list[tuple[Any, str]], str | None]:
+    """`read_open_prs`, each PR paired with the call of the page that holds it.
+
+    With `objects_only`, a page that holds an item that is not a JSON object is unreadable: it is the failed call.
+    """
     prs: list[tuple[Any, str]] = []
     page = 1
     while True:
@@ -74,6 +79,8 @@ def read_open_pr_pages(repo: str, read: Read) -> tuple[list[tuple[Any, str]], st
             return prs, call
         if not isinstance(answer, list):
             return prs, call
+        if objects_only and not all(isinstance(item, dict) for item in answer):
+            return prs, call
         prs.extend((item, call) for item in answer)
         if len(answer) != PAGE:
             return prs, None
@@ -81,11 +88,11 @@ def read_open_pr_pages(repo: str, read: Read) -> tuple[list[tuple[Any, str]], st
 
 
 def check_duplicate(repo: str, issue: int, work_branch: str, read: Read) -> Clear | Refusal | Deferral:
-    prs, failed = read_open_pr_pages(repo, read)
+    prs, failed = read_open_pr_pages(repo, read, objects_only=True)
     if failed is not None:
         return _deferral(failed)
 
-    linked = [(p, c) for p, c in prs if isinstance(p, dict) and strongly_links(p.get("body"), issue)]
+    linked = [(p, c) for p, c in prs if strongly_links(p.get("body"), issue)]
     if len(linked) > 1:
         return Refusal(
             3,

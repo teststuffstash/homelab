@@ -231,7 +231,7 @@ model: it twins nothing.
 
 ## canary
 
-Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
+Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`; on codex a `clean` counts only when the ride's last request, as the gateway recorded it, completed, and on both rails a 429 can leave no verdict. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
 platform's unqualified **canary** ([`docs/glossary.md`](../../docs/glossary.md)) was first the
 model scout's rail probe of a (model, harness, class) cell; this one adds the provider axis, and since
 the scout's retirement (2026-11-01) it is the platform's only canary.
@@ -455,3 +455,7 @@ The latest answer of a [wire source](#wire-source) as the gateway's store keeps 
 (class, url, status, bytes, sha256, fetched_at, complete) and the latest failed read beside it — recorded before the
 parser reads the answer, replaced by the next good one, served read-only at `GET /wire/<source>`
 ([GW-WIRE-VIEW](endpoints/wire.md#gw-wire-view)).
+
+## git broker
+
+The process that answers a loop pod or a ride with the GitHub token of its own namespace ([GW-GIT-BROKER](endpoints/git-broker.md#gw-git-broker)). It runs from the gateway's image as a Deployment of its own (ADR-139 step 1) and shares none of the gateway's credentials, store or policy.

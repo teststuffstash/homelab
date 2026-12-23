@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS requests (
   tokens_cache_read INTEGER NOT NULL DEFAULT 0,
   tokens_cache_write INTEGER NOT NULL DEFAULT 0,
   incomplete TEXT,
-  provider TEXT NOT NULL DEFAULT ''
+  provider TEXT NOT NULL DEFAULT '',
+  ended TEXT
 );
 CREATE INDEX IF NOT EXISTS requests_session ON requests (session_id, ts);
 CREATE TABLE IF NOT EXISTS outcomes (
@@ -256,7 +257,8 @@ _ADDED_COLUMNS = {
                  "refused_at": "REAL",  # GW-MODEL-REFUSAL: when the vendor answered 404 on the dispatched version (NULL = never)
                  "refused_ok": "INTEGER"},  # GW-MODEL-REFUSAL: 1 = the family got a 2xx after that 404
     "requests": {"tokens_cache_read": _COUNTER, "tokens_cache_write": _COUNTER, "incomplete": "TEXT",
-                 "provider": "TEXT NOT NULL DEFAULT ''"},  # GW-RAIL-OPENROUTER: the serving provider's slug ('' = none named)
+                 "provider": "TEXT NOT NULL DEFAULT ''",  # GW-RAIL-OPENROUTER: the serving provider's slug ('' = none named)
+                 "ended": "TEXT"},  # GW-RAIL-CODEX: how a codex request ended (`completed`, `failed`, `incomplete`, …); NULL = not recorded
     # GW-CATALOG-OR §The entry canary (operator 2026-10-22): a 429'd canary's re-try horizon on its cell —
     # `retry_at` (the horizon's end), `backoff_s` (the step it doubled to), `limit_source` (the 429 body's);
     # all NULL once a verdict lands. The cell stays `candidate` throughout.
@@ -889,7 +891,7 @@ class Store:
     # -- requests -------------------------------------------------------------------------------
     def record_request(
         self, session_id: str, status: int, upstream_ms: int, usage: Usage | None = None, ts: float | None = None,
-        incomplete: str | None = None, provider: str = "", once: bool = False,
+        incomplete: str | None = None, provider: str = "", once: bool = False, ended: str | None = None,
     ) -> bool:
         """The request row and its session's counter update, in ONE transaction — both land or neither does.
         `once` (GW-STORE-OUTAGE's flush of a buffered row): the row is written only when no row of the session
@@ -898,18 +900,18 @@ class Store:
         ts = time.time() if ts is None else ts
         u = usage or Usage()
         values = (session_id, ts, status, upstream_ms, u.tokens_in, u.tokens_out, u.tokens_cache_read, u.tokens_cache_write,
-                  incomplete, provider)
+                  incomplete, provider, ended)
         cols = ("INSERT INTO requests (session_id, ts, status, upstream_ms, tokens_in, tokens_out, tokens_cache_read,"
-                " tokens_cache_write, incomplete, provider)")
+                " tokens_cache_write, incomplete, provider, ended)")
         with self._lock, self._be.transaction(None):
             if once:
-                cur = self._x(cols + " SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM requests"
+                cur = self._x(cols + " SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM requests"
                               " WHERE session_id = ? AND ts = ? AND status = ? AND upstream_ms = ?)",
                               (*values, session_id, ts, status, upstream_ms))
                 if cur.rowcount != 1:
                     return False
             else:
-                self._x(cols + " VALUES (?,?,?,?,?,?,?,?,?,?)", values)
+                self._x(cols + " VALUES (?,?,?,?,?,?,?,?,?,?,?)", values)
             self._x(
                 "UPDATE sessions SET requests = requests + 1, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?,"
                 " tokens_cache_read = tokens_cache_read + ?, tokens_cache_write = tokens_cache_write + ?,"
@@ -961,17 +963,18 @@ class Store:
                 (session_id,)).fetchall()
         return {r[0] for r in rows}
 
-    def cell_outcomes(self, rail: str, model: str) -> dict[str, tuple[int, int]]:
+    def cell_outcomes(self, rail: str, model: str, canaries: bool = True) -> dict[str, tuple[int, int]]:
         """Per provider of (rail, model): (clean rides, judged rides) — a ride = a session whose
         2xx answers that provider served and whose LATEST outcome is reported; clean = that outcome
         is `clean` (GW-RAIL-OPENROUTER §Selection: the clean-ride rate the order reads). Provider
         `''` is the model's own cell — the only one on the rails that pin none (the Go rail's clean
-        rate, GW-MODEL-TIERS §The rail choice), the unattributed rides on openrouter."""
+        rate, GW-MODEL-TIERS §The rail choice), the unattributed rides on openrouter. `canaries=False` leaves the entry
+        canary sessions out (GW-CATALOG-CODEX-CANARY: a canary's own `clean` counts only as the verdict judges it)."""
         with self._lock:
             rows = self._x(
                 "SELECT p.provider, o.class, COUNT(*) FROM"
                 " (SELECT DISTINCT r.session_id, r.provider FROM requests r JOIN sessions s ON s.id = r.session_id"
-                "  WHERE s.rail = ? AND s.model = ? AND r.status BETWEEN 200 AND 299) p"
+                "  WHERE s.rail = ? AND s.model = ? AND r.status BETWEEN 200 AND 299" + ("" if canaries else " AND s.canary_provider IS NULL") + ") p"
                 " JOIN outcomes o ON o.id = (SELECT id FROM outcomes WHERE session_id = p.session_id ORDER BY id DESC LIMIT 1)"
                 " GROUP BY p.provider, o.class", (rail, model)).fetchall()
         out: dict[str, list[int]] = {}
@@ -1192,15 +1195,34 @@ class Store:
 
     def canary_sessions_since(self, since: float, rail: str = "openrouter") -> int:
         """The canary admissions the per-refresh cap counts: canary sessions since `since`, minus those
-        with no verdict — a 429 on the ride and no `clean` outcome after it (GW-CATALOG-OR §The entry
-        canary, operator 2026-10-22: a 429'd canary consumes no admission)."""
+        with no verdict. Openrouter: a 429 on the ride and no `clean` outcome after it (GW-CATALOG-OR §The entry
+        canary, operator 2026-10-22: a 429'd canary consumes no admission). Codex: the ride's LAST request was
+        answered 429 (GW-CATALOG-CODEX-CANARY §The verdict — a 429 the ride got past counts)."""
+        if rail == "codex":
+            no_verdict = ("COALESCE((SELECT r.status FROM requests r WHERE r.session_id = s.id ORDER BY r.id DESC LIMIT 1), 0) = 429")
+        else:
+            no_verdict = ("(EXISTS (SELECT 1 FROM requests r WHERE r.session_id = s.id AND r.status = 429)"
+                          " AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.session_id = s.id AND o.class = 'clean'))")
         with self._lock:
             (n,) = self._x(
                 "SELECT COUNT(*) FROM sessions s WHERE s.canary_provider IS NOT NULL AND s.rail = ? AND s.created_at >= ?"
-                " AND NOT (EXISTS (SELECT 1 FROM requests r WHERE r.session_id = s.id AND r.status = 429)"
-                "          AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.session_id = s.id AND o.class = 'clean'))",
+                f" AND NOT ({no_verdict})",
                 (rail, since)).fetchone()
         return int(n)
+
+    def session_last_request(self, session_id: str) -> dict | None:
+        """The session's last recorded request: `status` and `ended` (how a codex request ended; NULL = not recorded)
+        — None when the session has no request on file."""
+        with self._lock:
+            row = self._x("SELECT status, ended FROM requests WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+                          (session_id,)).fetchone()
+        return dict(row) if row else None
+
+    def codex_last_tried(self) -> dict[str, float]:
+        """When each codex id's latest canary was admitted, whatever came of it: `codex/<id>` → created_at."""
+        with self._lock:
+            rows = self._x("SELECT model, MAX(created_at) AS t FROM sessions WHERE canary_provider = 'codex' GROUP BY model").fetchall()
+        return {r["model"].removeprefix("codex/"): float(r["t"]) for r in rows}
 
     def session_throttled(self, session_id: str) -> bool:
         """Whether the session's ride saw an upstream 429 (the ledger's fact) — a canary's no-verdict."""

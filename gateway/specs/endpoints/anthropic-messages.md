@@ -117,6 +117,7 @@ reset — is 502 `upstream-unreachable` (nothing reached the vendor; the request
 dead upstream is visible on the session and in `gateway_requests_total{status="502"}`). The
 connect-timeout half of `upstream-timeout` is unverified — expected to answer 504 like the read
 half; the `upstream-slow` world fakes only the read.
+Every call on the session writes one request row and adds 1 to the session's `requests`, whatever the upstream answered (a 429, a 401/403, no connection, a timeout).
 
 **Stream completeness.** A 2xx is recorded **complete** only when its body reached its end: a
 non-streamed body read to its last byte, a stream that carried its terminal event — `message_stop`
@@ -339,8 +340,7 @@ no upstream body; `retry_after?` = the answer's `retry-after` header (`(none)` =
 ## GW-MODEL-RESOLVE
 
 A [session](../glossary.md#session) pins one model; **no caller names a model**. The body's
-`model` is resolved against the session: it must name the session's model (as the harness spells
-it), else 403 `model-not-session`, logged with the session id and both names. The
+`model` is resolved against the session: it must name the session's model as the harness spells it — the wire id (on the anthropic rail, a member of the family, below); the policy spelling with its rail prefix is not the harness's and is refused, else 403 `model-not-session`, logged with the session id and both names. The
 [wire id](../glossary.md#wire-id) sent upstream is the policy id with its rail prefix removed —
 `opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic` rail the policy names a family (`claude/sonnet`, as `model-classes.json` spells it), and the session is dispatched on an exact version of it ([GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version)) or, when none is known, on the bare alias the claude CLI resolves. The check there stays by **family**: a body passes when it names the bare alias or an id that starts with `claude-<alias>-` (`sonnet` and `claude-sonnet-4-6` for `claude/sonnet`). So a CLI, or a sub-agent, that uses another version of the family is served, never refused; the alternative, an exact check, would end a ride over a version difference. The body is forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
 declare `side_models` in [policy](../glossary.md#policy) — the families a harness's own side-calls
@@ -412,17 +412,17 @@ Legend as above; on the anthropic rail `upstream_model?` is the body's own spell
 ### The dispatch answer names the policy id
 
 One `POST /sessions` per role (stack `platform`, the role's default tier and harness), on a store
-with nothing struck or cooled. Legend: `rail?` / `model?` = the dispatch answer's `rail` and `model`; `role` = `policy-default`'s role, whose first rail and default tier are: worker opencode/standard, reviewer anthropic/heavy, coordinator anthropic/standard, responder anthropic/standard, retro anthropic/heavy, prober anthropic/light, researcher openrouter/heavy; the first ids: anthropic light `claude/haiku`, standard `claude/sonnet`, heavy `claude/sonnet`; opencode standard `opencode-go/deepseek-v4.1-flash`; openrouter heavy `deepseek/deepseek-v4.1-flash`.
+with nothing struck or cooled. Legend: `policy` = the role's `rails` · its tier · that tier's list on the first rail (a list's head is taken); `rail?` / `model?` = the dispatch answer's `rail` and `model`.
 
-| description | role | rail? | model? |
-|---|---|---|---|
-| a worker lands on the Go rail's standard model | `worker` | `opencode` | `opencode-go/deepseek-v4.1-flash` |
-| a reviewer lands on the subscription's heavy list, first id | `reviewer` | `anthropic` | `claude/sonnet` |
-| a coordinator lands on the subscription's standard model | `coordinator` | `anthropic` | `claude/sonnet` |
-| a responder lands on the subscription's standard model | `responder` | `anthropic` | `claude/sonnet` |
-| a retro lands on the subscription's heavy list, first id | `retro` | `anthropic` | `claude/sonnet` |
-| a prober lands on the subscription's light model | `prober` | `anthropic` | `claude/haiku` |
-| a researcher lands on openrouter's heavy model | `researcher` | `openrouter` | `deepseek/deepseek-v4.1-flash` |
+| description | role | policy | rail? | model? |
+|---|---|---|---|---|
+| a worker lands on the Go rail's standard model | `worker` | `[opencode, openrouter] · standard · opencode-go/deepseek-v4.1-flash` | `opencode` | `opencode-go/deepseek-v4.1-flash` |
+| a reviewer lands on the subscription's heavy list, first id | `reviewer` | `[anthropic, opencode] · heavy · [claude/sonnet, claude/opus]` | `anthropic` | `claude/sonnet` |
+| a coordinator lands on the subscription's standard model | `coordinator` | `[anthropic, opencode] · standard · claude/sonnet` | `anthropic` | `claude/sonnet` |
+| a responder lands on the subscription's standard model | `responder` | `[anthropic, opencode] · standard · claude/sonnet` | `anthropic` | `claude/sonnet` |
+| a retro lands on the subscription's heavy list, first id | `retro` | `[anthropic, openrouter] · heavy · [claude/sonnet, claude/opus]` | `anthropic` | `claude/sonnet` |
+| a prober lands on the subscription's light model | `prober` | `[anthropic] · light · claude/haiku` | `anthropic` | `claude/haiku` |
+| a researcher lands on openrouter's heavy model | `researcher` | `[openrouter, anthropic] · heavy · deepseek/deepseek-v4.1-flash` | `openrouter` | `deepseek/deepseek-v4.1-flash` |
 
 ### The policy is the only home of a model id
 
@@ -635,7 +635,7 @@ gateway pod keeps three things of its own:
   ([GW-METRICS](metrics.md#gw-metrics)). While any row waits, a new request row queues behind it,
   never written ahead of it, and the loop writes the buffer whether the flag is set or not. A row the
   store refuses for a reason that is not an outage (a defect in the row, not a store that does not
-  answer) is retried on the next passes and dropped after its third failed flush, logged and counted
+  answer) is retried on the next passes and dropped after its third failed flush — the pass that drops it goes on to write the rows behind it —, logged and counted
   the same ⚖ (the alternative, retrying it forever, leaves the flag — and every admission's defer — set
   for good behind one bad row). A pod that ends during an outage loses its unflushed rows ⚖
   (accepted by the Goal: the alternative is a durable local queue — the volume two replicas exist to
@@ -887,7 +887,7 @@ rail, task `outage-control`, served once while the store answers.
 
 Legend: `route` = the call made (`{id}` = the session's id, `<task>` = its task; the outcome's body `{"class":
 "clean", "evidence": "dummy"}`); `store` = the database at the call (`refusing`; `answering again` = a lookup found it
-refusing — the outage flag set —, then it takes connections again and the flush ran once; `refusing after the session
+refusing — the outage flag set —, then it takes connections again and the flush ran once, and the route then answers as with the store up: `GET /sessions/{id}` 200 with the session, `DELETE /sessions/{id}` 200, releasing it; `refusing after the session
 read` = the database answers the route's session read, then refuses every connection before its capture read); `status?`;
 `code?` = the error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none);
 `flag_after?` = this pod's outage flag right after the call (`set` / `clear`); `ride_after?` =

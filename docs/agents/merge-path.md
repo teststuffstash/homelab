@@ -84,8 +84,10 @@ Two interacting rules shape every option below:
    private repo joins). No public/private split.
 4. **Sized for the platform, not for today.** Today's traffic (2 repos, mostly one fixer PR at a
    time) makes every option look cheap — that's not the design target. The target is **multiple
-   IDP-sized stacks** (see `/workspace/idp`: a TARA-Login fork, Ory Hydra, an identity-store
-   service, a passkey component + an `idp-iac` repo per the FU-025 per-stack model — ≈4–5 repos
+   IDP-sized stacks** (see `/workspace/idp-bootstrap/ARCHITECTURE.md` §Repos: `idp-login`, our own login
+   app with passkeys and the identity store inside; `idp-system`, the composition + specs, with an
+   unmodified TARA-Login as a test-only reference; later `idp-self-service`; + an `idp-iac` repo per
+   the FU-025 per-stack model — ≈4 repos, Ory Hydra being an upstream image, not a repo —
    with the ADR-082 full-stack gate in CI), each generating agent PRs and Renovate PRs. The scarce
    units at that scale: **reviewer runs** (one operator subscription, shared globally with the
    coordinator) and **ARC runner pool time** (self-hosted wall clock — gates merge latency, and

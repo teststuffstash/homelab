@@ -16841,3 +16841,43 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - 08:10Z–11:00Z: ~25 clean runs; #4996, #4998, #5000, #5002 merged; the island's own intake filed #5001. Runs take ~400 s
   against ~210 s: two items to shorten them were refuted by their lenses and closed (#5011 wrong cause, #5012 would delay
   writes that dispatch depends on); #5013 and the table of writes on #3448 came out of it. Handed to a fresh session.
+
+## 2026-12-23 11:20Z–14:20Z — four island drives + the nx-02 recovery (seat, operator present)
+
+- Registry mirrors: rides dialled :443 on the HTTP-only mirror VIPs; #5019 serves plain HTTP there and every agent policy lists all mirrors
+  (15.5 s → 0.24 s per MCR pull, kata lab). Proven on ride issue-4642-r2; #3712 closed. #5037 stubs the two chart hosts.
+- Operator: drive gateway, launch, retro beside scan. Seven sittings, ~20 lenses: switch-over plans #5020 (retro) and #5021 (launch), the git
+  broker #5025/#5039/#5040, Goal #5046 (exact model ids), #5050/#5054 (codex canary), #5041/#5042 (scan). #4642 un-latched after 6 d.
+- Operator rulings: scan waits re-ruled by the drive, gateway after a clash check; #4751 merges on bot approvals; Opus 5.6 by exact id, a
+  refusal cools that id only (#2977); codex canaries weekly (#4054, #5036); #5038 yes (86ef5fdb6); search the record before asking.
+- Measured: the baked claude-code 2.1.347 runs `claude-opus-5-6` by exact id (1M context, 32k output).
+- nx-02: drive reseated, attended reboot 13:09–14:09Z, window seat-1798031352-982; record in the incident doc §Recurrence. ~6 s WAN gap twice,
+  oracle-pg 3 min without writes, reviews and rides paused ~30 min for CPU.
+- Goal verdict sitting (evening): 26 `goal/post-launch` read live by three subagents + seat spot checks. `goal/validated` on 19: the 10
+  nothing-deploys (#3384 #3389 #3390 #3480 #3482 #3959 #4883 #4884 #4885 #4944; #3448 detached from #3389 and #3409 from #3392 first, both
+  deferred out of scope at checkpoint) and, on the operator's yes, #3874 #4140 #3574 #3118 #3300 #4571 #1302 (#1334 closed, FU-250 archived)
+  #4409 #3803. Held/parked: meta-state ruling 1. Dashboards → island Grafana folders: PR on `fix/dashboards-island-folders`.
+
+## 2026-12-23 14:20Z–20:00Z — four island drives, evening (seat, operator present)
+
+- Two switch-over legs: retro's daily `reconcile` (#5079, shadow match 67 findings, again on Python 3.11 through the entry point; the operator
+  ordered it ahead of the scan watch) and the launch admission's shadow (#5073; first live match 18:53Z, 34 `gateway-sessions` rows matched before).
+- Loop faults found and fixed: two `reviewer-codex-invoke` rows red only at a pod's `/work/repo` (#5084; it cost #4643, #4823, #5043 a round or
+  two each); the replay suite serial (#5095, subagent: 1028 s → 103–216 s); several PRs of a lane brought current at once (#5090 → #5101 + #5100;
+  #5073 lost 11 `ci` runs, approved 15:50Z, merged 18:49Z).
+- Anthropic reset used ~16:15Z; #5005 back to 0.95, window seat-1798043544-8961 clean. Missed before the merge: the old proxy's persisted 0.95
+  reading, which its new limit turns into a deferral (17:00Z alert; circles and sleep only, nothing queued).
+- #5033 moved the gateway's namespace and two credentials to the root app: verified live. #5033 r1 lost 9 min to a coordinator's `timeout 590`
+  (#3895, second sighting; #4643's PR #5099 is the retry half).
+- Operator's other session, same evening: #5087 #5098 #5102 (CI), #5106 (codeowner reads by family slice), the idp stack, the Goal verdicts.
+- Full record: `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`.
+
+## 2026-12-23 20:00Z → 22:10Z — the seventh island drive (scan, gateway, launch, retro; the operator present), handed over mid-night on context
+
+- Operator: launch to the front of the queue; the old launcher takes only changes that cannot wait, each with the launch page (ADR-178, PR #5152).
+- Launch: 1 queued item → four Goals on their own bases (#5113 #5117 #5118 #5124, 15 children), three sittings, ten lens reviews, four repairs,
+  ~5M subagent tokens; the lenses' blocking finds: a wrong "armed" line ruled as a match, a session released under a running pod.
+- Loop faults: one worker per scan pass (`--wip` live + 1 for every launch; old scan too) → #5142; the serial sentinel at 5–8 min a run made master land
+  one PR per ~12 min during the convoy → #5101 on its own base (#5132), #5100.
+- Codeowner read: #5107 approved (launcher slice). Conflict on #5105 resolved by the seat, which dismissed the operator's approval.
+- Watches clean: scan flip, launch shadow. Full record: `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`.

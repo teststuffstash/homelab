@@ -234,6 +234,62 @@ spec:
           annotations:
             summary: "No item dispatch of {{ $labels.repo }} sampled in the last two hours succeeded: four runs or more, the least exit code 3"
             description: "SYMPTOM ONLY — over the last two hours the member report of the scan island's dispatch on stack {{ $labels.repo }} was sampled on four runs or more and on no run that exited 0: the least exit code sampled is 3, a refusal (a live same-key pod, or a `kubectl create` that failed — the entry reports both as 3, islands/scan/specs/dispatch.md SCAN-DISPATCH-ATOMIC). The report holds the stack's last dispatch run only, so the four runs may be one scan pass refused on several units, and a run replaced before the next scrape is not seen: a session created in one lane and followed at once by another lane's refusal does not show here. A lost race now and then is the gate working; refusals with no sampled success mean a create that fails every time (the loop Role's RBAC, an admission refusal, a manifest the API server rejects) or same-key pods that never end. The refusal's text is the `PREFLIGHT REFUSED` line in the stack's coordinate scan pod log. To run the old gate and create instead: set SCAN_ISLAND_FALLBACK_DEFAULT=1 in islands/scan/bin/member.sh by pull request. Contract: islands/scan/specs/switch-over.md."
+        # The updater is the only mover of an approved PR that is behind its base (#5100), so one that never
+        # runs leaves nothing erred and nothing merging. The cron is */15 over every repo; the longest gap
+        # between two runs in the 14 days to 2026-12-23 was 30 minutes. Fixture: scan-island-member.promtool-test.
+        - alert: ScanIslandUpdaterSilent
+          expr: (time() - max(scan_island_member_last_run_timestamp_seconds{member="updater"}) > 3600) or absent(scan_island_member_last_run_timestamp_seconds{member="updater"})
+          for: 15m
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "The pull request updater has reported no run on any repo for an hour"
+            description: "SYMPTOM ONLY — no run of the scan island's updater (islands/scan/specs/updater.md), on any repo, has reached the Pushgateway for over an hour; its cron runs every 15 minutes. Approved pull requests that are behind their base do not merge meanwhile. Look first at the updater's CronWorkflow in ns agent-coordinator (suspended? last scheduled time?), then its newest workflow, then the Pushgateway itself."
+        # ── the launch island's member report (islands/launch/specs/switch-over.md, LAUNCH-SWITCH-REPORT) ──
+        # islands/launch/bin/member.sh pushes launch_island_member_erred{impl,member,role,stack} and the
+        # last exit code / run timestamp after every admission; impl="new" is the island, impl="old" the
+        # fallback. An admission runs on demand and the Pushgateway keeps a group's last run until the
+        # next one, so a held gauge alone proves nothing: every sample of two hours must have erred and
+        # the run timestamp must have changed twice or more (three sampled runs). No `for`: it fires two
+        # hours after the last good run. Fixture: launch-island-member.promtool-test (#5024).
+        - alert: LaunchIslandMemberErred
+          expr: min_over_time(launch_island_member_erred{impl="new"}[2h]) == 1 and changes(launch_island_member_last_run_timestamp_seconds{impl="new"}[2h]) >= 2
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "Every sampled launch admission of {{ $labels.stack }} {{ $labels.role }} in the last two hours failed in the launch island"
+            description: "SYMPTOM ONLY — over the last two hours the launch island's admission for stack {{ $labels.stack }}, role {{ $labels.role }} was sampled on three runs or more and every one failed, in the island's code or at the gateway. A worker launch then starts no ride; a reviewer launch may have gone on through the old proxy. The exit code is launch_island_member_last_exit_code with the same labels. On 3 the launcher's log has the line `→ gateway(sessions): defer — [...]`, whose bracket is the cause: a gateway that is down, an answer the island cannot use, or `island-member-failed`, which means the admission process ended without a verdict (it may never have started). On 2 the call was refused before any request, and the reason is the refusal line the admission printed on stderr, or a missing caller token. The fix and the revert are in homelab (islands/launch), whatever the stack label says. To run the old admission instead: set LAUNCH_ISLAND_FALLBACK_DEFAULT=1 in islands/launch/bin/member.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/switch-over.md."
+        # ── the retro island's member report (islands/retro/specs/switch-over.md, RETRO-SWITCH-REPORT) ──
+        # islands/retro/bin/member.sh pushes retro_island_member_erred{impl,member,series} and the last exit
+        # code / run timestamp after every run of islands/retro/bin/pipeline.sh. Both alerts name the series
+        # `platform`, the only one with a daily reconcile. Erred: one erred run of the island's member holds
+        # it until the next day's run (the old script never fires it). Stale: the daily reconcile has not
+        # reported in two days, whichever implementation ran; silent until the first run has reported.
+        # Fixture: retro-island-member.promtool-test.
+        - alert: RetroIslandMemberErred
+          expr: retro_island_member_erred{impl="new",series="platform"} == 1
+          for: 15m
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "The retro island's {{ $labels.member }} run for series {{ $labels.series }} exited with an error"
+            description: "SYMPTOM ONLY — the last run of the retro island's {{ $labels.member }} for series {{ $labels.series }} exited with anything but 0, so the finding state it keeps is a day older than it should be. The run's log is the `retro-findings-reconcile` workflow in ns agent-coordinator (kubectl -n agent-coordinator logs on its latest pod); the exit code is retro_island_member_last_exit_code with the same labels. The alert holds until the next daily run reports a good one. To run the old script instead: set RETRO_ISLAND_FALLBACK_DEFAULT=1 in islands/retro/bin/member.sh by pull request. Contract: islands/retro/specs/switch-over.md."
+        - alert: RetroReconcileStale
+          expr: time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400
+          for: 6h
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "No daily retro reconcile of series {{ $labels.series }} has reported in over two days"
+            description: "SYMPTOM ONLY — the last report of a `reconcile` run through islands/retro/bin/pipeline.sh for series {{ $labels.series }} is more than two days old, whichever implementation ran: the daily run stopped, or it fails before the entry point can report. The finding state under _retro/{{ $labels.series }}/findings.json is then not being brought up to date. The run's log is the `retro-findings-reconcile` workflow in ns agent-coordinator (its CronWorkflow and latest workflows show whether a run started). To run the old script instead: set RETRO_ISLAND_FALLBACK_DEFAULT=1 in islands/retro/bin/member.sh by pull request. Contract: islands/retro/specs/switch-over.md."
         # A negative cost is a DATA-QUALITY bug, never a discount — the probe-fails-into-a-value
         # class (agent-runtime#12 fixed the known instance; this alert catches regressions and any
         # new path that subtracts against a failed read).

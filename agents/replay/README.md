@@ -24,6 +24,21 @@ Run everything (what CI runs):
 devbox run -- bash agents/replay/run.sh
 ```
 
+A full run uses one worker per cpu, at most 8. Fixtures named as arguments run one at a time.
+`REPLAY_JOBS=<n>` overrides both; `REPLAY_JOBS=1` is the plain serial loop. Output is printed in
+discovery order either way, and a worker that dies turns the run red and names the fixture it lost.
+
+**Fixtures run beside each other, so a clause or bridge must not share a fixed path:**
+
+- `${TMPDIR:-/tmp}/<name>` and `mktemp` are safe: each worker has a private `TMPDIR`, and the runner
+  prints it back as `/tmp`, so expected files keep saying `/tmp/<name>`.
+- A literal `/tmp/<name>` in a composed clause is safe: the runner reads the composed text and runs
+  those clauses one at a time. Nothing to declare.
+- A literal `/tmp/<name>` inside a **suite**, or inside a script that a clause *calls*, is **not**
+  seen by the runner. Use `${TMPDIR:-/tmp}` or `mktemp` there. None writes one today (every fixture
+  traced with `strace`, 2026-12-23).
+- Two runs started by hand on one machine still share the literal `/tmp` paths with each other.
+
 ## The cleanup contract (2026-08-12) — from 74 hand-copied fixtures to tables over named worlds
 
 The harness grew rule-free by design (grow, then refactor); this section is the refactor,
@@ -285,6 +300,7 @@ is stale, so it cannot drift the way the prose register did.
 | `coordinator-pick-rail/go-goal-lane` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/go` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pod-manifest` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-route-skip` | table | - | `agents/coordinator-session.sh` | - |
 | `corpus-dispatch-allowlist` | table | - | `agents/coordinator/corpus-dispatch-argo.yaml` | - |
 | `cr-merge-conflict-deadlock/changes-requested-side` | actions | - | `agents/coordinator-scan.sh` | - |
 | `cr-merge-conflict-deadlock/merge-conflict-side` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -357,6 +373,7 @@ is stale, so it cannot drift the way the prose register did.
 | `fu146-dispatch-loop-exit1` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fu146-dispatch-loop-scan` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fu146-resumable-quoted` | table | - | `agents/coordinator-scan.sh` | - |
+| `gateway-admit-island` | table | - | `agents/gateway-admit.sh` | - |
 | `gateway-admit` | table | - | `agents/gateway-admit.sh` | - |
 | `gateway-env-pull` | table | - | `agents/agent-session.sh` | - |
 | `gateway-outcome` | table | - | `agents/agent-session.sh` | - |
