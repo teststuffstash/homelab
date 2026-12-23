@@ -105,7 +105,7 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   `POST /sessions`.
 - Evidence is local and partial: `tests/` (run by `scripts/ci.sh`, gated at `pr-open` via `diff-ci` and in required `ci`, #3391)
   runs page-sourced `rule()`-labelled cases (`LAUNCH-ADMIT-*`, `-PREFLIGHT-*`, `-DISPATCH-*`, `-BUNDLE-*`,
-  `-CARD-*`) over the worlds under `specs/worlds/`, and the `gateway-admit` replay
+  `-CARD-*`, `LAUNCH-SWITCH-*`) over the worlds under `specs/worlds/`, and the `gateway-admit` replay
   family as a comparison (`tests/compare/`) between `agents/gateway-admit.sh` and that component,
   every remaining difference ruled in `tests/compare/gateway-admit.rulings.tsv`, and the `argv-max-turns`
   family as a comparison between the old launcher's `REPLAY:argv-parse` clause and `argv.py`, every difference
