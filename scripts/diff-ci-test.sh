@@ -205,6 +205,13 @@ printf '{"ahead_by":0}' >"$(apifile compare/B...M0)"
 checks cancelled >"$(apifile "commits/P1/check-runs?check_name=ci")"
 rsel islands/scan/src/x.py; is rerun-walk "$SCAN" false
 n=$((n+1)); grep -q 'updater rerun' "$T/err" || { echo "diff-ci-test: FAIL [rerun-walk] no 'updater rerun' line on stderr: $(cat "$T/err")" >&2; fail=1; }
+# 11m. --rerun-delta, gate-drift's read: the green sha on stdout, the base's paths in the out file
+world; printf '%s\n' islands/scan/src/x.py >"$T/list"
+n=$((n+1)); g=$(GITHUB_EVENT_PATH="$EV" DIFF_CI_API_DIR="$A" bash scripts/diff-ci.sh --rerun-delta "$T/list" "$T/rd" 2>/dev/null) && [ "$g" = P ] && grep -qx 'islands/launch/src/x.py' "$T/rd" \
+  || { echo "diff-ci-test: FAIL [rerun-delta-mode] expected green sha P and the base's paths, got '$g': $(cat "$T/rd" 2>/dev/null)" >&2; fail=1; }
+world; merge P M someone >"$(apifile commits/H)"
+n=$((n+1)); ! GITHUB_EVENT_PATH="$EV" DIFF_CI_API_DIR="$A" bash scripts/diff-ci.sh --rerun-delta "$T/list" "$T/rd" >/dev/null 2>&1 \
+  || { echo "diff-ci-test: FAIL [rerun-delta-mode-off] a hand-made merge must exit non-zero" >&2; fail=1; }
 # 11l. no event file (a local run, a push) → the rule never engages
 world; printf '%s\n' islands/scan/src/x.py >"$T/list"; DIFF_CI_API_DIR="$A" DIFF_CI_BASE_GIT_REF=nope bash scripts/diff-ci.sh --ci-outputs "$T/list" >"$T/out"
 is rerun-no-event "$SCAN" true
