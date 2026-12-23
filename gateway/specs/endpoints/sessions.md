@@ -1371,8 +1371,7 @@ flowchart LR
 pointing at THIS gateway with the session token as the credential — the launcher copies it
 verbatim and adds nothing LLM-shaped. Var names mirror what each harness consumes today
 (`agents/agent-session.sh`): `claude` reads `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`
-(rendered there today) and `ANTHROPIC_MODEL` (the name the CLI needs; the gateway rewrites
-anyway). The openai-dialect vars are what the **pinned** CLI was observed to read — not the
+(rendered there today) and `ANTHROPIC_MODEL` (the name the CLI starts on). The openai-dialect vars are what the **pinned** CLI was observed to read — not the
 brief's names. They were probed in-cluster on 2026-10-17 in an `agent-base:2026.10.15-gd10904baa8fa`
 pod (goose 1.49.0, opencode 1.18.35), with a loopback listener standing in for this gateway and
 recording each request's path, `Authorization` and body `model`. A harness that ignores a var the
@@ -1391,7 +1390,7 @@ gateway hands it is a failed requirement, not a passed one:
 
 The model var carries the policy id with its rail prefix removed (`claude/sonnet` →
 `sonnet`, `opencode-go/deepseek-v4.1-flash` → `deepseek-v4.1-flash`; openrouter ids are bare) — the
-same strip `agents/agent-session.sh` performs today. `context_tokens` is the harness window the
+same strip `agents/agent-session.sh` performs today. ⚖ One exception: on the anthropic rail it carries the exact id of the version [GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version) names (`claude/sonnet` → `claude-sonnet-5-6`), and the stripped alias only when it names none. `context_tokens` is the harness window the
 launcher hands the CLI: on the Go rail it is the Go catalog's `context` for the wire model (models.dev's
 `limit.context` under the console's overlay — [GW-CATALOG-GO](catalog.md#gw-catalog-go) ruling 5: the
 vendor's fact lives in the snapshot, and a policy `context_tokens` entry for an `opencode-go/*` model
@@ -1414,13 +1413,13 @@ to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` 
 
 #### The claude env
 
-A reviewer with `harness: claude`. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
+A reviewer with `harness: claude`; the store holds no benched set, so no family has a version. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
 
 | description | world | rail | var | value? |
 |---|---|---|---|---|
 | claude: the base url is this gateway's anthropic path | policy-default | (policy) | ANTHROPIC_BASE_URL | http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic |
 | claude: the auth token is the session token | policy-default | (policy) | ANTHROPIC_AUTH_TOKEN | the session token |
-| claude: the model name is the alias the CLI resolves | policy-default | (policy) | ANTHROPIC_MODEL | sonnet |
+| claude: with no version known, the model name is the alias the CLI resolves | policy-default | (policy) | ANTHROPIC_MODEL | sonnet |
 | claude on the Go rail: same three vars, Go's model name | policy-default | opencode | ANTHROPIC_MODEL | claude-haiku-5-5 |
 
 #### The opencode env

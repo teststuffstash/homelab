@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/agent-gateway/specs/endpoints/catalog-anthropic.schema.json",
+  "$comment": "MACHINE half of GET /catalog/anthropic; the HUMAN half is catalog-anthropic.md. The view reads the store and the manual rows only.",
+  "x-endpoint": "catalog-anthropic",
+  "x-use-cases": [
+    "UC-1"
+  ],
+  "$defs": {
+    "version_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "aa_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the exact id a session is given: the vendor dropped, the dot written as `-` (`claude-opus-5-6`)"
+        },
+        "aa_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the benchmark row (`anthropic/claude-opus-5.6`)"
+        }
+      },
+      "x-requirements": [
+        "GW-MODEL-VERSION"
+      ]
+    },
+    "not_run_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caller",
+        "role",
+        "id"
+      ],
+      "properties": {
+        "caller": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the admitting caller; null = none authenticated"
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the version the session's first judged request named"
+        }
+      },
+      "x-requirements": [
+        "GW-MODEL-VERSION"
+      ]
+    },
+    "family_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy_id",
+        "dispatches",
+        "versions",
+        "not_run"
+      ],
+      "properties": {
+        "policy_id": {
+          "type": "string",
+          "pattern": "^claude/.+"
+        },
+        "dispatches": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the name an admission would give a session now: the newest version's id, else the bare family name"
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/version_row"
+          },
+          "description": "newest first; empty when none is benched"
+        },
+        "not_run": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/not_run_entry"
+          }
+        }
+      },
+      "x-requirements": [
+        "GW-MODEL-VERSION"
+      ]
+    }
+  },
+  "output": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "families"
+    ],
+    "properties": {
+      "families": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/family_row"
+        },
+        "description": "every family a list of the policy's `rails.anthropic.models` names, sorted by policy id"
+      }
+    },
+    "x-requirements": [
+      "GW-MODEL-VERSION"
+    ]
+  }
+}

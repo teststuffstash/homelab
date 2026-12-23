@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   live_pod TEXT,
   live_pod_uid TEXT,
   release_reason TEXT,
-  canary_provider TEXT
+  canary_provider TEXT,
+  version TEXT,
+  version_ran TEXT
 );
 CREATE INDEX IF NOT EXISTS sessions_active ON sessions (rail, released_at, expires_at);
 CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task);
@@ -237,7 +239,9 @@ _ADDED_COLUMNS = {
                  "bind_serviceaccount": "TEXT", "bind_pod": "TEXT", "env_delivered_at": "REAL",
                  "caller": "TEXT", "requests_incomplete": _COUNTER, "attempt": "INTEGER NOT NULL DEFAULT 1",
                  "live_namespace": "TEXT", "live_pod": "TEXT", "live_pod_uid": "TEXT", "release_reason": "TEXT",
-                 "canary_provider": "TEXT"},  # GW-CATALOG-OR: the cell a canary session is pinned to (NULL = not a canary)
+                 "canary_provider": "TEXT",  # GW-CATALOG-OR: the cell a canary session is pinned to (NULL = not a canary)
+                 "version": "TEXT",  # GW-MODEL-VERSION: the exact id the session was dispatched on (NULL = none known)
+                 "version_ran": "TEXT"},  # GW-MODEL-VERSION: the version the family's first 2xx request named (NULL = none yet)
     "requests": {"tokens_cache_read": _COUNTER, "tokens_cache_write": _COUNTER, "incomplete": "TEXT",
                  "provider": "TEXT NOT NULL DEFAULT ''"},  # GW-RAIL-OPENROUTER: the serving provider's slug ('' = none named)
     # GW-CATALOG-OR §The entry canary (operator 2026-10-22): a 429'd canary's re-try horizon on its cell —
@@ -298,7 +302,7 @@ _SESSION_COLS = (
     "created_at", "expires_at", "released_at", "requests", "tokens_in", "tokens_out",
     "tokens_cache_read", "tokens_cache_write", "bind_namespace", "bind_serviceaccount", "bind_pod",
     "env_delivered_at", "caller", "requests_incomplete", "attempt", "live_namespace", "live_pod", "live_pod_uid",
-    "release_reason", "canary_provider",
+    "release_reason", "canary_provider", "version", "version_ran",
 )
 
 
@@ -337,6 +341,8 @@ class Session:
     live_pod_uid: str | None = None
     release_reason: str | None = None  # released (DELETE) | superseded | pod-gone; NULL = not released
     canary_provider: str | None = None  # GW-CATALOG-OR: the (model, provider) cell this canary session is pinned to
+    version: str | None = None  # GW-MODEL-VERSION: the exact model id the session was dispatched on (the anthropic rail)
+    version_ran: str | None = None  # GW-MODEL-VERSION: the version its family's first 2xx request named
 
     @property
     def bound(self) -> bool:
@@ -714,6 +720,20 @@ class Store:
                 return None
             self._insert_session(fields)
         return self.get_session(fields["id"])
+
+    def set_version_ran(self, session_id: str, ran: str) -> None:
+        """GW-MODEL-VERSION: keep the version the session's first judged request named; a later request never replaces it."""
+        with self._lock:
+            self._x("UPDATE sessions SET version_ran = ? WHERE id = ? AND version_ran IS NULL", (ran, session_id))
+
+    def version_runs(self) -> list[tuple[str | None, str, str, str, str]]:
+        """GW-MODEL-VERSION: (caller, role, model, version, version_ran) of every anthropic session dispatched on an exact
+        version whose first judged request is on file, oldest first."""
+        with self._lock:
+            rows = self._x("SELECT caller, role, model, version, version_ran FROM sessions"
+                           " WHERE rail = 'anthropic' AND version IS NOT NULL AND version_ran IS NOT NULL"
+                           " ORDER BY created_at, id").fetchall()
+        return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
 
     def get_session(self, session_id: str) -> Session | None:
         with self._lock:

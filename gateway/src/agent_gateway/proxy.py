@@ -35,6 +35,7 @@ from .metrics import Metrics
 from .providers import UNATTRIBUTED, Endpoint, attribute, limit_source, pin, provider_error
 from .sessions import STORE_RETRY_AFTER, SessionService, error
 from .store import Session, Usage
+from .versions import named_version
 from .wire import RELAY_HEADER, WireRecorder
 
 log = logging.getLogger("gateway.proxy")
@@ -220,6 +221,7 @@ class Proxy:
             return error(501, "dialect-unsupported-on-rail", f"rail {row.rail} does not serve the {dialect} dialect")
         body: bytes | None = None
         streaming = False
+        asked_model: str | None = None
         relayed_as = row.model  # the policy model this call rides as (a side model when the body names one)
         if request.method == "POST":
             raw = await request.body()
@@ -233,6 +235,7 @@ class Proxy:
                 return error(400, "malformed-body", "body must be a JSON object")
             wire = wire_model(row.rail, row.model)
             asked = doc.get("model")
+            asked_model = asked if isinstance(asked, str) else None
             if asked is None:
                 doc["model"] = wire
                 body = json.dumps(doc, separators=(",", ":")).encode()
@@ -384,6 +387,11 @@ class Proxy:
                            self.sessions.clock(), model=row.model, credential=credential, provider=provider)
         if row.rail == "anthropic":  # GW-METRICS §The usage scopes are read: every relayed answer, whatever its status
             self._side("a usage-scope reading", "", self.sessions.capacity.observe_scopes, row.rail, resp.headers, self.sessions.clock(), relayed_as)
+        if (row.rail == "anthropic" and row.version and 200 <= status < 300 and asked_model is not None
+                and relayed_as == row.model and row.model not in self.sessions.policy.rails["anthropic"].side_models):
+            # GW-MODEL-VERSION: the family's first 2xx request judges whether the session ran what was dispatched
+            if (ran := named_version(row.model[len("claude/"):], asked_model)) is not None:
+                self._side("a version reading", None, self.sessions.store.set_version_ran, row.id, ran)
         if row.rail == "anthropic" and status == 200 and self.wire is not None:
             self.wire.record_relayed(wire_model(row.rail, relayed_as), url, status, resp.headers.get(RELAY_HEADER))
         out_headers = rails.response_headers(resp.headers.multi_items())
