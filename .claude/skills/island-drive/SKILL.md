@@ -34,6 +34,9 @@ question — the point of an island is that no read-everything step exists.
   decided when the fact is readable — including rulings the park asked the operator for, while the
   island is not live: a wrong pick is redone, a stalled lane is not recovered. The sitting's
   comment says the drive ruled it and why.
+  **On a live island** (operator, 2026-12-23): the scan island, yes; the gateway, partly — the
+  sitting first checks the ruling against the designs already waiting there and lists each as fits
+  or clashes; a ruling that clashes goes to the operator as one plain question.
 - **Admit the Goals its sittings file for this island**, and cut work onto separate Goal bases so
   tracks do not share a PR cap.
 - **Approve an island PR parked on a codeowner path** — the full read first (body, every review's

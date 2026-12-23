@@ -102,7 +102,6 @@ dig for days by being listed). Write the marker only when the cause is known; th
     marked with the ones dispatch or merge depends on, is the 12-23 comment on #3448. One requirement per item, next
     `SCAN-CLAUSE-PHANTOM`. Never thin the report run by age first (#5012, closed: unsafe). It is ~220 of a run's ~400 s
     (old scan: 170–245 s); a wake waits 0–400 s, none lost; a FAMINE convoy event drains at the next run's collapse.
-  - **Operator owed**: may the drive go on re-ruling this island's waits? The grant reads "while the island is not live".
   - Sitting input not filed: a `Base:` value with a blank is read two ways (lane = default, closeout = first word; no live
     issue has one; cheapest as a refusal in `agents/issue_body.py`).
   - Operator-direct push owed: the bounded clone in the guarded `iac-sentinel`, `review-reflex`, `ledger-reflex` manifests.
