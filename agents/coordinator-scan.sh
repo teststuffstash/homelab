@@ -5650,7 +5650,9 @@ EOF_GTHEMES_OPEN
                   # Anchored at start-of-comment, never a substring — same discipline as
                   # AGENT_INFEASIBLE: (homelab#257). Both producers write the same line
                   # (one parser, ADR-103).
-                  strike="$(jq -r '[.[] | (.body // "") | select(test("^AGENT_STRIKE:|^AGENT_REPORT:"))] | last // ""' <<<"$icmt")"
+                  # A terminal record is the App's: only a comment by a Bot counts, so the newest App record
+                  # rules whatever is written after it.
+                  strike="$(jq -r '[.[] | select((.user.type // "") == "Bot") | (.body // "") | select(test("^AGENT_STRIKE:|^AGENT_REPORT:"))] | last // ""' <<<"$icmt")"
                   if [ -n "$strike" ]; then
                     # Determine which type of terminal comment this is
                     term_type="AGENT_STRIKE"
@@ -5664,6 +5666,8 @@ EOF_GTHEMES_OPEN
                     # resume…`, which then word-split in the dispatch loop (the #1780 dispatch
                     # arrived carrying `work-branch=**`). Anchor the match, strip the backticks,
                     # and cut at the FIRST whitespace: the bare branch name and nothing else.
+                    # A name outside the launcher's token alphabet (coordinator-session.sh --launch) is no
+                    # branch: the record reads as one without the line.
                     branch="$(jq -rn --arg s "$strike" '
                       $s
                       | [ split("\n")[]
@@ -5672,7 +5676,7 @@ EOF_GTHEMES_OPEN
                           | gsub("`"; "")
                           | sub("[ \t].*$"; "")
                           | select(. != "")
-                        ] | first // ""
+                        ] | first // "" | select(test("^[A-Za-z0-9._/=-]+$"))
                     ')"
                     if [ -n "$branch" ]; then
                       # repo-qualified key: issue numbers are only unique per repo
