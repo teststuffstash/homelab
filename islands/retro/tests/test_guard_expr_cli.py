@@ -18,8 +18,8 @@ NAN = '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},
 FIRE, QUIET, FAILED = "guard: FIRE", "GUARD REFUSED: quiet week", "GUARD FAILED: "
 
 ROWS = [
-    ("cmd-fires", "prom-instant", "1", "the entry's body", 0, FIRE, "—"),
-    ("cmd-quiet", "prom-instant", "0", "the entry's body", 3, QUIET, "—"),
+    ("⚖ cmd-fires", "prom-instant", "1", "the entry's body", 0, FIRE, "—"),
+    ("⚖ cmd-quiet", "prom-instant", "0", "the entry's body", 3, QUIET, "—"),
     ("⚖ cmd-absent", "prom-instant", "absent", "the entry's body", 1, "—", FAILED),
     ("cmd-error", "prom-instant", "error", "the entry's body", 1, "—", FAILED),
     ("⚖ cmd-scalar-fires", "—", "—", SCALAR, 0, FIRE, "—"),

@@ -125,8 +125,8 @@ The command reads its whole stdin as the answer's body and exits with the verdic
 
 | description | world | PROM_VALUE | stdin | exit? | stdout_starts? | stderr_starts? |
 |---|---|---|---|---|---|---|
-| cmd-fires | prom-instant | 1 | the entry's body | 0 | `guard: FIRE…` | — |
-| cmd-quiet | prom-instant | 0 | the entry's body | 3 | `GUARD REFUSED: quiet week…` | — |
+| ⚖ cmd-fires | prom-instant | 1 | the entry's body | 0 | `guard: FIRE…` | — |
+| ⚖ cmd-quiet | prom-instant | 0 | the entry's body | 3 | `GUARD REFUSED: quiet week…` | — |
 | ⚖ cmd-absent | prom-instant | absent | the entry's body | 1 | — | `GUARD FAILED: …` |
 | cmd-error | prom-instant | error | the entry's body | 1 | — | `GUARD FAILED: …` |
 | ⚖ cmd-scalar-fires | — | — | `{"status":"success","data":{"resultType":"scalar","result":[0,"1"]}}` | 0 | `guard: FIRE…` | — |
