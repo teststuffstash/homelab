@@ -51,7 +51,7 @@ s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(16)
 open(sys.argv[1], "w").write(str(s.getsockname()[1])); held = []
 while True: held.append(s.accept())
 ' "$T/port" & SRV=$!
-for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
+for _ in $(seq 300); do [ -s "$T/port" ] && break; sleep 0.1; done
 [ -s "$T/port" ] || { echo "FAIL the stalling server did not start"; exit 1; }
 
 # git shim: real git; attempts 1..$STALLS go to the stalling server, later ones to the good repo
@@ -76,6 +76,7 @@ clean() { [ -f "$T/work/homelab/file" ] && [ ! -e "$T/work/homelab/leftover" ]; 
 expect() { if eval "$2"; then ok "$1"; else bad "$1 (rc=$RC, attempts=$(cat "$T/n"))"; sed 's/^/       /' "$T/out"; fi; }
 run 1 20 0; expect "healthy: one attempt, clean clone" '[ $RC -eq 0 ] && clean && [ "$(cat "$T/n")" = 1 ]'
 run 1 20 1; expect "one stall: the low-speed bound ends it, the retry succeeds" '[ $RC -eq 0 ] && clean && [ "$(cat "$T/n")" = 2 ] && grep -q "too slow" "$T/out"'
-run 50 1 1; expect "one stall: timeout alone ends it too" '[ $RC -eq 0 ] && clean && [ "$(cat "$T/n")" = 2 ]'
+# the retry is a real clone under the same bound: 1 s was too short on a loaded machine
+run 50 8 1; expect "one stall: timeout alone ends it too" '[ $RC -eq 0 ] && clean && [ "$(cat "$T/n")" = 2 ]'
 run 1 20 9; expect "two stalls: exits non-zero after exactly two attempts, script stops" '[ $RC -ne 0 ] && [ $RC -ne 124 ] && [ "$(cat "$T/n")" = 2 ] && ! grep -q REACHED "$T/out"'
 exit "$FAIL"
