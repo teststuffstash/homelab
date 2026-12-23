@@ -7,7 +7,7 @@ Runs, each as its own process: the ownership entry, then the clause entries in t
 the facts file goes to the ones that read it, `<owner/repo>` alone to the others), the structural hold (fed every entry's lines), the footprint
 hold, the WIP ceiling, the item-session hold and the per-base PR cap (each fed the one before), the walk, then the escalation (fed the
 `changes-requested`, `unarmed-major`, `ci-red` and `arbitrate` entries' lines), the midpoint stage (fed the goal entry's
-`report goal-assembly-complete` lines), the relabel stage (fed the `c4c5-redispatch` entry's `report c4c5-infeasible` and `report c4c5-in-review` lines,
+`report goal-assembly-complete` and `report goal-validated` lines, in their order), the relabel stage (fed the `c4c5-redispatch` entry's `report c4c5-infeasible` and `report c4c5-in-review` lines,
 then the `merged-closeout` entry's `report merged-closeout-done` lines, bar those of an issue the pass spawns a `merged-closeout` session for), the Renovate rebase tick and the marker stage (fed the goal entry's `report goal-checkpoint-due` lines, then
 the `spawn` lines).
 A second `unit` line of one clause and one item is dropped and printed as `report <clause>-doubled`. One last token of a unit
@@ -67,7 +67,7 @@ HOLDS = (
     ("scan_island.scan.holds.pr_cap", "branch"),
 )
 DUE = "report goal-checkpoint-due "
-ASSEMBLED = "report goal-assembly-complete "
+ASSEMBLED = ("report goal-assembly-complete ", "report goal-validated ")  # the midpoint stage's feed (a Goal built, a Goal ruled)
 
 
 def stage(module: str, args: list[str], stdin: str) -> subprocess.CompletedProcess:
