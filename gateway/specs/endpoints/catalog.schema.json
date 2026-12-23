@@ -77,7 +77,7 @@
       "x-requirements": ["GW-CATALOG-OR-CANARY"]
     },
     "openrouter_snapshot": {
-      "$comment": "the store's `catalog_snapshots.openrouter-endpoints` body as the catalog leg writes it (GW-CATALOG-OR) — openai-chat.schema.json $defs.endpoint_snapshot's `models` with the leg's provenance per model, plus `sources`",
+      "$comment": "the store's `catalog_snapshots.openrouter-endpoints` body as the catalog leg writes it (GW-CATALOG-OR) — openai-chat.schema.json $defs.endpoint_snapshot's `models` with the leg's provenance per model, plus `sources`. A body stored before the coding-agent keys holds three keys per `benchmarks` row: the schema describes the body the leg writes now, and the older body is read as GW-CATALOG-OR §The benched set is kept across a restart says.",
       "type": "object",
       "additionalProperties": false,
       "required": ["models", "sources", "benchmarks"],
@@ -108,11 +108,15 @@
       "x-requirements": ["GW-CATALOG-OR", "GW-CATALOG-OR-CANARY"]
     },
     "benched_set": {
-      "$comment": "every AA-benched row the catalog leg read, ranked or not, keyed as the candidates are (the stamp stripped; a `:variant` joins its family's row) — GW-CATALOG-OR",
+      "$comment": "every AA-benched row the catalog leg read, ranked or not, keyed as the candidates are (the stamp stripped; a `:variant` joins its family's row), with its three indices, its coding-agent index and that index's harness name — GW-CATALOG-OR",
       "type": "object",
       "additionalProperties": {
-        "type": "object", "additionalProperties": false, "required": ["intelligence", "coding", "agentic"],
-        "properties": { "intelligence": { "type": ["number", "null"] }, "coding": { "type": ["number", "null"] }, "agentic": { "type": ["number", "null"] } }
+        "type": "object", "additionalProperties": false, "required": ["intelligence", "coding", "agentic", "coding_agent", "coding_agent_name"],
+        "properties": {
+          "intelligence": { "type": ["number", "null"] }, "coding": { "type": ["number", "null"] }, "agentic": { "type": ["number", "null"] },
+          "coding_agent": { "type": ["number", "null"], "description": "the feed's coding_agent_index: the model scored as a coding agent inside the harness coding_agent_name names; null when the feed gives none" },
+          "coding_agent_name": { "type": ["string", "null"], "description": "the feed's coding_agent_name, as the feed spells it: the harness the coding_agent index was measured in; null when the feed gives none" }
+        }
       }
     },
     "band": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },

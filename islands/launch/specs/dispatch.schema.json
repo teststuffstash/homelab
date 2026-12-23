@@ -76,11 +76,14 @@
     "stderr": {
       "type": "string",
       "anyOf": [
+        { "pattern": "^missing repo$", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
         { "pattern": "^unknown arg: ", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
         { "pattern": "^missing value for --", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
         { "pattern": "^bad value for --", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
-        { "pattern": "^PREFLIGHT REFUSED: malformed machine block on ", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
+        { "pattern": "^--recipe and --run are mutually exclusive$", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
+        { "pattern": "^PREFLIGHT REFUSED: malformed machine block on [^ ]+#[0-9]+$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^LEGACY-GRAMMAR [A-Za-z-]+ [^ ]+#[0-9]+$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
+        { "pattern": "^WARN: cannot reach the body parser at [^ ]+ — [A-Za-z-]+ reads as absent$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^PREFLIGHT REFUSED( \\(atomic\\))?: ", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-DISPATCH-EXIT"] },
         { "pattern": "^PREFLIGHT REFUSED: the decomposition of goal #[0-9]+ overruns its Budget\\.$", "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"] },
         { "pattern": "^FATAL: .* is not parseable YAML", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },

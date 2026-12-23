@@ -1,4 +1,4 @@
-"""The 4 labelled LAUNCH-CARD-GROUND-RULES cases: one per row of "The ground-rules block".
+"""The 5 labelled LAUNCH-CARD-GROUND-RULES cases: one per row of "The ground-rules block".
 
 id = the row's description cell; `file`, `card_block?` and `stderr?` are read from the page at
 collection. The read is injected (a root process reads a mode-000 file, so a real one would not refuse).
@@ -33,6 +33,7 @@ READS = {
     "absent": _raise(FileNotFoundError(PATH)),
     "zero bytes": lambda _path: b"",
     "unreadable (read refused)": _raise(PermissionError(PATH)),
+    "not UTF-8": lambda _path: b"\xff\xfe\x00bad",
 }
 
 

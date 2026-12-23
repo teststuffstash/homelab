@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The bounded homelab clone every loop-mutex holder runs (canonical copy: submit-coordinate-perstack
+# The bounded homelab clone of the agent-loop workflows (canonical copy: submit-coordinate-perstack
 # in agents/coordinator/coordinate-argo.yaml). The scripts live inline in Argo manifests, before any
 # checkout exists, so there is nothing to source: this test keeps the copies one text and RUNS it —
 # lifted from the manifest, real git, against a server that accepts and never answers.
@@ -21,16 +21,25 @@ snippets() {
     -e 's/^ +(_clone \|\| \{[^}]*\}).*$/\1/p' "$1"
 }
 
-# ── every manifest with a loop mutex carries it (pin-only GUARDED files cannot be edited by a PR) ──
+# ── every site carries it: <manifest>:<copies>. A manifest with a loop mutex must be listed, unless a PR
+# cannot edit it (pin-only GUARDED). island-rules-digest walks history, so its clone is blobless
+# instead of shallow — the one difference allowed. ──
+SITES="coordinate:2 review:2 update-pr:1 automerge-stamp:1 specs-review:2 fix-debounce:1 retro:3 island-intake:2 deep-dig:1 responder:1 island-rules-digest:1"
 eval "$(grep -m1 '^GUARDED=' scripts/pin-only-lint.sh)"
-snippets "$CANON" > "$T/canon"
+snippets "$CANON" | sed -n 1,3p > "$T/canon"
 [ "$(wc -l < "$T/canon")" -eq 3 ] && ok "canonical copy found" || bad "no canonical three-line copy in $CANON"
-for f in $(grep -lE '^ +mutexes:' agents/coordinator/*-argo.yaml) "$COMP"; do
+check() { # <manifest> <copies>
+  snippets "$1" > "$T/got"
+  case "$1" in */island-rules-digest-argo.yaml) sed -i 's/--filter=blob:none/--depth 1/' "$T/got";; esac
+  for _ in $(seq "$2"); do cat "$T/canon"; done > "$T/want"
+  if cmp -s "$T/got" "$T/want"; then ok "$1: $2 identical"; else bad "$1: not exactly $2 copies of the canonical clone"; fi
+}
+for s in $SITES; do check "agents/coordinator/${s%:*}-argo.yaml" "${s#*:}"; done
+check "$COMP" 3
+for f in $(grep -lE '^ +mutexes:' agents/coordinator/*-argo.yaml); do
   if grep -qE "^($GUARDED)$" <<< "$f"; then continue; fi
-  snippets "$f" > "$T/got"
-  n=$(( $(wc -l < "$T/got") / 3 ))
-  for _ in $(seq "$n"); do cat "$T/canon"; done > "$T/want"
-  if [ "$n" -gt 0 ] && cmp -s "$T/got" "$T/want"; then ok "$f: $n identical"; else bad "$f: clone differs from the canonical copy, or is missing"; fi
+  b="${f##*/}"
+  case " $SITES " in *" ${b%-argo.yaml}:"*) ;; *) bad "$f holds a loop mutex but is not in SITES";; esac
 done
 
 # ── behaviour ──

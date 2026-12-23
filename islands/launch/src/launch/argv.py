@@ -1,8 +1,11 @@
 """The launcher's argv grammar — LAUNCH-DISPATCH-ARGV (specs/dispatch.md).
 
-`parse_argv(flags)` takes the flags after the repo (a list of strings) and answers the parsed
-dispatch params or a `Refusal` (exit code 2 and the one stderr line: `unknown arg: <flag>`,
-`missing value for <flag>` or `bad value for <flag>: <value>`). Whether a flag takes a value is its
+`parse_launch(args)` takes the launcher's whole argument list and answers the repo with the dispatch
+params, or a `Refusal` (`missing repo`). `parse_argv(flags)` takes the flags after the repo (a list of
+strings) and answers the parsed dispatch params or a `Refusal` (exit code 2 and the one stderr line:
+`unknown arg: <flag>`, `missing value for <flag>`, `bad value for <flag>: <value>` or
+`--recipe and --run are mutually exclusive`). `task(params, now)` answers the task of a dispatch, given
+the time the launcher took for it. Whether a flag takes a value is its
 type in `dispatch.schema.json` `argv` (`boolean` = no value); a value is checked against that type.
 The parse stops at the first argument it refuses. It makes no read, ends no process and prints nothing.
 """
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 # flag → (param name, takes a value)
 FLAGS: dict[str, tuple[str, bool]] = {
@@ -81,6 +85,29 @@ class Params:
     claude_max_turns: str | None = None
 
 
+@dataclass
+class Launch:
+    repo: str
+    params: Params
+
+
+def parse_launch(args: list[str]) -> Launch | Refusal:
+    """The repo is the first argument; the flags follow it. No flag is read without a repo."""
+    if not args or args[0] == "" or args[0].startswith("-"):
+        return Refusal(2, "missing repo")
+    parsed = parse_argv(args[1:])
+    return parsed if isinstance(parsed, Refusal) else Launch(args[0], parsed)
+
+
+def task(params: Params, now: datetime) -> str:
+    """The task of the dispatch: the passed one, else `adhoc-<UTC stamp of now>`."""
+    if params.task is not None:
+        return params.task
+    if now.tzinfo is not None:
+        now = now.astimezone(UTC)
+    return "adhoc-" + now.strftime("%Y%m%dT%H%M%SZ")
+
+
 def parse_argv(flags: list[str]) -> Params | Refusal:
     p = Params()
     i = 0
@@ -88,6 +115,8 @@ def parse_argv(flags: list[str]) -> Params | Refusal:
         flag = flags[i]
         if flag not in FLAGS:
             return Refusal(2, f"unknown arg: {flag}")
+        if (flag == "--recipe" and p.run is not None) or (flag == "--run" and p.recipe is not None):
+            return Refusal(2, "--recipe and --run are mutually exclusive")
         name, takes_value = FLAGS[flag]
         if not takes_value:
             setattr(p, name, True)
