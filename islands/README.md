@@ -9,7 +9,8 @@ call. It sits outside `agents/` on purpose: the rules that bind that tree stay o
 old and new run side by side. **Nothing in the running loop reads or calls anything under
 `islands/`** — except [`intake/`](intake/README.md), which is running code moved here, not a fresh
 build, and the scan members [scan/specs/switch-over.md](scan/specs/switch-over.md) names (each with its
-old member behind `SCAN_ISLAND_FALLBACK`); the other old members each README names are live and authoritative until a separate
+old member behind `SCAN_ISLAND_FALLBACK`), and the retro's daily `reconcile` run
+([retro/specs/switch-over.md](retro/specs/switch-over.md), behind `RETRO_ISLAND_FALLBACK`); the other old members each README names are live and authoritative until a separate
 switch-over change (a `seat` decision per island).
 
 The pages were carved from the spike PR #3147 (`agents/islands/`, 2026-11-07/08), which rendered

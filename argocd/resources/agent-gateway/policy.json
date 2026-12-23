@@ -34,8 +34,8 @@
     "anthropic": {
       "user_agent": "forward",
       "admission": {
-        "_comment": "TEMPORARY 0.99 (operator, 2026-12-23): the promo week is drained on purpose before a one-off usage reset; back to 0.95 once the reset is used. ⚖ utilization_thresholds 5h + 7d 0.95 = operator ruling (sessions.md §Capacity): defer at 95 % of either subscription window (the old proxy's 5h 0.80 deferred a fifth of the window unused). latch_scope model: Fable carries its own weekly limit, so one model's 429 cools that cell only; the account windows stay guarded by the thresholds, read from every response. latch_429_hold_s = ANTHROPIC_429_HOLD_S 900. reading_stale_s 900 has NO old-proxy precedent (it only drops a reading whose reset passed) — the gateway's own guess, ⚖.",
-        "utilization_thresholds": {"5h": 0.99, "7d": 0.99},
+        "_comment": "⚖ utilization_thresholds 5h + 7d 0.95 = operator ruling (sessions.md §Capacity): defer at 95 % of either subscription window (the old proxy's 5h 0.80 deferred a fifth of the window unused). latch_scope model: Fable carries its own weekly limit, so one model's 429 cools that cell only; the account windows stay guarded by the thresholds, read from every response. latch_429_hold_s = ANTHROPIC_429_HOLD_S 900. reading_stale_s 900 has NO old-proxy precedent (it only drops a reading whose reset passed) — the gateway's own guess, ⚖.",
+        "utilization_thresholds": {"5h": 0.95, "7d": 0.95},
         "reading_stale_s": 900,
         "latch_429_hold_s": 900,
         "latch_scope": "model"
@@ -187,8 +187,9 @@
     }
   },
   "stopgap_first_model": {
-    "_comment": "STOPGAP ordered by the operator on 2026-12-22 (homelab#4896, #4899): island intake's admissions walk claude/fable first. Removed when homelab#2977 part D (a role names its score axis) lands: delete this block. GW-SESSIONS-ADMIT, A caller's stopgap first model.",
-    "system:serviceaccount:agent-coordinator:island-intake": "claude/fable"
+    "_comment": "Two callers' first model, each ordered by the operator: island intake on claude/fable (2026-12-22, homelab#4896, #4899), the specs-review tick on claude/opus (2026-12-21, homelab#2977). Kept until the operator changes the order on homelab#2977. GW-SESSIONS-ADMIT, A caller's stopgap first model.",
+    "system:serviceaccount:agent-coordinator:island-intake": "claude/fable",
+    "system:serviceaccount:agent-coordinator:specs-review": "claude/opus"
   },
   "session_ttl_s": 14400,
   "outcome_window_s": 86400

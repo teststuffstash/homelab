@@ -38,6 +38,10 @@
 #             (released here before returning). GW_DEFER_REASON names it. gw_admit picks no
 #             other path itself — the CALLER decides (gw_admit_lane maps it to rc 4).
 #       rc 2  refused before any request (a bad round/attempt).
+#       A BOUND call asks the launch island first (islands/launch/bin/member.sh, switch-over.md
+#       LAUNCH-SWITCH-SELECT): on `new` the island's admission answers, with the same rc and GW_*
+#       outputs; on `old` the code below answers and the island is compared with it on stderr
+#       (`launch-shadow:` lines), which changes neither. No member.sh beside agents/ = the old code alone.
 #   gw_release        DELETE /sessions/{id}; idempotent, non-fatal (the TTL is the backstop).
 #   gw_auth_header    the caller header for `curl -H @<(gw_auth_header)` — the token never rides argv.
 #   gw_admit_lane <env-file> --stack S --role R --task T [gw_admit options]
@@ -133,7 +137,35 @@ gw_preflight_caller() {
 # shellcheck disable=SC2016  # single quotes on purpose — this text expands in the pod, never here
 _GW_PULL_PRELUDE_TEXT='_gw_t="$(cat /var/run/secrets/agent-gateway/token)" && _gw_env="$(curl -fsS --max-time 30 --retry 3 --retry-delay 2 --retry-connrefused -X POST -H "Authorization: Bearer ${_gw_t}" "$AGENT_GATEWAY_PULL_URL")" || { echo "→ gateway(sessions): env pull FAILED at ${AGENT_GATEWAY_PULL_URL} — the harness does not start (FU-270)" >&2; exit 97; }; unset _gw_t; for _gw_k in ${AGENT_GATEWAY_ENV_KEYS//,/ }; do _gw_v="$(printf "%s" "$_gw_env" | jq -er --arg k "$_gw_k" ".env[\$k] | strings")" || { echo "→ gateway(sessions): the env pull answer lacks ${_gw_k} — the harness does not start (FU-270)" >&2; exit 97; }; export "${_gw_k}=${_gw_v}"; done; unset _gw_env _gw_v _gw_k; echo "→ gateway(sessions): env pulled (${AGENT_GATEWAY_ENV_KEYS})"; '
 
+# _gw_member <function> — is the launch island's glue here? Sourced on the first bound call: it only
+# defines functions and variables, and a checkout without it (or one it cannot parse) runs the old code.
+_gw_member() {
+  if ! declare -F "$1" >/dev/null; then
+    local _m; _m="$(dirname "${BASH_SOURCE[0]}")/../islands/launch/bin/member.sh"
+    # shellcheck source=/dev/null
+    [ -r "$_m" ] && . "$_m" || return 1
+    declare -F "$1" >/dev/null || return 1
+  fi
+}
+
+# The switch-over seam (islands/launch/specs/switch-over.md). _gw_seen is the directory
+# _gw_admit_old leaves the call's request, status and reply in, for the shadow; it stays empty for an
+# unbound call, whose reply holds the session token.
 gw_admit() {
+  local _gw_seen="" _gw_a _gw_bound="" _gw_old=0 _gw_rq=""
+  for _gw_a in "$@"; do [ "$_gw_a" = "--bind" ] && _gw_bound=1; done
+  if [ -z "$_gw_bound" ] || ! _gw_member launch_island_impl; then _gw_admit_old "$@"; return; fi
+  if [ "$(launch_island_impl "$@")" = "new" ]; then launch_island_admit "$@"; return; fi
+  _gw_seen="$(mktemp -d)" || _gw_seen=""
+  _gw_admit_old "$@" || _gw_old=$?
+  [ -n "$_gw_seen" ] || return "$_gw_old"
+  [ -f "$_gw_seen/request" ] && _gw_rq="$_gw_seen/request" || { printf '000' > "$_gw_seen/status"; : > "$_gw_seen/reply"; }
+  launch_island_shadow "$_gw_old" "$_gw_rq" "$(cat "$_gw_seen/status")" "$_gw_seen/reply" "$@" || true
+  rm -rf "$_gw_seen"
+  return "$_gw_old"
+}
+
+_gw_admit_old() {
   local stack="" role="" task="" round="0" attempt="1" tier="" prefer="" harness="" rail="" canary="" bind="" envfile=""
   local harnesses="claude,opencode,goose,codex"
   while [ $# -gt 0 ]; do
@@ -182,6 +214,9 @@ gw_admit() {
   resp="$(mktemp)"
   http="$(curl -sS --max-time 20 -o "$resp" -w '%{http_code}' -H 'Content-Type: application/json' \
       -H @<(gw_auth_header) -X POST "${GW_URL}/sessions" -d "$req" 2>/dev/null)" || http="000"
+  if [ -n "${_gw_seen:-}" ] && [ -n "$bind" ]; then   # the shadow's copy of a bound call (gw_admit)
+    printf '%s' "$req" > "$_gw_seen/request"; printf '%s' "$http" > "$_gw_seen/status"; cp "$resp" "$_gw_seen/reply"
+  fi
   decision=""
   [ "$http" != "200" ] || decision="$(jq -r '.decision // ""' "$resp" 2>/dev/null)" || decision=""
   case "$decision" in
