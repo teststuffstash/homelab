@@ -116,7 +116,10 @@ class Case:
             args = ""
             self.env["SCAN_STACK"] = "platform"
         else:
-            [args] = ticks(args_cell)
+            args, *assigned = ticks(args_cell)  # further ticks are `NAME=value` environment settings (the scan.sh rows' legend)
+            if entry == "scan.sh":
+                self.env["SCAN_STACK"] = "platform"
+            self.env.update(a.split("=", 1) for a in assigned)
         return subprocess.run([BASH, str(BIN / entry), *args.split()], env=self.env, capture_output=True, text=True, cwd=self.tmp, check=False)
 
 
