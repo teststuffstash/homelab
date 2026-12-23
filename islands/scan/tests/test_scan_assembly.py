@@ -36,6 +36,7 @@ CHECKS = f"api.commits.{HEAD}.check-runs@per_page=100.json"
 STATUS = f"api.commits.{HEAD}.status.json"
 VIEW = f"pr-view-{N}.commits,reviews,statusCheckRollup.json"
 COMMENTS = f"api.issues.{N}.comments@per_page=100.json"
+GOAL_READ = f"api.issues.{GOAL}.json"
 LABELLED = 2  # a recorded open-list element that carries a label: the template of a label override
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
 
@@ -93,7 +94,12 @@ def new_review(w: World, at: str) -> None:
 def build(body: str, decision: str, checks: str, changed: str, labels: str) -> World:
     w = World(WORLD)
     i = derived(w, decision)
-    if body != "as recorded":
+    if body == "as recorded; the Goal carries `goal/validated`":  # a copy of a recorded label of the Goal, its name replaced
+        labels_of_goal = w.get(GOAL_READ, ("labels",))
+        w.set(GOAL_READ, ("labels",), [*labels_of_goal, {**labels_of_goal[-1], "name": "goal/validated"}])
+    elif body == "as recorded; the Goal's issue read fails":
+        w.fault(GOAL_READ, "fail", occurrence=None)
+    elif body != "as recorded":
         assert body == "no `Assembly-for:` line, no closing keyword"
         w.set(LIST, (i, "body"), "A goal assembly pull request, nothing more.")
     if labels != "none":
