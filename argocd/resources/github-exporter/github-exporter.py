@@ -135,7 +135,7 @@ STAMP_WEBHOOK_URL = os.environ.get("STAMP_WEBHOOK_URL", "").strip()
 # The tofu `protected_repos` four that actually carry the required `iac-sentinel` status check
 # (repo_rulesets.tf, mirrored by scripts/iac-sentinel.sh's own SENTINEL_REPOS) — POSTing for a
 # repo outside this set would wake a Sensor evaluation whose merge wait doesn't depend on it.
-SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac"})
+SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac", "idp-iac"})
 # The reviewer App's login (GraphQL bare; REST appends "[bot]" — stripped where compared). Feeds
 # the bot_approved_head arm of the review edge-trigger, mirroring review-reflex.sh's $bot.
 REVIEWER_BOT = os.environ.get("REVIEWER_BOT", "homelab-reviewer").strip()
