@@ -112,6 +112,14 @@ request, written through the same path as `--add source-comments` (`_add_reads`)
 `--add head-status` adds, for each named pull request, the status read of its head (`gh api repos/<repo>/commits/<oid>/status`), `<oid>` taken as
 `--add head-checks` takes it: one answer file (`api.commits.<oid>.status.json`) and one `reads` entry per pull request (`_add_reads`).
 
+    uv run --frozen python scripts/record_world.py remote-guard
+
+`remote-guard` records the reads the structural hold makes for a repository other than the checkout's
+(`scan_island.scan.holds.structural`): for each of `teststuffstash/agent-runtime` and `teststuffstash/openrouter-operator`,
+the open issue list, the open pull request list and `.github/workflows/ci.yaml` through the contents API
+(`gh api repos/<repo>/contents/.github/workflows/ci.yaml`). Each answer file is prefixed with its repository's name
+(`agent-runtime.issue-list.json`); `provenance.yaml`'s `repo` is the first, `repos` both. It takes no item and declares no write.
+
     uv run --frozen python scripts/record_world.py closeout
 
 `closeout` records the reads the `merged-closeout` entry (`scan_island.scan.clauses.merged_closeout`) makes: the closed issues of each lifecycle label
@@ -455,7 +463,28 @@ def plan_closeout(items: list[str]) -> Plan:
     return Plan([Read(r, file_for(r)) for r in reads], [])
 
 
-PLANS = {"closeout": plan_closeout, "goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
+# `remote-guard`: the structural hold's reads of another repository (scan_island.scan.holds.structural) — for each of two public
+# repositories, the open issue list, the open pull request list (the pass's snapshot) and `ci.yaml` through the contents API.
+REMOTE_GUARD_REPOS = ("teststuffstash/agent-runtime", "teststuffstash/openrouter-operator")
+REMOTE_CI = ".github/workflows/ci.yaml"
+
+
+def plan_remote_guard(items: list[str]) -> Plan:
+    """The reads of the structural hold for two other repositories; each answer file is prefixed with its repository's name. Takes no item; declares no write."""
+    if items:
+        raise SystemExit("record_world: remote-guard takes no item")
+    reads = []
+    for repo in REMOTE_GUARD_REPOS:
+        name = repo.split("/")[1]
+        reads += [
+            Read(["issue", "list", "--repo", repo, "--state", "open", "--limit", str(ISSUE_LIST_LIMIT), "--json", ISSUE_BOARD_ISSUE_FIELDS], f"{name}.issue-list.json"),
+            Read(["pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", ISSUE_BOARD_PR_FIELDS], f"{name}.pr-list.json"),
+            Read(["api", f"repos/{repo}/contents/{REMOTE_CI}"], f"{name}.ci.yaml.json"),
+        ]
+    return Plan(reads, [])
+
+
+PLANS = {"remote-guard": plan_remote_guard, "closeout": plan_closeout, "goal-tree": plan_goal_tree, "issue-board": plan_issue_board, "pr-handoff": plan_pr_handoff, "pr-board": plan_pr_board, "pr-merges": plan_pr_merges, "goal-checkpoint": plan_goal_checkpoint}
 
 
 def refuse_private(repo: str) -> str:
@@ -977,10 +1006,12 @@ def main(argv: list[str]) -> int:
         return adders[args.add](args)
     if args.add:
         return add_pull_commits(args)
-    if not args.prs and args.world != "closeout":
+    if not args.prs and args.world not in ("closeout", "remote-guard"):
         raise SystemExit("record_world: name the pull request(s) to record")
 
-    visibility = refuse_private(REPO)  # before any other read
+    repos = REMOTE_GUARD_REPOS if args.world == "remote-guard" else (REPO,)
+    visibilities = [refuse_private(r) for r in repos]  # before any other read
+    visibility = visibilities[0]
     commit = recorder_commit()
     plan = PLANS[args.world](args.prs)
     answers: dict[str, bytes] = {}  # each read is performed ONCE; its bytes are the file
@@ -1024,7 +1055,8 @@ def main(argv: list[str]) -> int:
 
     meta = {
         "world": args.world,
-        "repo": REPO,
+        "repo": repos[0],
+        **({"repos": list(repos)} if len(repos) > 1 else {}),
         "visibility": visibility,
         "items": [int(n) for n in (args.prs[:2] if args.world == "goal-tree" else args.prs)],
         "recorded_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
