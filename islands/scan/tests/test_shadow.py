@@ -163,7 +163,7 @@ def old_cell(cell: str) -> tuple[str, int, str]:
 @rule("SCAN-SWITCH-SHADOW")
 @pytest.mark.parametrize(RUN_ARGS, RUN_ROWS)
 def test_what_a_shadow_run_prints(run, world, pass_first_run, old_lines, old_units, pass_second_run, expected_lines, expected_result, expected_exit):
-    clause = next(c for c in ["goal-checkpoint", *PRIORITY] if c not in CLAUSES)  # an old clause no entry of the pass answers for
+    clause = next(c for c in ["infra-enrich", *PRIORITY] if c not in CLAUSES)  # an old clause no entry of the pass answers for
     with allure.step(f"Given {world} members: pass {pass_first_run} then {pass_second_run}; old lines {old_lines}; old units {old_units}"):
         assert world == "stand-in"
         out1, rc1, err1 = pass_cell(pass_first_run)
@@ -182,7 +182,7 @@ def test_what_a_shadow_run_prints(run, world, pass_first_run, old_lines, old_uni
             units, bases = [], []
             for part in old_units.split("; "):
                 unit, base = ticks(part)
-                unit = unit.replace("goal-checkpoint", clause)
+                unit = unit.replace("infra-enrich", clause)
                 units.append(unit)
                 bases.append(f"{unit.split('|')[1]}|{unit.split('|')[2]}|{base}")
             run.put("old.units", "\\n".join(units) + "\\n")
@@ -190,7 +190,7 @@ def test_what_a_shadow_run_prints(run, world, pass_first_run, old_lines, old_uni
     with allure.step("When shadow.sh runs"):
         p = run.shadow()
         allure.attach(p.stdout + p.stderr, "output", allure.attachment_type.TEXT)
-    want = [] if expected_lines == "none" else [t.replace("goal-checkpoint", clause) for t in ticks(expected_lines)]
+    want = [] if expected_lines == "none" else [t.replace("infra-enrich", clause) for t in ticks(expected_lines)]
     with allure.step(f"Then it prints {want}, a result line `{expected_result}`, and exits {expected_exit}"):
         body, last = stdout_lines(p)
         assert body == want, p.stdout + p.stderr
