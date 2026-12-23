@@ -732,7 +732,7 @@ def test_the_entries_get_the_arguments_their_sections_state(tmp_path):
     r = World(WORLD).run([sys.executable, "-m", "scan_island.scan.run", REPO, "--default-branch", "master", "--facts", str(facts)], env=env, scrub=ENV_OFF)
     assert r.rc == 0, r.stderr
     got = [(c["module"], c["args"]) for c in pass_standin.calls(log) if c["module"] in ENTRIES]
-    alone = {SHORT[k] for k in ("arb", "asm", "goal", "close")}
+    alone = {SHORT[k] for k in ("arb", "asm", "goal")}
     assert [m for m, _ in got] == [e for e in ENTRIES]
     for module, args in got:
         assert args == ([REPO] if module in alone else [REPO, "--facts", str(facts)])
