@@ -196,10 +196,13 @@ spec:
                           _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
                           export SCAN_STACK={{workflow.parameters.stack}} LOOP_NS={{workflow.parameters.loop_ns}}
                           export SCAN_UNIT='{{workflow.parameters.unit}}'
-                          exec bash /work/homelab/agents/coordinator-scan.sh --spawn
+                          exec bash /work/homelab/islands/scan/bin/scan.sh --spawn
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
+                        # The scan island's switch for the scan alone (islands/scan/specs/switch-over.md): "" takes the default line
+                        # of islands/scan/bin/member.sh; "1" runs agents/coordinator-scan.sh. Every stack but platform runs it anyway.
+                        - { name: SCAN_ISLAND_FALLBACK, value: "" }
                       volumeMounts:
                         - { name: work, mountPath: /work }
                       resources:
