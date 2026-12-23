@@ -53,7 +53,7 @@ flowchart LR
 | [GW-WIRE-RECORD](#gw-wire-record) | the recorder | v0 |
 | [GW-WIRE-VIEW](#gw-wire-view) | the door | v0 |
 | [GW-WIRE-PROBE](#gw-wire-probe) | the declared probe | — |
-| [GW-WIRE-QUARRY](#gw-wire-quarry) | the quarry tool | ⚑ gap (2026-11-17, issue #3303 → work: a provenance lint for fixtures, not yet filed): fixtures cut before the tool carry no provenance sidecar; no lint requires one |
+| [GW-WIRE-QUARRY](#gw-wire-quarry) | the quarry tool | ⚑ gap (2026-12-23, PR #5138 → work #5091): ten vendor-shaped fixtures carry no provenance sidecar — the `gap` lines of `scripts/fixture-provenance-baseline.json`; `lint` refuses a fixture with neither a sidecar nor a baseline line |
 
 ## GW-WIRE-RECORD
 
@@ -72,10 +72,10 @@ payload can carry identity nobody listed, so a scrub of known values is rejected
 ⚖ A string that is itself a JSON object or array (the whole string parses as one JSON document of that type) is not kept as its length. It becomes `{"json": <that document>}`, and the document is sanitised by the same rule at every depth: its keys, numbers, booleans and nulls stay; its strings become `{"len": n}`, or `{"json": …}` when they are JSON objects or arrays in turn. Inside it, a string under an allowlisted key is kept as it would be anywhere, and a credential-shaped value, or one equal to the rail's account id, stays a length. A string under an allowlisted key is kept verbatim, whatever it holds, unless it is credential-shaped or equal to the rail's account id: such a string stays a length, as it does under an allowlisted key anywhere ([GW-WIRE-PROBE](#gw-wire-probe)). A string that parses only as a JSON scalar (a number, `true`, a quoted string) stays its length. Two alternatives were not taken. Keeping every such string as its length keeps nothing of a payload a vendor sends as one text value (the OpenRouter MCP's tool result), so its row keys can never be mined. An allowlist of that text key would keep the payload's strings too, and it lives in the codeowner's file. The class is
 decided by what the read sent, not by the caller's declaration: a read that carried a credential is
 never `public`. Only the latest answer is kept, one row per source; a failed read (a non-200, an
-unreachable vendor) leaves the last good answer in place and records the failure beside it ⚖ (one source family is excepted: a relayed answer's header, below). An
+unreachable vendor) leaves the last good answer in place and records the failure beside it ⚖. A recorded failure carries the time of the read that failed (one source family is excepted: a relayed answer's header, below). An
 answer is bounded (`GATEWAY_WIRE_MAX_BYTES`, default 1048576): a `public` answer over the bound is
 cut and marked `complete: false`; an `account` answer over it keeps no structure (a cut document has
-none) and records `over-bound`. An answer that echoes a credential the gateway holds is withheld whole.
+none) and records `over-bound`. An answer that echoes a credential the gateway holds is withheld whole. No log line the recorder writes carries a credential the gateway holds, whatever the read answered.
 The record is in the gateway's store (SQLite or Postgres — [GW-STORE](health.md#gw-store)) and survives a restart on the same store. A recorder fault never takes a read down.
 The `sha256` is the answer's digest as the vendor sent it.
 
@@ -87,7 +87,7 @@ a recorder fault never takes a read down; the parsers, snapshots and views are u
 described; inside an embedded document (`{"json": …}`), a credential-shaped value or one equal to the rail's account id stays a length, a string that is a JSON object or array is kept as `{"json": …}` in turn, and booleans stay; a relayed header's string that is a JSON object or array is kept as `{"json": …}`; a failed `go-limits` read records the failure as any source's does; a restart on a Postgres store keeps the record as a restart on the SQLite file does ([GW-STORE](health.md#gw-store)); a restart onto the `memory` [store mode](../glossary.md#store-mode) forgets the record, as that store forgets the sessions ([GW-HEALTH](health.md#gw-health)); of the relayed header: an upstream answer whose status is not 200 records nothing, with the header or without it; a process that has just started, and a second replica, write the first answer they relay whatever the stored record's age; a declarations file that names an `anthropic-usage-scopes-*` source, as a probe or under `keep_keys`, is refused naming it.
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)** — every world's gateway starts from the Go
-catalog's fakes; the codex usage fake answers the observed shape (synthetic values, dummy identity — the codex credential's account id is `dummy-account`; none of its strings is itself a JSON object or array). The `openrouter-mcp-benchmarks` and `openrouter-mcp-rankings` rows read the [openrouter-catalog world](../worlds/README.md#the-openrouter-catalog-world)'s fake MCP, refreshed once at T0. Behaviour `mcp` ok: `list-benchmarks` answers `tests/fixtures/openrouter-catalog/benchmarks-aa.json` as its tool result's text. Behaviour `mcp` malformed: every tool result's text is not JSON, so the refresh records the first `list-daily-model-rankings` answer (`openrouter-mcp-rankings`) and stops there, before `list-benchmarks`. Every call carries the openrouter account key as a bearer, so the source is `account`. The relayed-header rows name their world in a `world` column: `policy-codex` with, after the `·`, the anthropic fake's behaviour ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)) — under `upstream-ok-usage` the fake's `anthropic-ratelimit-unified-*` header set is the row's, under `upstream-ok` it is the 5h / 7d set alone. In `policy-codex` a reviewer's heavy list on `anthropic` is `claude/sonnet`, `claude/opus`, `claude/fable`: its call rides `claude/sonnet`, and with `prefer: strongest` `claude/fable`; every call's body names its session's model.
+catalog's fakes; the codex usage fake answers the observed shape (synthetic values, dummy identity — the codex credential's account id is `dummy-account`; none of its strings is itself a JSON object or array). The `openrouter-mcp-benchmarks` and `openrouter-mcp-rankings` rows read the [openrouter-catalog world](../worlds/README.md#the-openrouter-catalog-world)'s fake MCP, refreshed once at T0. Behaviour `mcp` ok: `list-benchmarks` answers `tests/fixtures/openrouter-catalog/benchmarks-aa.json` as its tool result's text. Behaviour `mcp` malformed: every tool result's text is not JSON, so the refresh records the first `list-daily-model-rankings` answer (`openrouter-mcp-rankings`) and stops there, before `list-benchmarks`. Every call carries the openrouter account key as a bearer, so the source is `account`. The relayed-header rows name their world in a `world` column: `policy-codex` with, after the `·`, the anthropic fake's behaviour ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)) — under `upstream-ok-usage` the fake's `anthropic-ratelimit-unified-*` header set is the row's, under `upstream-ok` it is the 5h / 7d set alone. In `policy-codex` a reviewer's heavy list on `anthropic` is `claude/sonnet`, `claude/opus`, `claude/fable`: its call rides `claude/sonnet`, and with `prefer: strongest` `claude/fable`; every call's body names its session's model. The `catalog-ok` bytes are longer than 600 bytes, and every fake's answer is shorter than the default bound.
 
 #### A read's answer is kept
 
@@ -109,7 +109,7 @@ the record's time.
 
 Legend: `max_bytes` = the recorder's bound; `last_ok?` = the kept answer's bytes; `last_error?` = the
 failure recorded beside it; `complete?` = whether the kept answer is whole (a source with no kept
-answer is whole). `none` under `last_ok?` = no answer is kept; `none` under `last_error?` = no failure is recorded. `restart at <time> on the same store (a SQLite file)` = the gateway is closed and a new one starts at that time on the same `GATEWAY_DB` file — the `pvc` store mode's shape.
+answer is whole). `none` under `last_ok?` = no answer is kept; `none` under `last_error?` = no failure is recorded. `restart at <time> on the same store (a SQLite file)` = the gateway is closed and a new one starts at that time on the same `GATEWAY_DB` file — the `pvc` store mode's shape. A `last_error?` cell names the failure's time where its row makes more than one read or call.
 
 | description | source | read | max_bytes | last_ok? | last_error? | complete? |
 |---|---|---|---|---|---|---|
@@ -157,7 +157,7 @@ credential of the world's); `stored?` = the record's bytes; `load?` = whether th
 
 #### A relayed answer's header is kept
 
-Legend: `calls` = the reviewer's `POST /anthropic/v1/messages` calls, in order, each as `<time>: <the usage-scopes header the fake answers with>` (`no such header` = the fake's set has none; `H1` = `{"a": {"name": "abcde", "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}`; `H2` = `{"a": {"name": "xyz", "used": 0.41, "full": false}}`; `not-json` = the header's value is the text `not-json`; `(strongest)` = that call's session was admitted with `prefer: strongest`); the values are synthetic — the recorder reads no key of the header; `source` = the source read after the last call; `source_class?` = its class (`—` = the source has no record); `stored?` = the record's bytes (`—` = no answer is kept); `last_error?` = the failure recorded beside it (`none` = no failure; `—` = the source has no record); `fetched_at?` = the record's time (`—` = none).
+Legend: `calls` = the reviewer's `POST /anthropic/v1/messages` calls, in order, each as `<time>: <the usage-scopes header the fake answers with>` (`no such header` = the fake's set has none; `H1` = `{"a": {"name": "abcde", "used": 0.39, "full": false}, "b": {"k1": {"used": 0.5, "at": 1792274400}}}`; `H2` = `{"a": {"name": "xyz", "used": 0.41, "full": false}}`; `not-json` = the header's value is the text `not-json`; `(strongest)` = that call's session was admitted with `prefer: strongest`); the values are synthetic — the recorder reads no key of the header; `source` = the source read after the last call; `source_class?` = its class (`—` = the source has no record); `stored?` = the record's bytes (`—` = no answer is kept); `last_error?` = the failure recorded beside it (`none` = no failure; `—` = the source has no record); `fetched_at?` = the record's time (`—` = none). A `last_error?` cell names the failure's time where its row makes more than one read or call.
 
 | description | world | calls | source | source_class? | stored? | last_error? | fetched_at? |
 |---|---|---|---|---|---|---|---|
@@ -174,7 +174,7 @@ Legend: `calls` = the reviewer's `POST /anthropic/v1/messages` calls, in order, 
 
 Legend: `keep_keys` = the allowlist in the declarations file; `load?` = whether the declarations load. The
 floor is the observed identity fields (`email`, `account_id`, `user_id`) and anything token-, cookie-, secret-, password-, credential-,
-authorization- or email-named ⚖. `refused, naming X` = the load is refused and its error names the key `X`.
+authorization- or email-named ⚖. A `keep_keys` entry on the floor refuses the load; a key is on the floor when, lower-cased, it is one of the identity fields or contains one of the words `token`, `cookie`, `secret`, `password`, `credential`, `authorization`, `email`. `refused, naming X` = the load is refused and its error names the key `X`.
 
 | description | keep_keys | load? |
 |---|---|---|
@@ -193,8 +193,7 @@ authorization- or email-named ⚖. `refused, naming X` = the load is refused and
 
 ## GW-WIRE-VIEW
 
-`GET /wire` answers the index: for every source with a record, its provenance (class, url, status,
-bytes, sha256, fetched_at, age_s, complete, and the last failure) and no body. `GET /wire/<source>` answers one
+`GET /wire` answers the index: for every source with a record, one entry under the key `sources` holding exactly `source`, `class`, `url`, `status`, `bytes`, `sha256`, `fetched_at`, `age_s`, `complete`, `last_error` and `last_error_at` (the last failure and its time) and no body. `GET /wire/<source>` answers one
 member: the stored bytes as the body, the provenance in `x-wire-source`, `x-wire-class`,
 `x-wire-sha256`, `x-wire-fetched-at` and `x-wire-complete`. A source with no good answer is not an
 empty answer: `404 wire-not-recorded`. The door asks for no credential ⚖ (like `/catalog/*`, it
@@ -217,7 +216,7 @@ Legend: `recorded` = the answers on file at T0; `call` = the request made; `answ
 | one member is its stored bytes, the provenance in headers ⚖ | `go-models-dev at T0` | `GET /wire/go-models-dev` | `200` | body = the stored bytes; headers x-wire-source, x-wire-class, x-wire-sha256, x-wire-fetched-at, x-wire-complete |
 | a source never read is not an empty answer | `nothing for go-docs` | `GET /wire/go-docs` | `404` | `wire-not-recorded` |
 | the door asks for no credential ⚖ | `go-models-dev at T0` | `GET /wire/go-models-dev`, no token | `200` | body = the stored bytes, `x-wire-class` = `public` |
-| the view's shape is the schema's | `go-models-dev at T0` | `GET /wire` | `200` | exactly the schema's required keys |
+| the view's shape is the schema's | `go-models-dev at T0` | `GET /wire` | `200` | the one top-level key `sources`; its entry exactly source, class, url, status, bytes, sha256, fetched_at, age_s, complete, last_error, last_error_at |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -279,7 +278,7 @@ read; `at` = the clock when the schedule runs; `request?` = what the fake upstre
 
 #### What a probe may be
 
-Legend: `probe` = the declaration under test; `load?` = whether the declarations load.
+Legend: `probe` = the declaration under test; `load?` = whether the declarations load. Every field the `probe` cell does not state is a loadable one: rail `codex`, path `/models`, interval 21600 s, no query. `refused, naming X` = the load is refused and its error names X: the key at fault (a probe's `path`, `method`, `interval_s` or `query`; a top-level key of the file, as `surprise`; the policy key `wire`); `the rail` = the undeclared rail's name; the registered source's name a probe took (`go-docs`); `object` for a file that is not a JSON object; `JSON` for a file that does not parse.
 
 | description | probe | load? |
 |---|---|---|
@@ -294,13 +293,13 @@ Legend: `probe` = the declaration under test; `load?` = whether the declarations
 | a dot-dot segment is refused | path `/../responses` | refused, naming path |
 | an interval under a minute is refused ⚖ | `interval_s: 5` | refused, naming interval_s |
 | a query value is a string | `query: {a: 1}` | refused, naming query |
-| a name the gateway already reads is refused ⚖ | probe named `go-docs` | refused, naming go-docs |
+| a name the gateway already reads is refused ⚖ | probe named `go-docs` (a source the gateway already registers) | refused, naming go-docs |
 | an unknown key of the file is refused | top-level `surprise` | refused, naming surprise |
 | a file that is not an object is refused | `[]` | refused, naming object |
 
 #### The declarations have one home
 
-Legend: `declared_in` = where the probe is declared; `load?` = whether the gateway starts.
+Legend: `declared_in` = where the probe is declared; `load?` = whether the gateway starts. `refused, naming X` = the load is refused and its error names X: the key at fault (a probe's `path`, `method`, `interval_s` or `query`; a top-level key of the file, as `surprise`; the policy key `wire`); `the rail` = the undeclared rail's name; the registered source's name a probe took (`go-docs`); `object` for a file that is not a JSON object; `JSON` for a file that does not parse.
 
 | description | declared_in | load? |
 |---|---|---|
@@ -316,7 +315,7 @@ Legend: `declared_in` = where the probe is declared; `load?` = whether the gatew
 
 ## GW-WIRE-QUARRY
 
-`gateway/scripts/wire-quarry.py` is the loop's hand on the door: a standard-library tool that reads
+`gateway/scripts/wire-quarry.py` is the loop's hand on the door: a standard-library tool whose door verbs (`list`, `show`, `find`, `cut`) read
 `GET /wire` and `GET /wire/<source>` and nothing else, so a fixture is mined from a recorded answer, never
 hand-copied. It takes the door's base URL from `WIRE_DOOR_URL` (default: the cluster Service,
 `http://agent-gateway.agent-egress.svc.cluster.local:8080`) and holds and sends no credential. `show <source>`
@@ -329,11 +328,25 @@ key containing a dot (`deepseek-v4.1-flash`) is matched whole. Exit codes ⚖: `
 door always answers its index, so a 404 there means no door at that URL, never an empty index ⚖), `4` the
 source is not recorded, `5` the path is not in the answer or the member is not JSON, `6` the record is
 truncated (`complete: false`). Whatever the exit, a failed `cut` writes no file: the door not answering is
-never an empty or invented fixture. `devbox run wire-quarry -- <verb>` runs it from `gateway/`.
+never an empty or invented fixture. A door verb that exits `3` or `4` writes one line to stderr: `wire: <source> not recorded` for a source that is not recorded (`4`); `wire: door unreachable: <url>` when nothing answers (`3`); `wire: door unreachable: <url> (GET /wire answered <status>)` when a server answers `GET /wire` with anything but 200 (`3`). A verb whose first read fails writes nothing to stdout. The provenance line of `show` is `wire: source=<source> class=<class> sha256=<sha256> fetched_at=<fetched_at>`. `6` is decided before the member is parsed: a truncated member is `6`, never `5`.
+
+`lint` reads no door. It reads the files under a directory (`--dir`, default `tests/fixtures`, every depth) and a baseline (`--baseline`, default `scripts/fixture-provenance-baseline.json`): one JSON object, a file's path relative to the directory → its reason. A file's sidecar is the file `cut` writes beside it, `<file stem>.provenance.json`; a sidecar is well-formed when it is a JSON object whose `source`, `class`, `url`, `sha256`, `fetched_at` and `path` are non-empty strings (other keys are allowed). Every file that is not itself a sidecar has a sidecar or a baseline line, never both, and every sidecar is well-formed.
+
+⚖ A baseline line's reason is `world` — the file is the gateway's own (a policy or a declarations world), no vendor shape, and never gets a sidecar — or `gap` — a vendor shape with no sidecar, the flag in the index. The alternative not taken is a rule that tells a world from a vendor shape by its path or content: the fixtures directory mixes both at one depth, and a guessed rule passes a hand-copied shape silently, where a baseline line is an edit a reviewer reads.
+
+⚖ The baseline only shrinks by itself: a line whose file has gained a sidecar, or is no longer there, is a fault, so a stale line can never excuse a later file of the same name. The alternative not taken is the two ratchets' "lowered" notice, which passes.
+
+Each fault is one stderr line, and any fault is exit `7` ⚖ (the next free code of the tool, not the generic `1`): `wire-lint: <path> has no provenance sidecar and no baseline line` (no sidecar file is beside it); `wire-lint: <sidecar path> is not a JSON object`; `wire-lint: <sidecar path> lacks <key>` (a missing, empty or non-string key — one line per key, in the order the keys are listed above); `wire-lint: <sidecar path> has no fixture beside it`; `wire-lint: baseline names <path>, which has a sidecar` (a sidecar file is beside it, well-formed or not); `wire-lint: baseline names <path>, which is not there`; `wire-lint: baseline reason <reason> for <path>` (a reason that is neither `world` nor `gap`). The lines are ordered by the path each names, compared as text (`a.json` before `a.provenance.json`); lines that name the same path keep the order of this list. With no fault it exits `0` and writes nothing to stderr. `scripts/ci.sh` runs it.
+
+⚖ A file whose sidecar is there but not well-formed raises the sidecar's line only: `has no provenance sidecar and no baseline line` is for a file with no sidecar file beside it. The alternative not taken is both lines, two faults for one mistake. Such a file that also has a baseline line raises the sidecar's line and `baseline names <path>, which has a sidecar`.
+
+⚖ A baseline that cannot be read as one JSON object (the file is not there, is not JSON, or is not an object) is the one line `wire-lint: baseline <file> is not a JSON object`, and a `--dir` that is not a directory is the one line `wire-lint: <dir> is not a directory`; either is exit `7` and nothing else is checked. The alternatives not taken: a missing baseline read as `{}` (a mistyped `--baseline` would then fail on every baselined file, or pass an empty tree), and the usage exit `2` (the gate's fault would read as a typing mistake).
+
+`devbox run wire-quarry -- <verb>` runs it from `gateway/`.
 
 Unverified — expected to hold, no row yet: the tool sends no credential and imports the standard library
 only; `--path` is JSON-only (the Go page, `go-docs`, is read with `show`); `cut` on an `account` source
-cuts its sanitised structure.
+cuts its sanitised structure; the stderr lines of exits `5` and `6`, of a member read the door answers with a status other than 200 or 404, and of an index that is not JSON; of `lint`: a sidecar with no fixture, a sidecar that is not an object, an empty or non-string key, two lacking keys, an unknown reason, two faults in path order, a malformed sidecar beside a baseline line, a baseline or a directory that cannot be read, the defaults of `--dir` and `--baseline`.
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)** — the door holds `go-models-dev`, the
 `catalog-ok` bytes at T0.
@@ -342,15 +355,15 @@ cuts its sanitised structure.
 
 Legend: `door` = what the door holds (`unreachable` = nothing listens at its URL; `no wire door` = an HTTP
 server listens there but answers 404 on every path, `/wire` included); `command` = the tool's
-arguments; `exit?`, `stdout?`, `stderr?` = what the process returns.
+arguments; `exit?`, `stdout?`, `stderr?` = what the process returns (`nothing` = the process writes nothing to that stream).
 
 | description | door | command | exit? | stdout? | stderr? |
 |---|---|---|---|---|---|
 | `show` prints one member verbatim and one provenance line | `go-models-dev at T0` | `show go-models-dev` | `0` | the stored bytes, byte-identical | `wire: source=go-models-dev class=public sha256=<…> fetched_at=T0` |
-| `list` prints the index | `go-models-dev at T0` | `list` | `0` | one line per source: name, class, status, age | — |
-| `find` names the sources that have a key, with its path ⚖ | `go-models-dev at T0` | `find --key cost` | `0` | `go-models-dev` and each JSON path ending in `cost` | — |
-| a key no source has is an empty answer, not an error ⚖ | `go-models-dev at T0` | `find --key nothing-has-this` | `0` | nothing | — |
-| a door with no record lists nothing | `nothing recorded` | `list` | `0` | nothing | — |
+| `list` prints the index | `go-models-dev at T0` | `list` | `0` | one line per source: name, class, status, age | nothing |
+| `find` names the sources that have a key, with its path ⚖ | `go-models-dev at T0` | `find --key cost` | `0` | `go-models-dev` and each JSON path ending in `cost` | nothing |
+| a key no source has is an empty answer, not an error ⚖ | `go-models-dev at T0` | `find --key nothing-has-this` | `0` | nothing | nothing |
+| a door with no record lists nothing | `nothing recorded` | `list` | `0` | nothing | nothing |
 | a source nobody recorded is an error, never an empty answer | `go-models-dev at T0` | `show codex-models` | `4` | nothing | `wire: codex-models not recorded` |
 | a silent door is an error that names the door ⚖ | `unreachable` | `show go-models-dev` | `3` | nothing | `wire: door unreachable: <url>` |
 | a server with no wire door is a silent door, never an empty index ⚖ | `no wire door` | `list` | `3` | nothing | `wire: door unreachable: <url> (GET /wire answered 404)` |
@@ -366,6 +379,20 @@ was told to write; `sidecar?` = the file beside it.
 | a path the answer does not have writes nothing | `go-models-dev at T0` | `cut go-models-dev --path opencode-go.models.nope --out <dir>/m.json` | `5` | no file | no file |
 | a truncated record is never cut | `go-models-dev, complete: false` | `cut go-models-dev --path opencode-go --out <dir>/m.json` | `6` | no file | no file |
 | a silent door writes nothing | `unreachable` | `cut go-models-dev --path opencode-go --out <dir>/m.json` | `3` | no file | no file |
+
+#### Linting the fixtures
+
+Legend: `tree` = the files under the linted directory `<dir>`, paths relative to it (`+ sidecar` = with a well-formed `<stem>.provenance.json` beside it; `none` = the directory is empty); `baseline` = the lines of the baseline file `<file>`, as `<path>: <reason>` (`empty` = `{}`); `command` = the tool's arguments; `exit?`, `stderr?` = what the process returns (`nothing` = it writes nothing to stderr).
+
+| description | tree | baseline | command | exit? | stderr? |
+|---|---|---|---|---|---|
+| a fixture with its sidecar passes | `a.json` + sidecar | empty | `lint --dir <dir> --baseline <file>` | `0` | nothing |
+| a world named in the baseline needs no sidecar ⚖ | `policy.json` | `policy.json: world` | `lint --dir <dir> --baseline <file>` | `0` | nothing |
+| a vendor shape named as the gap passes ⚖ | `sub/old.json` | `sub/old.json: gap` | `lint --dir <dir> --baseline <file>` | `0` | nothing |
+| a fixture with neither is refused by name | `new.json` | empty | `lint --dir <dir> --baseline <file>` | `7` | `wire-lint: new.json has no provenance sidecar and no baseline line` |
+| a sidecar that lacks a key is refused | `a.json`, `a.provenance.json` without `sha256` | empty | `lint --dir <dir> --baseline <file>` | `7` | `wire-lint: a.provenance.json lacks sha256` |
+| a baseline line whose file has a sidecar is refused ⚖ | `a.json` + sidecar | `a.json: gap` | `lint --dir <dir> --baseline <file>` | `7` | `wire-lint: baseline names a.json, which has a sidecar` |
+| a baseline line whose file is gone is refused ⚖ | none | `gone.json: gap` | `lint --dir <dir> --baseline <file>` | `7` | `wire-lint: baseline names gone.json, which is not there` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
