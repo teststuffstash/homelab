@@ -58,6 +58,8 @@ def run_entry(w: World, tmp_path):
 
 
 def parent_of(cell: str):
+    if cell == "absent":
+        return cell
     [value] = ticks(cell)
     return None if value == "null" else value
 
@@ -84,7 +86,11 @@ def test_does_a_queued_issue_become_a_dispatchable_unit(world, labels, block, pa
     assert world == WORLD
     w = board(ticks(labels))
     w.set(ISSUE_READ, ("body",), body_of(ticks(block)))
-    w.set(ISSUE_READ, ("parent_issue_url",), parent_of(parent_issue_url))
+    parent = parent_of(parent_issue_url)
+    if parent == "absent":
+        w.fault(ISSUE_READ, "absent", field=("parent_issue_url",))
+    else:
+        w.set(ISSUE_READ, ("parent_issue_url",), parent)
     w.set(ISSUE_READ, ("issue_dependencies_summary", "total_blocked_by"), 0)
     run = run_entry(w, tmp_path)
     line = ticks(expected_line)
