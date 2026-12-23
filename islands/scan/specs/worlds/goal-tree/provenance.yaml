@@ -39,6 +39,21 @@ reads:
     auth: "token"
     recorded_at: "2026-12-23T11:12:35Z"
     recorder_commit: "410ce3c80a4d30f23246417db919b8081e0d06fc-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4884/events?per_page=100"]
+    file: "api.issues.4884.events@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T15:49:58Z"
+    recorder_commit: "b8b7dbdd736f27057458c24573a4657d51c78fa6-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4906"]
+    file: "api.issues.4906.json"
+    auth: "token"
+    recorded_at: "2026-12-23T15:50:00Z"
+    recorder_commit: "b8b7dbdd736f27057458c24573a4657d51c78fa6-dirty"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/4884/sub_issues?per_page=100"]
+    file: "api.issues.4884.sub_issues@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T15:50:01Z"
+    recorder_commit: "b8b7dbdd736f27057458c24573a4657d51c78fa6-dirty"
 writes:
   - op: "create-comment"
     method: "POST"
@@ -50,3 +65,8 @@ writes:
     path: "repos/teststuffstash/homelab/issues/{issue_number}/labels"
     operation_id: "issues/add-labels"
     statuses: ["200"]
+  - op: "update-issue"
+    method: "PATCH"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}"
+    operation_id: "issues/update"
+    statuses: ["200", "403"]
