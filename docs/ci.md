@@ -106,6 +106,12 @@ master push still runs every gate. `DIFF_CI_RERUN_NARROW=0` in the diff step's e
 the rule off. The step log says which case applied (`diff-ci: updater rerun — …` or
 `diff-ci: rerun rule off — …`).
 
+The gate-drift report (`scripts/gate-drift.sh`, the non-failing step the reviewer's gate-change
+lens reads) follows the same rule through `diff-ci.sh --rerun-delta`, asked of the base's copy of
+the script. On an updater rerun where the base moved no file under `scripts/`, its block names the
+green commit, says that commit's report stands, and replays nothing. Before, it replayed every
+selected command twice on each rerun: 12.5 minutes of a 22-minute job on homelab#5072.
+
 It rests on the same assumption as the PR skip map: a row's regex covers what its gate reads. A
 too-narrow row can now also hide a break that needs a base change and a PR change together; the
 master push run is the net for both.
