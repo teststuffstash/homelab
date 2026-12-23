@@ -114,7 +114,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   - **Scan flip watch until 12-24T07:33Z**: `scan_island_member_erred{member="scan"}` 0 all evening. **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in
     `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. Closes clean → a log record, then a sitting
     re-reads #3891 and #4920 (no `arbitrate` dispatch since the flip).
-  - **Retro: hold Goal #5134's assembly off master until 12-24T08:00Z** (disarm its PR when it opens): #5080 edits `pipeline.py`, which the first
+  - **Retro: hold Goal #5134's assembly off master until 12-24T08:00Z** (PR #5173, held as a DRAFT: a disarmed PR is re-armed by the review reflex; `gh pr ready` + arm after the judgement): #5080 edits `pipeline.py`, which the first
     island `reconcile` at 07:30Z runs. Children left: PRs #5145 (CHANGES_REQUESTED), #5149. Judge that run by
     `retro_island_member_last_run_timestamp_seconds{member="reconcile",impl="new"}` AFTER 07:30Z, `erred` 0, `findings.json` `checked_at` of that run,
     ≥ 67 findings. **Revert**: `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `islands/retro/bin/member.sh`.

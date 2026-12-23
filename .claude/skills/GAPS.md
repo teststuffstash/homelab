@@ -197,6 +197,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `tests/` directory: the footprint hold ignores `Base:`, and #5096's held 13 siblings (`fp_conflict` shows it). (d) A sitting is told a ruling to follow:
       ask it to check that no later one replaced it (#3713 → #4622). (e) A body fix made while the review runs is never re-read (#5110): edit it again.
       (f) G21(f) re-sighted: 520k tokens, most of it one reply per event and full subagent reports.
+      (g) Disarming a PR is no hold: the review reflex re-arms every open non-draft one (#5173, 13 min). Hold = `gh pr ready --undo`.
+      (h) `pr-wait … | tail` in the background exits 0 on its timeout: a wait is a merge only when `gh pr view` says MERGED (#5152).
 
 ## onboard-metal-node
 
