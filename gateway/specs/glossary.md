@@ -444,3 +444,7 @@ The latest answer of a [wire source](#wire-source) as the gateway's store keeps 
 (class, url, status, bytes, sha256, fetched_at, complete) and the latest failed read beside it — recorded before the
 parser reads the answer, replaced by the next good one, served read-only at `GET /wire/<source>`
 ([GW-WIRE-VIEW](endpoints/wire.md#gw-wire-view)).
+
+## git broker
+
+The process that answers a loop pod or a ride with the GitHub token of its own namespace ([GW-GIT-BROKER](endpoints/git-broker.md#gw-git-broker)). It runs from the gateway's image as a Deployment of its own (ADR-139 step 1) and shares none of the gateway's credentials, store or policy.

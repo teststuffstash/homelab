@@ -1,0 +1,46 @@
+{
+  "_comment": "The git-broker world (GW-GIT-BROKER): what the kube API answers the git broker. Labels and keys are the production ones (read 2026-12-23); every value is `fake-` + the Secret's name — no value was copied. `callers` maps a fixture bearer to `<namespace>:<ServiceAccount>`; the fake TokenReview answers system:serviceaccount:<that> for a review that names no audience.",
+  "secret_namespace": "agent-coordinator",
+  "secrets": {
+    "agent-git-homelab": {
+      "key": "token",
+      "value": "fake-agent-git-homelab",
+      "labels": {
+        "homelab.teststuff.net/agent-git-token": "true",
+        "platform.teststuff.net/worker-ns": "homelab"
+      }
+    },
+    "loop-git-platform": {
+      "key": "GH_TOKEN",
+      "value": "fake-loop-git-platform",
+      "labels": {
+        "homelab.teststuff.net/loop-git-token": "true",
+        "platform.teststuff.net/loop-ns": "platform-agents"
+      }
+    },
+    "loop-reviewer-git-platform": {
+      "key": "GH_TOKEN",
+      "value": "fake-loop-reviewer-git-platform",
+      "labels": {
+        "homelab.teststuff.net/loop-git-token": "true",
+        "platform.teststuff.net/loop-ns": "platform-agents"
+      }
+    },
+    "loop-intake-git-platform": {
+      "key": "GH_TOKEN",
+      "value": "fake-loop-intake-git-platform",
+      "labels": {
+        "homelab.teststuff.net/loop-git-token": "true",
+        "platform.teststuff.net/loop-ns": "platform-agents"
+      }
+    }
+  },
+  "callers": {
+    "caller-bearer-homelab-worker": "homelab:agentstack-worker",
+    "caller-bearer-homelab-loop": "homelab:agentstack-loop",
+    "caller-bearer-circles-worker": "circles:agentstack-worker",
+    "caller-bearer-platform-loop": "platform-agents:agentstack-loop",
+    "caller-bearer-platform-workbench": "platform-agents:agentstack-workbench-run",
+    "caller-bearer-circles-loop": "circles-agents:agentstack-loop"
+  }
+}
