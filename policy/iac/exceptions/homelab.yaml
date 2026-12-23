@@ -46,6 +46,7 @@ spec:
         || (object.kind == 'ClusterRole' && object.metadata.name in [
           'agent-coordinator',
           'agent-gateway-tokenreview', // FU-270: the agent-gateway's GW-SESSIONS-PULL TokenReview (create only — validates, cannot read or mint)
+          'git-broker-tokenreview', // ADR-139 step 1 (#5025): the git broker's caller check — tokenreviews create only (validates, cannot read or mint)
           'agent-read-app',
           'agent-read-infra',
           'agentstack-claims-read',
@@ -73,6 +74,7 @@ spec:
           'agent-coordinator',
           'agent-coordinator-read-infra',
           'agent-gateway-tokenreview', // FU-270 (see the ClusterRole above)
+          'git-broker-tokenreview', // ADR-139 step 1 (see the ClusterRole above)
           'agentstack-loop-read-infra',
           'alloy-logs-reader',
           'eso-retro-git-reader-ssrr',
