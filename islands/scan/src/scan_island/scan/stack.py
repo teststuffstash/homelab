@@ -1,0 +1,195 @@
+"""The stack's run (SCAN-LANE-WALK, specs/scan-decision.md §What does one run of a stack start?).
+
+    python -m scan_island.scan.stack --spawn
+
+The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`. A full run (`SCAN_UNIT` empty or `-`) starts with
+the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line goes to the launch and the run ends, a `fast-path-held`
+line ends it, a `fast-path-fallthrough` line goes on to the full run). Then, for each repository of the stack's claim in order, the
+dead-ride record, the default branch, the facts, the pass and the launch; then the old script in report mode, once. A stack whose claim
+does not enable the coordinator runs the collapse and the reconcile leg only. The run exits with the first code other than 0 it met: a
+stopped repository's, a launch's, else the reconcile leg's.
+
+The processes it starts are named by `SCAN_ISLAND_OLD_SCAN` (default `bash <checkout>/agents/coordinator-scan.sh`) and
+`SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`), each split as a shell word list; the stack's claim is read with
+`$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[5]
+OWNER = "teststuffstash"
+CLAIMS = "agentstacks.platform.teststuff.net"
+
+
+def words(var: str, default: list[str]) -> list[str]:
+    return shlex.split(os.environ[var]) if os.environ.get(var) else default
+
+
+def warn(msg: str) -> None:
+    print(f"scan-island: stack: {msg}", file=sys.stderr, flush=True)
+
+
+def py(module: str) -> list[str]:
+    return [sys.executable, "-m", module]
+
+
+class Stack:
+    def __init__(self, name: str, repos: list[str], main_repo: str, enabled: bool) -> None:
+        self.name, self.repos, self.main_repo, self.enabled = name, repos, main_repo, enabled
+
+
+def from_claim(name: str) -> Stack | None:
+    kubectl = words("KUBECTL", ["kubectl"]) + words("KUBE", [])
+    try:
+        p = subprocess.run([*kubectl, "get", CLAIMS, "-o", "json"], capture_output=True, text=True, check=False)
+        if p.returncode:
+            return None
+        for item in json.loads(p.stdout).get("items") or []:
+            if item["metadata"]["name"] == name:
+                spec = item["spec"]
+                return Stack(name, [r["name"] for r in spec["repos"]], spec.get("mainRepo") or "homelab",
+                             ((spec.get("coordinator") or {}).get("enabled")) is True)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return None
+
+
+def from_mirror(name: str) -> Stack | None:
+    path = Path(os.environ.get("SCAN_ISLAND_STACKS_FILE") or ROOT / "agents" / "stacks.json")
+    try:
+        for s in json.loads(path.read_text("utf-8"))["stacks"]:
+            if s["name"] == name:
+                return Stack(name, list(s["repos"]), s.get("mainRepo") or "homelab", s.get("coordinatorEnabled") is True)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return None
+
+
+def read_stack(name: str) -> Stack | None:
+    found = from_claim(name)
+    if found is None:
+        found = from_mirror(name)
+        if found is not None:
+            warn(f"the claim of {name} was not read; using its entry in agents/stacks.json")
+    return found
+
+
+class Run:
+    def __init__(self, stack: Stack, loop_ns: str) -> None:
+        self.stack, self.loop_ns = stack, loop_ns
+        self.start = int(time.time())
+        self.old = words("SCAN_ISLAND_OLD_SCAN", ["bash", str(ROOT / "agents" / "coordinator-scan.sh")])
+        self.ride_ended = words("SCAN_ISLAND_RIDE_ENDED", ["bash", str(ROOT / "agents" / "ride-ended.sh")])
+
+    def launch(self, name: str, text: str) -> int:
+        a = [*py("scan_island.scan.launch"), f"{OWNER}/{name}", "--stack", self.stack.name, "--repos", " ".join(self.stack.repos),
+             "--main-repo", self.stack.main_repo, "--loop-ns", self.loop_ns, "--scan-start", str(self.start)]
+        sys.stdout.flush()
+        return subprocess.run(a, input=text, text=True, check=False).returncode
+
+    def default_branch(self, slug: str) -> str | None:
+        p = subprocess.run(["gh", "api", f"repos/{slug}", "--jq", ".default_branch"], capture_output=True, text=True, check=False)
+        branch = p.stdout.strip()
+        if p.returncode or not branch:
+            sys.stderr.write(p.stderr)
+            return None
+        return branch
+
+    def repo(self, name: str, tmp: Path) -> tuple[int, bool]:
+        """(the exit that stopped this repository or 0, whether a launch failed)."""
+        slug = f"{OWNER}/{name}"
+        if subprocess.run([*self.ride_ended, name], check=False).returncode:
+            warn(f"the dead-ride record of {name} failed; the next pass retries")
+        branch = self.default_branch(slug)
+        if branch is None:
+            return self.stopped(slug, 1), False
+        facts = tmp / f"facts-{name}.json"
+        f = subprocess.run([*py("scan_island.scan.facts"), slug], capture_output=True, text=True, check=False)
+        if f.returncode:
+            sys.stderr.write(f.stderr)
+            return self.stopped(slug, f.returncode), False
+        facts.write_text(f.stdout, "utf-8")
+        p = subprocess.run([*py("scan_island.scan.run"), slug, "--default-branch", branch, "--facts", str(facts)],
+                           capture_output=True, text=True, check=False)
+        sys.stderr.write(p.stderr)
+        if p.returncode:
+            return self.stopped(slug, p.returncode), False
+        rc = self.launch(name, p.stdout)
+        return rc, rc != 0
+
+    @staticmethod
+    def stopped(slug: str, rc: int) -> int:
+        print(f"report repo-stopped {slug} exit={rc}", flush=True)
+        return rc
+
+    def collapse(self, unit: str) -> None:
+        cmd = [*py("scan_island.scan.wake.collapse"), self.loop_ns, "--self", os.environ.get("HOSTNAME", "")]
+        if unit not in ("", "-"):
+            cmd += ["--unit", unit]
+        sys.stdout.flush()
+        subprocess.run(cmd, check=False)
+
+    def fast(self, unit: str) -> tuple[bool, int]:
+        """(whether the run ends here, its exit)."""
+        p = subprocess.run([*py("scan_island.scan.wake.fast_path"), OWNER, unit], capture_output=True, text=True, check=False)
+        sys.stderr.write(p.stderr)
+        lines = [x for x in p.stdout.splitlines() if x]
+        for line in lines:
+            if line.startswith("spawn "):
+                unit_name = line.split()[1].split("|")
+                return True, self.launch(unit_name[1], line + "\n")
+            print(line, flush=True)
+        return not any(x.startswith("report fast-path-fallthrough") for x in lines), 0
+
+    def reconcile(self) -> int:
+        env = {k: v for k, v in os.environ.items() if k != "SCAN_UNIT"}
+        sys.stdout.flush()
+        return subprocess.run(self.old, env=env, check=False).returncode
+
+    def full(self) -> int:
+        code = 0
+        with tempfile.TemporaryDirectory(prefix="scan-stack-") as d:
+            for name in self.stack.repos:
+                rc, launch_failed = self.repo(name, Path(d))
+                code = code or rc
+                if launch_failed:
+                    break
+        return code or 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m scan_island.scan.stack")
+    ap.add_argument("--spawn", action="store_true", required=True)
+    ap.parse_args(argv)
+    name = os.environ.get("SCAN_STACK", "")
+    stack = read_stack(name) if name else None
+    if stack is None:
+        print(f"scan-island: stack: no stack {name!r} in the claims or agents/stacks.json", file=sys.stderr)
+        return 2
+    run = Run(stack, os.environ.get("LOOP_NS") or "agent-coordinator")
+    unit = os.environ.get("SCAN_UNIT", "")
+    if not stack.enabled:
+        run.collapse(unit)
+        return run.reconcile()
+    if unit not in ("", "-"):
+        ended, rc = run.fast(unit)
+        if ended:
+            return rc
+    run.collapse(unit)
+    code = run.full()
+    leg = run.reconcile()
+    return code or leg
+
+
+if __name__ == "__main__":
+    sys.exit(main())
