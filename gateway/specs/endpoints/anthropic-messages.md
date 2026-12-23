@@ -342,11 +342,7 @@ A [session](../glossary.md#session) pins one model; **no caller names a model**.
 `model` is resolved against the session: it must name the session's model (as the harness spells
 it), else 403 `model-not-session`, logged with the session id and both names. The
 [wire id](../glossary.md#wire-id) sent upstream is the policy id with its rail prefix removed —
-`opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic`
-rail the policy names an alias (`claude/sonnet`, as `model-classes.json` spells it) that the claude
-CLI resolves to a dated id before the request leaves the pod, so the check there is by **family**
-(the alias name is a prefix-family of the dated id: `sonnet` ⊂ `claude-sonnet-4-6`) and the body is
-forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
+`opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic` rail the policy names a family (`claude/sonnet`, as `model-classes.json` spells it), and the session is dispatched on an exact version of it ([GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version)) or, when none is known, on the bare alias the claude CLI resolves. The check there stays by **family**: a body passes when it names the bare alias or an id that starts with `claude-<alias>-` (`sonnet` and `claude-sonnet-4-6` for `claude/sonnet`). So a CLI, or a sub-agent, that uses another version of the family is served, never refused; the alternative, an exact check, would end a ride over a version difference. The body is forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
 declare `side_models` in [policy](../glossary.md#policy) — the families a harness's own side-calls
 name regardless of the session's model: claude-code makes small calls on the haiku family
 (`ANTHROPIC_SMALL_FAST_MODEL`'s default) under a sonnet session, so the anthropic rail admits the

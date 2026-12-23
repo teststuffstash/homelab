@@ -361,10 +361,15 @@ reality, unenforced.
 
 The `model` the upstream receives: the [policy](#policy) id with its [rail](#rail) prefix
 removed — `opencode-go/x` → `x` on the Go rail; an openrouter id is already bare; on the
-anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family the
-claude CLI resolves itself) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
+anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family; the session is dispatched on a version of it, [GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
 An absent body `model` is filled with it. Not the policy id (what a [session](#session) pins and
 the dispatch answer names) and not a [twin](#twin) (two policy ids, one model).
+
+## family and version
+
+The *family* is the Claude model the [policy](#policy) names (`claude/opus`); a *version* is one exact release of it
+(`claude-opus-5-6`). A [session](#session) pins the family and is dispatched on a version
+([GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)).
 
 ## pin
 

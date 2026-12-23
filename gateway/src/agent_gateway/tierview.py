@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .config import TIERS, Policy
+from .providers import SNAPSHOT_SOURCE as OR_SOURCE
 from .store import SnapshotCache, Store
 from .tiers import (
     AA_SOURCE,
@@ -34,6 +35,7 @@ from .tiers import (
     undecided,
     unscored,
 )
+from .versions import family_of, versions_of
 
 log = logging.getLogger("gateway.tierview")
 
@@ -125,6 +127,19 @@ class TierDerivation:
             log.error("tierview: the manual benchmark file is refused (%s) — deriving without it", e)
             return None, str(e)
         return doc, None
+
+    def versions(self, policy_id: str) -> list[tuple[str, str]]:
+        """GW-MODEL-VERSION: the versions of a `claude/<family>` among the ids this derivation joins to — the benched set
+        the store holds and the manual rows where a file is mounted — newest first, as (exact id, benchmark row id)."""
+        family = family_of(policy_id)
+        if family is None:
+            return []
+        row = self.store.snapshot_load(OR_SOURCE)
+        ids = set(((row[1] if row else {}).get("benchmarks")) or {})
+        manual, _ = self._manual()
+        if manual is not None:
+            ids |= {r["id"] for r in manual.get("rows", ()) if isinstance(r, dict) and isinstance(r.get("id"), str)}
+        return versions_of(family, ids)
 
     def _subscription(self, rail: str) -> list[str]:
         r = self.policy.rails.get(rail)

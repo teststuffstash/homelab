@@ -1,0 +1,90 @@
+"""GW-MODEL-VERSION (specs/endpoints/catalog-anthropic.md): the policy names a Claude *family* (`claude/<family>`);
+a session runs one *version* of it, and the gateway names that version at admission.
+
+A family's versions are the `anthropic/claude-<family>-<version>` ids among the ids the tier derivation joins to
+(the benched set the store holds, and the manual rows where a file is mounted), newest first. The exact id the
+session is given is the id without its vendor and with the dot written as `-` (`anthropic/claude-<family>-5.6` →
+`claude-<family>-5-6`). One rule, no table. `GET /catalog/anthropic` shows each family's versions and who did not run
+the one dispatched.
+"""
+
+from __future__ import annotations
+
+import re
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from .tiers import ALIAS_PREFIX, ALIAS_VENDOR
+
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")  # a version is one number, or two joined by a dot
+_NAMED = re.compile(r"(\d+)(?:-(\d{1,2}))?(?:-\d{8})?")  # a request's version: `5-6`, `6`, either with `-YYYYMMDD`
+
+
+def family_of(policy_id: str) -> str | None:
+    return policy_id[len(ALIAS_PREFIX):] if policy_id.startswith(ALIAS_PREFIX) and len(policy_id) > len(ALIAS_PREFIX) else None
+
+
+def exact_id(aa_id: str) -> str:
+    """`anthropic/claude-<family>-5.6` → `claude-<family>-5-6` (the spelling the list price already uses)."""
+    return aa_id.partition("/")[2].replace(".", "-")
+
+
+def versions_of(family: str, aa_ids) -> list[tuple[str, str]]:
+    """The family's versions among `aa_ids`, newest first: (exact id, benchmark row id). Ordered by number."""
+    prefix = f"{ALIAS_VENDOR}/claude-{family}-"
+    found: list[tuple[tuple[int, ...], str]] = []
+    for aa in set(aa_ids):
+        if aa.startswith(prefix) and _NUMBER.fullmatch(aa[len(prefix):]):
+            found.append((tuple(int(x) for x in aa[len(prefix):].split(".")), aa))
+    found.sort(reverse=True)
+    return [(exact_id(aa), aa) for _, aa in found]
+
+
+def named_version(family: str, asked: object) -> str | None:
+    """The exact id (no date) a request's `model` names a version of `family` as; None for a bare alias or another family."""
+    prefix = f"claude-{family}-"
+    if not isinstance(asked, str) or not asked.startswith(prefix):
+        return None
+    m = _NAMED.fullmatch(asked[len(prefix):])
+    if m is None:
+        return None
+    return prefix + (f"{m.group(1)}-{m.group(2)}" if m.group(2) else m.group(1))
+
+
+def families(policy) -> list[str]:
+    """The policy ids a list of `rails.anthropic.models` names, sorted."""
+    rail = policy.rails.get("anthropic")
+    ids = {pid for lst in (rail.models.values() if rail else ()) for pid in lst if family_of(pid)}
+    return sorted(ids)
+
+
+def not_run(store, policy) -> dict[str, list[dict]]:
+    """Per policy id: who did not run what was dispatched. A (caller, role)'s latest judged session decides."""
+    side = set(policy.rails["anthropic"].side_models) if "anthropic" in policy.rails else set()
+    latest: dict[tuple, tuple[str, str]] = {}
+    for caller, role, model, version, ran in store.version_runs():
+        if model in side:
+            continue
+        latest[(model, caller, role)] = (version, ran)
+    out: dict[str, list[dict]] = {}
+    for (model, caller, role), (version, ran) in latest.items():
+        if ran != version:
+            out.setdefault(model, []).append({"caller": caller, "role": role, "id": ran})
+    return out
+
+
+def view(svc) -> dict:
+    td = svc.tier_derivation
+    runs = not_run(svc.store, svc.policy)
+    rows = []
+    for pid in families(svc.policy):
+        vs = td.versions(pid) if td is not None else []
+        rows.append({"policy_id": pid, "dispatches": vs[0][0] if vs else pid[len(ALIAS_PREFIX):],
+                     "versions": [{"id": i, "aa_id": a} for i, a in vs], "not_run": runs.get(pid, [])})
+    return {"families": rows}
+
+
+async def catalog_anthropic(request: Request) -> JSONResponse:
+    """GW-MODEL-VERSION's read-only view: no upstream read, no credential asked, none returned."""
+    return JSONResponse(view(request.app.state.sessions))
