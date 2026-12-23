@@ -34,7 +34,7 @@ outcome and no strike from the launcher: the ⚑ gap of [LAUNCH-OUTCOME-GATEWAY]
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family strike-quota-classifier: #5126; nothing published)` |
-| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family gateway-outcome: #5127; nothing published) · ⚑ gap (2026-12-23, PR #5171 → work #5130): no outcome when the launcher does not outlive the ride` |
+| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family gateway-outcome: #5127; nothing published) · ⚑ gap (2026-12-23, PR #5172 → work #5130): no outcome when the launcher does not outlive the ride` |
 | [LAUNCH-OUTCOME-DOORBELL](#launch-outcome-doorbell) | signals | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the doorbell of the replay family strike-retry: #5128; nothing published)` |
 | [LAUNCH-OUTCOME-PHASES](#launch-outcome-phases) | signals | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family run-phase-metric: #5128; nothing published)` |
 
@@ -222,7 +222,7 @@ Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how
 <a id="launch-outcome-strike-comment"></a>
 <a id="launch-outcome-route-retry"></a>
 
-- **The strike comment** (`AGENT_STRIKE:` / `KEY-RETRY:` on the issue). The scan and the ledger read it, and two others write it: the pod's finalize step, and for a ride whose finalize step never ran the scan's dead-ride pass (`agents/ride-ended.sh`), which still runs blocks of the old launcher (#5131). The launcher reports to the gateway only. The contract of that pass is its header and the replay families `dead-ride-record` and `strike-comment-post`. ⚑ gap (2026-12-23, PR #5171 → work #5130): no comment is written when finalize's own was refused, when the `agent` container ended with exit 0 and no stats line, or when the pod is gone or has no terminated `agent` container before the pass reads it.
+- **The strike comment** (`AGENT_STRIKE:` / `KEY-RETRY:` on the issue). The scan and the ledger read it, and two others write it: the pod's finalize step, and for a ride whose finalize step never ran the scan's dead-ride pass (`agents/ride-ended.sh`), which still runs blocks of the old launcher (#5131). The launcher reports to the gateway only. The contract of that pass is its header and the replay families `dead-ride-record` and `strike-comment-post`. ⚑ gap (2026-12-23, PR #5172 → work #5130): no comment is written when finalize's own was refused, when the `agent` container ended with exit 0 and no stats line, or when the pod is gone or has no terminated `agent` container before the pass reads it.
 - **The router report** (`POST /report`) and **the same-round retry through `/route`**. Both serve the old proxy and go with it (#4822).
 
 ## Signals
