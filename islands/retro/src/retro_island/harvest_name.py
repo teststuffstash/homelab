@@ -69,6 +69,11 @@ def name_legs(leg_a: Leg, leg_b: Leg | None = None) -> tuple[Named, Named | None
     return a, b
 
 
+def report_day(prepared_at: str) -> str:
+    """The day: the first ten characters of the bundle's `prepared_at`."""
+    return prepared_at[:10]
+
+
 def report_file_name(prepared_at: str, series: str, run_id: str, slug: str) -> str:
-    """`<day>-<series>-<run>-<slug>.md`, the day being the first ten characters of the bundle's `prepared_at`."""
-    return f"{prepared_at[:10]}-{series}-{run_id}-{slug}.md"
+    """`<day>-<series>-<run>-<slug>.md`."""
+    return f"{report_day(prepared_at)}-{series}-{run_id}-{slug}.md"
