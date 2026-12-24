@@ -21,6 +21,7 @@ from conftest import rule
 from launch.gateway_admit import Admission, CallerTokenError, Reply, Request, TransportError
 from launch.outcome_class import KEY_RETRY, NEITHER, NONE, STRIKE, Outcome, Pod, classify
 from launch.outcome_report import OutcomeReport, Ride, salvage_verdict
+from launch.pod_gate import Kubectl
 from page import table_under
 from worlds import load_world, supplier_schema, validate_body
 
@@ -126,14 +127,14 @@ def test_what_is_sent_and_whether_the_round_is_tried_again(case_id: str) -> None
     outcome, ride, phase = parse_end(row)
     assert salvage_verdict(outcome, ride) == row["salvage"]
     gw = Gateway(row)
-    pods: list[tuple[str, str]] = []
+    pods: list[list[str]] = []
 
-    def read_pod(namespace: str, name: str) -> str:
-        pods.append((namespace, name))
-        return phase
+    def kubectl(argv, _stdin):
+        pods.append(list(argv))
+        return Kubectl(0, phase + "\n")
 
     with allure.step(f"when the ride ended as: {row['end']} (task {row['task']}, attempt {row['attempt']})"):
-        answer = OutcomeReport(gw, lambda: SECRET, read_pod).report(outcome, ride, admission(row), BASE, BIND)
+        answer = OutcomeReport(gw, lambda: SECRET, kubectl).report(outcome, ride, admission(row), BASE, BIND)
     with allure.step(f"then what is sent: {row['sent?']}"):
         assert [(s.method, s.body) for s in answer.sent] == sent_cells(row["sent?"])
         assert [(r.method, r.body) for r in gw.requests] == sent_cells(row["sent?"])
@@ -150,7 +151,7 @@ def test_what_is_sent_and_whether_the_round_is_tried_again(case_id: str) -> None
 
 def run(outcome: Outcome, ride: Ride, token=lambda: SECRET, transport=None, phase="Succeeded", world="gw-outcome-strike"):
     gw = transport or Gateway({"world": world})
-    return OutcomeReport(gw, token, lambda _n, _p: phase).report(
+    return OutcomeReport(gw, token, lambda _a, _i: Kubectl(0, phase + "\n")).report(
         outcome, ride, Admission(0, {"GW_SESSION_ID": "0123abcd"}), BASE, BIND)
 
 
@@ -177,12 +178,7 @@ def test_a_pod_that_has_not_ended_releases_nothing_and_blocks_the_round() -> Non
 
 
 def test_a_pod_read_that_fails_releases_nothing_and_blocks_the_round() -> None:
-    from launch.same_key import PodReadError
-
-    def read(_n: str, _p: str) -> str:
-        raise PodReadError("no")
-
-    answer = OutcomeReport(Gateway({"world": "gw-outcome-strike"}), lambda: SECRET, read).report(
+    answer = OutcomeReport(Gateway({"world": "gw-outcome-strike"}), lambda: SECRET, lambda _a, _i: Kubectl(1, "", "no")).report(
         Outcome(True, "harness-death", STRIKE), Ride("issue-42"), Admission(0, {"GW_SESSION_ID": "0123abcd"}), BASE, BIND)
     assert [s.method for s in answer.sent] == ["POST"] and answer.again is None and answer.blocked == "the pod has not ended"
 

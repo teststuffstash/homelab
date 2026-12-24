@@ -58,7 +58,7 @@ A world is recorded by [`scripts/record_gh_world.py`](../../scripts/record_gh_wo
 |---|---|
 | `launcher-vars` | no recorded API state — the row's whole condition is in `rows/<id>/vars.sh` and the `env` column. The default world of every gateway-seam and outcome row. |
 | `stack-platform` | [`stacks/stack-platform.json`](stacks/stack-platform.json): the `platform` row of `agents/stacks.json` recorded whole, with the commit it was read at, and `AGENT_GATEWAY=sessions` — a stack of the `/sessions` set. The world holds no pod: a row in it that names a pod states that pod's phase itself, as its own input |
-| `stack-other` | `launcher-vars` with a non-platform stack row — the old path; the island builds no case in it (Goal #3480 pin 6) |
+| `stack-other` | `launcher-vars` with a stack row outside the `/sessions` set — the old path; the island builds no case in it (Goal #3480 pin 6) |
 
 ## The gateway seam
 
@@ -67,8 +67,7 @@ A world is recorded by [`scripts/record_gh_world.py`](../../scripts/record_gh_wo
 | `gw-dispatch-bound` | 200 `dispatch` with `session.id`, `rail`, `harness`, `model`, `env_keys`, `pull_url` and no credential — the shape of [`gateway/specs/use-cases/uc-1/bind-response.json`](../../../../gateway/specs/use-cases/uc-1/bind-response.json) |
 | `gw-dispatch-unbound` | 200 `dispatch` with `session.token` and an `env` map (the unbound lane's shape) |
 | `gw-defer` | 200 `defer` with a `reason` and `retry_after_s` |
-| `gw-error` | a non-200 (503 `tokenreview-transient`), or no answer (unreachable); it also stands for a report that is not accepted |
-| `gw-list` | 200 with `sessions`: one whole session row (`GET /sessions?task=`), active and bound — the list a launcher reads before it asks |
+| `gw-error` | a non-200 (503 `tokenreview-transient`, or the status and error code a row states, in the same envelope), or no answer (unreachable); it also stands for a report that is not accepted |
 | `gw-outcome-strike` | `POST /sessions/{id}/outcome` answers 200, a counted strike (the file holds `harness-death`, scope `model`; a row that reports another class reads the same answer with that class and its supplier scope) |
 | `gw-outcome-uncounted` | 200, the outcome stored and `strike: null`, as after a relayed 429 |
 | `gw-outcome-clean` | 200, class `clean`, `strike: null` |
@@ -76,5 +75,5 @@ A world is recorded by [`scripts/record_gh_world.py`](../../scripts/record_gh_wo
 The seam's answers are hand-written, not recorded from a live gateway, and each file's `body` is
 validated in the gate against the supplier's schema
 ([`sessions.schema.json`](../../../../gateway/specs/endpoints/sessions.schema.json)): `post.dispatch_bound`,
-`post.dispatch`, `post.defer`, `list.output`, `outcome.output`, and the error envelope of `errors.tokenreview-transient`. Requests will be
+`post.dispatch`, `post.defer`, `outcome.output`, and the error envelope of `errors.tokenreview-transient`. Requests will be
 validated by the cases #3484 builds.
