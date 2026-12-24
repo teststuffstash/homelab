@@ -191,8 +191,11 @@ def _report(i: SetupInputs, task_name: str, round_: str, work_branch: str | None
     return report
 
 
-def _collides(path: str) -> bool:
-    return path == SNIPPETS or path.startswith(SNIPPETS + "/") or SNIPPETS.startswith(path + "/")
+def process_clash(images: Sequence[tuple[str, str, str, str]]) -> str | None:
+    """The name of the first `mounted` image-volume entry whose path is the spec process's mount, holds it or lies
+    below it; `None` when there is none. The pod and the environment card (`ride_card.py`) both ask here."""
+    return next((name for name, path, _, outcome in images if outcome == "mounted" and (
+        path == SNIPPETS or path.startswith(SNIPPETS + "/") or SNIPPETS.startswith(path + "/"))), None)
 
 
 def _read(uv_claim: Callable[[str], bool], namespace: str) -> bool:
@@ -224,7 +227,7 @@ def _disk(i: SetupInputs, uv_claim: Callable[[str], bool], manifest: Callable[[s
         volumes.append({"name": f"iv-{name}", "image": {"reference": reference, "pullPolicy": "IfNotPresent"}})
         mounts.append({"name": f"iv-{name}", "mountPath": path, "readOnly": True})
     if i.process_image is not None:
-        clash = next((name for name, path, _ in held if _collides(path)), None)
+        clash = process_clash(i.images)
         if clash is None:
             volumes.append({"name": "specs-process", "image": {"reference": i.process_image, "pullPolicy": "IfNotPresent"}})
             mounts.append({"name": "specs-process", "mountPath": SNIPPETS, "readOnly": True})
