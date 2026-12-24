@@ -83,7 +83,9 @@ for a in "$@"; do
 done
 case "$*" in
   *"get cm responder-seen -o jsonpath="*) k="${*##*\{.data.}"; jq -j --arg k "${k%\}*}" '.data[$k] // ""' "$L" ;;
-  *"get cm responder-seen -o json"*) cat "$L" ;;
+  *"get cm responder-seen -o json"*)
+    [ ! -f "$H/read-fails-once" ] || { rm "$H/read-fails-once"; exit 1; }
+    cat "$L" ;;
   *"patch cm responder-seen"*)
     if [ "$_type" = json ]; then
       jq --argjson p "$_p" 'reduce $p[] as $o (.; del(.data[$o.path | ltrimstr("/data/")]))' "$L" > "$L.new"
@@ -93,7 +95,13 @@ case "$*" in
         || { echo 'Error from server (Conflict): the object has been modified' >&2; exit 1; }
       jq --argjson p "$_p" '.data = (((.data // {}) + $p.data) | with_entries(select(.value != null)))' "$L" > "$L.new"
     fi
-    jq '.metadata.resourceVersion |= (tonumber + 1 | tostring)' "$L.new" > "$L" ;;
+    jq '.metadata.resourceVersion |= (tonumber + 1 | tostring)' "$L.new" > "$L"
+    # $H/keep-answer-lost: the record write is APPLIED and reported as failed. With
+    # $H/read-after-lost too, the next read fails once.
+    if [ -f "$H/keep-answer-lost" ] && [[ "$_p" == *'"triaged-'* ]]; then
+      [ ! -f "$H/read-after-lost" ] || mv "$H/read-after-lost" "$H/read-fails-once"
+      echo 'Unable to connect to the server: net/http: request canceled' >&2; exit 1
+    fi ;;
 esac
 exit 0
 EOF
@@ -1365,6 +1373,22 @@ wantcall "…the gateway session is released" "-X DELETE http://agent-gateway.ag
 nz "…and the exit is non-zero" "$RC"
 want "…naming the expiry" "the slot expired"
 is "…leaving no slot" "$(slots)" 0
+
+# The API commits the record but kubectl exits non-zero: the run's own record is success.
+for variant in write-only write-and-read; do
+  scenario "keep-answer-lost-$variant"; seed 11; : > "$H/keep-answer-lost"
+  [ "$variant" = write-only ] || : > "$H/read-after-lost"
+  go "$(one l1 AlertLost lost)"
+  is "[$variant] a record write applied but reported failed: one claude run" "$(sessions)" 1
+  is "[$variant] …exit 0" "$RC" 0
+  is "[$variant] …and one record for it, 12 slots in all" "$(led "[.data | to_entries[] | select((.key | startswith(\"spawn-$TD-l1-\")) and (.value | startswith(\"$TD|\")))] | length") $(slots)" "1 12"
+done
+
+# The same on the last attempt: SECONDS starts past RACE_LIMIT, so there is no second pass.
+scenario keep-answer-lost-last-attempt; : > "$H/keep-answer-lost"
+jq -n --arg d "$TD" --argjson now "$(date -u +%s)" '{data: {("spawn-\($d)-l2-r1"): "taken|\($now)|l2|subj-l2|r1"}}' > "$H/ledger.json"
+SECONDS=31 PATH="$BIN:$PATH" bash "$REPO/agents/responder-budget.sh" keep "$TD" l2 subj-l2 r1 X/y > "$H/out.txt" 2>&1
+is "a lost answer with the 30 s spent: keep still succeeds" "$?" 0
 
 scenario left-behind-old; seed 11 301
 go "$(one o1 AlertOld old)"

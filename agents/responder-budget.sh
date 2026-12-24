@@ -139,19 +139,34 @@ take() { # <fp> <subject key> <run>
   done
 }
 
+# recorded <key> <value> — the ledger last read already holds exactly this record.
+recorded() {
+  printf '%s' "$LEDGER" | jq -e --arg k "$1" --arg v "$2" '(.data // {})[$k] == $v' >/dev/null 2>&1
+}
+
+# A write can be applied and still be reported as failed (timeout, lost connection). So this run's own
+# record on the ledger is success, on every pass and once more before giving up.
 keep() { # <day> <fp> <subject key> <run> <incident>
-  local day="$1" fp="$2" subj="$3" run="$4" incident="$5" key="spawn-$1-$2-$4" taken_at data
+  local day="$1" fp="$2" subj="$3" run="$4" incident="$5" key="spawn-$1-$2-$4" record taken_at data why
+  record="$day|$incident|$fp|$subj|$run"
   while :; do
-    read_ledger || { echo "the ledger $NS/$CM cannot be read"; return 3; }
-    taken_at="$(printf '%s' "$LEDGER" | jq -r --arg k "$key" '(.data // {})[$k] // "" | select(startswith("taken|")) | split("|")[1]')" || taken_at=""
-    if [ -z "$taken_at" ] || [ $(( $(date -u +%s) - taken_at )) -ge "$SLOT_TTL" ]; then
-      echo "the slot expired (${SLOT_TTL}s) before the gateway admitted"; return 3
+    if read_ledger; then
+      recorded "$key" "$record" && return 0
+      taken_at="$(printf '%s' "$LEDGER" | jq -r --arg k "$key" '(.data // {})[$k] // "" | select(startswith("taken|")) | split("|")[1]')" || taken_at=""
+      if [ -z "$taken_at" ] || [ $(( $(date -u +%s) - taken_at )) -ge "$SLOT_TTL" ]; then
+        echo "the slot expired (${SLOT_TTL}s) before the gateway admitted"; return 3
+      fi
+      data="$(jq -nc --arg k "$key" --arg v "$record" --arg fk "fp-$fp" --arg fv "$day|$incident" \
+        --arg s "$subj" --arg sv "triaged-$day" '{($k): $v, ($fk): $fv, ($s): $sv}')"
+      write_ledger "$data" && return 0
+      why="the record could not be written in ${RACE_LIMIT}s"
+    else
+      why="the ledger $NS/$CM cannot be read"
     fi
-    data="$(jq -nc --arg k "$key" --arg v "$day|$incident|$fp|$subj|$run" --arg fk "fp-$fp" --arg fv "$day|$incident" \
-      --arg s "$subj" --arg sv "triaged-$day" '{($k): $v, ($fk): $fv, ($s): $sv}')"
-    write_ledger "$data" && return 0
-    lost_race || { echo "the record could not be written in ${RACE_LIMIT}s"; return 3; }
+    lost_race || break
   done
+  read_ledger && recorded "$key" "$record" && return 0
+  echo "$why"; return 3
 }
 
 give() { # <day> <fp> <run>
