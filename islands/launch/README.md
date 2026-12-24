@@ -142,7 +142,8 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   patch calls, so the comparison does not show which calls the island makes), and
   the `goal-budget-gate` family (12 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
   `goal_step.py`, every difference ruled in `tests/compare/goal-budget-gate.rulings.tsv` (the adapter makes the old launcher's
-  reads and writes, so the comparison does not show which calls the island makes), and
+  reads and writes and hands each sub-issue item on with a `body` of 2 000 characters, the item reserved the $2 of the
+  fixture's `gb_cap`, so the comparison shows neither which calls the island makes nor a child's own cap), and
   the `goal-ancestor` family (5 rows) as a comparison between the old launcher's `REPLAY:goal-ancestor` clause and
   `goal_walk.py` with the Goal lines of `goal_card.py`, every difference ruled in `tests/compare/goal-ancestor.rulings.tsv`
   (the adapter makes the old launcher's parent calls, so the comparison does not show which calls the island makes), and
