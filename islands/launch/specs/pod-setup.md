@@ -93,7 +93,7 @@ The pod reports its own end: `agent-finalize` pushes the ride's numbers, uploads
 
 **What varies.** `PROJECT` is the repo's name, and `REPO_URL` follows from it: `https://github.com/teststuffstash/<repo>.git`. `AGENT_STACK` is the stack the repo belongs to. `AGENT_TASK` and `AGENT_ROUND` are the dispatch's; a dispatch with no `--task` has the task `adhoc-<stamp>` ([LAUNCH-DISPATCH-ARGV](dispatch.md#launch-dispatch-argv)). `BASE_REF` is the base the pre-flight found. `WORK_BRANCH` is the value of `--work-branch`, and `AGENT_ARM_PR` is `0` when the pre-flight answered that the ride must not arm; without the flag, or on an armed ride, the variable is left out and not given empty.
 
-**The rail** is the dispatch's, in the words the cost records have used since before the gateway: `opencode` is `opencode-go`, `anthropic` is `subscription`, any other is its own name. ⚖ Not taken: the gateway's names as they are — one ledger would then hold two names for one rail.
+**The rail** is the dispatch's, in the words the cost records have used since before the gateway: `opencode` is `opencode-go` (the [Go rail](../../../docs/glossary.md)), `anthropic` is `subscription`, any other is its own name. ⚖ Not taken: the gateway's names as they are — one ledger would then hold two names for one rail.
 
 **The model** is the dispatch's `GW_MODEL`, in `MODEL` and in the pod's annotation `agent.teststuff.net/struck-model`, which the reader of a ride that died without a record takes first. ⚖ Both hold the same value on a ride of the gateway. Not taken: the annotation left out — that reader is another island's, and looks for it.
 
