@@ -1307,8 +1307,8 @@ spec:
             # claim carries prober.enabled (no XRD default on the object: an omitted defaulted
             # object is API-server-stamped and OutOfSyncs every claim — the 2026-07-16 lesson).
             # SUBSCRIPTION rail by operator direction 2026-08-07 (platform roles ride the
-            # subscription): claude/<model, default haiku> via the platform-namespace ref
-            # agent-egress/claude-session-<loopns> (the ES below). REPORT-ONLY: the pod holds no
+            # subscription): every prober's PARENT session is admitted by the agent-gateway, which
+            # picks its model (below). REPORT-ONLY: the pod holds no
             # git/gh credential at all, so the session can read prod and write nothing; 🌱 issue
             # filing is flip-time work once a brief exists (roles.md §prober). The brief lives at
             # .agents/probe.md in mainRepo — LOCATION is the only contract; content shape waits
@@ -1325,14 +1325,12 @@ spec:
             # provider block through agent-codex, hands the child's env to the outer session and
             # releases the session on exit. A defer (headroom, cap, credential) is not a failed tick:
             # the child falls back to claude and the report names the harness it ran (⚖).
-            # prober.gateway: sessions (FU-270, operator ruling 2026-11-01 — the platform claim's
-            # lanes move onto the agent-gateway): the PARENT session admits too — one unbound
-            # prober session through the shared helper agents/gateway-admit.sh (the pod's homelab
-            # clone), its env handed to the outer claude; the model is the gateway's. A defer is
-            # the latch's defer (next tick); a refusal or fail-closed falls back to this pod's
-            # old-proxy env (FU-270: transition fallback). Absent = the parent stays on the ref rail.
+            # THE PARENT session (FU-270; homelab#5323): the pod of EVERY stack's prober admits one unbound
+            # prober session through the shared helper agents/gateway-admit.sh (the pod's homelab clone) and
+            # hands its env to the outer claude; the model is the gateway's. A defer ends the tick (exit 0,
+            # next tick); a refusal or fail-closed ends it non-zero. There is no other rail, so the pod env
+            # carries no model address or token. The claim's prober.gateway and prober.model have no effect.
             {{- $childRail := default "" (get $pr "childRail") }}
-            {{- $parentGw := default "" (get $pr "gateway") }}
             apiVersion: argoproj.io/v1alpha1
             kind: CronWorkflow
             metadata:
@@ -1356,13 +1354,11 @@ spec:
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: {} }
-                  {{- if or $childRail $parentGw }}
                   # GW-SESSIONS-AUTH: the caller token, audience agent-gateway, pod-bound (the reaper's pod).
                   - name: gateway-token
                     projected:
                       sources:
                         - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 3600, path: token }
-                  {{- end }}
                 templates:
                   - name: main
                     container:
@@ -1380,14 +1376,11 @@ spec:
                           _hu="https://github.com/teststuffstash/homelab.git"; _mu="https://github.com/teststuffstash/{{ $mainRepo }}.git"
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
                           timeout 120 git clone -c "$_ah" --depth 1 -b master "$_hu" /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
-                          if ! SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh; then
-                            echo "probe DEFERRED — subscription limited (FU-088); next cron tick retries"; exit 0
-                          fi
                           git clone -c "$_ah" --depth 1 "$_mu" /work/main
                           if [ ! -f /work/main/.agents/probe.md ]; then
                             echo "NO PROBE BRIEF: {{ $mainRepo }}/.agents/probe.md does not exist — the prober is enabled but has nothing to run. Write the brief (roles.md §prober; oracle UC-1 probe-e2e is the donor shape)."; exit 0
                           fi
-                          # The nested child's rail (prober.childRail). Default: a claude child on this pod's env.
+                          # The nested child's rail (prober.childRail). Default: a claude child on the parent's gateway session.
                           export PROBE_CHILD_HARNESS=claude PROBE_CHILD_MODEL="$PROBE_MODEL"
                           if [ -n "${PROBE_CHILD_RAIL:-}" ]; then
                             _gw_hdr() { printf 'Authorization: Bearer %s\n' "$(cat /var/run/secrets/agent-gateway/token)"; }
@@ -1409,32 +1402,29 @@ spec:
                             rm -f /work/gw-admit.json
                           fi
                           # >>>REPLAY:probe-parent-admit>>>
-                          # The PARENT session's rail (prober.gateway). Default: this pod's env (the old proxy's ref rail).
-                          PROBE_PARENT_ENV=(); PROBE_PARENT_MODEL="$PROBE_MODEL"
-                          if [ "${PROBE_GATEWAY:-}" = sessions ]; then
-                            . "${REPLAY_ROOT:-/work/homelab}/agents/gateway-admit.sh"
-                            _gwp_env="$(mktemp)"; _gwp_rc=0
-                            gw_preflight_caller || _gwp_rc=$?
-                            if [ "$_gwp_rc" -eq 0 ]; then
-                              gw_admit --stack "$PROBE_STACK" --role prober --task "probe-parent-$(hostname)" \
-                                --harness claude --harnesses claude --env-file "$_gwp_env" || _gwp_rc=$?
-                            fi
-                            case "$_gwp_rc" in
-                              0)
-                                mapfile -t PROBE_PARENT_ENV < "$_gwp_env"
-                                PROBE_PARENT_MODEL="$GW_WIRE_MODEL"
-                                # A claude child inherits the parent's env, so it rides the same session and model.
-                                if [ "$PROBE_CHILD_HARNESS" = claude ]; then PROBE_CHILD_MODEL="$GW_WIRE_MODEL"; fi
-                                trap 'gw_release; if declare -F _gw_release >/dev/null; then _gw_release; fi' EXIT;;
-                              1)
-                                rm -f "$_gwp_env"
-                                echo "probe DEFERRED — gateway: [${GW_DEFER_REASON}] retry_after=${GW_RETRY_AFTER}s; next cron tick retries"; exit 0;;
-                              *)
-                                # FU-270: transition fallback — deleted when the old proxy retires.
-                                echo "gateway admission refused rc=${_gwp_rc} — old-proxy fallback" >&2;;
-                            esac
-                            rm -f "$_gwp_env"
+                          # The PARENT session is admitted by the gateway: no admission, no parent run.
+                          . "${REPLAY_ROOT:-/work/homelab}/agents/gateway-admit.sh"
+                          _gwp_env="$(mktemp)"; _gwp_rc=0
+                          gw_preflight_caller || { _gwp_rc=$?; GW_DEFER_REASON="no gateway caller token"; }
+                          if [ "$_gwp_rc" -eq 0 ]; then
+                            gw_admit --stack "$PROBE_STACK" --role prober --task "probe-parent-$(hostname)" \
+                              --harness claude --harnesses claude --env-file "$_gwp_env" || _gwp_rc=$?
                           fi
+                          case "$_gwp_rc" in
+                            0)
+                              mapfile -t PROBE_PARENT_ENV < "$_gwp_env"
+                              PROBE_PARENT_MODEL="$GW_WIRE_MODEL"
+                              # A claude child inherits the parent's env, so it rides the same session and model.
+                              if [ "$PROBE_CHILD_HARNESS" = claude ]; then PROBE_CHILD_MODEL="$GW_WIRE_MODEL"; fi
+                              trap 'gw_release; if declare -F _gw_release >/dev/null; then _gw_release; fi' EXIT;;
+                            1)
+                              rm -f "$_gwp_env"
+                              echo "probe DEFERRED — gateway: [${GW_DEFER_REASON}] retry_after=${GW_RETRY_AFTER}s; next cron tick retries"; exit 0;;
+                            *)
+                              rm -f "$_gwp_env"
+                              echo "probe REFUSED — gateway admission rc=${_gwp_rc}: [${GW_DEFER_REASON:-refused before any request}]; no probe run, next cron tick retries"; exit 1;;
+                          esac
+                          rm -f "$_gwp_env"
                           # <<<REPLAY:probe-parent-admit<<<
                           # Run the probe session, capturing the full report
                           CLAUDE_EXIT=0
@@ -1472,15 +1462,8 @@ spec:
                         {{- if $childRail }}
                         - { name: PROBE_CHILD_RAIL, value: {{ $childRail | quote }} }
                         {{- end }}
-                        {{- if $parentGw }}
-                        - { name: PROBE_GATEWAY, value: {{ $parentGw | quote }} }
                         - { name: PROBE_STACK, value: {{ $stack | quote }} }
-                        {{- end }}
-                        {{- if or $childRail $parentGw }}
                         - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
-                        {{- end }}
-                        - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-egress/claude-session-{{ $loopns }}" }
                         - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
                         - { name: AGENT_TS_ENDPOINT, value: "http://garage.garage.svc.cluster.local:3900" }
                         - name: WRITER_ID
@@ -1491,16 +1474,15 @@ spec:
                             secretKeyRef: { name: agent-transcripts-s3, key: writer_secret_access_key }
                       volumeMounts:
                         - { name: work, mountPath: /work }
-                        {{- if or $childRail $parentGw }}
                         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
-                        {{- end }}
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "1Gi" }
             ---
-            # ADR-087: the prober's subscription credential, a ONE-PER-IDENTITY Secret in the
+            # ADR-087: the loop namespace's subscription credential, a ONE-PER-IDENTITY Secret in the
             # PLATFORM namespace (`ref:agent-egress/claude-session-{{ $loopns }}`) — no copy in this
-            # stack's namespaces. The prober's identity: a loop namespace = probe role.
+            # stack's namespaces. The prober template no longer reads it (homelab#5323: its parent is
+            # admitted by the gateway); it stays until the old proxy's retirement (homelab#4822).
             # The identity-namespace label is what the egress proxy reads stack attribution and
             # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
             # it names the namespace this Secret stands for.
@@ -1530,7 +1512,7 @@ spec:
             # ADR-087 leg A (loop-ns variant): the egress proxy resolves ref:<loopns>/<secret> by
             # reading LABELED session Secrets here. Same Role+RoleBinding as the fixer-ns variant
             # below, but rendered into {{ $loopns }} (homelab#1085 — the fixer-ns variant never renders
-            # here). The prober's own ref is ref:agent-egress/claude-session-{{ $loopns }}, not a Secret here.
+            # here). The claude-session-{{ $loopns }} Secret above lives in agent-egress, not here.
             apiVersion: rbac.authorization.k8s.io/v1
             kind: Role
             metadata:
