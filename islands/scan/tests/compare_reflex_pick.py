@@ -123,6 +123,21 @@ def _check_run(rec: dict, entry: dict, head: str) -> dict:
     return run
 
 
+def _shown_on(review: dict, commits: list[dict], oids: list[str], newest: str) -> str | None:
+    """The lifted oid GitHub would show the review on; None: on no commit. A fixture's `commit.oid` goes onto that commit's
+    lifted oid, and one that is none of the fixture's commits stays as given (no lifted oid). A review with no oid is placed
+    by time: after the newest non-merge commit onto the head, else onto the newest commit at or before it."""
+    given = (review.get("commit") or {}).get("oid")
+    if given:
+        return next((o for c, o in zip(commits, oids, strict=True) if c.get("oid") == given), given)
+    before = [o for c, o in zip(commits, oids, strict=True) if c["committedDate"] <= review["submittedAt"]]
+    if commits and not before:
+        return None
+    if review["submittedAt"] > newest:
+        return oids[-1] if oids else None
+    return before[-1]
+
+
 def lift(case: Case, tmp: Path) -> tuple[World, dict[str, str]]:
     """The case's world: the recorded `pr-board` with its reads replaced by the case's, derived as the issue states."""
     rec = WORLDS / "pr-board"
@@ -182,11 +197,9 @@ def lift(case: Case, tmp: Path) -> tuple[World, dict[str, str]]:
         newest = max((c["committedDate"] for c in commits if not c["messageHeadline"].startswith(MERGE_SHAPES)), default="")
         view_reviews = []
         for r in e["reviews"]:
-            if r["submittedAt"] > newest:
-                at = head
-            else:  # the newest commit at or before the submission, else the first
-                at = next((o for c, o in reversed(list(zip(commits, oids, strict=True))) if c["committedDate"] <= r["submittedAt"]), oids[0] if oids else head)
-            view_reviews.append({**copy.deepcopy(rec_review), "author": {**rec_review["author"], **r["author"]}, "state": r["state"], "submittedAt": r["submittedAt"], "commit": {"oid": at}})
+            at = _shown_on(r, commits, oids, newest)
+            shown = None if at is None else {"oid": at}
+            view_reviews.append({**copy.deepcopy(rec_review), "author": {**rec_review["author"], **r["author"]}, "state": r["state"], "submittedAt": r["submittedAt"], "commit": shown})
         serve(["pr", "view", str(n), "--repo", REPO, "--json", "commits,reviews"], f"lifted.view.{n}.json", {"commits": view_commits, "reviews": view_reviews})
         serve(["api", f"repos/{REPO}/pulls/{n}/commits?per_page=100"], f"lifted.parents.{n}.json", listed)
         serve(["api", f"repos/{REPO}/pulls/{n}"], f"lifted.pull.{n}.json", {**copy.deepcopy(rec_pull), "number": n, "draft": e["isDraft"]})

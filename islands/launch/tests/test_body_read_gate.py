@@ -20,9 +20,9 @@ from test_body_read_cases import (
 
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
-    assert set(MALFORMED) == set(MALFORMED_BODIES) and len(MALFORMED) == 9
-    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 13
-    assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 4
+    assert set(MALFORMED) == set(MALFORMED_BODIES) and len(MALFORMED) == 10
+    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 28
+    assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 8
 
 
 def test_every_stderr_and_meter_line_matches_a_pattern_of_this_requirement() -> None:
@@ -39,6 +39,11 @@ def test_the_parser_is_decided_before_it_is_started() -> None:
     started: list[object] = []
     got = read_key("Base", REF, "", "/nonexistent/issue_body.py", lambda a, s: started.append(a) or (2, "", ""))
     assert isinstance(got, KeyRead) and got.value is None and started == []
+
+
+def test_an_interpreter_the_reads_own_starter_cannot_start_refuses(monkeypatch) -> None:
+    monkeypatch.setattr("launch.base_read.sys.executable", "/nonexistent/python")
+    assert read_key("Base", REF, "", str(PARSER)) == refusal(REF)
 
 
 def test_the_legacy_form_is_asked_for_base_only() -> None:
