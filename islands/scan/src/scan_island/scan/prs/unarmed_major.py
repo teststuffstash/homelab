@@ -2,7 +2,9 @@
 
     python -m scan_island.scan.prs.unarmed_major <owner/repo> --facts <file>
 
-The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order (the `major` label,
+The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per pull request in scope in number order — for an un-armed `major` that carries a leaked
+`automerge` label or the automerge stamp's approval at its head, in place of every other line and before every other read, `report unarmed-major-stamp
+<owner/repo>#<n> review=<id> label=<l>` (`stamp_repair`, the escalation repairs) — (the `major` label,
 no auto-merge request, none of `LEFT_OUT`; or an armed bump without `major` that carries `deps-review` or `automerge`, none of
 `LEFT_OUT`, whose head is red or, for `automerge`, that is stale (newest time 86400 seconds or more old; `stale`) — or, for `deps-review`, whose review decision is CHANGES_REQUESTED: the class gate, tested on the
 check reads before the comments read; any author), one line: `unit unarmed-major|<repo>|pr-<n> <base>` (an armed bump's line ends in one more token, `bump-class=<class>`, `<class>` being `deps-review` or `automerge`), or — in the
@@ -105,6 +107,39 @@ def stale(repo: str, pr: dict, checks: tuple[dict, dict], now: float) -> tuple[b
     return (not _young(seen, now) and _any_time(seen)), comments
 
 
+STAMP_TEXT = "(in-cluster automerge stamp"  # `agents/automerge-stamp.sh` writes it into the stamp's body
+
+
+def is_stamp(review: dict) -> bool:
+    """An APPROVED review whose author is the bot reviewer's and whose body holds the in-cluster stamp's text; a review without an author or a body is none."""
+    author, body = review.get("author"), review.get("body")
+    return (review["state"] == "APPROVED" and isinstance(author, dict) and isinstance(author.get("login"), str) and currency.is_reviewer(author["login"])
+            and isinstance(body, str) and STAMP_TEXT in body)
+
+
+def stamp_repair(repo: str, pr: dict) -> str | None:
+    """The `report unarmed-major-stamp` line of an un-armed `major` that carries the label `automerge` or a stamp at its head, else None. The two commits
+    reads are made only when the open list holds a stamp; raises `LookupError(<what>)` when one is unreadable or a stamp at head has no `id`."""
+    label = "automerge" if any(label["name"] == "automerge" for label in pr["labels"]) else "-"
+    stamps = [r for r in pr["reviews"] if is_stamp(r)]
+    review = "-"
+    if stamps:
+        probe = renovate.commit_probe(repo, pr["number"], "commits", renovate.COMMIT_PROBE)
+        if probe is None:
+            raise LookupError("the commits read")
+        newest = [c for c in probe["commits"] if not c["merge"]] or probe["commits"]
+        head = newest[-1]["committedDate"] if newest else ""
+        at_head = [r for r in stamps if r["submittedAt"] >= head]
+        if at_head:
+            newest_stamp = max(at_head, key=lambda r: r["submittedAt"])
+            if not isinstance(newest_stamp.get("id"), str) or not newest_stamp["id"]:
+                raise LookupError("a stamp at head has no id")
+            review = newest_stamp["id"]
+    if label == "-" and review == "-":
+        return None
+    return f"report {NAME}-stamp {repo}#{pr['number']} review={review} label={label}"
+
+
 def rides(comments: list) -> int:
     """The comments with an `unarmed-major` dispatch marker created later than the newest `arbitrate` event (every one, without such an event)."""
     since = max((ts for c in comments for kind, ts in events(c["body"] or "") if kind == "arbitrate"), default="")
@@ -118,6 +153,10 @@ def decide(repo: str, pr: dict) -> str | None:
     checks = None
     comments = None
     cls = bump_class(pr)
+    if cls == "major":
+        repair = stamp_repair(repo, pr)
+        if repair:
+            return repair
     if cls != "major":
         checks = currency.checks_read(repo, pr["headRefOid"])
         if not class_gate(cls, pr, checks):
