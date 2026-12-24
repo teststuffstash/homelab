@@ -31,6 +31,12 @@ Body shape: spec
   the page's rows are the test source, worlds are recorded whole, new components are Python, and
   replay is a comparison. A `queue`/`goal` body that asks a worker to match, port or carry over an
   old member is not queue-ready.
+- **The evidence pack names its rules** — a `queue`/`goal` body whose acceptance adds a requirement to
+  the lists of requirements with labelled cases has `islands/retro/scripts/evidence.sh` in `Touches`.
+  The two lists are in [`islands/retro/specs/README.md`](../../islands/retro/specs/README.md#rules--the-pinned-process-and-what-this-island-adds), Rule 5,
+  and [`islands/retro/README.md`](../../islands/retro/README.md#open), §Open: their sentences say the
+  listed rules are packed by that script, and the script names each packed rule itself (its `PAGES`
+  entry and its summary loop).
 - **The comparison** = the replay families the island's specs name per requirement
   (`retro-quiet-guard`, `retro-gateway-cell`, `retro-key/*`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`) — `agents/replay/fixtures/**`, **read-only** — plus the in-process suites `agents/retro-{activity,pipeline,findings}-test.py` (standalone test scripts of the OLD members, not fixtures: they are part of the comparison, never edited from here): each is run against the old member
   and the new component, and every difference gets a ruling (`spec` / `old` / `new`); equality is not
