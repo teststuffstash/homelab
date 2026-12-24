@@ -3406,3 +3406,25 @@ island's pages stating the old rule, which a build from those pages would have b
 **Consequences:** a known fault that can wait stays until the island takes that part over. A fix that edits a page gets a
 specs review, and can conflict with a launch Goal's branch on that page. A member that retires leaves the
 table, and the check with it.
+
+### ADR-179 — The fleet's Claude Code version comes from Anthropic's release pointer, not nixpkgs (2026-12-24)
+**Status:** Accepted (operator, 2026-12-24). Amends the claude-code member of the version sets
+([dependency-upgrades.md §Version SETS](dependency-upgrades.md#version-sets--what-must-move-together-operator-ruling-2026-09-27-owner-2014)).
+**Decision:** the weekly `devbox-update` writes the stamp's `claude-code@latest` entry from
+Anthropic's `latest` pointer and that release's manifest (version + the linux-x64 binary's sha256);
+claude-code leaves `version-sets/devbox.json`. The entry keeps its key and `version` field, so every
+reader of the stamp is unchanged. The worker image downloads that binary and checks the sum; the
+coordinator image and the seat keep installing the stamped version from Anthropic (npm, the
+installer). A model launch mid-week is handled by running the job again. Mechanism:
+`scripts/devbox-update.sh` (`stamp_claude_code`).
+**Considered:** staying on the devbox index (rejected: nixpkgs only re-fetches Anthropic's binary,
+and the unstable channel sat on 2.1.347 for a week while Opus 5.6 and Sonnet 5.6 needed 2.1.354);
+a nixpkgs-master rev pin (rejected: a hand pin someone must remove); Anthropic's `stable` pointer
+(rejected: it trails by about a week, the same gap on every model launch); a separate stamp file
+(rejected: four readers to change for no gain).
+**Why:** the harness has to be at least as new as the models the gateway offers; the only source
+that is never behind is the publisher's.
+**Consequences:** no soak — a bad release reaches the fleet on the next run; the cluster pin
+stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
+keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
+model list to the stamped version: a model moved before a re-stamp still runs on an old harness.
