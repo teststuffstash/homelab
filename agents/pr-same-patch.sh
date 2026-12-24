@@ -17,7 +17,9 @@
 #
 # CANDIDATE: the newest own APPROVED/CHANGES_REQUESTED review ([bot] suffix tolerated; DISMISSED is
 # an ended round, never a verdict) is OLDER than the newest non-merge commit and was filed on a
-# different commit (review .commit.oid). <jq-prefilter> narrows further (the reflex passes its cheap
+# different commit (review .commit.oid) — or on the SAME commit (GitHub moved it onto a later
+# commit it was submitted before, #2182: reported with commit == content, no compare read, there
+# being nothing to compare). <jq-prefilter> narrows further (the reflex passes its cheap
 # pick selects so unarmed/draft PRs cost no read).
 #
 # THE COMPARISON: `git patch-id --stable` of the PR's WHOLE diff at each commit — GitHub's
@@ -53,12 +55,20 @@ pr_same_patch_merge() {
          | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED") ] | sort_by(.submittedAt) | last) as $v
     | select($c != null and $v != null)
     | select(($v.submittedAt // "") < $c.committedDate)
-    | select(($v.commit.oid // "") != "" and ($c.oid // "") != "" and $v.commit.oid != $c.oid)
+    | select(($v.commit.oid // "") != "" and ($c.oid // "") != "")
     | "\(.number) \(.baseRefName // "-") \($v.commit.oid) \($c.oid) \($v.state) \($v.submittedAt)"' 2>/dev/null)" || cands=""
   if [ -z "$cands" ]; then printf '%s' "$prs"; return 0; fi
   out="$prs"
   while read -r n base v c state at; do
     [ -n "$n" ] || continue
+    # THE SAME-COMMIT CASE (#2182): GitHub shows the verdict on the content commit itself although it
+    # was submitted before that commit was made (seen on #5167: an approval moved onto a later empty
+    # commit). One commit, nothing to compare: the verdict is read as filed on the content commit.
+    if [ "$v" = "$c" ]; then
+      out="$(printf '%s' "$out" | jq -c --argjson n "$n" --arg v "$v" --arg s "$state" --arg a "$at" \
+        'map(if .number == $n then .samePatchVerdict = {commit: $v, content: $v, state: $s, submittedAt: $a} else . end)' 2>/dev/null)" || out="$prs"
+      continue
+    fi
     if [ "$base" = "-" ]; then
       base="$(gh api "repos/${slug}/pulls/${n}" 2>/dev/null | jq -r '.base.ref // empty' 2>/dev/null)" || base=""
       [ -n "$base" ] || continue
