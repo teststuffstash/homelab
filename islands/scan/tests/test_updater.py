@@ -124,6 +124,8 @@ class Board:
     labelled: str | None = None  # the PR a cell gave `merge-conflict`
     faulted: list[tuple[str, str]] = field(default_factory=list)  # (fault target, the `#n` it must address)
     env: dict[str, str] = field(default_factory=dict)
+    holder: str | None = None  # the pull request an `in flight` cell added (the lane hold's asked entry)
+    now: int | None = None  # the pass's clock (`--now`), set by an `in flight` cell
 
     def __post_init__(self) -> None:
         # "`#90` armed ∧ CLEAN, `#91` un-armed ∧ BEHIND"
@@ -301,6 +303,50 @@ def env(b: Board, cell: str) -> None:
     b.env[k] = v
 
 
+FLIGHT_REVIEW = {
+    "`APPROVED`": "APPROVED",
+    "`REVIEW_REQUIRED`, no `automerge` label": "REVIEW_REQUIRED",
+    "`reviewDecision \"\"`, the bot's `reviews[]` APPROVED post-dates its newest non-merge commit": "",
+}
+NO_CI_RUN = "no `ci` check run at its head (one `approve / approve` run, `skipped`)"
+
+
+def in_flight(b: Board, cell: str) -> None:
+    """The `in flight` cell: one more armed pull request, the next recorded item after the `base` cell's, whose review and
+    newest `ci` check run the cell gives, and the pass's clock (`--now`) on the same day. It is not one of `b.added`."""
+    if cell == "—":
+        return
+    m = re.fullmatch(r"`(#\d+)` → ([\w/.-]+), `(\w+)`, (.+?); (.+); the pass runs at (\d\d):00(?: \((\d+) s\))?", cell)
+    if not m or m[4] not in FLIGHT_REVIEW:
+        raise ValueError(f"in flight cell {cell!r}: no decoder")
+    pr = m[1]
+    assert pr not in b.alias, f"{pr} is named twice"
+    b.alias[pr] = b.free.pop(0)
+    b.holder = pr
+    for key in ("labels", "reviews", "latestReviews"):
+        b.set(pr, key, [])
+    assert not SNAP[b.idx(pr)]["author"]["login"].startswith(("homelab-renovate", "app/homelab-renovate"))
+    b.armed_behind(pr).set(pr, "mergeStateStatus", m[3]).set(pr, "baseRefName", m[2])
+    b.set(pr, "createdAt", _iso(CREATED + (len(b.added) + 1) * HOUR)).set(pr, "reviewDecision", FLIGHT_REVIEW[m[4]])
+    if FLIGHT_REVIEW[m[4]] == "":
+        b.set(pr, "reviews", [review("APPROVED", T + HOUR)]).commits(pr, [content_commit(T)])
+    day = T.replace(minute=0, second=0, microsecond=0)
+    b.now = int(day.replace(hour=int(m[6])).timestamp())
+    file = check_runs(b.n(pr))
+    if m[5] == NO_CI_RUN:
+        _set_runs(b, file, [{**_run("approve / approve", "success", day.replace(hour=11, minute=50)), "conclusion": "skipped"}])
+    elif m[5] == "`ci` unreadable":
+        assert m[7] is None, cell  # the page gives no age for a read that is not there; the fault cell makes the read fail
+    elif r := re.fullmatch(r"`ci` `in_progress`, started (\d\d):(\d\d)|`ci` `completed`, `failure`, started (\d\d):(\d\d)", m[5]):
+        done = r[3] is not None
+        started = day.replace(hour=int(r[3] or r[1]), minute=int(r[4] or r[2]))
+        _set_runs(b, file, [_run("ci", "failure" if done else "in progress", started)])
+        if m[7]:
+            assert int(m[7]) == b.now - int(started.timestamp()), cell
+    else:
+        raise ValueError(f"in flight cell {cell!r}: no decoder for the ci part")
+
+
 UNSTRAND_PR = "#120"  # the UNSTRAND World line
 
 
@@ -343,7 +389,7 @@ def pr90(b: Board, cell: str) -> None:
     elif cell == "carries `merge-conflict`, no longer armed ∧ DIRTY":
         b.set("#90", "labels", [{**LABEL, "name": "merge-conflict"}])  # and stays armed ∧ CLEAN
         b.labelled = "#90"
-    elif cell != "`#90` not exercised":
+    elif cell != "as the World sets it (armed ∧ CLEAN, no label)":
         raise ValueError(f"#90 cell {cell!r}: no decoder")
 
 
@@ -484,6 +530,8 @@ class Expect:
     ci: int = 0  # the ci reads: one per pull request the leg asks (the PRs the row adds, oldest first)
     base_ci: int = 0  # the base ci reads
     per_pr: str | None = None  # a line quoted once per pull request the row adds, each with its own number
+    lane: str | None = None  # the lane hold's asked entry: whose probe it is ("asked" | "candidate" | "") and the ci read's place
+    lane_ci_first: bool = False  # the asked entry's ci read is issued before the candidate's probe
 
 
 _PROBES = re.compile(
@@ -495,12 +543,14 @@ _UPDATES = {
     "one `update-branch` PUT for the picked PR": [("oldest", True)],
     "one PUT": [("oldest", True)],
     "one PUT, for the older PR": [("oldest", True)],
+    "one PUT, for the candidate": [("oldest", True)],
     "two PUTs, one per base lane": [("oldest-per-lane", True)],
     "PUT for the older PR (422, skipped), then PUT for the lane's next PR": [("oldest", False), ("next", True)],
     "one PUT for the Renovate PR": [("the PR", True)],
     "one PUT for the pull request": [("the PR", True)],
     "one PUT for the CR ∧ BEHIND PR": [("the PR", True)],
 }
+_LANE = re.compile(r"(\d+)(?: \(the (asked entry|candidate)\))?, plus (?:its ci read|the ci read of the asked entry)(?:, unreadable)?(, issued before the probe)?")
 _NOT_A_LINE = re.compile(r"action\.label\.op|^(POST|DELETE) |^--json ")
 
 
@@ -517,7 +567,8 @@ def _ci_probes(cell: str) -> tuple[int, int, int] | None:
 def expect(literal: str) -> Expect:
     probes_cell, updates_cell, other = LEGEND[literal]
     cip = _ci_probes(probes_cell)
-    m = _PROBES.fullmatch(probes_cell) if cip is None else _PROBES.fullmatch(f"{cip[0]}")
+    lane = _LANE.fullmatch(probes_cell)
+    m = _PROBES.fullmatch(probes_cell) if cip is None and not lane else _PROBES.fullmatch(f"{cip[0] if cip else lane[1]}")
     if not m:
         raise ValueError(f"legend {literal}: probes cell {probes_cell!r}: no decoder")
     rollup = {None: None, ", unreadable": None, ", then the check-runs read fails": "check-runs-only"}.get(m[3], "both")
@@ -530,6 +581,8 @@ def expect(literal: str) -> Expect:
     e = Expect(int(m[1]), m[2] or "commits", rollup, updates, None, False, [], None, False, False, 0)
     if cip:
         e.ci, e.base_ci = cip[1], cip[2]
+    if lane:
+        e.lane, e.lane_ci_first = (lane[2] or "").split()[0] if lane[2] else "", lane[3] is not None
     if two := re.fullmatch(
         r"as `([\w-]+)`, the `inherited red` line once per pull request, each with that pull request's own number \(the older's first\); "
         r"the `updating` line's `#n` is the older's",
@@ -588,7 +641,8 @@ def _base_of(b: Board, page_n: str) -> str:
 def phrases_of(b: Board, e: Expect, targets: list[tuple[str, bool]]) -> list[str]:
     """The literal's quoted lines with `#n` bound: to the updates' PRs in order, or — a literal that updates
     nothing (a hold, a hand-back) — to the one PR the row adds; a literal `#101` → its recorded number."""
-    numbers = [b.n(p) for p, _ in targets] or [b.n(p) for p in b.added[:1]]
+    held = [b.n(b.holder)] if e.lane is not None and b.holder else b.added[:1] and [b.n(p) for p in b.added[:1]]
+    numbers = [b.n(p) for p, _ in targets] or held
     phrases = [e.per_update] * len(targets) if e.per_update else e.phrases
     it = iter(numbers)
     out = [e.per_pr.replace("#n", f"#{b.n(pr)}") for pr in b.added] if e.per_pr else []
@@ -644,7 +698,7 @@ def classify(call: dict) -> tuple:
 
 
 def run(b: Board) -> Run:
-    return b.w.run([*COMPONENT, REPO], env=b.env)
+    return b.w.run([*COMPONENT, REPO, *([] if b.now is None else ["--now", str(b.now)])], env=b.env)
 
 
 def check(b: Board, literal: str, note: str = "") -> Run:
@@ -669,7 +723,14 @@ def check(b: Board, literal: str, note: str = "") -> Run:
         runs_, stats = [c for c in calls if c[0] == "check-runs"], [c for c in calls if c[0] == "status"]
         base_reads = [c for c in calls if c[0] == "base-ci"]
         assert len(base_reads) == e.base_ci, f"base ci reads {base_reads}, want {e.base_ci}{trace}"
-        if e.rollup is None and e.ci:  # the inherited-red leg's reads: one ci read per PR it asks, after every probe
+        if e.lane is not None:  # the lane hold's reads: the asked entry's ci read, and its probe where its decision is `""`
+            holder = b.n(b.holder)
+            assert runs_ == [("check-runs", holder)] and not stats and not base_reads, trace
+            want_probes = {"asked": [("probe", holder, "commits")], "candidate": [("probe", b.n(b.added[0]), "commits")]}.get(e.lane, [])
+            assert probes == want_probes, trace
+            for c in probes:
+                assert (calls.index(runs_[0]) < calls.index(c)) == e.lane_ci_first, trace
+        elif e.rollup is None and e.ci:  # the inherited-red leg's reads: one ci read per PR it asks, after every probe
             assert not stats and len(b.added) == e.ci, trace
             assert runs_ == [("check-runs", b.n(p)) for p in b.added], trace
             assert all(calls.index(c) < calls.index(runs_[0]) for c in calls if c[0] in ("probe", "parents")), trace
@@ -724,7 +785,8 @@ def _expect_parenthetical(b: Board, cell: str) -> str:
     assert literal in LEGEND, f"{cell!r}: no such literal in the legend"
     e = expect(literal)
     named = [b.n(p) for p in re.findall(r"`(#\d+)`", note)]
-    assert set(named) <= {b.n(p) for p, _ in _targets(b, e)}, f"{cell!r} names a PR the legend's updates do not touch"
+    touched = {b.n(p) for p, _ in _targets(b, e)} | ({b.n(b.holder), *map(b.n, b.added)} if e.lane is not None else set())
+    assert set(named) <= touched, f"{cell!r} names a PR the legend's updates and reads do not touch"
     if op := re.search(r"`action\.label\.op` = (\w+)", note):
         assert op[1] == e.label, cell
     return literal
@@ -736,12 +798,13 @@ PICK_Q, UNSTRAND_Q = "Which PR does the main leg update?", "Is a changes-request
 CONFLICT_Q, RENOVATE_Q = "Does an armed, conflicted PR carry the label — and only while it is?", "Whose currency is this Renovate PR?"
 
 
-def pick_board(world: str, base_cell: str, review_cell: str, ci_cell: str, fault_cell: str, env_cell: str) -> Board:
+def pick_board(world: str, base_cell: str, review_cell: str, ci_cell: str, flight_cell: str, fault_cell: str, env_cell: str) -> Board:
     assert world == WORLD, world
     b = Board()
     base(b, base_cell)
     pick_review(b, review_cell)
     ci(b, ci_cell)
+    in_flight(b, flight_cell)
     fault(b, fault_cell)
     env(b, env_cell)
     return b
@@ -782,9 +845,9 @@ RENOVATE_ARGS, RENOVATE_ROWS = params(TABLES, RENOVATE_Q)
 
 @rule("SCAN-UPDATER-PICK")
 @pytest.mark.parametrize(PICK_ARGS, PICK_ROWS)
-def test_pick(world, base, review, ci, fault, env, expected_expect):
-    with allure.step(f"Given {world}: base {base}; review {review}; ci {ci}; fault {fault}; env {env}"):
-        b = pick_board(world, base, review, ci, fault, env)
+def test_pick(world, base, review, ci, in_flight, fault, env, expected_expect):
+    with allure.step(f"Given {world}: base {base}; review {review}; ci {ci}; in flight {in_flight}; fault {fault}; env {env}"):
+        b = pick_board(world, base, review, ci, in_flight, fault, env)
     check(b, _expect_parenthetical(b, expected_expect))
 
 
@@ -829,7 +892,7 @@ def every_row() -> list[tuple[str, Board, str]]:
 
 def test_the_tables_hold_the_rows_the_issue_counts():
     counts = {q: len(table(TABLES, q)[1]) for q in BUILDERS}
-    assert counts == {PICK_Q: 26, UNSTRAND_Q: 6, CONFLICT_Q: 3, RENOVATE_Q: 12}, counts
+    assert counts == {PICK_Q: 37, UNSTRAND_Q: 6, CONFLICT_Q: 3, RENOVATE_Q: 12}, counts
 
 
 def test_rows_differ_by_input_cells():
@@ -847,6 +910,10 @@ def test_the_world_line_holds_on_the_recording():
         assert e["mergeStateStatus"] != "BEHIND", e["number"]
         assert not (e["autoMergeRequest"] and e["mergeStateStatus"] == "DIRTY"), e["number"]
         assert "merge-conflict" not in [lb["name"] for lb in e["labels"]], e["number"]
+        assert not (e["autoMergeRequest"] and e["author"]["login"].startswith(("homelab-renovate", "app/homelab-renovate"))), e["number"]
+    # no entry is asked for the lane hold unless an `in flight` cell adds one: `#90`'s stand-in is CLEAN, the armed one CHANGES_REQUESTED
+    armed = [e for e in SNAP if e["autoMergeRequest"]]
+    assert [e["reviewDecision"] for e in armed] == ["CHANGES_REQUESTED"]
 
 
 def test_the_renovate_world_values_are_the_pages():
