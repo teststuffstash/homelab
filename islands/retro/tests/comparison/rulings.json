@@ -150,5 +150,13 @@
     "new": "exit 0; written True; findings a; dispositions insufficient_evidence; occurrences 1; work open; defects none; reads 1",
     "ruling": "old",
     "why": "The page says decisions.json is the one place a decision is read from, so a finding whose held decision decisions.json no longer holds gets {} (specs/reconcile.md RETRO-RECONCILE-RUN). The old command keeps the decision the finding held (agents/retro_findings.py reconcile: decisions.get(id, finding.get('decision', {}))), so a decision the seat removes stays in force."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-PRUNE",
+    "case": "⚖ a late lifecycle event holds its item's other lifecycle events",
+    "old": "{\"dropped\": 1, \"events\": [{\"id\": \"o/r:1:closed:1\", \"item\": 1, \"kind\": \"closed\", \"observed_at\": \"2026-09-28T06:00:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}], \"items\": [\"o/r#1\"]}",
+    "new": "{\"dropped\": 0, \"events\": [{\"id\": \"o/r:1:closed:1\", \"item\": 1, \"kind\": \"closed\", \"observed_at\": \"2026-09-28T06:00:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}, {\"id\": \"o/r:1:opened:1\", \"item\": 1, \"kind\": \"opened\", \"observed_at\": \"2026-09-20T12:30:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}], \"items\": [\"o/r#1\"]}",
+    "ruling": "old",
+    "why": "The page says a lifecycle event that is not accounted holds its item, and a held item keeps all its lifecycle events (specs/activity.md RETRO-ACTIVITY-PRUNE). The old prune decides the lifecycle events in the order the state holds them and keeps an accounted one of a retired item only when an event before it was kept, so given opened before a late closed it keeps the closed alone and forgets the opened."
   }
 ]
