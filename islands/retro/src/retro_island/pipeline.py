@@ -1,12 +1,16 @@
-"""RETRO-ACCEPT-QUEUE (specs/findings.md) and RETRO-RECONCILE-RUN (specs/reconcile.md): the command line of the pipeline's actions the island holds.
+"""RETRO-ACCEPT-QUEUE (specs/findings.md), RETRO-RECONCILE-RUN (specs/reconcile.md) and RETRO-COLLECT-RUN (specs/collect.md): the command line
+of the pipeline's actions the island holds.
 
+    python3 -m retro_island.pipeline collect [--repo R …] [--store DIR] [--now T]
     python3 -m retro_island.pipeline reconcile [--series S] [--store DIR] [--now T]
     python3 -m retro_island.pipeline accept --decisions <file> [--series S] [--store DIR] [--batch URL] [--apply] [--now T]
     python3 -m retro_island.pipeline publish --bundle FILE --report MODEL=PATH [--report MODEL=PATH …] --pr URL [--series S] [--store DIR] [--now T]
 
 `main(argv, get, send)` returns the exit code: `get` and `send` are the two callables `GitHubPort` is given
-(`gh_transport.get` / `gh_transport.send` unless the caller gives its own). The machine-block parser is
-`parse_block` of `agents/issue_body.py` in the checkout above `islands/retro/`.
+(`gh_transport.get` / `gh_transport.send` unless the caller gives its own). `collect` also takes `claims` (the claim
+read), `mirror` (the path of the stacks mirror) and `wait` (the way to wait), each the live one unless given. The
+machine-block parser is `parse_block` of `agents/issue_body.py`, and the mirror `agents/stacks.json`, both in the
+checkout above `islands/retro/`.
 """
 
 from __future__ import annotations
@@ -17,11 +21,14 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from retro_island import gh_transport
 from retro_island.accept_entry import accept
+from retro_island.activity_collect import CollectError
+from retro_island.collect_run import collect_run, live_claims
 from retro_island.github_port import GitHubPort, Unread, Unsent
 from retro_island.publish import publish
 from retro_island.reconcile_run import reconcile_run
@@ -49,8 +56,9 @@ def _series(text: str) -> str:
 
 def _args(argv):
     ap = argparse.ArgumentParser(prog="python3 -m retro_island.pipeline")
-    ap.add_argument("action", choices=["accept", "publish", "reconcile"])
-    ap.add_argument("--series", type=_series, default="platform")
+    ap.add_argument("action", choices=["accept", "collect", "publish", "reconcile"])
+    ap.add_argument("--series", type=_series)
+    ap.add_argument("--repo", action="append", default=[])
     ap.add_argument("--store")
     ap.add_argument("--now", default=None)
     ap.add_argument("--decisions")
@@ -60,6 +68,13 @@ def _args(argv):
     ap.add_argument("--report", action="append", default=[])
     ap.add_argument("--pr")
     a = ap.parse_args(argv)
+    if a.action == "collect":
+        given = [f"--{name}" for name in ("series", "decisions", "batch", "apply", "bundle", "report", "pr") if getattr(a, name) not in (None, False, [])]
+        if given:
+            ap.error(f"collect takes no {', '.join(given)}")
+    elif a.repo:
+        ap.error(f"{a.action} takes no --repo")
+    a.series = a.series or "platform"
     if a.action == "publish":
         if not a.bundle or not a.report or not a.pr:
             ap.error("publish requires --bundle, at least one --report and --pr")
@@ -70,6 +85,17 @@ def _args(argv):
     if a.action == "accept" and not a.decisions:
         ap.error("accept requires --decisions; --apply explicitly authorizes filing/queueing")
     return a
+
+
+def _collect(a, now, get, claims, mirror, wait) -> int:
+    try:
+        store = DirStore(a.store) if a.store else BucketStore(os.environ.get("AGENT_TS_BUCKET", "agent-transcripts"))
+        line = collect_run(a.repo, store, get or gh_transport.get, claims or live_claims, mirror or REPO / "agents" / "stacks.json", wait or time.sleep, now)
+    except (OSError, ValueError, StoreError, CollectError, KeyError, TypeError, AttributeError) as e:
+        print(FAILED + str(e), file=sys.stderr)
+        return 1
+    print(line)
+    return 0
 
 
 def _reconcile(a, now, get) -> int:
@@ -107,12 +133,14 @@ def _publish(a, now) -> int:
     return 0
 
 
-def main(argv=None, get=None, send=None) -> int:
+def main(argv=None, get=None, send=None, claims=None, mirror=None, wait=None) -> int:
     try:
         a = _args(argv)
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
     now = a.now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if a.action == "collect":
+        return _collect(a, now, get, claims, mirror, wait)
     if a.action == "reconcile":
         return _reconcile(a, now, get)
     if a.action == "publish":

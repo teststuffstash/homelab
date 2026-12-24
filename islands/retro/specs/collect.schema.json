@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/homelab/islands/retro/specs/collect.schema.json",
+  "$comment": "MACHINE half of the `collect` action of retro_pipeline.py; the HUMAN half is collect.md.",
+  "x-interface": "collect",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "properties": {
+    "cli": {
+      "type": "object",
+      "properties": {
+        "repo": { "type": "array", "items": { "type": "string" }, "description": "`--repo`, once per repo; without it, the repos of every stack" },
+        "store": { "type": "string", "description": "local directory; without it, the bucket" },
+        "now": { "type": "string", "format": "date-time", "description": "default: the time of the run" }
+      },
+      "x-requirements": ["RETRO-COLLECT-RUN"]
+    },
+    "exit": {
+      "enum": [0, 1, 2],
+      "description": "0 collected; 1 refused or failed (`retro pipeline failed: …` last on stderr); 2 usage",
+      "x-requirements": ["RETRO-COLLECT-RUN"]
+    },
+    "state": {
+      "description": "_retro/activity.json as the run writes it",
+      "$ref": "activity.schema.json#/$defs/state",
+      "x-requirements": ["RETRO-COLLECT-RUN"]
+    }
+  },
+  "x-requirements": ["RETRO-COLLECT-RUN"]
+}
