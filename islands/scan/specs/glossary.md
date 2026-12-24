@@ -95,6 +95,10 @@ A pull request's red that is its base's, not its own: the newest `ci` check run 
 
 The updater's leg 1 issues no update in a lane while a pull request of it is *in flight*: armed, current, approved, with its newest `ci` check run not completed and younger than an age. The predicate, its reads and what ends it: [SCAN-UPDATER-PICK](updater.md#scan-updater-pick), Lane hold. Not a scan [hold](#hold), which is on a unit, and not the scan's "item session in flight" or a check run in flight on [scan-decision](scan-decision.md).
 
+## fleet stage
+
+One of the two processes the stack's run starts for each repository after its launches. The **strike stage** counts `AGENT_STRIKE` classes across the open `agent-fix` issues and latches `agent/error` for the "us" case; the **unlatch stage** releases a latch whose cause closed. A **filing** is the issue titled `fleet-strike: error_class=<class>` that the strike stage files for a latched class, and a class is **resolved** when its filing was closed after the class's newest strike. The rules are [SCAN-CLAUSE-FLEET](scan-decision.md#scan-clause-fleet)'s.
+
 ## entry point
 
 A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)). `member.sh` (the shared glue) and `shadow.sh` (the shadow run) are not entry points.

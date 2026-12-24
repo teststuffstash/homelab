@@ -1,16 +1,18 @@
 """The fleet clause's latch side: whose fault is a repeated strike class (specs/scan-decision.md §SCAN-CLAUSE-FLEET).
 
-    python -m scan_island.scan.fleet.strike <owner/repo> --open-issues <file> [--now <unix s>]
+    python -m scan_island.scan.fleet.strike <owner/repo> [--now <unix s>]
 
-`--open-issues` is the pass's open-issue list (`number`, `labels`). The component reads the gateway's cooled cells
+The stage makes its own reads: the repository's open issues, whole (`number`, `labels`); the gateway's cooled cells
 from Prometheus (`PROMETHEUS_URL`, the query `gateway_cell_cooled_until_seconds`) and the serving classes from the
-gateway's outcome vocabulary (`GATEWAY_SESSIONS_SCHEMA`, `x-scope` of the `class` input), then each `agent-fix`
-issue's comments for `AGENT_STRIKE:` lines. It never reads the old proxy.
+gateway's outcome vocabulary (`GATEWAY_SESSIONS_SCHEMA`, `x-scope` of the `class` input); then each `agent-fix`
+issue's comments for `AGENT_STRIKE:` lines. It never reads the old proxy. A filing of a class — the open one it extends,
+the closed ones of the last 24 h — is found by its title with a search, however many other issues the repository holds.
+A class whose filing was closed after its newest strike is resolved: nothing is written, one `✓` line is printed.
 
 A class on >= 2 issues inside a 24 h window is attributed to a cell (provider-latch, model-nomination: no label) or
 to "us": the label `agent/error`, one filing per class and the fleet-fault marker on each affected issue, all over
-REST. Prints one report line per decision on standard output. A cooled-cell read that fails prints one `⛔` line and
-writes nothing. Run again over the same state it writes nothing a second time.
+REST. Prints one report line per decision on standard output. A cooled-cell read or an open issue list that fails prints one
+`⛔` line and writes nothing; the exit is 0. Run again over the same state it writes nothing a second time.
 """
 
 from __future__ import annotations
@@ -36,6 +38,10 @@ SCHEMA = Path(__file__).resolve().parents[6] / "gateway" / "specs" / "endpoints"
 BOT = "homelab-agents-1234"
 COMMENTS = [{"body": Nullable(str)}]
 OPEN_LIST = [{"number": int, "title": str}]
+OPEN_ISSUES = [{"number": int, "labels": [{"name": str}]}]
+CLOSED_LIST = [{"number": int, "title": str, "closedAt": Nullable(str)}]
+WHOLE = "100000"  # `gh issue list --limit`: every open issue, never a newest page
+FILINGS = "100"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -140,10 +146,35 @@ def _comment_texts(slug: str, n: int) -> list[str] | None:
 
 
 def _open_titled(slug: str, prefix: str) -> int | None:
-    listed = renovate.read("issue", "list", "--repo", slug, "--state", "open", "--limit", "50", "--json", "number,title", shape=OPEN_LIST)
+    listed = renovate.read("issue", "list", "--repo", slug, "--state", "open", "--search", f'"{prefix}" in:title', "--limit", FILINGS,
+                           "--json", "number,title", shape=OPEN_LIST)
     if listed is None:
         raise Unreadable("the open-filing list")
     return next((e["number"] for e in listed if e["title"].startswith(prefix)), None)
+
+
+def resolved(slug: str, ec: str, nums: list[int], newest: int, now: int) -> tuple[int, str] | None:
+    """(filing, closedAt) of a closed filing of the class that ends its latch, or None: closed after `newest`, with a worker-App
+    `fleet-strike-fp:` comment whose `issues=` holds every number of `nums`."""
+    prefix = f"fleet-strike: error_class={ec}"
+    since = dt.datetime.fromtimestamp(now - WINDOW, dt.UTC).strftime("%Y-%m-%d")
+    listed = renovate.read("issue", "list", "--repo", slug, "--state", "closed", "--search", f'"{prefix}" in:title closed:>={since}',
+                           "--limit", FILINGS, "--json", "number,title,closedAt", shape=CLOSED_LIST)
+    if listed is None:
+        raise Unreadable("the closed-filing list")
+    for e in listed:
+        closed = _secs(e["closedAt"] or "")
+        if not e["title"].startswith(prefix) or closed is None or closed <= newest:
+            continue
+        comments = renovate.read("api", f"repos/{slug}/issues/{e['number']}/comments?per_page=100", shape=[{"body": Nullable(str), "user": {"login": str}}])
+        for c in comments or []:
+            if c["user"]["login"].removesuffix("[bot]") != BOT:
+                continue
+            body = c["body"] or ""
+            m = re.match(rf"fleet-strike-fp: error_class={re.escape(ec)}(?=[ \t\r\n]|$)", body) and re.search(r"issues=([0-9,]+)", body)
+            if m and set(map(str, nums)) <= set(m[1].split(",")):
+                return e["number"], e["closedAt"]
+    return None
 
 
 def _now_text() -> str:
@@ -211,13 +242,16 @@ def latch(slug: str, ec: str, nums: list[int], labelled: set[int]) -> None:
         _post(slug, f"issues/{n}/comments", f"body={comment}")
 
 
-def run(slug: str, open_issues: list[dict], now: int, prometheus: str) -> list[str]:
+def run(slug: str, now: int, prometheus: str) -> list[str]:
     repo = slug.partition("/")[2]
     try:
         cooled = cooled_cells(prometheus, now)
         serving = serving_classes()
     except Unreadable as e:
         return [f"[{repo}] ⛔ FLEET READER: {e} unreadable — no latch, no nomination, no agent/error this tick (rule #6 — never fail INTO a write)"]
+    open_issues = renovate.read("issue", "list", "--repo", slug, "--state", "open", "--limit", WHOLE, "--json", "number,labels", shape=OPEN_ISSUES)
+    if open_issues is None:
+        return [f"[{repo}] ⛔ FLEET READER: the open issue list unreadable — no latch, no nomination, no agent/error this tick (rule #6 — never fail INTO a write)"]
     fix = sorted({e["number"] for e in open_issues if "agent-fix" in {x["name"] for x in e["labels"]}})
     labelled = {e["number"] for e in open_issues if "agent/error" in {x["name"] for x in e["labels"]}}
     recs = records(slug, fix)
@@ -247,6 +281,15 @@ def run(slug: str, open_issues: list[dict], now: int, prometheus: str) -> list[s
             except Unreadable as e:
                 lines.append(f"[{repo}] ⛔ FLEET READER: {e} unreadable — no nomination filed this tick (rule #6)")
         else:
+            try:
+                done = resolved(slug, ec, nums, max(secs), now)
+            except Unreadable as e:
+                lines.append(f"[{repo}] ⛔ FLEET READER: {e} unreadable — no latch written this tick (rule #6)")
+                continue
+            if done:
+                lines.append(f"[{repo}] ✓ FLEET STRIKE RESOLVED: error_class={ec} on issues {issues} — filing #{done[0]} closed {done[1]} newer than the newest "
+                             "strike; no re-file, no agent/error re-apply")
+                continue
             lines.append(f"[{repo}] ⚠ FLEET STRIKE (us): error_class={ec} on issues {issues} — our recipe/repo/task; applying agent/error, commenting, filing")
             try:
                 latch(slug, ec, nums, labelled)
@@ -258,12 +301,10 @@ def run(slug: str, open_issues: list[dict], now: int, prometheus: str) -> list[s
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.fleet.strike")
     ap.add_argument("repo")
-    ap.add_argument("--open-issues", required=True)
     ap.add_argument("--now", type=int)
     args = ap.parse_args(argv)
     now = args.now if args.now is not None else int(dt.datetime.now(dt.UTC).timestamp())
-    listed = json.loads(Path(args.open_issues).read_text("utf-8"))
-    for line in run(args.repo, listed, now, os.environ.get("PROMETHEUS_URL", PROMETHEUS)):
+    for line in run(args.repo, now, os.environ.get("PROMETHEUS_URL", PROMETHEUS)):
         print(line)
     return 0
 
