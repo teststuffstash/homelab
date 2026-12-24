@@ -1,0 +1,12 @@
+# review-pick-moved-cr-body-edited-picked (2026-12-24, #2182) — the same, with the PR body edited after the verdict ⇒ picked (the body-edit leg re-opens it in the gate too).
+# No compare read: the verdict's commit is the content commit.
+name: review-pick-moved-cr-body-edited-picked
+mode: actions
+pins:
+  - MP-T03
+source: agents/review-reflex.sh
+parts:
+  - file:bridge.sh
+  - block:same-patch-merge
+  - block:review-pick
+  - file:../two-lanes-two-picks/post.sh

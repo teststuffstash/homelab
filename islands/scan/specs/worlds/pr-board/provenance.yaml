@@ -176,6 +176,16 @@ reads:
     auth: "token"
     recorded_at: "2026-12-23T23:34:09Z"
     recorder_commit: "41f49c48fa5b86fa318bf5726000d4596680b1ed"
+  - argv: ["api", "repos/teststuffstash/homelab/actions/runs?head_sha=c6908ec1324322ce356f607e5dc2fae9ddf95b0c&per_page=100"]
+    file: "api.actions.runs@head_sha=c6908ec1324322ce356f607e5dc2fae9ddf95b0c&per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-24T09:14:31Z"
+    recorder_commit: "787d398038a414de1738dbf7f562264f8a7b9c14"
+  - argv: ["api", "repos/teststuffstash/homelab/actions/runs/51516047172/jobs?per_page=100"]
+    file: "api.actions.runs.51516047172.jobs@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-24T09:14:31Z"
+    recorder_commit: "787d398038a414de1738dbf7f562264f8a7b9c14"
 writes:
   - op: "update-branch"
     method: "PUT"
@@ -221,3 +231,11 @@ writes:
     path: "repos/teststuffstash/homelab/pulls/{pull_number}/reviews/{review_id}/dismissals"
     operation_id: "pulls/dismiss-review"
     statuses: ["200", "422"]
+  - op: "run-rerun"
+    method: "gh"
+    path: "run rerun {run_id} --repo teststuffstash/homelab"
+    exit: 0
+  - op: "run-rerun-failed"
+    method: "gh"
+    path: "run rerun {run_id} --repo teststuffstash/homelab --failed"
+    exit: 0
