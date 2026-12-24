@@ -21,10 +21,10 @@ number the next run). [UC-1](use-cases/uc-1-weekly-series.md) steps ④–⑤.
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [RETRO-HARVEST-NAME](#retro-harvest-name) | `$defs.report_path`, `$defs.served` | 🚧 WIP — no evidence pipeline yet (fixture: `retro-harvest`) |
-| [RETRO-HARVEST-PARTIAL](#retro-harvest-partial) | `$defs.pr.body` | 🚧 WIP — no evidence pipeline yet (fixture: `retro-harvest` rows `one-cell-dead`, `cell-errored`) |
-| [RETRO-HARVEST-PR](#retro-harvest-pr) | `$defs.branch`, `$defs.pr` | 🚧 WIP — no evidence pipeline yet (fixture: `retro-harvest-push`); the template now says what the PRs do — C9 arms it and it merges on the bot review (2026-10-15 ruling; #3153, #3201) |
-| [RETRO-BELT](#retro-belt) | `$defs.belt_push`, `$defs.alert` | 🚧 WIP — no evidence pipeline yet (fixture: `retro-push-belt`; the alert: `retro-report.promtool-test`) |
+| [RETRO-HARVEST-NAME](#retro-harvest-name) | `$defs.report_path`, `$defs.served` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest`) |
+| [RETRO-HARVEST-PARTIAL](#retro-harvest-partial) | `$defs.pr.body` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-harvest` rows `one-cell-dead`, `cell-errored`) |
+| [RETRO-HARVEST-PR](#retro-harvest-pr) | `$defs.branch`, `$defs.pr` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-harvest-push`); the template now says what the PRs do — C9 arms it and it merges on the bot review (2026-10-15 ruling; #3153, #3201) |
+| [RETRO-BELT](#retro-belt) | `$defs.belt_push`, `$defs.alert` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-push-belt`; the alert: `retro-report.promtool-test`) |
 
 ## Flow overview
 
@@ -54,22 +54,76 @@ itself. The slug is the model id's last path segment (`claude/opus` → `opus`,
 `opencode-go/kimi-k3.1-pro` → `kimi-k3.1-pro`), filtered to `[a-zA-Z0-9.-]`. When both legs' slugs
 collide the harness is prefixed (`claude-opus`, `goose-opus`); when they still collide the leg is
 suffixed (`-a`, `-b`). Naming depends on the dispatch facts only, so a missing report never changes
-the surviving leg's name. A leg with no dispatch line is `<harness>:unserved`. The date is the
-bundle's `prepared_at` day and the run its `run_id`; a named series files under its series name.
+the surviving leg's name. A leg with no dispatch line is `<harness>:unserved`. The file name of a
+leg's report is `<day>-<series>-<run>-<slug>.md`: `<day>` is the first ten characters of the bundle's
+`prepared_at`, `<series>` the series' name (a named series files under its own name, not its stack's),
+`<run>` the bundle's `run_id`, `<slug>` the leg's slug.
 
-**World: [harvest-logs](worlds/README.md)** — `RUN=r3`, stack `oracle`, `harnessA=claude`,
-`harnessB=goose` unless the row overrides.
+A leg is a harness and the ride log of its cell. Leg B exists only when the series names a second
+harness. A leg's dispatch fact is read from the lines of its log that stand before the first line
+holding `BEGIN-RETRO-REPORT`. It is the first of those lines that starts
+`→ gateway(sessions): dispatch <model> [`. Only when there is none, it is the first line of the old
+proxy's form, `→ <stack> r<N> cell <h>:<model> `, where `<stack>` and `<model>` hold no space, `<N>`
+is digits, `<h>` is lower-case letters and digits, and a space ends the model. These are the two lines
+[served model](glossary.md#served-model) names. The leg's served value is `<harness>:<model>`, with the
+leg's own harness. A log with neither line, and a log that was never written, give
+`<harness>:unserved`; the slug of such a leg is `unserved`, and it collides like any other slug.
 
-| description | world | LOG_A_NAME | LOG_B_NAME | a_served? | b_served? | a_dest? | b_dest? |
-|---|---|---|---|---|---|---|---|
-| slug | harvest-logs | (default) | (default) | claude:opus | goose:deepseek/deepseek-v4-pro | opus | deepseek-v4-pro |
-| slug-collision | harvest-logs | (default) | goose-opus-report | claude:opus | goose:opus | claude-opus | goose-opus |
-| slug-collision-identical | harvest-logs | (default) | claude-opus-legb-report | claude:opus | claude:opus | claude-opus-a | claude-opus-b |
-| gateway-served | harvest-logs | gw-claude-opus-report | gw-goose-kimi-report | claude:claude/opus | goose:opencode-go/kimi-k3.1-pro | opus | kimi-k3.1-pro |
-| ⚖ gateway-same-model | harvest-logs | gw-claude-kimi-report | gw-goose-kimi-k3-report | claude:moonshotai/kimi-k3 | goose:moonshotai/kimi-k3 | claude-kimi-k3 | goose-kimi-k3 |
-| gateway-fallback | harvest-logs | gw-claude-opus-report | gw-fallback-deepseek-report | claude:claude/opus | goose:deepseek/deepseek-v4-pro | opus | deepseek-v4-pro |
-| ⚖ gateway-report-quotes | harvest-logs | gw-quoting-report | (default) | claude:unserved | goose:deepseek/deepseek-v4-pro | unserved | deepseek-v4-pro |
-| single-cell | harvest-logs | (default) | never-written (`HARNESS_B` empty, `SERIES=feedback-triage`) | claude:opus | — | opus | — |
+⚖ The old proxy's line is still read (the option not taken: the gateway's line alone, because the
+island admits only through the gateway. A cell that rode the old proxy after the hand-off's exit 75
+([RETRO-CELL-PATH](cell.md#retro-cell-path)), or on a stack off the platform, would then file its
+report as `unserved`).
+
+⚖ A slug the filter leaves empty is `cell-A` for leg A and `cell-B` for leg B (the option not taken:
+`unserved`, which would name a leg that was served).
+
+Unverified — expected to hold; no row: a log that holds both forms before the report (the gateway's
+line wins wherever it stands); a leg whose harness differs from the `<h>` of its old-proxy line (the
+leg's own harness is used); a single-cell series whose one leg is unserved (its slug is `unserved`:
+there is no leg B to collide with).
+
+⚖ **World:** none — every input is a cell of the row, and a log is the lines the legend gives (the
+option not taken: recorded ride logs. The one recorded log, [`ride-logs`](worlds/README.md), holds none
+of the launcher's lines, and the dispatch fact is one of them). Each gateway line of the legend matches
+`$defs.dispatch_line` of [`cell.schema.json`](cell.schema.json), the contract of the line. The old
+member's states are the comparison: the replay family `retro-harvest` and its committed logs.
+
+#### How are the two legs named?
+
+| description | world | harness A | log A | harness B | log B | a_served? | b_served? | a_dest? | b_dest? |
+|---|---|---|---|---|---|---|---|---|---|
+| ⚖ slug | — | claude | `old claude:opus` | goose | `old goose:deepseek/deepseek-v4-pro` | claude:opus | goose:deepseek/deepseek-v4-pro | opus | deepseek-v4-pro |
+| ⚖ slug-collision | — | claude | `old claude:opus` | goose | `old goose:opus` | claude:opus | goose:opus | claude-opus | goose-opus |
+| ⚖ slug-collision-identical | — | claude | `old claude:opus` | claude | `old claude:opus` | claude:opus | claude:opus | claude-opus-a | claude-opus-b |
+| gateway-served | — | claude | `gw claude/opus` | goose | `gw opencode-go/kimi-k3.1-pro` | claude:claude/opus | goose:opencode-go/kimi-k3.1-pro | opus | kimi-k3.1-pro |
+| ⚖ gateway-same-model | — | claude | `gw moonshotai/kimi-k3` | goose | `gw moonshotai/kimi-k3` | claude:moonshotai/kimi-k3 | goose:moonshotai/kimi-k3 | claude-kimi-k3 | goose-kimi-k3 |
+| ⚖ gateway-fallback | — | claude | `gw claude/opus` | goose | `deferred, then old goose:deepseek/deepseek-v4-pro` | claude:claude/opus | goose:deepseek/deepseek-v4-pro | opus | deepseek-v4-pro |
+| ⚖ gateway-report-quotes | — | claude | `quoted` | goose | `old goose:deepseek/deepseek-v4-pro` | claude:unserved | goose:deepseek/deepseek-v4-pro | unserved | deepseek-v4-pro |
+| ⚖ single-cell | — | claude | `old claude:opus` | — | — | claude:opus | — | opus | — |
+| a leg whose log was never written is unserved | — | claude | `gw claude/opus` | goose | `no file` | claude:claude/opus | goose:unserved | opus | unserved |
+| ⚖ a leg with no report still takes part in the collision | — | claude | `gw moonshotai/kimi-k3` | goose | `gw moonshotai/kimi-k3, no report` | claude:moonshotai/kimi-k3 | goose:moonshotai/kimi-k3 | claude-kimi-k3 | goose-kimi-k3 |
+| two unserved legs collide like any two | — | claude | `quoted` | goose | `no file` | claude:unserved | goose:unserved | claude-unserved | goose-unserved |
+| the filter drops every other character | — | claude | `gw vendor/model_x:free` | goose | `gw claude/opus` | claude:vendor/model_x:free | goose:claude/opus | modelxfree | opus |
+| ⚖ a slug the filter empties is named after its leg | — | claude | `gw vendor/___` | goose | `gw claude/opus` | claude:vendor/___ | goose:claude/opus | cell-A | opus |
+
+Legend: `harness A`, `harness B` = the leg's harness; `—` in `harness B` = the series names one harness, there is no leg B, and `log B` is `—`. `log A`, `log B` = the leg's ride log, given as its lines in order; in them `<h>` is the leg's harness, and `the cell line` is `→ oracle r3 cell <h> (role retro — the gateway serves the model) — brief /tmp/b.md (1 bytes)`:
+- `old <h>:<m>` = `→ oracle r3 cell <h>:<m> — brief /tmp/b.md (1 bytes)` · `→ streaming pod log` · `BEGIN-RETRO-REPORT` · `x` · `END-RETRO-REPORT`;
+- `gw <m>` = the cell line · `→ gateway(sessions): dispatch <m> [rail=r,harness=<h>,session=s,context_tokens=null] (task=retro-r3, round=1)` · `→ streaming pod log` · `BEGIN-RETRO-REPORT` · `x` · `END-RETRO-REPORT`;
+- `gw <m>, no report` = the first three lines of `gw <m>`;
+- `deferred, then old <h>:<m>` = the cell line · `→ gateway(sessions): defer — [gateway-unreachable] retry_after=?s` · the five lines of `old <h>:<m>`;
+- `quoted` = the cell line · `→ streaming pod log` · `BEGIN-RETRO-REPORT` · `→ gateway(sessions): dispatch claude/haiku [rail=anthropic,harness=claude,session=q]` · `END-RETRO-REPORT`;
+- `no file` = the log was never written.
+
+`a_served?`, `b_served?` = the leg's served value (`$defs.served` of [`harvest.schema.json`](harvest.schema.json)). `a_dest?`, `b_dest?` = the leg's slug. `—` in an expected cell = there is no leg B and nothing is named for it.
+
+#### What is a report's file called?
+
+| description | world | prepared_at | series | run_id | slug | file? |
+|---|---|---|---|---|---|---|
+| the platform series | — | `2026-12-21T05:00:41Z` | platform | r17 | opus | `2026-12-21-platform-r17-opus.md` |
+| a named series files under its own name | — | `2026-12-23T05:00:12Z` | feedback-triage | r6 | kimi-k3.1-pro | `2026-12-23-feedback-triage-r6-kimi-k3.1-pro.md` |
+
+Legend: `prepared_at` and `run_id` = the bundle's fields; `series` = the series' name; `slug` = a leg's slug, as `a_dest?` above. `file?` = the file name, the last path segment of `$defs.report_path` of [`harvest.schema.json`](harvest.schema.json); the directory is not this requirement's.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -93,6 +147,8 @@ dead-cell case.
 | one-cell-dead | harvest-logs | goose-death | goose:deepseek/deepseek-v4-pro | 1 | goose:deepseek/deepseek-v4-pro |
 | ⚖ cell-errored | harvest-logs | never-written | goose:unserved | 1 | goose:unserved |
 
+Legend: every row runs the harvest once with harness A `claude`, whose log holds the old-proxy dispatch line of `claude:opus` and a [report](glossary.md#report), and harness B `goose`. `LOG_B_NAME` = leg B's ride log: `goose-death` = a log that holds the old-proxy dispatch line of `goose:deepseek/deepseek-v4-pro` and neither report marker; `never-written` = no file exists (the errored cell). A leg's cell is written `<harness>:<model>`, the model being the one its dispatch line names, or `unserved` for a log with no dispatch line or no log ([RETRO-HARVEST-NAME](#retro-harvest-name)). `DEAD_CELL` = the cell the fixture row expects to be named, the same value as `pr_body_names?`; the harvest does not read it. `reports?` = the number of reports the harvest files. `pr_body_names?` = the cell the PR body's ⚠ PARTIAL RUN note names.
+
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "RETRO-HARVEST-PARTIAL.md"
@@ -101,9 +157,9 @@ dead-cell case.
 
 ## RETRO-HARVEST-PR
 
-A retry reuses only an OPEN report PR on the branch (re-applying the harvested files on top of its
-head); a MERGED one is reused, with nothing pushed, only when its reports already equal master's;
-otherwise a new branch is pushed and a PR opened (`retros: <series> <run> (<N> report(s), scheduled
+A retry reuses an OPEN report PR on the branch (re-applying the harvested files on top of its head
+and pushing them to its branch); with no open one, a MERGED one is reused, with nothing pushed, only
+when its reports already equal master's; otherwise a new branch is pushed and a PR opened (`retros: <series> <run> (<N> report(s), scheduled
 retro)`). The PR body states the ruling it merges under: the bot review merges it and the operator
 reads it after merge (operator ruling 2026-10-15). The harvest itself never arms auto-merge —
 unverified which component arms it; expected the platform's machine-PR arming.
@@ -115,6 +171,8 @@ unverified which component arms it; expected the platform's machine-PR arming.
 | new-pr | harvest-push-bridge | — | — | 1 | yes | a new PR |
 | open-pr | harvest-push-bridge | `…/pull/2278` | — | 1 | yes | `…/pull/2278` |
 | ⚖ merged-identical | harvest-push-bridge | — | `…/pull/2050` | 0 | no | `…/pull/2050` |
+
+Legend: `OPEN_PR`, `MERGED_PR` = the URL of the branch's open, or merged, report PR; `—` = there is none. `GIT_DIFF_RC` = the exit code of the diff of the branch's reports against master: `0` = they are equal, `1` = they differ; it is read only when there is a merged PR and no open one. `pushed?` = `yes` when the harvest pushes the branch, `no` when it pushes nothing. `report_pr?` = the PR the harvest publishes the run under; `a new PR` = the one it opens.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -139,6 +197,8 @@ lands in the same series under `outcome=quiet` and satisfies the same `max by (s
 | push-ok | push-belt-bridge | 0 | — | 1 | no |
 | push-retry-ok | push-belt-bridge | 1 | 0 | 2 | no |
 | ⚖ push-fails | push-belt-bridge | 1 | 1 | 2 | yes |
+
+Legend: `CURL_RC_1` = the exit code of the first push to the Pushgateway, `CURL_RC_2` = that of the retry: `0` = the push succeeded, `1` = it failed; `—` = the retry is not made. `attempts?` = the number of pushes made. `pr_body_amended?` = `yes` when the report PR's body gets the ⚠ PUSHGATEWAY PUSH FAILED note, `no` when it stays as opened.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
