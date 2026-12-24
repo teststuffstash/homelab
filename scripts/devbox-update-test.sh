@@ -16,6 +16,10 @@
 #                an opentofu MAJOR → human; HUMAN_PACKAGES is the seam (empty set → always arm)
 #   cache hold (homelab#3233): scripts/lock-cache-check.sh's own offline self-test runs here (one ci
 #                step, one MAP row), and the body section names a held and an un-holdable package
+#   claude-code stamp (ADR-179): the entry comes from Anthropic's pointer + manifest (version, binary
+#                URL, sha256); a wrong-version manifest, a non-x.y.z version, a bad checksum or a
+#                pathy binary name → refused; an unreadable pointer keeps the committed entry and
+#                warns; none to keep → rc 1; stamping twice is byte-identical
 #   island lock sync (homelab#4012): sync_island_lock gives every shared key the root's entry, whole; a key the root lacks stays; idempotent
 #   known issues (2026-12-12): judged against the COMMITTED lock — removed only when closed AS
 #                COMPLETED ∧ committed version ≠ `since` ∧ committed last_modified > closed_at (each
@@ -107,11 +111,11 @@ check "stamp: the real tofu/variables.tf yields a major.minor (fails loud when t
       "$(fleet_minor "$HERE/../tofu/variables.tf" | grep -cE '^[0-9]+\.[0-9]+$')"
 printf 'variable "x" {\n  default = "1"\n}\n' > "$T/none.tf"
 check "stamp: no kubernetes_version → empty (the caller refuses to stamp)" "" "$(fleet_minor "$T/none.tf")"
-printf '{"packages":{"claude-code":{"version":"latest"},"kubectl":{"version":"1.36"}}}\n' > "$T/devbox.json"
+printf '{"packages":{"kind":{"version":"latest"},"kubectl":{"version":"1.36"}}}\n' > "$T/devbox.json"
 check "stamp: kubectl already on the fleet minor → no move, file unchanged" "|1.36" \
       "$(bound_kubectl "$T/devbox.json" 1.36)|$(jq -r '.packages.kubectl.version' "$T/devbox.json")"
 check "stamp: the fleet moved a minor → kubectl rebound, other packages untouched" "moved 1.36 → 1.37|1.37|latest" \
-      "$(bound_kubectl "$T/devbox.json" 1.37)|$(jq -r '.packages.kubectl.version' "$T/devbox.json")|$(jq -r '.packages["claude-code"].version' "$T/devbox.json")"
+      "$(bound_kubectl "$T/devbox.json" 1.37)|$(jq -r '.packages.kubectl.version' "$T/devbox.json")|$(jq -r '.packages["kind"].version' "$T/devbox.json")"
 # the stamp lock's moves JOIN the repo lock's: a claude-code major in the stamp makes the whole PR a major
 repo_m="$(lock_moves "$same" "$same")"
 stamp_m="$(lock_moves '{"packages":{"claude-code@latest":{"version":"2.1.291"},"kubectl@1.36":{"version":"1.36.3"}}}' \
@@ -120,6 +124,45 @@ merged="$(merge_moves "$repo_m" "$stamp_m")"
 check "stamp: merged majors carry the stamp's claude-code major" "claude-code: 2.1.291 → 3.0.1" "$(jq -r '.majors | join(";")' <<<"$merged")"
 check "stamp: a rebound kubectl (1.36 → 1.37 spec) is a line move keyed by base name" "kubectl: 1.36.3 → 1.37.1" "$(jq -r '.lines | join(";")' <<<"$merged")"
 check "stamp: merging with an empty repo diff loses nothing" 0 "$(jq -r '.downgrades | length' <<<"$merged")"
+
+# claude-code from Anthropic's release pointer (ADR-179). `curl` is stubbed by a shell function keyed
+# on the URL's tail; every expected value is read off the synthetic manifest by the header's rule.
+SUM="$(printf 'a%.0s' $(seq 64))"
+MAN="{\"version\":\"2.1.358\",\"buildDate\":\"2026-12-24T02:07:36Z\",\"platforms\":{\"linux-x64\":{\"binary\":\"claude\",\"checksum\":\"$SUM\"}}}"
+check "claude: the entry carries version, binary URL, sha256, build date, source" \
+      "2.1.358|https://rel.test/2.1.358/linux-x64/claude|$SUM|2026-12-24T02:07:36Z|anthropic-releases" \
+      "$(CLAUDE_RELEASES_URL=https://rel.test claude_code_entry 2.1.358 "$MAN" | jq -r '[.version, .resolved, .systems["x86_64-linux"].sha256, .last_modified, .source] | join("|")')"
+check "claude: a manifest of ANOTHER version is refused" "" "$(claude_code_entry 2.1.359 "$MAN" 2>/dev/null)"
+check "claude: a non-x.y.z version is refused" "" "$(claude_code_entry 'latest' "$(jq -c '.version = "latest"' <<<"$MAN")" 2>/dev/null)"
+check "claude: a checksum that is not 64 hex is refused" "" "$(claude_code_entry 2.1.358 "$(jq -c '.platforms["linux-x64"].checksum = "abc"' <<<"$MAN")" 2>/dev/null)"
+check "claude: a binary name with a path in it is refused" "" "$(claude_code_entry 2.1.358 "$(jq -c '.platforms["linux-x64"].binary = "../x"' <<<"$MAN")" 2>/dev/null)"
+check "claude: no linux-x64 platform is refused" "" "$(claude_code_entry 2.1.358 '{"version":"2.1.358","platforms":{}}' 2>/dev/null)"
+OLDL='{"lockfile_version":"1","packages":{"claude-code@latest":{"version":"2.1.347","source":"devbox-search"},"kind@latest":{"version":"0.33.0"},"kubectl@1.36":{"version":"1.36.3"}}}'
+AFTER='{"lockfile_version":"1","packages":{"kind@latest":{"version":"0.33.0"},"kubectl@1.36":{"version":"1.36.3"}}}'   # what `devbox update` leaves: the unlisted entry dropped
+CURL_MODE=ok
+curl() { local u="${*: -1}"; case "$CURL_MODE:$u" in
+  ok:*/latest) echo "2.1.358" ;; ok:*/2.1.358/manifest.json) printf '%s\n' "$MAN" ;;
+  badver:*/latest) echo "2.1.358; rm -rf /" ;; badman:*/latest) echo "2.1.358" ;; badman:*/manifest.json) echo '{"version":"9.9.9"}' ;;
+  *) return 22 ;; esac; }
+printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$OLDL" 2>"$T/vs.err" || rc=$?
+check "claude: stamped from the pointer — version, keys sorted, other members untouched, silent" \
+      "0|2.1.358|claude-code@latest,kind@latest,kubectl@1.36|0.33.0|0" \
+      "$rc|$(jq -r '.packages["claude-code@latest"].version' "$T/vs.lock")|$(jq -r '.packages | keys_unsorted | join(",")' "$T/vs.lock")|$(jq -r '.packages["kind@latest"].version' "$T/vs.lock")|$(wc -c < "$T/vs.err" | tr -d ' ')"
+check "claude: the stamp's move is a plain bump for lock_moves (no major, no downgrade)" "0 0" \
+      "$(lock_moves "$OLDL" "$(cat "$T/vs.lock")" | jq -r '"\(.majors|length) \(.downgrades|length)"')"
+cp "$T/vs.lock" "$T/vs.once"; stamp_claude_code "$T/vs.lock" "$(cat "$T/vs.once")" 2>/dev/null
+check "claude: stamping twice is byte-identical" "" "$(diff "$T/vs.once" "$T/vs.lock")"
+for mode in down badver badman; do
+  CURL_MODE=$mode; printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$OLDL" 2>"$T/vs.err" || rc=$?
+  check "claude: pointer $mode → the committed entry is kept, with a warning, rc 0" "0|2.1.347|1" \
+        "$rc|$(jq -r '.packages["claude-code@latest"].version' "$T/vs.lock")|$(grep -c '^::warning::.*kept at the committed stamp entry' "$T/vs.err")"
+done
+CURL_MODE=down; printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$AFTER" 2>"$T/vs.err" || rc=$?
+check "claude: pointer down AND no committed entry → rc 1, an error, the lock untouched" "1|1|$AFTER" \
+      "$rc|$(grep -c '^::error::' "$T/vs.err")|$(cat "$T/vs.lock")"
+unset -f curl
+check "claude: the real stamp's devbox.json no longer lists claude-code (devbox must not re-resolve it)" "null" \
+      "$(jq -r '.packages["claude-code"] // "null"' "$HERE/../version-sets/devbox.json")"
 
 # THE BOX FLAKE (class 13, 2026-10-10): flake_moves over two synthetic flake locks. Expected values
 # are computed from the inputs by the header's rule: a move = a non-root input present in both whose
