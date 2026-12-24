@@ -196,9 +196,9 @@ def test_a_pr_that_cannot_be_named_on_the_second_page_names_that_page() -> None:
 
 
 @pytest.mark.parametrize("labels", [[], [{"name": "major"}]])
-def test_arm_still_skips_an_item_that_is_not_an_object(labels) -> None:
+def test_arm_reads_an_item_that_is_not_an_object_as_an_unreadable_list(labels) -> None:
     from launch.arm import fix_round_arming
 
     page = [None, {"number": 11, "head": {"ref": "fix/a"}, "labels": labels, "auto_merge": None}]
     got, lines = fix_round_arming("o/r", "fix/a", "", lambda call: page)
-    assert (got, len(lines)) == (("1", 1) if labels else ("", 0))
+    assert (got, len(lines)) == ("1", 1)
