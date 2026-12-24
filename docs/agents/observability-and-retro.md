@@ -809,6 +809,8 @@ board v1 scope=stack:platform ts=<iso> sources=labels:live pods:live derived:tic
 who=operator class=strike-held id=homelab#833 pod=none since=7h30m next="verify goal branch, then close or re-queue"
 who=operator class=queued-held-by-ghost id=homelab#834 since=7h30m note="held by phantom/infeasible blocker"
 who=machine  class=riding id=homelab#889 age=6m
+who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"
+who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"
 who=none     class=container id=homelab#840 note="post-launch bucket, container"
 who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueued backlog"
 ```
@@ -816,6 +818,9 @@ who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueue
 **Rules:**
 - One line per item; anchored key=value tokens (the `AGENT_STRIKE:` culture)
 - Rows carry the join verdict + next action so no follow-up query is needed
+- A `phantom` row takes its `who` from the series, and its note from that `who`: `operator` is an
+  `agent/review` issue with no open pull request, `machine` an `agent/in-progress` issue with no
+  live ride. Any other `who` prints with no note
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`
