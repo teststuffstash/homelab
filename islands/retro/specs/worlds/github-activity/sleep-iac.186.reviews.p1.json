@@ -1,0 +1,15 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/sleep-iac/pulls/186/reviews",
+    "query": {
+      "per_page": "100",
+      "page": "1"
+    }
+  },
+  "recorded_at": "2026-12-24T02:51:06Z",
+  "recorded_by": "island recorder, ride for #5177",
+  "status": 200,
+  "body": "[{\"id\":6479862103,\"node_id\":\"PRR_kwDOTNNqgc8AAAABgjrZVw\",\"user\":{\"login\":\"homelab-reviewer[bot]\",\"id\":299088061,\"node_id\":\"BOT_kgDOEdO4vQ\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/97731433?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D\",\"html_url\":\"https://github.com/apps/homelab-reviewer\",\"followers_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/followers\",\"following_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/subscriptions\",\"organizations_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/orgs\",\"repos_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/repos\",\"events_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/homelab-reviewer%5Bbot%5D/received_events\",\"type\":\"Bot\",\"user_view_type\":\"public\",\"site_admin\":false},\"body\":\"Auto-approved: Renovate automerge dep bump lane — a Renovate/deploy App version bump; CI is the gate (in-cluster automerge stamp, docs/agents/merge-path.md MP-T15).\",\"state\":\"APPROVED\",\"html_url\":\"https://github.com/teststuffstash/sleep-iac/pull/186#pullrequestreview-6479862103\",\"pull_request_url\":\"https://api.github.com/repos/teststuffstash/sleep-iac/pulls/186\",\"author_association\":\"NONE\",\"is_copilot_code_review\":false,\"copilot_code_review_effort\":null,\"_links\":{\"html\":{\"href\":\"https://github.com/teststuffstash/sleep-iac/pull/186#pullrequestreview-6479862103\"},\"pull_request\":{\"href\":\"https://api.github.com/repos/teststuffstash/sleep-iac/pulls/186\"}},\"submitted_at\":\"2026-12-23T13:09:21Z\",\"commit_id\":\"7a5d2103fbd5f67daee135dcab39ee7c227b6f88\"}]"
+}
