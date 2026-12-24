@@ -550,6 +550,10 @@ jobs:
         if: steps.diff.outputs.governance-lint-test != 'false'
         run: devbox run governance-lint-test
 
+      - name: old-launcher-lint self-test (devbox run old-launcher-lint-test)
+        if: steps.diff.outputs.old-launcher-lint-test != 'false'
+        run: devbox run old-launcher-lint-test
+
       # FU-274: the registry keep-set's selection rule (which image tags an agent-image build
       # untags on registry.teststuff.net). No network: a fixed tag list in, the untag set out.
       - name: registry-keep-set self-test (devbox run registry-keep-set-test)
@@ -640,6 +644,22 @@ jobs:
           # homelab#1036 — the assembly-lane arm reads these (goal/** head + Assembly-for: trailer)
           PR_HEAD_REF: ${{ github.head_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
+
+      # ADR-178: a change to a file the launch island replaces says why it cannot wait and carries the
+      # island's page. The body is read live, so edit + re-run counts. The rule and the file list are
+      # the script's (one home); no `devbox run <task>` form, so it needs no diff-ci row.
+      - name: Old launcher changes give a reason and carry the launch island's page (scripts/old-launcher-lint.sh)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          devbox run -- gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/old-launcher-files
+          devbox run -- gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json body --jq .body > /tmp/old-launcher-body
+          devbox run -- gh api -H 'Accept: application/vnd.github.raw' "repos/${{ github.repository }}/contents/islands/launch/README.md?ref=${PR_BASE_SHA}" > /tmp/old-launcher-table
+          bash scripts/old-launcher-lint.sh --files /tmp/old-launcher-files --text /tmp/old-launcher-body --head-ref "$PR_HEAD_REF" --base-table /tmp/old-launcher-table
 
       # ADR-143: what this PR's lockfile changes BRING IN (transitive included) must have no OSV
       # record (incl. MAL-), be ≥7 days published, and carry no install-time code. Static — reads

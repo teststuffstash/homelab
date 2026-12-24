@@ -1,0 +1,9 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# harness-enforce-default/explicit-wins and harness-enforce-default/monitor-untouched print their own input back (`HARNESS: opencode`), so a target whose clause does nothing passes them too:
+# they show no more than that the component does not turn an opencode dispatch into another harness.
+# The two rows that can fail are flip and gateway; the control in test_compare_pod_command.py differs on exactly those.
+harness-enforce-default/flip	old	the harness is the dispatch's, whatever the claim says about egress, because the pulled env is that harness's — specs/pod.md LAUNCH-POD-HARNESS-CMD, first paragraph ⚖ (the old launcher flips an enforced-egress opencode default to goose and says so)	^-OUT → homelab#990 workaround: enforced egress \+ default harness → goose 
+harness-enforce-default/flip	old	the command runs the dispatched harness — specs/pod.md "Which harness runs", the row harness-enforce-default/gateway ⚖ (opencode on an enforced ride; the old launcher runs goose)	^[-+]OUT HARNESS: (goose|opencode)$
+harness-enforce-default/gateway	old	no line says so on an enforced-egress ride — specs/pod.md LAUNCH-POD-HARNESS-CMD, first paragraph (not taken: a line that says so); the component prints nothing	^-OUT → homelab#990 workaround NOT applied: the gateway dispatched opencode 

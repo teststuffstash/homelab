@@ -1,6 +1,7 @@
 """Keep one merge-ready PR per lane current (legs 1 and 2 of the updater; ADR-111, ADR-125).
 
-Leg 1 (the main pick) updates the oldest merge-ready, armed, BEHIND PR of each (repo, base) lane,
+Leg 1 (the main pick) updates the oldest merge-ready, armed, BEHIND PR of each (repo, base) lane, unless the lane
+holds a current, approved PR whose `ci` run is in flight (the lane hold, homelab#5090),
 hopping to the lane's next member when an update fails (homelab#2203); it also admits an armed, BEHIND PR that is
 not merge-ready when its red is its base's (the inherited red, homelab#2588). Leg 2 (unstrand) updates an
 armed, BEHIND, CHANGES_REQUESTED PR only when content landed after the reviewer's verdict.
@@ -183,8 +184,63 @@ def inherited_red(slug: str, pr: dict, bases: dict[str, dict | None]) -> bool:
     return True
 
 
-def leg1(slug: str, prs: list[dict], bot: str, ready_only: bool) -> None:
-    verdicts = {pr["number"]: _merge_ready(slug, pr, bot, ready_only) for pr in prs if leg1_cand(pr)}
+def _approved(slug: str, pr: dict, bot: str) -> bool | None:
+    """The lane hold's approval of an armed entry (the merge-ready decision without its Renovate half): True when
+    approved, False when not, None when its commit probe holds the lane (the line is printed here)."""
+    decision = pr["reviewDecision"]
+    if decision == "APPROVED":
+        return True
+    if decision != "":
+        return False
+    if "automerge" in _names(pr):
+        return True
+    approved = [r["submittedAt"] for r in pr["reviews"] if _is_bot(r, bot) and r["state"] == "APPROVED"]
+    if not approved:
+        return False
+    probe = _probe(slug, pr["number"], "commits")
+    if probe is None:
+        _hold_unreadable(slug, pr)
+        return None
+    return max(approved) > _newest_content(probe["commits"])
+
+
+def _hold_unreadable(slug: str, pr: dict) -> None:
+    print(f"updater[{slug}]: #{pr['number']} lane hold read unreadable — HOLDING, {pr['baseRefName']} lane not updated (rule #6; the */15 cron retries)")
+
+
+def lane_holder(slug: str, prs: list[dict], base: str, bot: str, now: dt.datetime, max_s: int) -> bool:
+    """True when the lane holds: its oldest armed, approved entry in a state that is not BEHIND, DIRTY or CLEAN whose
+    newest `ci` check run is not completed and started less than `max_s` seconds before `now` (or whose read is
+    unreadable). Entries are asked oldest first and the first one in flight ends the asking."""
+    entries = [pr for pr in prs if pr["baseRefName"] == base and pr["autoMergeRequest"] is not None
+               and pr["mergeStateStatus"] not in ("BEHIND", "DIRTY", "CLEAN")]
+    for pr in sorted(entries, key=lambda p: p["createdAt"]):
+        ok = _approved(slug, pr, bot)
+        if ok is None:
+            return True
+        if not ok:
+            continue
+        read = _ci_read(slug, pr["headRefOid"])
+        if read is None:
+            _hold_unreadable(slug, pr)
+            return True
+        run = _ci_run(read)
+        started = None if run is None else _started(run)
+        if run is None or run["status"] == "completed" or started is None or (now - started).total_seconds() >= max_s:
+            continue
+        print(f"updater[{slug}]: #{pr['number']} is current and approved, ci in flight since {run['started_at']} — {base} lane held, not updating (homelab#5090)")
+        return True
+    return False
+
+
+def leg1(slug: str, prs: list[dict], bot: str, ready_only: bool, hold: tuple[dt.datetime, int] | None = None) -> None:
+    held: set[str] = set()
+    if hold is not None and ready_only:  # the hold is asked once per lane that has an armed ∧ BEHIND, not CHANGES_REQUESTED entry
+        for lane in sorted({pr["baseRefName"] for pr in prs if _behind(pr) and pr["reviewDecision"] != "CHANGES_REQUESTED"}):
+            if lane_holder(slug, prs, lane, bot, *hold):
+                held.add(lane)
+    prs = [pr for pr in prs if pr["baseRefName"] not in held]
+    verdicts = {pr["number"]: _merge_ready(slug, pr, bot, ready_only) for pr in sorted(prs, key=lambda p: p["createdAt"]) if leg1_cand(pr)}
     ready = [pr for pr in prs if verdicts.get(pr["number"])]
     bases: dict[str, dict | None] = {}
     # the inherited-red leg is asked where the admission gives a PR up (never where its commit probe holds it)
@@ -295,7 +351,8 @@ def _unreadable(slug: str, why: str) -> int:
     return UNREADABLE
 
 
-def main(slug: str) -> int:
+def main(slug: str, now: int | None = None) -> int:
+    clock = dt.datetime.now(dt.UTC) if now is None else dt.datetime.fromtimestamp(now, dt.UTC)  # the pass's clock, read once
     bot = os.environ.get("REVIEWER_LOGIN", "homelab-reviewer")
     ready_only = os.environ.get("UPDATER_MERGE_READY_ONLY", "1") != "0"
     listing = gh.run("pr", "list", "--repo", slug, "--state", "open", "--limit", "100", "--json", LIST_FIELDS)
@@ -309,7 +366,8 @@ def main(slug: str) -> int:
     missing = lacking(prs, [PR])
     if missing:
         return _unreadable(slug, missing)
-    leg1(slug, prs, bot, ready_only)
+    hold = (clock, int(os.environ.get("UPDATER_LANE_HOLD_MAX_S", "2700"))) if os.environ.get("UPDATER_LANE_HOLD", "1") != "0" else None
+    leg1(slug, prs, bot, ready_only, hold)
     sweep(slug, prs)
     leg2(slug, prs)
     leg3(slug, prs)
@@ -317,6 +375,9 @@ def main(slug: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: python -m scan_island.updater <owner/repo>")
-    sys.exit(main(sys.argv[1]))
+    argv = sys.argv[1:]
+    if len(argv) == 3 and argv[1] == "--now" and argv[2].isdigit():
+        sys.exit(main(argv[0], int(argv[2])))
+    if len(argv) != 1:
+        sys.exit("usage: python -m scan_island.updater <owner/repo> [--now <unix s>]")
+    sys.exit(main(argv[0]))
