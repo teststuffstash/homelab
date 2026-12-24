@@ -10,7 +10,8 @@ RETRO_ISLAND_FALLBACK_DEFAULT=0
 RETRO_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RETRO_ISLAND_ROOT="$(cd "$RETRO_ISLAND_BIN/../../.." && pwd)"
 
-# The actions the island has a member for; the others always start the old script.
+# The entry point's list: the actions it starts the island's member for. The others start the old script;
+# collect and prepare have their members, and each joins in the pull request that switches it.
 retro_island_has_member() { case "$1" in publish | reconcile | accept) return 0 ;; *) return 1 ;; esac; }
 
 # Which implementation an action starts, `new` or `old` (RETRO-SWITCH-SELECT): unset or empty takes the
