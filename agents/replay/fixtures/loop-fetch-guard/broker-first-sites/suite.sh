@@ -6,11 +6,11 @@ exec python3 -I - <<'PY'
 import re, sys
 OLD = "openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?"
 NEW = "git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?"
-SITES = {  # file -> how many old-proxy fetches it holds (the nine of #5040)
-    "agents/coordinator-session.sh": 2,
+SITES = {  # file -> how many old-proxy fetches it holds (#5325: the coordinator's three are gone)
+    "agents/coordinator-session.sh": 0,
     "agents/reviewer-session.sh": 1,
     "agents/coordinator/review-argo.yaml": 1,
-    "agents/coordinator/coordinate-argo.yaml": 1,
+    "agents/coordinator/coordinate-argo.yaml": 0,
     "argocd/resources/agentstack/composition.yaml": 4,
 }
 rc = 0
@@ -51,7 +51,16 @@ for path, want in SITES.items():
             bad(f"{path}:{line}: the broker call's curl flags/bearer differ from the old proxy's ({cb!r} vs {co!r})")
             continue
         ok(f"{path}:{line}: the broker is asked first with ?{q}, same flags and bearer")
-if total != 9:
-    bad(f"{total} old-proxy fetches found across the sites, expected 9")
+if total != 6:
+    bad(f"{total} old-proxy fetches found across the sites, expected 6")
+# The broker-only sites: the fetch is still there, one per role.
+BROKER_ONLY = {
+    "agents/coordinator-session.sh": ["coordinator", "intake"],
+    "agents/coordinator/coordinate-argo.yaml": ["coordinator"],
+}
+for path, roles in BROKER_ONLY.items():
+    text = open(path, encoding="utf-8").read()
+    got = [query(text, m.end()).rsplit("role=", 1)[-1] for m in re.finditer(re.escape(NEW), text)]
+    (ok if got == roles else bad)(f"{path}: broker-only fetches for roles {got}, expected {roles}")
 sys.exit(rc)
 PY
