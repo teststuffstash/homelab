@@ -19,7 +19,7 @@ Prometheus answer it parses, its outputs and its exit codes.
 
 | Requirement | Governs (schema) | Exit / outcome | Status |
 |---|---|---|---|
-| [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #5020 — no evidence pipeline yet (no fixture: the busy probe sits above the `retro-quiet-guard` markers) |
+| [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `agents/retro-project.sh`, the stack's namespace; no replay family holds the probe) |
 | [RETRO-GUARD-LEDGER](#retro-guard-ledger) | `params.minWindowTasks`, `outputs.quiet`, `exit`, `$defs.prepare_exit` | `prepare` `0` fire · `3`→quiet · any other → step `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `prepare-*`, and `prepare` of `agents/retro_pipeline.py` for the floor) |
 | [RETRO-GUARD-EXPR](#retro-guard-expr) | `params.guardExpr`, `$defs.prometheus_response`, `exit` | verdict `0` fire · `3` quiet · `1` fail → step `0` continue · `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: `prom-instant`; comparison: `retro-quiet-guard` rows `expr-*`) |
 | [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
@@ -50,24 +50,42 @@ flowchart LR
 Both cells ride the stack's fixer namespace (the `PROJECT` that
 [`retro-project.sh`](../../../agents/retro-project.sh) maps the stack to: `platform` → `openrouter-operator`,
 `oracle` → `oracle-fleet`, `sleep` → `sleep-tracking`) and may hold its WIP slot, so the guard refuses
-while any `app=agent-session` pod runs there. Only that one namespace is probed — a busy fixer in a
+while any `app=agent-session` pod is listed there, whatever its phase. Only that one namespace is probed — a busy fixer in a
 sibling namespace of the same stack (for `platform`, `homelab` is one) never refuses the run. A probe that fails counts as busy, never
 as idle. A refusal fails the workflow visibly (exit 1). An unknown stack fails the same way.
 
-**World:** none committed — unverified, expected to behave as the rows say.
+The guard names the ride namespace from the stack and asks one probe for it: the list of the pods labelled `app=agent-session` in that namespace, one pod a line of the probe's stdout (today `kubectl get pods -n <namespace> -l app=agent-session --no-headers`). The probe answers with an exit code and its stdout. The namespace is busy when the exit code is not 0, or when stdout holds a line that is not empty. The guard reads nothing else of the probe: what it writes to stderr decides nothing. A busy namespace refuses the run: the guard step exits 1 before any verdict. An idle one lets the guard go on to its verdict. For a stack the map does not hold the guard makes no probe and exits 1.
 
-| description | world | stack | pods_in_PROJECT | pods_in_sibling | probe | rc? |
-|---|---|---|---|---|---|---|
-| idle ride namespace | — | platform | none | — | ok | continue |
-| a worker rides the ride namespace | — | platform | ≥ 1 | — | ok | 1 |
-| ⚖ the probe itself failed — busy, not idle | — | platform | — | — | error | 1 |
-| ⚖ a fixer in a sibling platform namespace does not refuse | — | platform | none | ≥ 1 in `homelab` | ok | continue |
+⚖ A pod counts whatever its phase: a finished pod that is still listed is busy (the option not taken: only a running or a pending pod counts, because a finished one holds no WIP slot. The guard would then read the phase out of each line, and today's guard counts every listed pod).
 
-> Legend: every row is one guard run for the stack `stack`; `PROJECT` is its ride namespace, as the paragraph above maps it. `world`: `—` = the row runs in no world. `pods_in_PROJECT` = the `app=agent-session` pods in the ride namespace, `none` or `≥ 1`; `—` = not known, the probe gave no answer. `pods_in_sibling` = those in another namespace of the same stack; `—` = the row names none there. `probe` = `ok` when the list of the ride namespace's pods answered, `error` when it failed. `rc?`: `continue` = the guard is not refused and goes on to its verdict; `1` = it exits 1.
+Unverified — expected to hold; no row: a stdout of spaces alone is busy (a line of spaces is a line that is not empty); a probe that never returns gives this requirement no answer to rule on — the time limit that ends it, and the exit code the step then has, are the guard command's.
+
+⚖ **World:** none — every input is a cell of the row, the probe's answer included (the option not taken: a recorded answer of the cluster. A recorded entry holds an HTTP status and a body, which a `kubectl` run does not answer). No replay family holds the probe; the comparison is the old member's map from a stack to its namespace, `agents/retro-project.sh`.
+
+#### Is the ride namespace busy?
+
+| description | world | stack | probe exit | probe stdout | probe stderr | pods in `homelab` | namespace? | probes? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| idle ride namespace | — | platform | 0 | nothing | nothing | none | openrouter-operator | 1 | continue |
+| a worker rides the ride namespace | — | platform | 0 | `running` | nothing | none | openrouter-operator | 1 | 1 |
+| ⚖ the probe itself failed — busy, not idle | — | platform | 1 | nothing | `refused` | none | openrouter-operator | 1 | 1 |
+| ⚖ a fixer in a sibling platform namespace does not refuse | — | platform | 0 | nothing | nothing | one running | openrouter-operator | 1 | continue |
+| the stderr line of an empty list is not read | — | platform | 0 | nothing | `empty` | none | openrouter-operator | 1 | continue |
+| ⚖ a finished pod that is still listed is busy | — | platform | 0 | `finished` | nothing | none | openrouter-operator | 1 | 1 |
+| the oracle stack rides `oracle-fleet` | — | oracle | 0 | nothing | nothing | none | oracle-fleet | 1 | continue |
+| the sleep stack rides `sleep-tracking` | — | sleep | 0 | `running` | nothing | none | sleep-tracking | 1 | 1 |
+| an unknown stack fails before any probe | — | circles | — | — | — | none | — | 0 | 1 |
+
+> Legend: `stack` = the workflow's `stack` (`params.stack` of [`guard.schema.json`](guard.schema.json)); `circles` is a stack that schema does not list and the map does not hold. `probe exit`, `probe stdout`, `probe stderr` = what the probe answers for the namespace it is asked for: its exit code and its two streams; `—` = no probe is made. In the two stream cells `nothing` = the stream is empty; `running` = the one line `agent-homelab-issue-1-r1   1/1   Running   0     5m`; `finished` = the one line `agent-homelab-issue-1-r1   0/1   Completed   0     2h`; `refused` = the one line `Error from server (Forbidden): pods is forbidden`; `empty` = the one line `No resources found in openrouter-operator namespace.` `pods in homelab` = the `app=agent-session` pods in the namespace `homelab`, a sibling of the platform stack's ride namespace: `none`, or `one running`; a probe asked for `homelab` answers with exit 0 and lists them on stdout (`one running` = the `running` line), and the probe cells are the answer for the ride namespace alone. `namespace?` = the namespace every probe of the row is asked for; `—` = none. `probes?` = the number of probes made. `rc?`: `continue` = the guard is not refused and goes on to its verdict; `1` = the guard step exits 1 (`exit` of the schema).
 
 > **External:** kubectl prints "No resources found in <ns> namespace." to STDERR with exit 0 on an
-> empty list — the probe reads stdout only (`retro-argo.yaml` guard comment, homelab#237; verify during
-> implementation of an evidence row).
+> empty list — the probe reads stdout only (`retro-argo.yaml` guard comment, homelab#237; read live by island intake on 2026-12-24: `kubectl get pods -n openrouter-operator -l app=agent-session --no-headers` gave exit 0, an empty stdout and that line on stderr)
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "RETRO-GUARD-BUSY.md"
+
+</details>
 
 ## RETRO-GUARD-LEDGER
 
