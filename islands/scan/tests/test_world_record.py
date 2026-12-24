@@ -352,7 +352,8 @@ def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_la
     )
     (recorded / "provenance.yaml").write_text(head)
     ok = {"content": {"application/json": {"schema": {"type": "object"}}}}
-    paths = {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}}, "/u": {"patch": {"operationId": "issues/update-comment", "responses": {"200": ok}}}}
+    paths = {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}}, "/u": {"patch": {"operationId": "issues/update-comment", "responses": {"200": ok}}},
+             "/d": {"put": {"operationId": "pulls/dismiss-review", "responses": {"200": ok, "422": ok}}}}
     desc = {"paths": paths, "components": {"schemas": {}, "responses": {}}}
     (tmp_path / "desc.json").write_text(json.dumps(desc))
     import argparse
@@ -362,8 +363,8 @@ def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_la
     text = (recorded / "provenance.yaml").read_text()
     assert text.startswith(head)  # nothing existing changes or moves
     ops = [w["op"] for w in parse_provenance(text)["writes"]]
-    assert ops == ["add-labels", "create-comment", "pr-merge-auto", "update-comment"]
-    assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json", "update-comment.200.json"]
+    assert ops == ["add-labels", "create-comment", "pr-merge-auto", "update-comment", "dismiss-review"]
+    assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json", "dismiss-review.200.json", "dismiss-review.422.json", "update-comment.200.json"]
     assert commit in json.loads((recorded / "schemas" / "create-comment.201.json").read_text())["$comment"]
     with pytest.raises(SystemExit, match="already declares"):  # a second run adds nothing
         rw.add_writes(args)
@@ -656,3 +657,10 @@ def test_the_pull_events_read_is_one_page_of_the_issue_events_with_its_own_file_
     rw = _recorder_module()
     assert rw.pull_events_read("3147") == ["api", f"repos/{rw.REPO}/issues/3147/events?per_page=100"]
     assert rw.file_for(rw.pull_events_read("3147")) == "api.issues.3147.events@per_page=100.json"
+
+
+def test_the_pull_reviews_read_is_one_page_of_the_reviews_with_its_own_file_name():
+    rw = _recorder_module()
+    assert rw.pull_reviews_read("3147") == ["api", f"repos/{rw.REPO}/pulls/3147/reviews?per_page=100"]
+    assert rw.file_for(rw.pull_reviews_read("3147")) == "api.pulls.3147.reviews@per_page=100.json"
+    assert [w.op for w in rw.ADDED_WRITES["pr-board"]][-1] == "dismiss-review"

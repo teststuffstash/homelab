@@ -7,7 +7,9 @@
 #
 # Hand-listed here (not composed into the AgentStack claim) while the gateway is 🟡 BUILDING —
 # folding it into the Composition is the LIVE-flip's job, once the parallel run proves the seam.
-# Two namespaces per stack (2026-10-15 inventory):
+# Two namespaces per stack (2026-10-15 inventory; idp, claimed 2026-12-23, holds the keys Role in its
+# mainRepo namespace `idp-system` only — its policy entry carries `anthropic_ref`, so it never takes
+# the `<loop_ns>/claude-session` fallback):
 #   * the loop namespace `<stack>-agents` — the resolver's fallback `<loop_ns>/claude-session`
 #     (GW-CRED-RESOLVE, a policy without `anthropic_ref`); the deployed policy does not lean on it;
 #   * the stack's mainRepo namespace — where every OpenRouter key (`<repo>-openrouter`) lives.
@@ -492,6 +494,63 @@ kind: RoleBinding
 metadata:
   name: agent-gateway-session-keys
   namespace: agent-egress
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-keys }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: idp-agents
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: idp-agents
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-pods
+  namespace: idp-system
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-pods
+  namespace: idp-system
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-pods }
+subjects:
+  - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-gateway-session-keys
+  namespace: idp-system
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-gateway-session-keys
+  namespace: idp-system
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-gateway-session-keys }
 subjects:
   - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }

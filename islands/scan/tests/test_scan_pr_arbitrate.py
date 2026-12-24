@@ -118,6 +118,9 @@ def test_arbitrate_entry(world, labels, armed_review_decision, comments, fault, 
     r = w.run(ARGV, scrub=("WORKER_AUTHOR",))
     assert r.rc == int(expected_exit), r.stdout + r.stderr
     assert not [c for c in r.calls if c["kind"] == "write"]
+    if "armed" in armed_review_decision and armed_review_decision.endswith("APPROVED"):  # a landing pull request: the list and the comments read, nothing of the head
+        assert not [a for a in r.argvs if a[0] == "pr" and a[1] == "view" or "/commits" in " ".join(a) or "/status" in " ".join(a)], r.argvs
+        assert not [c for c in r.calls if "unit" in c.get("stdout", "")]
     if expected_line == "unreadable":
         assert r.stdout == ""
         errors = r.stderr.splitlines()
@@ -131,8 +134,8 @@ def test_arbitrate_entry(world, labels, armed_review_decision, comments, fault, 
         assert r.stdout == ticks(expected_line)[0].replace("<fp>", fp) + "\n"
 
 
-def test_the_table_has_its_nineteen_rows():
-    assert len(ROWS) == 19 and NAMES[0] == "world"
+def test_the_table_has_its_twenty_five_rows():
+    assert len(ROWS) == 25 and NAMES[0] == "world"
 
 
 def test_a_pull_request_out_of_scope_makes_no_read_but_the_open_list():

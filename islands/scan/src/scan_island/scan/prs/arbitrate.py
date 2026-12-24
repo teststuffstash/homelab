@@ -3,7 +3,7 @@
     python -m scan_island.scan.prs.arbitrate <owner/repo>
 
 The entry (specs/scan-decision.md §SCAN-CLAUSE-PR) prints, per open pull request in scope in number order (labelled `agent/arbitrate`, not labelled
-`agent/error`, and not both armed and APPROVED) one line: `report arbitrate-blocked-on <repo>#<n> <marker>` while the pull request carries an
+`agent/error`) one line; a pull request that is both armed and APPROVED is *landing* and gets the first two lines below or none (`landing`): `report arbitrate-blocked-on <repo>#<n> <marker>` while the pull request carries an
 unresolved `blocked-on:` marker (`marker.py`), else `report arbitrate-ruled <repo>#<n>` once the newest ruling by an App — a comment that starts with
 `ARBITRATE` — carries no `blocked-on:` line and is newer than the newest `state-fp:arbitrate:` marker and than the newest `arbitrate` event (the escalation
 acts on that line and takes the label off), else the currency gate (`report arbitrate-debounced <repo>#<n> <fp>`, equal to the newest
@@ -32,8 +32,12 @@ DEFERRED = re.compile(r"\**Round deferred \(capacity\)")
 
 def in_scope(pr: dict) -> bool:
     names = {label["name"] for label in pr["labels"]}
-    landing = pr["autoMergeRequest"] is not None and pr["reviewDecision"] == "APPROVED"
-    return LABEL in names and "agent/error" not in names and not landing
+    return LABEL in names and "agent/error" not in names
+
+
+def landing(pr: dict) -> bool:
+    """The pull request is armed and APPROVED: the entry makes its comments read and nothing else, and prints no unit and no debounce line."""
+    return pr["autoMergeRequest"] is not None and pr["reviewDecision"] == "APPROVED"
 
 
 def ruling(comments: list) -> str | None:
@@ -74,8 +78,8 @@ def debounced(repo: str, pr: dict, comments: list) -> str | None:
     return f"report {NAME}-debounced {repo}#{pr['number']} {fp}"
 
 
-def decide(repo: str, pr: dict) -> str:
-    """The one line for a pull request in scope; raises `LookupError(<what>)` when a read is unreadable."""
+def decide(repo: str, pr: dict) -> str | None:
+    """The one line for a pull request in scope (None: a landing pull request that has neither); raises `LookupError(<what>)` when a read is unreadable."""
     n = pr["number"]
     comments = marker.read(repo, n)
     line = marker.hold(repo, n, NAME, comments)
@@ -83,6 +87,8 @@ def decide(repo: str, pr: dict) -> str:
         return line
     if answered(comments) is not None:
         return f"report {NAME}-ruled {repo}#{n}"
+    if landing(pr):
+        return None
     return debounced(repo, pr, comments) or f"unit {NAME}|{repo.split('/')[-1]}|pr-{n} {pr['baseRefName']}"
 
 
@@ -109,10 +115,13 @@ def main(argv: list[str]) -> int:
         if not in_scope(pr):
             continue
         try:
-            print(decide(repo, pr))
+            line = decide(repo, pr)
         except LookupError as e:
             print(f"UNREADABLE: {repo}#{pr['number']} {e}", file=sys.stderr)
             rc = 4
+            continue
+        if line is not None:
+            print(line)
     return rc
 
 

@@ -11,9 +11,16 @@ verbatim; the header is the parameter list.
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import json
+import os
+import re
 import shutil
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -500,3 +507,85 @@ async def test_the_view(rig, declaration, rides, expected_models, expected_canar
     spelled = f"declared {str(c['declared']).lower()}, max_per_refresh {'null' if c['max_per_refresh'] is None else c['max_per_refresh']}, " \
               f"admitted_this_refresh {c['admitted_this_refresh']}"
     verdicts(models=(_spell(v["models"]), expected_models), canary=(spelled, expected_canary))
+
+
+# ── The launcher (codex) ─────────────────────────────────────────────────────────────────────
+LAUNCHER = HERE.parents[0] / "scripts" / "canary-codex.sh"
+_AGO = {"null": None, "1 w": -7 * 86400, "2 w": -14 * 86400, "later": 3600}
+
+
+def _wall_iso(offset: int | None) -> str | None:
+    if offset is None:
+        return None
+    return datetime.datetime.fromtimestamp(time.time() + offset, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _launcher_view(models: str, canary: str) -> dict:
+    """The page's cells → the view the fake server hands the launcher (the schema's model rows, the canary block)."""
+    rows = []
+    for cell in models.split(", "):
+        mid, vis, state, retry, tried = (x.strip() for x in cell.split(" · "))
+        rows.append({"id": mid, "visibility": vis, "minimal_client_version": "0.144.0", "state": state, "class": None,
+                     "retry_at": _wall_iso(_AGO[retry]), "last_tried_at": _wall_iso(_AGO[tried])})
+    declared, cap, admitted = (x.strip() for x in canary.split(" / "))
+    return {"models": rows, "source": {}, "canary": {"declared": declared == "true", "max_per_refresh": None if cap == "null" else int(cap),
+                                                      "admitted_this_refresh": int(admitted)}}
+
+
+LAUNCHER_ROWS = [
+    pytest.param("gpt-6-sol · list · candidate · null · null, gpt-6.3-astra · list · eligible · null · null, gpt-6.2-astra · list · candidate · null · null, "
+                 "gpt-6.2-sol · list · candidate · null · null, gpt-5.6-luna · list · candidate · null · null",
+                 "true / 3 / 0", "gpt-6.2-astra, gpt-6.2-sol, gpt-6-sol", 0, id="ids never tried are ridden newest first, up to the cap ⚖"),
+    pytest.param("gpt-6.2-astra · list · candidate · null · 1 w, gpt-6.2-sol · list · candidate · null · 1 w, gpt-6-sol · list · candidate · null · 1 w, "
+                 "gpt-6-luna · list · candidate · null · null, gpt-5.6-luna · list · candidate · null · null",
+                 "true / 3 / 0", "gpt-6-luna, gpt-5.6-luna, gpt-6.2-astra", 0, id="an id that failed before waits behind the ones never tried ⚖"),
+    pytest.param("gpt-6.2-astra · list · candidate · null · 1 w, gpt-6-sol · list · candidate · null · 2 w",
+                 "true / 3 / 0", "gpt-6-sol, gpt-6.2-astra", 0, id="among tried ids the one tried longest ago is first ⚖"),
+    pytest.param("gpt-6.9-sol · list · candidate · null · null, gpt-6.10-sol · list · candidate · null · null",
+                 "true / 3 / 0", "gpt-6.10-sol, gpt-6.9-sol", 0, id="versions compare by number, not as text"),
+    pytest.param("codex-next · list · candidate · null · null, gpt-6-sol · list · candidate · null · null",
+                 "true / 3 / 0", "gpt-6-sol, codex-next", 0, id="an id with no number comes last ⚖"),
+    pytest.param("gpt-reserve · hide · candidate · null · null, gpt-6-sol · list · candidate · null · null",
+                 "true / 3 / 0", "gpt-6-sol", 0, id="a hidden id is not ridden"),
+    pytest.param("gpt-6-sol · list · excluded · later · 1 w, gpt-6-luna · list · candidate · later · 1 w, gpt-5.6-luna · list · candidate · null · null",
+                 "true / 3 / 0", "gpt-5.6-luna", 0, id="an excluded id and one still backing off are not due"),
+    pytest.param("gpt-6.2-astra · list · candidate · null · null, gpt-6.2-sol · list · candidate · null · null",
+                 "true / 3 / 2", "gpt-6.2-astra", 0, id="what the window already admitted counts"),
+    pytest.param("gpt-6.3-astra · list · eligible · null · null", "true / 3 / 0", "none", 0, id="nothing due: nothing is ridden"),
+    pytest.param("gpt-6-sol · list · candidate · null · null", "false / null / 0", "none", 1, id="no declaration is an error, not an empty week ⚖"),
+    pytest.param("the server answers 503", "—", "none", 1, id="an unreadable view is an error"),
+]
+
+
+@pytest.mark.parametrize(("models", "canary", "expected_walk", "expected_exit"), LAUNCHER_ROWS, ids=[p.id for p in LAUNCHER_ROWS])
+def test_the_launcher(models, canary, expected_walk, expected_exit):
+    world("policy-codex", note="no gateway: a fake HTTP server hands scripts/canary-codex.sh the row's own view; stdin /dev/null; --dry-run")
+    row(models=models, canary=canary, expected_walk=expected_walk, expected_exit=expected_exit)
+    unreadable = models.startswith("the server answers")
+    body = b"" if unreadable else json.dumps(_launcher_view(models, canary)).encode()
+    seen: list[str] = []
+
+    class View(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(503 if unreadable else 200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), View)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with when("bash scripts/canary-codex.sh --dry-run < /dev/null, AGENT_GATEWAY_URL = the fake serving the view"):
+            r = subprocess.run(["bash", str(LAUNCHER), "--dry-run"], env={**os.environ, "AGENT_GATEWAY_URL": f"http://127.0.0.1:{srv.server_port}"},
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+            attach_json("the launcher's output", {"exit": r.returncode, "stdout": r.stdout, "stderr": r.stderr, "requests": seen})
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    walk = re.findall(r"^== canary \d+/\d+: (\S+)$", r.stdout, re.M)
+    verdicts(walk=(", ".join(walk) or "none", expected_walk), exit=(r.returncode, expected_exit))

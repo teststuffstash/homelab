@@ -30,7 +30,7 @@ run's window starts at the same checkpoint and is longer.
 
 `_retro/<series>/checkpoint.json` — `{until, covered_at, bundle_id, run_id, report_pr}`. Written only
 by `retro_pipeline.py publish`; it never moves backwards and never moves on a refused window. The
-oldest checkpoint across all series is the prune floor of the shared activity state.
+prune floor of the shared activity state is taken from the checkpoints of all series: the earliest `until` and the earliest `covered_at`, each on its own ([RETRO-ACTIVITY-PRUNE](activity.md#retro-activity-prune)).
 
 ## frozen bundle
 
