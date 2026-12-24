@@ -56,6 +56,8 @@ def _normalise(name: str, value: str) -> str | None:
         return value if value in _ENUMS[name] else None
     if name == "context_repo":
         return value if value.startswith("https://") else None
+    if name == "ref":
+        return value if value != "" else None
     return value
 
 

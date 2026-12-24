@@ -128,8 +128,8 @@ def test_the_list_decides() -> None:
     assert one_page([pr(1, "b", MAJOR_LABELS)]) == "1"
     assert one_page([pr(1, "b", MAJOR_LABELS, {"merge_method": "squash"})]) == ""
     assert one_page([pr(1, "b", [{"name": "majority"}, {"name": "Major"}])]) == ""
-    assert one_page([pr(1, "a", MAJOR_LABELS), "x", {"number": 2}, pr(3, "b", [])]) == ""
-    assert one_page([pr(1, "b", []), pr(2, "b", MAJOR_LABELS)]) == ""
+    assert one_page([pr(1, "a", MAJOR_LABELS), "x", {"number": 2}, pr(3, "b", [])]) == "1"
+    assert one_page([pr(1, "b", []), pr(2, "b", MAJOR_LABELS)]) == "1"
     assert one_page([pr(1, "b", MAJOR_LABELS), pr(2, "b", [])]) == "1"
     assert one_page([pr(1, "b", None)]) == "1"
     assert one_page([{"number": 1, "head": {"ref": "b"}, "labels": MAJOR_LABELS}]) == "1"
@@ -298,3 +298,16 @@ def test_the_ride_arming() -> None:
         assert no_arm == "1"
         assert lines == arm_lines(ref, declared, recipe, flag, 7)
         assert calls == []
+
+
+def test_the_pages_table_has_9_rows_and_their_cases() -> None:
+    import test_arm_pages_cases
+
+    rows = table_under("The pages of a fix round's list", page=DISPATCH)
+    ids = [r.id for r in rows]
+    assert len(rows) == 9 and len(set(ids)) == 9
+    marks = test_arm_pages_cases.test_the_pages_of_a_fix_rounds_list.pytestmark[0]
+    params = marks.args[1]
+    assert [p.id for p in params] == ids == test_arm_pages_cases.CASE_IDS
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert {r["world"] for r in rows} == {"launcher-vars"}
