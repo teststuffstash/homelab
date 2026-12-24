@@ -14,4 +14,6 @@ harness-unrunnable       |       |       | AGENT_GATEWAY=sessions               
 dispatch-codex           |       |       | AGENT_GATEWAY=sessions                | dispatch-codex         |
 codex-unusable           |       |       | AGENT_GATEWAY=sessions                | codex-unusable         |
 dispatch-oracle          |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
+dispatch-circles        |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
+dispatch-sleep          |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
 held                     |       |       | AGENT_GATEWAY=sessions                | held                   |

@@ -157,7 +157,7 @@ MAP=(
   "touches-check-test:^agents/"
   "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
-  "agents-registration-lint:^(agents/|tofu/github/)"
+  "agents-registration-lint:^(agents/|tofu/github/|scripts/agents-registration-lint|argocd/resources/agent-gateway/git-broker-rbac)"
   "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"
   "prompt-transport-lint:^(agents/|argocd/|scripts/)"
   "py-compile-lint:\.py$"
@@ -175,6 +175,8 @@ MAP=(
   "devbox-update-test:^scripts/devbox-update|^scripts/lock-cache-check|^scripts/fixtures/devbox-update/"
   # the self-test's only inputs are scripts/governance-lint.sh + scripts/governance-lint-test.sh (FU-296)
   "governance-lint-test:^scripts/governance-lint"
+  # the lint, its test, and the member table the lint reads (ADR-178)
+  "old-launcher-lint-test:^(scripts/old-launcher-lint|islands/launch/README\.md$)"
   # the keep-set's selection rule; its only input is the script itself (FU-274)
   "registry-keep-set-test:^scripts/registry-keep-set"
   # who may push where on the first-party registry: the deployed nginx config in a real nginx (from

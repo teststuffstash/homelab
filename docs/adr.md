@@ -3387,3 +3387,22 @@ reviews, a ride and two PR reviews.
 **Consequences:** fewer, larger PRs and fewer review passes per line. The specs reviewer's pack
 grows (watch `SpecsReviewPartialRead`). A ride that runs out of budget leaves a resumable branch,
 as today.
+
+### ADR-178 — The old launcher takes only changes that cannot wait, and each carries the launch island's page (2026-12-23)
+**Status:** Accepted (operator, 2026-12-23).
+**Decision:** a change to a file the [launch island](../islands/launch/README.md) replaces (§What this
+replaces is the list) needs a reason on the record: an outage, the old proxy's retirement, a
+switch-over step, or an operator ruling, each with its issue. The same change updates the page under
+`islands/launch/specs/` that holds the behaviour, or says why no page does. Anything else is work for
+the island. `scripts/old-launcher-lint.sh` enforces both in `ci` (the pull request description) and in
+`githooks/pre-push` (the commit messages), and `scripts/pr-open-check` tells a worker before its PR opens; [island intake](intake/agent-loop.md) forwards an item with
+no reason; the code reviewer checks that the reason is true.
+**Considered:** an intake rule alone (rejected: 10 of the 15 commits to these files between 2026-12-09
+and 2026-12-23 came from seat sessions, which intake mostly never sees); a full freeze (rejected: the old
+launcher runs every ride until the switch-overs); a second list of files in the lint (rejected: it
+would outlive the switch-overs).
+**Why:** the same behaviour was being built twice. #5099 and #5107 changed the old launcher and left the
+island's pages stating the old rule, which a build from those pages would have brought back.
+**Consequences:** a known fault that can wait stays until the island takes that part over. A fix that edits a page gets a
+specs review, and can conflict with a launch Goal's branch on that page. A member that retires leaves the
+table, and the check with it.

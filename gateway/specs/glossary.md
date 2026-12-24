@@ -231,7 +231,7 @@ model: it twins nothing.
 
 ## canary
 
-Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
+Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`; on codex a `clean` counts only when the ride's last request, as the gateway recorded it, completed, and on both rails a 429 can leave no verdict. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
 platform's unqualified **canary** ([`docs/glossary.md`](../../docs/glossary.md)) was first the
 model scout's rail probe of a (model, harness, class) cell; this one adds the provider axis, and since
 the scout's retirement (2026-11-01) it is the platform's only canary.
@@ -361,10 +361,15 @@ reality, unenforced.
 
 The `model` the upstream receives: the [policy](#policy) id with its [rail](#rail) prefix
 removed — `opencode-go/x` → `x` on the Go rail; an openrouter id is already bare; on the
-anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family the
-claude CLI resolves itself) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
+anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family; the session is dispatched on a version of it, [GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
 An absent body `model` is filled with it. Not the policy id (what a [session](#session) pins and
 the dispatch answer names) and not a [twin](#twin) (two policy ids, one model).
+
+## family and version
+
+The *family* is the Claude model the [policy](#policy) names (`claude/opus`); a *version* is one exact release of it
+(`claude-opus-5-6`). A [session](#session) pins the family and is dispatched on a version
+([GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)).
 
 ## pin
 
@@ -398,6 +403,12 @@ Scope says what the next [walk](#walk) excludes for the task: a cell-scoped stri
 struck harness would ride. A strike is **counted** until a `clean` outcome on the same cell, model
 or harness refutes it (it stays as history with `refuted_at` set); a bare 2xx refutes nothing. Not a
 round: a logic failure is the consumer's round counter's, never a class here.
+
+## held version
+
+A [version](#family-and-version) the vendor answered 404, not dispatched until the rail has seen another Claude Code and the refusing one has been silent for `session_ttl_s`, or the refusing one gets a 2xx on it
+([GW-MODEL-REFUSAL](endpoints/catalog-anthropic.md#gw-model-refusal)). Not a [cooldown](#cooldown), which ends at a time
+the vendor names, and not a [strike](#strike), which is one task's.
 
 ## cooldown
 

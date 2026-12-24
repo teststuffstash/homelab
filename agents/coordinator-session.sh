@@ -52,6 +52,7 @@ TICK_PROMPT="You are running IN the coordinator pod: tools (gh/kubectl/python3/j
 RUN_CMD=""; LAUNCH=""; SEED=""; STACK=""; STACK_REPOS=""; MAIN_REPO="homelab"; BASE_REF="master"; MODEL="opus"; PERM_MODE="bypassPermissions"; NO_ATTACH=""; ITEM=""; WIP_LIMIT="1"; JANITOR=""; DETACH=""
 REPO_URL="${REPO_URL:-https://github.com/teststuffstash/homelab.git}"
 ORG="${ORG:-teststuffstash}"   # org the stack repos live under (for `gh repo clone <org>/<repo>`)
+# >>>REPLAY:coordinator-argv>>>
 while [ $# -gt 0 ]; do
   case "$1" in
     --run)             RUN_CMD="$2"; shift 2;;
@@ -75,6 +76,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 2;;
   esac
 done
+# <<<REPLAY:coordinator-argv<<<
 
 # ── LAUNCH mode (homelab#1910): a deterministic launcher call riding an item pod ─────────────────
 # The scan's noop-rerun unit needs the loop pod's identity (SA, gateway token, knob env) for the
@@ -98,6 +100,17 @@ fi
 # OVERRIDE (route skipped). GOAL_MODEL env survives as the explicit escape hatch for
 # goal-decompose items (deleted in the sweep).
 # Override-rule home: docs/spikes/model-routing-history.md §M10.
+# A session the gateway admits asks the route NOTHING (#5043, #4822): the in-pod coord_gw_claude runs
+# on the gateway's own model, and the routed answer would only feed the transition fallback
+# (coord_old_claude, which runs only when the gateway refuses or fails closed) — whose own default,
+# opus (or GOAL_MODEL for goal-decompose), is enough there. "Admitted" is the test the
+# coordinator-gateway-session block makes: a stack in the /sessions set (gw_stack_in_set), headless
+# (--item/--janitor/--run/--run-tick — RUN_CMD is not set yet here for the first two), not --launch.
+# Stacks outside the set, and any --model launch, resolve exactly as before.
+# >>>REPLAY:coordinator-route-skip>>>
+. "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
+GW_SKIP_ROUTE=""
+if gw_stack_in_set "${STACK:-}" && [ -n "${ITEM}${JANITOR}${RUN_CMD}" ] && [ -z "${LAUNCH:-}" ]; then GW_SKIP_ROUTE=1; fi
 RESOLVE_CLASS=""
 if [ -n "$ITEM" ]; then
   # Parse the clause from --item to set the routing class:
@@ -124,6 +137,11 @@ fi
 # GOAL_MODEL is handled below, not via resolve-model's --model/AGENT_MODEL.
 if [ -n "$LAUNCH" ]; then
   RESOLVED=""   # no LLM in a launch pod — the worker launcher routes its own ride
+elif [ -n "${GW_SKIP_ROUTE}" ] && [ -z "${MODEL_SET_EXPLICIT:-}" ]; then
+  # Gateway-admitted, no --model: no /route. MODEL stays the script default (opus); GOAL_MODEL's
+  # goal-decompose default is what --fallback handed resolve-model.sh before.
+  RESOLVED=""
+  [ "$RESOLVE_CLASS" = "goal-decompose" ] && MODEL="${GOAL_MODEL:-opus}"
 elif [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
   # Explicit operator --model: override wins over the route (ADR-096 override rule).
   # resolve-model.sh checks --model / AGENT_MODEL first and exits before calling /route.
@@ -135,6 +153,7 @@ else
   [ "$RESOLVE_CLASS" = "goal-decompose" ] && _fb="${GOAL_MODEL:-opus}"
   RESOLVED="$(bash "${HERE}/resolve-model.sh" --role coordinator --class "${RESOLVE_CLASS:-dispatch}" --fallback "$_fb" 2>/dev/null)" || RESOLVED=""
 fi
+# <<<REPLAY:coordinator-route-skip<<<
 # >>>REPLAY:coordinator-adopt-model>>>
 if [ -n "$RESOLVED" ]; then
   echo "→ coordinator model: role=coordinator class=${RESOLVE_CLASS:-dispatch} → ${RESOLVED}" >&2
@@ -231,11 +250,11 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # homelab#617: split assignment from export so the curl status reaches the || guard. If `export`
   # masks the curl's exit (the old form), a blind coordinator starts. The assignment propagates
   # the failure, triggering the abort.
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\")\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\" || { _brc=\$?; curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\" && echo \"loop-git-token: git broker failed (curl exit \$_brc) — old proxy served\" >&2; })\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
   # homelab#1095/ADR-119: the issues-only homelab INTAKE token (dedup-and-extend on the platform
   # repo). NON-FATAL by design — absent/refused degrades to the old create-only behavior, never a
   # new hard dependency (the #1136 clone-token precedent).
-  LOOP_FETCH="${LOOP_FETCH}GH_TOKEN_INTAKE=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\")\" || { echo 'WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)'; GH_TOKEN_INTAKE=\"\"; }; export GH_TOKEN_INTAKE; "
+  LOOP_FETCH="${LOOP_FETCH}GH_TOKEN_INTAKE=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\" || { _brc=\$?; curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\" && echo \"loop-git-token: git broker failed (curl exit \$_brc) — old proxy served\" >&2; })\" || { echo 'WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)'; GH_TOKEN_INTAKE=\"\"; }; export GH_TOKEN_INTAKE; "
   # <<<REPLAY:loop-fetch-guard<<<
 else
   LOOP_FETCH=""
