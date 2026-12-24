@@ -69,7 +69,7 @@ and no `task/*` label, two collaborator comments.
 | Q3 | ① with an outsider's `ARBITRATE` comment on #2588 | `issue.md` ends with the `1 comment(s) by non-collaborators withheld` line; the comment text appears in no bundle file |
 | Q4 | ① with the pod ending `harness-death` (stats), salvage none | outcome `{class: harness-death}`; the launcher re-enters with `AGENT_GATEWAY_ATTEMPT=2`, same round, and the re-entered launcher sends `attempt: 2` |
 | Q5 | ① with the gateway's answer carrying `session.token` | one DELETE of that session; `dispatch-unusable: a credential in a bound answer …`; no pod; exit 1 |
-| Q6 | ① for an `idp` repo (stack `idp`) | one `WARN gateway(sessions): … IGNORED for stack 'idp'` line; the old path runs ([LAUNCH-ADMIT-NO-MODEL](../admission.md#launch-admit-no-model) ⚑ gap) |
+| Q6 | ① for a repo of a stack outside the `/sessions` set (a made-up stack `example`; no real stack is outside it) | one `WARN gateway(sessions): … IGNORED for stack 'example'` line; the old path runs ([LAUNCH-ADMIT-NO-MODEL](../admission.md#launch-admit-no-model) ⚑ gap) |
 
 ## What this use case does not cover (so nobody infers it)
 

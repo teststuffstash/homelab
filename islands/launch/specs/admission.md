@@ -216,7 +216,7 @@ task, round}` (→ `<base>` when the request goes to a base other than the defau
 | description | world | knobs | reply | request? | harness? | model? | rc? |
 |---|---|---|---|---|---|---|---|
 | off | launcher-vars | `AGENT_GATEWAY` unset | — | no request | opencode (old path) | `openrouter/deepseek/deepseek-v4-flash` | — |
-| other-stack | stack-other | `AGENT_GATEWAY=sessions`, stack `idp`, outside the `/sessions` set | — | no request (WARN) | opencode (old path) | `openrouter/deepseek/deepseek-v4-flash` | — |
+| other-stack | stack-other | `AGENT_GATEWAY=sessions`, a made-up stack `example`, outside the `/sessions` set | — | no request (WARN) | opencode (old path) | `openrouter/deepseek/deepseek-v4-flash` | — |
 | model-refused | stack-platform | `--model opencode-go/deepseek-v4-flash` | — | no request | — | — | 2 |
 | round-refused | stack-platform | `--round r2` | — | no request | — | — | 2 |
 | attempt-refused | stack-platform | `AGENT_GATEWAY_ATTEMPT=0` | — | no request | — | — | 2 |
