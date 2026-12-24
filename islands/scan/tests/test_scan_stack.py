@@ -1,10 +1,13 @@
-"""SCAN-LANE-WALK, the stack's run (specs/scan-decision.md §What does one run of a stack start?).
+"""SCAN-LANE-WALK, the stack's run and its pod stage (specs/scan-decision.md §What does one run of a stack start? and the two tables after it).
 
 One case per row; the description cell is the case id verbatim, every other header cell a parameter (tests/page.py).
 The run is `python -m scan_island.scan.stack --spawn` in a copy of the checkout in which every process it starts is a
 stand-in at its own path (the collapse, the fast path, the facts, the pass and the launch as modules; the dead-ride record
 and the old script as `agents/` scripts), recording its arguments and exiting as the row says. The claims read is a
 stand-in `kubectl` named by `KUBECTL`, the default branch read a stand-in `gh` first on PATH. No case reaches GitHub or the cluster.
+
+A pod stage case calls `python -m scan_island.scan.pods` itself, with a stand-in `kubectl` that answers the lists from constructed pods
+and records every call.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import allure
@@ -34,8 +38,8 @@ import sys
 
 def go(who, args):
     spec = json.loads(open(os.environ["STANDIN_SPEC"], encoding="utf-8").read())
-    stdin = "" if who in ("collapse", "fast", "old", "dead", "strike", "unlatch") else sys.stdin.read()
-    key = who if who in ("collapse", "fast", "old") else f"{who}:{args[0].split('/')[-1]}"
+    stdin = "" if who in ("collapse", "fast", "old", "dead", "strike", "unlatch", "pods") else sys.stdin.read()
+    key = who if who in ("collapse", "fast", "old", "pods") else f"{who}:{args[0].split('/')[-1]}"
     mine = spec.get(key, {})
     with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"key": key, "args": args, "stdin": stdin, "unit": os.environ.get("SCAN_UNIT")}) + "\\n")
@@ -43,7 +47,7 @@ def go(who, args):
     return mine.get("rc", 0)
 '''
 MODULES = {"collapse": "scan/wake/collapse.py", "fast": "scan/wake/fast_path.py", "facts": "scan/facts.py", "pass": "scan/run.py", "launch": "scan/launch.py",
-           "strike": "scan/fleet/strike.py", "unlatch": "scan/fleet/unlatch.py"}
+           "strike": "scan/fleet/strike.py", "unlatch": "scan/fleet/unlatch.py", "pods": "scan/pods.py"}
 _COPY: list[Path] = []
 
 
@@ -145,6 +149,8 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                 assert c["args"] == want
             if c["key"] == "fast":
                 assert c["args"] == ["teststuffstash", unit]
+            if c["key"] == "pods":
+                assert c["args"] == ["platform-agents", "homelab", "agent-runtime"]
             if c["key"] == "old":
                 assert c["args"] == [] and c["unit"] is None
             if c["key"].startswith("launch:"):
@@ -163,3 +169,103 @@ def test_the_stack_is_named_by_the_environment(tmp_path):
     run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env={**env, "PYTHONPATH": str(ISLAND / "src")},
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     assert run.returncode == 2 and "no stack" in run.stderr
+
+
+POD_ARGS, POD_ROWS = params(TABLES, "Which finished pod does the pod stage delete?")
+FAULT_ARGS, FAULT_ROWS = params(TABLES, "What does the pod stage do when a read or a delete fails?")
+KUBE_STAND = '''"""A stand-in `kubectl` of the pod stage (tests/test_scan_stack.py): NOT a component."""
+import json
+import os
+import sys
+
+spec = json.loads(open(os.environ["STANDIN_SPEC"], encoding="utf-8").read())
+args = sys.argv[1:]
+with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\\n")
+namespace, verb = args[1], args[2]
+if (f"list {namespace}" if verb == "get" else f"delete {args[4]}") in spec["fail"]:
+    sys.exit("refused")
+if verb == "get":
+    print(json.dumps({"items": spec["pods"].get(namespace, [])}))
+else:
+    print(f'pod "{args[4]}" deleted')
+'''
+CONTAINERS = {"ride": "agent", "session": "coordinator"}
+
+
+def ago(cell: str) -> str:
+    number, unit = cell.split()
+    span = timedelta(minutes=int(number)) if unit == "min" else timedelta(hours=int(number))
+    return (datetime.now(UTC) - span).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def a_pod(kind: str, name: str, phase: str, main_ended: str, started: str) -> dict:
+    state = {"running": {}} if main_ended == "not recorded" else {"terminated": {"finishedAt": ago(main_ended)}}
+    labels = {"app": "agent-session", "project": "homelab"} if kind == "ride" else {"app": "agent-coordinator"}
+    return {"metadata": {"name": name, "labels": labels, "creationTimestamp": ago(started)},
+            "status": {"phase": phase, "startTime": ago(started), "containerStatuses": [{"name": CONTAINERS[kind], "state": state}]}}
+
+
+def run_pods(tmp_path: Path, names: list[str], pods: dict, fail: list[str]) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+    spec, log, kube = tmp_path / "spec.json", tmp_path / "log", tmp_path / "kubectl"
+    spec.write_text(json.dumps({"pods": pods, "fail": fail}), "utf-8")
+    (tmp_path / "kube.py").write_text(KUBE_STAND, "utf-8")
+    kube.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{tmp_path / "kube.py"}" "$@"\n', "utf-8")
+    kube.chmod(0o755)
+    env = {**os.environ, "PYTHONPATH": str(ISLAND / "src"), "KUBECTL": str(kube), "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log)}
+    env.pop("KUBE", None)
+    with allure.step(f"When the pod stage runs over {' '.join(names)}"):
+        run = subprocess.run([sys.executable, "-m", "scan_island.scan.pods", "platform-agents", *names], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, cwd=tmp_path, check=False)
+        calls = [json.loads(x) for x in log.read_text("utf-8").splitlines()]
+        allure.attach(run.stdout + run.stderr, "output", allure.attachment_type.TEXT)
+        allure.attach("\n".join(" ".join(c) for c in calls), "kubectl calls", allure.attachment_type.TEXT)
+    return run, calls
+
+
+def the_list(namespace: str) -> list[str]:
+    selector = "app=agent-coordinator" if namespace == "platform-agents" else f"app=agent-session,project={namespace}"
+    return ["-n", namespace, "get", "pods", "-l", selector, "-o", "json"]
+
+
+def the_delete(namespace: str, name: str) -> list[str]:
+    return ["-n", namespace, "delete", "pod", name, "--ignore-not-found", "--wait=false"]
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(POD_ARGS, POD_ROWS)
+def test_which_finished_pod_is_deleted(world, pod, phase, main_container_ended, pod_started, expected_deleted, tmp_path):
+    with allure.step(f"Given {world}: a {pod} pod, phase {phase}, main container ended {main_container_ended}, pod started {pod_started}"):
+        assert world == "none" and expected_deleted in ("yes", "no")
+        namespace = "homelab" if pod == "ride" else "platform-agents"
+        pods = {namespace: [a_pod(pod, "the-pod", phase, main_container_ended, pod_started)]}
+    run, calls = run_pods(tmp_path, ["homelab"], pods, [])
+    with allure.step(f"Then deleted? = {expected_deleted}"):
+        deleted = expected_deleted == "yes"
+        assert calls == [the_list("homelab"), *([the_delete(namespace, "the-pod")] if deleted and pod == "ride" else []),
+                         the_list("platform-agents"), *([the_delete(namespace, "the-pod")] if deleted and pod == "session" else [])]
+        assert run.stdout.splitlines() == ([f"report pod-deleted {namespace}/the-pod"] if deleted else [])
+        assert run.returncode == 0 and run.stderr == "", run.stderr
+
+
+PODS = {"ride-a": "homelab", "ride-b": "agent-runtime", "session-a": "platform-agents"}
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(FAULT_ARGS, FAULT_ROWS)
+def test_a_failed_read_or_delete(world, fault, expected_delete_calls, expected_pod_deleted_lines, expected_warnings, expected_exit, tmp_path):
+    with allure.step(f"Given {world}: three finished pods, fault {fault}"):
+        assert world == "none"
+        pods = {ns: [a_pod("session" if name.startswith("session") else "ride", name, "Succeeded", "48 h", "49 h")] for name, ns in PODS.items()}
+        fail = []
+        if fault != "none":
+            [target] = ticks(fault)
+            fail = [f"list {target}" if fault.startswith("the pod list of ") else f"delete {target}"]
+    run, calls = run_pods(tmp_path, ["homelab", "agent-runtime"], pods, fail)
+    with allure.step(f"Then it deletes {expected_delete_calls}, prints {expected_pod_deleted_lines}, warns {expected_warnings}, exits {expected_exit}"):
+        names = expected_delete_calls.split(", ")
+        assert [c for c in calls if c[2] == "delete"] == [the_delete(PODS[n], n) for n in names]
+        assert [c for c in calls if c[2] == "get"] == [the_list(ns) for ns in PODS.values()]
+        assert run.stdout.splitlines() == [f"report pod-deleted {PODS[n]}/{n}" for n in expected_pod_deleted_lines.split(", ")]
+        assert run.stderr.splitlines() == ([] if expected_warnings == "none" else [f"scan-island: pods: {w}" for w in ticks(expected_warnings)])
+        assert run.returncode == int(expected_exit)
