@@ -37,9 +37,9 @@ def test_the_three_requirements_are_on_the_page_and_in_the_schema() -> None:
         assert f"--8<-- \"{r}.md\"" in text
 
 
-def test_the_shipped_default_is_the_old_admission() -> None:
+def test_the_shipped_default_is_the_islands_admission() -> None:
     text = (ISLAND / "bin" / "member.sh").read_text(encoding="utf-8")
-    assert re.findall(r"(?m)^LAUNCH_ISLAND_FALLBACK_DEFAULT=(.*)$", text) == ["1"]
+    assert re.findall(r"(?m)^LAUNCH_ISLAND_FALLBACK_DEFAULT=(.*)$", text) == ["0"]
 
 
 def test_the_glue_never_ends_or_re_options_its_caller() -> None:

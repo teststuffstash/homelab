@@ -90,8 +90,8 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 
 ## Revert class
 
-**Today:** `bin/member.sh` and the admission under `src/launch/` are read by every bound launch, from the
-launcher pod's fresh `master` checkout (the shadow run; the old answer stands) — a **revert PR**, in
+**Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch, from the
+launcher pod's fresh `master` checkout — a **revert PR** (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in
 force from each pod's next start. Everything else here is read by nothing live.
 
 **The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).

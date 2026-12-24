@@ -61,7 +61,7 @@
     "flag": {
       "type": "object",
       "properties": {
-        "LAUNCH_ISLAND_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/member.sh: LAUNCH_ISLAND_FALLBACK_DEFAULT=1); 0 selects the island's admission for a bound call, any other value the old one", "type": "string"},
+        "LAUNCH_ISLAND_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/member.sh: LAUNCH_ISLAND_FALLBACK_DEFAULT=0); 0 selects the island's admission for a bound call, any other value the old one", "type": "string"},
         "LAUNCH_ISLAND_SHADOW": {"description": "0 turns the shadow comparison off; any other value, or none, leaves it on", "type": "string"},
         "AGENT_GATEWAY_URL": {"type": "string", "default": "http://agent-gateway.agent-egress.svc.cluster.local:8080"},
         "AGENT_GATEWAY_CALLER_TOKEN_FILE": {"description": "read per request, never on argv", "type": "string", "default": "/var/run/secrets/agent-gateway/token"},
