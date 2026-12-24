@@ -1,11 +1,13 @@
 """The fleet clause's release side: a latched issue or pull request is released when its marker's cause closed and its CI is green
 (specs/scan-decision.md §SCAN-CLAUSE-FLEET, `#### When does a fleet latch release?`).
 
-    python -m scan_island.scan.fleet.unlatch <owner/repo> (--prs <file> | --prs-unreadable) [--open-issues <file>]
+    python -m scan_island.scan.fleet.unlatch <owner/repo>
 
-`--prs` and `--open-issues` are the pass's open lists; an item is one carrying `agent/error`. Per item it reads the item's
+The stage makes its own reads: the repository's open pull requests and open issues, each whole; an item is one carrying
+`agent/error`. A list that cannot be read prints one `⏳` line for the list, costs the stage its decisions for that list's items
+(an issue whose release needs the pull request list is held) and not the run: the exit is 0. Per item it reads the item's
 comments (a pull request's own CI with them), then the marker's cause. Only the marker `fleet-fault cause=<repo>#<n>` of the
-newest `AGENT_ERROR:` comment counts: an item without one is held (a human latched it). An unreadable view, cause, PR list or
+newest `AGENT_ERROR:` comment counts: an item without one is held (a human latched it). An unreadable view, cause or
 CI state prints one `⏳` line and writes nothing. A release removes the label and comments, both over REST. Prints one line per
 decision with a write or a hold that is not a plain hold.
 """
@@ -16,7 +18,6 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path
 
 from ... import gh
 
@@ -46,11 +47,21 @@ def _references(pr: dict, n: int) -> bool:
                 or re.search(rf"(?i)(^|[^a-z])(implements|closes|closed|fixes|fixed|resolves|resolved)[ \t]+#{n}([^0-9]|$)", pr.get("body") or ""))
 
 
-def run(slug: str, prs: list[dict] | None, issues: list[dict]) -> list[str]:
+WHOLE = "100000"  # `--limit`: every open item, never a newest page
+
+
+def run(slug: str) -> list[str]:
     repo = slug.partition("/")[2]
+    prs = _read("pr", "list", "--repo", slug, "--state", "open", "--limit", WHOLE, "--json", "number,labels,headRefName,body")
+    issues = _read("issue", "list", "--repo", slug, "--state", "open", "--limit", WHOLE, "--json", "number,labels")
+    lines = []
+    if prs is None:
+        lines.append(f"[{repo}] ⏳ fleet-fault un-latch probe HOLD — the open pull request list could not be read (rule #6). No label write for pull requests or issues; next tick.")
+    if issues is None:
+        lines.append(f"[{repo}] ⏳ fleet-fault un-latch probe HOLD — the open issue list could not be read (rule #6). No label write for issues; next tick.")
+    issues = issues or []
     items = [("pr", p["number"]) for p in prs or [] if "agent/error" in {x["name"] for x in p["labels"]}]
     items += [("issue", i["number"]) for i in issues if "agent/error" in {x["name"] for x in i["labels"]}]
-    lines = []
     for kind, n in items:
         hold = f"[{repo}] ⏳ fleet-fault un-latch probe HOLD — {kind} #{n}: "
         view = (_read("pr", "view", str(n), "--repo", slug, "--json", "comments,statusCheckRollup") if kind == "pr"
@@ -78,8 +89,7 @@ def run(slug: str, prs: list[dict] | None, issues: list[dict]) -> list[str]:
         else:
             ref = next((p for p in prs or [] if _references(p, n)), None)
             if ref is None:
-                if prs is None:
-                    lines.append(hold + "open-PR list unreadable, CI leg unverifiable (rule #6). No label write; next tick.")
+                if prs is None:  # the list's one line is printed above
                     continue
                 vacuous, red = True, 0
             else:
@@ -106,14 +116,8 @@ def run(slug: str, prs: list[dict] | None, issues: list[dict]) -> list[str]:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.fleet.unlatch")
     ap.add_argument("repo")
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--prs")
-    src.add_argument("--prs-unreadable", action="store_true")
-    ap.add_argument("--open-issues")
     args = ap.parse_args(argv)
-    prs = None if args.prs_unreadable else json.loads(Path(args.prs).read_text("utf-8"))
-    issues = json.loads(Path(args.open_issues).read_text("utf-8")) if args.open_issues else []
-    for line in run(args.repo, prs, issues):
+    for line in run(args.repo):
         print(line)
     return 0
 
