@@ -11,6 +11,7 @@ GAA_DIR="$(mktemp -d)"
 GAA_RC=$?
 if [ "$GAA_RC" -ne 0 ]; then exit "$GAA_RC"; fi
 if [ -f "$GAA_DIR/subject" ]; then
+  # shellcheck disable=SC2034  # read by the fixture's post.sh, spliced after this block
   GOAL_PARENT="$(cat "$GAA_DIR/subject")"
   GOAL_CARD="$(cat "$GAA_DIR/card"; printf x)"
   GOAL_CARD="${GOAL_CARD%x}"
