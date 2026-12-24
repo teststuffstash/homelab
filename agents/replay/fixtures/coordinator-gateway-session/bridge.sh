@@ -1,6 +1,6 @@
 # ── bridge ── the launcher variables the block reads, pinned to one platform item dispatch; a row's
 # vars.sh moves what its condition needs. The manifest env the pod would carry (the old-proxy ref
-# rail, MODEL = the scan's --model) is exported, as the pod has it.
+# rail, MODEL = the scan's --model) is exported, as the pod has it: no case may run claude on it.
 set -u
 STACK="platform"; LAUNCH=""; RESOLVE_CLASS=""
 RUN_CMD="Reconcile EXACTLY ONE work unit"
