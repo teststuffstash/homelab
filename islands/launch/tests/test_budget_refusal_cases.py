@@ -1,4 +1,4 @@
-"""The 5 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases (homelab#4055): one per row of "The refusal comment".
+"""The 6 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases (homelab#4055): one per row of "The refusal comment".
 
 id = the row's description cell; `existing` and `action?` are read from the page at collection.
 """
@@ -26,8 +26,10 @@ LISTS = {
     "a legacy AGENT_BUDGET_REFUSED: comment without the marker, an older body": [
         (20, "AGENT_BUDGET_REFUSED: goal #278 — $2.0 over Budget: $1")],
     "the same body": [(30, BODY), (31, "Looks good to me.")],
+    "an older body, and a later refusal comment": [
+        (40, OLD), (41, "<!-- agent-budget-refusal -->\nAGENT_BUDGET_REFUSED: a later one")],
 }
-PATCHED = {"interleaved": 10, "legacy": 20}
+PATCHED = {"interleaved": 10, "legacy": 20, "two-refusals": 40}
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-PREFLIGHT-GOAL-BUDGET"), id=i) for i in CASES])

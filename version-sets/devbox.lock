@@ -2,40 +2,13 @@
   "lockfile_version": "1",
   "packages": {
     "claude-code@latest": {
-      "last_modified": "2026-12-17T07:46:21Z",
-      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#claude-code",
-      "source": "devbox-search",
-      "version": "2.1.347",
+      "last_modified": "2026-12-24T02:07:36Z",
+      "resolved": "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-x64/claude",
+      "source": "anthropic-releases",
+      "version": "2.1.358",
       "systems": {
-        "aarch64-darwin": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/sp88pvyd6hgzas8ch0xmx9iv1q7v8vkf-claude-code-2.1.347",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/sp88pvyd6hgzas8ch0xmx9iv1q7v8vkf-claude-code-2.1.347"
-        },
-        "aarch64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/kjvrw6rr3fk8iz1dk3vdkcz5rn2x1lj2-claude-code-2.1.347",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/kjvrw6rr3fk8iz1dk3vdkcz5rn2x1lj2-claude-code-2.1.347"
-        },
         "x86_64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/p7dqdxyid6r7q0vhh42bz2sgvabcfc6d-claude-code-2.1.347",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/p7dqdxyid6r7q0vhh42bz2sgvabcfc6d-claude-code-2.1.347"
+          "sha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
         }
       }
     },
