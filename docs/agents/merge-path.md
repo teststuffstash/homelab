@@ -383,8 +383,8 @@ Levers that shrink L before it ever hurts (see [`../renovate.md`](../renovate.md
   `.github/renovate-global.json` (`groupName` `github-actions` / `github-actions (major)`) ride
   `behind-base-branch` instead: Renovate rebases those itself and re-extracts master on every
   rebase (a call site added on master after the PR opened gets bumped — the agent-coordinator#14
-  defect), and `agents/update-pr-branch.sh` + the FU-124 nudge in `agents/coordinator-scan.sh`
-  skip them while untouched — an updater push would mark the PR edited and Renovate would stop
+  defect), and `agents/update-pr-branch.sh` (the only mover of a BEHIND PR since the scan's nudge was retired, #5100)
+  skips them while untouched — an updater push would mark the PR edited and Renovate would stop
   maintaining it (ADR-141, minted in homelab PR#2003 — GitHub Actions majors merge on their own;
   this carve-out is one of its consequences).
 - **Dep-bump review** — decided: split by class (FU-046), see §Decisions below.
