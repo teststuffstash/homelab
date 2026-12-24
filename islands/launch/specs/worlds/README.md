@@ -68,6 +68,7 @@ A world is recorded by [`scripts/record_gh_world.py`](../../scripts/record_gh_wo
 | `gw-dispatch-unbound` | 200 `dispatch` with `session.token` and an `env` map (the unbound lane's shape) |
 | `gw-defer` | 200 `defer` with a `reason` and `retry_after_s` |
 | `gw-error` | a non-200 (503 `tokenreview-transient`, or the status and error code a row states, in the same envelope), or no answer (unreachable); it also stands for a report that is not accepted |
+| `gw-list` | 200 with `sessions`: one whole session row (`GET /sessions?task=`), active and bound — the list a late report reads ([LAUNCH-OUTCOME-GATEWAY](../outcome.md#launch-outcome-gateway)) |
 | `gw-outcome-strike` | `POST /sessions/{id}/outcome` answers 200, a counted strike (the file holds `harness-death`, scope `model`; a row that reports another class reads the same answer with that class and its supplier scope) |
 | `gw-outcome-uncounted` | 200, the outcome stored and `strike: null`, as after a relayed 429 |
 | `gw-outcome-clean` | 200, class `clean`, `strike: null` |
@@ -75,5 +76,5 @@ A world is recorded by [`scripts/record_gh_world.py`](../../scripts/record_gh_wo
 The seam's answers are hand-written, not recorded from a live gateway, and each file's `body` is
 validated in the gate against the supplier's schema
 ([`sessions.schema.json`](../../../../gateway/specs/endpoints/sessions.schema.json)): `post.dispatch_bound`,
-`post.dispatch`, `post.defer`, `outcome.output`, and the error envelope of `errors.tokenreview-transient`. Requests will be
+`post.dispatch`, `post.defer`, `list.output`, `outcome.output`, and the error envelope of `errors.tokenreview-transient`. Requests will be
 validated by the cases #3484 builds.

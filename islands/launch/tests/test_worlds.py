@@ -17,6 +17,7 @@ IDS = [
     "gw-dispatch-bound",
     "gw-dispatch-unbound",
     "gw-error",
+    "gw-list",
     "gw-outcome-clean",
     "gw-outcome-strike",
     "gw-outcome-uncounted",
@@ -24,7 +25,7 @@ IDS = [
 PLACEHOLDER_TOKEN = "gws_" + "A" * 32
 
 
-def test_the_seven_worlds_exist() -> None:
+def test_the_eight_worlds_exist() -> None:
     assert world_ids() == IDS
 
 
@@ -50,6 +51,7 @@ def test_validation_bites_when_a_required_property_is_removed(world_id) -> None:
         "gw-dispatch-unbound": "env",
         "gw-defer": "reason",
         "gw-error": "error",
+        "gw-list": "sessions",
         "gw-outcome-strike": "strike",
         "gw-outcome-uncounted": "outcome",
         "gw-outcome-clean": "outcome",
