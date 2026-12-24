@@ -26,6 +26,8 @@ when none is passed. Only `issue-*` and `pr-*` are **tasked** — the doorbell a
 same-round re-admission apply to tasked rides only; a strike applies to a tasked ride and to an
 entry canary, whose key is its own, `canary-<cell>`.
 
+**Entry canary**: a ride launched with `AGENT_GATEWAY_CANARY` to test one cell of the gateway; untasked, keyed `canary-<cell>`.
+
 ## round
 
 The logic-attempt counter on a task (`--round`): a `CHANGES_REQUESTED` review or CI red on the
