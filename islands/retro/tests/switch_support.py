@@ -22,6 +22,7 @@ from conftest import ISLAND, REPO
 
 PAGE = ISLAND / "specs" / "switch-over.md"
 ENTRY = ISLAND / "bin" / "pipeline.sh"
+BIN = ISLAND / "bin"
 BASH = shutil.which("bash") or "/bin/bash"
 PYTHON3 = shutil.which("python3") or "/usr/bin/python3"
 SCRUB = ("AGENT_PUSHGATEWAY_URL", "RETRO_ISLAND_FALLBACK", "RETRO_ISLAND_PUSHGATEWAY_DEFAULT", "RETRO_ISLAND_POD_NAMESPACE_FILE",
@@ -121,6 +122,33 @@ def run_entry(tmp: Path, args: list[str], *, flag: str | None = None, python_exi
         env["PATH"] = f"{wrap}:{env.get('PATH', '')}"
     work = cwd or tmp
     proc = subprocess.run([BASH, str(ENTRY), *args], env=env, capture_output=True, text=True, cwd=work, check=False, timeout=90)
+    argv = [ln.replace(str(REPO) + "/", "") for ln in log.read_text().splitlines()]
+    return Run(proc.returncode, proc.stdout, proc.stderr, argv)
+
+
+def run_verdict(tmp: Path, command: list[str], *, flag: str | None = None, stub_exit: int | None = None, stdin: str = "",
+                cwd: Path | None = None, path_first: Path | None = None) -> Run:
+    """Run a verdict command of bin/ (`command` = script name + arguments) with the real `bash`.
+    `stub_exit` = stand-ins for `python3` and `bash`, first on PATH, record their arguments and exit with it; None = the real ones.
+    `path_first` = a directory put first on PATH."""
+    env = {k: v for k, v in os.environ.items() if k not in SCRUB}
+    env["TMPDIR"] = str(tmp)
+    if flag is not None:
+        env["RETRO_ISLAND_FALLBACK"] = flag
+    log = tmp / "argv.log"
+    log.write_text("")
+    if stub_exit is not None:
+        path_first = tmp / "wrappers"
+        path_first.mkdir(exist_ok=True)
+        for name in ("python3", "bash"):
+            stub = path_first / name
+            stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit {stub_exit}\n')
+            stub.chmod(0o755)
+    if path_first is not None:
+        env["PATH"] = f"{path_first}:{env.get('PATH', '')}"
+    script, *args = command
+    proc = subprocess.run([BASH, str(BIN / script), *args], env=env, input=stdin, capture_output=True, text=True, cwd=cwd or tmp,
+                          check=False, timeout=90)
     argv = [ln.replace(str(REPO) + "/", "") for ln in log.read_text().splitlines()]
     return Run(proc.returncode, proc.stdout, proc.stderr, argv)
 

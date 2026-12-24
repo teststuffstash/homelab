@@ -1,15 +1,16 @@
 """Command-line shim from the `goal-budget-gate` replay clause to `goal_step.goal_step`.
 
-  <slug> <issue> <goal> <cap> <ledger> <parser>
-      the dispatched issue is `<slug>#<issue>`; <goal> is the bridge's GOAL_PARENT; <cap> is what the bridge's
-      `gb_cap` printed (the cap of every child); <ledger> is what its `gb_ledger` printed (lines
+  <slug> <issue> <goal> <ledger> <parser>
+      the dispatched issue is `<slug>#<issue>`; <goal> is the bridge's GOAL_PARENT; <ledger> is what its `gb_ledger` printed (lines
       `<project> <issue> <usd>`); <parser> is the path of `agents/issue_body.py`, called in place.
 
 The reads are the old launcher's calls, made through the `gh` on PATH (the harness's stub):
   the parent read         `gh issue view <goal> --repo <slug> --json body,labels`, handed on once as the parent
                           whose number is <goal>; a second parent read fails
   a sub-issue read        `gh api repos/<owner>/<repo>/issues/<k>/sub_issues`, no `Link` header, each item's
-                          `state` in lower case; a call that fails is a read that fails
+                          `state` in lower case and its `body` replaced by one of 2 000 characters, the size
+                          the estimate reserves what the bridge's `gb_cap` prints for; a call that fails is a
+                          read that fails
   the ledger              each line is the entry of `<org>/<project>#<issue>`; `0.0000` is a subscription ride's
                           entry; no output is a read that fails
   the comments            list, create and patch as the `goal-budget-refusal` adapter makes them
@@ -28,6 +29,8 @@ from decimal import Decimal
 from launch.goal_children import LedgerEntry
 from launch.goal_step import Reads, Writes, goal_step
 
+BODY = "x" * 2000
+
 
 def _gh(*args: str) -> str:
     done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
@@ -37,7 +40,7 @@ def _gh(*args: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    slug, issue, goal, cap, ledger_text, parser = argv
+    slug, issue, goal, ledger_text, parser = argv
     org = slug.split("/")[0]
     parent_asked: list[str] = []
 
@@ -54,6 +57,7 @@ def main(argv: list[str]) -> int:
         items = json.loads(_gh("api", f"repos/{m[1]}/issues/{m[2]}/sub_issues"))
         for item in items:
             item["state"] = str(item["state"]).lower()
+            item["body"] = BODY
         return items, None
 
     def read_ledger(keys: tuple[str, ...]) -> dict[str, LedgerEntry]:
@@ -82,7 +86,7 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(p.stderr)
         return p.returncode, p.stdout, ""
 
-    answer = goal_step(slug, int(issue), Decimal(cap),
+    answer = goal_step(slug, int(issue),
                        Reads(read_parent, read_sub_issues, read_ledger, list_comments),
                        Writes(create, patch), parse)
     if answer.line:

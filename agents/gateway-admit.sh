@@ -266,13 +266,19 @@ _gw_admit_old() {
   GW_MODEL="$(jq -r '.model // ""' "$resp")"
   [ -n "$GW_MODEL" ] || bad="${bad:+$bad, }model"
   # The harness invocation's model: the policy id with its rail prefix removed (GW-MODEL-RESOLVE's
-  # strip). The env carries the same values; for a bound session the launcher cannot read them.
+  # strip). For an unbound claude dispatch the exact env ANTHROPIC_MODEL replaces it (below); a bound session cannot be read by the launcher.
   case "$GW_RAIL" in
     anthropic) GW_WIRE_MODEL="${GW_MODEL#claude/}";;
     opencode)  GW_WIRE_MODEL="${GW_MODEL#opencode-go/}";;
     codex)     GW_WIRE_MODEL="${GW_MODEL#codex/}";;
     *)         GW_WIRE_MODEL="$GW_MODEL";;
   esac
+  # An UNBOUND claude dispatch: the exact id the gateway wrote into the env (e.g. claude-opus-5-6),
+  # not the stripped policy id (#5045). A bound answer carries no env — the pod reads it in-pod.
+  if [ -z "$bind" ] && [ -z "$bad" ] && [ "$GW_RAIL" = "anthropic" ] && [ "$GW_HARNESS" = "claude" ]; then
+    _gw_am="$(jq -r '.env.ANTHROPIC_MODEL // ""' "$resp" 2>/dev/null || true)"
+    [ -z "$_gw_am" ] || GW_WIRE_MODEL="$_gw_am"
+  fi
   # The harness must be one the caller runs, and its model key must be in the env (GW-SESSIONS-ENV).
   local need=""
   case "$GW_HARNESS" in
@@ -310,7 +316,7 @@ _gw_admit_old() {
 # (operator ruling 2026-12-21: every stack moves, oracle first). Every launcher gate and every
 # manifest that decides the gateway path reads this set through gw_stack_in_set; none restates a
 # stack name. Adding a stack to the rollout is a one-word change here.
-GW_SESSIONS_STACKS="platform oracle circles sleep"
+GW_SESSIONS_STACKS="platform oracle circles sleep idp"
 
 # gw_stack_in_set <stack> — rc 0 when the stack rides /sessions; an empty/unresolved stack is out.
 gw_stack_in_set() {

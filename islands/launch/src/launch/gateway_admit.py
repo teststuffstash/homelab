@@ -268,13 +268,16 @@ class GatewayAdmit:
         model = answer["model"]
         prefix = RAIL_PREFIX.get(answer.get("rail"), "")
         keys = list(answer["env_keys"]) if "bind" in a else list(answer["env"])
+        wire = model[len(prefix):] if prefix and model.startswith(prefix) else model
+        if "bind" not in a and answer.get("rail") == "anthropic" and answer["harness"] == "claude":
+            wire = answer["env"].get("ANTHROPIC_MODEL") or wire  # the exact id the gateway wrote (#5045)
         context = answer.get("context_tokens")
         out = {
             "GW_SESSION_ID": session_id,
             "GW_RAIL": str(answer.get("rail", "")),
             "GW_HARNESS": answer["harness"],
             "GW_MODEL": model,
-            "GW_WIRE_MODEL": model[len(prefix):] if prefix and model.startswith(prefix) else model,
+            "GW_WIRE_MODEL": wire,
             "GW_CONTEXT_TOKENS": "" if context is None else str(context),
             "GW_EXPIRES_AT": str(session.get("expires_at", "")),
             "GW_ENV_KEYS": ",".join(keys),
