@@ -94,7 +94,7 @@ Legend: …
 ## Index
 
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
-spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
+spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [preflight-run.md](preflight-run.md) (the process that runs them) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
 launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [context.md](context.md) (what
 the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
@@ -109,6 +109,7 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) | dispatch | the goal-ancestor walk and the `Budget:` gate; one refusal comment, edited in place |
 | [LAUNCH-PREFLIGHT-LEDGER](ledger.md#launch-preflight-ledger) | ledger | what the spend ledger holds for a goal's descendants, and when its read fails |
 | [LAUNCH-PREFLIGHT-ORDER](preflight.md#launch-preflight-order) | pre-flight | the guards in a row: their order, which dispatch meets which, one answer |
+| [LAUNCH-PREFLIGHT-RUN](preflight-run.md#launch-preflight-run) | pre-flight run | one process runs a dispatch's pre-flight from the launcher's argv, making its own reads and keeping the goal's refusal comment |
 | [LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe) | dispatch | `task/<class>` selects the recipe; the recipe must parse; the card is spliced at its marker |
 | [LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper) | admission | `gw_admit` / `gw_admit_lane`: the return-code vocabulary and the `GW_*` outputs |
 | [LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound) | admission | a bound dispatch is checked before use; an unusable one is released, never dispatched |

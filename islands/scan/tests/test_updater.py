@@ -350,6 +350,34 @@ def in_flight(b: Board, cell: str) -> None:
 UNSTRAND_PR = "#120"  # the UNSTRAND World line
 
 
+UNSTRAND_CI = re.compile(
+    r"`completed`, `(success|failure)`, started (\d\d):(\d\d)|`in_progress`, started (\d\d):(\d\d); the pass runs at (\d\d):(\d\d) \((\d+) s\)"
+)
+
+
+def unstrand_ci(b: Board, cell: str) -> None:
+    """The UNSTRAND World line's `ci` cell: what the ci read of `#120`'s head answers, on the probe's day; an
+    `in_progress` run's cell also gives the pass's clock (`--now`). `—` leaves the head's check runs as recorded."""
+    if cell == "—":
+        return
+    day = T.replace(minute=0, second=0, microsecond=0)
+    file = check_runs(b.n(UNSTRAND_PR))
+    if cell == "no ci run":
+        _set_runs(b, file, [{**_run("approve / approve", "success", day.replace(hour=11)), "conclusion": "skipped"}])
+    elif cell == "unreadable":
+        b.w.fault(file, "fail")
+    elif m := UNSTRAND_CI.fullmatch(cell):
+        if m[1]:
+            _set_runs(b, file, [_run("ci", m[1], day.replace(hour=int(m[2]), minute=int(m[3])))])
+            return
+        started = day.replace(hour=int(m[4]), minute=int(m[5]))
+        b.now = int(day.replace(hour=int(m[6]), minute=int(m[7])).timestamp())
+        assert int(m[8]) == b.now - int(started.timestamp()), cell
+        _set_runs(b, file, [_run("ci", "in progress", started)])
+    else:
+        raise ValueError(f"ci cell {cell!r}: no decoder")
+
+
 def unstrand_probe(b: Board, cell: str) -> None:
     pr = b.add(UNSTRAND_PR)
     b.armed_behind(pr).set(pr, "reviewDecision", "CHANGES_REQUESTED").set(pr, "baseRefName", "master")
@@ -554,14 +582,16 @@ _LANE = re.compile(r"(\d+)(?: \(the (asked entry|candidate)\))?, plus (?:its ci 
 _NOT_A_LINE = re.compile(r"action\.label\.op|^(POST|DELETE) |^--json ")
 
 
-def _ci_probes(cell: str) -> tuple[int, int, int] | None:
-    """`0, plus the ci read (the candidate)` → (probes, ci reads, base ci reads); None for a cell that is not one."""
+def _ci_probes(cell: str) -> tuple[str, int, int] | None:
+    """`0, plus the ci read (the candidate)` → (the probes part, ci reads, base ci reads); None for a cell that is not one."""
     m = re.fullmatch(
-        r"(\d+), plus the ci read( of both candidates| \(the candidate\))?( and the base ci read| and one base ci read)?(, unreadable)?", cell
+        r"(\d+(?: \(`(?:--json )?commits,reviews`\))?), plus the ci read( of both candidates| \(the candidate\))?"
+        r"( and the base ci read| and one base ci read)?(, unreadable)?",
+        cell,
     )
     if not m:
         return None
-    return int(m[1]), 2 if m[2] == " of both candidates" else 1, 1 if m[3] else 0
+    return m[1], 2 if m[2] == " of both candidates" else 1, 1 if m[3] else 0
 
 
 def expect(literal: str) -> Expect:
@@ -730,11 +760,12 @@ def check(b: Board, literal: str, note: str = "") -> Run:
             assert probes == want_probes, trace
             for c in probes:
                 assert (calls.index(runs_[0]) < calls.index(c)) == e.lane_ci_first, trace
-        elif e.rollup is None and e.ci:  # the inherited-red leg's reads: one ci read per PR it asks, after every probe
+        elif e.rollup is None and e.ci:  # the inherited-red leg's and leg 2's reads: one ci read per PR asked, after every probe
             assert not stats and len(b.added) == e.ci, trace
             assert runs_ == [("check-runs", b.n(p)) for p in b.added], trace
             assert all(calls.index(c) < calls.index(runs_[0]) for c in calls if c[0] in ("probe", "parents")), trace
             assert all(calls.index(runs_[0]) < calls.index(c) for c in base_reads), trace  # the base is read once a PR failed
+            assert all(calls.index(runs_[0]) < i for i, c in enumerate(calls) if c[0] == "put"), trace
         elif e.rollup is None:
             assert not runs_ and not stats, trace
         else:
@@ -810,10 +841,12 @@ def pick_board(world: str, base_cell: str, review_cell: str, ci_cell: str, fligh
     return b
 
 
-def unstrand_board(world: str, probe_cell: str) -> Board:
+def unstrand_board(world: str, probe_cell: str, ci_cell: str, env_cell: str) -> Board:
     assert world == WORLD, world
     b = Board()
     unstrand_probe(b, probe_cell)
+    unstrand_ci(b, ci_cell)
+    env(b, env_cell)
     return b
 
 
@@ -853,9 +886,9 @@ def test_pick(world, base, review, ci, in_flight, fault, env, expected_expect):
 
 @rule("SCAN-UPDATER-UNSTRAND")
 @pytest.mark.parametrize(UNSTRAND_ARGS, UNSTRAND_ROWS)
-def test_unstrand(world, probe, expected_expect):
-    with allure.step(f"Given {world} and {UNSTRAND_PR} changes-requested ∧ BEHIND, its probe: {probe}"):
-        b = unstrand_board(world, probe)
+def test_unstrand(world, probe, ci, env, expected_expect):
+    with allure.step(f"Given {world} and {UNSTRAND_PR} changes-requested ∧ BEHIND, its probe: {probe}; ci {ci}; env {env}"):
+        b = unstrand_board(world, probe, ci, env)
     check(b, _expect_parenthetical(b, expected_expect))
 
 
@@ -892,7 +925,7 @@ def every_row() -> list[tuple[str, Board, str]]:
 
 def test_the_tables_hold_the_rows_the_issue_counts():
     counts = {q: len(table(TABLES, q)[1]) for q in BUILDERS}
-    assert counts == {PICK_Q: 37, UNSTRAND_Q: 6, CONFLICT_Q: 3, RENOVATE_Q: 12}, counts
+    assert counts == {PICK_Q: 37, UNSTRAND_Q: 12, CONFLICT_Q: 3, RENOVATE_Q: 12}, counts
 
 
 def test_rows_differ_by_input_cells():
@@ -1057,7 +1090,7 @@ PR_PATHS = [p for p, _t, _n in schema_paths(SCHEMA["properties"]["pr"])]
 def test_the_strict_read_bases_are_the_rows_outcomes():
     """Positive controls for the absent-field cases below: unfaulted, each base issues its row's literal."""
     check(_pick_with_every_list_filled(), "picks-probe1")
-    check(_row(UNSTRAND_Q, "unstrand-yes"), "unstrand-yes")
+    check(_row(UNSTRAND_Q, "unstrand-yes ⚖"), "unstrand-yes")
     b = _row(RENOVATE_Q, "renovate-untouched-green-update")
     pr = b.added[0]
     b.w.set(status(b.n(pr)), ("statuses",), [{**_recorded(status(b.n(pr)))["statuses"][0], "state": "success"}])
@@ -1112,7 +1145,7 @@ def test_a_commit_probe_lacking_a_required_field_holds(path):
 
 @pytest.mark.parametrize("path", REVIEW_PATHS, ids=[".".join(map(str, p)) for p in REVIEW_PATHS])
 def test_a_commit_review_probe_lacking_a_required_field_holds(path):
-    b = _row(UNSTRAND_Q, "unstrand-yes")
+    b = _row(UNSTRAND_Q, "unstrand-yes ⚖")
     b.w.fault(review_probe(b.n(UNSTRAND_PR)), "absent", field=path)
     check(b, "unstrand-hold")
 

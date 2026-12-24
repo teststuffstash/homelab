@@ -58,3 +58,17 @@ def load_gh_world(world_id: str, root: Path = GH_WORLDS) -> GhWorld:
             raise WorldError(f"world {world_id}: a calls entry lacks 'call' or 'file': {entry!r}")
         answers[entry["call"]] = _read_json(base / entry["file"], world_id)
     return GhWorld(world_id, prov, answers)
+
+
+def world_answers(worlds: str) -> dict[str, dict]:
+    """The recorded worlds' calls as the stand-in answers them: a parent read with no parent is GitHub's 404."""
+    out: dict[str, dict] = {}
+    for name in [w.strip() for w in worlds.split("·") if w.strip() and w.strip() != "launcher-vars"]:
+        world = load_gh_world(name)
+        for call, answer in world.answers.items():
+            path = call.removeprefix("GET ")
+            if answer is None:
+                out[path] = {"status": 404, "body": '{"message":"No parent issue found","status":"404"}', "exit": 1}
+            else:
+                out[path] = {"status": 200, "body": json.dumps(answer), "exit": 0}
+    return out

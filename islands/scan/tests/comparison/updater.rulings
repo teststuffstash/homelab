@@ -20,7 +20,7 @@ renovate-merged-current-pending-noop | old | the old member reads check-runs and
 renovate-merged-current-nochecks-noop | old | the old member reads check-runs and status through a --jq projection with defaults (an absent field reads as none reported); the page reads both answers raw and strictly (updater.md SCAN-UPDATER-RENOVATE ⚖, schema check_runs_read/status_read) — only those two argvs differ; and the pull-commits read (glossary.md merge commit)
 fifo-pick | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit)
 lane-hop-wedged-oldest | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit)
-unstrand-yes | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit)
+unstrand-yes | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit); and the ci read of leg 2's wait (updater.md SCAN-UPDATER-UNSTRAND, homelab#5297)
 unstrand-no | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit)
 update-fail | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit)
 two-lanes-two-updates | old | the old member tells a merge by its title and makes no parents read; the page reads parents (glossary.md merge commit)

@@ -4,7 +4,7 @@
   "title": "update-pr-branch.sh — the PR fields one pass reads, the actions it emits",
   "type": "object",
   "x-requirements": {
-    "/properties/invocation": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-DEADRUN"],
+    "/properties/invocation": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND", "SCAN-UPDATER-DEADRUN"],
     "/properties/invocation/properties/UPDATER_DEADRUN": ["SCAN-UPDATER-DEADRUN"],
     "/properties/invocation/properties/UPDATER_DEADRUN_GRACE_S": ["SCAN-UPDATER-DEADRUN"],
     "/properties/invocation/properties/UPDATER_DEADRUN_MAX": ["SCAN-UPDATER-DEADRUN"],
@@ -13,7 +13,7 @@
     "/properties/commit_review_probe": ["SCAN-UPDATER-UNSTRAND"],
     "/properties/pull_commits_read": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND", "SCAN-UPDATER-RENOVATE"],
     "/properties/check_runs_read": ["SCAN-UPDATER-RENOVATE"],
-    "/properties/ci_check_read": ["SCAN-UPDATER-PICK"],
+    "/properties/ci_check_read": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND"],
     "/properties/status_read": ["SCAN-UPDATER-RENOVATE"],
     "/properties/action/oneOf/0": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND"],
     "/properties/action/oneOf/1": ["SCAN-UPDATER-CONFLICT"],
@@ -91,7 +91,7 @@
       "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"], "description": "null while the run has not concluded: its status stands"}}}}}
     },
     "ci_check_read": {
-      "description": "The raw answer of the ci read (the inherited-red leg's, and the lane hold's read of an asked entry's head) and of the base ci read (`gh api repos/<slug>/commits/<ref>/check-runs?per_page=100`). Lacking a field, the read is unreadable and that PR holds — for the lane hold's read, its lane.",
+      "description": "The raw answer of the ci read (the inherited-red leg's, the lane hold's read of an asked entry's head, and leg 2's read of the head of a pull request with new content since its verdict) and of the base ci read (`gh api repos/<slug>/commits/<ref>/check-runs?per_page=100`). Lacking a field, the read is unreadable and that PR holds — for the lane hold's read, its lane.",
       "type": "object",
       "required": ["check_runs"],
       "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion", "started_at"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"]}, "started_at": {"type": ["string", "null"]}}}}}
