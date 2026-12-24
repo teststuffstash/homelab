@@ -3,7 +3,8 @@
 One case per row; the description cell is the case id verbatim, every other header cell a parameter (tests/page.py).
 The run is `python -m scan_island.scan.stack --spawn` in a copy of the checkout in which every process it starts is a
 stand-in at its own path (the collapse, the fast path, the facts, the pass and the launch as modules; the dead-ride record
-and the old script as `agents/` scripts), recording its arguments and exiting as the row says. The claims read is a
+as an `agents/` script), recording its arguments and exiting as the row says. The old script has a stand-in at its path,
+`agents/coordinator-scan.sh`, too: no row starts it. The claims read is a
 stand-in `kubectl` named by `KUBECTL`, the default branch read a stand-in `gh` first on PATH. No case reaches GitHub or the cluster.
 
 A pod stage case calls `python -m scan_island.scan.pods` itself, with a stand-in `kubectl` that answers the lists from constructed pods
@@ -42,7 +43,7 @@ def go(who, args):
     key = who if who in ("collapse", "fast", "old", "pods", "board") else f"{who}:{args[0].split('/')[-1]}"
     mine = spec.get(key, {})
     with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"key": key, "args": args, "stdin": stdin, "unit": os.environ.get("SCAN_UNIT"),
+        f.write(json.dumps({"key": key, "args": args, "stdin": stdin,
                             "pushgateway": os.environ.get("AGENT_PUSHGATEWAY_URL")}) + "\\n")
     sys.stdout.write(mine.get("stdout", ""))
     return mine.get("rc", 0)
@@ -124,6 +125,7 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
         claim, _, mirror_state = claim.partition("; mirror ")
         assert claim in ("enabled", "off", "unreadable") and mirror_state in ("", "enabled")
         root = copy()
+        assert (root / "agents" / "coordinator-scan.sh").is_file()
         spec, log, bindir = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin"
         stands = printing()
         for key, value in decode_faults(fault).items():
@@ -150,6 +152,7 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
     calls = [json.loads(x) for x in log.read_text("utf-8").splitlines()] if log.exists() else []
     with allure.step(f"Then it starts {expected_starts}, prints {expected_lines}, warns {expected_warnings}, exits {expected_exit}"):
         assert [c["key"] for c in calls] == decode_starts(expected_starts), run.stderr
+        assert "old" not in [c["key"] for c in calls], run.stderr
         printed = [x for x in run.stdout.splitlines() if x not in {s.get("stdout", "").strip() for s in decode_faults(fault).values()}]
         assert printed == ([] if expected_lines == "none" else ticks(expected_lines))
         assert run.returncode == int(expected_exit), run.stderr
@@ -165,11 +168,9 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                 assert c["args"] == ["teststuffstash", unit]
             if c["key"] == "pods":
                 assert c["args"] == ["platform-agents", "homelab", "agent-runtime"]
-            if c["key"] == "old":
-                assert c["args"] == [] and c["unit"] is None
-                assert c["pushgateway"] == ("" if "fleet" in expected_starts.split(", ") else GATEWAY)
             if c["key"] == "board":
                 assert c["args"] == ["board", "--reads-ok"]
+                assert c["pushgateway"] == GATEWAY
                 assert c["stdin"] == "".join(printing()[f"classes:{n}"]["stdout"] for n in REPOS)
             if c["key"].startswith("classes:"):
                 name = c["key"].split(":")[1]
