@@ -31,8 +31,16 @@ def read_claims(path: str | None) -> list[Any] | None:
         return None
     try:
         with open(path, encoding="utf-8") as handle:
-            answer = json.load(handle)
+            return claim_items(handle.read())
     except (OSError, ValueError):
+        return None
+
+
+def claim_items(text: str) -> list[Any] | None:
+    """The `items` of the claim read's printed answer; `None` for a text that is no such object."""
+    try:
+        answer = json.loads(text)
+    except ValueError:
         return None
     items = answer.get("items") if isinstance(answer, dict) else None
     return items if isinstance(items, list) else None
