@@ -145,7 +145,7 @@ sel "$(pinbase)" "$E" "$K" "$C" "$G" agents/agent-session.sh
 is pin-swap+agents clause-replay true
 
 # 10. the retro island's suite row runs for every path the suite reads outside islands/retro/ (homelab#3442)
-for p in agents/issue_body.py agents/retro_activity.py agents/retro_findings.py agents/retro_guard_expr.py \
+for p in agents/issue_body.py agents/retro-project.sh agents/retro_activity.py agents/retro_findings.py agents/retro_guard_expr.py \
   agents/retro_pipeline.py agents/retro_queue.py agents/retro-report-floor.sh agents/retro-session.sh \
   agents/retro-cadence-test.sh agents/retro-activity-test.py agents/retro-findings-test.py \
   agents/retro-pipeline-test.py agents/coordinator/retro-argo.yaml agents/replay/run.sh \
