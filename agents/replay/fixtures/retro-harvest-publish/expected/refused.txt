@@ -1,0 +1,2 @@
+CALL bash /work/homelab/islands/retro/bin/pipeline.sh publish --series platform --bundle /work/bundle.json --pr https://github.com/teststuffstash/homelab/pull/4720 --report 2026-12-21-platform-r17-opus.md=docs/agents/retros/2026-12-21-platform-r17-opus.md
+RC 1

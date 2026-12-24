@@ -119,7 +119,7 @@ prompt / scan defects) in the window. Today a cell counts it in prose under the 
 
 ## member
 
-One action of the pipeline as one implementation runs it: the island's (`impl="new"`) or the old script's (`impl="old"`).
+One part of the retro as one implementation runs it — an action of the pipeline, the PromQL guard or the report floor: the island's (`impl="new"`) or the old script's (`impl="old"`).
 
 ## erred
 
