@@ -165,14 +165,15 @@ while true; do
     unl=$(devbox run -- gh issue list -R "teststuffstash/$r" --state open \
             --json number,title,labels,createdAt,body 2>/dev/null | tail -1 \
           | jq -r --arg r "$r" --arg cutoff "$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)" \
-              '.[] | select([.labels[].name | select(startswith("agent"))] | length == 0)
+              '.[] | select([.labels[].name | select(startswith("agent") or startswith("goal/"))] | length == 0)
                    | select(.createdAt < $cutoff)
                    | select(.title != "Dependency Dashboard")
                    # a SET EXCLUSION, not a grammar read (jail tooling, homelab#1460): the
                    # column-0 test matches the legacy line AND the machine block key line.
                    | select(.body // "" | test("(^|\\n)alert-fp:") | not)
                    | select(.title | startswith("stint:") | not)
-                   # CONTAINERS are label-inert BY DESIGN and legitimately long-lived — flagging
+                   # CONTAINERS are label-inert BY DESIGN and legitimately long-lived (a goal/* label is
+                   # its verdict lane, read by the select at the top) — flagging
                    # them is the false-positive class the 2026-08-30/31 sessions logged nightly
                    # (#840/#787 post-launch buckets, #949/#1101 retro-batch parents). The
                    # sprout-report-skips-buckets exclusion ported (IL-T17: a bucket is a
