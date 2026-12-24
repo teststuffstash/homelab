@@ -16881,3 +16881,13 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   one PR per ~12 min during the convoy → #5101 on its own base (#5132), #5100.
 - Codeowner read: #5107 approved (launcher slice). Conflict on #5105 resolved by the seat, which dismissed the operator's approval.
 - Watches clean: scan flip, launch shadow. Full record: `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`.
+
+## 2026-12-24 ~13:00Z → 15:10Z — Claude Code from Anthropic's pointer; the fleet on 2.1.358 for Opus/Sonnet 5.6
+
+- Condition: #5167 moved sessions to the 5.6 models; the images held 2.1.347 (5.6 needs 2.1.354), because the stamp followed
+  nixpkgs-unstable, which had not advanced since 12-17. Operator: take Anthropic's `latest` on the weekly job, re-run it on a launch.
+- agent-runtime#212 (worker: the release binary, checked against the stamp's sha256) → #5306 (ADR-179: `stamp_claude_code`,
+  `version-sets/claude-code.pin` as the hold-back) → `gh workflow run devbox-update.yaml` (run 51603815360) → #5311 (stamp 2.1.358)
+  → both builds by dispatch → #5317 #5318 pins.
+- End state: `version-set-probe-tlldb` (hand submit) — worker and coordinator images both report claude-code 2.1.358, stamp 2.1.358.
+- Not checked: a 5.6 session's effort level in a live ride. #5311 also carried the box flake's weekly move.
