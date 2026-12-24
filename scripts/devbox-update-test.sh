@@ -128,6 +128,9 @@ check "stamp: merged majors carry the stamp's claude-code major" "claude-code: 2
 check "stamp: a rebound kubectl (1.36 → 1.37 spec) is a line move keyed by base name" "kubectl: 1.36.3 → 1.37.1" "$(jq -r '.lines | join(";")' <<<"$merged")"
 check "stamp: merging with an empty repo diff loses nothing" 0 "$(jq -r '.downgrades | length' <<<"$merged")"
 
+# stamp_claude_code reads GITHUB_EVENT_NAME (a hand run fails where the schedule keeps the entry):
+# the schedule-path cases below must not inherit a `workflow_dispatch` ci run's value.
+unset GITHUB_EVENT_NAME
 # claude-code from Anthropic's release pointer (ADR-179). `curl` is stubbed by a shell function keyed
 # on the URL's tail; every expected value is read off the synthetic manifest by the header's rule.
 SUM="$(printf 'a%.0s' $(seq 64))"

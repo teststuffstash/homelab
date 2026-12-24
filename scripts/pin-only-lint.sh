@@ -506,7 +506,7 @@ if [ -n "$added_locks" ]; then
     [ -n "$lv" ] || continue
     # shellcheck disable=SC2086  # the memory is a whitespace-joined list by contract
     if grep -qxF "$lv" <<< "$(printf '%s\n' $reverted_locks)"; then
-      echo "pin-only-lint: FAIL — devbox.lock: $lv is a REVERTED lock version — the lock revert chain rolled it back within the last ${REVERT_MEMORY_DAYS} days (a merged revert-lock-* PR names it); this PR stays red until nixpkgs moves that package on (or devbox.json pins it)." >&2
+      echo "pin-only-lint: FAIL — devbox.lock: $lv is a REVERTED lock version — the lock revert chain rolled it back within the last ${REVERT_MEMORY_DAYS} days (a merged revert-lock-* PR names it); this PR stays red until upstream moves that package on, or it is pinned: devbox.json for a devbox package, version-sets/claude-code.pin for the stamp's claude-code." >&2
       rc=1
     fi
   done <<< "$added_locks"
