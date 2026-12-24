@@ -254,7 +254,7 @@ Unverified — expected to hold; no row: the command line of the probe, and what
 | description | world | stack | series | guard-expr | min-tasks | probe | PROM_VALUE | prepare exit | answer 1 | answer 2 | probes? | queries? | prepare_args? | pushes? | quiet? | evidence? | rc? | says? |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | a ledger week that rides | — | platform | — | — | — | idle | — | 0 | — | — | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 8` | 0 | `false` | as prepare left it | 0 | — |
-| a quiet ledger week is written and pushed | — | platform | — | — | — | idle | — | 3 | 200 | — | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 8` | 1 to platform | `true` | `{"quiet": true}` | 0 | — |
+| ⚖ a quiet ledger week is written and pushed | — | platform | — | — | — | idle | — | 3 | 200 | — | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 8` | 1 to platform | `true` | `{"quiet": true}` | 0 | — |
 | a quiet week whose push fails twice fails the guard with both outputs written | — | platform | — | — | — | idle | — | 3 | no answer | no answer | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 8` | 2 to platform | `true` | `{"quiet": true}` | 1 | `GUARD FAILED: …` |
 | a failed prepare fails the guard and writes nothing | — | platform | — | — | — | idle | — | 1 | — | — | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 8` | 0 | — | — | 1 | `GUARD FAILED: …` |
 | a busy ride namespace refuses the run before any verdict | — | platform | — | — | — | running | — | — | — | — | 1 | 0 | not started | 0 | — | — | 1 | `GUARD REFUSED: …` |
@@ -263,8 +263,8 @@ Unverified — expected to hold; no row: the command line of the probe, and what
 | the floor is handed to prepare as it is given | — | platform | — | — | 0 | idle | — | 0 | — | — | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 0` | 0 | `false` | as prepare left it | 0 | — |
 | an empty series and an empty query are the absent ones | — | platform | empty | empty | — | idle | — | 0 | — | — | 1 | 0 | `--series platform --output <work>/bundle.json --min-tasks 8` | 0 | `false` | as prepare left it | 0 | — |
 | a named series whose gauge fires is frozen without the ledger | prom-instant | oracle | feedback-triage | `E` | — | idle | 1 | 0 | — | — | 1 | 1 | `--series feedback-triage --output <work>/bundle.json --no-ledger` | 0 | `false` | as prepare left it | 0 | — |
-| a named series' quiet week is pushed under its own name | prom-instant | oracle | feedback-triage | `E` | — | idle | 0 | — | 200 | — | 1 | 1 | not started | 1 to feedback-triage | `true` | `{"quiet": true}` | 0 | — |
-| the PromQL guard of a stack's own series pushes under the stack's name | prom-instant | oracle | — | `E` | — | idle | 0 | — | 200 | — | 1 | 1 | not started | 1 to oracle | `true` | `{"quiet": true}` | 0 | — |
+| ⚖ a named series' quiet week is pushed under its own name | prom-instant | oracle | feedback-triage | `E` | — | idle | 0 | — | 200 | — | 1 | 1 | not started | 1 to feedback-triage | `true` | `{"quiet": true}` | 0 | — |
+| ⚖ the PromQL guard of a stack's own series pushes under the stack's name | prom-instant | oracle | — | `E` | — | idle | 0 | — | 200 | — | 1 | 1 | not started | 1 to oracle | `true` | `{"quiet": true}` | 0 | — |
 | an absent gauge fails the guard | prom-instant | oracle | feedback-triage | `E` | — | idle | absent | — | — | — | 1 | 1 | not started | 0 | — | — | 1 | `GUARD FAILED: …` |
 | an answer with an error status fails before any verdict | prom-instant | oracle | feedback-triage | `E` | — | idle | error | — | — | — | 1 | 1 | not started | 0 | — | — | 1 | `GUARD FAILED: …` |
 | a Prometheus that gives no answer fails the guard | prom-instant | oracle | feedback-triage | `E` | — | idle | down | — | — | — | 1 | 1 | not started | 0 | — | — | 1 | `GUARD FAILED: …` |
