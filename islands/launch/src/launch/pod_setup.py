@@ -242,7 +242,7 @@ def clone_commands(urls: Sequence[str]) -> str:
         return ""
     text = "mkdir -p /work/context-repos; "
     for url in urls:
-        name = url.rsplit("/", 1)[-1].removesuffix(".git")
+        name = url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
         text += (f"git clone --depth 1 --quiet {quote(url)} {quote('/work/context-repos/' + name)}"
                  f" || echo {quote('WARN: context clone failed: ' + url)}; ")
     return text

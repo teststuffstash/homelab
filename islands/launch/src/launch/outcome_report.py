@@ -1,7 +1,7 @@
 """The ride's end told to the gateway, the session released, the round maybe tried again —
 LAUNCH-OUTCOME-GATEWAY (specs/outcome.md).
 
-`OutcomeReport(transport, caller_token, read_pod).report(outcome, ride, admission, base, bind)` takes the
+`OutcomeReport(transport, caller_token, kubectl).report(outcome, ride, admission, base, bind)` takes the
 answer of `outcome_class.classify`, what the launcher knows of its ride (`Ride`) and the admission's session,
 sends at most one `POST /sessions/{id}/outcome`, then lets `ExitRelease.on_exit` (the pod created) read the
 pod and decide the release — the one rule that releases a session — and decides from that same pod read

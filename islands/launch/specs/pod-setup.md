@@ -152,7 +152,7 @@ Legend: `rail`, `harness` and `model` = the dispatch's; `rail?` = `AGENT_RAIL`; 
 
 **The order** is the uv cache, the stack's cache, the claim's entries in the claim's order, the spec process, the bundle.
 
-**Context repos.** Each `--context-repo` is cloned in the pod before the harness starts, one level deep and with no credential, to `/work/context-repos/<name>`, the name being the address's last part without `.git`. The text starts with `mkdir -p /work/context-repos; `, and each clone is one command that ends with `; `. ⚖ The address, the path and the warning are each one single-quoted shell word, as every value from outside is ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd)). Not taken: the old launcher's bare address. A clone that fails prints `WARN: context clone failed: <address>` and the ride goes on; the card tells the worker what that line means. ⚖ Only the flags name repos. Not taken: the old launcher's default of two repos for `circles`, a trial for one stack: the card is written from the flags alone, and a repo's standing choice belongs in its claim.
+**Context repos.** Each `--context-repo` is cloned in the pod before the harness starts, one level deep and with no credential, to `/work/context-repos/<name>`, the name being the address's last part without `.git`; a `/` that ends the address is not a part. The text starts with `mkdir -p /work/context-repos; `, and each clone is one command that ends with `; `. ⚖ The address, the path and the warning are each one single-quoted shell word, as every value from outside is ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd)). Not taken: the old launcher's bare address. A clone that fails prints `WARN: context clone failed: <address>` and the ride goes on; the card tells the worker what that line means. ⚖ Only the flags name repos. Not taken: the old launcher's default of two repos for `circles`, a trial for one stack: the card is written from the flags alone, and a repo's standing choice belongs in its claim.
 
 **World:** `launcher-vars` — the row's cells are its whole condition.
 
@@ -178,6 +178,7 @@ Legend: `repo` = the ride's repo; `flags` = the `--context-repo` addresses, in o
 |---|---|---|---|---|
 | no flag, no clone ⚖ | launcher-vars | circles | — | — |
 | one repo, and a failed clone only warns ⚖ | launcher-vars | homelab | `https://github.com/teststuffstash/circles-iac.git` | `mkdir -p /work/context-repos; git clone --depth 1 --quiet 'https://github.com/teststuffstash/circles-iac.git' '/work/context-repos/circles-iac' \|\| echo 'WARN: context clone failed: https://github.com/teststuffstash/circles-iac.git'; ` |
+| an address that ends in a slash | launcher-vars | homelab | `https://github.com/teststuffstash/circles-iac/` | `mkdir -p /work/context-repos; git clone --depth 1 --quiet 'https://github.com/teststuffstash/circles-iac/' '/work/context-repos/circles-iac' \|\| echo 'WARN: context clone failed: https://github.com/teststuffstash/circles-iac/'; ` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

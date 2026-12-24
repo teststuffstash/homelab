@@ -36,7 +36,7 @@ def test_every_row_has_a_case_and_every_case_a_row() -> None:
     import test_pod_setup_report_cases as report
     import test_pod_setup_tools_cases as tools
 
-    assert (len(TOOLS_ROWS), len(PYTHON_ROWS), len(WHO_ROWS), len(RUNS_ROWS), len(MOUNT_ROWS), len(CLONE_ROWS)) == (22, 4, 11, 4, 7, 2)
+    assert (len(TOOLS_ROWS), len(PYTHON_ROWS), len(WHO_ROWS), len(RUNS_ROWS), len(MOUNT_ROWS), len(CLONE_ROWS)) == (22, 4, 11, 4, 7, 3)
     assert_row_per_case(TOOLS_ROWS, case_ids(tools.test_what_every_ride_has))
     assert_row_per_case(PYTHON_ROWS, case_ids(tools.test_the_python_package_index))
     assert_row_per_case(WHO_ROWS, case_ids(report.test_who_the_ride_says_it_is))

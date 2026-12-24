@@ -59,7 +59,7 @@ def test_the_cases_are_the_rows_in_order_with_their_marks() -> None:
     ps = params[0].args[1]
     assert [p.id for p in ps] == CASE_IDS == [r.id for r in ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in ps)
-    assert len(set(CASE_IDS)) == 40
+    assert len(set(CASE_IDS)) == 41
     assert all(r["world"] == "launcher-vars" for r in ROWS)
     assert sum(r["fact"] == "Docker" for r in ROWS) == 4
     assert [sum(r["fact"] == f for r in ROWS) for f in ("Egress", "Web research", "Round", "Write scope")] == [3, 2, 2, 2]
