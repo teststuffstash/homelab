@@ -75,7 +75,7 @@ and no `task/*` label, two collaborator comments.
 
 A fix round on an existing PR (`--work-branch`: `pr.md`, `reviews.md`, `arbitration.md`,
 `ci-failure.md` — [context.md](../context.md)); a goal child and its budget gate; a `Base:`-stacked
-ride; the spec-process mount; an unbound lane (`gw_admit_lane`); the old path's routing, latches and
-strike comments (⚑ gap rows on [admission.md](../admission.md) and [outcome.md](../outcome.md)); a
+ride; the spec-process mount; an unbound lane (`gw_admit_lane`); the old path's routing and latches
+(⚑ gap rows on [admission.md](../admission.md)); the strike comments, which are the pod's ([outcome.md](../outcome.md#what-the-island-does-not-build)); a
 launcher killed before the ride ends ([outcome.md](../outcome.md)'s precondition). Each is a
 requirement's own rows.

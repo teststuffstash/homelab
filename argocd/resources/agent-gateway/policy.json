@@ -19,6 +19,11 @@
       "loop_ns": "circles-agents",
       "openrouter_ref": "circles/circles-openrouter",
       "anthropic_ref": "agent-egress/claude-session-circles"
+    },
+    "idp": {
+      "loop_ns": "idp-agents",
+      "openrouter_ref": "idp-system/idp-system-openrouter",
+      "anthropic_ref": "agent-egress/claude-session-idp-system"
     }
   },
   "roles": {
@@ -154,28 +159,33 @@
       "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
       "bind_namespaces": ["sleep-agents", "sleep-iac", "sleep-tracking", "snore-recorder"]
     },
+    "system:serviceaccount:idp-agents:agentstack-loop": {
+      "stacks": ["idp"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["idp-agents", "idp-system"]
+    },
     "system:serviceaccount:oracle-agents:agentstack-workbench-run": {
       "stacks": ["oracle"],
       "roles": ["prober"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:specs-review": {
-      "stacks": ["platform", "oracle", "circles", "sleep"],
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
       "roles": ["reviewer", "worker"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:agent-coordinator": {
-      "stacks": ["platform", "oracle", "circles", "sleep"],
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
       "roles": ["coordinator", "responder", "retro"],
       "bind_namespaces": ["openrouter-operator"]
     },
     "system:serviceaccount:agent-coordinator:responder": {
-      "stacks": ["platform", "oracle", "circles", "sleep"],
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
       "roles": ["responder"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:island-intake": {
-      "stacks": ["platform", "oracle", "circles", "sleep"],
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
       "roles": ["coordinator"],
       "bind_namespaces": []
     },

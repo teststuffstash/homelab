@@ -26,6 +26,30 @@ FAMILY = FIXTURES / "fleet-reader-rekey"
 NOW = 1788285600  # the family's DATE_TS (2026-09-01T18:00:00Z)
 SLUG = "teststuffstash/homelab"
 FILING = 4001
+LIST_SHIM = r'''#!/usr/bin/env python3
+"""The fleet rig's `gh`: a list read is answered by the world's recording of that list, whatever call made it; every other call goes to the harness stub."""
+import json, os, sys
+a = sys.argv[1:]
+if a[:2] in (["issue", "list"], ["pr", "list"]):
+    def opt(name):
+        return a[a.index(name) + 1] if name in a else None
+    open(os.environ["REPLAY_ACTIONS"], "a").write("CALL gh " + " ".join(a) + "\n")
+    if a[0] == "pr":
+        name, key = "pr-list-openall.json", "prs-open"
+    elif "--search" in a:
+        name, key = ("issue-list-closed.json" if opt("--state") == "closed" else "issue-list.json"), "filings"
+    else:
+        name, key = os.environ.get("FLEET_OPEN_ISSUES", "issue-list-openall.json"), "issues-open"
+    path = os.path.join(os.environ["REPLAY_WORLD"], "gh", name)
+    if key in os.environ.get("FLEET_LIST_FAILS", "").split(",") or (a[0] == "pr" and not os.path.exists(path)):
+        sys.stderr.write("gh: list read failed\n")
+        sys.exit(1)
+    data = json.load(open(path)) if os.path.exists(path) else []  # a world holding no open issue list answers empty
+    fields = opt("--json").split(",")
+    print(json.dumps([{k: e.get(k) for k in fields} for e in data]))
+    sys.exit(0)
+os.execv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gh-stub"), ["gh-stub", *a])
+'''
 CREATE = f"gh/api-repos-{SLUG.replace('/', '-')}-issues.json"
 
 
@@ -94,8 +118,10 @@ def run_component(world_dir: Path, module: str, args: list[str], *, env: dict[st
             (world / CREATE).write_text(json.dumps({"number": FILING}))
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        shutil.copy(STUBS / "gh", bin_dir / "gh")
-        (bin_dir / "gh").chmod(0o755)
+        shutil.copy(STUBS / "gh", bin_dir / "gh-stub")
+        (bin_dir / "gh").write_text(LIST_SHIM, "utf-8")
+        for f in ("gh", "gh-stub"):
+            (bin_dir / f).chmod(0o755)
         actions = tmp / "actions"
         actions.write_bytes(b"")
         p = subprocess.run([sys.executable, "-m", module, *[a.replace("{world}", str(world)) for a in args]],
@@ -136,7 +162,11 @@ if a[0] == "api":
     if parts[2:] == ["labels"] and post:
         st["issues"][n]["labels"] += [x for x in fields["labels[]"] if x not in st["issues"][n]["labels"]]; ok()
 if a[:2] == ["issue", "list"]:
-    ok([{"number": int(n), "title": v["title"]} for n, v in st["issues"].items() if v["open"] and v["title"][:10] in ("fleet-stri", "model-nomi")])
+    filing = lambda v: v["title"][:10] in ("fleet-stri", "model-nomi")
+    if "--search" in a:
+        ok([{"number": int(n), "title": v["title"], "closedAt": v.get("closedAt")} for n, v in st["issues"].items()
+            if v["open"] == (a[a.index("--state") + 1] == "open") and filing(v)])
+    ok([{"number": int(n), "labels": [{"name": x} for x in v["labels"]]} for n, v in st["issues"].items() if v["open"] and not filing(v)])
 sys.stderr.write("unfaked: %%s\n" %% a); sys.exit(1)
 '''
 
@@ -158,14 +188,6 @@ class Stateful:
         self.bin.mkdir()
         (self.bin / "gh").write_text(FAKE % {"state": self.state, "log": self.log})
         (self.bin / "gh").chmod(0o755)
-
-    def open_list(self) -> Path:
-        st = json.loads(self.state.read_text("utf-8"))
-        listed = [{"number": int(n), "title": v["title"], "labels": [{"name": x} for x in v["labels"]]} for n, v in st["issues"].items()
-                  if v["open"] and not v["title"].startswith(("fleet-strike", "model-nomination"))]
-        f = self.tmp / "open.json"
-        f.write_text(json.dumps(listed))
-        return f
 
     def run(self, module: str, args: list[str], env: dict[str, str]) -> list[str]:
         """One run; the calls it made that wrote."""
